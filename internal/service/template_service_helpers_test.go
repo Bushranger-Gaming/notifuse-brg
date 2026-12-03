@@ -16,9 +16,9 @@ func TestEscapeXMLElementContent(t *testing.T) {
 	}{
 		{"no special chars", "Hello World", "Hello World"},
 		{"ampersand", "A & B", "A &amp; B"},
-		{"less than", "A < B", "A &lt; B"},
-		{"greater than", "A > B", "A &gt; B"},
-		{"all special chars", "A & B <C>", "A &amp; B &lt;C&gt;"},
+		{"less than", "A < B", "A &#60; B"},
+		{"greater than", "A > B", "A &#62; B"},
+		{"all special chars", "A & B <C>", "A &amp; B &#60;C&#62;"},
 		{"empty string", "", ""},
 	}
 
@@ -90,7 +90,7 @@ func TestOverrideMjmlTag(t *testing.T) {
 			tagName: "mj-title",
 			content: "A & B <C>",
 			assertFn: func(t *testing.T, result string) {
-				assert.Contains(t, result, "A &amp; B &lt;C&gt;")
+				assert.Contains(t, result, "A &amp; B &#60;C&#62;")
 			},
 		},
 		{

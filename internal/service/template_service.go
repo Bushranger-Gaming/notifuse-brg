@@ -39,22 +39,37 @@ func (s *TemplateService) updateEmailMetadataBlocks(template *domain.Template) {
 	}
 }
 
-// liquidTagRe matches Liquid output and tag blocks ({{ ... }} and {% ... %}).
-var liquidTagRe = regexp.MustCompile(`\{\{.*?\}\}|\{%.*?%\}`)
+// liquidCommentRe matches a Liquid comment block with its body; liquidTagRe matches Liquid output
+// and tags ({{ ... }} and {% ... %}). Both span lines: Liquid lets a tag break across them.
+// liquidGapRe closes the gap a dropped tag leaves before punctuation.
+var (
+	liquidCommentRe = regexp.MustCompile(`(?s)\{%-?\s*comment\s*-?%\}.*?\{%-?\s*endcomment\s*-?%\}`)
+	liquidTagRe     = regexp.MustCompile(`(?s)\{\{.*?\}\}|\{%.*?%\}`)
+	liquidGapRe     = regexp.MustCompile(`\s*\x00\s*([,!?.])`)
+)
 
 // emailTitle is what a reader may see as the mail's mj-title: the variant's subject, never the
 // template name. The name is the operator's internal label ("Kanga P01 $50 welcome (combined
 // card)"), and the title reaches readers through the plain-text alternative and some previews.
-// The head is not rendered with Liquid, so placeholders are dropped rather than shown raw. The
-// name stays the fallback for a variant with no usable subject.
+// The head is not rendered with Liquid, so placeholders and comment blocks are dropped rather than
+// shown raw. Only where something was dropped is the gap it leaves before punctuation closed, so a
+// plain subject keeps its own spacing ("Prêt ?"). The name stays the fallback for a variant with no
+// usable subject. With no subject preview set, mj-preview falls back to this title as well, so the
+// inbox preview shows the subject rather than the internal name.
 func emailTitle(email *domain.EmailTemplate, name string) string {
 	if email == nil {
 		return name
 	}
-	t := liquidTagRe.ReplaceAllString(email.Subject, "")
-	t = strings.Join(strings.Fields(t), " ")
-	t = strings.NewReplacer(" ,", ",", " !", "!", " ?", "?", " .", ".").Replace(t)
-	t = strings.Trim(t, " ,")
+	t := liquidCommentRe.ReplaceAllString(email.Subject, "")
+	t = liquidTagRe.ReplaceAllString(t, "\x00")
+	if strings.Contains(t, "\x00") {
+		t = liquidGapRe.ReplaceAllString(t, "$1")
+		t = strings.ReplaceAll(t, "\x00", " ")
+		t = strings.Join(strings.Fields(t), " ")
+		t = strings.Trim(t, " ,")
+	} else {
+		t = strings.TrimSpace(t)
+	}
 	if t == "" {
 		return name
 	}
@@ -128,8 +143,11 @@ var (
 // It does not escape quotes since they don't need escaping in element content (only in attributes).
 func escapeXMLElementContent(s string) string {
 	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
+	// Numeric references for the brackets, as notifuse_mjml's escapeXMLContent does: the MJML parser
+	// pre-decodes the named &lt;/&gt; back to raw brackets before XML parsing, so a title or preview
+	// holding "<" or ">" would become markup and fail the compile.
+	s = strings.ReplaceAll(s, "<", "&#60;")
+	s = strings.ReplaceAll(s, ">", "&#62;")
 	return s
 }
 
