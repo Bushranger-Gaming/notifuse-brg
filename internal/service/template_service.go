@@ -31,12 +31,34 @@ type TemplateService struct {
 // of truth at send time, so it must be re-stamped from each variant's own SubjectPreview;
 // otherwise a translation keeps the preview value it was cloned with.
 func (s *TemplateService) updateEmailMetadataBlocks(template *domain.Template) {
-	s.stampEmailMetadata(template.Email, template.Name)
+	s.stampEmailMetadata(template.Email, emailTitle(template.Email, template.Name))
 	for _, translation := range template.Translations {
-		// translation.Email is a pointer; stamping mutates it in place. The template name is
-		// not localized, so the title uses template.Name for every variant.
-		s.stampEmailMetadata(translation.Email, template.Name)
+		// translation.Email is a pointer; stamping mutates it in place. Each variant is titled
+		// from its own subject, so a translation reads in its own language.
+		s.stampEmailMetadata(translation.Email, emailTitle(translation.Email, template.Name))
 	}
+}
+
+// liquidTagRe matches Liquid output and tag blocks ({{ ... }} and {% ... %}).
+var liquidTagRe = regexp.MustCompile(`\{\{.*?\}\}|\{%.*?%\}`)
+
+// emailTitle is what a reader may see as the mail's mj-title: the variant's subject, never the
+// template name. The name is the operator's internal label ("Kanga P01 $50 welcome (combined
+// card)"), and the title reaches readers through the plain-text alternative and some previews.
+// The head is not rendered with Liquid, so placeholders are dropped rather than shown raw. The
+// name stays the fallback for a variant with no usable subject.
+func emailTitle(email *domain.EmailTemplate, name string) string {
+	if email == nil {
+		return name
+	}
+	t := liquidTagRe.ReplaceAllString(email.Subject, "")
+	t = strings.Join(strings.Fields(t), " ")
+	t = strings.NewReplacer(" ,", ",", " !", "!", " ?", "?", " .", ".").Replace(t)
+	t = strings.Trim(t, " ,")
+	if t == "" {
+		return name
+	}
+	return t
 }
 
 // stampEmailMetadata writes the mj-title (title) and mj-preview (preview text) into a single
