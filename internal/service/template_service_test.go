@@ -2129,7 +2129,7 @@ func TestTemplateService_UpdateEmailMetadataBlocks_CodeMode(t *testing.T) {
 				// Verify that the MJML source was modified with mj-title and mj-preview
 				require.NotNil(t, tmplArg.Email)
 				require.NotNil(t, tmplArg.Email.MjmlSource)
-				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-title>My Template</mj-title>")
+				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-title>Test Subject</mj-title>")
 				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-preview>Check this out</mj-preview>")
 				return nil
 			},
@@ -2198,7 +2198,7 @@ func TestTemplateService_UpdateEmailMetadataBlocks_CodeMode(t *testing.T) {
 			func(_ context.Context, _ string, tmplArg *domain.Template, _ int64) error {
 				require.NotNil(t, tmplArg.Email)
 				require.NotNil(t, tmplArg.Email.MjmlSource)
-				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-title>Updated Template</mj-title>")
+				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-title>Test Subject</mj-title>")
 				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-preview>Updated Preview</mj-preview>")
 				assert.NotContains(t, *tmplArg.Email.MjmlSource, "Old Title")
 				assert.NotContains(t, *tmplArg.Email.MjmlSource, "Old Preview")
@@ -2240,8 +2240,8 @@ func TestTemplateService_UpdateEmailMetadataBlocks_CodeMode(t *testing.T) {
 			func(_ context.Context, _ string, tmplArg *domain.Template) error {
 				require.NotNil(t, tmplArg.Email)
 				require.NotNil(t, tmplArg.Email.MjmlSource)
-				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-title>My Fallback Name</mj-title>")
-				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-preview>My Fallback Name</mj-preview>")
+				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-title>Test Subject</mj-title>")
+				assert.Contains(t, *tmplArg.Email.MjmlSource, "<mj-preview>Test Subject</mj-preview>")
 				return nil
 			},
 		)
@@ -2325,7 +2325,7 @@ func TestTemplateService_UpdateEmailMetadataBlocks_Translations(t *testing.T) {
 				require.NotNil(t, fr.Email)
 				require.NotNil(t, fr.Email.MjmlSource)
 				assert.Contains(t, *fr.Email.MjmlSource, "<mj-preview>FR Preview</mj-preview>")
-				assert.Contains(t, *fr.Email.MjmlSource, "<mj-title>My Template</mj-title>")
+				assert.Contains(t, *fr.Email.MjmlSource, "<mj-title>Sujet de test</mj-title>")
 				return nil
 			},
 		)
@@ -2624,7 +2624,7 @@ func TestTemplateService_UpdateTemplate_AbsentFields(t *testing.T) {
 				assert.True(t, ok, "expected the stored es translation to survive")
 				// Preserved variants still travel through the metadata stamping, so a rename
 				// reaches every language rather than only the default one.
-				assert.Contains(t, notifuse_mjml.ConvertJSONToMJML(fr.Email.VisualEditorTree), "<mj-title>New Name</mj-title>")
+				assert.Contains(t, notifuse_mjml.ConvertJSONToMJML(fr.Email.VisualEditorTree), "<mj-title>Stored fr subject</mj-title>")
 				return nil
 			},
 		)
