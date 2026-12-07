@@ -3782,7 +3782,7 @@ func TestSetCustomFieldLabelsRequest_Validate(t *testing.T) {
 			name: "invalid custom field key",
 			request: SetCustomFieldLabelsRequest{
 				WorkspaceID:       "workspace123",
-				CustomFieldLabels: map[string]string{"custom_string_6": "Invalid"},
+				CustomFieldLabels: map[string]string{"custom_string_16": "Invalid"},
 			},
 			wantErr: true,
 			errMsg:  "invalid custom field key",
@@ -4074,10 +4074,10 @@ func TestWorkspaceSettings_ValidateCustomFieldLabels(t *testing.T) {
 		{
 			name: "invalid field key with wrong number",
 			labels: map[string]string{
-				"custom_string_6": "Field 6",
+				"custom_string_16": "Field 16",
 			},
 			expectErr: true,
-			errMsg:    "invalid custom field key: custom_string_6",
+			errMsg:    "invalid custom field key: custom_string_16",
 		},
 		{
 			name: "empty label value",

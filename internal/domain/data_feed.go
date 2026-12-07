@@ -249,6 +249,16 @@ type RecipientFeedContact struct {
 	CustomString3 string `json:"custom_string_3,omitempty"`
 	CustomString4 string `json:"custom_string_4,omitempty"`
 	CustomString5 string `json:"custom_string_5,omitempty"`
+	CustomString6 string `json:"custom_string_6,omitempty"`
+	CustomString7 string `json:"custom_string_7,omitempty"`
+	CustomString8 string `json:"custom_string_8,omitempty"`
+	CustomString9 string `json:"custom_string_9,omitempty"`
+	CustomString10 string `json:"custom_string_10,omitempty"`
+	CustomString11 string `json:"custom_string_11,omitempty"`
+	CustomString12 string `json:"custom_string_12,omitempty"`
+	CustomString13 string `json:"custom_string_13,omitempty"`
+	CustomString14 string `json:"custom_string_14,omitempty"`
+	CustomString15 string `json:"custom_string_15,omitempty"`
 
 	// Custom number fields (using pointer for omitempty with 0 values)
 	CustomNumber1 *float64 `json:"custom_number_1,omitempty"`
@@ -256,6 +266,16 @@ type RecipientFeedContact struct {
 	CustomNumber3 *float64 `json:"custom_number_3,omitempty"`
 	CustomNumber4 *float64 `json:"custom_number_4,omitempty"`
 	CustomNumber5 *float64 `json:"custom_number_5,omitempty"`
+	CustomNumber6 *float64 `json:"custom_number_6,omitempty"`
+	CustomNumber7 *float64 `json:"custom_number_7,omitempty"`
+	CustomNumber8 *float64 `json:"custom_number_8,omitempty"`
+	CustomNumber9 *float64 `json:"custom_number_9,omitempty"`
+	CustomNumber10 *float64 `json:"custom_number_10,omitempty"`
+	CustomNumber11 *float64 `json:"custom_number_11,omitempty"`
+	CustomNumber12 *float64 `json:"custom_number_12,omitempty"`
+	CustomNumber13 *float64 `json:"custom_number_13,omitempty"`
+	CustomNumber14 *float64 `json:"custom_number_14,omitempty"`
+	CustomNumber15 *float64 `json:"custom_number_15,omitempty"`
 
 	// Custom datetime fields (RFC3339 format strings for JSON)
 	CustomDatetime1 *string `json:"custom_datetime_1,omitempty"`
@@ -263,6 +283,16 @@ type RecipientFeedContact struct {
 	CustomDatetime3 *string `json:"custom_datetime_3,omitempty"`
 	CustomDatetime4 *string `json:"custom_datetime_4,omitempty"`
 	CustomDatetime5 *string `json:"custom_datetime_5,omitempty"`
+	CustomDatetime6 *string `json:"custom_datetime_6,omitempty"`
+	CustomDatetime7 *string `json:"custom_datetime_7,omitempty"`
+	CustomDatetime8 *string `json:"custom_datetime_8,omitempty"`
+	CustomDatetime9 *string `json:"custom_datetime_9,omitempty"`
+	CustomDatetime10 *string `json:"custom_datetime_10,omitempty"`
+	CustomDatetime11 *string `json:"custom_datetime_11,omitempty"`
+	CustomDatetime12 *string `json:"custom_datetime_12,omitempty"`
+	CustomDatetime13 *string `json:"custom_datetime_13,omitempty"`
+	CustomDatetime14 *string `json:"custom_datetime_14,omitempty"`
+	CustomDatetime15 *string `json:"custom_datetime_15,omitempty"`
 
 	// Custom JSON fields
 	CustomJSON1 interface{} `json:"custom_json_1,omitempty"`
@@ -376,6 +406,34 @@ func NullableStringValue(ns *NullableString) string {
 	return ns.String
 }
 
+// customStringSlots returns the addresses of the custom string fields, in slot
+// order; customNumberSlots and customDatetimeSlots the same for their
+// families. BuildRecipientFeedContact loops over them rather than listing
+// every slot by hand.
+func (rfc *RecipientFeedContact) customStringSlots() []*string {
+	return []*string{
+		&rfc.CustomString1, &rfc.CustomString2, &rfc.CustomString3, &rfc.CustomString4, &rfc.CustomString5,
+		&rfc.CustomString6, &rfc.CustomString7, &rfc.CustomString8, &rfc.CustomString9, &rfc.CustomString10,
+		&rfc.CustomString11, &rfc.CustomString12, &rfc.CustomString13, &rfc.CustomString14, &rfc.CustomString15,
+	}
+}
+
+func (rfc *RecipientFeedContact) customNumberSlots() []**float64 {
+	return []**float64{
+		&rfc.CustomNumber1, &rfc.CustomNumber2, &rfc.CustomNumber3, &rfc.CustomNumber4, &rfc.CustomNumber5,
+		&rfc.CustomNumber6, &rfc.CustomNumber7, &rfc.CustomNumber8, &rfc.CustomNumber9, &rfc.CustomNumber10,
+		&rfc.CustomNumber11, &rfc.CustomNumber12, &rfc.CustomNumber13, &rfc.CustomNumber14, &rfc.CustomNumber15,
+	}
+}
+
+func (rfc *RecipientFeedContact) customDatetimeSlots() []**string {
+	return []**string{
+		&rfc.CustomDatetime1, &rfc.CustomDatetime2, &rfc.CustomDatetime3, &rfc.CustomDatetime4, &rfc.CustomDatetime5,
+		&rfc.CustomDatetime6, &rfc.CustomDatetime7, &rfc.CustomDatetime8, &rfc.CustomDatetime9, &rfc.CustomDatetime10,
+		&rfc.CustomDatetime11, &rfc.CustomDatetime12, &rfc.CustomDatetime13, &rfc.CustomDatetime14, &rfc.CustomDatetime15,
+	}
+}
+
 // BuildRecipientFeedContact builds a RecipientFeedContact from a Contact
 func BuildRecipientFeedContact(c *Contact) RecipientFeedContact {
 	rfc := RecipientFeedContact{
@@ -393,52 +451,28 @@ func BuildRecipientFeedContact(c *Contact) RecipientFeedContact {
 		Postcode:      NullableStringValue(c.Postcode),
 		State:         NullableStringValue(c.State),
 		JobTitle:      NullableStringValue(c.JobTitle),
-		CustomString1: NullableStringValue(c.CustomString1),
-		CustomString2: NullableStringValue(c.CustomString2),
-		CustomString3: NullableStringValue(c.CustomString3),
-		CustomString4: NullableStringValue(c.CustomString4),
-		CustomString5: NullableStringValue(c.CustomString5),
 		CreatedAt:     c.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:     c.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
 
+	// Handle custom string fields
+	for i, slot := range rfc.customStringSlots() {
+		*slot = NullableStringValue(*c.CustomStringSlots()[i])
+	}
+
 	// Handle custom number fields
-	if c.CustomNumber1 != nil && !c.CustomNumber1.IsNull {
-		rfc.CustomNumber1 = &c.CustomNumber1.Float64
-	}
-	if c.CustomNumber2 != nil && !c.CustomNumber2.IsNull {
-		rfc.CustomNumber2 = &c.CustomNumber2.Float64
-	}
-	if c.CustomNumber3 != nil && !c.CustomNumber3.IsNull {
-		rfc.CustomNumber3 = &c.CustomNumber3.Float64
-	}
-	if c.CustomNumber4 != nil && !c.CustomNumber4.IsNull {
-		rfc.CustomNumber4 = &c.CustomNumber4.Float64
-	}
-	if c.CustomNumber5 != nil && !c.CustomNumber5.IsNull {
-		rfc.CustomNumber5 = &c.CustomNumber5.Float64
+	for i, slot := range rfc.customNumberSlots() {
+		if n := *c.CustomNumberSlots()[i]; n != nil && !n.IsNull {
+			*slot = &n.Float64
+		}
 	}
 
 	// Handle custom datetime fields
-	if c.CustomDatetime1 != nil && !c.CustomDatetime1.IsNull {
-		t := c.CustomDatetime1.Time.Format("2006-01-02T15:04:05Z07:00")
-		rfc.CustomDatetime1 = &t
-	}
-	if c.CustomDatetime2 != nil && !c.CustomDatetime2.IsNull {
-		t := c.CustomDatetime2.Time.Format("2006-01-02T15:04:05Z07:00")
-		rfc.CustomDatetime2 = &t
-	}
-	if c.CustomDatetime3 != nil && !c.CustomDatetime3.IsNull {
-		t := c.CustomDatetime3.Time.Format("2006-01-02T15:04:05Z07:00")
-		rfc.CustomDatetime3 = &t
-	}
-	if c.CustomDatetime4 != nil && !c.CustomDatetime4.IsNull {
-		t := c.CustomDatetime4.Time.Format("2006-01-02T15:04:05Z07:00")
-		rfc.CustomDatetime4 = &t
-	}
-	if c.CustomDatetime5 != nil && !c.CustomDatetime5.IsNull {
-		t := c.CustomDatetime5.Time.Format("2006-01-02T15:04:05Z07:00")
-		rfc.CustomDatetime5 = &t
+	for i, slot := range rfc.customDatetimeSlots() {
+		if nt := *c.CustomDatetimeSlots()[i]; nt != nil && !nt.IsNull {
+			t := nt.Time.Format("2006-01-02T15:04:05Z07:00")
+			*slot = &t
+		}
 	}
 
 	// Handle custom JSON fields

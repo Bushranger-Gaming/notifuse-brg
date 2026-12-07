@@ -169,13 +169,13 @@ func TestScanContact_ReadsTrackingConsentColumns(t *testing.T) {
 	for i := 0; i < 13; i++ { // external_id .. job_title
 		values = append(values, sql.NullString{})
 	}
-	for i := 0; i < 5; i++ { // custom_string
+	for i := 0; i < 15; i++ { // custom_string_1..15
 		values = append(values, sql.NullString{})
 	}
-	for i := 0; i < 5; i++ { // custom_number
+	for i := 0; i < 15; i++ { // custom_number_1..15
 		values = append(values, nil)
 	}
-	for i := 0; i < 5; i++ { // custom_datetime
+	for i := 0; i < 15; i++ { // custom_datetime_1..15
 		values = append(values, sql.NullTime{})
 	}
 	for i := 0; i < 5; i++ { // custom_json
