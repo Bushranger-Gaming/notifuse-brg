@@ -127,7 +127,9 @@ func TestAutomationRepository_Create(t *testing.T) {
 			automation.Name,
 			automation.Status,
 			automation.ListID,
-			sqlmock.AnyArg(), // trigger_config JSON
+			nil,                  // category: an automation without one stores NULL
+			pq.Array([]string{}), // tags: the column is NOT NULL, so no tags is an empty array
+			sqlmock.AnyArg(),     // trigger_config JSON
 			automation.TriggerSQL,
 			automation.RootNodeID,
 			sqlmock.AnyArg(), // nodes JSON
@@ -150,6 +152,8 @@ func TestAutomationRepository_Create(t *testing.T) {
 			automation.Name,
 			automation.Status,
 			automation.ListID,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(),
 			automation.TriggerSQL,
 			automation.RootNodeID,
@@ -185,10 +189,10 @@ func TestAutomationRepository_GetByID(t *testing.T) {
 
 	// Test successful retrieval (includes deleted_at IS NULL filter)
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 	}).AddRow(
-		automationID, workspaceID, "Test Automation", "draft", "list-123",
+		automationID, workspaceID, "Test Automation", "draft", "list-123", "Cross-sell", pq.StringArray{"bitstarz"},
 		triggerJSON, nil, "node-root", nodesJSON, statsJSON, now, now, nil, true,
 	)
 
@@ -203,6 +207,9 @@ func TestAutomationRepository_GetByID(t *testing.T) {
 	assert.Nil(t, automation.DeletedAt)
 	// exit_on_reply must be scanned into the right field (a true row must read back true).
 	assert.True(t, automation.ExitOnReply, "exit_on_reply must round-trip through the scan")
+	// So must the classification columns, which sit between list_id and trigger_config.
+	assert.Equal(t, "Cross-sell", automation.Category)
+	assert.Equal(t, []string{"bitstarz"}, automation.Tags)
 	assert.NoError(t, mock.ExpectationsWereMet())
 
 	// Test not found
@@ -254,13 +261,13 @@ func TestAutomationRepository_List(t *testing.T) {
 
 	// Test data query (includes deleted_at IS NULL)
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 	}).AddRow(
-		"auto-1", workspaceID, "Auto 1", "draft", "list-123",
+		"auto-1", workspaceID, "Auto 1", "draft", "list-123", nil, pq.StringArray{"on-hold"},
 		triggerJSON, nil, "node-1", nodesJSON, statsJSON, now, now, nil, false,
 	).AddRow(
-		"auto-2", workspaceID, "Auto 2", "live", "list-123",
+		"auto-2", workspaceID, "Auto 2", "live", "list-123", "Welcome", nil,
 		triggerJSON, nil, "node-2", nodesJSON, statsJSON, now, now, nil, true,
 	)
 
@@ -320,6 +327,8 @@ func TestAutomationRepository_Update(t *testing.T) {
 			automation.Name,
 			automation.Status,
 			automation.ListID,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // trigger_config JSON
 			automation.TriggerSQL,
 			automation.RootNodeID,
@@ -341,6 +350,8 @@ func TestAutomationRepository_Update(t *testing.T) {
 			automation.Name,
 			automation.Status,
 			automation.ListID,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // trigger_config JSON
 			automation.TriggerSQL,
 			automation.RootNodeID,
@@ -363,6 +374,8 @@ func TestAutomationRepository_Update(t *testing.T) {
 			automation.Name,
 			automation.Status,
 			automation.ListID,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // trigger_config JSON
 			automation.TriggerSQL,
 			automation.RootNodeID,
@@ -1210,6 +1223,8 @@ func TestAutomationRepository_CreateTx(t *testing.T) {
 			automation.Name,
 			automation.Status,
 			automation.ListID,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // trigger_config
 			automation.TriggerSQL,
 			automation.RootNodeID,
@@ -1251,10 +1266,10 @@ func TestAutomationRepository_GetByIDTx(t *testing.T) {
 
 	mock.ExpectBegin()
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 	}).AddRow(
-		automationID, workspaceID, "Test", "draft", "list-123",
+		automationID, workspaceID, "Test", "draft", "list-123", nil, nil,
 		triggerJSON, nil, "node-root", nodesJSON, statsJSON, now, now, nil, false,
 	)
 	mock.ExpectQuery("SELECT .* FROM automations WHERE.*deleted_at IS NULL").
@@ -1296,10 +1311,10 @@ func TestAutomationRepository_GetByID_JSONUnmarshalError(t *testing.T) {
 
 	// Invalid JSON for trigger_config
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 	}).AddRow(
-		automationID, workspaceID, "Test", "draft", "list-123",
+		automationID, workspaceID, "Test", "draft", "list-123", nil, nil,
 		"invalid json", nil, "node-root", "[]", "{}", now, now, nil, false,
 	)
 
@@ -1333,10 +1348,10 @@ func TestAutomationRepository_List_JSONUnmarshalError(t *testing.T) {
 
 	// Invalid JSON for trigger_config
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 	}).AddRow(
-		"auto-1", workspaceID, "Auto 1", "draft", "list-123",
+		"auto-1", workspaceID, "Auto 1", "draft", "list-123", nil, nil,
 		"invalid json", nil, "node-1", "[]", "{}", now, now, nil, false,
 	)
 
@@ -1471,6 +1486,8 @@ func TestAutomationRepository_Update_RowsAffectedError(t *testing.T) {
 			automation.Name,
 			automation.Status,
 			automation.ListID,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // trigger_config
 			automation.TriggerSQL,
 			automation.RootNodeID,
@@ -1662,10 +1679,10 @@ func TestAutomationRepository_List_ExcludesDeleted(t *testing.T) {
 
 	// Data query should include deleted_at IS NULL
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 	}).AddRow(
-		"auto-1", workspaceID, "Auto 1", "draft", "list-123",
+		"auto-1", workspaceID, "Auto 1", "draft", "list-123", nil, pq.StringArray{"on-hold"},
 		triggerJSON, nil, "node-1", nodesJSON, statsJSON, now, now, nil, false,
 	)
 
@@ -1710,13 +1727,13 @@ func TestAutomationRepository_List_IncludeDeleted(t *testing.T) {
 
 	// Data query should NOT filter by deleted_at
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 	}).AddRow(
-		"auto-1", workspaceID, "Auto 1", "draft", "list-123",
+		"auto-1", workspaceID, "Auto 1", "draft", "list-123", nil, pq.StringArray{"on-hold"},
 		triggerJSON, nil, "node-1", nodesJSON, statsJSON, now, now, nil, false,
 	).AddRow(
-		"auto-2", workspaceID, "Auto 2 (Deleted)", "draft", "list-123",
+		"auto-2", workspaceID, "Auto 2 (Deleted)", "draft", "list-123", nil, nil,
 		triggerJSON, nil, "node-2", nodesJSON, statsJSON, now, now, deletedAt, true,
 	)
 
@@ -1806,6 +1823,8 @@ func TestAutomationRepository_UpdateIfStatus(t *testing.T) {
 				automation.Name,
 				automation.Status,
 				automation.ListID,
+				sqlmock.AnyArg(), // category
+				sqlmock.AnyArg(), // tags
 				sqlmock.AnyArg(), // trigger_config JSON
 				automation.TriggerSQL,
 				automation.RootNodeID,
@@ -1915,7 +1934,7 @@ func TestAutomationRepository_UpdateIfStatus_RequiredLists(t *testing.T) {
 				sqlmock.AnyArg(),            // name
 				domain.AutomationStatusLive, // the status written
 				"list-own",
-				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				"auto-123", workspaceID,
 				domain.AutomationStatusPaused, // the status expected
 			).
@@ -2085,4 +2104,232 @@ func TestAutomationRepository_UpdateIfStatus_RequiredLists(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestAutomationRepository_List_QFilterIsParameterisedAndEscaped(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+
+	filter := domain.AutomationFilter{Q: "50% off_sale \\"}
+
+	// The term is a bound parameter, with its LIKE metacharacters escaped: a name
+	// containing % or _ matches itself instead of every name.
+	countRows := sqlmock.NewRows([]string{"count"}).AddRow(1)
+	mock.ExpectQuery("SELECT COUNT.*FROM automations.*name ILIKE .*").
+		WithArgs("workspace-123", "%50\\% off\\_sale \\\\%").
+		WillReturnRows(countRows)
+
+	rows := sqlmock.NewRows([]string{
+		"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
+		"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
+	}).AddRow(
+		"auto-1", "workspace-123", "Auto 50% off_sale \\", "draft", "list-123", nil, nil,
+		[]byte(`{"event_kind":"email.opened","frequency":"once"}`), nil, "node-1",
+		[]byte("[]"), []byte("{}"), time.Now(), time.Now(), nil, false,
+	)
+	mock.ExpectQuery("SELECT .*FROM automations.*name ILIKE .*").
+		WithArgs("workspace-123", "%50\\% off\\_sale \\\\%").
+		WillReturnRows(rows)
+
+	automations, count, err := repo.List(ctx, "workspace-123", filter)
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	require.Len(t, automations, 1)
+	assert.Equal(t, "Auto 50% off_sale \\", automations[0].Name)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAutomationRepository_List_CategoryFilter(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+
+	// The sentinel value selects automations with no category, which the schema stores
+	// as NULL.
+	countRows := sqlmock.NewRows([]string{"count"}).AddRow(1)
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*) FROM automations") + ".*category IS NULL").
+		WillReturnRows(countRows)
+	mock.ExpectQuery("SELECT .*FROM automations.*category IS NULL").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
+			"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
+		}).AddRow(
+			"auto-1", "workspace-123", "Auto 1", "draft", "list-123", nil, nil,
+			[]byte(`{"event_kind":"email.opened","frequency":"once"}`), nil, "node-1",
+			[]byte("[]"), []byte("{}"), time.Now(), time.Now(), nil, false,
+		))
+
+	automations, count, err := repo.List(ctx, "workspace-123", domain.AutomationFilter{Category: domain.AutomationNoCategory})
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	assert.Len(t, automations, 1)
+	assert.Empty(t, automations[0].Category)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	// Any other value is an exact match on a bound parameter.
+	mock.ExpectQuery("SELECT COUNT.*FROM automations.*category = .*").
+		WithArgs("Welcome", "workspace-123").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery("SELECT .*FROM automations.*category = .*").
+		WithArgs("Welcome", "workspace-123").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
+			"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
+		}))
+
+	automations, count, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Category: "Welcome"})
+	require.NoError(t, err)
+	assert.Equal(t, 0, count)
+	assert.Empty(t, automations)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAutomationRepository_List_TagsFilterMatchesAnyTag(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+
+	// tags && $n is array overlap: an automation carrying ANY of the filter's tags
+	// matches, and the tags reach the query as a bound array parameter.
+	mock.ExpectQuery("SELECT COUNT.*FROM automations.*tags && .*").
+		WithArgs("workspace-123", pq.Array([]string{"on-hold", "bitstarz"})).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery("SELECT .*FROM automations.*tags && .*").
+		WithArgs("workspace-123", pq.Array([]string{"on-hold", "bitstarz"})).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
+			"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
+		}).AddRow(
+			"auto-1", "workspace-123", "Auto 1", "draft", "list-123", "Cross-sell", pq.StringArray{"bitstarz"},
+			[]byte(`{"event_kind":"email.opened","frequency":"once"}`), nil, "node-1",
+			[]byte("[]"), []byte("{}"), time.Now(), time.Now(), nil, false,
+		).AddRow(
+			"auto-2", "workspace-123", "Auto 2", "live", "list-123", "Welcome", pq.StringArray{"on-hold"},
+			[]byte(`{"event_kind":"email.opened","frequency":"once"}`), nil, "node-2",
+			[]byte("[]"), []byte("{}"), time.Now(), time.Now(), nil, false,
+		))
+
+	automations, count, err := repo.List(ctx, "workspace-123", domain.AutomationFilter{Tags: []string{"on-hold", "bitstarz"}})
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+	require.Len(t, automations, 2)
+	assert.Equal(t, []string{"bitstarz"}, automations[0].Tags)
+	assert.Equal(t, []string{"on-hold"}, automations[1].Tags)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAutomationRepository_List_SortWhitelist(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+
+	expectEmptyList := func(orderBy string) {
+		mock.ExpectQuery("SELECT COUNT.*FROM automations").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery(regexp.QuoteMeta("SELECT id, workspace_id, name, status, list_id, category, tags, trigger_config, trigger_sql, root_node_id, nodes, stats, created_at, updated_at, deleted_at, exit_on_reply FROM automations") + ".*ORDER BY " + regexp.QuoteMeta(orderBy)).
+			WillReturnRows(sqlmock.NewRows([]string{
+				"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
+				"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
+			}))
+	}
+
+	expectEmptyList("name ASC") // no suffix: name ascends
+	_, _, err := repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "name"})
+	require.NoError(t, err)
+
+	expectEmptyList("name DESC")
+	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "name:desc"})
+	require.NoError(t, err)
+
+	expectEmptyList("updated_at DESC") // no suffix: recency columns descend
+	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "updated_at"})
+	require.NoError(t, err)
+
+	expectEmptyList("created_at ASC")
+	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "created_at:asc"})
+	require.NoError(t, err)
+
+	expectEmptyList("created_at DESC") // the default order when nothing is asked
+	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{})
+	require.NoError(t, err)
+
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	// An unknown sort never reaches the database, let alone the ORDER BY: the column is
+	// chosen from a fixed whitelist, and everything else is refused.
+	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "name; DROP TABLE automations"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid sort")
+	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "enrolled"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid sort")
+}
+
+func TestAutomationRepository_ListCategories(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+
+	// A NULL category is reported as "" so the dropdown can label it "No category",
+	// and the counts ignore soft-deleted automations.
+	mock.ExpectQuery("SELECT COALESCE.*COUNT.*FROM automations.*deleted_at IS NULL").
+		WillReturnRows(sqlmock.NewRows([]string{"category", "count"}).
+			AddRow("Welcome", 5).
+			AddRow("Cross-sell", 3).
+			AddRow("", 2))
+
+	categories, err := repo.ListCategories(ctx, "workspace-123")
+	require.NoError(t, err)
+	require.Len(t, categories, 3)
+	assert.Equal(t, domain.AutomationCategoryCount{Category: "Welcome", Count: 5}, categories[0])
+	assert.Equal(t, domain.AutomationCategoryCount{Category: "Cross-sell", Count: 3}, categories[1])
+	assert.Equal(t, domain.AutomationCategoryCount{Category: "", Count: 2}, categories[2])
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectQuery("SELECT COALESCE.*FROM automations").
+		WillReturnError(fmt.Errorf("database error"))
+	_, err = repo.ListCategories(ctx, "workspace-123")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to list automation categories")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAutomationRepository_CreateStoresCategoryAndTags(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	automation := createTestAutomation("auto-123", "workspace-123")
+	automation.Category = "Cross-sell"
+	automation.Tags = []string{"bitstarz", "cold"}
+
+	// A set category is stored as itself; tags are stored as the array.
+	mock.ExpectExec("INSERT INTO automations").
+		WithArgs(
+			automation.ID,
+			"workspace-123",
+			automation.Name,
+			automation.Status,
+			automation.ListID,
+			"Cross-sell",
+			pq.Array([]string{"bitstarz", "cold"}),
+			sqlmock.AnyArg(), // trigger_config JSON
+			automation.TriggerSQL,
+			automation.RootNodeID,
+			sqlmock.AnyArg(), // nodes JSON
+			sqlmock.AnyArg(), // stats JSON
+			sqlmock.AnyArg(), // created_at
+			sqlmock.AnyArg(), // updated_at
+			automation.ExitOnReply,
+		).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	require.NoError(t, repo.Create(ctx, "workspace-123", automation))
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

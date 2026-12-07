@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -47,6 +48,59 @@ func (r *AutomationRepository) getDB(ctx context.Context, workspaceID string) (*
 
 // psql is a Squirrel StatementBuilder configured for PostgreSQL
 var automationPsql = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
+
+// automationCategoryValue maps an automation's category to its stored form: an empty
+// category is a NULL, so the "no category" filter is a plain IS NULL and the aggregate
+// needs no special case for absent values.
+func automationCategoryValue(category string) interface{} {
+	if category == "" {
+		return nil
+	}
+	return category
+}
+
+// automationTagsValue maps an automation's tags to their stored form: an empty or absent
+// list is an empty array, because the column is NOT NULL.
+func automationTagsValue(tags []string) interface{} {
+	if tags == nil {
+		tags = []string{}
+	}
+	return pq.Array(tags)
+}
+
+// escapeAutomationLike escapes the LIKE metacharacters in a search term, so a name that
+// contains %, _ or a backslash matches itself and nothing else. The default LIKE escape
+// character in PostgreSQL is the backslash.
+func escapeAutomationLike(term string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(term)
+}
+
+// automationOrderBy resolves a whitelisted sort to its ORDER BY clause. The column comes
+// from a fixed map, so an unwhitelisted sort is an error rather than SQL. Without a
+// suffix, name and status ascend and the timestamp columns descend (recency first).
+func automationOrderBy(sort string) (string, error) {
+	if sort == "" {
+		return "created_at DESC", nil
+	}
+	column, direction, hasSuffix := strings.Cut(sort, ":")
+	if !hasSuffix {
+		switch column {
+		case "name", "status":
+			direction = "ASC"
+		default:
+			direction = "DESC"
+		}
+	} else {
+		direction = strings.ToUpper(direction)
+	}
+	switch column {
+	case "name", "updated_at", "status", "created_at":
+		return column + " " + direction, nil
+	default:
+		return "", fmt.Errorf("invalid sort: %s", sort)
+	}
+}
 
 // WithTransaction executes a function within a transaction
 // Note: For workspace-scoped operations, use workspaceRepo.GetConnection() first
@@ -93,12 +147,13 @@ func (r *AutomationRepository) CreateTx(ctx context.Context, tx *sql.Tx, workspa
 	query, args, err := automationPsql.
 		Insert("automations").
 		Columns(
-			"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+			"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 			"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "exit_on_reply",
 		).
 		Values(
 			automation.ID, workspaceID, automation.Name, automation.Status,
-			automation.ListID, triggerJSON, automation.TriggerSQL,
+			automation.ListID, automationCategoryValue(automation.Category), automationTagsValue(automation.Tags),
+			triggerJSON, automation.TriggerSQL,
 			automation.RootNodeID, nodesJSON, statsJSON, automation.CreatedAt, automation.UpdatedAt, automation.ExitOnReply,
 		).
 		ToSql()
@@ -137,7 +192,7 @@ func (r *AutomationRepository) GetByID(ctx context.Context, workspaceID, id stri
 func (r *AutomationRepository) GetByIDTx(ctx context.Context, tx *sql.Tx, workspaceID, id string) (*domain.Automation, error) {
 	query, args, err := automationPsql.
 		Select(
-			"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+			"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 			"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 		).
 		From("automations").
@@ -162,11 +217,13 @@ func (r *AutomationRepository) GetByIDTx(ctx context.Context, tx *sql.Tx, worksp
 
 	var automation domain.Automation
 	var triggerJSON, nodesJSON, statsJSON []byte
+	var category sql.NullString
+	var tags pq.StringArray
 	var deletedAt sql.NullTime
 
 	err = queryer.QueryRowContext(ctx, query, args...).Scan(
 		&automation.ID, &automation.WorkspaceID, &automation.Name, &automation.Status,
-		&automation.ListID, &triggerJSON, &automation.TriggerSQL, &automation.RootNodeID,
+		&automation.ListID, &category, &tags, &triggerJSON, &automation.TriggerSQL, &automation.RootNodeID,
 		&nodesJSON, &statsJSON, &automation.CreatedAt, &automation.UpdatedAt, &deletedAt, &automation.ExitOnReply,
 	)
 	if err == sql.ErrNoRows {
@@ -190,6 +247,8 @@ func (r *AutomationRepository) GetByIDTx(ctx context.Context, tx *sql.Tx, worksp
 		}
 	}
 
+	automation.Category = category.String
+	automation.Tags = tags
 	if deletedAt.Valid {
 		automation.DeletedAt = &deletedAt.Time
 	}
@@ -197,15 +256,9 @@ func (r *AutomationRepository) GetByIDTx(ctx context.Context, tx *sql.Tx, worksp
 	return &automation, nil
 }
 
-// List retrieves automations with filtering
-// Soft-deleted automations are excluded unless filter.IncludeDeleted is true
-func (r *AutomationRepository) List(ctx context.Context, workspaceID string, filter domain.AutomationFilter) ([]*domain.Automation, int, error) {
-	db, err := r.getDB(ctx, workspaceID)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get database connection: %w", err)
-	}
-
-	// Build base where clause
+// automationListWhere builds the WHERE clause the list's count and data queries share:
+// every predicate is a bound parameter, the LIKE pattern included.
+func automationListWhere(workspaceID string, filter domain.AutomationFilter) sq.Sqlizer {
 	whereClause := sq.Eq{"workspace_id": workspaceID}
 
 	if len(filter.Status) > 0 {
@@ -218,17 +271,52 @@ func (r *AutomationRepository) List(ctx context.Context, workspaceID string, fil
 	if filter.ListID != "" {
 		whereClause["list_id"] = filter.ListID
 	}
+	// The sentinel value selects the automations with no category, which the schema
+	// stores as NULL; a nil in a squirrel Eq is exactly IS NULL.
+	if filter.Category == domain.AutomationNoCategory {
+		whereClause["category"] = nil
+	} else if filter.Category != "" {
+		whereClause["category"] = filter.Category
+	}
+	conditions := []sq.Sqlizer{whereClause}
+	if filter.Q != "" {
+		// The pattern is a bound parameter; the LIKE metacharacters in it are escaped
+		// so a name containing % or _ matches itself.
+		conditions = append(conditions, sq.ILike{"name": "%" + escapeAutomationLike(filter.Q) + "%"})
+	}
+	if len(filter.Tags) > 0 {
+		// && is array overlap: an automation carrying ANY of the filter's tags matches.
+		conditions = append(conditions, sq.Expr("tags && ?", pq.Array(filter.Tags)))
+	}
 
 	// Exclude soft-deleted automations unless IncludeDeleted is set
 	if !filter.IncludeDeleted {
-		whereClause["deleted_at"] = nil
+		conditions = append(conditions, sq.Eq{"deleted_at": nil})
 	}
+
+	return sq.And(conditions)
+}
+
+// List retrieves automations with filtering
+// Soft-deleted automations are excluded unless filter.IncludeDeleted is true
+func (r *AutomationRepository) List(ctx context.Context, workspaceID string, filter domain.AutomationFilter) ([]*domain.Automation, int, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	orderBy, err := automationOrderBy(filter.Sort)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	where := automationListWhere(workspaceID, filter)
 
 	// Count query
 	countQuery, countArgs, err := automationPsql.
 		Select("COUNT(*)").
 		From("automations").
-		Where(whereClause).
+		Where(where).
 		ToSql()
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to build count query: %w", err)
@@ -242,12 +330,12 @@ func (r *AutomationRepository) List(ctx context.Context, workspaceID string, fil
 	// Data query
 	dataQuery := automationPsql.
 		Select(
-			"id", "workspace_id", "name", "status", "list_id", "trigger_config",
+			"id", "workspace_id", "name", "status", "list_id", "category", "tags", "trigger_config",
 			"trigger_sql", "root_node_id", "nodes", "stats", "created_at", "updated_at", "deleted_at", "exit_on_reply",
 		).
 		From("automations").
-		Where(whereClause).
-		OrderBy("created_at DESC")
+		Where(where).
+		OrderBy(orderBy)
 
 	if filter.Limit > 0 {
 		dataQuery = dataQuery.Limit(uint64(filter.Limit))
@@ -271,11 +359,13 @@ func (r *AutomationRepository) List(ctx context.Context, workspaceID string, fil
 	for rows.Next() {
 		var automation domain.Automation
 		var triggerJSON, nodesJSON, statsJSON []byte
+		var category sql.NullString
+		var tags pq.StringArray
 		var deletedAt sql.NullTime
 
 		err := rows.Scan(
 			&automation.ID, &automation.WorkspaceID, &automation.Name, &automation.Status,
-			&automation.ListID, &triggerJSON, &automation.TriggerSQL, &automation.RootNodeID,
+			&automation.ListID, &category, &tags, &triggerJSON, &automation.TriggerSQL, &automation.RootNodeID,
 			&nodesJSON, &statsJSON, &automation.CreatedAt, &automation.UpdatedAt, &deletedAt, &automation.ExitOnReply,
 		)
 		if err != nil {
@@ -296,6 +386,8 @@ func (r *AutomationRepository) List(ctx context.Context, workspaceID string, fil
 			}
 		}
 
+		automation.Category = category.String
+		automation.Tags = tags
 		if deletedAt.Valid {
 			automation.DeletedAt = &deletedAt.Time
 		}
@@ -308,6 +400,46 @@ func (r *AutomationRepository) List(ctx context.Context, workspaceID string, fil
 	}
 
 	return automations, count, nil
+}
+
+// ListCategories answers the distinct categories of the workspace's non-deleted
+// automations with their counts. A NULL category is reported as "".
+func (r *AutomationRepository) ListCategories(ctx context.Context, workspaceID string) ([]domain.AutomationCategoryCount, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	query, args, err := automationPsql.
+		Select("COALESCE(category, '')", "COUNT(*)").
+		From("automations").
+		Where(sq.Eq{"workspace_id": workspaceID, "deleted_at": nil}).
+		GroupBy("COALESCE(category, '')").
+		OrderBy("COUNT(*) DESC", "COALESCE(category, '') ASC").
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("failed to build query: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list automation categories: %w", err)
+	}
+	defer rows.Close()
+
+	var categories []domain.AutomationCategoryCount
+	for rows.Next() {
+		var entry domain.AutomationCategoryCount
+		if err := rows.Scan(&entry.Category, &entry.Count); err != nil {
+			return nil, fmt.Errorf("failed to scan automation category row: %w", err)
+		}
+		categories = append(categories, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating automation category rows: %w", err)
+	}
+
+	return categories, nil
 }
 
 // Update updates an automation
@@ -339,6 +471,8 @@ func automationUpdateBuilder(workspaceID string, automation *domain.Automation) 
 		Set("name", automation.Name).
 		Set("status", automation.Status).
 		Set("list_id", automation.ListID).
+		Set("category", automationCategoryValue(automation.Category)).
+		Set("tags", automationTagsValue(automation.Tags)).
 		Set("trigger_config", triggerJSON).
 		Set("trigger_sql", automation.TriggerSQL).
 		Set("root_node_id", automation.RootNodeID).
