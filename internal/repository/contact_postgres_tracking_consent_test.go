@@ -172,11 +172,12 @@ func TestBulkUpsertContacts_TrackingConsentMerge(t *testing.T) {
 
 func TestContactInsertArgs_CarryTheConsentColumns(t *testing.T) {
 	now := time.Now().UTC()
-	args := contactInsertArgs(&domain.Contact{
+	args, err := contactInsertArgs(&domain.Contact{
 		Email:                 "a@example.com",
 		TrackingOpensConsent:  &domain.NullableString{String: domain.TrackingConsentGranted},
 		TrackingConsentSource: &domain.NullableString{String: domain.TrackingConsentSourceAPI},
 	}, now)
+	require.NoError(t, err)
 	require.Len(t, args, len(strings.Split(contactInsertColumns, ",")), "one value per insert column")
 	require.Equal(t, contactInsertFieldCount, len(args), "one placeholder per value")
 	tail := args[len(args)-4:]

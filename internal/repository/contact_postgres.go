@@ -25,16 +25,21 @@ type contactRepository struct {
 // IMPORTANT: This order MUST match the ScanContact function in domain/contact.go.
 // Using explicit columns instead of SELECT * ensures consistent ordering
 // regardless of how columns were added to the table (CREATE TABLE vs ALTER TABLE).
-var contactColumns = []string{
-	"email", "external_id", "timezone", "language",
-	"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
-	"country", "postcode", "state", "job_title",
-	"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
-	"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
-	"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-	"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-	"created_at", "updated_at", "db_created_at", "db_updated_at",
-	"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+var contactColumns = buildContactColumns()
+
+// buildContactColumns lays out the fixed columns, then the custom field
+// families from the domain list, so the two cannot drift apart.
+func buildContactColumns() []string {
+	columns := []string{
+		"email", "external_id", "timezone", "language",
+		"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
+		"country", "postcode", "state", "job_title",
+	}
+	columns = append(columns, domain.CustomFieldColumnNames()...)
+	return append(columns,
+		"created_at", "updated_at", "db_created_at", "db_updated_at",
+		"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+	)
 }
 
 // contactColumnsWithPrefix returns contact columns prefixed with a table alias
@@ -46,33 +51,34 @@ func contactColumnsWithPrefix(prefix string) []string {
 	return cols
 }
 
-// contactInsertColumns is the column list every contacts INSERT writes, in the
-// order contactInsertArgs produces its values. db_created_at and db_updated_at
-// are absent on purpose: the schema defaults them.
-const contactInsertColumns = `email, external_id, timezone, language,
-		first_name, last_name, full_name, phone, address_line_1, address_line_2,
-		country, postcode, state, job_title,
-		custom_string_1, custom_string_2, custom_string_3, custom_string_4, custom_string_5,
-		custom_number_1, custom_number_2, custom_number_3, custom_number_4, custom_number_5,
-		custom_datetime_1, custom_datetime_2, custom_datetime_3, custom_datetime_4, custom_datetime_5,
-		custom_json_1, custom_json_2, custom_json_3, custom_json_4, custom_json_5,
-		created_at, updated_at,
-		tracking_opens_consent, tracking_clicks_consent, tracking_consent_updated_at, tracking_consent_source`
+// contactInsertColumnList is every column an INSERT names, in the order
+// contactInsertArgs produces its values. db_created_at and db_updated_at are
+// absent on purpose: the schema defaults them.
+var contactInsertColumnList = func() []string {
+	cols := make([]string, 0, len(contactColumns))
+	for _, col := range contactColumns {
+		if col == "db_created_at" || col == "db_updated_at" {
+			continue
+		}
+		cols = append(cols, col)
+	}
+	return cols
+}()
+
+// contactInsertColumns is the comma-joined form of contactInsertColumnList, for
+// the raw-SQL INSERTs.
+var contactInsertColumns = strings.Join(contactInsertColumnList, ", ")
 
 // contactInsertFieldCount is how many placeholders one contact occupies.
-const contactInsertFieldCount = 40
+var contactInsertFieldCount = len(contactInsertColumnList)
 
-// contactInsertArgs flattens a contact into contactInsertColumns order,
+// contactInsertArgs flattens a contact into contactInsertColumnList order,
 // defaulting the application-level timestamps to now when the caller left them
 // zero.
 //
-// Shared by BulkUpsertContacts and CreateContactIfAbsent. UpsertContact's INSERT
-// branch still hand-builds the same 40 columns and its own NullableX conversions
-// — behaviour-identical, but it means "add a column here and both paths get it"
-// holds for two of the three, so a new column still has to be added there by
-// hand. Folding it in is a worthwhile cleanup and a larger one than this change
-// should carry.
-func contactInsertArgs(contact *domain.Contact, now time.Time) []interface{} {
+// Shared by BulkUpsertContacts, CreateContactIfAbsent and UpsertContact's
+// INSERT branch, so a column added to contactColumns reaches all three at once.
+func contactInsertArgs(contact *domain.Contact, now time.Time) ([]interface{}, error) {
 	createdAt := now
 	if !contact.CreatedAt.IsZero() {
 		createdAt = contact.CreatedAt.UTC()
@@ -83,7 +89,7 @@ func contactInsertArgs(contact *domain.Contact, now time.Time) []interface{} {
 	}
 	opensConsent, clicksConsent, consentUpdatedAt, consentSource := trackingConsentInsertValues(contact, now)
 
-	return []interface{}{
+	args := []interface{}{
 		contact.Email,
 		contactToNullString(contact.ExternalID),
 		contactToNullString(contact.Timezone),
@@ -98,33 +104,57 @@ func contactInsertArgs(contact *domain.Contact, now time.Time) []interface{} {
 		contactToNullString(contact.Postcode),
 		contactToNullString(contact.State),
 		contactToNullString(contact.JobTitle),
-		contactToNullString(contact.CustomString1),
-		contactToNullString(contact.CustomString2),
-		contactToNullString(contact.CustomString3),
-		contactToNullString(contact.CustomString4),
-		contactToNullString(contact.CustomString5),
-		contactToNullFloat64(contact.CustomNumber1),
-		contactToNullFloat64(contact.CustomNumber2),
-		contactToNullFloat64(contact.CustomNumber3),
-		contactToNullFloat64(contact.CustomNumber4),
-		contactToNullFloat64(contact.CustomNumber5),
-		contactToNullTime(contact.CustomDatetime1),
-		contactToNullTime(contact.CustomDatetime2),
-		contactToNullTime(contact.CustomDatetime3),
-		contactToNullTime(contact.CustomDatetime4),
-		contactToNullTime(contact.CustomDatetime5),
-		contactToNullJSON(contact.CustomJSON1),
-		contactToNullJSON(contact.CustomJSON2),
-		contactToNullJSON(contact.CustomJSON3),
-		contactToNullJSON(contact.CustomJSON4),
-		contactToNullJSON(contact.CustomJSON5),
+	}
+	for _, slot := range contact.CustomStringSlots() {
+		args = append(args, contactToNullString(*slot))
+	}
+	for _, slot := range contact.CustomNumberSlots() {
+		args = append(args, contactToNullFloat64(*slot))
+	}
+	for _, slot := range contact.CustomDatetimeSlots() {
+		args = append(args, contactToNullTime(*slot))
+	}
+	for i, slot := range contact.CustomJSONSlots() {
+		value, err := contactToNullJSONStrict(*slot)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal custom_json_%d: %w", i+1, err)
+		}
+		args = append(args, value)
+	}
+	return append(args,
 		createdAt,
 		updatedAt,
 		opensConsent,
 		clicksConsent,
 		consentUpdatedAt,
 		consentSource,
+	), nil
+}
+
+// contactUpdateMap pairs every column UpsertContact's UPDATE writes with the
+// merged contact's value: the same flattening contactInsertArgs does for an
+// INSERT, minus the key (which never changes), created_at (a stored date the
+// update keeps) and updated_at (stamped by the caller). The consent columns
+// are read straight off the merged contact rather than through the insert
+// helper, whose fallback would date a consent that was never touched.
+func contactUpdateMap(c *domain.Contact) (map[string]interface{}, error) {
+	values, err := contactInsertArgs(c, time.Time{})
+	if err != nil {
+		return nil, err
 	}
+	updateMap := make(map[string]interface{}, len(contactInsertColumnList))
+	for i, column := range contactInsertColumnList {
+		switch column {
+		case "email", "created_at", "updated_at":
+			continue
+		}
+		updateMap[column] = values[i]
+	}
+	updateMap["tracking_opens_consent"] = contactToNullString(c.TrackingOpensConsent)
+	updateMap["tracking_clicks_consent"] = contactToNullString(c.TrackingClicksConsent)
+	updateMap["tracking_consent_updated_at"] = contactToNullTime(c.TrackingConsentUpdatedAt)
+	updateMap["tracking_consent_source"] = contactToNullString(c.TrackingConsentSource)
+	return updateMap, nil
 }
 
 // trackingConsentInsertValues returns the four consent columns of a new
@@ -657,313 +687,20 @@ func (r *contactRepository) UpsertContact(ctx context.Context, workspaceID strin
 		contact.DBCreatedAt = now
 		contact.DBUpdatedAt = now
 
-		// Convert domain nullable types to SQL nullable types
-		var externalIDSQL, timezoneSQL, languageSQL sql.NullString
-		var firstNameSQL, lastNameSQL, fullNameSQL, phoneSQL, addressLine1SQL, addressLine2SQL sql.NullString
-		var countrySQL, postcodeSQL, stateSQL, jobTitleSQL sql.NullString
-		var customString1SQL, customString2SQL, customString3SQL, customString4SQL, customString5SQL sql.NullString
-		var customNumber1SQL, customNumber2SQL, customNumber3SQL, customNumber4SQL, customNumber5SQL sql.NullFloat64
-		var customDatetime1SQL, customDatetime2SQL, customDatetime3SQL, customDatetime4SQL, customDatetime5SQL sql.NullTime
-		var customJSON1SQL, customJSON2SQL, customJSON3SQL, customJSON4SQL, customJSON5SQL sql.NullString
-
-		// String fields
-		if contact.ExternalID != nil {
-			if !contact.ExternalID.IsNull {
-				externalIDSQL = sql.NullString{String: contact.ExternalID.String, Valid: true}
-			} else {
-				externalIDSQL = sql.NullString{Valid: false}
-			}
+		// The INSERT shares contactInsertArgs with the bulk paths: one column
+		// list and one flattening, so a custom field added to contactColumns
+		// reaches every writer. UpsertContact also writes the db timestamps
+		// explicitly, which the bulk paths leave to their schema defaults.
+		insertColumns := append(append([]string{}, contactInsertColumnList...), "db_created_at", "db_updated_at")
+		insertValuesHead, err := contactInsertArgs(contact, now)
+		if err != nil {
+			return false, err
 		}
-		if contact.Timezone != nil {
-			if !contact.Timezone.IsNull {
-				timezoneSQL = sql.NullString{String: contact.Timezone.String, Valid: true}
-			} else {
-				timezoneSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.Language != nil {
-			if !contact.Language.IsNull {
-				languageSQL = sql.NullString{String: contact.Language.String, Valid: true}
-			} else {
-				languageSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.FirstName != nil {
-			if !contact.FirstName.IsNull {
-				firstNameSQL = sql.NullString{String: contact.FirstName.String, Valid: true}
-			} else {
-				firstNameSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.LastName != nil {
-			if !contact.LastName.IsNull {
-				lastNameSQL = sql.NullString{String: contact.LastName.String, Valid: true}
-			} else {
-				lastNameSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.FullName != nil {
-			if !contact.FullName.IsNull {
-				fullNameSQL = sql.NullString{String: contact.FullName.String, Valid: true}
-			} else {
-				fullNameSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.Phone != nil {
-			if !contact.Phone.IsNull {
-				phoneSQL = sql.NullString{String: contact.Phone.String, Valid: true}
-			} else {
-				phoneSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.AddressLine1 != nil {
-			if !contact.AddressLine1.IsNull {
-				addressLine1SQL = sql.NullString{String: contact.AddressLine1.String, Valid: true}
-			} else {
-				addressLine1SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.AddressLine2 != nil {
-			if !contact.AddressLine2.IsNull {
-				addressLine2SQL = sql.NullString{String: contact.AddressLine2.String, Valid: true}
-			} else {
-				addressLine2SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.Country != nil {
-			if !contact.Country.IsNull {
-				countrySQL = sql.NullString{String: contact.Country.String, Valid: true}
-			} else {
-				countrySQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.Postcode != nil {
-			if !contact.Postcode.IsNull {
-				postcodeSQL = sql.NullString{String: contact.Postcode.String, Valid: true}
-			} else {
-				postcodeSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.State != nil {
-			if !contact.State.IsNull {
-				stateSQL = sql.NullString{String: contact.State.String, Valid: true}
-			} else {
-				stateSQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.JobTitle != nil {
-			if !contact.JobTitle.IsNull {
-				jobTitleSQL = sql.NullString{String: contact.JobTitle.String, Valid: true}
-			} else {
-				jobTitleSQL = sql.NullString{Valid: false}
-			}
-		}
-
-		// Custom string fields
-		if contact.CustomString1 != nil {
-			if !contact.CustomString1.IsNull {
-				customString1SQL = sql.NullString{String: contact.CustomString1.String, Valid: true}
-			} else {
-				customString1SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomString2 != nil {
-			if !contact.CustomString2.IsNull {
-				customString2SQL = sql.NullString{String: contact.CustomString2.String, Valid: true}
-			} else {
-				customString2SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomString3 != nil {
-			if !contact.CustomString3.IsNull {
-				customString3SQL = sql.NullString{String: contact.CustomString3.String, Valid: true}
-			} else {
-				customString3SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomString4 != nil {
-			if !contact.CustomString4.IsNull {
-				customString4SQL = sql.NullString{String: contact.CustomString4.String, Valid: true}
-			} else {
-				customString4SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomString5 != nil {
-			if !contact.CustomString5.IsNull {
-				customString5SQL = sql.NullString{String: contact.CustomString5.String, Valid: true}
-			} else {
-				customString5SQL = sql.NullString{Valid: false}
-			}
-		}
-
-		// Custom number fields
-		if contact.CustomNumber1 != nil {
-			if !contact.CustomNumber1.IsNull {
-				customNumber1SQL = sql.NullFloat64{Float64: contact.CustomNumber1.Float64, Valid: true}
-			} else {
-				customNumber1SQL = sql.NullFloat64{Valid: false}
-			}
-		}
-		if contact.CustomNumber2 != nil {
-			if !contact.CustomNumber2.IsNull {
-				customNumber2SQL = sql.NullFloat64{Float64: contact.CustomNumber2.Float64, Valid: true}
-			} else {
-				customNumber2SQL = sql.NullFloat64{Valid: false}
-			}
-		}
-		if contact.CustomNumber3 != nil {
-			if !contact.CustomNumber3.IsNull {
-				customNumber3SQL = sql.NullFloat64{Float64: contact.CustomNumber3.Float64, Valid: true}
-			} else {
-				customNumber3SQL = sql.NullFloat64{Valid: false}
-			}
-		}
-		if contact.CustomNumber4 != nil {
-			if !contact.CustomNumber4.IsNull {
-				customNumber4SQL = sql.NullFloat64{Float64: contact.CustomNumber4.Float64, Valid: true}
-			} else {
-				customNumber4SQL = sql.NullFloat64{Valid: false}
-			}
-		}
-		if contact.CustomNumber5 != nil {
-			if !contact.CustomNumber5.IsNull {
-				customNumber5SQL = sql.NullFloat64{Float64: contact.CustomNumber5.Float64, Valid: true}
-			} else {
-				customNumber5SQL = sql.NullFloat64{Valid: false}
-			}
-		}
-
-		// Custom datetime fields
-		if contact.CustomDatetime1 != nil {
-			if !contact.CustomDatetime1.IsNull {
-				customDatetime1SQL = sql.NullTime{Time: contact.CustomDatetime1.Time, Valid: true}
-			} else {
-				customDatetime1SQL = sql.NullTime{Valid: false}
-			}
-		}
-		if contact.CustomDatetime2 != nil {
-			if !contact.CustomDatetime2.IsNull {
-				customDatetime2SQL = sql.NullTime{Time: contact.CustomDatetime2.Time, Valid: true}
-			} else {
-				customDatetime2SQL = sql.NullTime{Valid: false}
-			}
-		}
-		if contact.CustomDatetime3 != nil {
-			if !contact.CustomDatetime3.IsNull {
-				customDatetime3SQL = sql.NullTime{Time: contact.CustomDatetime3.Time, Valid: true}
-			} else {
-				customDatetime3SQL = sql.NullTime{Valid: false}
-			}
-		}
-		if contact.CustomDatetime4 != nil {
-			if !contact.CustomDatetime4.IsNull {
-				customDatetime4SQL = sql.NullTime{Time: contact.CustomDatetime4.Time, Valid: true}
-			} else {
-				customDatetime4SQL = sql.NullTime{Valid: false}
-			}
-		}
-		if contact.CustomDatetime5 != nil {
-			if !contact.CustomDatetime5.IsNull {
-				customDatetime5SQL = sql.NullTime{Time: contact.CustomDatetime5.Time, Valid: true}
-			} else {
-				customDatetime5SQL = sql.NullTime{Valid: false}
-			}
-		}
-
-		// Custom JSON fields
-		if contact.CustomJSON1 != nil {
-			if !contact.CustomJSON1.IsNull {
-				jsonBytes, err := json.Marshal(contact.CustomJSON1.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_1: %w", err)
-				}
-				customJSON1SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			} else {
-				customJSON1SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomJSON2 != nil {
-			if !contact.CustomJSON2.IsNull {
-				jsonBytes, err := json.Marshal(contact.CustomJSON2.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_2: %w", err)
-				}
-				customJSON2SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			} else {
-				customJSON2SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomJSON3 != nil {
-			if !contact.CustomJSON3.IsNull {
-				jsonBytes, err := json.Marshal(contact.CustomJSON3.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_3: %w", err)
-				}
-				customJSON3SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			} else {
-				customJSON3SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomJSON4 != nil {
-			if !contact.CustomJSON4.IsNull {
-				jsonBytes, err := json.Marshal(contact.CustomJSON4.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_4: %w", err)
-				}
-				customJSON4SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			} else {
-				customJSON4SQL = sql.NullString{Valid: false}
-			}
-		}
-		if contact.CustomJSON5 != nil {
-			if !contact.CustomJSON5.IsNull {
-				jsonBytes, err := json.Marshal(contact.CustomJSON5.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_5: %w", err)
-				}
-				customJSON5SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			} else {
-				customJSON5SQL = sql.NullString{Valid: false}
-			}
-		}
-
-		opensConsentSQL, clicksConsentSQL, consentUpdatedAtSQL, consentSourceSQL := trackingConsentInsertValues(contact, now)
-
-		// Build insert query using squirrel
-		// Note: We include all columns in one call to avoid misalignment issues
-		createdAtValue := contact.CreatedAt
-		if createdAtValue.IsZero() {
-			createdAtValue = contact.DBCreatedAt // Use db timestamp if not provided
-		}
-		updatedAtValue := contact.UpdatedAt
-		if updatedAtValue.IsZero() {
-			updatedAtValue = contact.DBUpdatedAt // Use db timestamp if not provided
-		}
+		insertValues := append(insertValuesHead, contact.DBCreatedAt, contact.DBUpdatedAt)
 
 		insertBuilder := psql.Insert("contacts").
-			Columns(
-				"email", "external_id", "timezone", "language",
-				"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
-				"country", "postcode", "state", "job_title",
-				"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
-				"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
-				"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-				"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-				"created_at", "updated_at", "db_created_at", "db_updated_at",
-				"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
-			).
-			Values(
-				contact.Email, externalIDSQL, timezoneSQL, languageSQL,
-				firstNameSQL, lastNameSQL, fullNameSQL, phoneSQL, addressLine1SQL, addressLine2SQL,
-				countrySQL, postcodeSQL, stateSQL, jobTitleSQL,
-				customString1SQL, customString2SQL, customString3SQL, customString4SQL, customString5SQL,
-				customNumber1SQL, customNumber2SQL, customNumber3SQL, customNumber4SQL, customNumber5SQL,
-				customDatetime1SQL, customDatetime2SQL, customDatetime3SQL, customDatetime4SQL, customDatetime5SQL,
-				customJSON1SQL, customJSON2SQL, customJSON3SQL, customJSON4SQL, customJSON5SQL,
-				createdAtValue.UTC(), updatedAtValue.UTC(), contact.DBCreatedAt, contact.DBUpdatedAt,
-				opensConsentSQL, clicksConsentSQL, consentUpdatedAtSQL, consentSourceSQL,
-			)
-
+			Columns(insertColumns...).
+			Values(insertValues...)
 		insertQuery, insertArgs, err := insertBuilder.ToSql()
 		if err != nil {
 			return false, fmt.Errorf("failed to build insert query: %w", err)
@@ -995,254 +732,13 @@ func (r *contactRepository) UpsertContact(ctx context.Context, workspaceID strin
 		existingContact.Merge(contact)
 		settleTrackingConsentUpdate(existingContact, storedConsent, contact, existingContact.DBUpdatedAt)
 
-		// Convert domain nullable types to SQL nullable types for the update
-		var externalIDSQL, timezoneSQL, languageSQL sql.NullString
-		var firstNameSQL, lastNameSQL, fullNameSQL, phoneSQL, addressLine1SQL, addressLine2SQL sql.NullString
-		var countrySQL, postcodeSQL, stateSQL, jobTitleSQL sql.NullString
-		var customString1SQL, customString2SQL, customString3SQL, customString4SQL, customString5SQL sql.NullString
-		var customNumber1SQL, customNumber2SQL, customNumber3SQL, customNumber4SQL, customNumber5SQL sql.NullFloat64
-		var customDatetime1SQL, customDatetime2SQL, customDatetime3SQL, customDatetime4SQL, customDatetime5SQL sql.NullTime
-		var customJSON1SQL, customJSON2SQL, customJSON3SQL, customJSON4SQL, customJSON5SQL sql.NullString
-
-		// Convert external ID, timezone, language
-		if existingContact.ExternalID != nil {
-			if !existingContact.ExternalID.IsNull {
-				externalIDSQL = sql.NullString{String: existingContact.ExternalID.String, Valid: true}
-			}
+		// The whole merged row is written back: a field the update did not name
+		// keeps its stored value, an explicit null clears it.
+		updateMap, err := contactUpdateMap(existingContact)
+		if err != nil {
+			return false, err
 		}
-		if existingContact.Timezone != nil {
-			if !existingContact.Timezone.IsNull {
-				timezoneSQL = sql.NullString{String: existingContact.Timezone.String, Valid: true}
-			}
-		}
-		if existingContact.Language != nil {
-			if !existingContact.Language.IsNull {
-				languageSQL = sql.NullString{String: existingContact.Language.String, Valid: true}
-			}
-		}
-
-		// Convert string fields
-		if existingContact.FirstName != nil {
-			if !existingContact.FirstName.IsNull {
-				firstNameSQL = sql.NullString{String: existingContact.FirstName.String, Valid: true}
-			}
-		}
-		if existingContact.LastName != nil {
-			if !existingContact.LastName.IsNull {
-				lastNameSQL = sql.NullString{String: existingContact.LastName.String, Valid: true}
-			}
-		}
-		if existingContact.FullName != nil {
-			if !existingContact.FullName.IsNull {
-				fullNameSQL = sql.NullString{String: existingContact.FullName.String, Valid: true}
-			}
-		}
-		if existingContact.Phone != nil {
-			if !existingContact.Phone.IsNull {
-				phoneSQL = sql.NullString{String: existingContact.Phone.String, Valid: true}
-			}
-		}
-		if existingContact.AddressLine1 != nil {
-			if !existingContact.AddressLine1.IsNull {
-				addressLine1SQL = sql.NullString{String: existingContact.AddressLine1.String, Valid: true}
-			}
-		}
-		if existingContact.AddressLine2 != nil {
-			if !existingContact.AddressLine2.IsNull {
-				addressLine2SQL = sql.NullString{String: existingContact.AddressLine2.String, Valid: true}
-			}
-		}
-		if existingContact.Country != nil {
-			if !existingContact.Country.IsNull {
-				countrySQL = sql.NullString{String: existingContact.Country.String, Valid: true}
-			}
-		}
-		if existingContact.Postcode != nil {
-			if !existingContact.Postcode.IsNull {
-				postcodeSQL = sql.NullString{String: existingContact.Postcode.String, Valid: true}
-			}
-		}
-		if existingContact.State != nil {
-			if !existingContact.State.IsNull {
-				stateSQL = sql.NullString{String: existingContact.State.String, Valid: true}
-			}
-		}
-		if existingContact.JobTitle != nil {
-			if !existingContact.JobTitle.IsNull {
-				jobTitleSQL = sql.NullString{String: existingContact.JobTitle.String, Valid: true}
-			}
-		}
-
-		// Convert custom string fields
-		if existingContact.CustomString1 != nil {
-			if !existingContact.CustomString1.IsNull {
-				customString1SQL = sql.NullString{String: existingContact.CustomString1.String, Valid: true}
-			}
-		}
-		if existingContact.CustomString2 != nil {
-			if !existingContact.CustomString2.IsNull {
-				customString2SQL = sql.NullString{String: existingContact.CustomString2.String, Valid: true}
-			}
-		}
-		if existingContact.CustomString3 != nil {
-			if !existingContact.CustomString3.IsNull {
-				customString3SQL = sql.NullString{String: existingContact.CustomString3.String, Valid: true}
-			}
-		}
-		if existingContact.CustomString4 != nil {
-			if !existingContact.CustomString4.IsNull {
-				customString4SQL = sql.NullString{String: existingContact.CustomString4.String, Valid: true}
-			}
-		}
-		if existingContact.CustomString5 != nil {
-			if !existingContact.CustomString5.IsNull {
-				customString5SQL = sql.NullString{String: existingContact.CustomString5.String, Valid: true}
-			}
-		}
-
-		// Convert custom number fields
-		if existingContact.CustomNumber1 != nil {
-			if !existingContact.CustomNumber1.IsNull {
-				customNumber1SQL = sql.NullFloat64{Float64: existingContact.CustomNumber1.Float64, Valid: true}
-			}
-		}
-		if existingContact.CustomNumber2 != nil {
-			if !existingContact.CustomNumber2.IsNull {
-				customNumber2SQL = sql.NullFloat64{Float64: existingContact.CustomNumber2.Float64, Valid: true}
-			}
-		}
-		if existingContact.CustomNumber3 != nil {
-			if !existingContact.CustomNumber3.IsNull {
-				customNumber3SQL = sql.NullFloat64{Float64: existingContact.CustomNumber3.Float64, Valid: true}
-			}
-		}
-		if existingContact.CustomNumber4 != nil {
-			if !existingContact.CustomNumber4.IsNull {
-				customNumber4SQL = sql.NullFloat64{Float64: existingContact.CustomNumber4.Float64, Valid: true}
-			}
-		}
-		if existingContact.CustomNumber5 != nil {
-			if !existingContact.CustomNumber5.IsNull {
-				customNumber5SQL = sql.NullFloat64{Float64: existingContact.CustomNumber5.Float64, Valid: true}
-			}
-		}
-
-		// Convert custom datetime fields
-		if existingContact.CustomDatetime1 != nil {
-			if !existingContact.CustomDatetime1.IsNull {
-				customDatetime1SQL = sql.NullTime{Time: existingContact.CustomDatetime1.Time, Valid: true}
-			}
-		}
-		if existingContact.CustomDatetime2 != nil {
-			if !existingContact.CustomDatetime2.IsNull {
-				customDatetime2SQL = sql.NullTime{Time: existingContact.CustomDatetime2.Time, Valid: true}
-			}
-		}
-		if existingContact.CustomDatetime3 != nil {
-			if !existingContact.CustomDatetime3.IsNull {
-				customDatetime3SQL = sql.NullTime{Time: existingContact.CustomDatetime3.Time, Valid: true}
-			}
-		}
-		if existingContact.CustomDatetime4 != nil {
-			if !existingContact.CustomDatetime4.IsNull {
-				customDatetime4SQL = sql.NullTime{Time: existingContact.CustomDatetime4.Time, Valid: true}
-			}
-		}
-		if existingContact.CustomDatetime5 != nil {
-			if !existingContact.CustomDatetime5.IsNull {
-				customDatetime5SQL = sql.NullTime{Time: existingContact.CustomDatetime5.Time, Valid: true}
-			}
-		}
-
-		// Convert JSON fields
-		if existingContact.CustomJSON1 != nil {
-			if !existingContact.CustomJSON1.IsNull {
-				jsonBytes, err := json.Marshal(existingContact.CustomJSON1.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_1: %w", err)
-				}
-				customJSON1SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			}
-		}
-		if existingContact.CustomJSON2 != nil {
-			if !existingContact.CustomJSON2.IsNull {
-				jsonBytes, err := json.Marshal(existingContact.CustomJSON2.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_2: %w", err)
-				}
-				customJSON2SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			}
-		}
-		if existingContact.CustomJSON3 != nil {
-			if !existingContact.CustomJSON3.IsNull {
-				jsonBytes, err := json.Marshal(existingContact.CustomJSON3.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_3: %w", err)
-				}
-				customJSON3SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			}
-		}
-		if existingContact.CustomJSON4 != nil {
-			if !existingContact.CustomJSON4.IsNull {
-				jsonBytes, err := json.Marshal(existingContact.CustomJSON4.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_4: %w", err)
-				}
-				customJSON4SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			}
-		}
-		if existingContact.CustomJSON5 != nil {
-			if !existingContact.CustomJSON5.IsNull {
-				jsonBytes, err := json.Marshal(existingContact.CustomJSON5.Data)
-				if err != nil {
-					return false, fmt.Errorf("failed to marshal custom_json_5: %w", err)
-				}
-				customJSON5SQL = sql.NullString{String: string(jsonBytes), Valid: true}
-			}
-		}
-
-		// Build update query using squirrel
-		updateMap := sq.Eq{
-			"external_id":       externalIDSQL,
-			"timezone":          timezoneSQL,
-			"language":          languageSQL,
-			"first_name":        firstNameSQL,
-			"last_name":         lastNameSQL,
-			"full_name":         fullNameSQL,
-			"phone":             phoneSQL,
-			"address_line_1":    addressLine1SQL,
-			"address_line_2":    addressLine2SQL,
-			"country":           countrySQL,
-			"postcode":          postcodeSQL,
-			"state":             stateSQL,
-			"job_title":         jobTitleSQL,
-			"custom_string_1":   customString1SQL,
-			"custom_string_2":   customString2SQL,
-			"custom_string_3":   customString3SQL,
-			"custom_string_4":   customString4SQL,
-			"custom_string_5":   customString5SQL,
-			"custom_number_1":   customNumber1SQL,
-			"custom_number_2":   customNumber2SQL,
-			"custom_number_3":   customNumber3SQL,
-			"custom_number_4":   customNumber4SQL,
-			"custom_number_5":   customNumber5SQL,
-			"custom_datetime_1": customDatetime1SQL,
-			"custom_datetime_2": customDatetime2SQL,
-			"custom_datetime_3": customDatetime3SQL,
-			"custom_datetime_4": customDatetime4SQL,
-			"custom_datetime_5": customDatetime5SQL,
-			"custom_json_1":     customJSON1SQL,
-			"custom_json_2":     customJSON2SQL,
-			"custom_json_3":     customJSON3SQL,
-			"custom_json_4":     customJSON4SQL,
-			"custom_json_5":     customJSON5SQL,
-			"db_updated_at":     existingContact.DBUpdatedAt,
-
-			"tracking_opens_consent":      contactToNullString(existingContact.TrackingOpensConsent),
-			"tracking_clicks_consent":     contactToNullString(existingContact.TrackingClicksConsent),
-			"tracking_consent_updated_at": contactToNullTime(existingContact.TrackingConsentUpdatedAt),
-			"tracking_consent_source":     contactToNullString(existingContact.TrackingConsentSource),
-		}
+		updateMap["db_updated_at"] = existingContact.DBUpdatedAt
 
 		// Always update updated_at to current time for updates
 		// If the incoming contact provided an updated_at, use it; otherwise use NOW()
@@ -1295,6 +791,19 @@ func contactToNullTime(n *domain.NullableTime) sql.NullTime {
 		return sql.NullTime{Time: n.Time, Valid: true}
 	}
 	return sql.NullTime{Valid: false}
+}
+
+// contactToNullJSONStrict is contactToNullJSON with the marshal error
+// reported rather than swallowed, for the writers that answer it.
+func contactToNullJSONStrict(n *domain.NullableJSON) (sql.NullString, error) {
+	if n != nil && !n.IsNull {
+		jsonBytes, err := json.Marshal(n.Data)
+		if err != nil {
+			return sql.NullString{}, err
+		}
+		return sql.NullString{String: string(jsonBytes), Valid: true}, nil
+	}
+	return sql.NullString{}, nil
 }
 
 func contactToNullJSON(n *domain.NullableJSON) sql.NullString {
@@ -1359,7 +868,11 @@ func (r *contactRepository) CreateContactIfAbsent(ctx context.Context, workspace
 	) VALUES (` + strings.Join(placeholders, ", ") + `)
 	ON CONFLICT (email) DO NOTHING`
 
-	result, err := workspaceDB.ExecContext(ctx, query, contactInsertArgs(contact, time.Now().UTC())...)
+	args, err := contactInsertArgs(contact, time.Now().UTC())
+	if err != nil {
+		return false, err
+	}
+	result, err := workspaceDB.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, fmt.Errorf("failed to create contact: %w", err)
 	}
@@ -1426,7 +939,11 @@ func (r *contactRepository) BulkUpsertContacts(ctx context.Context, workspaceID 
 		queryBuilder.WriteString(")")
 
 		// Note: db_created_at and db_updated_at are NOT included - they have DEFAULT CURRENT_TIMESTAMP in the schema
-		args = append(args, contactInsertArgs(contact, now)...)
+		contactArgs, err := contactInsertArgs(contact, now)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, contactArgs...)
 		if !contact.CreatedAt.IsZero() {
 			suppliedCreatedAt = append(suppliedCreatedAt, contact.Email)
 		}
@@ -1460,26 +977,15 @@ func (r *contactRepository) BulkUpsertContacts(ctx context.Context, workspaceID 
 		postcode = CASE WHEN EXCLUDED.postcode IS NOT NULL THEN EXCLUDED.postcode ELSE contacts.postcode END,
 		state = CASE WHEN EXCLUDED.state IS NOT NULL THEN EXCLUDED.state ELSE contacts.state END,
 		job_title = CASE WHEN EXCLUDED.job_title IS NOT NULL THEN EXCLUDED.job_title ELSE contacts.job_title END,
-		custom_string_1 = CASE WHEN EXCLUDED.custom_string_1 IS NOT NULL THEN EXCLUDED.custom_string_1 ELSE contacts.custom_string_1 END,
-		custom_string_2 = CASE WHEN EXCLUDED.custom_string_2 IS NOT NULL THEN EXCLUDED.custom_string_2 ELSE contacts.custom_string_2 END,
-		custom_string_3 = CASE WHEN EXCLUDED.custom_string_3 IS NOT NULL THEN EXCLUDED.custom_string_3 ELSE contacts.custom_string_3 END,
-		custom_string_4 = CASE WHEN EXCLUDED.custom_string_4 IS NOT NULL THEN EXCLUDED.custom_string_4 ELSE contacts.custom_string_4 END,
-		custom_string_5 = CASE WHEN EXCLUDED.custom_string_5 IS NOT NULL THEN EXCLUDED.custom_string_5 ELSE contacts.custom_string_5 END,
-		custom_number_1 = CASE WHEN EXCLUDED.custom_number_1 IS NOT NULL THEN EXCLUDED.custom_number_1 ELSE contacts.custom_number_1 END,
-		custom_number_2 = CASE WHEN EXCLUDED.custom_number_2 IS NOT NULL THEN EXCLUDED.custom_number_2 ELSE contacts.custom_number_2 END,
-		custom_number_3 = CASE WHEN EXCLUDED.custom_number_3 IS NOT NULL THEN EXCLUDED.custom_number_3 ELSE contacts.custom_number_3 END,
-		custom_number_4 = CASE WHEN EXCLUDED.custom_number_4 IS NOT NULL THEN EXCLUDED.custom_number_4 ELSE contacts.custom_number_4 END,
-		custom_number_5 = CASE WHEN EXCLUDED.custom_number_5 IS NOT NULL THEN EXCLUDED.custom_number_5 ELSE contacts.custom_number_5 END,
-		custom_datetime_1 = CASE WHEN EXCLUDED.custom_datetime_1 IS NOT NULL THEN EXCLUDED.custom_datetime_1 ELSE contacts.custom_datetime_1 END,
-		custom_datetime_2 = CASE WHEN EXCLUDED.custom_datetime_2 IS NOT NULL THEN EXCLUDED.custom_datetime_2 ELSE contacts.custom_datetime_2 END,
-		custom_datetime_3 = CASE WHEN EXCLUDED.custom_datetime_3 IS NOT NULL THEN EXCLUDED.custom_datetime_3 ELSE contacts.custom_datetime_3 END,
-		custom_datetime_4 = CASE WHEN EXCLUDED.custom_datetime_4 IS NOT NULL THEN EXCLUDED.custom_datetime_4 ELSE contacts.custom_datetime_4 END,
-		custom_datetime_5 = CASE WHEN EXCLUDED.custom_datetime_5 IS NOT NULL THEN EXCLUDED.custom_datetime_5 ELSE contacts.custom_datetime_5 END,
-		custom_json_1 = CASE WHEN EXCLUDED.custom_json_1 IS NOT NULL THEN EXCLUDED.custom_json_1 ELSE contacts.custom_json_1 END,
-		custom_json_2 = CASE WHEN EXCLUDED.custom_json_2 IS NOT NULL THEN EXCLUDED.custom_json_2 ELSE contacts.custom_json_2 END,
-		custom_json_3 = CASE WHEN EXCLUDED.custom_json_3 IS NOT NULL THEN EXCLUDED.custom_json_3 ELSE contacts.custom_json_3 END,
-		custom_json_4 = CASE WHEN EXCLUDED.custom_json_4 IS NOT NULL THEN EXCLUDED.custom_json_4 ELSE contacts.custom_json_4 END,
-		custom_json_5 = CASE WHEN EXCLUDED.custom_json_5 IS NOT NULL THEN EXCLUDED.custom_json_5 ELSE contacts.custom_json_5 END,
+		`)
+
+	// The custom field families are generated from the shared column list,
+	// so a new slot reaches the bulk upsert with everything else.
+	for _, column := range domain.CustomFieldColumnNames() {
+		fmt.Fprintf(&queryBuilder, "\t\t%s = CASE WHEN EXCLUDED.%[1]s IS NOT NULL THEN EXCLUDED.%[1]s ELSE contacts.%[1]s END,\n", column)
+	}
+
+	queryBuilder.WriteString(`
 		tracking_opens_consent = CASE WHEN EXCLUDED.tracking_opens_consent IS NOT NULL THEN EXCLUDED.tracking_opens_consent ELSE contacts.tracking_opens_consent END,
 		tracking_clicks_consent = CASE WHEN EXCLUDED.tracking_clicks_consent IS NOT NULL THEN EXCLUDED.tracking_clicks_consent ELSE contacts.tracking_clicks_consent END,
 		tracking_consent_updated_at = CASE WHEN ` + bulkTrackingConsentChanged + ` THEN COALESCE(EXCLUDED.tracking_consent_updated_at, NOW()) ELSE contacts.tracking_consent_updated_at END,

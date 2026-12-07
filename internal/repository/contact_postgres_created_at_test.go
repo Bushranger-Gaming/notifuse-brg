@@ -19,7 +19,14 @@ import (
 
 // createdAtArg is where contactInsertArgs puts created_at within one row's
 // values: the 35th insert column.
-const createdAtArg = 34
+var createdAtArg = func() int {
+	for i, column := range contactInsertColumnList {
+		if column == "created_at" {
+			return i
+		}
+	}
+	panic("no created_at insert column")
+}()
 
 // argCapture accepts any bound value and records it.
 type argCapture struct{ into *driver.Value }
