@@ -137,6 +137,31 @@ func (s *AutomationService) List(ctx context.Context, workspaceID string, filter
 	return automations, count, nil
 }
 
+// ListCategories answers the distinct categories of the workspace's non-deleted
+// automations with their counts, for the list page's category filter and the editor's
+// suggestions.
+func (s *AutomationService) ListCategories(ctx context.Context, workspaceID string) ([]domain.AutomationCategoryCount, error) {
+	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate: %w", err)
+	}
+
+	if !userWorkspace.HasPermission(domain.PermissionResourceAutomations, domain.PermissionTypeRead) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceAutomations,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to automations required",
+		)
+	}
+
+	categories, err := s.repo.ListCategories(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list automation categories: %w", err)
+	}
+
+	return categories, nil
+}
+
 // ListNovuWorkflows lists the Novu workflows of the CRM bridge that a novu_message node can
 // send through. Reading the automations is enough: the list only fills a picker. It returns
 // *domain.NovuBridgeUnavailableError when the bridge is not set up or cannot answer.
@@ -245,6 +270,17 @@ func (s *AutomationService) Update(ctx context.Context, workspaceID string, auto
 	// Detaching an automation from its list stays expressible, through an explicit "".
 	if !automation.ListIDSpecified() {
 		automation.ListID = existing.ListID
+	}
+
+	// Nor are category and tags, on the same grounds: they are the automation's grouping,
+	// which an update rewrites wholesale, so a body that never names them would clear the
+	// grouping nobody asked to change. Clearing stays expressible, through an explicit ""
+	// or an explicit empty array.
+	if !automation.CategorySpecified() {
+		automation.Category = existing.Category
+	}
+	if !automation.TagsSpecified() {
+		automation.Tags = existing.Tags
 	}
 
 	// If list_id is being removed/empty, check that there are no email nodes in the embedded

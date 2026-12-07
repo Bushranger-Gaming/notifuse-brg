@@ -2,11 +2,13 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"testing"
 	"time"
@@ -190,6 +192,8 @@ func TestAutomationHandler_List(t *testing.T) {
 		}
 
 		automationSvc.EXPECT().List(gomock.Any(), "workspace-123", gomock.Any()).Return(expectedAutomations, 2, nil)
+		automationSvc.EXPECT().ListCategories(gomock.Any(), "workspace-123").
+			Return([]domain.AutomationCategoryCount{{Category: "Welcome", Count: 2}}, nil)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/automations.list?workspace_id=workspace-123", nil)
 		req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
@@ -200,13 +204,54 @@ func TestAutomationHandler_List(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 
 		var response struct {
-			Automations []*domain.Automation `json:"automations"`
-			Total       int                  `json:"total"`
+			Automations []*domain.Automation             `json:"automations"`
+			Total       int                              `json:"total"`
+			Categories  []domain.AutomationCategoryCount `json:"categories"`
 		}
 		err := json.NewDecoder(w.Body).Decode(&response)
 		require.NoError(t, err)
 		assert.Len(t, response.Automations, 2)
 		assert.Equal(t, 2, response.Total)
+		require.Len(t, response.Categories, 1)
+		assert.Equal(t, "Welcome", response.Categories[0].Category)
+		assert.Equal(t, 2, response.Categories[0].Count)
+	})
+
+	t.Run("filters parsed from the query and passed through", func(t *testing.T) {
+		var gotFilter domain.AutomationFilter
+		automationSvc.EXPECT().List(gomock.Any(), "workspace-123", gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, filter domain.AutomationFilter) ([]*domain.Automation, int, error) {
+				gotFilter = filter
+				return nil, 0, nil
+			})
+		automationSvc.EXPECT().ListCategories(gomock.Any(), "workspace-123").Return(nil, nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/api/automations.list?workspace_id=workspace-123&q=cross-sell&category=Welcome&tags=on-hold&tags=bitstarz&sort=name:asc&status=live&status=draft&limit=25&offset=50", nil)
+		req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
+
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "cross-sell", gotFilter.Q)
+		assert.Equal(t, "Welcome", gotFilter.Category)
+		assert.Equal(t, []string{"on-hold", "bitstarz"}, gotFilter.Tags)
+		assert.Equal(t, "name:asc", gotFilter.Sort)
+		assert.Equal(t, []domain.AutomationStatus{domain.AutomationStatusLive, domain.AutomationStatusDraft}, gotFilter.Status)
+		assert.Equal(t, 25, gotFilter.Limit)
+		assert.Equal(t, 50, gotFilter.Offset)
+	})
+
+	t.Run("unknown sort is a bad request", func(t *testing.T) {
+		query := url.Values{"workspace_id": {"workspace-123"}, "sort": {"name;DROP TABLE automations"}}
+		req := httptest.NewRequest(http.MethodGet, "/api/automations.list?"+query.Encode(), nil)
+		req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
+
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
 	t.Run("validation error - missing workspace_id", func(t *testing.T) {
