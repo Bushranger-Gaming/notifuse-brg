@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Notifuse/notifuse/internal/domain"
 )
 
 // The five function names the workspace initializer attaches triggers to. A
@@ -295,13 +297,12 @@ func TestWebhookContactsTriggerFunction_ComparesTheColumnsItShipped(t *testing.T
 	expected := []string{
 		"external_id", "timezone", "language", "first_name", "last_name", "full_name",
 		"phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
-		"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
-		"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
-		"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-		"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-		"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_source",
 	}
-	require.Len(t, expected, 36)
+	expected = append(expected, domain.CustomFieldColumnNames()...)
+	expected = append(expected,
+		"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_source",
+	)
+	require.Len(t, expected, 66)
 	assert.Equal(t, expected, compared)
 
 	// A DELETE has no NEW row, so the payload is built from OLD and the function

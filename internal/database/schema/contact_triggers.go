@@ -3,6 +3,8 @@ package schema
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Notifuse/notifuse/internal/domain"
 )
 
 // TrackedContactColumns are the contacts columns whose change writes a
@@ -10,14 +12,20 @@ import (
 //
 // tracking_consent_updated_at is deliberately absent: it moves only with a
 // consent, which is already recorded, and alone it is no change to report.
-var TrackedContactColumns = []string{
-	"external_id", "timezone", "language", "first_name", "last_name", "full_name",
-	"phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
-	"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
-	"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
-	"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-	"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-	"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_source",
+var TrackedContactColumns = buildTrackedContactColumns()
+
+// buildTrackedContactColumns lays out the fixed columns, then every custom
+// field column from the domain list, so a new slot is tracked the moment it
+// is added there.
+func buildTrackedContactColumns() []string {
+	columns := []string{
+		"external_id", "timezone", "language", "first_name", "last_name", "full_name",
+		"phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+	}
+	columns = append(columns, domain.CustomFieldColumnNames()...)
+	return append(columns,
+		"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_source",
+	)
 }
 
 // TrackContactChangesFunction returns the trigger function that writes a

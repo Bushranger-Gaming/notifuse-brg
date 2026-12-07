@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -567,7 +568,20 @@ func TestV39WebhookContactsTriggerFunction_IsTheGeneratorWithoutTheConsentColumn
 	require.Equal(t, 1, strings.Count(current, consentComparisons),
 		"the generator no longer ends its comparison with the three consent columns")
 
-	assert.Equal(t, strings.Replace(current, consentComparisons, " THEN", 1), v39WebhookContactsTriggerFunction)
+	// The generator gained the 6-15 custom field comparisons after v39 froze
+	// this body; strip them along with the consents to recover what v39
+	// shipped.
+	asOf39 := strings.Replace(current, consentComparisons, " THEN", 1)
+	for _, family := range []string{"custom_string", "custom_number", "custom_datetime"} {
+		for i := 6; i <= domain.CustomStringSlotCount; i++ {
+			column := fmt.Sprintf("%s_%d", family, i)
+			comparison := fmt.Sprintf("\t\t\t\t   NEW.%[1]s IS NOT DISTINCT FROM OLD.%[1]s AND\n", column)
+			require.Equal(t, 1, strings.Count(asOf39, comparison), "generator lost the %s comparison", column)
+			asOf39 = strings.Replace(asOf39, comparison, "", 1)
+		}
+	}
+
+	assert.Equal(t, asOf39, v39WebhookContactsTriggerFunction)
 }
 
 // The functions are reinstalled first, while the migration has done no real work

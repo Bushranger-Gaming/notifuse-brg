@@ -1,5 +1,10 @@
 package schema
 
+import (
+	"fmt"
+	"strings"
+)
+
 // The five outbound webhook trigger functions live here, rather than inline in
 // the workspace initializer, because two independent paths install them: the
 // new-workspace path (internal/database/init.go) and the migration that
@@ -40,8 +45,26 @@ func WebhookTriggerFunctions() []string {
 //
 // The update branch compares an explicit column list and returns early when
 // none of them moved, so a touch-only UPDATE emits nothing. Any column added to
-// contacts is invisible to webhook consumers until it is added to that list.
+// contacts is invisible to webhook consumers until it is added to that list —
+// the comparison is generated from TrackedContactColumns, the same list the
+// timeline trigger tracks, so the two lists cannot drift apart.
 func WebhookContactsTriggerFunction() string {
+	var comparisons strings.Builder
+	columns := TrackedContactColumns
+	for i, column := range columns {
+		// The first comparison sits on the IF line itself; the rest line up
+		// under it.
+		indent := "\t\t\t\t   "
+		if i == 0 {
+			indent = ""
+		}
+		suffix := " AND\n"
+		if i == len(columns)-1 {
+			suffix = " THEN\n"
+		}
+		fmt.Fprintf(&comparisons, "%sNEW.%[2]s IS NOT DISTINCT FROM OLD.%[2]s%[3]s", indent, column, suffix)
+	}
+
 	return `CREATE OR REPLACE FUNCTION webhook_contacts_trigger()
 		RETURNS TRIGGER AS $$
 		DECLARE
@@ -58,43 +81,7 @@ func WebhookContactsTriggerFunction() string {
 				event_kind := 'contact.updated';
 				contact_record := NEW;
 				-- Skip if nothing changed (compare all relevant fields)
-				IF NEW.external_id IS NOT DISTINCT FROM OLD.external_id AND
-				   NEW.timezone IS NOT DISTINCT FROM OLD.timezone AND
-				   NEW.language IS NOT DISTINCT FROM OLD.language AND
-				   NEW.first_name IS NOT DISTINCT FROM OLD.first_name AND
-				   NEW.last_name IS NOT DISTINCT FROM OLD.last_name AND
-				   NEW.full_name IS NOT DISTINCT FROM OLD.full_name AND
-				   NEW.phone IS NOT DISTINCT FROM OLD.phone AND
-				   NEW.address_line_1 IS NOT DISTINCT FROM OLD.address_line_1 AND
-				   NEW.address_line_2 IS NOT DISTINCT FROM OLD.address_line_2 AND
-				   NEW.country IS NOT DISTINCT FROM OLD.country AND
-				   NEW.postcode IS NOT DISTINCT FROM OLD.postcode AND
-				   NEW.state IS NOT DISTINCT FROM OLD.state AND
-				   NEW.job_title IS NOT DISTINCT FROM OLD.job_title AND
-				   NEW.custom_string_1 IS NOT DISTINCT FROM OLD.custom_string_1 AND
-				   NEW.custom_string_2 IS NOT DISTINCT FROM OLD.custom_string_2 AND
-				   NEW.custom_string_3 IS NOT DISTINCT FROM OLD.custom_string_3 AND
-				   NEW.custom_string_4 IS NOT DISTINCT FROM OLD.custom_string_4 AND
-				   NEW.custom_string_5 IS NOT DISTINCT FROM OLD.custom_string_5 AND
-				   NEW.custom_number_1 IS NOT DISTINCT FROM OLD.custom_number_1 AND
-				   NEW.custom_number_2 IS NOT DISTINCT FROM OLD.custom_number_2 AND
-				   NEW.custom_number_3 IS NOT DISTINCT FROM OLD.custom_number_3 AND
-				   NEW.custom_number_4 IS NOT DISTINCT FROM OLD.custom_number_4 AND
-				   NEW.custom_number_5 IS NOT DISTINCT FROM OLD.custom_number_5 AND
-				   NEW.custom_datetime_1 IS NOT DISTINCT FROM OLD.custom_datetime_1 AND
-				   NEW.custom_datetime_2 IS NOT DISTINCT FROM OLD.custom_datetime_2 AND
-				   NEW.custom_datetime_3 IS NOT DISTINCT FROM OLD.custom_datetime_3 AND
-				   NEW.custom_datetime_4 IS NOT DISTINCT FROM OLD.custom_datetime_4 AND
-				   NEW.custom_datetime_5 IS NOT DISTINCT FROM OLD.custom_datetime_5 AND
-				   NEW.custom_json_1 IS NOT DISTINCT FROM OLD.custom_json_1 AND
-				   NEW.custom_json_2 IS NOT DISTINCT FROM OLD.custom_json_2 AND
-				   NEW.custom_json_3 IS NOT DISTINCT FROM OLD.custom_json_3 AND
-				   NEW.custom_json_4 IS NOT DISTINCT FROM OLD.custom_json_4 AND
-				   NEW.custom_json_5 IS NOT DISTINCT FROM OLD.custom_json_5 AND
-				   NEW.tracking_opens_consent IS NOT DISTINCT FROM OLD.tracking_opens_consent AND
-				   NEW.tracking_clicks_consent IS NOT DISTINCT FROM OLD.tracking_clicks_consent AND
-				   NEW.tracking_consent_source IS NOT DISTINCT FROM OLD.tracking_consent_source THEN
-					RETURN NEW;
+				IF ` + comparisons.String() + `					RETURN NEW;
 				END IF;
 			ELSIF TG_OP = 'DELETE' THEN
 				event_kind := 'contact.deleted';
