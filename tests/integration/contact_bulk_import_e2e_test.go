@@ -612,6 +612,9 @@ func testCustomFieldsPreservation(t *testing.T, client *testutil.APIClient, work
 			"custom_datetime_3": "2023-03-01T00:00:00Z",
 			"custom_datetime_4": "2023-04-01T00:00:00Z",
 			"custom_datetime_5": "2023-05-01T00:00:00Z",
+			"custom_string_12":   "value12",
+			"custom_number_12":   120.5,
+			"custom_datetime_15": "2023-12-15T00:00:00Z",
 			"custom_json_1":     map[string]interface{}{"key": "value1"},
 			"custom_json_2":     map[string]interface{}{"key": "value2"},
 			"custom_json_3":     map[string]interface{}{"key": "value3"},
@@ -648,6 +651,9 @@ func testCustomFieldsPreservation(t *testing.T, client *testutil.APIClient, work
 		dbPhone, dbAddressLine1, dbAddressLine2, dbCountry, dbPostcode string
 		dbState, dbJobTitle                                            string
 		dbCustomString1, dbCustomString2                               string
+		dbCustomString12                                              string
+		dbCustomNumber12                                              *float64
+		dbCustomDatetime15                                            *time.Time
 	)
 	err = workspaceDB.QueryRow(`
 		SELECT 
@@ -664,12 +670,16 @@ func testCustomFieldsPreservation(t *testing.T, client *testutil.APIClient, work
 			COALESCE(state, ''),
 			COALESCE(job_title, ''),
 			COALESCE(custom_string_1, ''),
-			COALESCE(custom_string_2, '')
+			COALESCE(custom_string_2, ''),
+			COALESCE(custom_string_12, ''),
+			custom_number_12,
+			custom_datetime_15
 		FROM contacts WHERE email = $1
 	`, email).Scan(
 		&dbExternalID, &dbTimezone, &dbLanguage, &dbFirstName, &dbLastName,
 		&dbPhone, &dbAddressLine1, &dbAddressLine2, &dbCountry, &dbPostcode,
 		&dbState, &dbJobTitle, &dbCustomString1, &dbCustomString2,
+		&dbCustomString12, &dbCustomNumber12, &dbCustomDatetime15,
 	)
 	require.NoError(t, err)
 
@@ -693,6 +703,11 @@ func testCustomFieldsPreservation(t *testing.T, client *testutil.APIClient, work
 	assert.Equal(t, "Engineer", dbJobTitle)
 	assert.Equal(t, "value1", dbCustomString1)
 	assert.Equal(t, "value2", dbCustomString2)
+	assert.Equal(t, "value12", dbCustomString12)
+	require.NotNil(t, dbCustomNumber12)
+	assert.Equal(t, 120.5, *dbCustomNumber12)
+	require.NotNil(t, dbCustomDatetime15)
+	assert.Equal(t, "2023-12-15T00:00:00Z", dbCustomDatetime15.UTC().Format(time.RFC3339))
 }
 
 // testDuplicateEmailsInBatch tests that duplicate emails in a single batch are handled correctly
