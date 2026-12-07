@@ -553,6 +553,8 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			name VARCHAR(255) NOT NULL,
 			status VARCHAR(20) DEFAULT 'draft',
 			list_id VARCHAR(36),
+			category VARCHAR(64),
+			tags TEXT[] NOT NULL DEFAULT '{}',
 			exit_on_reply BOOLEAN NOT NULL DEFAULT false,
 			trigger_config JSONB NOT NULL,
 			trigger_sql TEXT,
@@ -565,6 +567,8 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_automations_workspace_status ON automations(workspace_id, status) WHERE deleted_at IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_automations_list ON automations(list_id, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_automations_category ON automations(category)`,
+		`CREATE INDEX IF NOT EXISTS idx_automations_tags ON automations USING GIN (tags)`,
 		`CREATE TABLE IF NOT EXISTS contact_automations (
 			id VARCHAR(36) PRIMARY KEY,
 			automation_id VARCHAR(36) NOT NULL REFERENCES automations(id),

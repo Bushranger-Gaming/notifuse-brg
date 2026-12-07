@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [45.0] - 2026-12-08
+
+- **Feature**: Automations gain a category (one optional grouping, up to 64 characters) and tags (up to 20 lowercase labels of up to 32 characters each, trimmed and deduplicated), set through `automations.create` and `automations.update`. An update that names neither keeps the stored values. `automations.list` gains the filters `q` (name contains, case-insensitive), `category` (exact; `__none__` selects automations without one) and `tags` (match any), a `sort` parameter (`name`, `updated_at`, `status`, `created_at`, each with an optional `:asc`/`:desc` suffix), and answers `categories` — every distinct category of the workspace's automations with its count — alongside the rows.
+
+- **Feature**: The console's automations page shows a compact table by default (with the flow diagram a row-expand away), keeps the card view behind a toggle that the browser remembers, and adds a toolbar: search (debounced), status, category (with counts) and tags filters, sorting, and grouping by category in collapsible sections. Filters, sort and pagination live in the URL, so a filtered view can be shared as a link, and the page shows 50 automations per page by default (25, 50 or 100). The automation editor's settings offer the category, with the workspace's existing categories as suggestions, and the tags.
+
 ## [44.0] - 2026-12-07
 
 - **Feature**: Contacts gain ten more custom fields of each typed kind: `custom_string_6` to `custom_string_15`, `custom_number_6` to `custom_number_15` and `custom_datetime_6` to `custom_datetime_15` (custom JSON fields stay at five). The new fields behave exactly like the existing ones everywhere: they are read and written through the API (`contacts.upsert`, `contacts.import`, `contacts.list` and `contacts.get`), CSV import and export, the contact drawer and the contacts table's column picker, segments and the automation trigger conditions, the per-recipient data feed, workspace custom field labels, contact timeline change tracking and `contact.*` webhook payloads.
