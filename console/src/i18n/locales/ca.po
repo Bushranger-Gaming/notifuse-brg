@@ -25,7 +25,7 @@ msgstr " - Fallat"
 msgid " · {seconds}s"
 msgstr " · {seconds}s"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:878
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:908
 msgid " (Paused)"
 msgstr " (Pausat)"
 
@@ -325,7 +325,7 @@ msgstr "{label} copiat al porta-retalls"
 msgid "{langName} translation is missing required fields (subject and preview)"
 msgstr "A la traducció {langName} li falten camps obligatoris (assumpte i vista prèvia)"
 
-#: src/components/transactional/ApiCommandModal.tsx:818
+#: src/components/transactional/ApiCommandModal.tsx:938
 msgid "{language} code copied to clipboard!"
 msgstr "Codi {language} copiat al porta-retalls!"
 
@@ -599,7 +599,7 @@ msgstr "Ja hi ha una acció massiva en curs"
 msgid "A contact's own consent always wins. This choice applies to contacts whose consent to open and click tracking is not recorded. Some regulators, such as the Italian Garante and the French CNIL, expect tracking to require consent."
 msgstr "El consentiment propi d'un contacte sempre preval. Aquesta opció s'aplica als contactes el consentiment dels quals al seguiment d'obertures i clics no està registrat. Algunes autoritats, com el Garante italià i la CNIL francesa, consideren que aquest seguiment requereix consentiment."
 
-#: src/components/automations/config/TriggerConfigForm.tsx:385
+#: src/components/automations/config/TriggerConfigForm.tsx:415
 msgid "A count of past activity includes the event that fires the automation, so \"at least 3 opens\" enrolls on the third open."
 msgstr "Un recompte d'activitat passada inclou l'esdeveniment que dispara l'automatització, de manera que \"almenys 3 obertures\" inscriu el contacte a la tercera obertura."
 
@@ -614,7 +614,7 @@ msgstr "S'ha trobat una operació {operation} anterior per a \"{0}\". Voleu repr
 
 #. placeholder {0}: file.name
 #. placeholder {1}: new Date(savedProgress.timestamp).toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:376
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:406
 msgid "A previous upload for \"{0}\" was found ({1}). Would you like to resume from where you left off?"
 msgstr "S'ha trobat una pujada anterior per a \"{0}\" ({1}). Voleu reprendre des d'on ho vau deixar?"
 
@@ -694,15 +694,15 @@ msgstr "Activar automatització?"
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:48
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:60
 #: src/components/automations/nodes/StatNode.tsx:277
-#: src/components/contacts/ContactDetailsDrawer.tsx:587
+#: src/components/contacts/ContactDetailsDrawer.tsx:737
 #: src/components/contacts/SegmentsFilter.tsx:53
 #: src/components/lists/ListStats.tsx:66
 #: src/components/settings/LicenseSettings.tsx:108
-#: src/pages/ContactsPage.tsx:398
+#: src/pages/ContactsPage.tsx:428
 msgid "Active"
 msgstr "Actiu"
 
-#: src/components/contacts/ExportContactsModal.tsx:361
+#: src/components/contacts/ExportContactsModal.tsx:421
 msgid "Active filters"
 msgstr "Filtres actius"
 
@@ -715,11 +715,11 @@ msgstr "Filtres actius"
 #~ msgstr ""
 
 #: src/components/analytics/NewContactsTable.tsx:88
-#: src/pages/ContactsPage.tsx:580
+#: src/pages/ContactsPage.tsx:640
 msgid "Active subscriber"
 msgstr "Subscriptor actiu"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1060
+#: src/components/contacts/ContactDetailsDrawer.tsx:1210
 #: src/components/segment/form_leaf.tsx:335
 #: src/components/segment/input.tsx:777
 #: src/components/segment/table_tag.tsx:30
@@ -742,7 +742,7 @@ msgstr "Correu de l'actor"
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:136
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:111
 #: src/components/web_analytics/tabs/FiltersTab.tsx:130
-#: src/pages/ContactsPage.tsx:1097
+#: src/pages/ContactsPage.tsx:1357
 msgid "Add"
 msgstr "Afegir"
 
@@ -767,7 +767,7 @@ msgstr "Afegir un filtre"
 msgid "Add an annotation to the analytics timeline"
 msgstr "Afegir una anotació a la cronologia d'analítica"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:570
+#: src/components/contacts/ContactUpsertDrawer.tsx:600
 msgid "Add an optional field"
 msgstr "Afegir un camp opcional"
 
@@ -828,8 +828,8 @@ msgstr "Afegir condició"
 msgid "Add conditions to define your contact segment"
 msgstr "Afegiu condicions per definir el vostre segment de contactes"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:502
-#: src/components/contacts/ContactUpsertDrawer.tsx:507
+#: src/components/contacts/ContactUpsertDrawer.tsx:532
+#: src/components/contacts/ContactUpsertDrawer.tsx:537
 msgid "Add Contact"
 msgstr "Afegir contacte"
 
@@ -853,7 +853,7 @@ msgstr "Afegir capçalera personalitzada"
 msgid "Add dimension"
 msgstr "Afegir dimensió"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:374
+#: src/components/automations/config/TriggerConfigForm.tsx:404
 msgid "Add entry conditions"
 msgstr "Afegir condicions d'entrada"
 
@@ -922,7 +922,7 @@ msgstr "Afegir etiquetes..."
 
 #: src/components/contacts/BulkActionsBar.tsx:92
 #: src/components/contacts/BulkActionsBar.tsx:134
-#: src/pages/ContactsPage.tsx:281
+#: src/pages/ContactsPage.tsx:311
 msgid "Add to list"
 msgstr "Afegir a la llista"
 
@@ -932,7 +932,7 @@ msgstr "Afegir a la llista"
 msgid "Add to List"
 msgstr "Afegir a la llista"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1005
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1035
 msgid "Add to Lists"
 msgstr "Afegir a les llistes"
 
@@ -949,8 +949,8 @@ msgid "Additional context about this event"
 msgstr "Context addicional sobre aquest esdeveniment"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:124
-#: src/pages/ContactsPage.tsx:451
-#: src/pages/ContactsPage.tsx:750
+#: src/pages/ContactsPage.tsx:481
+#: src/pages/ContactsPage.tsx:810
 msgid "Address"
 msgstr "Adreça"
 
@@ -1083,7 +1083,7 @@ msgstr "Totes les condicions han de tenir un valor"
 msgid "All conditions must match (AND logic):"
 msgstr "Totes les condicions han de coincidir (lògica AND):"
 
-#: src/components/transactional/ApiCommandModal.tsx:1007
+#: src/components/transactional/ApiCommandModal.tsx:1127
 msgid "All contact fields are optional except email."
 msgstr "Tots els camps de contacte són opcionals excepte el correu electrònic."
 
@@ -1177,7 +1177,7 @@ msgstr "Entre les combinacions amb almenys {0} sessions."
 msgid "An address that is not a contact yet becomes one, carrying the country, language and timezone the visit reported; an existing contact is never modified. Visitors arriving from a tracked email link are identified automatically, with no code."
 msgstr "Una adreça que encara no és un contacte passa a ser-ho, amb el país, l'idioma i la zona horària que ha informat la visita; un contacte existent no es modifica mai. Els visitants que arriben des d'un enllaç de correu amb seguiment s'identifiquen automàticament, sense cap codi."
 
-#: src/components/contacts/ExportContactsModal.tsx:314
+#: src/components/contacts/ExportContactsModal.tsx:374
 msgid "An error occurred during export"
 msgstr "S'ha produït un error durant l'exportació"
 
@@ -1245,7 +1245,7 @@ msgstr "Qualsevol difusió"
 msgid "Any event"
 msgstr "Qualsevol esdeveniment"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:342
+#: src/components/automations/config/TriggerConfigForm.tsx:372
 msgid "Any field change triggers automation"
 msgstr "Qualsevol canvi de camp activa l'automatització"
 
@@ -1268,7 +1268,7 @@ msgstr "en qualsevol moment"
 msgid "API"
 msgstr "API"
 
-#: src/components/transactional/ApiCommandModal.tsx:976
+#: src/components/transactional/ApiCommandModal.tsx:1096
 #: src/pages/TransactionalNotificationsPage.tsx:181
 msgid "API Command"
 msgstr "Comanda API"
@@ -1378,7 +1378,7 @@ msgstr "Aplicar filtre"
 msgid "Are you sure you want to cancel the operation? Progress will be saved and you can resume later."
 msgstr "Esteu segur que voleu cancel·lar l'operació? El progrés es desarà i podreu reprendre més tard."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:303
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:333
 msgid "Are you sure you want to cancel the upload process? Progress will be saved and you can resume later."
 msgstr "Esteu segur que voleu cancel·lar el procés de pujada? El progrés es desarà i podreu reprendre més tard."
 
@@ -1459,7 +1459,7 @@ msgstr "Esteu segur que voleu treure aquest autor de la publicació?"
 msgid "Are you sure you want to remove this custom field label?"
 msgstr "Esteu segur que voleu treure aquesta etiqueta de camp personalitzat?"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:552
+#: src/components/contacts/ContactUpsertDrawer.tsx:582
 msgid "Are you sure you want to remove this field?"
 msgstr "Esteu segur que voleu treure aquest camp?"
 
@@ -1844,7 +1844,7 @@ msgstr "Clau privada TLS codificada en Base64. Executeu: cat privkey.pem | base6
 msgid "Basic Authentication (Username/Password)"
 msgstr "Autenticació bàsica (Usuari/Contrasenya)"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1130
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1160
 msgid "Basic Information"
 msgstr "Informació bàsica"
 
@@ -2098,12 +2098,12 @@ msgstr "Tipus de rebot"
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/broadcasts/BroadcastStats.tsx:338
-#: src/components/contacts/ContactDetailsDrawer.tsx:590
+#: src/components/contacts/ContactDetailsDrawer.tsx:740
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
 #: src/components/messages/MessageHistoryTable.tsx:360
-#: src/pages/ContactsPage.tsx:401
+#: src/pages/ContactsPage.tsx:431
 #: src/pages/TransactionalNotificationsPage.tsx:251
 msgid "Bounced"
 msgstr "Rebotat"
@@ -2297,7 +2297,7 @@ msgstr "Crear contactes de manera massiva i sobreescriure tots els camps de tots
 msgid "Bulk record custom events against contacts"
 msgstr "Registrar esdeveniments personalitzats de manera massiva contra els contactes"
 
-#: src/pages/ContactsPage.tsx:1077
+#: src/pages/ContactsPage.tsx:1337
 msgid "Bulk Update"
 msgstr "Actualització massiva"
 
@@ -2366,12 +2366,12 @@ msgstr "Campanyes"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:344
 #: src/components/contacts/BulkActionProgressModal.tsx:60
 #: src/components/contacts/BulkUpdateDrawer.tsx:576
-#: src/components/contacts/ContactDetailsDrawer.tsx:1128
-#: src/components/contacts/ContactDetailsDrawer.tsx:1160
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:822
-#: src/components/contacts/ContactUpsertDrawer.tsx:514
+#: src/components/contacts/ContactDetailsDrawer.tsx:1278
+#: src/components/contacts/ContactDetailsDrawer.tsx:1310
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:852
+#: src/components/contacts/ContactUpsertDrawer.tsx:544
 #: src/components/contacts/DeleteContactModal.tsx:30
-#: src/components/contacts/ExportContactsModal.tsx:345
+#: src/components/contacts/ExportContactsModal.tsx:405
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
@@ -2458,7 +2458,7 @@ msgstr "Cancel·lar la difusió?"
 msgid "Cancel Operation?"
 msgstr "Cancel·lar operació?"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:301
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:331
 msgid "Cancel Upload?"
 msgstr "Cancel·lar pujada?"
 
@@ -2476,7 +2476,7 @@ msgstr "No es pot accedir al punt final API configurat"
 msgid "Cannot remove list while email nodes exist. Delete email nodes first."
 msgstr "No es pot treure la llista mentre existeixin nodes de correu. Elimineu primer els nodes de correu."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:244
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:274
 msgid "Cannot restore progress: CSV data is not available"
 msgstr "No es pot restaurar el progrés: les dades CSV no estan disponibles"
 
@@ -2588,12 +2588,12 @@ msgstr "Canviar el contingut d'una plantilla, en qualsevol idioma"
 msgid "Change provider"
 msgstr "Canviar proveïdor"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1035
+#: src/components/contacts/ContactDetailsDrawer.tsx:1185
 msgid "Change Status"
 msgstr "Canviar estat"
 
 #. placeholder {0}: selectedList?.name || 'List'
-#: src/components/contacts/ContactDetailsDrawer.tsx:1110
+#: src/components/contacts/ContactDetailsDrawer.tsx:1260
 msgid "Change Status for {0}"
 msgstr "Canviar estat per a {0}"
 
@@ -2707,7 +2707,7 @@ msgid "Click for options"
 msgstr "Feu clic per veure opcions"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:645
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:847
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:877
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Feu clic o arrossegueu un fitxer CSV a aquesta àrea per pujar"
 
@@ -2773,7 +2773,7 @@ msgid "Clicks"
 msgstr "Clics"
 
 #: src/components/contacts/ExportContactsModal.tsx:99
-#: src/pages/ContactsPage.tsx:413
+#: src/pages/ContactsPage.tsx:443
 msgid "Clicks tracking consent"
 msgstr "Consentiment de seguiment de clics"
 
@@ -2830,10 +2830,10 @@ msgstr "Clonar plantilla"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:40
 #: src/components/broadcasts/GlobalFeedSettings.tsx:137
 #: src/components/contacts/BulkActionProgressModal.tsx:65
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:835
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:865
 #: src/components/settings/WebhookCard.tsx:447
 #: src/components/settings/WorkspaceMembers.tsx:537
-#: src/components/transactional/ApiCommandModal.tsx:990
+#: src/components/transactional/ApiCommandModal.tsx:1110
 msgid "Close"
 msgstr "Tancar"
 
@@ -2945,11 +2945,11 @@ msgstr "Correu de queixa"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
-#: src/components/contacts/ContactDetailsDrawer.tsx:591
+#: src/components/contacts/ContactDetailsDrawer.tsx:741
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
-#: src/pages/ContactsPage.tsx:402
+#: src/pages/ContactsPage.tsx:432
 msgid "Complained"
 msgstr "Queixa"
 
@@ -3145,7 +3145,7 @@ msgstr "Connectat el"
 msgid "Connecting Zapier lets a Zap send your transactional notifications — an order confirmation, a password reset — using your templates and your email provider. A Zap can also react to Notifuse events, such as a new contact, a list subscription or a segment a contact joined, and create or update contacts and subscribe them to your lists. Each Zap you turn on registers its own webhook subscription, which you can see in Settings → Webhooks."
 msgstr "Connectar Zapier permet que un Zap enviï les vostres notificacions transaccionals — una confirmació de comanda, un restabliment de contrasenya — amb les vostres plantilles i el vostre proveïdor de correu. Un Zap també pot reaccionar als esdeveniments de Notifuse, com ara un contacte nou, una subscripció a una llista o un segment al qual s'ha incorporat un contacte, i crear o actualitzar contactes i subscriure'ls a les vostres llistes. Cada Zap que activeu registra la seva pròpia subscripció de webhook, que podeu veure a Configuració → Webhooks."
 
-#: src/components/transactional/ApiCommandModal.tsx:530
+#: src/components/transactional/ApiCommandModal.tsx:590
 msgid "Connection Details"
 msgstr "Detalls de connexió"
 
@@ -3179,15 +3179,15 @@ msgstr "Contacte"
 msgid "Contact added to list successfully"
 msgstr "Contacte afegit a la llista correctament"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:333
+#: src/components/contacts/ContactUpsertDrawer.tsx:363
 msgid "Contact created successfully"
 msgstr "Contacte creat correctament"
 
-#: src/pages/ContactsPage.tsx:203
+#: src/pages/ContactsPage.tsx:233
 msgid "Contact deleted successfully"
 msgstr "Contacte eliminat correctament"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:628
+#: src/components/contacts/ContactDetailsDrawer.tsx:778
 msgid "Contact Details"
 msgstr "Detalls del contacte"
 
@@ -3201,7 +3201,7 @@ msgstr "Correu del contacte"
 msgid "Contact email (leave empty for random)"
 msgstr "Correu del contacte (deixeu-ho buit per a un d'aleatori)"
 
-#: src/components/transactional/ApiCommandModal.tsx:558
+#: src/components/transactional/ApiCommandModal.tsx:618
 msgid "Contact Email:"
 msgstr "Correu del contacte:"
 
@@ -3227,7 +3227,7 @@ msgstr "El contacte no està subscrit a aquesta llista"
 msgid "Contact property"
 msgstr "Propietat del contacte"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:365
+#: src/components/automations/config/TriggerConfigForm.tsx:395
 msgid "Contact re-enters each time the event occurs"
 msgstr "El contacte torna a entrar cada vegada que es produeix l'esdeveniment"
 
@@ -3239,13 +3239,13 @@ msgstr "Registres de contactes i els seus camps, cronologies de contactes i esde
 #~ msgid "Contact timeline"
 #~ msgstr ""
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:334
+#: src/components/contacts/ContactUpsertDrawer.tsx:364
 msgid "Contact updated successfully"
 msgstr "Contacte actualitzat correctament"
 
 #: src/components/settings/PermissionsMatrix.tsx:133
 #: src/layouts/WorkspaceLayout.tsx:383
-#: src/pages/ContactsPage.tsx:1032
+#: src/pages/ContactsPage.tsx:1292
 #: src/services/api/errors.ts:82
 msgid "Contacts"
 msgstr "Contactes"
@@ -3258,7 +3258,7 @@ msgstr "Els contactes que compleixin aquestes condicions seguiran el camí 'Sí'
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "Els contactes que compleixin aquestes condicions seguiran el camí 'Sí'. Els altres seguiran 'No'."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1036
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1066
 msgid "Contacts will be added to these lists on import (optional)"
 msgstr "Els contactes s'afegiran a aquestes llistes en importar (opcional)"
 
@@ -3355,7 +3355,7 @@ msgid "Copy"
 msgstr "Copiar"
 
 #. placeholder {0}: getCurrentLanguage()
-#: src/components/transactional/ApiCommandModal.tsx:987
+#: src/components/transactional/ApiCommandModal.tsx:1107
 msgid "Copy {0} Code"
 msgstr "Copiar codi {0}"
 
@@ -3459,9 +3459,9 @@ msgstr "Països"
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:232
 #: src/components/web_analytics/tabs/DashboardTab.tsx:215
 #: src/components/web_analytics/tabs/DashboardTab.tsx:220
-#: src/pages/ContactsPage.tsx:382
-#: src/pages/ContactsPage.tsx:448
-#: src/pages/ContactsPage.tsx:721
+#: src/pages/ContactsPage.tsx:412
+#: src/pages/ContactsPage.tsx:478
+#: src/pages/ContactsPage.tsx:781
 msgid "Country"
 msgstr "País"
 
@@ -3706,11 +3706,11 @@ msgstr "Creat"
 msgid "Created"
 msgstr "Creat"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:541
+#: src/components/contacts/ContactDetailsDrawer.tsx:691
 #: src/components/messages/MessageHistoryTable.tsx:153
 #: src/components/messages/MessageHistoryTable.tsx:402
-#: src/pages/ContactsPage.tsx:453
-#: src/pages/ContactsPage.tsx:770
+#: src/pages/ContactsPage.tsx:483
+#: src/pages/ContactsPage.tsx:830
 msgid "Created At"
 msgstr "Creat el"
 
@@ -3792,31 +3792,71 @@ msgstr "Personalitzat (px)"
 msgid "Custom CSS class for styling"
 msgstr "Classe CSS personalitzada per a estils"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:163
+#: src/components/automations/config/TriggerConfigForm.tsx:183
 msgid "Custom Date 1"
 msgstr "Data personalitzada 1"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:164
+#: src/components/automations/config/TriggerConfigForm.tsx:192
+msgid "Custom Date 10"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:193
+msgid "Custom Date 11"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:194
+msgid "Custom Date 12"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:195
+msgid "Custom Date 13"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:196
+msgid "Custom Date 14"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:197
+msgid "Custom Date 15"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:184
 msgid "Custom Date 2"
 msgstr "Data personalitzada 2"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:165
+#: src/components/automations/config/TriggerConfigForm.tsx:185
 msgid "Custom Date 3"
 msgstr "Data personalitzada 3"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:166
+#: src/components/automations/config/TriggerConfigForm.tsx:186
 msgid "Custom Date 4"
 msgstr "Data personalitzada 4"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:167
+#: src/components/automations/config/TriggerConfigForm.tsx:187
 msgid "Custom Date 5"
 msgstr "Data personalitzada 5"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:161
+#: src/components/automations/config/TriggerConfigForm.tsx:188
+msgid "Custom Date 6"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:189
+msgid "Custom Date 7"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:190
+msgid "Custom Date 8"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:191
+msgid "Custom Date 9"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:181
 msgid "Custom Date Fields"
 msgstr "Camps de data personalitzats"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:903
+#: src/components/contacts/ContactDetailsDrawer.tsx:1053
 msgid "Custom Datetime Fields"
 msgstr "Camps de data i hora personalitzats"
 
@@ -3861,7 +3901,7 @@ msgstr "Etiqueta de camp personalitzat eliminada correctament"
 msgid "Custom field label saved successfully"
 msgstr "Etiqueta de camp personalitzat desada correctament"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1146
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1176
 #: src/components/settings/CustomFieldsConfiguration.tsx:156
 #: src/components/settings/SettingsSidebar.tsx:131
 msgid "Custom Fields"
@@ -3883,28 +3923,28 @@ msgstr "URL d'icona personalitzada"
 msgid "Custom JSON {num}"
 msgstr "JSON personalitzat {num}"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:173
+#: src/components/automations/config/TriggerConfigForm.tsx:203
 msgid "Custom JSON 1"
 msgstr "JSON personalitzat 1"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:174
+#: src/components/automations/config/TriggerConfigForm.tsx:204
 msgid "Custom JSON 2"
 msgstr "JSON personalitzat 2"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:175
+#: src/components/automations/config/TriggerConfigForm.tsx:205
 msgid "Custom JSON 3"
 msgstr "JSON personalitzat 3"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:176
+#: src/components/automations/config/TriggerConfigForm.tsx:206
 msgid "Custom JSON 4"
 msgstr "JSON personalitzat 4"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:177
+#: src/components/automations/config/TriggerConfigForm.tsx:207
 msgid "Custom JSON 5"
 msgstr "JSON personalitzat 5"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:171
-#: src/components/contacts/ContactDetailsDrawer.tsx:925
+#: src/components/automations/config/TriggerConfigForm.tsx:201
+#: src/components/contacts/ContactDetailsDrawer.tsx:1075
 msgid "Custom JSON Fields"
 msgstr "Camps JSON personalitzats"
 
@@ -3912,28 +3952,68 @@ msgstr "Camps JSON personalitzats"
 msgid "Custom Label"
 msgstr "Etiqueta personalitzada"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:153
+#: src/components/automations/config/TriggerConfigForm.tsx:163
 msgid "Custom Number 1"
 msgstr "Número personalitzat 1"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:154
+#: src/components/automations/config/TriggerConfigForm.tsx:172
+msgid "Custom Number 10"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:173
+msgid "Custom Number 11"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:174
+msgid "Custom Number 12"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:175
+msgid "Custom Number 13"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:176
+msgid "Custom Number 14"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:177
+msgid "Custom Number 15"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:164
 msgid "Custom Number 2"
 msgstr "Número personalitzat 2"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:155
+#: src/components/automations/config/TriggerConfigForm.tsx:165
 msgid "Custom Number 3"
 msgstr "Número personalitzat 3"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:156
+#: src/components/automations/config/TriggerConfigForm.tsx:166
 msgid "Custom Number 4"
 msgstr "Número personalitzat 4"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:157
+#: src/components/automations/config/TriggerConfigForm.tsx:167
 msgid "Custom Number 5"
 msgstr "Número personalitzat 5"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:151
-#: src/components/contacts/ContactDetailsDrawer.tsx:881
+#: src/components/automations/config/TriggerConfigForm.tsx:168
+msgid "Custom Number 6"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:169
+msgid "Custom Number 7"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:170
+msgid "Custom Number 8"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:171
+msgid "Custom Number 9"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:161
+#: src/components/contacts/ContactDetailsDrawer.tsx:1031
 msgid "Custom Number Fields"
 msgstr "Camps de número personalitzats"
 
@@ -3973,6 +4053,30 @@ msgstr "Nom de remitent personalitzat (opcional)"
 msgid "Custom String 1"
 msgstr "Cadena personalitzada 1"
 
+#: src/components/automations/config/TriggerConfigForm.tsx:152
+msgid "Custom String 10"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:153
+msgid "Custom String 11"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:154
+msgid "Custom String 12"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:155
+msgid "Custom String 13"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:156
+msgid "Custom String 14"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:157
+msgid "Custom String 15"
+msgstr ""
+
 #: src/components/automations/config/TriggerConfigForm.tsx:144
 msgid "Custom String 2"
 msgstr "Cadena personalitzada 2"
@@ -3989,8 +4093,24 @@ msgstr "Cadena personalitzada 4"
 msgid "Custom String 5"
 msgstr "Cadena personalitzada 5"
 
+#: src/components/automations/config/TriggerConfigForm.tsx:148
+msgid "Custom String 6"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:149
+msgid "Custom String 7"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:150
+msgid "Custom String 8"
+msgstr ""
+
+#: src/components/automations/config/TriggerConfigForm.tsx:151
+msgid "Custom String 9"
+msgstr ""
+
 #: src/components/automations/config/TriggerConfigForm.tsx:141
-#: src/components/contacts/ContactDetailsDrawer.tsx:859
+#: src/components/contacts/ContactDetailsDrawer.tsx:1009
 msgid "Custom String Fields"
 msgstr "Camps de cadena personalitzats"
 
@@ -4054,7 +4174,7 @@ msgstr "Rebutjar"
 msgid "Decoration"
 msgstr "Decoració"
 
-#: src/components/transactional/ApiCommandModal.tsx:561
+#: src/components/transactional/ApiCommandModal.tsx:621
 msgid "Deduplication:"
 msgstr "Deduplicació:"
 
@@ -4151,7 +4271,7 @@ msgstr "Retard"
 #: src/components/web_analytics/filters/FilterTable.tsx:291
 #: src/components/web_analytics/filters/OperationsBuilder.tsx:104
 #: src/pages/BroadcastsPage.tsx:1841
-#: src/pages/ContactsPage.tsx:978
+#: src/pages/ContactsPage.tsx:1238
 #: src/pages/ListsPage.tsx:397
 msgid "Delete"
 msgstr "Eliminar"
@@ -4265,7 +4385,7 @@ msgstr "Eliminar contacte"
 
 #: src/components/contacts/BulkActionsBar.tsx:215
 #: src/components/contacts/BulkUpdateDrawer.tsx:596
-#: src/pages/ContactsPage.tsx:270
+#: src/pages/ContactsPage.tsx:300
 msgid "Delete contacts"
 msgstr "Eliminar contactes"
 
@@ -4788,7 +4908,7 @@ msgstr "p. ex., La meva integració Supabase"
 msgid "e.g., Product Updates"
 msgstr "p. ex., Actualitzacions de producte"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:327
+#: src/components/automations/config/TriggerConfigForm.tsx:357
 msgid "e.g., purchase"
 msgstr "p. ex., compra"
 
@@ -4800,7 +4920,7 @@ msgstr "p. ex., Raleway, Open Sans"
 msgid "e.g., Welcome — day 1"
 msgstr "p. ex., Benvinguda — dia 1"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:360
+#: src/components/automations/config/TriggerConfigForm.tsx:390
 msgid "Each contact enters the automation only once"
 msgstr "Cada contacte entra a l'automatització només una vegada"
 
@@ -4829,7 +4949,7 @@ msgstr "Editar"
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:91
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:154
 #: src/components/web_analytics/filters/FilterTable.tsx:140
-#: src/pages/ContactsPage.tsx:972
+#: src/pages/ContactsPage.tsx:1232
 #: src/pages/TransactionalNotificationsPage.tsx:157
 msgid "Edit"
 msgstr "Editar"
@@ -5014,7 +5134,7 @@ msgstr "Mode de l'editor"
 msgid "EHLO Hostname"
 msgstr "Nom d'amfitrió EHLO"
 
-#: src/components/contacts/ExportContactsModal.tsx:384
+#: src/components/contacts/ExportContactsModal.tsx:444
 msgid "Elapsed"
 msgstr "Transcorregut"
 
@@ -5033,10 +5153,10 @@ msgstr "Correu electrònic"
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:89
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:930
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1052
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1126
-#: src/components/contacts/ContactUpsertDrawer.tsx:530
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:960
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1082
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
+#: src/components/contacts/ContactUpsertDrawer.tsx:560
 #: src/components/contacts/ExportContactsModal.tsx:55
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
@@ -5044,14 +5164,14 @@ msgstr "Correu electrònic"
 #: src/components/settings/Integrations.tsx:2703
 #: src/components/settings/WorkspaceMembers.tsx:88
 #: src/components/timeline/ContactTimeline.tsx:645
-#: src/pages/ContactsPage.tsx:375
-#: src/pages/ContactsPage.tsx:557
+#: src/pages/ContactsPage.tsx:405
+#: src/pages/ContactsPage.tsx:617
 #: src/pages/SignInPage.tsx:276
 #: src/pages/SignInPage.tsx:283
 msgid "Email"
 msgstr "Correu electrònic"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1089
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1119
 msgid "Email (Required)"
 msgstr "Correu (obligatori)"
 
@@ -5069,12 +5189,12 @@ msgstr "L'adreça de correu és obligatòria per a OAuth2"
 msgid "Email Attributes"
 msgstr "Atributs del correu"
 
-#: src/components/transactional/ApiCommandModal.tsx:543
+#: src/components/transactional/ApiCommandModal.tsx:603
 msgid "Email Body Payload"
 msgstr "Càrrega del cos del correu"
 
 #: src/components/analytics/NewContactsTable.tsx:105
-#: src/pages/ContactsPage.tsx:597
+#: src/pages/ContactsPage.tsx:657
 msgid "Email bounced"
 msgstr "Correu rebotat"
 
@@ -5083,7 +5203,7 @@ msgstr "Correu rebotat"
 msgid "Email clicks tracking"
 msgstr "Seguiment de clics"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:457
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:487
 msgid "Email field mapping is required"
 msgstr "L'assignació del camp de correu és obligatòria"
 
@@ -5093,7 +5213,7 @@ msgid "Email Integration"
 msgstr "Integració de correu"
 
 #: src/components/broadcasts/SendVariationTestModal.tsx:153
-#: src/components/contacts/ContactUpsertDrawer.tsx:532
+#: src/components/contacts/ContactUpsertDrawer.tsx:562
 msgid "Email is required"
 msgstr "El correu és obligatori"
 
@@ -5105,15 +5225,15 @@ msgstr "Enllaç en un email"
 msgid "Email links cannot identify contacts until a domain is listed."
 msgstr "Els enllaços de correu no poden identificar contactes fins que no hi hagi un domini a la llista."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:267
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:297
 msgid "Email mapping from previous session is invalid for this CSV. Please map fields manually."
 msgstr "L'assignació de correu de la sessió anterior no és vàlida per a aquest CSV. Si us plau, assigneu els camps manualment."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:479
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:509
 msgid "Email mapping is missing or invalid"
 msgstr "L'assignació de correu falta o és invàlida"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1058
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1088
 msgid "Email mapping required"
 msgstr "Assignació de correu obligatòria"
 
@@ -5131,7 +5251,7 @@ msgstr "Mètriques de correu"
 msgid "Email opens tracking"
 msgstr "Seguiment d'obertures"
 
-#: src/components/transactional/ApiCommandModal.tsx:567
+#: src/components/transactional/ApiCommandModal.tsx:627
 msgid "Email Options:"
 msgstr "Opcions de correu:"
 
@@ -5315,9 +5435,9 @@ msgstr "Inscrit"
 #. placeholder {0}: fieldInfo.label.toLowerCase()
 #. placeholder {0}: labels[key]
 #. placeholder {0}: option.label
-#: src/components/contacts/ContactUpsertDrawer.tsx:401
-#: src/components/contacts/ContactUpsertDrawer.tsx:415
-#: src/components/contacts/ContactUpsertDrawer.tsx:491
+#: src/components/contacts/ContactUpsertDrawer.tsx:431
+#: src/components/contacts/ContactUpsertDrawer.tsx:445
+#: src/components/contacts/ContactUpsertDrawer.tsx:521
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:204
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:293
 msgid "Enter {0}"
@@ -5402,7 +5522,7 @@ msgstr "Introduïu codi HTML personalitzat. Quan es col·loqui a mj-head, utilit
 msgid "Enter duration"
 msgstr "Introduïu durada"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:536
+#: src/components/contacts/ContactUpsertDrawer.tsx:566
 #: src/components/settings/WorkspaceMembers.tsx:499
 msgid "Enter email address"
 msgstr "Introduïu adreça de correu"
@@ -5479,7 +5599,7 @@ msgstr "Introduïu espaiat"
 msgid "Enter the 6-digit code sent to {email}"
 msgstr "Introdueix el codi de 6 dígits enviat a {email}"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:324
+#: src/components/automations/config/TriggerConfigForm.tsx:354
 msgid "Enter the name of the custom event (e.g., 'purchase', 'signup')"
 msgstr "Introduïu el nom de l'esdeveniment personalitzat (p. ex., 'compra', 'registre')"
 
@@ -5507,7 +5627,7 @@ msgstr "ID de l'entitat:"
 msgid "Entries older than this are deleted once a day. Leave it empty for the deployment default ({AUDIT_LOG_DEFAULT_RETENTION_DAYS} days unless a root user changed it); 0 keeps every entry forever."
 msgstr "Les entrades més antigues s'eliminen un cop al dia. Deixeu-ho buit per al valor per defecte del desplegament ({AUDIT_LOG_DEFAULT_RETENTION_DAYS} dies llevat que un usuari root l'hagi canviat); 0 conserva cada entrada per sempre."
 
-#: src/components/automations/config/TriggerConfigForm.tsx:372
+#: src/components/automations/config/TriggerConfigForm.tsx:402
 msgid "Entry conditions"
 msgstr "Condicions d'entrada"
 
@@ -5536,7 +5656,7 @@ msgstr "igual a"
 #: src/components/analytics/EmailMetricsChart.tsx:307
 #: src/components/analytics/FailedMessagesTable.tsx:68
 #: src/components/analytics/NewContactsTable.tsx:208
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:940
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:970
 #: src/components/messages/MessageHistoryTable.tsx:152
 #: src/components/messages/MessageHistoryTable.tsx:384
 #: src/pages/BroadcastsPage.tsx:594
@@ -5564,7 +5684,7 @@ msgid "Error loading template: Invalid template data"
 msgstr "Error en carregar la plantilla: Dades de plantilla invàlides"
 
 #. placeholder {0}: error.message
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:401
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:431
 msgid "Error parsing CSV: {0}"
 msgstr "Error en analitzar CSV: {0}"
 
@@ -5591,7 +5711,7 @@ msgstr "Errors"
 
 #. placeholder {0}: Math.min(failureCount, 100)
 #. placeholder {1}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:906
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:936
 msgid "Errors ({0} of {1} shown)"
 msgstr "Errors ({0} de {1} mostrats)"
 
@@ -5608,7 +5728,7 @@ msgstr "Esdeveniment"
 msgid "event name"
 msgstr "nom de l'esdeveniment"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:322
+#: src/components/automations/config/TriggerConfigForm.tsx:352
 msgid "Event Name"
 msgstr "Nom de l'esdeveniment"
 
@@ -5647,7 +5767,7 @@ msgid "Every sub-item has fewer than {0} sessions. Lower the threshold to see th
 msgstr "Tots els subelements tenen menys de {0} sessions. Baixeu el llindar per veure'ls."
 
 #: src/components/automations/AutomationCard.tsx:308
-#: src/components/automations/config/TriggerConfigForm.tsx:364
+#: src/components/automations/config/TriggerConfigForm.tsx:394
 #: src/components/automations/nodes/TriggerNode.tsx:22
 msgid "Every time"
 msgstr "Cada vegada"
@@ -5740,15 +5860,15 @@ msgstr "Caduca:"
 msgid "Explore"
 msgstr "Explorar"
 
-#: src/components/contacts/ExportContactsModal.tsx:354
+#: src/components/contacts/ExportContactsModal.tsx:414
 #: src/components/email_builder/MjmlCodeEditor.tsx:645
 #: src/components/logs/AuditLogActions.tsx:52
 #: src/components/templates/ImportExportButton.tsx:416
-#: src/pages/ContactsPage.tsx:1055
+#: src/pages/ContactsPage.tsx:1315
 msgid "Export"
 msgstr "Exportar"
 
-#: src/components/contacts/ExportContactsModal.tsx:340
+#: src/components/contacts/ExportContactsModal.tsx:400
 msgid "Export Contacts to CSV"
 msgstr "Exportar contactes a CSV"
 
@@ -5777,7 +5897,7 @@ msgstr "Exporta el filtre actual com a CSV o NDJSON, fins a {AUDIT_LOG_EXPORT_MA
 msgid "Export to CSV"
 msgstr "Exportar a CSV"
 
-#: src/components/contacts/ExportContactsModal.tsx:371
+#: src/components/contacts/ExportContactsModal.tsx:431
 msgid "Exporting all contacts"
 msgstr "Exportant tots els contactes"
 
@@ -5792,7 +5912,7 @@ msgstr "Exportant tots els contactes"
 #: src/components/messages/MessageHistoryTab.tsx:224
 #: src/components/messages/MessageHistoryTable.tsx:145
 #: src/components/messages/MessageHistoryTable.tsx:172
-#: src/pages/ContactsPage.tsx:376
+#: src/pages/ContactsPage.tsx:406
 msgid "External ID"
 msgstr "ID extern"
 
@@ -5862,7 +5982,7 @@ msgid "Failed to connect Zapier"
 msgstr "No s'ha pogut connectar Zapier"
 
 #: src/components/common/CodeSnippet.tsx:82
-#: src/components/transactional/ApiCommandModal.tsx:821
+#: src/components/transactional/ApiCommandModal.tsx:941
 msgid "Failed to copy to clipboard"
 msgstr "No s'ha pogut copiar al porta-retalls"
 
@@ -5934,7 +6054,7 @@ msgstr "No s'ha pogut eliminar la difusió"
 msgid "Failed to delete category"
 msgstr "No s'ha pogut eliminar la categoria"
 
-#: src/pages/ContactsPage.tsx:217
+#: src/pages/ContactsPage.tsx:247
 msgid "Failed to delete contact"
 msgstr "No s'ha pogut eliminar el contacte"
 
@@ -6153,11 +6273,11 @@ msgstr "No s'ha pogut reprendre la difusió"
 msgid "Failed to retry the recipients"
 msgstr "No s'han pogut reintentar els destinataris"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:327
+#: src/components/contacts/ContactUpsertDrawer.tsx:357
 msgid "Failed to save contact"
 msgstr "No s'ha pogut desar el contacte"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:371
+#: src/components/contacts/ContactUpsertDrawer.tsx:401
 msgid "Failed to save contact. Please try again."
 msgstr "No s'ha pogut desar el contacte. Si us plau, torneu-ho a provar."
 
@@ -6365,7 +6485,7 @@ msgid "Feedback:"
 msgstr "Comentaris:"
 
 #. placeholder {0}: fetchedCount.toLocaleString()
-#: src/components/contacts/ExportContactsModal.tsx:380
+#: src/components/contacts/ExportContactsModal.tsx:440
 msgid "Fetched {0} contacts..."
 msgstr "Obtinguts {0} contactes..."
 
@@ -6378,11 +6498,11 @@ msgstr "Obtenint dades..."
 msgid "Fetching: {0}"
 msgstr "Obtenint: {0}"
 
-#: src/components/transactional/ApiCommandModal.tsx:558
+#: src/components/transactional/ApiCommandModal.tsx:618
 msgid "field is required"
 msgstr "el camp és obligatori"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1052
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1082
 msgid "field is required."
 msgstr "el camp és obligatori."
 
@@ -6391,7 +6511,7 @@ msgstr "el camp és obligatori."
 msgid "field: {0}"
 msgstr "camp: {0}"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:977
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1007
 msgid "File"
 msgstr "Fitxer"
 
@@ -6499,7 +6619,7 @@ msgstr "Filtres — esborrats"
 #~ msgstr ""
 
 #: src/components/web_analytics/explore/BreakdownDrawer.tsx:112
-#: src/pages/ContactsPage.tsx:1110
+#: src/pages/ContactsPage.tsx:1370
 msgid "Filters:"
 msgstr "Filtres:"
 
@@ -6532,9 +6652,9 @@ msgstr "Integració de Firecrawl desada correctament"
 #: src/components/contacts/ContactDetailsDrawer.tsx:446
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:91
 #: src/components/contacts/ExportContactsModal.tsx:61
-#: src/pages/ContactsPage.tsx:377
-#: src/pages/ContactsPage.tsx:444
-#: src/pages/ContactsPage.tsx:694
+#: src/pages/ContactsPage.tsx:407
+#: src/pages/ContactsPage.tsx:474
+#: src/pages/ContactsPage.tsx:754
 msgid "First Name"
 msgstr "Nom"
 
@@ -6614,19 +6734,19 @@ msgstr "Mida de font"
 msgid "Font Styling"
 msgstr "Estil de font"
 
-#: src/components/transactional/ApiCommandModal.tsx:1005
+#: src/components/transactional/ApiCommandModal.tsx:1125
 msgid "for deduplication - notifications with the same external_id won't be sent twice."
 msgstr "per a deduplicació - les notificacions amb el mateix external_id no s'enviaran dues vegades."
 
-#: src/components/transactional/ApiCommandModal.tsx:564
+#: src/components/transactional/ApiCommandModal.tsx:624
 msgid "for template variables"
 msgstr "per a variables de plantilla"
 
-#: src/components/transactional/ApiCommandModal.tsx:1009
+#: src/components/transactional/ApiCommandModal.tsx:1129
 msgid "for template variables,"
 msgstr "per a variables de plantilla,"
 
-#: src/components/transactional/ApiCommandModal.tsx:1009
+#: src/components/transactional/ApiCommandModal.tsx:1129
 msgid "for tracking (not available in templates)."
 msgstr "per a seguiment (no disponible a plantilles)."
 
@@ -6661,7 +6781,7 @@ msgid "Found unsaved changes from {0}"
 msgstr "Trobats canvis sense desar de {0}"
 
 #: src/components/automations/AutomationCard.tsx:307
-#: src/components/automations/config/TriggerConfigForm.tsx:352
+#: src/components/automations/config/TriggerConfigForm.tsx:382
 msgid "Frequency"
 msgstr "Freqüència"
 
@@ -6701,9 +6821,9 @@ msgid "Full content"
 msgstr "Contingut complet"
 
 #: src/components/contacts/ContactDetailsDrawer.tsx:448
-#: src/pages/ContactsPage.tsx:379
-#: src/pages/ContactsPage.tsx:446
-#: src/pages/ContactsPage.tsx:708
+#: src/pages/ContactsPage.tsx:409
+#: src/pages/ContactsPage.tsx:476
+#: src/pages/ContactsPage.tsx:768
 msgid "Full Name"
 msgstr "Nom complet"
 
@@ -7013,7 +7133,7 @@ msgstr "Manteniu premut per arrossegar"
 msgid "Home"
 msgstr "Inici"
 
-#: src/components/transactional/ApiCommandModal.tsx:532
+#: src/components/transactional/ApiCommandModal.tsx:592
 msgid "Host"
 msgstr "Amfitrió"
 
@@ -7209,7 +7329,7 @@ msgstr "Identificar els destinataris que fan clic en un enllaç de correu amb se
 msgid "If \"true\", will be full width on mobile even if width is set"
 msgstr "Si és \"true\", serà d'amplada completa al mòbil encara que s'hagi definit l'amplada"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:523
+#: src/components/contacts/ContactUpsertDrawer.tsx:553
 msgid "If a contact with this email already exists, the provided fields will be overwritten. Fields not included in the form will remain unchanged."
 msgstr "Si ja existeix un contacte amb aquest correu, els camps proporcionats se sobreescriuran. Els camps no inclosos al formulari romandran sense canvis."
 
@@ -7217,7 +7337,7 @@ msgstr "Si ja existeix un contacte amb aquest correu, els camps proporcionats se
 msgid "If enabled, the broadcast will be sent according to each recipient's timezone"
 msgstr "Si està activat, la difusió s'enviarà segons el fus horari de cada destinatari"
 
-#: src/components/transactional/ApiCommandModal.tsx:1002
+#: src/components/transactional/ApiCommandModal.tsx:1122
 msgid "If the contact email doesn't exist in your workspace, it will be automatically created."
 msgstr "Si el correu del contacte no existeix al vostre espai de treball, es crearà automàticament."
 
@@ -7238,14 +7358,14 @@ msgstr "URL de la imatge quan es comparteix a xarxes socials (og:image)"
 msgid "Implicit TLS"
 msgstr "TLS implícit"
 
-#: src/components/transactional/ApiCommandModal.tsx:522
+#: src/components/transactional/ApiCommandModal.tsx:582
 msgid "Implicit TLS (SMTPS)"
 msgstr "TLS implícit (SMTPS)"
 
 #: src/components/contacts/TrackingConsent.tsx:66
 #: src/components/email_builder/MjmlCodeEditor.tsx:633
 #: src/components/templates/ImportExportButton.tsx:387
-#: src/pages/ContactsPage.tsx:1048
+#: src/pages/ContactsPage.tsx:1308
 msgid "Import"
 msgstr "Importar"
 
@@ -7262,7 +7382,7 @@ msgstr "Importar i exportar plantilles"
 msgid "Import cancelled"
 msgstr "Importació cancel·lada"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:792
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:822
 #: src/components/contacts/ContactsCsvUploadProvider.tsx:102
 msgid "Import Contacts from CSV"
 msgstr "Importar contactes des de CSV"
@@ -7301,20 +7421,20 @@ msgstr "Importar marcatge MJML"
 msgid "Import Validation Failed"
 msgstr "La validació de la importació ha fallat"
 
-#: src/components/transactional/ApiCommandModal.tsx:552
+#: src/components/transactional/ApiCommandModal.tsx:612
 msgid "Important Notes"
 msgstr "Notes importants"
 
 #. placeholder {0}: successCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:535
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:702
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:565
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:732
 msgid "Imported {0} contacts"
 msgstr "Importats {0} contactes"
 
 #. placeholder {0}: successCount.toLocaleString()
 #. placeholder {1}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:534
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:701
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:564
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:731
 msgid "Imported {0} contacts ({1} failed, see details below)"
 msgstr "Importats {0} contactes ({1} fallats, vegeu detalls a continuació)"
 
@@ -7351,7 +7471,7 @@ msgstr "en el fus horari dels destinataris"
 msgid "in the last"
 msgstr "en els últims"
 
-#: src/components/transactional/ApiCommandModal.tsx:546
+#: src/components/transactional/ApiCommandModal.tsx:606
 msgid "in the payload."
 msgstr "a la càrrega."
 
@@ -7521,7 +7641,7 @@ msgstr "Format JSON invàlid"
 msgid "Invalid JSON format. Please check your syntax."
 msgstr "Format JSON invàlid. Si us plau, comproveu la vostra sintaxi."
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:305
+#: src/components/contacts/ContactUpsertDrawer.tsx:335
 msgid "Invalid JSON in field {field}"
 msgstr "JSON invàlid al camp {field}"
 
@@ -7660,8 +7780,8 @@ msgstr "Elements per feed"
 
 #: src/components/contacts/ContactDetailsDrawer.tsx:455
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:101
-#: src/pages/ContactsPage.tsx:452
-#: src/pages/ContactsPage.tsx:764
+#: src/pages/ContactsPage.tsx:482
+#: src/pages/ContactsPage.tsx:824
 msgid "Job Title"
 msgstr "Càrrec"
 
@@ -7690,7 +7810,7 @@ msgstr "JSON exportat correctament"
 msgid "JSON Object"
 msgstr "Objecte JSON"
 
-#: src/components/transactional/ApiCommandModal.tsx:555
+#: src/components/transactional/ApiCommandModal.tsx:615
 msgid "JSON Payload Required:"
 msgstr "Càrrega JSON requerida:"
 
@@ -7751,9 +7871,9 @@ msgstr "Pàgines d'aterratge"
 #: src/components/contacts/ExportContactsModal.tsx:73
 #: src/components/templates/SendTemplateModal.tsx:326
 #: src/components/templates/TemplatePreviewDrawer.tsx:353
-#: src/pages/ContactsPage.tsx:381
-#: src/pages/ContactsPage.tsx:449
-#: src/pages/ContactsPage.tsx:727
+#: src/pages/ContactsPage.tsx:411
+#: src/pages/ContactsPage.tsx:479
+#: src/pages/ContactsPage.tsx:787
 msgid "Language"
 msgstr "Idioma"
 
@@ -7813,9 +7933,9 @@ msgstr "Última modificació"
 #: src/components/contacts/ContactDetailsDrawer.tsx:447
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:92
 #: src/components/contacts/ExportContactsModal.tsx:64
-#: src/pages/ContactsPage.tsx:378
-#: src/pages/ContactsPage.tsx:445
-#: src/pages/ContactsPage.tsx:701
+#: src/pages/ContactsPage.tsx:408
+#: src/pages/ContactsPage.tsx:475
+#: src/pages/ContactsPage.tsx:761
 msgid "Last Name"
 msgstr "Cognom"
 
@@ -7853,7 +7973,7 @@ msgstr "Deixeu buit per amplada completa del contenidor"
 msgid "Leave empty to derive it from the API endpoint. Set it when the callback is reached through a proxy or a vanity domain."
 msgstr "Deixeu-ho buit per derivar-la del punt final API. Indiqueu-la quan la crida de retorn passi per un proxy o un domini personalitzat."
 
-#: src/components/automations/config/TriggerConfigForm.tsx:338
+#: src/components/automations/config/TriggerConfigForm.tsx:368
 msgid "Leave empty to trigger on any field change"
 msgstr "Deixeu buit per activar amb qualsevol canvi de camp"
 
@@ -7924,7 +8044,7 @@ msgid "Limited to the top {EXPANDED_ROWS} values for performance"
 msgstr "Limitat als {EXPANDED_ROWS} valors principals per rendiment"
 
 #: src/components/blog/ThemePreview.tsx:92
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:920
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:950
 msgid "Line"
 msgstr "Línia"
 
@@ -7989,7 +8109,7 @@ msgstr "Bloc Liquid - Feu clic per afegir contingut MJML + Liquid"
 #: src/components/automations/config/AddToListConfigForm.tsx:32
 #: src/components/automations/config/RemoveFromListConfigForm.tsx:26
 #: src/components/automations/config/TriggerConfigForm.tsx:75
-#: src/components/automations/config/TriggerConfigForm.tsx:280
+#: src/components/automations/config/TriggerConfigForm.tsx:310
 #: src/components/automations/UpsertAutomationDrawer.tsx:193
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:542
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
@@ -8000,7 +8120,7 @@ msgstr "Bloc Liquid - Feu clic per afegir contingut MJML + Liquid"
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:231
 #: src/components/web_analytics/tabs/DashboardTab.tsx:220
 #: src/pages/BroadcastsPage.tsx:1174
-#: src/pages/ContactsPage.tsx:385
+#: src/pages/ContactsPage.tsx:415
 msgid "List"
 msgstr "Llista"
 
@@ -8055,7 +8175,7 @@ msgid "List ID"
 msgstr "ID de llista"
 
 #. placeholder {0}: record.list_id
-#: src/components/contacts/ContactDetailsDrawer.tsx:990
+#: src/components/contacts/ContactDetailsDrawer.tsx:1140
 msgid "List ID: {0}"
 msgstr "ID de llista: {0}"
 
@@ -8072,7 +8192,7 @@ msgstr "Llistar els missatges enviats amb la seva adreça de destinatari, les ma
 #: src/components/automations/nodes/StatNode.tsx:92
 #: src/components/automations/nodes/StatNode.tsx:254
 #: src/components/contacts/ExportContactsModal.tsx:85
-#: src/pages/ContactsPage.tsx:395
+#: src/pages/ContactsPage.tsx:425
 msgid "List Status"
 msgstr "Estat de la llista"
 
@@ -8082,7 +8202,7 @@ msgstr "Estat de la llista"
 msgid "List subscription"
 msgstr "Subscripció a llista"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:963
+#: src/components/contacts/ContactDetailsDrawer.tsx:1113
 msgid "List Subscriptions"
 msgstr "Subscripcions a llistes"
 
@@ -8143,8 +8263,8 @@ msgstr "Llista:"
 #: src/components/analytics/NewContactsTable.tsx:73
 #: src/components/settings/PermissionsMatrix.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:393
-#: src/pages/ContactsPage.tsx:442
-#: src/pages/ContactsPage.tsx:565
+#: src/pages/ContactsPage.tsx:472
+#: src/pages/ContactsPage.tsx:625
 #: src/pages/ListsPage.tsx:224
 #: src/services/api/errors.ts:83
 msgid "Lists"
@@ -8178,7 +8298,7 @@ msgstr "Integració LLM desada correctament"
 #: src/components/settings/audit_logs/AuditLogTable.tsx:307
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:559
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:521
-#: src/pages/ContactsPage.tsx:1201
+#: src/pages/ContactsPage.tsx:1461
 msgid "Load More"
 msgstr "Carregar més"
 
@@ -8242,8 +8362,8 @@ msgstr ""
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:504
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:455
 #: src/layouts/RootLayout.tsx:99
-#: src/pages/ContactsPage.tsx:552
-#: src/pages/ContactsPage.tsx:1193
+#: src/pages/ContactsPage.tsx:612
+#: src/pages/ContactsPage.tsx:1453
 #: src/pages/ListsPage.tsx:218
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:203
@@ -8368,7 +8488,7 @@ msgstr "Mapa"
 msgid "Map traffic to channels, fill custom dimensions and rewrite traffic source fields as sessions come in."
 msgstr "Assigneu el trànsit a canals, ompliu dimensions personalitzades i reescriviu els camps de font de trànsit a mesura que arriben les sessions."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1052
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1082
 msgid "Map your CSV columns to contact fields. The"
 msgstr "Assigneu les columnes del vostre CSV als camps de contacte. El/La"
 
@@ -8377,7 +8497,7 @@ msgid "Mark the dates that explain a chart — a launch, a campaign, an outage �
 msgstr "Marqueu les dates que expliquen un gràfic — un llançament, una campanya, una incidència — i apareixeran com a línies verticals etiquetades al tauler i als gràfics d'objectius."
 
 #: src/components/analytics/NewContactsTable.tsx:110
-#: src/pages/ContactsPage.tsx:602
+#: src/pages/ContactsPage.tsx:662
 msgid "Marked as spam"
 msgstr "Marcat com a correu brossa"
 
@@ -8405,7 +8525,7 @@ msgstr "Proveïdor de màrqueting"
 msgid "Matched"
 msgstr "Coincideix"
 
-#: src/pages/ContactsPage.tsx:672
+#: src/pages/ContactsPage.tsx:732
 msgid "Matched on:"
 msgstr "Coincideix amb:"
 
@@ -8518,7 +8638,7 @@ msgstr "ID de missatge"
 msgid "Message Stream"
 msgstr "Flux de missatges"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1086
+#: src/components/contacts/ContactDetailsDrawer.tsx:1236
 msgid "Messages"
 msgstr "Missatges"
 
@@ -8869,7 +8989,7 @@ msgstr "Propera execució"
 #: src/components/broadcasts/HeadersEditor.tsx:66
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:266
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:861
-#: src/components/contacts/ContactUpsertDrawer.tsx:555
+#: src/components/contacts/ContactUpsertDrawer.tsx:585
 #: src/components/contacts/SegmentsFilter.tsx:150
 #: src/components/contacts/SegmentsFilter.tsx:165
 #: src/components/messages/MessageHistoryTab.tsx:106
@@ -8983,7 +9103,7 @@ msgstr "Sense comparació"
 msgid "No conditions"
 msgstr "Sense condicions"
 
-#: src/pages/ContactsPage.tsx:1192
+#: src/pages/ContactsPage.tsx:1452
 msgid "No contacts found. Add some contacts to get started."
 msgstr "No s'han trobat contactes. Afegiu alguns contactes per començar."
 
@@ -8997,7 +9117,7 @@ msgstr "No hi ha contactes que coincideixin amb els filtres actuals"
 msgid "No country data"
 msgstr "No hi ha dades de país"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:465
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:495
 msgid "No CSV data available"
 msgstr "No hi ha dades CSV disponibles"
 
@@ -9213,7 +9333,7 @@ msgstr "Cap regla porta l'etiqueta seleccionada"
 msgid "No rule matches this visit"
 msgstr "Cap regla coincideix amb aquesta visita"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1197
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1227
 msgid "No sample values available"
 msgstr "No hi ha valors de mostra disponibles"
 
@@ -9464,13 +9584,13 @@ msgstr "notifuse-…"
 msgid "Now"
 msgstr "Ara"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:399
-#: src/components/contacts/ContactUpsertDrawer.tsx:415
-#: src/components/contacts/ContactUpsertDrawer.tsx:426
-#: src/components/contacts/ContactUpsertDrawer.tsx:444
-#: src/components/contacts/ContactUpsertDrawer.tsx:461
-#: src/components/contacts/ContactUpsertDrawer.tsx:478
+#: src/components/contacts/ContactUpsertDrawer.tsx:429
+#: src/components/contacts/ContactUpsertDrawer.tsx:445
+#: src/components/contacts/ContactUpsertDrawer.tsx:456
+#: src/components/contacts/ContactUpsertDrawer.tsx:474
 #: src/components/contacts/ContactUpsertDrawer.tsx:491
+#: src/components/contacts/ContactUpsertDrawer.tsx:508
+#: src/components/contacts/ContactUpsertDrawer.tsx:521
 msgid "Null"
 msgstr "Nul"
 
@@ -9553,7 +9673,7 @@ msgid "Once"
 msgstr "Una vegada"
 
 #: src/components/automations/AutomationCard.tsx:308
-#: src/components/automations/config/TriggerConfigForm.tsx:359
+#: src/components/automations/config/TriggerConfigForm.tsx:389
 msgid "Once per contact"
 msgstr "Una vegada per contacte"
 
@@ -9581,7 +9701,7 @@ msgstr ""
 msgid "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total."
 msgstr "Aquí només apareixen els clics registrats des que es va activar el seguiment per enllaç; els clics anteriors segueixen comptant per al total de clics de la variació."
 
-#: src/components/automations/config/TriggerConfigForm.tsx:373
+#: src/components/automations/config/TriggerConfigForm.tsx:403
 msgid "Only enroll contacts matching these conditions."
 msgstr "Inscriure només els contactes que coincideixin amb aquestes condicions."
 
@@ -9706,7 +9826,7 @@ msgid "Opens and clicks are not tracked for this broadcast: pick the winning var
 msgstr "Les obertures i els clics no es segueixen en aquest broadcast: tria tu mateix la variant guanyadora."
 
 #: src/components/contacts/ExportContactsModal.tsx:92
-#: src/pages/ContactsPage.tsx:407
+#: src/pages/ContactsPage.tsx:437
 msgid "Opens tracking consent"
 msgstr "Consentiment de seguiment d'obertures"
 
@@ -9886,7 +10006,7 @@ msgstr "Partició {0} de {partitionTotal}"
 msgid "Partitions already rewritten keep their new values."
 msgstr "Les particions ja reescrites mantenen els seus valors nous."
 
-#: src/components/transactional/ApiCommandModal.tsx:538
+#: src/components/transactional/ApiCommandModal.tsx:598
 msgid "Password"
 msgstr "Contrasenya"
 
@@ -9920,7 +10040,7 @@ msgstr "Accés d'estil de camí"
 
 #: src/components/contacts/BulkActionProgressModal.tsx:50
 #: src/components/contacts/BulkUpdateDrawer.tsx:571
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:812
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:842
 msgid "Pause"
 msgstr "Pausar"
 
@@ -9962,18 +10082,18 @@ msgstr "Càrrega:"
 #: src/components/automations/config/AddToListConfigForm.tsx:18
 #: src/components/automations/config/TriggerConfigForm.tsx:83
 #: src/components/automations/nodes/AddToListNode.tsx:59
-#: src/components/contacts/ContactDetailsDrawer.tsx:588
+#: src/components/contacts/ContactDetailsDrawer.tsx:738
 #: src/components/lists/ListStats.tsx:90
 #: src/components/settings/WorkspaceMembers.tsx:123
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:85
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:245
 #: src/pages/BroadcastsPage.tsx:514
-#: src/pages/ContactsPage.tsx:399
+#: src/pages/ContactsPage.tsx:429
 msgid "Pending"
 msgstr "Pendent"
 
 #: src/components/analytics/NewContactsTable.tsx:93
-#: src/pages/ContactsPage.tsx:585
+#: src/pages/ContactsPage.tsx:645
 msgid "Pending confirmation"
 msgstr "Confirmació pendent"
 
@@ -10038,9 +10158,9 @@ msgstr "Permisos actualitzats correctament"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:93
 #: src/components/contacts/ExportContactsModal.tsx:67
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:339
-#: src/pages/ContactsPage.tsx:380
-#: src/pages/ContactsPage.tsx:447
-#: src/pages/ContactsPage.tsx:715
+#: src/pages/ContactsPage.tsx:410
+#: src/pages/ContactsPage.tsx:477
+#: src/pages/ContactsPage.tsx:775
 msgid "Phone"
 msgstr "Telèfon"
 
@@ -10072,7 +10192,7 @@ msgstr "Triar la variació A/B guanyadora i enviar-la a la resta del públic"
 #~ msgid "Plain text (not recommended for production)"
 #~ msgstr "Text pla (no recomanat per a producció)"
 
-#: src/components/transactional/ApiCommandModal.tsx:524
+#: src/components/transactional/ApiCommandModal.tsx:584
 msgid "Plain text (only safe behind a TLS-terminating proxy)"
 msgstr "Text pla (només segur darrere d'un proxy que acabi el TLS)"
 
@@ -10184,7 +10304,7 @@ msgid "Please enter a valid 6-digit code!"
 msgstr "Si us plau, introdueix un codi de 6 dígits vàlid!"
 
 #: src/components/broadcasts/SendVariationTestModal.tsx:154
-#: src/components/contacts/ContactUpsertDrawer.tsx:533
+#: src/components/contacts/ContactUpsertDrawer.tsx:563
 msgid "Please enter a valid email"
 msgstr "Si us plau, introduïu un correu vàlid"
 
@@ -10288,7 +10408,7 @@ msgid "Please select a JSON file"
 msgstr "Si us plau, seleccioneu un fitxer JSON"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:547
-#: src/components/contacts/ContactDetailsDrawer.tsx:1145
+#: src/components/contacts/ContactDetailsDrawer.tsx:1295
 #: src/components/segment/form_leaf.tsx:238
 msgid "Please select a list"
 msgstr "Si us plau, seleccioneu una llista"
@@ -10306,7 +10426,7 @@ msgstr "Si us plau, seleccioneu un model"
 msgid "Please select a page size"
 msgstr "Si us plau, seleccioneu una mida de pàgina"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1119
+#: src/components/contacts/ContactDetailsDrawer.tsx:1269
 #: src/components/segment/form_leaf.tsx:266
 msgid "Please select a status"
 msgstr "Si us plau, seleccioneu un estat"
@@ -10370,7 +10490,7 @@ msgstr "Seleccioneu o introduïu un model"
 msgid "Please upload a CSV file with email addresses"
 msgstr "Si us plau, pugeu un fitxer CSV amb adreces de correu"
 
-#: src/components/transactional/ApiCommandModal.tsx:533
+#: src/components/transactional/ApiCommandModal.tsx:593
 #: src/pages/SetupWizard.tsx:619
 msgid "Port"
 msgstr "Port"
@@ -10585,7 +10705,7 @@ msgstr "Període anterior"
 msgid "Previous quarter"
 msgstr "Trimestre anterior"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:295
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:325
 msgid "Previous upload progress restored"
 msgstr "Progrés de càrrega anterior restaurat"
 
@@ -10628,7 +10748,7 @@ msgstr "Processat"
 #. placeholder {2}: failureCount.toLocaleString()
 #. placeholder {2}: progress.failed
 #: src/components/contacts/BulkUpdateDrawer.tsx:752
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:897
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:927
 msgid "Processed {0} contacts: {1} successful, {2} failed"
 msgstr "Processats {0} contactes: {1} correctes, {2} fallits"
 
@@ -10638,7 +10758,7 @@ msgstr "Processats {successful} contactes correctament, {failed} fallits"
 
 #. placeholder {0}: currentRow.toLocaleString()
 #. placeholder {1}: totalRows.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:877
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:907
 msgid "Processing batch {currentBatch} of {totalBatches} ({0} of {1} rows)"
 msgstr "Processant lot {currentBatch} de {totalBatches} ({0} de {1} files)"
 
@@ -11063,14 +11183,14 @@ msgstr "Referent:"
 msgid "Referrers"
 msgstr "Referents"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:635
+#: src/components/contacts/ContactDetailsDrawer.tsx:785
 #: src/components/logs/AuditLogActions.tsx:32
 #: src/components/logs/AuditLogActions.tsx:37
 #: src/components/messages/MessageHistoryTable.tsx:426
 #: src/components/settings/LicenseSettings.tsx:155
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:434
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:429
-#: src/pages/ContactsPage.tsx:942
+#: src/pages/ContactsPage.tsx:1202
 #: src/pages/ListsPage.tsx:227
 msgid "Refresh"
 msgstr "Actualitzar"
@@ -11087,7 +11207,7 @@ msgstr "Actualitzar el feed de dades de la difusió cridant l'URL externa config
 msgid "Refresh the list"
 msgstr "Actualitzar la llista"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:685
+#: src/components/contacts/ContactDetailsDrawer.tsx:835
 msgid "Refreshing contact data..."
 msgstr "Actualitzant dades del contacte..."
 
@@ -11168,13 +11288,13 @@ msgstr "Eliminar etiqueta de camp personalitzat"
 msgid "Remove dimension"
 msgstr "Treure dimensió"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:551
+#: src/components/contacts/ContactUpsertDrawer.tsx:581
 msgid "Remove field"
 msgstr "Treure camp"
 
 #: src/components/contacts/BulkActionsBar.tsx:94
 #: src/components/contacts/BulkActionsBar.tsx:148
-#: src/pages/ContactsPage.tsx:320
+#: src/pages/ContactsPage.tsx:350
 msgid "Remove from list"
 msgstr "Treure de la llista"
 
@@ -11310,7 +11430,7 @@ msgstr "ID de la sol·licitud"
 msgid "Required"
 msgstr "Obligatori"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1120
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1150
 msgid "Required Fields"
 msgstr "Camps obligatoris"
 
@@ -11437,8 +11557,8 @@ msgstr "Resultats:"
 #: src/components/contacts/BulkActionProgressModal.tsx:55
 #: src/components/contacts/BulkUpdateDrawer.tsx:399
 #: src/components/contacts/BulkUpdateDrawer.tsx:581
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:377
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:817
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:407
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:847
 msgid "Resume"
 msgstr "Reprendre"
 
@@ -11458,11 +11578,11 @@ msgstr "Reprendre difusió?"
 msgid "Resume Previous Operation"
 msgstr "Reprendre operació anterior"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:375
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:405
 msgid "Resume Previous Upload"
 msgstr "Reprendre càrrega anterior"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:807
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:837
 msgid "Resume Upload"
 msgstr "Reprendre pujada"
 
@@ -11514,7 +11634,7 @@ msgstr "Correu arrel"
 msgid "Round"
 msgstr "Arrodonit"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:979
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1009
 msgid "rows"
 msgstr "Files"
 
@@ -11641,7 +11761,7 @@ msgstr "Mateixa finestra"
 msgid "Sample Percentage"
 msgstr "Percentatge de mostra"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1176
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1206
 msgid "Sample values"
 msgstr "Valors de mostra"
 
@@ -11658,7 +11778,7 @@ msgstr "Mode de caixa de proves"
 #: src/components/blog/ThemeEditorDrawer.tsx:318
 #: src/components/blog/ThemeEditorDrawer.tsx:468
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:387
-#: src/components/contacts/ContactUpsertDrawer.tsx:517
+#: src/components/contacts/ContactUpsertDrawer.tsx:547
 #: src/components/contacts/InlineEditableField.tsx:318
 #: src/components/contacts/TrackingConsent.tsx:214
 #: src/components/email_builder/panels/Preview.tsx:197
@@ -11848,7 +11968,7 @@ msgstr "Secció — {0}"
 msgid "Section Attributes"
 msgstr "Atributs de secció"
 
-#: src/components/transactional/ApiCommandModal.tsx:534
+#: src/components/transactional/ApiCommandModal.tsx:594
 msgid "Security"
 msgstr "Seguretat"
 
@@ -11897,7 +12017,7 @@ msgid "See web analytics backfill tasks; a listing that names no type is narrowe
 msgstr "Veure les tasques de reompliment d'analítica web; un llistat que no indica cap tipus es restringeix als tipus que podeu llegir"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:89
-#: src/components/automations/config/TriggerConfigForm.tsx:301
+#: src/components/automations/config/TriggerConfigForm.tsx:331
 #: src/components/contacts/ExportContactsModal.tsx:108
 #: src/components/segment/button_upsert.tsx:74
 #: src/components/timeline/ContactTimeline.tsx:622
@@ -11927,8 +12047,8 @@ msgstr "Arbre del segment restablert"
 #: src/components/contacts/SegmentsFilter.tsx:230
 #: src/components/settings/PermissionsMatrix.tsx:144
 #: src/pages/BroadcastsPage.tsx:1155
-#: src/pages/ContactsPage.tsx:443
-#: src/pages/ContactsPage.tsx:646
+#: src/pages/ContactsPage.tsx:473
+#: src/pages/ContactsPage.tsx:706
 #: src/services/api/errors.ts:93
 msgid "Segments"
 msgstr "Segments"
@@ -11969,7 +12089,7 @@ msgstr "Seleccioneu una categoria"
 msgid "Select a custom date range"
 msgstr "Seleccionar un interval de dates personalitzat"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:573
+#: src/components/contacts/ContactUpsertDrawer.tsx:603
 #: src/components/segment/input_dimension_filters.tsx:213
 msgid "Select a field"
 msgstr "Seleccioneu un camp"
@@ -11977,7 +12097,7 @@ msgstr "Seleccioneu un camp"
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:51
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:552
 #: src/components/contacts/BulkActionsBar.tsx:203
-#: src/components/contacts/ContactDetailsDrawer.tsx:1152
+#: src/components/contacts/ContactDetailsDrawer.tsx:1302
 #: src/components/segment/form_leaf.tsx:240
 msgid "Select a list"
 msgstr "Seleccioneu una llista"
@@ -11990,7 +12110,7 @@ msgstr "Seleccioneu una llista per habilitar nodes de correu"
 #: src/components/automations/config/AddToListConfigForm.tsx:37
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:27
 #: src/components/automations/config/RemoveFromListConfigForm.tsx:31
-#: src/components/automations/config/TriggerConfigForm.tsx:285
+#: src/components/automations/config/TriggerConfigForm.tsx:315
 msgid "Select a list..."
 msgstr "Seleccioneu una llista..."
 
@@ -12002,7 +12122,7 @@ msgstr "Seleccioneu un model"
 msgid "Select a popular Google Font"
 msgstr "Seleccioneu una font popular de Google"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:306
+#: src/components/automations/config/TriggerConfigForm.tsx:336
 msgid "Select a segment..."
 msgstr "Seleccioneu un segment..."
 
@@ -12034,7 +12154,7 @@ msgstr "Seleccioneu una integració de correu"
 msgid "Select an event type"
 msgstr "Seleccioneu un tipus d'esdeveniment"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:267
+#: src/components/automations/config/TriggerConfigForm.tsx:297
 msgid "Select an event..."
 msgstr "Seleccioneu un esdeveniment..."
 
@@ -12067,7 +12187,7 @@ msgstr "Seleccionar columnes"
 msgid "Select confirmation email template"
 msgstr "Seleccionar plantilla de correu de confirmació"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:434
+#: src/components/contacts/ContactUpsertDrawer.tsx:464
 msgid "Select consent"
 msgstr "Seleccionar consentiment"
 
@@ -12075,7 +12195,7 @@ msgstr "Seleccionar consentiment"
 msgid "Select content mode"
 msgstr "Seleccionar el mode de contingut"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:462
+#: src/components/contacts/ContactUpsertDrawer.tsx:492
 msgid "Select country"
 msgstr "Seleccionar país"
 
@@ -12119,7 +12239,7 @@ msgstr "Seleccionar la mida del feed"
 msgid "Select field"
 msgstr "Seleccionar camp"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1097
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1127
 msgid "Select field to map to"
 msgstr "Seleccionar camp per assignar"
 
@@ -12140,7 +12260,7 @@ msgstr "Seleccionar imatge"
 msgid "Select indexing option"
 msgstr "Seleccionar opció d'indexació"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:479
+#: src/components/contacts/ContactUpsertDrawer.tsx:509
 msgid "Select language"
 msgstr "Seleccionar idioma"
 
@@ -12153,7 +12273,7 @@ msgstr "Seleccionar idioma..."
 msgid "Select list"
 msgstr "Seleccionar llista"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1144
+#: src/components/contacts/ContactDetailsDrawer.tsx:1294
 msgid "Select List"
 msgstr "Seleccionar llista"
 
@@ -12161,7 +12281,7 @@ msgstr "Seleccionar llista"
 msgid "Select lists (optional)"
 msgstr "Seleccionar llistes (opcional)"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1009
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1039
 msgid "Select lists to add contacts to"
 msgstr "Seleccionar llistes per afegir contactes"
 
@@ -12203,7 +12323,7 @@ msgstr "Seleccionar plantilla"
 msgid "Select the email template to send"
 msgstr "Seleccioneu la plantilla de correu per enviar"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:255
+#: src/components/automations/config/TriggerConfigForm.tsx:285
 msgid "Select the event that will trigger this automation"
 msgstr "Seleccioneu l'esdeveniment que activarà aquesta automatització"
 
@@ -12214,7 +12334,7 @@ msgstr "Seleccionar hora"
 
 #: src/components/blog/PublishModal.tsx:195
 #: src/components/broadcasts/SendOrScheduleModal.tsx:276
-#: src/components/contacts/ContactUpsertDrawer.tsx:445
+#: src/components/contacts/ContactUpsertDrawer.tsx:475
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:175
 #: src/pages/AnalyticsPage.tsx:86
 msgid "Select timezone"
@@ -12228,7 +12348,7 @@ msgstr "Seleccionar zona horària..."
 msgid "Select type"
 msgstr "Seleccionar tipus"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:282
+#: src/components/automations/config/TriggerConfigForm.tsx:312
 msgid "Select which list this trigger applies to"
 msgstr "Seleccioneu a quina llista s'aplica aquest activador"
 
@@ -12244,7 +12364,7 @@ msgstr "Seleccioneu en quina llista comprovar l'estat del contacte"
 msgid "Select which list to remove the contact from"
 msgstr "Seleccioneu de quina llista eliminar el contacte"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:303
+#: src/components/automations/config/TriggerConfigForm.tsx:333
 msgid "Select which segment this trigger applies to"
 msgstr "Seleccioneu a quin segment s'aplica aquest activador"
 
@@ -12300,19 +12420,19 @@ msgstr "Envieu un correu de prova amb aquesta plantilla per verificar com es veu
 msgid "Send a transactional notification by SMTP using the key's API email address as the username — the same gate as /api/transactional.send"
 msgstr "Enviar una notificació transaccional per SMTP utilitzant l'adreça de correu API de la clau com a nom d'usuari — la mateixa barrera que /api/transactional.send"
 
-#: src/components/transactional/ApiCommandModal.tsx:899
+#: src/components/transactional/ApiCommandModal.tsx:1019
 msgid "Send a transactional notification using Go:"
 msgstr "Envieu una notificació transaccional utilitzant Go:"
 
-#: src/components/transactional/ApiCommandModal.tsx:909
+#: src/components/transactional/ApiCommandModal.tsx:1029
 msgid "Send a transactional notification using Java:"
 msgstr "Envieu una notificació transaccional utilitzant Java:"
 
-#: src/components/transactional/ApiCommandModal.tsx:889
+#: src/components/transactional/ApiCommandModal.tsx:1009
 msgid "Send a transactional notification using Python:"
 msgstr "Envieu una notificació transaccional utilitzant Python:"
 
-#: src/components/transactional/ApiCommandModal.tsx:879
+#: src/components/transactional/ApiCommandModal.tsx:999
 msgid "Send a transactional notification using TypeScript/JavaScript:"
 msgstr "Envieu una notificació transaccional utilitzant TypeScript/JavaScript:"
 
@@ -12351,7 +12471,7 @@ msgstr "Enviar prova"
 msgid "Send Test Email"
 msgstr "Enviar correu de prova"
 
-#: src/components/transactional/ApiCommandModal.tsx:923
+#: src/components/transactional/ApiCommandModal.tsx:1043
 msgid "Send transactional notifications using SMTP bridge. Perfect for integrating with existing email systems or applications that support SMTP."
 msgstr "Envieu notificacions transaccionals mitjançant relay SMTP. Perfecte per integrar amb sistemes de correu existents o aplicacions que suporten SMTP."
 
@@ -13015,12 +13135,12 @@ msgstr "Iniciar un reompliment històric de dades d'analítica web"
 msgid "Start date cannot be in the future"
 msgstr "La data d'inici no pot ser en el futur"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:866
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:896
 msgid "Start Fresh"
 msgstr "Començar de nou"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:400
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:378
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:408
 msgid "Start New"
 msgstr "Començar nou"
 
@@ -13032,7 +13152,7 @@ msgstr "Hora d'inici"
 msgid "Start typing..."
 msgstr "Comenceu a escriure..."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:807
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:837
 msgid "Start Upload"
 msgstr "Iniciar càrrega"
 
@@ -13057,7 +13177,7 @@ msgstr "Iniciat"
 msgid "STARTTLS"
 msgstr "STARTTLS"
 
-#: src/components/transactional/ApiCommandModal.tsx:525
+#: src/components/transactional/ApiCommandModal.tsx:585
 msgid "STARTTLS required"
 msgstr "STARTTLS obligatori"
 
@@ -13069,7 +13189,7 @@ msgstr "Estat"
 
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
-#: src/components/contacts/ContactDetailsDrawer.tsx:996
+#: src/components/contacts/ContactDetailsDrawer.tsx:1146
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13084,7 +13204,7 @@ msgid "status changed"
 msgstr "estat canviat"
 
 #: src/components/analytics/NewContactsTable.tsx:114
-#: src/pages/ContactsPage.tsx:606
+#: src/pages/ContactsPage.tsx:666
 msgid "Status unknown"
 msgstr "Estat desconegut"
 
@@ -13161,7 +13281,7 @@ msgstr "Vista prèvia de l'assumpte ({0})"
 msgid "Submitting batch request to the server..."
 msgstr "Enviant la sol·licitud per lots al servidor..."
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1158
+#: src/components/contacts/ContactDetailsDrawer.tsx:1308
 msgid "Subscribe"
 msgstr "Subscriure's"
 
@@ -13173,9 +13293,9 @@ msgstr "Subscriure una adreça a qualsevol llista, pública o no — i crear o s
 msgid "Subscribe imported contacts to lists — required only when the import names lists (also needs Contacts write)"
 msgstr "Subscriure a llistes els contactes importats — només cal quan la importació indica llistes (també necessita escriptura de Contactes)"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:973
-#: src/components/contacts/ContactDetailsDrawer.tsx:1053
-#: src/components/contacts/ContactDetailsDrawer.tsx:1136
+#: src/components/contacts/ContactDetailsDrawer.tsx:1123
+#: src/components/contacts/ContactDetailsDrawer.tsx:1203
+#: src/components/contacts/ContactDetailsDrawer.tsx:1286
 msgid "Subscribe to List"
 msgstr "Subscriure a la llista"
 
@@ -13198,11 +13318,11 @@ msgid "Subscribed"
 msgstr "Subscrit"
 
 #: src/components/analytics/NewContactsTable.tsx:132
-#: src/components/contacts/ContactDetailsDrawer.tsx:1007
+#: src/components/contacts/ContactDetailsDrawer.tsx:1157
 msgid "Subscribed on"
 msgstr "Subscrit el"
 
-#: src/pages/ContactsPage.tsx:624
+#: src/pages/ContactsPage.tsx:684
 msgid "Subscribed on:"
 msgstr "Subscrit el:"
 
@@ -13227,12 +13347,12 @@ msgstr "Formulari de subscripció"
 msgid "Subscription ID:"
 msgstr "ID de subscripció:"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:985
+#: src/components/contacts/ContactDetailsDrawer.tsx:1135
 msgid "Subscription list"
 msgstr "Llista de subscripció"
 
 #: src/components/automations/config/AddToListConfigForm.tsx:49
-#: src/components/contacts/ContactDetailsDrawer.tsx:1118
+#: src/components/contacts/ContactDetailsDrawer.tsx:1268
 msgid "Subscription Status"
 msgstr "Estat de subscripció"
 
@@ -13297,7 +13417,7 @@ msgstr "Superíndex"
 msgid "Supported Languages"
 msgstr "Idiomes admesos"
 
-#: src/components/transactional/ApiCommandModal.tsx:567
+#: src/components/transactional/ApiCommandModal.tsx:627
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Suporta reply_to, cc, bcc i fitxers adjunts"
 
@@ -13494,7 +13614,7 @@ msgstr ""
 msgid "Template updated successfully"
 msgstr "Plantilla actualitzada correctament"
 
-#: src/components/transactional/ApiCommandModal.tsx:564
+#: src/components/transactional/ApiCommandModal.tsx:624
 msgid "Template Variables:"
 msgstr "Variables de plantilla:"
 
@@ -13688,7 +13808,7 @@ msgstr "Text que es mostra al botó d'inici de sessió"
 msgid "Text Transform"
 msgstr "Transformació de text"
 
-#: src/components/transactional/ApiCommandModal.tsx:558
+#: src/components/transactional/ApiCommandModal.tsx:618
 msgid "The"
 msgstr "El/La"
 
@@ -13728,7 +13848,7 @@ msgstr "La difusió deixarà d'enviar i es pot reprendre més tard."
 msgid "The comparison period as extra columns"
 msgstr "El període de comparació com a columnes addicionals"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:397
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:427
 msgid "The CSV file appears to be empty or invalid."
 msgstr "El fitxer CSV sembla estar buit o no és vàlid."
 
@@ -13736,7 +13856,7 @@ msgstr "El fitxer CSV sembla estar buit o no és vàlid."
 msgid "The CSV file should have a column containing email addresses"
 msgstr "El fitxer CSV ha de tenir una columna amb adreces de correu"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:848
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:878
 msgid "The CSV file should have headers in the first row."
 msgstr "El fitxer CSV ha de tenir capçaleres a la primera fila."
 
@@ -13756,11 +13876,11 @@ msgstr "El mode de l'editor no es pot canviar després de crear la plantilla. Pe
 msgid "The email address that will be used as the SMTP user for authentication"
 msgstr "L'adreça de correu que s'utilitzarà com a usuari SMTP per a l'autenticació"
 
-#: src/components/transactional/ApiCommandModal.tsx:545
+#: src/components/transactional/ApiCommandModal.tsx:605
 msgid "The email body must contain a JSON payload with your notification data. The SMTP envelope To/From addresses are ignored - the actual recipient is determined by"
 msgstr "El cos del correu ha de contenir una càrrega útil JSON amb les dades de la notificació. Les adreces To/From de l'embolcall SMTP s'ignoren - el destinatari real es determina per"
 
-#: src/components/transactional/ApiCommandModal.tsx:555
+#: src/components/transactional/ApiCommandModal.tsx:615
 msgid "The email body must contain valid JSON matching the format above"
 msgstr "El cos del correu ha de contenir JSON vàlid que coincideixi amb el format anterior"
 
@@ -14060,7 +14180,7 @@ msgstr "Això no es pot desfer."
 #~ msgid "This console is read-only: single sign-on is enabled and this deployment's licence does not include it."
 #~ msgstr ""
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1044
+#: src/components/contacts/ContactDetailsDrawer.tsx:1194
 msgid "This contact is not subscribed to any lists"
 msgstr "Aquest contacte no està subscrit a cap llista"
 
@@ -14080,7 +14200,7 @@ msgstr ""
 msgid "This email will be used for the root administrator account"
 msgstr "Aquest correu s'utilitzarà per al compte d'administrador arrel"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:393
+#: src/components/automations/config/TriggerConfigForm.tsx:423
 msgid "This event fires often. These conditions are evaluated for every matching event."
 msgstr "Aquest esdeveniment es dispara sovint. Aquestes condicions s'avaluen per a cada esdeveniment coincident."
 
@@ -14317,7 +14437,7 @@ msgstr "Patrons horaris"
 msgid "timeframe"
 msgstr "període de temps"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1068
+#: src/components/contacts/ContactDetailsDrawer.tsx:1218
 msgid "Timeline"
 msgstr "Cronologia"
 
@@ -14369,8 +14489,8 @@ msgstr "Marca de temps"
 #: src/components/settings/GeneralSettings.tsx:251
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:169
 #: src/components/web_analytics/toolbar.tsx:92
-#: src/pages/ContactsPage.tsx:450
-#: src/pages/ContactsPage.tsx:733
+#: src/pages/ContactsPage.tsx:480
+#: src/pages/ContactsPage.tsx:793
 msgid "Timezone"
 msgstr "Fus horari"
 
@@ -14386,8 +14506,8 @@ msgstr "La zona horària és obligatòria"
 msgid "Timezone used for dates"
 msgstr "Zona horària utilitzada per a dates"
 
-#: src/pages/ContactsPage.tsx:626
-#: src/pages/ContactsPage.tsx:675
+#: src/pages/ContactsPage.tsx:686
+#: src/pages/ContactsPage.tsx:735
 msgid "Timezone:"
 msgstr "Zona horària:"
 
@@ -14463,7 +14583,7 @@ msgstr "Clau privada TLS (Base64)"
 msgid "TLS private key is required"
 msgstr "La clau privada TLS és obligatòria"
 
-#: src/components/transactional/ApiCommandModal.tsx:561
+#: src/components/transactional/ApiCommandModal.tsx:621
 msgid "to prevent duplicate sends"
 msgstr "per evitar enviaments duplicats"
 
@@ -14623,8 +14743,8 @@ msgid "Tracking (opens & clicks) should be enabled in your workspace settings to
 msgstr "El seguiment (obertures i clics) hauria d'estar habilitat a la configuració de l'espai de treball per utilitzar aquesta funcionalitat"
 
 #: src/components/contacts/TrackingConsent.tsx:167
-#: src/pages/ContactsPage.tsx:454
-#: src/pages/ContactsPage.tsx:739
+#: src/pages/ContactsPage.tsx:484
+#: src/pages/ContactsPage.tsx:799
 msgid "Tracking consent"
 msgstr "Consentiment de seguiment"
 
@@ -14695,11 +14815,11 @@ msgstr "Prova"
 msgid "Trigger"
 msgstr "Disparador"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:253
+#: src/components/automations/config/TriggerConfigForm.tsx:283
 msgid "Trigger Event"
 msgstr "Esdeveniment activador"
 
-#: src/components/automations/config/TriggerConfigForm.tsx:337
+#: src/components/automations/config/TriggerConfigForm.tsx:367
 msgid "Trigger on specific field changes"
 msgstr "Activar amb canvis de camp específics"
 
@@ -14820,7 +14940,7 @@ msgid "Unique clicks counts each recipient once per link — someone who clicks 
 msgstr "Els clics únics compten cada destinatari una vegada per enllaç — algú que fa clic en diversos enllaços apareix a totes les files, de manera que això no sumarà el nombre total de persones que han fet clic en aquesta variació."
 
 #: src/components/blog/PostsTable.tsx:170
-#: src/components/contacts/ContactUpsertDrawer.tsx:433
+#: src/components/contacts/ContactUpsertDrawer.tsx:463
 #: src/components/contacts/SegmentsFilter.tsx:89
 #: src/components/contacts/TrackingConsent.tsx:13
 #: src/components/contacts/TrackingConsent.tsx:49
@@ -14832,8 +14952,8 @@ msgid "Unknown"
 msgstr "Desconegut"
 
 #: src/components/analytics/NewContactsTable.tsx:125
-#: src/pages/ContactsPage.tsx:617
-#: src/pages/ContactsPage.tsx:665
+#: src/pages/ContactsPage.tsx:677
+#: src/pages/ContactsPage.tsx:725
 msgid "Unknown date"
 msgstr "Data desconeguda"
 
@@ -14921,24 +15041,24 @@ msgstr "Cancel·lar subscripció"
 #: src/components/contacts/BulkUpdateDrawer.tsx:595
 #: src/components/segment/form_leaf.tsx:387
 #: src/components/segment/input.tsx:791
-#: src/pages/ContactsPage.tsx:342
+#: src/pages/ContactsPage.tsx:372
 msgid "Unsubscribe from list"
 msgstr "Donar de baixa de la llista"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
-#: src/components/contacts/ContactDetailsDrawer.tsx:589
+#: src/components/contacts/ContactDetailsDrawer.tsx:739
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
-#: src/pages/ContactsPage.tsx:400
+#: src/pages/ContactsPage.tsx:430
 msgid "Unsubscribed"
 msgstr "Donat de baixa"
 
 #: src/components/analytics/NewContactsTable.tsx:98
-#: src/pages/ContactsPage.tsx:590
+#: src/pages/ContactsPage.tsx:650
 msgid "Unsubscribed from list"
 msgstr "Donat de baixa de la llista"
 
@@ -14961,8 +15081,8 @@ msgstr "Fins a 64 lletres, xifres, guions o guions baixos."
 msgid "Update"
 msgstr "Actualitzar"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:502
-#: src/components/contacts/ContactUpsertDrawer.tsx:507
+#: src/components/contacts/ContactUpsertDrawer.tsx:532
+#: src/components/contacts/ContactUpsertDrawer.tsx:537
 msgid "Update Contact"
 msgstr "Actualitzar contacte"
 
@@ -14978,7 +15098,7 @@ msgstr "Actualitzar enllaç"
 msgid "Update segment"
 msgstr "Actualitzar segment"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1126
+#: src/components/contacts/ContactDetailsDrawer.tsx:1276
 msgid "Update Status"
 msgstr "Actualitzar estat"
 
@@ -14993,7 +15113,7 @@ msgstr "Actualitzat"
 msgid "Updated"
 msgstr "Actualitzat"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:542
+#: src/components/contacts/ContactDetailsDrawer.tsx:692
 msgid "Updated At"
 msgstr "Actualitzat el"
 
@@ -15006,20 +15126,20 @@ msgstr "Actualitzat el"
 msgid "Upload"
 msgstr "Pujar"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:896
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:926
 msgid "Upload Complete"
 msgstr "Càrrega completada"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:886
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:916
 msgid "Upload Error"
 msgstr "Error de càrrega"
 
 #. placeholder {0}: error instanceof Error ? error.message : 'Unknown error'
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:734
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:764
 msgid "Upload failed: {0}"
 msgstr "Càrrega fallida: {0}"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:735
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:765
 msgid "Upload failed. Please try again."
 msgstr "Càrrega fallida. Si us plau, torneu-ho a provar."
 
@@ -15070,10 +15190,10 @@ msgstr "Identificador compatible amb URL (només minúscules i guions)"
 msgid "URL:"
 msgstr "URL:"
 
-#: src/components/transactional/ApiCommandModal.tsx:561
-#: src/components/transactional/ApiCommandModal.tsx:564
-#: src/components/transactional/ApiCommandModal.tsx:1005
-#: src/components/transactional/ApiCommandModal.tsx:1009
+#: src/components/transactional/ApiCommandModal.tsx:621
+#: src/components/transactional/ApiCommandModal.tsx:624
+#: src/components/transactional/ApiCommandModal.tsx:1125
+#: src/components/transactional/ApiCommandModal.tsx:1129
 msgid "Use"
 msgstr "Utilitzar"
 
@@ -15130,7 +15250,7 @@ msgstr "Utilitzeu la pestanya Dades de plantilla per definir contingut dinàmic 
 msgid "Use this button to import saved email templates or export your finished emails. You can import JSON/MJML templates or export as HTML, MJML, or JSON for future use."
 msgstr "Utilitzeu aquest botó per importar plantilles de correu desades o exportar els vostres correus acabats. Podeu importar plantilles JSON/MJML o exportar com a HTML, MJML o JSON per a ús futur."
 
-#: src/components/transactional/ApiCommandModal.tsx:868
+#: src/components/transactional/ApiCommandModal.tsx:988
 msgid "Use this curl command to send a transactional notification via API:"
 msgstr "Utilitzeu aquesta comanda curl per enviar una notificació transaccional via API:"
 
@@ -15183,7 +15303,7 @@ msgstr "Secret del hook d'usuari creat"
 msgid "User Metadata Field"
 msgstr "Camp de metadades d'usuari"
 
-#: src/components/transactional/ApiCommandModal.tsx:535
+#: src/components/transactional/ApiCommandModal.tsx:595
 msgid "Username"
 msgstr "Nom d'usuari"
 
@@ -15295,7 +15415,7 @@ msgstr "Versió"
 msgid "VERSION NOTES (OPTIONAL)"
 msgstr "NOTES DE VERSIÓ (OPCIONAL)"
 
-#: src/pages/ContactsPage.tsx:673
+#: src/pages/ContactsPage.tsx:733
 msgid "Version:"
 msgstr "Versió:"
 
@@ -15703,7 +15823,7 @@ msgid "Will be removed"
 msgstr "S'eliminarà"
 
 #. placeholder {0}: currentRow.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:982
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1012
 msgid "Will resume from row {0}"
 msgstr "Es reprendrà des de la fila {0}"
 
@@ -15879,7 +15999,7 @@ msgstr "Anual"
 #: src/components/broadcasts/HeadersEditor.tsx:65
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:265
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:860
-#: src/components/contacts/ContactUpsertDrawer.tsx:554
+#: src/components/contacts/ContactUpsertDrawer.tsx:584
 #: src/components/contacts/SegmentsFilter.tsx:149
 #: src/components/contacts/SegmentsFilter.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:105
@@ -15952,7 +16072,7 @@ msgstr "Sí, seleccionar guanyador"
 msgid "Yesterday"
 msgstr "Ahir"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:324
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:354
 msgid "You can only upload CSV files!"
 msgstr "Només podeu pujar fitxers CSV!"
 
@@ -16000,8 +16120,8 @@ msgid "You don't have write permission for broadcasts"
 msgstr "No teniu permís d'escriptura per a difusions"
 
 #: src/components/contacts/BulkActionsBar.tsx:52
-#: src/pages/ContactsPage.tsx:1067
-#: src/pages/ContactsPage.tsx:1086
+#: src/pages/ContactsPage.tsx:1327
+#: src/pages/ContactsPage.tsx:1346
 msgid "You don't have write permission for contacts"
 msgstr "No teniu permís d'escriptura per a contactes"
 
@@ -16061,7 +16181,7 @@ msgid "You need read template and write contact permissions to send test emails"
 msgstr "Necessiteu permisos de lectura de plantilla i escriptura de contacte per enviar correus de prova"
 
 #. placeholder {0}: currentRow + 1
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:854
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:884
 msgid "You're continuing a previous upload session of \"{fileName}\". The upload will resume from row {0} of {totalRows}."
 msgstr "Esteu continuant una sessió de càrrega anterior de \"{fileName}\". La càrrega es reprendrà des de la fila {0} de {totalRows}."
 
@@ -16109,11 +16229,11 @@ msgstr "La vostra configuració d'analítica web no s'ha desat. Si sortiu d'aque
 msgid "Your website or company name"
 msgstr "El nom del vostre lloc web o empresa"
 
-#: src/components/transactional/ApiCommandModal.tsx:536
+#: src/components/transactional/ApiCommandModal.tsx:596
 msgid "Your workspace API email (the email associated with your API key)"
 msgstr "El correu de l'API del vostre espai de treball (el correu associat a la vostra clau API)"
 
-#: src/components/transactional/ApiCommandModal.tsx:538
+#: src/components/transactional/ApiCommandModal.tsx:598
 msgid "Your workspace API key"
 msgstr "La clau API del vostre espai de treball"
 
