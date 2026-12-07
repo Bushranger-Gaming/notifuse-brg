@@ -638,47 +638,47 @@ export function ContactDetailsDrawer({
       key: 'custom_datetime_6',
       ...getFieldLabel('custom_datetime_6'),
       value: contact?.custom_datetime_6
-    },,
+    },
     {
       key: 'custom_datetime_7',
       ...getFieldLabel('custom_datetime_7'),
       value: contact?.custom_datetime_7
-    },,
+    },
     {
       key: 'custom_datetime_8',
       ...getFieldLabel('custom_datetime_8'),
       value: contact?.custom_datetime_8
-    },,
+    },
     {
       key: 'custom_datetime_9',
       ...getFieldLabel('custom_datetime_9'),
       value: contact?.custom_datetime_9
-    },,
+    },
     {
       key: 'custom_datetime_10',
       ...getFieldLabel('custom_datetime_10'),
       value: contact?.custom_datetime_10
-    },,
+    },
     {
       key: 'custom_datetime_11',
       ...getFieldLabel('custom_datetime_11'),
       value: contact?.custom_datetime_11
-    },,
+    },
     {
       key: 'custom_datetime_12',
       ...getFieldLabel('custom_datetime_12'),
       value: contact?.custom_datetime_12
-    },,
+    },
     {
       key: 'custom_datetime_13',
       ...getFieldLabel('custom_datetime_13'),
       value: contact?.custom_datetime_13
-    },,
+    },
     {
       key: 'custom_datetime_14',
       ...getFieldLabel('custom_datetime_14'),
       value: contact?.custom_datetime_14
-    },,
+    },
     {
       key: 'custom_datetime_15',
       ...getFieldLabel('custom_datetime_15'),
