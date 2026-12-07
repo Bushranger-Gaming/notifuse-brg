@@ -209,6 +209,35 @@ func (c *TimelineTriggerConfig) Validate() error {
 	return nil
 }
 
+// Bounds of an automation's free-form classification: one optional category, and a
+// short list of lowercase tags.
+const (
+	// MaxAutomationCategoryLength bounds category, after trimming.
+	MaxAutomationCategoryLength = 64
+	// MaxAutomationTags bounds the tag list, after normalisation (trim, lowercase,
+	// empty dropped, duplicates removed).
+	MaxAutomationTags = 20
+	// MaxAutomationTagLength bounds each tag, after normalisation.
+	MaxAutomationTagLength = 32
+)
+
+// NormalizeAutomationTags returns the tags in their stored form: trimmed, lowercased,
+// empty ones dropped, duplicates removed, order kept. Validation runs against this
+// form, so what is checked is what is stored.
+func NormalizeAutomationTags(tags []string) []string {
+	normalized := make([]string, 0, len(tags))
+	seen := make(map[string]bool, len(tags))
+	for _, tag := range tags {
+		tag = strings.ToLower(strings.TrimSpace(tag))
+		if tag == "" || seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		normalized = append(normalized, tag)
+	}
+	return normalized
+}
+
 // AutomationStats holds statistics for an automation
 type AutomationStats struct {
 	Enrolled  int64 `json:"enrolled"`
@@ -234,6 +263,10 @@ type Automation struct {
 	Name        string                 `json:"name"`
 	Status      AutomationStatus       `json:"status"`
 	ListID      string                 `json:"list_id"`
+	// Category groups the automation on the list page. Empty means none.
+	Category    string                 `json:"category"`
+	// Tags are short lowercase labels, normalised on save (see NormalizeAutomationTags).
+	Tags        []string               `json:"tags"`
 	ExitOnReply bool                   `json:"exit_on_reply"` // Stop the journey when the contact replies (see inbound reply detection)
 	Trigger     *TimelineTriggerConfig `json:"trigger"`
 	TriggerSQL  *string                `json:"trigger_sql,omitempty"` // Generated SQL for WHEN clause
@@ -251,20 +284,25 @@ type Automation struct {
 	//
 	// Zero means SPECIFIED, so an automation assembled in Go — which has no body to read a
 	// key set from — keeps meaning exactly what its fields say.
+	//
+	// categoryOmitted and tagsOmitted follow the same pattern: an update that names neither
+	// keeps the stored grouping instead of clearing it.
 	exitOnReplyOmitted bool
 	listIDOmitted      bool
+	categoryOmitted    bool
+	tagsOmitted        bool
 }
 
-// UnmarshalJSON decodes an automation and records whether the body named exit_on_reply and
-// list_id.
+// UnmarshalJSON decodes an automation and records whether the body named exit_on_reply,
+// list_id, category and tags.
 //
 // Every other field an update replaces is either something Validate insists on, or shaped
-// so that its absence is visible in the decoded value; these two are a plain bool and a
-// plain string, so the decode is the last place that can tell an absent key from a
-// deliberate "off" or a deliberate removal.
+// so that its absence is visible in the decoded value; these are a plain bool, a plain
+// string and two more of the same, so the decode is the last place that can tell an absent
+// key from a deliberate "off" or a deliberate removal.
 //
-// A null counts as omitted for both: there is no bool and no list id a null could have
-// meant, so it can only be a serializer writing out an absent optional.
+// A null counts as omitted for all of them: there is no bool, list id, category or tag a
+// null could have meant, so it can only be a serializer writing out an absent optional.
 func (a *Automation) UnmarshalJSON(data []byte) error {
 	type wire Automation // sheds this method, so the decode does not recurse
 	var decoded wire
@@ -280,6 +318,8 @@ func (a *Automation) UnmarshalJSON(data []byte) error {
 	*a = Automation(decoded)
 	a.exitOnReplyOmitted = jsonKeyOmitted(keys, "exit_on_reply")
 	a.listIDOmitted = jsonKeyOmitted(keys, "list_id")
+	a.categoryOmitted = jsonKeyOmitted(keys, "category")
+	a.tagsOmitted = jsonKeyOmitted(keys, "tags")
 	return nil
 }
 
@@ -299,6 +339,18 @@ func (a *Automation) ExitOnReplySpecified() bool {
 // false only for one decoded from a body that never named the key.
 func (a *Automation) ListIDSpecified() bool {
 	return !a.listIDOmitted
+}
+
+// CategorySpecified reports whether this automation carries an opinion about category. It
+// is false only for one decoded from a body that never named the key.
+func (a *Automation) CategorySpecified() bool {
+	return !a.categoryOmitted
+}
+
+// TagsSpecified reports whether this automation carries an opinion about tags. It is false
+// only for one decoded from a body that never named the key.
+func (a *Automation) TagsSpecified() bool {
+	return !a.tagsOmitted
 }
 
 // GetNodeByID finds a node in the automation's Nodes array by ID
@@ -333,6 +385,24 @@ func (a *Automation) Validate() error {
 
 	if !a.Status.IsValid() {
 		return fmt.Errorf("invalid automation status: %s", a.Status)
+	}
+
+	// Category is free text; the stored form is the trimmed one.
+	a.Category = strings.TrimSpace(a.Category)
+	if utf8.RuneCountInString(a.Category) > MaxAutomationCategoryLength {
+		return fmt.Errorf("category cannot exceed %d characters", MaxAutomationCategoryLength)
+	}
+
+	// Tags are stored in their normalised form: trim, lowercase, drop empties, dedupe.
+	// The limits are checked on that form, so a list that passes is exactly what is stored.
+	a.Tags = NormalizeAutomationTags(a.Tags)
+	if len(a.Tags) > MaxAutomationTags {
+		return fmt.Errorf("tags cannot exceed %d entries", MaxAutomationTags)
+	}
+	for _, tag := range a.Tags {
+		if utf8.RuneCountInString(tag) > MaxAutomationTagLength {
+			return fmt.Errorf("tag %q cannot exceed %d characters", tag, MaxAutomationTagLength)
+		}
 	}
 
 	// Note: list_id is optional - event-based automations may not have a list
@@ -915,13 +985,60 @@ func (r *NovuWorkflowsRequest) Validate() error {
 	return nil
 }
 
+// AutomationCategoryCount is one row of the list answer's categories: the distinct
+// category values of the workspace's non-deleted automations with their counts. A null
+// category is reported as "".
+type AutomationCategoryCount struct {
+	Category string `json:"category"`
+	Count    int    `json:"count"`
+}
+
 // AutomationFilter defines filtering options for listing automations
 type AutomationFilter struct {
-	Status         []AutomationStatus
-	ListID         string
-	IncludeDeleted bool // When true, includes soft-deleted automations in results
-	Limit          int
-	Offset         int
+	Status []AutomationStatus
+	ListID string
+	// Q filters by name, case-insensitively, as a substring.
+	Q string
+	// Category filters by exact category. The literal AutomationNoCategory ("__none__")
+	// selects automations with no category at all.
+	Category string
+	// Tags matches automations carrying ANY of these tags.
+	Tags []string
+	// Sort names a whitelisted column with an optional ":asc"/":desc" suffix; empty keeps
+	// the default order (created_at DESC).
+	Sort            string
+	IncludeDeleted  bool // When true, includes soft-deleted automations in results
+	Limit           int
+	Offset          int
+}
+
+// AutomationNoCategory is the filter value that selects automations without a category.
+// A category is free text, so the sentinel cannot collide with a real one: it would have
+// to be entered as a category verbatim, and the editor offers existing categories.
+const AutomationNoCategory = "__none__"
+
+// automationSortColumns is the fixed whitelist an ORDER BY is built from. A sort outside
+// it is refused, never interpolated.
+var automationSortColumns = map[string]string{
+	"name":       "name",
+	"updated_at": "updated_at",
+	"status":     "status",
+	"created_at": "created_at",
+}
+
+// IsValidAutomationSort reports whether sort names a whitelisted column, with an optional
+// ":asc" or ":desc" suffix.
+func IsValidAutomationSort(sort string) bool {
+	column, _, found := strings.Cut(sort, ":")
+	if !found {
+		// No suffix: the whole string must be the column (a trailing ":" is not a sort).
+		_, ok := automationSortColumns[sort]
+		return ok
+	}
+	if _, ok := automationSortColumns[column]; !ok {
+		return false
+	}
+	return strings.HasSuffix(sort, ":asc") || strings.HasSuffix(sort, ":desc")
 }
 
 // ContactAutomationFilter defines filtering options for listing contact automations
@@ -945,6 +1062,10 @@ type AutomationRepository interface {
 	GetByID(ctx context.Context, workspaceID, id string) (*Automation, error)
 	GetByIDTx(ctx context.Context, tx *sql.Tx, workspaceID, id string) (*Automation, error)
 	List(ctx context.Context, workspaceID string, filter AutomationFilter) ([]*Automation, int, error)
+	// ListCategories answers the distinct categories of the workspace's non-deleted
+	// automations with their counts, ignoring any list filter — the category dropdown
+	// always shows every category there is.
+	ListCategories(ctx context.Context, workspaceID string) ([]AutomationCategoryCount, error)
 	Update(ctx context.Context, workspaceID string, automation *Automation) error
 	UpdateTx(ctx context.Context, tx *sql.Tx, workspaceID string, automation *Automation) error
 	// UpdateIfStatus persists the automation only while its stored status is still
@@ -1019,6 +1140,10 @@ type AutomationService interface {
 	Create(ctx context.Context, workspaceID string, automation *Automation) error
 	Get(ctx context.Context, workspaceID, automationID string) (*Automation, error)
 	List(ctx context.Context, workspaceID string, filter AutomationFilter) ([]*Automation, int, error)
+	// ListCategories answers the distinct categories of the workspace's non-deleted
+	// automations with their counts, so the list page's category filter and the editor's
+	// suggestions offer what is already in use.
+	ListCategories(ctx context.Context, workspaceID string) ([]AutomationCategoryCount, error)
 	Update(ctx context.Context, workspaceID string, automation *Automation) error
 	Delete(ctx context.Context, workspaceID, automationID string) error
 
@@ -1114,6 +1239,10 @@ type ListAutomationsRequest struct {
 	WorkspaceID string             `json:"workspace_id"`
 	Status      []AutomationStatus `json:"status,omitempty"`
 	ListID      string             `json:"list_id,omitempty"`
+	Q           string             `json:"q,omitempty"`
+	Category    string             `json:"category,omitempty"`
+	Tags        []string           `json:"tags,omitempty"`
+	Sort        string             `json:"sort,omitempty"`
 	Limit       int                `json:"limit,omitempty"`
 	Offset      int                `json:"offset,omitempty"`
 }
@@ -1130,6 +1259,22 @@ func (r *ListAutomationsRequest) FromURLParams(params map[string][]string) error
 	}
 	if v, ok := params["list_id"]; ok && len(v) > 0 {
 		r.ListID = v[0]
+	}
+	if v, ok := params["q"]; ok && len(v) > 0 {
+		r.Q = v[0]
+	}
+	if v, ok := params["category"]; ok && len(v) > 0 {
+		r.Category = v[0]
+	}
+	if v, ok := params["tags"]; ok {
+		for _, tag := range v {
+			if tag != "" {
+				r.Tags = append(r.Tags, tag)
+			}
+		}
+	}
+	if v, ok := params["sort"]; ok && len(v) > 0 {
+		r.Sort = v[0]
 	}
 	// Parse limit and offset if provided
 	if v, ok := params["limit"]; ok && len(v) > 0 {
@@ -1150,16 +1295,23 @@ func (r *ListAutomationsRequest) Validate() error {
 	if r.WorkspaceID == "" {
 		return fmt.Errorf("workspace_id is required")
 	}
+	if r.Sort != "" && !IsValidAutomationSort(r.Sort) {
+		return fmt.Errorf("invalid sort: %s (must be name, updated_at, status or created_at, with an optional :asc or :desc suffix)", r.Sort)
+	}
 	return nil
 }
 
 // ToFilter converts the request to an AutomationFilter
 func (r *ListAutomationsRequest) ToFilter() AutomationFilter {
 	return AutomationFilter{
-		Status: r.Status,
-		ListID: r.ListID,
-		Limit:  r.Limit,
-		Offset: r.Offset,
+		Status:   r.Status,
+		ListID:   r.ListID,
+		Q:        r.Q,
+		Category: r.Category,
+		Tags:     r.Tags,
+		Sort:     r.Sort,
+		Limit:    r.Limit,
+		Offset:   r.Offset,
 	}
 }
 

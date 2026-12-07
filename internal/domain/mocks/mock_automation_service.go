@@ -124,6 +124,21 @@ func (mr *MockAutomationServiceMockRecorder) List(arg0, arg1, arg2 interface{}) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockAutomationService)(nil).List), arg0, arg1, arg2)
 }
 
+// ListCategories mocks base method.
+func (m *MockAutomationService) ListCategories(arg0 context.Context, arg1 string) ([]domain.AutomationCategoryCount, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListCategories", arg0, arg1)
+	ret0, _ := ret[0].([]domain.AutomationCategoryCount)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListCategories indicates an expected call of ListCategories.
+func (mr *MockAutomationServiceMockRecorder) ListCategories(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListCategories", reflect.TypeOf((*MockAutomationService)(nil).ListCategories), arg0, arg1)
+}
+
 // ListNovuWorkflows mocks base method.
 func (m *MockAutomationService) ListNovuWorkflows(arg0 context.Context, arg1 string) ([]domain.NovuWorkflow, error) {
 	m.ctrl.T.Helper()

@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -2263,5 +2264,203 @@ func TestAutomation_ListIDSpecified(t *testing.T) {
 		automation = decode(t, `{"id":"auto-1","list_id":"list-1"}`)
 		assert.True(t, automation.ListIDSpecified())
 		assert.False(t, automation.ExitOnReplySpecified())
+	})
+}
+
+func TestNormalizeAutomationTags(t *testing.T) {
+	assert.Equal(t, []string{"welcome"}, NormalizeAutomationTags([]string{"Welcome"}))
+	assert.Equal(t, []string{"cross-sell"}, NormalizeAutomationTags([]string{"  Cross-Sell  "}), "tags are trimmed before anything else")
+	assert.Equal(t, []string{"on-hold", "bitstarz"}, NormalizeAutomationTags([]string{"On-Hold", "on-hold", "BITSTARZ", "bitstarz"}), "duplicates are removed after lowercasing, order kept")
+	assert.Empty(t, NormalizeAutomationTags([]string{"", "   ", ""}), "empty tags are dropped, not stored as empties")
+	assert.Empty(t, NormalizeAutomationTags(nil))
+}
+
+func TestAutomation_Validate_CategoryAndTags(t *testing.T) {
+	newAutomation := func() *Automation {
+		return &Automation{
+			ID: "auto-1", WorkspaceID: "ws-1", Name: "Welcome", Status: AutomationStatusDraft,
+			Trigger: &TimelineTriggerConfig{EventKind: "contact.created", Frequency: TriggerFrequencyOnce},
+		}
+	}
+
+	t.Run("category is trimmed before it is checked", func(t *testing.T) {
+		automation := newAutomation()
+		automation.Category = "  Cross-sell  "
+		require.NoError(t, automation.Validate())
+		assert.Equal(t, "Cross-sell", automation.Category, "the stored category is the trimmed one")
+	})
+
+	t.Run("category at the limit passes", func(t *testing.T) {
+		automation := newAutomation()
+		automation.Category = strings.Repeat("a", MaxAutomationCategoryLength)
+		assert.NoError(t, automation.Validate())
+	})
+
+	t.Run("category past the limit is refused", func(t *testing.T) {
+		automation := newAutomation()
+		automation.Category = strings.Repeat("a", MaxAutomationCategoryLength+1)
+		err := automation.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "category cannot exceed")
+	})
+
+	t.Run("tags are normalised on save", func(t *testing.T) {
+		automation := newAutomation()
+		automation.Tags = []string{" On-Hold ", "on-hold", "BitStarz", ""}
+		require.NoError(t, automation.Validate())
+		assert.Equal(t, []string{"on-hold", "bitstarz"}, automation.Tags)
+	})
+
+	t.Run("too many tags are refused after normalisation", func(t *testing.T) {
+		automation := newAutomation()
+		automation.Tags = make([]string, MaxAutomationTags+1)
+		for i := range automation.Tags {
+			automation.Tags[i] = fmt.Sprintf("tag-%d", i)
+		}
+		err := automation.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "tags cannot exceed")
+
+		// Duplicates do not count towards the limit: they are the same tag.
+		dupes := make([]string, MaxAutomationTags+5)
+		for i := range dupes {
+			dupes[i] = "on-hold"
+		}
+		automation.Tags = dupes
+		assert.NoError(t, automation.Validate())
+		assert.Equal(t, []string{"on-hold"}, automation.Tags)
+	})
+
+	t.Run("a too-long tag is refused", func(t *testing.T) {
+		automation := newAutomation()
+		automation.Tags = []string{strings.Repeat("a", MaxAutomationTagLength+1)}
+		err := automation.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cannot exceed")
+
+		automation.Tags = []string{strings.Repeat("a", MaxAutomationTagLength)}
+		assert.NoError(t, automation.Validate())
+	})
+}
+
+// category and tags sit beside list_id on the same wholesale-replace update, and their
+// zero values (no category, no tags) are both meaningful, so the decode has to tell an
+// absent key from a deliberate clearing here too.
+func TestAutomation_CategoryAndTagsSpecified(t *testing.T) {
+	decode := func(t *testing.T, body string) *Automation {
+		t.Helper()
+		var automation Automation
+		require.NoError(t, json.Unmarshal([]byte(body), &automation))
+		return &automation
+	}
+
+	t.Run("keys absent", func(t *testing.T) {
+		automation := decode(t, `{"id":"auto-1","name":"Welcome"}`)
+		assert.False(t, automation.CategorySpecified())
+		assert.False(t, automation.TagsSpecified())
+	})
+
+	t.Run("keys null - read as absent", func(t *testing.T) {
+		automation := decode(t, `{"id":"auto-1","category":null,"tags":null}`)
+		assert.False(t, automation.CategorySpecified())
+		assert.False(t, automation.TagsSpecified())
+	})
+
+	t.Run("explicit values", func(t *testing.T) {
+		automation := decode(t, `{"id":"auto-1","category":"Cross-sell","tags":["bitstarz"]}`)
+		assert.True(t, automation.CategorySpecified())
+		assert.True(t, automation.TagsSpecified())
+		assert.Equal(t, "Cross-sell", automation.Category)
+		assert.Equal(t, []string{"bitstarz"}, automation.Tags)
+	})
+
+	t.Run("clearing must stay expressible", func(t *testing.T) {
+		automation := decode(t, `{"id":"auto-1","category":"","tags":[]}`)
+		assert.True(t, automation.CategorySpecified())
+		assert.True(t, automation.TagsSpecified())
+		assert.Empty(t, automation.Category)
+		assert.Empty(t, automation.Tags)
+	})
+
+	t.Run("built in Go - counts as specified", func(t *testing.T) {
+		automation := &Automation{ID: "auto-1"}
+		assert.True(t, automation.CategorySpecified())
+		assert.True(t, automation.TagsSpecified())
+	})
+
+	t.Run("each key is recorded on its own", func(t *testing.T) {
+		automation := decode(t, `{"id":"auto-1","category":"Cross-sell"}`)
+		assert.True(t, automation.CategorySpecified())
+		assert.False(t, automation.TagsSpecified())
+
+		automation = decode(t, `{"id":"auto-1","tags":[]}`)
+		assert.False(t, automation.CategorySpecified())
+		assert.True(t, automation.TagsSpecified())
+	})
+}
+
+func TestIsValidAutomationSort(t *testing.T) {
+	for _, sort := range []string{
+		"name", "updated_at", "status", "created_at",
+		"name:asc", "name:desc", "updated_at:asc", "updated_at:desc",
+		"status:asc", "status:desc", "created_at:asc", "created_at:desc",
+	} {
+		assert.True(t, IsValidAutomationSort(sort), "%s is a whitelisted sort", sort)
+	}
+
+	for _, sort := range []string{
+		"", "enrolled", "stats", "name; DROP TABLE automations", "name:up", "name:", ":asc", "NAME",
+	} {
+		assert.False(t, IsValidAutomationSort(sort), "%s must be refused, never interpolated", sort)
+	}
+}
+
+func TestListAutomationsRequest_FromURLParams_FiltersAndSort(t *testing.T) {
+	t.Run("parses q, category, repeated tags and sort", func(t *testing.T) {
+		var req ListAutomationsRequest
+		require.NoError(t, req.FromURLParams(map[string][]string{
+			"workspace_id": {"ws-1"},
+			"q":            {"cross-sell"},
+			"category":     {AutomationNoCategory},
+			"tags":         {"on-hold", "bitstarz"},
+			"sort":         {"updated_at:desc"},
+			"status":       {"live", "draft"},
+			"limit":        {"25"},
+			"offset":       {"50"},
+		}))
+
+		assert.Equal(t, "ws-1", req.WorkspaceID)
+		assert.Equal(t, "cross-sell", req.Q)
+		assert.Equal(t, AutomationNoCategory, req.Category)
+		assert.Equal(t, []string{"on-hold", "bitstarz"}, req.Tags)
+		assert.Equal(t, "updated_at:desc", req.Sort)
+		assert.Equal(t, []AutomationStatus{AutomationStatusLive, AutomationStatusDraft}, req.Status)
+		assert.Equal(t, 25, req.Limit)
+		assert.Equal(t, 50, req.Offset)
+
+		filter := req.ToFilter()
+		assert.Equal(t, req.Q, filter.Q)
+		assert.Equal(t, req.Category, filter.Category)
+		assert.Equal(t, req.Tags, filter.Tags)
+		assert.Equal(t, req.Sort, filter.Sort)
+	})
+
+	t.Run("empty tags are dropped", func(t *testing.T) {
+		var req ListAutomationsRequest
+		require.NoError(t, req.FromURLParams(map[string][]string{
+			"workspace_id": {"ws-1"},
+			"tags":         {"", "on-hold", ""},
+		}))
+		assert.Equal(t, []string{"on-hold"}, req.Tags)
+	})
+
+	t.Run("an unknown sort fails validation", func(t *testing.T) {
+		var req ListAutomationsRequest
+		err := req.FromURLParams(map[string][]string{
+			"workspace_id": {"ws-1"},
+			"sort":         {"name; DROP TABLE automations"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid sort")
 	})
 }
