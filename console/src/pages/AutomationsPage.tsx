@@ -327,9 +327,9 @@ export function AutomationsPage() {
 
   return (
     <div>
-      <Row justify="space-between" align="middle" className="mb-6">
+      <Row justify="space-between" align="middle" gutter={[8, 8]} className="mb-6">
         <Col>
-          <Title level={4} style={{ margin: 0 }}>
+          <Title level={4} style={{ margin: 0, whiteSpace: 'nowrap' }}>
             {t`Automations`}
           </Title>
         </Col>
@@ -362,7 +362,7 @@ export function AutomationsPage() {
           placeholder={t`Search automations`}
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
-          style={{ width: 240 }}
+          style={{ width: '100%', maxWidth: 240 }}
           data-testid="automations-search"
         />
         <Select
@@ -415,7 +415,7 @@ export function AutomationsPage() {
           data-testid="automations-sort"
         />
         <Tooltip title={t`Group by category`}>
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-2 whitespace-nowrap">
             <Text type="secondary">{t`Group by category`}</Text>
             <Switch
               checked={groupByCategory}

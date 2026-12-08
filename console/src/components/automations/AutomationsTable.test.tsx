@@ -11,8 +11,18 @@ class ResizeObserverStub {
   disconnect() {}
 }
 vi.stubGlobal('ResizeObserver', ResizeObserverStub)
-vi.stubGlobal('matchMedia', () => ({
-  matches: false,
+// Ant Design's responsive columns ask matchMedia for "(min-width: Npx)"-style queries; the stub answers
+// them for a settable viewport width (desktop by default), so a test can also render a phone width.
+let viewportWidth = 1440
+const setViewportWidth = (width: number) => {
+  viewportWidth = width
+}
+vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: (() => {
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const max = /max-width:\s*(\d+(?:\.\d+)?)px/.exec(query)
+    return (!min || viewportWidth >= Number(min[1])) && (!max || viewportWidth <= Number(max[1]))
+  })(),
   addListener() {},
   removeListener() {},
   addEventListener() {},
@@ -111,7 +121,10 @@ const renderTable = (props: Partial<Parameters<typeof AutomationsTable>[0]> = {}
   )
 
 describe('AutomationsTable', () => {
-  beforeEach(() => getNodeStats.mockClear())
+  beforeEach(() => {
+    getNodeStats.mockClear()
+    setViewportWidth(1440)
+  })
 
   it('renders the classification, stats and sender columns from the automation data', () => {
     renderTable()
@@ -142,6 +155,16 @@ describe('AutomationsTable', () => {
     expect(at('Active')).toBeGreaterThan(at('Enrolled'))
     expect(at('Active')).toBeLessThan(at('Completed'))
     expect(at('Failed')).toBeLessThan(at('Exited'))
+  })
+
+  it('keeps name, status, enrolled and actions on a phone width and drops the secondary columns', () => {
+    setViewportWidth(390)
+    renderTable()
+
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
+    for (const kept of ['Name', 'Status', 'Enrolled', 'Actions']) expect(headers).toContain(kept)
+    for (const dropped of ['Trigger', 'List', 'Sender', 'Completed', 'Failed', 'Exited', 'Updated'])
+      expect(headers).not.toContain(dropped)
   })
 
   it('omits the sender column when no automation resolves a sender', () => {

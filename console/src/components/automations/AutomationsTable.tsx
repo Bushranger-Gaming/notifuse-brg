@@ -150,7 +150,12 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     const event = automation.trigger?.event_kind
     if (!event) return <span className="text-gray-400">{t`No trigger configured`}</span>
     let filter: string | undefined
-    if (event.startsWith('list.') && automation.trigger?.list_id) {
+    // A list trigger on the automation's own list is already shown in the List column.
+    if (
+      event.startsWith('list.') &&
+      automation.trigger?.list_id &&
+      automation.trigger.list_id !== automation.list_id
+    ) {
       filter = lists.find((l) => l.id === automation.trigger?.list_id)?.name || automation.trigger.list_id
     } else if (event.startsWith('segment.') && automation.trigger?.segment_id) {
       filter =
@@ -251,51 +256,54 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
 
   const columns: ColumnsType<Automation> = [
     {
+      // Name carries the grouping underneath it (category, then tags), so the table needs no
+      // separate category and tags columns. Fixed left with a width: an ellipsis column with no
+      // width is squeezed to nothing when the table is wider than the page.
       title: t`Name`,
       dataIndex: 'name',
       key: 'name',
-      ellipsis: true,
-      render: (name: string) => <Text strong>{name}</Text>
-    },
-    {
-      title: t`Category`,
-      dataIndex: 'category',
-      key: 'category',
-      width: 140,
-      render: (category: string | undefined) =>
-        category ? <Tag>{category}</Tag> : <span className="text-gray-400">—</span>
-    },
-    {
-      title: t`Tags`,
-      dataIndex: 'tags',
-      key: 'tags',
-      render: (tags: string[] | undefined) => (
-        <Space size={4} wrap>
-          {(tags || []).map((tag) => (
-            <Tag key={tag} color="geekblue">
-              {tag}
-            </Tag>
-          ))}
-        </Space>
+      width: 340,
+      fixed: 'left',
+      render: (_: unknown, record: Automation) => (
+        <div className="min-w-0">
+          <Tooltip title={record.name} placement="topLeft">
+            <Text strong ellipsis className="block">
+              {record.name}
+            </Text>
+          </Tooltip>
+          {(record.category || (record.tags || []).length > 0) && (
+            <Space size={4} wrap className="mt-1">
+              {record.category && <Tag className="m-0">{record.category}</Tag>}
+              {(record.tags || []).map((tag) => (
+                <Tag key={tag} color="geekblue" className="m-0">
+                  {tag}
+                </Tag>
+              ))}
+            </Space>
+          )}
+        </div>
       )
     },
     {
       title: t`Status`,
       dataIndex: 'status',
       key: 'status',
-      width: 110,
+      width: 100,
       render: (_: unknown, record: Automation) => statusBadge(record.status)
     },
     {
       title: t`Trigger`,
       key: 'trigger',
+      width: 220,
+      responsive: ['md'],
       render: (_: unknown, record: Automation) => triggerDisplay(record)
     },
     {
       title: t`List`,
       key: 'list',
-      width: 140,
+      width: 170,
       ellipsis: true,
+      responsive: ['lg'],
       render: (_: unknown, record: Automation) => listName(record)
     },
     ...(anySender
@@ -303,8 +311,9 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           {
             title: t`Sender`,
             key: 'sender',
-            width: 180,
+            width: 200,
             ellipsis: true,
+            responsive: ['xl'],
             render: (_: unknown, record: Automation) => automationSender(record, templates, senders)
           } as ColumnsType<Automation>[number]
         ]
@@ -312,48 +321,54 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     {
       title: t`Enrolled`,
       key: 'enrolled',
-      width: 100,
+      width: 90,
       align: 'right',
       render: (_: unknown, record: Automation) => record.stats?.enrolled ?? 0
     },
     {
       title: t`Active`,
       key: 'active',
-      width: 100,
+      width: 80,
       align: 'right',
+      responsive: ['sm'],
       render: (_: unknown, record: Automation) => activeCount(record.stats)
     },
     {
       title: t`Completed`,
       key: 'completed',
-      width: 110,
+      width: 100,
       align: 'right',
+      responsive: ['md'],
       render: (_: unknown, record: Automation) => record.stats?.completed ?? 0
     },
     {
       title: t`Failed`,
       key: 'failed',
-      width: 90,
+      width: 80,
       align: 'right',
+      responsive: ['md'],
       render: (_: unknown, record: Automation) => record.stats?.failed ?? 0
     },
     {
       title: t`Exited`,
       key: 'exited',
-      width: 100,
+      width: 80,
       align: 'right',
+      responsive: ['lg'],
       render: (_: unknown, record: Automation) => record.stats?.exited ?? 0
     },
     {
       title: t`Updated`,
       key: 'updated_at',
       width: 120,
+      responsive: ['lg'],
       render: (_: unknown, record: Automation) => dayjs(record.updated_at).fromNow()
     },
     {
       title: t`Actions`,
       key: 'actions',
-      width: 160,
+      width: 150,
+      fixed: 'right',
       render: (_: unknown, record: Automation) => rowActions(record)
     }
   ]
@@ -366,6 +381,8 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       loading={loading}
       pagination={false}
       size="middle"
+      // The table scrolls inside its own box; the page itself never scrolls sideways.
+      scroll={{ x: 'max-content' }}
       expandable={{
         expandRowByClick: false,
         expandedRowRender: (record) => <ExpandedFlow automation={record} workspaceId={workspaceId} />
