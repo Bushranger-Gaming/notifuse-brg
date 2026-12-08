@@ -49,8 +49,33 @@ func (s *NotificationCenterService) GetContactPreferences(ctx context.Context, w
 		return nil, fmt.Errorf("invalid email verification")
 	}
 
+	return s.contactPreferences(ctx, workspace, email)
+}
+
+// GetContactPreferencesForUnsubscribeToken answers a preferences request that an
+// unsubscribe link's list-scoped token authenticates. The token names exactly one
+// list, so unlike the email HMAC it is refused unless the request names the same
+// list; the handler cuts the answer down to that list either way. An invalid token
+// is an error - never a fallback to the email-HMAC path or the full answer.
+func (s *NotificationCenterService) GetContactPreferencesForUnsubscribeToken(ctx context.Context, workspaceID string, email string, listID string, token string) (*domain.ContactPreferencesResponse, error) {
+	workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+	if err != nil {
+		s.logger.Error(fmt.Sprintf("Failed to get workspace: %v", err))
+		return nil, fmt.Errorf("failed to get workspace: %w", err)
+	}
+
+	if !domain.VerifyUnsubscribeToken(workspace.Settings.SecretKey, email, listID, token) {
+		return nil, fmt.Errorf("invalid email verification")
+	}
+
+	return s.contactPreferences(ctx, workspace, email)
+}
+
+// contactPreferences assembles the notification center data for a contact whose
+// credential the caller has already verified.
+func (s *NotificationCenterService) contactPreferences(ctx context.Context, workspace *domain.Workspace, email string) (*domain.ContactPreferencesResponse, error) {
 	// Get the contact
-	contact, err := s.contactRepo.GetContactByEmail(ctx, workspaceID, email)
+	contact, err := s.contactRepo.GetContactByEmail(ctx, workspace.ID, email)
 	if err != nil {
 		if strings.Contains(err.Error(), "contact not found") {
 			return nil, err
@@ -64,7 +89,7 @@ func (s *NotificationCenterService) GetContactPreferences(ctx context.Context, w
 
 	// Get lists using the list service
 
-	lists, err := s.listRepo.GetLists(ctx, workspaceID)
+	lists, err := s.listRepo.GetLists(ctx, workspace.ID)
 	if err != nil {
 		s.logger.Error(fmt.Sprintf("Failed to get lists: %v", err))
 	} else {

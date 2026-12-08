@@ -105,6 +105,24 @@ func (s *ListService) GetListByID(ctx context.Context, workspaceID string, id st
 	return list, nil
 }
 
+// GetListNameByID reads a list's id and name through the repository, with no
+// workspace user authenticated: its caller is a public surface reached through a
+// signed link (the notification center naming the private list an unsubscribe
+// link is about), where there is no console session to authenticate. Only the id
+// and name are returned - nothing else about a private list is the link holder's
+// to see.
+func (s *ListService) GetListNameByID(ctx context.Context, workspaceID string, id string) (*domain.List, error) {
+	list, err := s.repo.GetListByID(ctx, workspaceID, id)
+	if err != nil {
+		if _, ok := err.(*domain.ErrListNotFound); ok {
+			return nil, err
+		}
+		s.logger.WithField("list_id", id).Error(fmt.Sprintf("Failed to get list: %v", err))
+		return nil, fmt.Errorf("failed to get list: %w", err)
+	}
+	return &domain.List{ID: list.ID, Name: list.Name}, nil
+}
+
 func (s *ListService) GetLists(ctx context.Context, workspaceID string) ([]*domain.List, error) {
 	var err error
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
@@ -589,6 +607,25 @@ func (s *ListService) UnsubscribeFromLists(ctx context.Context, payload *domain.
 				domain.PermissionTypeWrite,
 				"Insufficient permissions: write access to lists required",
 			)
+		}
+	} else if payload.UnsubscribeToken != "" {
+		// New unsubscribe links carry the list-scoped token instead of the email
+		// HMAC. It authorizes exactly one list - the one it signs - so anything
+		// wider is refused outright rather than narrowed: a token must never end
+		// every subscription, nor reach a second list.
+		if payload.EmailHMAC != "" {
+			return fmt.Errorf("invalid unsubscribe token")
+		}
+		if payload.All {
+			return fmt.Errorf("invalid unsubscribe token")
+		}
+		if len(payload.ListIDs) != 1 {
+			return fmt.Errorf("invalid unsubscribe token")
+		}
+
+		secretKey := workspace.Settings.SecretKey
+		if !domain.VerifyUnsubscribeToken(secretKey, payload.Email, payload.ListIDs[0], payload.UnsubscribeToken) {
+			return fmt.Errorf("invalid unsubscribe token")
 		}
 	} else {
 		// verify contact hmac
