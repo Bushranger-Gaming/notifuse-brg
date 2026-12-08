@@ -115,6 +115,16 @@ const appliedPatch = (call: unknown): Record<string, unknown> => {
   return search({ page: 3, keep: 'me' })
 }
 
+// The last navigation that carried a search updater — view clicks can queue calls
+// that carry none.
+const lastPatch = (): Record<string, unknown> => {
+  const withSearch = navigateMock.mock.calls
+    .map((call) => call[0] as { search?: (prev: Record<string, unknown>) => Record<string, unknown> })
+    .filter((arg) => typeof arg.search === 'function')
+  expect(withSearch.length).toBeGreaterThan(0)
+  return withSearch[withSearch.length - 1].search!({ page: 3, keep: 'me' })
+}
+
 describe('AutomationsPage', () => {
   beforeEach(() => {
     currentSearch = {}
@@ -203,6 +213,40 @@ describe('AutomationsPage', () => {
     renderPage()
     await waitFor(() => expect(screen.getByTestId('automation-card')).toBeInTheDocument())
     expect(screen.queryByTestId('automations-table')).not.toBeInTheDocument()
+  })
+
+  it('lets the URL view win over the remembered choice in both directions', async () => {
+    automationList.mockResolvedValue({
+      automations: [makeAutomation('auto-1')],
+      total: 1,
+      categories: []
+    })
+
+    // The shared link says table while this browser last chose cards.
+    window.localStorage.setItem('notifuse.automations.view', 'cards')
+    currentSearch = { view: 'table' }
+    const { unmount } = renderPage()
+    await waitFor(() => expect(screen.getByTestId('automations-table')).toBeInTheDocument())
+    expect(screen.queryByTestId('automation-card')).not.toBeInTheDocument()
+    unmount()
+
+    // The shared link says cards while this browser never chose (the table is the
+    // default).
+    window.localStorage.clear()
+    currentSearch = { view: 'cards' }
+    renderPage()
+    await waitFor(() => expect(screen.getByTestId('automation-card')).toBeInTheDocument())
+    expect(screen.queryByTestId('automations-table')).not.toBeInTheDocument()
+  })
+
+  it('writes the explicit view choice to the URL, table included', async () => {
+    renderPage()
+
+    fireEvent.click(screen.getByText('Cards'))
+    expect(lastPatch().view).toBe('cards')
+
+    fireEvent.click(screen.getByText('Table'))
+    expect(lastPatch().view).toBe('table')
   })
 
   it('groups the table into category sections with counts', async () => {

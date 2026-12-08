@@ -99,19 +99,15 @@ export function AutomationsPage() {
     return () => clearTimeout(timer)
   }, [searchInput, q, navigate])
 
-  // The view toggle: URL param when there is one, otherwise what this browser chose
-  // last time, otherwise the table.
+  // The view toggle: the URL wins whenever it names a view, and only a URL with no
+  // view falls back to what this browser chose last time, or the table.
   const [view, setView] = useState<'table' | 'cards'>(() =>
     search.view === 'cards' ? 'cards' : 'table'
   )
   useEffect(() => {
-    if (search.view === 'cards') {
-      setView('cards')
-    } else if (search.view === undefined) {
-      setView(window.localStorage.getItem(VIEW_STORAGE_KEY) === 'cards' ? 'cards' : 'table')
-    } else {
-      setView('table')
-    }
+    setView(
+      search.view ?? (window.localStorage.getItem(VIEW_STORAGE_KEY) === 'cards' ? 'cards' : 'table')
+    )
   }, [search.view])
 
   const setUrlSearch = (patch: Record<string, unknown>) => {
@@ -125,7 +121,9 @@ export function AutomationsPage() {
   const changeView = (next: 'table' | 'cards') => {
     setView(next)
     window.localStorage.setItem(VIEW_STORAGE_KEY, next)
-    setUrlSearch({ view: next === 'cards' ? 'cards' : undefined })
+    // The choice goes to the URL explicitly, table included: a link shared from the
+    // table view opens the table even for a browser that remembers cards.
+    setUrlSearch({ view: next })
   }
 
   // State for editing automation

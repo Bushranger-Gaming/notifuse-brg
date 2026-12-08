@@ -103,7 +103,7 @@ export interface AutomationsSearch {
   sort?: string;
   page?: number;
   pageSize?: number;
-  view?: string;
+  view?: "table" | "cards";
   group?: boolean;
 }
 
@@ -236,7 +236,12 @@ export const workspaceAutomationsRoute = createRoute({
         Number.isInteger(pageSize) && [25, 50, 100].includes(pageSize)
           ? pageSize
           : undefined,
-      view: search.view === "cards" ? "cards" : undefined,
+      // Both views survive validation, so a shared table link opens the table even
+      // for a browser that remembers cards (the page lets the URL win).
+      view:
+        search.view === "table" || search.view === "cards"
+          ? search.view
+          : undefined,
       group: search.group === true || search.group === "true",
     };
   },
