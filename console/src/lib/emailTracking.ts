@@ -52,3 +52,20 @@ export function trackedBase(sent: number, tracked: number | undefined): number {
 export function isPartiallyTracked(sent: number, tracked: number | undefined): boolean {
   return tracked !== undefined && tracked < sent
 }
+
+/**
+ * True when the workspace's marketing emails go out through SMTP, which has no
+ * delivery webhooks: Delivered, Bounced and Complaints cannot be tracked and show
+ * "-" wherever those tiles appear.
+ */
+export function isSmtpMarketingProvider(
+  workspace?: {
+    settings?: { marketing_email_provider_id?: string } | null
+    integrations?: { id: string; email_provider?: { kind?: string } | null }[] | null
+  } | null
+): boolean {
+  const providerID = workspace?.settings?.marketing_email_provider_id
+  if (!providerID) return false
+  const integration = workspace?.integrations?.find((i) => i.id === providerID)
+  return integration?.email_provider?.kind === 'smtp'
+}

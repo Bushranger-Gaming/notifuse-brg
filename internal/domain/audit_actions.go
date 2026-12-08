@@ -300,6 +300,8 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"lists.get":                        {},
 	"lists.list":                       {},
 	"lists.stats":                      {},
+	"messages.automationLinkStats":     {},
+	"messages.automationStats":         {},
 	"messages.broadcastLinkStats":      {},
 	"messages.broadcastStats":          {},
 	"messages.broadcastVariationStats": {},
