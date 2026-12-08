@@ -1,12 +1,14 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/Notifuse/notifuse/internal/http/middleware"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"slices"
@@ -93,8 +95,22 @@ func (h *NotificationCenterHandler) handleGetPreferences(w http.ResponseWriter, 
 	// Note: Confirmation action is now handled by the frontend via AJAX
 	// The frontend will detect action=confirm and make a POST request to /subscribe
 
-	// Get notification center data for the contact
-	response, err := h.service.GetContactPreferences(r.Context(), req.WorkspaceID, req.Email, req.EmailHMAC)
+	var response *domain.ContactPreferencesResponse
+	var err error
+
+	if req.UnsubscribeToken != "" {
+		// A request carrying an unsubscribe link's list-scoped token is
+		// authenticated by it - and answered scoped to the one list the token
+		// signs, whatever the (unsigned, client-chosen) action parameter says. An
+		// invalid token is 401, never a fallback to the full answer: a link that
+		// names one list must not open the contact's other lists to whoever holds
+		// it, even edited.
+		response, err = h.service.GetContactPreferencesForUnsubscribeToken(
+			r.Context(), req.WorkspaceID, req.Email, req.ListID, req.UnsubscribeToken)
+	} else {
+		// Get notification center data for the contact
+		response, err = h.service.GetContactPreferences(r.Context(), req.WorkspaceID, req.Email, req.EmailHMAC)
+	}
 	if err != nil {
 		if strings.Contains(err.Error(), "invalid email verification") {
 			WriteJSONError(w, "Unauthorized: invalid verification", http.StatusUnauthorized)
@@ -109,8 +125,86 @@ func (h *NotificationCenterHandler) handleGetPreferences(w http.ResponseWriter, 
 		return
 	}
 
+	if req.UnsubscribeToken != "" {
+		h.scopeResponseToUnsubscribeList(r, req.WorkspaceID, req.ListID, response)
+	} else {
+		h.scopePreferencesToUnsubscribeLink(r, &req, response)
+	}
+
 	// Write the response
 	writeJSON(w, http.StatusOK, response)
+}
+
+// scopePreferencesToUnsubscribeLink strips everything but the list an unsubscribe
+// link names out of a preferences answer. Lists are private per brand and partner: a
+// player unsubscribing from one email must not be shown - must not even be told, by
+// this API - which others they are on. The SPA hides the rest of the page, but the
+// enforcement is here, so a scoped request cannot read the other lists no matter what
+// asks with the link's parameters.
+//
+// A link that names no list (an unsubscribe action without lid) is scoped to nothing:
+// it may end every subscription (UnsubscribeFromListsRequest.All), so it may not show
+// them. Any other action - a preferences link, a tracking link, the double opt-in
+// confirmation - keeps the full answer the general page is built from.
+func (h *NotificationCenterHandler) scopePreferencesToUnsubscribeLink(r *http.Request, req *domain.NotificationCenterRequest, resp *domain.ContactPreferencesResponse) {
+	if req.Action != domain.NotificationCenterActionUnsubscribe &&
+		req.Action != domain.NotificationCenterActionConfirmUnsubscribe {
+		return
+	}
+
+	if req.ListID == "" {
+		resp.PublicLists = nil
+		resp.ContactLists = nil
+		if resp.Contact != nil {
+			resp.Contact.ContactLists = nil
+		}
+		return
+	}
+
+	h.scopeResponseToUnsubscribeList(r, req.WorkspaceID, req.ListID, resp)
+}
+
+// scopeResponseToUnsubscribeList cuts a preferences answer down to the one list an
+// unsubscribe request names, whatever authenticated it: the list-scoped token (whose
+// requests always land here) or an email-HMAC link with an unsubscribe action.
+func (h *NotificationCenterHandler) scopeResponseToUnsubscribeList(r *http.Request, workspaceID string, listID string, resp *domain.ContactPreferencesResponse) {
+	public := make([]*domain.List, 0, len(resp.PublicLists))
+	for _, list := range resp.PublicLists {
+		if list.ID == listID {
+			public = append(public, list)
+		}
+	}
+	resp.PublicLists = public
+
+	// Rows in any status stay: the page reads them to tell an active subscription
+	// from a pending one, and to recognize an already-unsubscribed contact.
+	rows := make([]*domain.ContactList, 0, len(resp.ContactLists))
+	for _, row := range resp.ContactLists {
+		if row.ListID == listID {
+			rows = append(rows, row)
+		}
+	}
+	resp.ContactLists = rows
+	if resp.Contact != nil {
+		// The contact object carries the same rows, and would leak them unfiltered
+		resp.Contact.ContactLists = rows
+	}
+
+	// Name the list even when it is private and the contact has no row on it (a
+	// deleted list has no name left to give, and the page falls back to the link's
+	// own lname parameter).
+	for _, list := range public {
+		if list.ID == listID {
+			resp.UnsubscribeList = list
+			return
+		}
+	}
+	// The request is a public one - a signed link, not a console session - so the
+	// name is read through the repository, without authenticating a workspace user
+	// (which would fail here and leave the list unnamed).
+	if list, err := h.listService.GetListNameByID(r.Context(), workspaceID, listID); err == nil {
+		resp.UnsubscribeList = list
+	}
 }
 
 func (h *NotificationCenterHandler) handleUpdatePreferences(w http.ResponseWriter, r *http.Request) {
@@ -225,8 +319,9 @@ const maxUnsubscribeBodyBytes = 4096
 
 // handleUnsubscribe is the first-party notification center unsubscribe endpoint (the
 // widget's "Unsubscribe" action and per-list toggle, and the console). It is the JSON
-// sibling of /subscribe: the SPA POSTs {wid, email, email_hmac, lids, mid} and the
-// email_hmac authorizes the request, verified by ListService.UnsubscribeFromLists.
+// sibling of /subscribe: the SPA POSTs {wid, email, ut or email_hmac, lids, mid} and
+// that credential authorizes the request, verified by
+// ListService.UnsubscribeFromLists.
 //
 // Mail-provider RFC 8058 one-click POSTs go to /unsubscribe-oneclick instead - that is
 // the URL baked into the List-Unsubscribe email header.
@@ -243,15 +338,39 @@ func (h *NotificationCenterHandler) handleUnsubscribe(w http.ResponseWriter, r *
 		return
 	}
 
+	// The list-scoped token may name one list only; unsubscribe-all exists for the
+	// email HMAC alone (a link that names no list).
+	if req.UnsubscribeToken != "" && (req.All || req.EmailHMAC != "" || len(req.ListIDs) != 1) {
+		WriteJSONError(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	// all names no list: a request that carries both is refused, never read as "all".
+	if req.All && len(req.ListIDs) > 0 {
+		WriteJSONError(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+
 	if err := h.listService.UnsubscribeFromLists(r.Context(), &req, false); err != nil {
-		h.logger.WithField("error", err.Error()).Error("Failed to unsubscribe from lists")
-		WriteJSONError(w, "Failed to unsubscribe from lists", http.StatusInternalServerError)
+		h.writeUnsubscribeError(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 	})
+}
+
+// writeUnsubscribeError answers an unsubscribe service failure: a rejected credential
+// is 401, anything else a 500 (an error would only make the recipient's mail provider
+// retry the one-click POST).
+func (h *NotificationCenterHandler) writeUnsubscribeError(w http.ResponseWriter, err error) {
+	if strings.Contains(err.Error(), "invalid unsubscribe token") {
+		h.logger.WithField("error", err.Error()).Warn("Unsubscribe refused: invalid list-scoped token")
+		WriteJSONError(w, "Unauthorized: invalid verification", http.StatusUnauthorized)
+		return
+	}
+	h.logger.WithField("error", err.Error()).Error("Failed to unsubscribe from lists")
+	WriteJSONError(w, "Failed to unsubscribe from lists", http.StatusInternalServerError)
 }
 
 func (h *NotificationCenterHandler) handleUnsubscribeOneClick(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +388,8 @@ func (h *NotificationCenterHandler) handleUnsubscribeOneClick(w http.ResponseWri
 	// This endpoint is the RFC 8058 one-click target baked into the List-Unsubscribe
 	// header of sent emails, so it must keep serving mail-provider POSTs forever. It
 	// branches on Content-Type. Either way authorization is owned by
-	// ListService.UnsubscribeFromLists, which verifies email_hmac against the workspace
+	// ListService.UnsubscribeFromLists, which verifies the list-scoped unsubscribe
+	// token (or, for links minted before it, the email HMAC) against the workspace
 	// secret key.
 	//
 	//   1. Mail providers (Gmail/Yahoo/Apple) issue the RFC 8058 one-click POST: params
@@ -280,15 +400,26 @@ func (h *NotificationCenterHandler) handleUnsubscribeOneClick(w http.ResponseWri
 	//      (handleUnsubscribe), but already-cached widget bundles may still hit this
 	//      path. New code should use /unsubscribe.
 	//
+	// One-click is a single-list action by construction (the header URL names one
+	// list), so it never serves an unsubscribe-all, whatever credential the request
+	// carries.
+	//
 	// A GET or HEAD never unsubscribes - see redirectOneClickToConfirmation.
 	var req domain.UnsubscribeFromListsRequest
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		// Backward-compat shim for the SPA (see above). A link-prefetcher/scanner cannot
 		// reach here: it does not run the widget's JS and so never builds this JSON body,
-		// so the RFC 8058 token gate is unnecessary for this shape - and email_hmac still
-		// gates the actual unsubscribe in the service.
+		// so the RFC 8058 token gate is unnecessary for this shape - and the credential
+		// still gates the actual unsubscribe in the service.
 		if err := req.FromJSONBody(io.LimitReader(r.Body, maxUnsubscribeBodyBytes)); err != nil {
 			h.logger.WithField("error", err.Error()).Error("Invalid notification center unsubscribe request")
+			WriteJSONError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
+
+		// One-click never accepts all, with any credential: the endpoint exists to
+		// unsubscribe from the one list the email's header named.
+		if req.All {
 			WriteJSONError(w, "Invalid request", http.StatusBadRequest)
 			return
 		}
@@ -310,6 +441,11 @@ func (h *NotificationCenterHandler) handleUnsubscribeOneClick(w http.ResponseWri
 		// (the contact stays subscribed while the provider sees success). A missing
 		// token is a real 400, never a silent success. Authorization is the HMAC below.
 		bodyBytes, _ := io.ReadAll(io.LimitReader(r.Body, maxUnsubscribeBodyBytes))
+		// One-click never accepts all, in the query or in the form body.
+		if oneClickAsksAll(r.URL.Query(), r.Header.Get("Content-Type"), bodyBytes) {
+			WriteJSONError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
 		if !carriesOneClickToken(r.Header.Get("Content-Type"), bodyBytes) {
 			h.logger.WithField("user_agent", r.Header.Get("User-Agent")).
 				Warn("One-click unsubscribe POST missing RFC 8058 List-Unsubscribe=One-Click token")
@@ -318,17 +454,55 @@ func (h *NotificationCenterHandler) handleUnsubscribeOneClick(w http.ResponseWri
 		}
 	}
 
+	// The list-scoped token may name one list only, and never combines with the
+	// legacy HMAC.
+	if req.UnsubscribeToken != "" && (req.EmailHMAC != "" || len(req.ListIDs) != 1) {
+		WriteJSONError(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+
 	fromBearerToken := false
 
 	if err := h.listService.UnsubscribeFromLists(r.Context(), &req, fromBearerToken); err != nil {
-		h.logger.WithField("error", err.Error()).Error("Failed to unsubscribe from lists")
-		WriteJSONError(w, "Failed to unsubscribe from lists", http.StatusInternalServerError)
+		h.writeUnsubscribeError(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 	})
+}
+
+// oneClickAsksAll reports whether a one-click request carries an "all" parameter, in
+// its query string or its form body (url-encoded or multipart): one-click refuses it.
+func oneClickAsksAll(query url.Values, contentType string, body []byte) bool {
+	if query.Has("all") {
+		return true
+	}
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	if err == nil && mediaType == "multipart/form-data" {
+		// Parse the parts: a textual match misses the unquoted form (name=all). A body
+		// that cannot be parsed falls back to a text match of both spellings, so a
+		// receiver's slightly malformed one-click body is not refused for that alone.
+		mr := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+		for {
+			part, perr := mr.NextPart()
+			if perr == io.EOF {
+				return false
+			}
+			if perr != nil {
+				text := string(body)
+				return strings.Contains(text, `name="all"`) || strings.Contains(text, "name=all")
+			}
+			if part.FormName() == "all" {
+				return true
+			}
+		}
+	}
+	if form, err := url.ParseQuery(string(body)); err == nil && form.Has("all") {
+		return true
+	}
+	return false
 }
 
 // carriesOneClickToken reports whether a one-click POST body carries the RFC 8058
@@ -356,7 +530,7 @@ func carriesOneClickToken(contentType string, body []byte) bool {
 
 // oneClickConfirmationAction is the notification center action a GET on the one-click
 // URL lands on: the page names the list and unsubscribes only when the visitor clicks.
-const oneClickConfirmationAction = "confirm_unsubscribe"
+const oneClickConfirmationAction = domain.NotificationCenterActionConfirmUnsubscribe
 
 // redirectOneClickToConfirmation answers a GET or HEAD on the List-Unsubscribe URL. Mail
 // clients open that URL in a browser instead of POSTing whenever they do not offer
@@ -376,7 +550,13 @@ func (h *NotificationCenterHandler) redirectOneClickToConfirmation(w http.Respon
 	params.Set("action", oneClickConfirmationAction)
 	params.Set("wid", req.WorkspaceID)
 	params.Set("email", req.Email)
-	params.Set("email_hmac", req.EmailHMAC)
+	// New links carry the list-scoped token, links minted before it the email HMAC;
+	// whichever the email held is what the confirmation page has to authenticate with.
+	if req.UnsubscribeToken != "" {
+		params.Set("ut", req.UnsubscribeToken)
+	} else {
+		params.Set("email_hmac", req.EmailHMAC)
+	}
 	// The emitted URL carries exactly one list (BuildTemplateData), and the confirmation
 	// page asks about one list.
 	params.Set("lid", req.ListIDs[0])

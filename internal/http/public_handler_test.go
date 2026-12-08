@@ -179,6 +179,213 @@ func TestNotificationCenterHandler_handleNotificationCenter(t *testing.T) {
 	}
 }
 
+// TestNotificationCenterHandler_PreferencesScopedToUnsubscribeLink pins the server
+// side of the unsubscribe page: the preferences API answers an unsubscribe link with
+// the one list the link names and nothing else - not through the contact's other
+// rows, not through contact.contact_lists, not through the public lists - so the page
+// cannot show (and a hostile caller cannot read) lists the email was not sent for.
+// A link that names no list is answered with no lists at all.
+func TestNotificationCenterHandler_PreferencesScopedToUnsubscribeLink(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	newHandlerWithMocks := func() (*NotificationCenterHandler, *mocks.MockNotificationCenterService, *mocks.MockListService) {
+		mockService := mocks.NewMockNotificationCenterService(ctrl)
+		mockListService := mocks.NewMockListService(ctrl)
+		handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+		return handler, mockService, mockListService
+	}
+
+	// Both lists public, contact active on both: the answer the general page is built
+	// from, which the scoped answer must be cut down from.
+	fullResponse := func() *domain.ContactPreferencesResponse {
+		contact := &domain.Contact{
+			Email: "test@example.com",
+			ContactLists: []*domain.ContactList{
+				{Email: "test@example.com", ListID: "list1", ListName: "Kanga welcome"},
+				{Email: "test@example.com", ListID: "list2", ListName: "Partner offers"},
+			},
+		}
+		return &domain.ContactPreferencesResponse{
+			Contact:     contact,
+			PublicLists: []*domain.List{{ID: "list1", Name: "Kanga welcome"}, {ID: "list2", Name: "Partner offers"}},
+			// The service sets ContactLists and Contact.ContactLists to the same rows;
+			// both carry the leak the handler has to close
+			ContactLists: contact.ContactLists,
+		}
+	}
+
+	t.Run("unsubscribe link with a list returns only that list", func(t *testing.T) {
+		handler, mockService, _ := newHandlerWithMocks()
+		mockService.EXPECT().
+			GetContactPreferences(gomock.Any(), "ws123", "test@example.com", "valid").
+			Return(fullResponse(), nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test@example.com&email_hmac=valid&action=unsubscribe&lid=list1", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		require.Len(t, response.PublicLists, 1)
+		assert.Equal(t, "list1", response.PublicLists[0].ID)
+		require.Len(t, response.ContactLists, 1)
+		assert.Equal(t, "list1", response.ContactLists[0].ListID)
+		require.Len(t, response.Contact.ContactLists, 1)
+		assert.Equal(t, "list1", response.Contact.ContactLists[0].ListID)
+		// The public list is already named in the answer; no extra lookup happens
+		require.NotNil(t, response.UnsubscribeList)
+		assert.Equal(t, "list1", response.UnsubscribeList.ID)
+		assert.NotContains(t, rec.Body.String(), "Partner offers")
+		assert.NotContains(t, rec.Body.String(), "list2")
+	})
+
+	t.Run("confirm_unsubscribe link is scoped the same way", func(t *testing.T) {
+		handler, mockService, _ := newHandlerWithMocks()
+		mockService.EXPECT().
+			GetContactPreferences(gomock.Any(), "ws123", "test@example.com", "valid").
+			Return(fullResponse(), nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test@example.com&email_hmac=valid&action=confirm_unsubscribe&lid=list2", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		require.Len(t, response.PublicLists, 1)
+		assert.Equal(t, "list2", response.PublicLists[0].ID)
+		require.Len(t, response.ContactLists, 1)
+		assert.Equal(t, "list2", response.ContactLists[0].ListID)
+		assert.NotContains(t, rec.Body.String(), "Kanga welcome")
+	})
+
+	t.Run("names a private list with no row through the list service", func(t *testing.T) {
+		handler, mockService, mockListService := newHandlerWithMocks()
+		// The contact has rows only on other lists, and the linked list is private
+		contact := &domain.Contact{
+			Email: "test@example.com",
+			ContactLists: []*domain.ContactList{
+				{Email: "test@example.com", ListID: "list2", ListName: "Partner offers"},
+			},
+		}
+		mockService.EXPECT().
+			GetContactPreferences(gomock.Any(), "ws123", "test@example.com", "valid").
+			Return(&domain.ContactPreferencesResponse{
+				Contact:     contact,
+				PublicLists: nil,
+				ContactLists: contact.ContactLists,
+			}, nil)
+		mockListService.EXPECT().
+			GetListNameByID(gomock.Any(), "ws123", "private1").
+			Return(&domain.List{ID: "private1", Name: "Kanga Pokies news"}, nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test@example.com&email_hmac=valid&action=confirm_unsubscribe&lid=private1", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		assert.Empty(t, response.PublicLists)
+		assert.Empty(t, response.ContactLists)
+		assert.Empty(t, response.Contact.ContactLists)
+		// The link named this list, so its name is the contact's to see - and the
+		// only thing about it that is
+		require.NotNil(t, response.UnsubscribeList)
+		assert.Equal(t, "private1", response.UnsubscribeList.ID)
+		assert.Equal(t, "Kanga Pokies news", response.UnsubscribeList.Name)
+		assert.NotContains(t, rec.Body.String(), "Partner offers")
+	})
+
+	t.Run("a deleted linked list is scoped without a name and without an error", func(t *testing.T) {
+		handler, mockService, mockListService := newHandlerWithMocks()
+		mockService.EXPECT().
+			GetContactPreferences(gomock.Any(), "ws123", "test@example.com", "valid").
+			Return(fullResponse(), nil)
+		// Not public, so the handler asks the list service, which no longer knows it
+		deleted := &domain.ErrListNotFound{Message: "list not found"}
+		mockListService.EXPECT().
+			GetListNameByID(gomock.Any(), "ws123", "gone").
+			Return(nil, deleted)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test@example.com&email_hmac=valid&action=unsubscribe&lid=gone", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		assert.Nil(t, response.UnsubscribeList)
+		assert.Empty(t, response.PublicLists)
+		assert.Empty(t, response.ContactLists)
+	})
+
+	t.Run("unsubscribe link without a list returns no lists", func(t *testing.T) {
+		handler, mockService, _ := newHandlerWithMocks()
+		mockService.EXPECT().
+			GetContactPreferences(gomock.Any(), "ws123", "test@example.com", "valid").
+			Return(fullResponse(), nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test@example.com&email_hmac=valid&action=unsubscribe", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		assert.Empty(t, response.PublicLists)
+		assert.Empty(t, response.ContactLists)
+		assert.Empty(t, response.Contact.ContactLists)
+		assert.Nil(t, response.UnsubscribeList)
+		assert.NotContains(t, rec.Body.String(), "Kanga welcome")
+		assert.NotContains(t, rec.Body.String(), "Partner offers")
+	})
+
+	t.Run("any other action keeps the full answer", func(t *testing.T) {
+		handler, mockService, _ := newHandlerWithMocks()
+		mockService.EXPECT().
+			GetContactPreferences(gomock.Any(), "ws123", "test@example.com", "valid").
+			Return(fullResponse(), nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test@example.com&email_hmac=valid&action=tracking", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		assert.Len(t, response.PublicLists, 2)
+		assert.Len(t, response.ContactLists, 2)
+		assert.Nil(t, response.UnsubscribeList)
+	})
+
+	t.Run("no action keeps the full answer", func(t *testing.T) {
+		handler, mockService, _ := newHandlerWithMocks()
+		mockService.EXPECT().
+			GetContactPreferences(gomock.Any(), "ws123", "test@example.com", "valid").
+			Return(fullResponse(), nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test@example.com&email_hmac=valid", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		assert.Len(t, response.PublicLists, 2)
+		assert.Len(t, response.ContactLists, 2)
+	})
+}
+
 func TestNotificationCenterHandler_handleSubscribe(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -654,6 +861,32 @@ func TestNotificationCenterHandler_handleUnsubscribe(t *testing.T) {
 		assert.Equal(t, "msg-1", captured.MessageID)
 	})
 
+	// An unsubscribe link that names no list posts all=true with no lids: the server
+	// finds the contact's subscriptions, so the request carries none.
+	t.Run("unsubscribes from everything on the SPA all body", func(t *testing.T) {
+		var captured *domain.UnsubscribeFromListsRequest
+		mockListService.EXPECT().
+			UnsubscribeFromLists(gomock.Any(), gomock.Any(), false).
+			DoAndReturn(func(_ context.Context, p *domain.UnsubscribeFromListsRequest, _ bool) error {
+				captured = p
+				return nil
+			})
+
+		body := `{"wid":"ws123","email":"test@example.com","email_hmac":"deadbeef","all":true,"mid":"msg-1"}`
+		req := httptest.NewRequest(http.MethodPost, "/unsubscribe", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+
+		handler.handleUnsubscribe(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		require.NotNil(t, captured)
+		assert.True(t, captured.All)
+		assert.Empty(t, captured.ListIDs)
+		assert.Equal(t, "test@example.com", captured.Email)
+		assert.Equal(t, "deadbeef", captured.EmailHMAC)
+	})
+
 	// A JSON body that does not structurally identify a contact + list(s) is a 400 with
 	// no service call (gomock fails the test if the service is called).
 	rejectCases := []struct{ name, body string }{
@@ -1043,5 +1276,320 @@ func TestNotificationCenterHandler_handleHealthz(t *testing.T) {
 		handler.handleHealthz(w, req)
 
 		assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	})
+}
+
+// TestNotificationCenterHandler_PreferencesScopedByUnsubscribeToken pins the
+// server side for links that carry the list-scoped token: the answer is scoped to
+// the one list the token signs whatever the unsigned action parameter says (or
+// omits), an invalid token is 401 with no fallback to the full answer, and a
+// private linked list is still named - read through the repository, not the
+// authenticated service a public request cannot satisfy.
+func TestNotificationCenterHandler_PreferencesScopedByUnsubscribeToken(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	newHandlerWithMocks := func() (*NotificationCenterHandler, *mocks.MockNotificationCenterService, *mocks.MockListService) {
+		mockService := mocks.NewMockNotificationCenterService(ctrl)
+		mockListService := mocks.NewMockListService(ctrl)
+		handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+		return handler, mockService, mockListService
+	}
+
+	fullResponse := func() *domain.ContactPreferencesResponse {
+		contact := &domain.Contact{
+			Email: "test@example.com",
+			ContactLists: []*domain.ContactList{
+				{Email: "test@example.com", ListID: "list1", ListName: "Kanga welcome"},
+				{Email: "test@example.com", ListID: "list2", ListName: "Partner offers"},
+			},
+		}
+		return &domain.ContactPreferencesResponse{
+			Contact:      contact,
+			PublicLists:  []*domain.List{{ID: "list1", Name: "Kanga welcome"}, {ID: "list2", Name: "Partner offers"}},
+			ContactLists: contact.ContactLists,
+		}
+	}
+
+	const ut = "token-for-list1"
+	const utQuery = "workspace_id=ws123&email=test%40example.com&ut=" + ut + "&lid=list1"
+
+	scopedAnswer := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		require.Len(t, response.PublicLists, 1)
+		assert.Equal(t, "list1", response.PublicLists[0].ID)
+		require.Len(t, response.ContactLists, 1)
+		assert.Equal(t, "list1", response.ContactLists[0].ListID)
+		require.Len(t, response.Contact.ContactLists, 1)
+		assert.Equal(t, "list1", response.Contact.ContactLists[0].ListID)
+		require.NotNil(t, response.UnsubscribeList)
+		assert.Equal(t, "list1", response.UnsubscribeList.ID)
+		assert.NotContains(t, rec.Body.String(), "Partner offers")
+		assert.NotContains(t, rec.Body.String(), "list2")
+	}
+
+	expectTokenPreferences := func(mockService *mocks.MockNotificationCenterService) {
+		mockService.EXPECT().
+			GetContactPreferencesForUnsubscribeToken(gomock.Any(), "ws123", "test@example.com", "list1", ut).
+			Return(fullResponse(), nil)
+	}
+
+	// The action parameter is unsigned and client-chosen: with a token it must not
+	// matter. Dropping it, or setting it to something else, keeps the scoped answer.
+	for _, action := range []string{"", "unsubscribe", "confirm_unsubscribe", "tracking", "preferences"} {
+		query := utQuery
+		if action != "" {
+			query += "&action=" + action
+		}
+		t.Run("action="+action+" stays scoped to the signed list", func(t *testing.T) {
+			handler, mockService, _ := newHandlerWithMocks()
+			expectTokenPreferences(mockService)
+
+			req := httptest.NewRequest(http.MethodGet, "/preferences?"+query, nil)
+			rec := httptest.NewRecorder()
+			handler.handleGetPreferences(rec, req)
+
+			scopedAnswer(t, rec)
+		})
+	}
+
+	t.Run("an invalid token is 401, never a fallback to the full answer", func(t *testing.T) {
+		handler, mockService, _ := newHandlerWithMocks()
+		mockService.EXPECT().
+			GetContactPreferencesForUnsubscribeToken(gomock.Any(), "ws123", "test@example.com", "list1", "wrong-token").
+			Return(nil, errors.New("invalid email verification"))
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test%40example.com&ut=wrong-token&lid=list1", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.JSONEq(t, `{"error":"Unauthorized: invalid verification"}`, rec.Body.String())
+	})
+
+	t.Run("a token without the list it signs is a 400", func(t *testing.T) {
+		handler, _, _ := newHandlerWithMocks()
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test%40example.com&ut=token-for-list1", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	t.Run("names a private linked list through the repository read", func(t *testing.T) {
+		handler, mockService, mockListService := newHandlerWithMocks()
+		contact := &domain.Contact{
+			Email: "test@example.com",
+			ContactLists: []*domain.ContactList{
+				{Email: "test@example.com", ListID: "list2", ListName: "Partner offers"},
+			},
+		}
+		mockService.EXPECT().
+			GetContactPreferencesForUnsubscribeToken(gomock.Any(), "ws123", "test@example.com", "private1", "token-for-private1").
+			Return(&domain.ContactPreferencesResponse{
+				Contact:      contact,
+				PublicLists:  nil,
+				ContactLists: contact.ContactLists,
+			}, nil)
+		// The unauthenticated name read, not GetListByID: gomock fails the test if
+		// the handler reaches for the console-authenticated service
+		mockListService.EXPECT().
+			GetListNameByID(gomock.Any(), "ws123", "private1").
+			Return(&domain.List{ID: "private1", Name: "Kanga Pokies news"}, nil)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/preferences?workspace_id=ws123&email=test%40example.com&ut=token-for-private1&lid=private1", nil)
+		rec := httptest.NewRecorder()
+		handler.handleGetPreferences(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var response domain.ContactPreferencesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		assert.Empty(t, response.PublicLists)
+		assert.Empty(t, response.ContactLists)
+		require.NotNil(t, response.UnsubscribeList)
+		assert.Equal(t, "Kanga Pokies news", response.UnsubscribeList.Name)
+		assert.NotContains(t, rec.Body.String(), "Partner offers")
+	})
+}
+
+// TestNotificationCenterHandler_handleUnsubscribe_Token pins the token rules on the
+// SPA unsubscribe endpoint: one list - the one the token signs - and never all,
+// never two, never the legacy HMAC alongside.
+func TestNotificationCenterHandler_handleUnsubscribe_Token(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockService := mocks.NewMockNotificationCenterService(ctrl)
+	mockListService := mocks.NewMockListService(ctrl)
+	handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/unsubscribe", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.handleUnsubscribe(rec, req)
+		return rec
+	}
+
+	t.Run("a valid token reaches the service for its one list", func(t *testing.T) {
+		var captured *domain.UnsubscribeFromListsRequest
+		mockListService.EXPECT().
+			UnsubscribeFromLists(gomock.Any(), gomock.Any(), false).
+			DoAndReturn(func(_ context.Context, p *domain.UnsubscribeFromListsRequest, _ bool) error {
+				captured = p
+				return nil
+			})
+
+		rec := post(`{"wid":"ws123","email":"test@example.com","ut":"token","lids":["list1"],"mid":"msg-1"}`)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		require.NotNil(t, captured)
+		assert.Equal(t, "token", captured.UnsubscribeToken)
+		assert.Empty(t, captured.EmailHMAC)
+		assert.Equal(t, []string{"list1"}, captured.ListIDs)
+	})
+
+	// Structural refusals happen in the handler: no service call (gomock fails the
+	// test if one happens), so the token is never even verified for a wider ask.
+	structuralRejects := []struct{ name, body string }{
+		{"token with all", `{"wid":"ws123","email":"test@example.com","ut":"token","all":true}`},
+		{"token with lids and all", `{"wid":"ws123","email":"test@example.com","ut":"token","lids":["list1"],"all":true}`},
+		{"token with two lids", `{"wid":"ws123","email":"test@example.com","ut":"token","lids":["list1","list2"]}`},
+		{"token without lids", `{"wid":"ws123","email":"test@example.com","ut":"token"}`},
+		{"token with the legacy email HMAC", `{"wid":"ws123","email":"test@example.com","ut":"token","email_hmac":"deadbeef","lids":["list1"]}`},
+		// all names no list: with lids it is refused, never read as all (the service ignored lids)
+		{"email HMAC with lids and all", `{"wid":"ws123","email":"test@example.com","email_hmac":"deadbeef","lids":["list1"],"all":true}`},
+	}
+	for _, rc := range structuralRejects {
+		t.Run("rejects "+rc.name, func(t *testing.T) {
+			rec := post(rc.body)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
+
+	t.Run("a token that does not sign the posted list is 401", func(t *testing.T) {
+		mockListService.EXPECT().
+			UnsubscribeFromLists(gomock.Any(), gomock.Any(), false).
+			Return(errors.New("invalid unsubscribe token"))
+
+		rec := post(`{"wid":"ws123","email":"test@example.com","ut":"token","lids":["other-list"]}`)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.JSONEq(t, `{"error":"Unauthorized: invalid verification"}`, rec.Body.String())
+	})
+}
+
+// TestNotificationCenterHandler_OneClickNeverAll pins the RFC 8058 rule from the
+// round-2 review: one-click is a single-list action by construction (the header
+// URL names one list), so no credential - email HMAC or list-scoped token - and no
+// request shape may turn it into an unsubscribe-all.
+func TestNotificationCenterHandler_OneClickNeverAll(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockService := mocks.NewMockNotificationCenterService(ctrl)
+	mockListService := mocks.NewMockListService(ctrl)
+	handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+
+	// The JSON shim branch read the body with FromJSONBody, which accepted all:
+	// every all-shaped body must now be a 400 with no service call (gomock fails
+	// the test if one happens).
+	jsonRejects := []struct{ name, body string }{
+		{"all with the email HMAC", `{"wid":"ws123","email":"test@example.com","email_hmac":"deadbeef","all":true}`},
+		{"lids and all with the email HMAC", `{"wid":"ws123","email":"test@example.com","email_hmac":"deadbeef","lids":["list1"],"all":true}`},
+		{"all with the list-scoped token", `{"wid":"ws123","email":"test@example.com","ut":"token","all":true}`},
+		{"lids and all with the token", `{"wid":"ws123","email":"test@example.com","ut":"token","lids":["list1"],"all":true}`},
+	}
+	for _, jc := range jsonRejects {
+		t.Run("rejects JSON "+jc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/unsubscribe-oneclick", strings.NewReader(jc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.handleUnsubscribeOneClick(rec, req)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
+
+	// A one-click POST on a link that carries the token still works, and still
+	// names exactly one list.
+	t.Run("token one-click POST unsubscribes its one list", func(t *testing.T) {
+		var captured *domain.UnsubscribeFromListsRequest
+		mockListService.EXPECT().
+			UnsubscribeFromLists(gomock.Any(), gomock.Any(), false).
+			DoAndReturn(func(_ context.Context, p *domain.UnsubscribeFromListsRequest, _ bool) error {
+				captured = p
+				return nil
+			})
+
+		req := httptest.NewRequest(http.MethodPost,
+			"/unsubscribe-oneclick?wid=ws123&email=test%40example.com&ut=token&lids=list1&mid=msg-1",
+			strings.NewReader("List-Unsubscribe=One-Click"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.handleUnsubscribeOneClick(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		require.NotNil(t, captured)
+		assert.Equal(t, "token", captured.UnsubscribeToken)
+		assert.Empty(t, captured.EmailHMAC)
+		assert.Equal(t, []string{"list1"}, captured.ListIDs)
+	})
+
+	// The form path (RFC 8058) must refuse all too, wherever it is carried: its
+	// form field used to be ignored, so the request passed as a one-list unsubscribe.
+	formRejects := []struct{ name, query, contentType, body string }{
+		{"all in the form body with the email HMAC", "wid=ws123&email=test%40example.com&email_hmac=deadbeef&lids=list1",
+			"application/x-www-form-urlencoded", "List-Unsubscribe=One-Click&all=true"},
+		{"all in the form body with the token", "wid=ws123&email=test%40example.com&ut=token&lids=list1",
+			"application/x-www-form-urlencoded", "List-Unsubscribe=One-Click&all=true"},
+		{"all in the query", "wid=ws123&email=test%40example.com&email_hmac=deadbeef&lids=list1&all=true",
+			"application/x-www-form-urlencoded", "List-Unsubscribe=One-Click"},
+		{"all in a multipart body", "wid=ws123&email=test%40example.com&ut=token&lids=list1",
+			"multipart/form-data; boundary=XX",
+			"--XX\r\nContent-Disposition: form-data; name=\"List-Unsubscribe\"\r\n\r\nOne-Click\r\n--XX\r\nContent-Disposition: form-data; name=\"all\"\r\n\r\ntrue\r\n--XX--\r\n"},
+		{"all in a multipart body, unquoted name", "wid=ws123&email=test%40example.com&email_hmac=deadbeef&lids=list1",
+			"multipart/form-data; boundary=XX",
+			"--XX\r\nContent-Disposition: form-data; name=\"List-Unsubscribe\"\r\n\r\nOne-Click\r\n--XX\r\nContent-Disposition: form-data; name=all\r\n\r\ntrue\r\n--XX--\r\n"},
+	}
+	for _, fc := range formRejects {
+		t.Run("rejects form "+fc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/unsubscribe-oneclick?"+fc.query, strings.NewReader(fc.body))
+			req.Header.Set("Content-Type", fc.contentType)
+			rec := httptest.NewRecorder()
+			handler.handleUnsubscribeOneClick(rec, req)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
+
+	t.Run("token one-click POST with two lids is a 400", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost,
+			"/unsubscribe-oneclick?wid=ws123&email=test%40example.com&ut=token&lids=list1&lids=list2",
+			strings.NewReader("List-Unsubscribe=One-Click"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.handleUnsubscribeOneClick(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+
+	// A GET on a token link redirects to the confirmation page carrying the token
+	// (not the email HMAC), so the page authenticates the same way the email did.
+	t.Run("GET on a token link forwards the token to the confirmation page", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet,
+			"/unsubscribe-oneclick?wid=ws123&email=test%40example.com&ut=token&lids=list1&mid=msg-1", nil)
+		rec := httptest.NewRecorder()
+		handler.handleUnsubscribeOneClick(rec, req)
+
+		assert.Equal(t, http.StatusSeeOther, rec.Code)
+		location, err := url.Parse(rec.Header().Get("Location"))
+		require.NoError(t, err)
+		assert.Equal(t, "/notification-center", location.Path)
+		assert.Equal(t, "token", location.Query().Get("ut"))
+		assert.Equal(t, "list1", location.Query().Get("lid"))
+		assert.Equal(t, "confirm_unsubscribe", location.Query().Get("action"))
+		assert.Empty(t, location.Query().Get("email_hmac"))
 	})
 }

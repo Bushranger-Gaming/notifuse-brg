@@ -856,3 +856,56 @@ func TestNotificationCenterService_UpdateContactPreferences(t *testing.T) {
 		})
 	}
 }
+
+
+// GetContactPreferencesForUnsubscribeToken authenticates a preferences request by
+// the list-scoped token of an unsubscribe link: a valid one answers for the
+// contact (the handler scopes the answer to the signed list), and anything else
+// is refused without touching the contact.
+func TestNotificationCenterService_GetContactPreferencesForUnsubscribeToken(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockContactRepo := mocks.NewMockContactRepository(ctrl)
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	mockListRepo := mocks.NewMockListRepository(ctrl)
+	service := NewNotificationCenterService(mockContactRepo, mockWorkspaceRepo, mockListRepo, pkgmocks.NewMockLogger(ctrl))
+
+	workspace := &domain.Workspace{
+		ID:       "workspace-123",
+		Settings: domain.WorkspaceSettings{SecretKey: "test-secret-key"},
+	}
+	email := "user@example.com"
+
+	t.Run("a valid token answers for the contact", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "workspace-123").Return(workspace, nil)
+		mockContactRepo.EXPECT().GetContactByEmail(gomock.Any(), "workspace-123", email).Return(&domain.Contact{
+			Email: email,
+		}, nil)
+		mockListRepo.EXPECT().GetLists(gomock.Any(), "workspace-123").Return([]*domain.List{}, nil)
+
+		resp, err := service.GetContactPreferencesForUnsubscribeToken(context.Background(),
+			"workspace-123", email, "kanga_news", domain.UnsubscribeToken("test-secret-key", email, "kanga_news"))
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+		assert.Equal(t, email, resp.Contact.Email)
+	})
+
+	// Refusals: only the workspace read happens before the token check, so gomock
+	// fails the test if the contact is read for a request that never authenticates.
+	refused := func(name, listID, token string) {
+		t.Run(name, func(t *testing.T) {
+			mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "workspace-123").Return(workspace, nil)
+
+			_, err := service.GetContactPreferencesForUnsubscribeToken(context.Background(),
+				"workspace-123", email, listID, token)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid email verification")
+		})
+	}
+
+	refused("a tampered token is refused", "kanga_news", domain.UnsubscribeToken("test-secret-key", email, "kanga_news")+"00")
+	refused("a token for another list is refused", "other_list", domain.UnsubscribeToken("test-secret-key", email, "kanga_news"))
+	refused("a token for another email is refused", "kanga_news", domain.UnsubscribeToken("test-secret-key", "other@example.com", "kanga_news"))
+	refused("an email HMAC offered as the token is refused", "kanga_news", domain.ComputeEmailHMAC(email, "test-secret-key"))
+}

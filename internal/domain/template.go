@@ -1083,8 +1083,10 @@ func BuildTemplateData(req TemplateDataRequest) (MapOfAny, error) {
 			"name": req.ContactWithList.ListName,
 		}
 
-		// Create unsubscribe link
-		// Build unsubscribe URL query params
+		// Create unsubscribe link. It carries the list-scoped unsubscribe token
+		// (ut), never the email HMAC: the token authorizes this one list only, so
+		// the email contains no credential that opens the full preferences page or
+		// changes another list.
 		unsubscribeParams := url.Values{}
 		unsubscribeParams.Set("action", "unsubscribe")
 		unsubscribeParams.Set("lid", req.ContactWithList.ListID)
@@ -1092,19 +1094,21 @@ func BuildTemplateData(req TemplateDataRequest) (MapOfAny, error) {
 		unsubscribeParams.Set("wid", req.WorkspaceID)
 		unsubscribeParams.Set("mid", req.MessageID)
 		unsubscribeParams.Set("email", req.ContactWithList.Contact.Email)
-		unsubscribeParams.Set("email_hmac", emailHMAC)
+		unsubscribeParams.Set("ut", UnsubscribeToken(req.WorkspaceSecretKey, req.ContactWithList.Contact.Email, req.ContactWithList.ListID))
 
 		unsubscribeURL := fmt.Sprintf("%s/notification-center?%s",
 			req.TrackingSettings.Endpoint, unsubscribeParams.Encode())
 		templateData["unsubscribe_url"] = unsubscribeURL
 
-		// Build oneclick unsubscribe URL query params.
-		// email_hmac is required: the public /unsubscribe-oneclick endpoint has no
-		// bearer token, so ListService.UnsubscribeFromLists authenticates the request
-		// by verifying this HMAC against the workspace secret key (RFC 8058 one-click).
+		// Build oneclick unsubscribe URL query params. Like the in-body link it
+		// carries the list-scoped unsubscribe token (ut) instead of the email
+		// HMAC: the public /unsubscribe-oneclick endpoint has no bearer token, so
+		// ListService.UnsubscribeFromLists authenticates the request by verifying
+		// this token against the workspace secret key (RFC 8058 one-click), and it
+		// authorizes exactly this list.
 		oneclickParams := url.Values{}
 		oneclickParams.Set("email", req.ContactWithList.Contact.Email)
-		oneclickParams.Set("email_hmac", emailHMAC)
+		oneclickParams.Set("ut", UnsubscribeToken(req.WorkspaceSecretKey, req.ContactWithList.Contact.Email, req.ContactWithList.ListID))
 		oneclickParams.Set("lids", req.ContactWithList.ListID)
 		oneclickParams.Set("wid", req.WorkspaceID)
 		oneclickParams.Set("mid", req.MessageID)

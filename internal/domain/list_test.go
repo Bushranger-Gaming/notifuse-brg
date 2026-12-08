@@ -334,12 +334,13 @@ func TestUnsubscribeFromListsRequest_FromURLParams_ExistingFile(t *testing.T) {
 
 func TestUnsubscribeFromListsRequest_FromOneClickURLParams(t *testing.T) {
 	// The keys here mirror exactly what BuildTemplateData writes into the one-click
-	// List-Unsubscribe URL: wid, email, email_hmac, lids, mid.
+	// List-Unsubscribe URL: wid, email, ut, lids, mid (links minted before the
+	// list-scoped token carry email_hmac instead of ut).
 	t.Run("parses all params from the query string", func(t *testing.T) {
 		vals := url.Values{}
 		vals.Set("wid", "ws123")
 		vals.Set("email", "user@example.com")
-		vals.Set("email_hmac", "deadbeef")
+		vals.Set("ut", "deadbeef")
 		vals.Set("lids", "list1")
 		vals.Set("mid", "msg-1")
 
@@ -348,9 +349,23 @@ func TestUnsubscribeFromListsRequest_FromOneClickURLParams(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "ws123", req.WorkspaceID)
 		assert.Equal(t, "user@example.com", req.Email)
-		assert.Equal(t, "deadbeef", req.EmailHMAC)
+		assert.Equal(t, "deadbeef", req.UnsubscribeToken)
 		assert.Equal(t, []string{"list1"}, req.ListIDs)
 		assert.Equal(t, "msg-1", req.MessageID)
+	})
+
+	t.Run("parses the legacy email_hmac credential", func(t *testing.T) {
+		vals := url.Values{}
+		vals.Set("wid", "ws123")
+		vals.Set("email", "user@example.com")
+		vals.Set("email_hmac", "deadbeef")
+		vals.Set("lids", "list1")
+
+		var req UnsubscribeFromListsRequest
+		err := req.FromOneClickURLParams(vals)
+		assert.NoError(t, err)
+		assert.Equal(t, "deadbeef", req.EmailHMAC)
+		assert.Empty(t, req.UnsubscribeToken)
 	})
 
 	t.Run("supports multiple lids", func(t *testing.T) {
@@ -365,9 +380,10 @@ func TestUnsubscribeFromListsRequest_FromOneClickURLParams(t *testing.T) {
 		assert.Equal(t, []string{"list1", "list2"}, req.ListIDs)
 	})
 
-	t.Run("email_hmac and mid are optional at parse time", func(t *testing.T) {
-		// Authentication (email_hmac) is verified by the service, and mid is only used
-		// for analytics; the parser only requires enough to identify contact + lists.
+	t.Run("email_hmac, ut and mid are optional at parse time", func(t *testing.T) {
+		// Authentication (ut, or the legacy email_hmac) is verified by the service,
+		// and mid is only used for analytics; the parser only requires enough to
+		// identify contact + lists.
 		vals := url.Values{}
 		vals.Set("wid", "ws123")
 		vals.Set("email", "user@example.com")
@@ -377,6 +393,7 @@ func TestUnsubscribeFromListsRequest_FromOneClickURLParams(t *testing.T) {
 		err := req.FromOneClickURLParams(vals)
 		assert.NoError(t, err)
 		assert.Empty(t, req.EmailHMAC)
+		assert.Empty(t, req.UnsubscribeToken)
 		assert.Empty(t, req.MessageID)
 	})
 
@@ -426,7 +443,8 @@ func TestUnsubscribeFromListsRequest_FromOneClickURLParams(t *testing.T) {
 }
 
 func TestUnsubscribeFromListsRequest_FromJSONBody(t *testing.T) {
-	// The struct's json tags map the SPA body keys: wid, email, email_hmac, lids, mid.
+	// The struct's json tags map the SPA body keys: wid, email, email_hmac or ut,
+	// lids, mid.
 	t.Run("parses all fields from the JSON body", func(t *testing.T) {
 		body := `{"wid":"ws123","email":"user@example.com","email_hmac":"deadbeef","lids":["list1","list2"],"mid":"msg-1"}`
 		var req UnsubscribeFromListsRequest
@@ -437,6 +455,16 @@ func TestUnsubscribeFromListsRequest_FromJSONBody(t *testing.T) {
 		assert.Equal(t, "deadbeef", req.EmailHMAC)
 		assert.Equal(t, []string{"list1", "list2"}, req.ListIDs)
 		assert.Equal(t, "msg-1", req.MessageID)
+	})
+
+	t.Run("parses the list-scoped token body", func(t *testing.T) {
+		body := `{"wid":"ws123","email":"user@example.com","ut":"deadbeef","lids":["list1"],"mid":"msg-1"}`
+		var req UnsubscribeFromListsRequest
+		err := req.FromJSONBody(strings.NewReader(body))
+		assert.NoError(t, err)
+		assert.Equal(t, "deadbeef", req.UnsubscribeToken)
+		assert.Empty(t, req.EmailHMAC)
+		assert.Equal(t, []string{"list1"}, req.ListIDs)
 	})
 
 	t.Run("email_hmac and mid are optional at parse time", func(t *testing.T) {
@@ -454,6 +482,24 @@ func TestUnsubscribeFromListsRequest_FromJSONBody(t *testing.T) {
 		body := `{"wid":"ws123","email":"user@example.com","lids":["list1"],"foo":"bar"}`
 		var req UnsubscribeFromListsRequest
 		assert.NoError(t, req.FromJSONBody(strings.NewReader(body)))
+	})
+
+	// An unsubscribe-all request carries no list ids on purpose: the server finds
+	// the contact's own subscriptions, so the request never learns which lists exist.
+	t.Run("all without lids identifies the request", func(t *testing.T) {
+		body := `{"wid":"ws123","email":"user@example.com","email_hmac":"deadbeef","all":true,"mid":"msg-1"}`
+		var req UnsubscribeFromListsRequest
+		err := req.FromJSONBody(strings.NewReader(body))
+		assert.NoError(t, err)
+		assert.True(t, req.All)
+		assert.Empty(t, req.ListIDs)
+		assert.Equal(t, "msg-1", req.MessageID)
+	})
+
+	t.Run("all false still requires lids", func(t *testing.T) {
+		body := `{"wid":"ws123","email":"user@example.com","all":false}`
+		var req UnsubscribeFromListsRequest
+		assert.Error(t, req.FromJSONBody(strings.NewReader(body)))
 	})
 
 	errorCases := []struct {
