@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/textproto"
@@ -612,6 +613,14 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 
 	// Add message ID tracking header
 	msg.SetGenHeader("X-Message-ID", request.MessageID)
+
+	// The same id as JSON metadata: UniOne copies X-Metadata into the delivery
+	// events the sync job downloads, so the job can name the exact message
+	// (POST /api/messages.ingestDeliveryEvents) instead of matching by address.
+	// Harmless everywhere else. One line of valid JSON, no newlines to fold.
+	if metadata, err := json.Marshal(map[string]string{"notifuse_message_id": request.MessageID}); err == nil {
+		msg.SetGenHeader("X-Metadata", string(metadata))
+	}
 
 	// Add RFC-8058 List-Unsubscribe headers for one-click unsubscribe
 	if request.EmailOptions.ListUnsubscribeURL != "" {
