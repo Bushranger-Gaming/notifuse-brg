@@ -1,5 +1,5 @@
 import '../../__tests__/resizeObserverMock'
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -10,11 +10,14 @@ import type { Workspace } from '../../services/api/types'
 
 const state = vi.hoisted(() => ({
   statsResult: {} as Record<string, unknown>,
+  statsError: null as Error | null,
   linkResult: { link_stats: [] as Record<string, unknown>[] }
 }))
 
 vi.mock('../../services/api/messages_history', () => ({
-  getAutomationStats: vi.fn(() => Promise.resolve(state.statsResult)),
+  getAutomationStats: vi.fn(() =>
+    state.statsError ? Promise.reject(state.statsError) : Promise.resolve(state.statsResult)
+  ),
   getAutomationLinkStats: vi.fn(() => Promise.resolve(state.linkResult))
 }))
 
@@ -65,7 +68,20 @@ const renderDrawer = (workspace?: Workspace) => {
   )
 }
 
+// One stat tile by its label: the label that sits inside an .ant-statistic, unlike
+// the step-table column that can share the name.
+const tileStatistic = (name: string) => {
+  const label = screen
+    .getAllByText(name)
+    .find((el) => el.closest('.ant-statistic')) as HTMLElement
+  return label.closest('.ant-statistic') as HTMLElement
+}
+
 describe('AutomationStatsDrawer', () => {
+  beforeEach(() => {
+    state.statsError = null
+  })
+
   it('renders the same tiles as the broadcast view and one row per email step', async () => {
     state.statsResult = {
       automation_id: 'auto-1',
@@ -147,6 +163,56 @@ describe('AutomationStatsDrawer', () => {
       const statistic = label.closest('.ant-statistic') as HTMLElement
       expect(within(statistic).getByText('-')).toBeInTheDocument()
     }
+  })
+
+  it("shows an error instead of the empty state when the stats request fails", async () => {
+    state.statsError = new Error('Request failed with status code 403')
+    renderDrawer()
+
+    await waitFor(() =>
+      expect(screen.getByText('Could not load the stats for this flow')).toBeInTheDocument()
+    )
+    expect(screen.getByText('Request failed with status code 403')).toBeInTheDocument()
+    // Not a successful empty answer, so no empty state and no zeroed tiles.
+    expect(screen.queryByText('No messages sent for this flow yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('Sent')).not.toBeInTheDocument()
+  })
+
+  it('shows feedback numbers the data proves, even when the workspace default is SMTP', async () => {
+    // A step can send through another integration than the workspace default, so a
+    // recorded bounce shows however the default provider is configured.
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_bounced: 2 }),
+      steps: [
+        {
+          template_id: 'tpl-welcome',
+          template_name: 'Welcome email',
+          stats: sum({ total_sent: 10, total_bounced: 2 })
+        },
+        {
+          template_id: 'tpl-day3',
+          template_name: 'Day 3 nudge',
+          stats: sum({ total_sent: 10 })
+        }
+      ]
+    }
+    renderDrawer(smtpWorkspace)
+
+    await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
+
+    // Tiles: Bounced shows its rate (2/10), Delivered and Complaints stay "-" — no
+    // message in scope has that feedback and the default provider reports none.
+    expect(within(tileStatistic('Bounced')).getByText('20%')).toBeInTheDocument()
+    expect(within(tileStatistic('Delivered')).getByText('-')).toBeInTheDocument()
+    expect(within(tileStatistic('Complaints')).getByText('-')).toBeInTheDocument()
+
+    // Per step the same rule on that step's own messages: the bounced step shows
+    // its count, the quiet one keeps "-".
+    const bouncedRow = screen.getByText('Welcome email').closest('tr') as HTMLElement
+    const quietRow = screen.getByText('Day 3 nudge').closest('tr') as HTMLElement
+    expect(within(bouncedRow).getByText('2')).toBeInTheDocument()
+    expect(within(quietRow).getByText('-')).toBeInTheDocument()
   })
 
   it('loads the per-link click table when a step row is expanded', async () => {

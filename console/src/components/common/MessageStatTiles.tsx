@@ -13,12 +13,21 @@ import type { MessageHistoryStatusSum } from '../../services/api/messages_histor
 import { isPartiallyTracked, trackedBase } from '../../lib/emailTracking'
 import { TrackedTooltipTitle } from './TrackedTooltipTitle'
 
+// Per-metric feedback availability: true means that tile shows "-" because no
+// message in scope has the feedback and the provider reports none.
+export interface FeedbackUnavailable {
+  delivered: boolean
+  bounced: boolean
+  complained: boolean
+}
+
 interface MessageStatTilesProps {
   stats: MessageHistoryStatusSum
   isLoading?: boolean
   // True when the sending provider gives no delivery feedback (SMTP): the
-  // Delivered, Bounced and Complaints tiles show "-" instead of a rate.
-  feedbackUnavailable?: boolean
+  // Delivered, Bounced and Complaints tiles show "-" instead of a rate. Flows pass
+  // the per-metric form instead, deciding from their own data.
+  feedbackUnavailable?: boolean | FeedbackUnavailable
   // Drill into the logs filtered by this status. Absent for sources the logs page
   // cannot filter on (flows): the tiles render inert.
   onFilterClick?: (filterType: string) => void
@@ -58,11 +67,36 @@ export function MessageStatTiles({
     }
   }
 
-  // Without a drill-down the tile is a readout, not a control: no pointer, no hover.
+  // Without a drill-down the tile is a readout, not a control: no pointer, no hover,
+  // and no "Click to view details" tooltip.
   const interactive = onFilterClick !== undefined
   const tileClass = interactive
     ? 'cursor-pointer hover:bg-gray-50 p-2 rounded transition-colors'
     : 'p-2 rounded'
+
+  // The boolean form gates all three feedback tiles at once (the broadcast view);
+  // the per-metric form decides each tile from the flow's own data.
+  const unavailable = (metric: keyof FeedbackUnavailable): boolean =>
+    typeof feedbackUnavailable === 'object'
+      ? feedbackUnavailable[metric]
+      : feedbackUnavailable === true
+
+  // An unavailable feedback tile explains itself: the SMTP wording when the whole
+  // workspace is gated, the data-driven wording when only this flow lacks feedback.
+  const unavailableTitle = (metric: keyof FeedbackUnavailable): string => {
+    if (typeof feedbackUnavailable !== 'object') {
+      return {
+        delivered: t`SMTP provider doesn't support delivery webhooks, so delivery status cannot be tracked`,
+        bounced: t`SMTP provider doesn't support bounce webhooks, so bounce status cannot be tracked`,
+        complained: t`SMTP provider doesn't support complaint webhooks, so spam complaints cannot be tracked`
+      }[metric]
+    }
+    return {
+      delivered: t`No delivery feedback yet - it appears once the sending provider reports it`,
+      bounced: t`No bounce feedback yet - it appears once the sending provider reports it`,
+      complained: t`No complaint feedback yet - it appears once the sending provider reports it`
+    }[metric]
+  }
 
   // Formatter function for statistics that handles loading state
   const formatStat = (value: number | string) => {
@@ -75,7 +109,13 @@ export function MessageStatTiles({
   return (
     <Row gutter={[16, 16]} wrap className="flex-nowrap overflow-x-auto">
       <Col span={3}>
-        <Tooltip title={t`${stats.total_sent} total emails sent - Click to view details`}>
+        <Tooltip
+          title={
+            interactive
+              ? t`${stats.total_sent} total emails sent - Click to view details`
+              : t`${stats.total_sent} total emails sent`
+          }
+        >
           <div
             className={tileClass}
             onClick={() => navigate('sent')}
@@ -101,20 +141,22 @@ export function MessageStatTiles({
       <Col span={3}>
         <Tooltip
           title={
-            feedbackUnavailable
-              ? t`SMTP provider doesn't support delivery webhooks, so delivery status cannot be tracked`
-              : t`${stats.total_delivered} emails successfully delivered - Click to view details`
+            unavailable('delivered')
+              ? unavailableTitle('delivered')
+              : interactive
+                ? t`${stats.total_delivered} emails successfully delivered - Click to view details`
+                : t`${stats.total_delivered} emails successfully delivered`
           }
         >
           <div
             className={`p-2 rounded transition-colors ${
-              feedbackUnavailable
+              unavailable('delivered')
                 ? 'cursor-not-allowed opacity-50'
                 : interactive
                   ? 'cursor-pointer hover:bg-gray-50'
                   : ''
             }`}
-            onClick={feedbackUnavailable ? undefined : () => navigate('is_delivered')}
+            onClick={unavailable('delivered') ? undefined : () => navigate('is_delivered')}
           >
             <Statistic
               title={
@@ -127,7 +169,7 @@ export function MessageStatTiles({
                   {t`Delivered`}
                 </Space>
               }
-              value={feedbackUnavailable ? '-' : getRate(stats.total_delivered, stats.total_sent)}
+              value={unavailable('delivered') ? '-' : getRate(stats.total_delivered, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -138,7 +180,11 @@ export function MessageStatTiles({
         <Tooltip
           title={
             <TrackedTooltipTitle
-              title={t`${stats.total_opened} total opens - Click to view details`}
+              title={
+                interactive
+                  ? t`${stats.total_opened} total opens - Click to view details`
+                  : t`${stats.total_opened} total opens`
+              }
               tracked={isPartiallyTracked(stats.total_sent, stats.total_opens_tracked) ? opensBase : undefined}
             />
           }
@@ -169,7 +215,11 @@ export function MessageStatTiles({
         <Tooltip
           title={
             <TrackedTooltipTitle
-              title={t`${stats.total_clicked} total clicks - Click to view details`}
+              title={
+                interactive
+                  ? t`${stats.total_clicked} total clicks - Click to view details`
+                  : t`${stats.total_clicked} total clicks`
+              }
               tracked={isPartiallyTracked(stats.total_sent, stats.total_clicks_tracked) ? clicksBase : undefined}
             />
           }
@@ -197,7 +247,13 @@ export function MessageStatTiles({
         </Tooltip>
       </Col>
       <Col span={3}>
-        <Tooltip title={t`${stats.total_failed} emails failed to send - Click to view details`}>
+        <Tooltip
+          title={
+            interactive
+              ? t`${stats.total_failed} emails failed to send - Click to view details`
+              : t`${stats.total_failed} emails failed to send`
+          }
+        >
           <div
             className={tileClass}
             onClick={() => navigate('is_failed')}
@@ -230,20 +286,22 @@ export function MessageStatTiles({
       <Col span={3}>
         <Tooltip
           title={
-            feedbackUnavailable
-              ? t`SMTP provider doesn't support bounce webhooks, so bounce status cannot be tracked`
-              : t`${stats.total_bounced} emails bounced back - Click to view details`
+            unavailable('bounced')
+              ? unavailableTitle('bounced')
+              : interactive
+                ? t`${stats.total_bounced} emails bounced back - Click to view details`
+                : t`${stats.total_bounced} emails bounced back`
           }
         >
           <div
             className={`p-2 rounded transition-colors ${
-              feedbackUnavailable
+              unavailable('bounced')
                 ? 'cursor-not-allowed opacity-50'
                 : interactive
                   ? 'cursor-pointer hover:bg-gray-50'
                   : ''
             }`}
-            onClick={feedbackUnavailable ? undefined : () => navigate('is_bounced')}
+            onClick={unavailable('bounced') ? undefined : () => navigate('is_bounced')}
           >
             <Statistic
               title={
@@ -256,7 +314,7 @@ export function MessageStatTiles({
                   {t`Bounced`}
                 </Space>
               }
-              value={feedbackUnavailable ? '-' : getRate(stats.total_bounced, stats.total_sent)}
+              value={unavailable('bounced') ? '-' : getRate(stats.total_bounced, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -266,20 +324,22 @@ export function MessageStatTiles({
       <Col span={3}>
         <Tooltip
           title={
-            feedbackUnavailable
-              ? t`SMTP provider doesn't support complaint webhooks, so spam complaints cannot be tracked`
-              : t`${stats.total_complained} total complaints - Click to view details`
+            unavailable('complained')
+              ? unavailableTitle('complained')
+              : interactive
+                ? t`${stats.total_complained} total complaints - Click to view details`
+                : t`${stats.total_complained} total complaints`
           }
         >
           <div
             className={`p-2 rounded transition-colors ${
-              feedbackUnavailable
+              unavailable('complained')
                 ? 'cursor-not-allowed opacity-50'
                 : interactive
                   ? 'cursor-pointer hover:bg-gray-50'
                   : ''
             }`}
-            onClick={feedbackUnavailable ? undefined : () => navigate('is_complained')}
+            onClick={unavailable('complained') ? undefined : () => navigate('is_complained')}
           >
             <Statistic
               title={
@@ -292,7 +352,7 @@ export function MessageStatTiles({
                   {t`Complaints`}
                 </Space>
               }
-              value={feedbackUnavailable ? '-' : getRate(stats.total_complained, stats.total_sent)}
+              value={unavailable('complained') ? '-' : getRate(stats.total_complained, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -300,7 +360,13 @@ export function MessageStatTiles({
         </Tooltip>
       </Col>
       <Col span={3}>
-        <Tooltip title={t`${stats.total_unsubscribed} total unsubscribes - Click to view details`}>
+        <Tooltip
+          title={
+            interactive
+              ? t`${stats.total_unsubscribed} total unsubscribes - Click to view details`
+              : t`${stats.total_unsubscribed} total unsubscribes`
+          }
+        >
           <div
             className={tileClass}
             onClick={() => navigate('is_unsubscribed')}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Drawer, Empty, Table, Tooltip, Typography } from 'antd'
+import { Alert, Drawer, Empty, Table, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useLingui } from '@lingui/react/macro'
 import {
@@ -11,6 +11,7 @@ import type { Automation } from '../../services/api/automation'
 import type { Workspace } from '../../services/api/types'
 import { isSmtpMarketingProvider } from '../../lib/emailTracking'
 import { MessageStatTiles } from '../common/MessageStatTiles'
+import type { FeedbackUnavailable } from '../common/MessageStatTiles'
 import { LinkClicksTable } from '../common/LinkClicksTable'
 import {
   describeVariationRate,
@@ -24,8 +25,8 @@ interface AutomationStatsDrawerProps {
   onClose: () => void
   workspaceId: string
   automation: Automation | undefined
-  // The workspace decides the SMTP gate: with no delivery webhooks, Delivered,
-  // Bounced and Complaints show "-" exactly as they do for broadcasts.
+  // Used only as the webhook-support fallback of the feedback tiles; the tiles
+  // themselves decide from the flow's own data (see feedbackUnavailable below).
   workspace?: Workspace
 }
 
@@ -89,7 +90,7 @@ export function AutomationStatsDrawer({
   const automationId = automation?.id || ''
   const enabled = open && !!automationId
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ['automation-stats', workspaceId, automationId],
     queryFn: () => getAutomationStats(workspaceId, automationId),
     enabled,
@@ -109,7 +110,21 @@ export function AutomationStatsDrawer({
   }
   const steps = data?.steps ?? []
 
-  const feedbackUnavailable = isSmtpMarketingProvider(workspace)
+  // Feedback availability comes from the data, not from the workspace's default
+  // provider: a step can send through another integration. The numbers show when
+  // any message in scope has the timestamp set, or when a webhook-capable provider
+  // is configured (the workspace default as the proxy for it); otherwise "-".
+  // Per step the same rule on that step's own messages.
+  const providerSupportsWebhooks = !isSmtpMarketingProvider(workspace)
+  const stepFeedbackAvailable = (step: AutomationStepStats): boolean =>
+    step.stats.total_bounced > 0 || providerSupportsWebhooks
+  const feedbackUnavailable: FeedbackUnavailable = {
+    delivered: !(stats.total_delivered > 0 || providerSupportsWebhooks),
+    bounced: !(stats.total_bounced > 0 || providerSupportsWebhooks),
+    complained: !(stats.total_complained > 0 || providerSupportsWebhooks)
+  }
+
+  const errorMessage = error instanceof Error ? error.message : error ? String(error) : ''
 
   // An open or click rate cell: the share of the step's tracked emails, with the
   // tracked count spelled out whenever it is not the whole step.
@@ -175,7 +190,13 @@ export function AutomationStatsDrawer({
       render: (_: unknown, record: AutomationStepStats) => rateCell(record, 'click')
     },
     {
-      title: t`Failed`,
+      // Message sends that failed delivery — not the failed journeys the
+      // automations table's "Failed journeys" column counts.
+      title: (
+        <Tooltip title={t`Failed message sends, not failed contact journeys`}>
+          <span>{t`Failed`}</span>
+        </Tooltip>
+      ),
       dataIndex: ['stats', 'total_failed'],
       key: 'failed',
       width: 70,
@@ -188,11 +209,11 @@ export function AutomationStatsDrawer({
       key: 'bounced',
       width: 80,
       align: 'right',
-      render: (value: number) =>
-        feedbackUnavailable ? (
-          <span className="text-gray-400">-</span>
-        ) : (
+      render: (value: number, record: AutomationStepStats) =>
+        stepFeedbackAvailable(record) ? (
           <span className="tabular-nums">{value}</span>
+        ) : (
+          <span className="text-gray-400">-</span>
         )
     },
     {
@@ -214,43 +235,56 @@ export function AutomationStatsDrawer({
       destroyOnHidden
     >
       <div className="space-y-6">
-        <MessageStatTiles
-          stats={stats}
-          isLoading={isLoading}
-          feedbackUnavailable={feedbackUnavailable}
-        />
-
-        {!isLoading && steps.length === 0 ? (
-          <Empty description={t`No messages sent for this flow yet`} className="py-8" />
+        {/* A failed load (403, network, server) is an error, not "no messages":
+            only a successful empty answer shows the empty state. */}
+        {isError ? (
+          <Alert
+            type="error"
+            showIcon
+            title={t`Could not load the stats for this flow`}
+            description={errorMessage || undefined}
+          />
         ) : (
-          <div>
-            <Text strong className="block mb-2">
-              {t`Email steps`}
-            </Text>
-            <Table<AutomationStepStats>
-              rowKey="template_id"
-              columns={columns}
-              dataSource={steps}
-              loading={isLoading}
-              pagination={false}
-              size="small"
-              scroll={{ x: 'max-content' }}
-              locale={{
-                emptyText: t`No messages sent for this flow yet`
-              }}
-              expandable={{
-                expandRowByClick: false,
-                expandedRowRender: (record) => (
-                  <StepLinks
-                    workspaceId={workspaceId}
-                    automationId={automationId}
-                    templateId={record.template_id}
-                    recipients={toVariationMetrics(record.stats)?.clicks_tracked ?? 0}
-                  />
-                )
-              }}
+          <>
+            <MessageStatTiles
+              stats={stats}
+              isLoading={isLoading}
+              feedbackUnavailable={feedbackUnavailable}
             />
-          </div>
+
+            {!isLoading && steps.length === 0 ? (
+              <Empty description={t`No messages sent for this flow yet`} className="py-8" />
+            ) : (
+              <div>
+                <Text strong className="block mb-2">
+                  {t`Email steps`}
+                </Text>
+                <Table<AutomationStepStats>
+                  rowKey="template_id"
+                  columns={columns}
+                  dataSource={steps}
+                  loading={isLoading}
+                  pagination={false}
+                  size="small"
+                  scroll={{ x: 'max-content' }}
+                  locale={{
+                    emptyText: t`No messages sent for this flow yet`
+                  }}
+                  expandable={{
+                    expandRowByClick: false,
+                    expandedRowRender: (record) => (
+                      <StepLinks
+                        workspaceId={workspaceId}
+                        automationId={automationId}
+                        templateId={record.template_id}
+                        recipients={toVariationMetrics(record.stats)?.clicks_tracked ?? 0}
+                      />
+                    )
+                  }}
+                />
+              </div>
+            )}
+          </>
         )}
       </div>
     </Drawer>
