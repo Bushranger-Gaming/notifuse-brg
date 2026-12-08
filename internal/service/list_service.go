@@ -609,9 +609,19 @@ func (s *ListService) UnsubscribeFromLists(ctx context.Context, payload *domain.
 		return fmt.Errorf("failed to get lists: %w", err)
 	}
 
+	// An unsubscribe-all link names no list: the server finds the contact's own
+	// subscriptions, so the request never has to carry - never learns - their ids.
+	listIDs := payload.ListIDs
+	if payload.All {
+		listIDs, err = s.subscribedListIDs(ctx, workspace.ID, payload.Email)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Process each list for unsubscription
 	recorded := false
-	for _, listID := range payload.ListIDs {
+	for _, listID := range listIDs {
 		var list *domain.List
 		for _, l := range lists {
 			if l.ID == listID {
@@ -683,6 +693,31 @@ func (s *ListService) UnsubscribeFromMessageList(ctx context.Context, workspaceI
 	}
 	_, err := s.unsubscribeFromList(ctx, workspaceID, email, listID, messageID)
 	return err
+}
+
+// subscribedListIDs names the lists a contact currently has a row on, for an
+// unsubscribe request that names none of them (UnsubscribeFromListsRequest.All).
+// Rows removed from a list are skipped: removal already ended that membership, so
+// there is nothing left to opt out of. A link that outlived its contact - deleted on
+// request, for instance - has nothing to end either, and answers empty rather than
+// storing the address again.
+func (s *ListService) subscribedListIDs(ctx context.Context, workspaceID, email string) ([]string, error) {
+	contact, err := s.contactRepo.GetContactByEmail(ctx, workspaceID, email)
+	if err != nil {
+		if errors.Is(err, domain.ErrContactNotFound) {
+			s.logger.WithField("email", email).Info("Unsubscribe all skipped: contact no longer exists")
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get contact: %w", err)
+	}
+
+	listIDs := make([]string, 0, len(contact.ContactLists))
+	for _, row := range contact.ContactLists {
+		if row.DeletedAt == nil {
+			listIDs = append(listIDs, row.ListID)
+		}
+	}
+	return listIDs, nil
 }
 
 // unsubscribeFromList records a contact's opt-out from one list and reports whether it

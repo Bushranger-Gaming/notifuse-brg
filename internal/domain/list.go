@@ -355,6 +355,10 @@ type UnsubscribeFromListsRequest struct {
 	EmailHMAC   string   `json:"email_hmac"`
 	ListIDs     []string `json:"lids"`
 	MessageID   string   `json:"mid"`
+	// All ends every one of the contact's subscriptions, for an unsubscribe link
+	// that names no list. The client cannot name them - the same link must not
+	// teach it which lists exist - so the server looks them up itself.
+	All bool `json:"all,omitempty"`
 }
 
 // from url params
@@ -422,12 +426,13 @@ func (r *UnsubscribeFromListsRequest) FromOneClickURLParams(queryParams url.Valu
 // console). Unlike the mail-client one-click POST (see FromOneClickURLParams), the SPA
 // sends the identifying params as a JSON body with no query string and no
 // "List-Unsubscribe=One-Click" token; the struct's json tags map the body keys
-// (wid, email, email_hmac, lids, mid).
+// (wid, email, email_hmac, lids, mid, all).
 //
 // email_hmac is deliberately not required here, matching FromOneClickURLParams:
 // authentication is owned by ListService.UnsubscribeFromLists, which verifies the HMAC
 // against the workspace secret key. This method only validates that the request
-// structurally identifies a contact and list(s) to act on.
+// structurally identifies a contact and list(s) to act on: named list(s), or every
+// subscription at once (All).
 func (r *UnsubscribeFromListsRequest) FromJSONBody(body io.Reader) error {
 	if err := json.NewDecoder(body).Decode(r); err != nil {
 		return fmt.Errorf("invalid request body: %w", err)
@@ -441,7 +446,7 @@ func (r *UnsubscribeFromListsRequest) FromJSONBody(body io.Reader) error {
 		return fmt.Errorf("email is required")
 	}
 
-	if len(r.ListIDs) == 0 {
+	if len(r.ListIDs) == 0 && !r.All {
 		return fmt.Errorf("lids is required")
 	}
 

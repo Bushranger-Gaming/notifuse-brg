@@ -456,6 +456,24 @@ func TestUnsubscribeFromListsRequest_FromJSONBody(t *testing.T) {
 		assert.NoError(t, req.FromJSONBody(strings.NewReader(body)))
 	})
 
+	// An unsubscribe-all request carries no list ids on purpose: the server finds
+	// the contact's own subscriptions, so the request never learns which lists exist.
+	t.Run("all without lids identifies the request", func(t *testing.T) {
+		body := `{"wid":"ws123","email":"user@example.com","email_hmac":"deadbeef","all":true,"mid":"msg-1"}`
+		var req UnsubscribeFromListsRequest
+		err := req.FromJSONBody(strings.NewReader(body))
+		assert.NoError(t, err)
+		assert.True(t, req.All)
+		assert.Empty(t, req.ListIDs)
+		assert.Equal(t, "msg-1", req.MessageID)
+	})
+
+	t.Run("all false still requires lids", func(t *testing.T) {
+		body := `{"wid":"ws123","email":"user@example.com","all":false}`
+		var req UnsubscribeFromListsRequest
+		assert.Error(t, req.FromJSONBody(strings.NewReader(body)))
+	})
+
 	errorCases := []struct {
 		name string
 		body string

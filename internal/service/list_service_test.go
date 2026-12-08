@@ -2269,6 +2269,118 @@ func TestListService_UnsubscribeFromLists_RowStates(t *testing.T) {
 // email by the rules of the email's own unsubscribe link, which
 // TestListService_UnsubscribeFromLists_RowStates covers in full; the method returns only an
 // error, and leaves marking the message to its caller.
+// TestListService_UnsubscribeFromLists_All covers the request an unsubscribe link that
+// names no list produces: the server itself finds the contact's subscriptions, so the
+// request never carries - and the caller never learns - which lists exist. The contact's
+// own rows are the scope: rows removed from a list are skipped (removal already ended
+// that membership) and lists the workspace has deleted are skipped as in any
+// unsubscribe.
+func TestListService_UnsubscribeFromLists_All(t *testing.T) {
+	ctx := context.Background()
+	workspaceID := "workspace123"
+	email := "test@example.com"
+	workspace := &domain.Workspace{
+		ID:       workspaceID,
+		Settings: domain.WorkspaceSettings{SecretKey: "test-secret-key"},
+	}
+	payload := &domain.UnsubscribeFromListsRequest{
+		WorkspaceID: workspaceID,
+		Email:       email,
+		EmailHMAC:   domain.ComputeEmailHMAC(email, "test-secret-key"),
+		All:         true,
+	}
+
+	type fixture struct {
+		service         *ListService
+		contactListRepo *mocks.MockContactListRepository
+		contactRepo     *mocks.MockContactRepository
+		logger          *pkgmocks.MockLogger
+	}
+	setup := func(t *testing.T, lists []*domain.List) fixture {
+		ctrl := gomock.NewController(t)
+		listRepo := mocks.NewMockListRepository(ctrl)
+		workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		f := fixture{
+			contactListRepo: mocks.NewMockContactListRepository(ctrl),
+			contactRepo:     mocks.NewMockContactRepository(ctrl),
+			logger:          pkgmocks.NewMockLogger(ctrl),
+		}
+		f.service = NewListService(listRepo, workspaceRepo, f.contactListRepo, f.contactRepo,
+			mocks.NewMockMessageHistoryRepository(ctrl), mocks.NewMockAuthService(ctrl),
+			mocks.NewMockEmailServiceInterface(ctrl), f.logger, "https://api.example.com", pkgmocks.NewMockCache(ctrl))
+
+		workspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+		listRepo.EXPECT().GetLists(gomock.Any(), workspaceID).Return(lists, nil)
+		return f
+	}
+
+	t.Run("unsubscribes every list the contact has a row on", func(t *testing.T) {
+		f := setup(t, []*domain.List{
+			{ID: "list123", Name: "Kanga welcome"},
+			{ID: "list456", Name: "Kanga news"},
+		})
+		// list789's row was removed (deleted), and list999 exists but the contact has
+		// no row on it: neither is unsubscribed
+		f.contactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, email).Return(&domain.Contact{
+			Email: email,
+			ContactLists: []*domain.ContactList{
+				{Email: email, ListID: "list123", Status: domain.ContactListStatusActive},
+				{Email: email, ListID: "list456", Status: domain.ContactListStatusPending},
+				{Email: email, ListID: "list789", Status: domain.ContactListStatusActive, DeletedAt: &time.Time{}},
+			},
+		}, nil)
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, "list123").Return(true, nil)
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, "list456").Return(true, nil)
+
+		err := f.service.UnsubscribeFromLists(ctx, payload, false)
+		assert.NoError(t, err)
+	})
+
+	t.Run("a link that outlived its contact unsubscribes nothing, successfully", func(t *testing.T) {
+		f := setup(t, []*domain.List{{ID: "list123", Name: "Kanga welcome"}})
+		f.contactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, email).
+			Return(nil, domain.ErrContactNotFound)
+		f.logger.EXPECT().WithField("email", email).Return(f.logger)
+		f.logger.EXPECT().Info(gomock.Any())
+
+		err := f.service.UnsubscribeFromLists(ctx, payload, false)
+		assert.NoError(t, err)
+	})
+
+	t.Run("a contact lookup failure is an error", func(t *testing.T) {
+		f := setup(t, []*domain.List{{ID: "list123", Name: "Kanga welcome"}})
+		f.contactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, email).
+			Return(nil, errors.New("database error"))
+
+		err := f.service.UnsubscribeFromLists(ctx, payload, false)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to get contact")
+	})
+
+	t.Run("a tampered signature is rejected before any contact read", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		listRepo := mocks.NewMockListRepository(ctrl)
+		workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		contactRepo := mocks.NewMockContactRepository(ctrl)
+		service := NewListService(listRepo, workspaceRepo, mocks.NewMockContactListRepository(ctrl), contactRepo,
+			mocks.NewMockMessageHistoryRepository(ctrl), mocks.NewMockAuthService(ctrl),
+			mocks.NewMockEmailServiceInterface(ctrl), pkgmocks.NewMockLogger(ctrl), "https://api.example.com", pkgmocks.NewMockCache(ctrl))
+		// Only the workspace lookup may happen: gomock fails the test if the lists,
+		// the contact, or any write is reached
+		workspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+		invalidPayload := &domain.UnsubscribeFromListsRequest{
+			WorkspaceID: workspaceID,
+			Email:       email,
+			EmailHMAC:   "forged",
+			All:         true,
+		}
+
+		err := service.UnsubscribeFromLists(ctx, invalidPayload, false)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid email verification")
+	})
+}
+
 func TestListService_UnsubscribeFromMessageList(t *testing.T) {
 	ctx := context.Background()
 	workspaceID := "workspace123"
