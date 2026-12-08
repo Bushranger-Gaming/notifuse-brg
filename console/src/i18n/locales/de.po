@@ -90,7 +90,7 @@ msgstr "{0, plural, one {# Zeile exportiert} other {# Zeilen exportiert}}"
 #. placeholder {1}: c.count
 #: src/pages/AutomationsPage.tsx:270
 msgid "{0} ({1})"
-msgstr ""
+msgstr "{0} ({1})"
 
 #. placeholder {0}: filters.actions.length
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:118
@@ -297,7 +297,7 @@ msgstr ""
 #. placeholder {0}: rows.length
 #: src/pages/AutomationsPage.tsx:485
 msgid "{category} ({0})"
-msgstr ""
+msgstr "{category} ({0})"
 
 #: src/pages/BroadcastsPage.tsx:1029
 msgid "{clicks} clicks out of {recipients} recipients"
@@ -2516,7 +2516,7 @@ msgstr "Großschreiben"
 
 #: src/pages/AutomationsPage.tsx:430
 msgid "Cards"
-msgstr ""
+msgstr "Karten"
 
 #: src/components/blog/BlogSidebar.tsx:96
 msgid "Categories"
@@ -7055,7 +7055,7 @@ msgstr "Gruppen-Attribute"
 #: src/pages/AutomationsPage.tsx:415
 #: src/pages/AutomationsPage.tsx:417
 msgid "Group by category"
-msgstr ""
+msgstr "Nach Kategorie gruppieren"
 
 #: src/components/segment/form_leaf.tsx:480
 #: src/components/segment/input.tsx:809
@@ -7992,7 +7992,7 @@ msgstr "Mehr erfahren"
 
 #: src/pages/AutomationsPage.tsx:278
 msgid "Least recently updated"
-msgstr ""
+msgstr "Am längsten nicht aktualisiert"
 
 #: src/components/settings/Integrations.tsx:646
 msgid "Leave blank to keep the current value"
@@ -8942,11 +8942,11 @@ msgstr "Name"
 
 #: src/pages/AutomationsPage.tsx:275
 msgid "Name (A to Z)"
-msgstr ""
+msgstr "Name (A bis Z)"
 
 #: src/pages/AutomationsPage.tsx:276
 msgid "Name (Z to A)"
-msgstr ""
+msgstr "Name (Z bis A)"
 
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:120
 msgid "Name is required"
@@ -9025,7 +9025,7 @@ msgstr "Neuer Arbeitsbereich"
 
 #: src/pages/AutomationsPage.tsx:274
 msgid "Newest first"
-msgstr ""
+msgstr "Neueste zuerst"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:349
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:359
@@ -9113,7 +9113,7 @@ msgstr "Keine passenden Audit-Einträge"
 #: src/components/automations/AutomationsTable.tsx:359
 #: src/pages/AutomationsPage.tsx:458
 msgid "No automations found"
-msgstr ""
+msgstr "Keine Automatisierungen gefunden"
 
 #: src/pages/AutomationsPage.tsx:440
 msgid "No automations yet"
@@ -9150,7 +9150,7 @@ msgstr "Keine Kategorie"
 #: src/pages/AutomationsPage.tsx:269
 #: src/pages/AutomationsPage.tsx:484
 msgid "No category ({0})"
-msgstr ""
+msgstr "Ohne Kategorie ({0})"
 
 #: src/pages/WebAnalyticsLivePage.tsx:213
 msgid "No channel data"
@@ -11159,7 +11159,7 @@ msgstr "Aktuelle neue Kontakte"
 
 #: src/pages/AutomationsPage.tsx:277
 msgid "Recently updated"
-msgstr ""
+msgstr "Kürzlich aktualisiert"
 
 #: src/components/blog_editor/components/colors/ColorGrid.tsx:48
 #: src/components/blog_editor/toolbars/components/ColorPicker.tsx:121
@@ -11991,7 +11991,7 @@ msgstr "Suchen"
 
 #: src/pages/AutomationsPage.tsx:360
 msgid "Search automations"
-msgstr ""
+msgstr "Automatisierungen suchen"
 
 #: src/pages/BroadcastsPage.tsx:1688
 #: src/pages/TemplatesPage.tsx:435
@@ -13531,7 +13531,7 @@ msgstr "System-SMTP"
 
 #: src/pages/AutomationsPage.tsx:429
 msgid "Table"
-msgstr ""
+msgstr "Tabelle"
 
 #: src/components/blog/PostDrawer.tsx:743
 msgid "Table of Contents"
