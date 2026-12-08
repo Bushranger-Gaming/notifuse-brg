@@ -189,6 +189,8 @@ export function WorkspaceLayout() {
     selectedKey = 'transactional-notifications'
   } else if (currentPath.includes('/logs')) {
     selectedKey = 'logs'
+  } else if (currentPath.includes('/deliverability')) {
+    selectedKey = 'deliverability'
   } else if (currentPath.includes('/broadcasts')) {
     selectedKey = 'broadcasts'
   } else if (currentPath.includes('/automations')) {
@@ -470,6 +472,32 @@ export function WorkspaceLayout() {
       label: (
         <Link to="/console/workspace/$workspaceId/logs" params={{ workspaceId }}>
           {t`Logs`}
+        </Link>
+      )
+    },
+    hasAccess('message_history') && {
+      key: 'deliverability',
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="opacity-70"
+        >
+          <path d="M10.243 15.988 5 21l-.707-.707" />
+          <path d="M13.414 6.586a2 2 0 0 0-2.828 0L5 12l7 7 5.414-5.586a2 2 0 0 0 0-2.828z" />
+          <path d="m14 10 4.293-4.293a1 1 0 0 1 1.414 0l.586.586a1 1 0 0 1 0 1.414L16 11" />
+        </svg>
+      ),
+      label: (
+        <Link to="/console/workspace/$workspaceId/deliverability" params={{ workspaceId }}>
+          {t`Deliverability`}
         </Link>
       )
     },
