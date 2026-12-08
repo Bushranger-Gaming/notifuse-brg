@@ -305,7 +305,8 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       key: 'list',
       width: 140,
       ellipsis: true,
-      responsive: ['lg'],
+      // Same breakpoint as Trigger: the trigger cell leaves the automation's own list to this column.
+      responsive: ['md'],
       render: (_: unknown, record: Automation) => listName(record)
     },
     ...(anySender

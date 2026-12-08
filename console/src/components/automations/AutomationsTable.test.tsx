@@ -96,7 +96,10 @@ const senders = [
   { id: 'sender-1', email: 'news@kanga.example', name: 'Kanga News', is_default: false }
 ]
 
-const lists = [{ id: 'list-1', name: 'Kanga newsletter' }]
+const lists = [
+  { id: 'list-1', name: 'Kanga newsletter' },
+  { id: 'list-2', name: 'VIP offers' }
+]
 
 const noop = () => {}
 
@@ -165,6 +168,54 @@ describe('AutomationsTable', () => {
     for (const kept of ['Name', 'Status', 'Actions']) expect(headers).toContain(kept)
     for (const dropped of ['Trigger', 'List', 'Sender', 'Enrolled', 'Active', 'Completed', 'Failed', 'Exited', 'Updated'])
       expect(headers).not.toContain(dropped)
+  })
+
+  describe('trigger list vs the List column', () => {
+    const listTrigger = (listId: string) =>
+      ({ event_kind: 'list.subscribed', list_id: listId }) as unknown as Automation['trigger']
+
+    it("shows the automation's own list once, in the List column", () => {
+      renderTable({ automations: [makeAutomation({ trigger: listTrigger('list-1') })] })
+      expect(screen.getAllByText('Kanga newsletter')).toHaveLength(1)
+    })
+
+    it('shows a trigger list that is not the automation list in the trigger cell', () => {
+      renderTable({ automations: [makeAutomation({ trigger: listTrigger('list-2') })] })
+      expect(screen.getByText('VIP offers')).toBeInTheDocument()
+      expect(screen.getByText('Kanga newsletter')).toBeInTheDocument()
+    })
+
+    it('shows the trigger list when the automation has no list of its own', () => {
+      renderTable({ automations: [makeAutomation({ list_id: '', trigger: listTrigger('list-1') })] })
+      expect(screen.getAllByText('Kanga newsletter').length).toBeGreaterThan(0)
+    })
+
+    it('never loses the list at a width where the trigger column shows', () => {
+      for (const width of [768, 992, 1440]) {
+        setViewportWidth(width)
+        const { unmount } = renderTable({ automations: [makeAutomation({ trigger: listTrigger('list-1') })] })
+        const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
+        expect(headers.includes('Trigger')).toBe(headers.includes('List'))
+        expect(screen.getAllByText('Kanga newsletter')).toHaveLength(1)
+        unmount()
+      }
+    })
+  })
+
+  it('shows the stats in steps as the screen widens', () => {
+    const visible = (width: number) => {
+      setViewportWidth(width)
+      const { unmount } = renderTable()
+      const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
+      unmount()
+      return headers
+    }
+    expect(visible(576)).toContain('Enrolled')
+    expect(visible(576)).not.toContain('Trigger')
+    expect(visible(992)).toContain('Active')
+    expect(visible(1440)).not.toContain('Completed')
+    expect(visible(1600)).toContain('Completed')
+    expect(visible(1600)).toContain('Updated')
   })
 
   it('omits the sender column when no automation resolves a sender', () => {
