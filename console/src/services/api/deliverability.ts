@@ -91,3 +91,16 @@ export function listSuppressed(
   if (params.limit) queryParams.append('limit', String(params.limit))
   return api.get<SuppressedListResult>(`/api/deliverability.suppressedList?${queryParams.toString()}`)
 }
+
+/** Re-activates one live membership only when its current status is bounced. */
+export function reenableSuppressed(
+  workspaceId: string,
+  email: string,
+  listId: string
+): Promise<{ success: boolean }> {
+  return api.post<{ success: boolean }>('/api/deliverability.reenable', {
+    workspace_id: workspaceId,
+    email,
+    list_id: listId
+  })
+}

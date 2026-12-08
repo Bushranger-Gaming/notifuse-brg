@@ -25,17 +25,21 @@ const state = vi.hoisted(() => ({
       status: 'complained',
       reason: 'spam report',
       date: '2026-12-06T10:00:00Z'
+    },
+    {
+      email: 'left@example.com',
+      list_id: 'l1',
+      list_name: 'VIPs',
+      status: 'unsubscribed',
+      date: '2026-12-06T11:00:00Z'
     }
   ],
-  updateStatus: vi.fn()
+  reenableSuppressed: vi.fn()
 }))
 
 vi.mock('../../services/api/deliverability', () => ({
-  listSuppressed: vi.fn().mockResolvedValue({ contacts: state.contacts, has_more: false })
-}))
-
-vi.mock('../../services/api/contact_list', () => ({
-  contactListApi: { updateStatus: state.updateStatus }
+  listSuppressed: vi.fn().mockResolvedValue({ contacts: state.contacts, has_more: false }),
+  reenableSuppressed: state.reenableSuppressed
 }))
 
 const renderTable = (status: 'suppressed' | 'unsubscribed' = 'suppressed') => {
@@ -53,8 +57,8 @@ const renderTable = (status: 'suppressed' | 'unsubscribed' = 'suppressed') => {
 
 describe('SuppressedTable', () => {
   beforeEach(() => {
-    state.updateStatus.mockReset()
-    state.updateStatus.mockResolvedValue({ success: true, found: true })
+    state.reenableSuppressed.mockReset()
+    state.reenableSuppressed.mockResolvedValue({ success: true })
   })
 
   it('renders the suppressed rows with their reasons', async () => {
@@ -63,6 +67,9 @@ describe('SuppressedTable', () => {
     await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
     expect(screen.getByText('angry@example.com')).toBeInTheDocument()
     expect(screen.getByText(/5.1.1 mailbox not found/)).toBeInTheDocument()
+    expect(screen.getByText('Bounced')).toBeInTheDocument()
+    expect(screen.getByText('Complained')).toBeInTheDocument()
+    expect(screen.getByText('Unsubscribed')).toBeInTheDocument()
   })
 
   it('offers Re-enable only on hard-bounced rows, never on complaints', async () => {
@@ -75,7 +82,7 @@ describe('SuppressedTable', () => {
     expect(screen.queryByTestId('re-enable-angry@example.com')).not.toBeInTheDocument()
   })
 
-  it('re-enables through a confirmation, asking the contact-list status update', async () => {
+  it('re-enables through a confirmation and the dedicated guarded endpoint', async () => {
     renderTable()
 
     await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
@@ -88,14 +95,7 @@ describe('SuppressedTable', () => {
     await userEvent.click(reEnableButtons[reEnableButtons.length - 1])
 
     await waitFor(() =>
-      expect(state.updateStatus).toHaveBeenCalledWith(
-        expect.objectContaining({
-          workspace_id: 'ws-1',
-          email: 'hard@example.com',
-          list_id: 'l1',
-          status: 'active'
-        })
-      )
+      expect(state.reenableSuppressed).toHaveBeenCalledWith('ws-1', 'hard@example.com', 'l1')
     )
   })
 })

@@ -5,9 +5,9 @@ import { useLingui } from '@lingui/react/macro'
 import type { ColumnsType } from 'antd/es/table'
 import {
   listSuppressed,
+  reenableSuppressed,
   type SuppressedContact
 } from '../../services/api/deliverability'
-import { contactListApi } from '../../services/api/contact_list'
 
 // The tabs the backend's status filter selects: the suppressed rows are the
 // bounces and the complaints together, the unsubscribed ones their own tab.
@@ -58,17 +58,8 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
   const handleReEnable = async (contact: SuppressedContact) => {
     setReEnabling(contact.email + ':' + contact.list_id)
     try {
-      const response = await contactListApi.updateStatus({
-        workspace_id: workspaceId,
-        email: contact.email,
-        list_id: contact.list_id,
-        status: 'active'
-      })
-      if (response.found === false) {
-        message.warning(t`The contact is no longer on this list`)
-      } else {
-        message.success(t`Contact re-enabled`)
-      }
+      await reenableSuppressed(workspaceId, contact.email, contact.list_id)
+      message.success(t`Contact re-enabled`)
       setAllContacts([])
       setCursor(undefined)
       queryClient.invalidateQueries({ queryKey: ['suppressed-contacts', workspaceId] })
@@ -98,11 +89,21 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       dataIndex: 'status',
       key: 'status',
       width: 130,
-      render: (status: string) => (
-        <Tag color={status === 'bounced' ? 'red' : status === 'complained' ? 'volcano' : 'default'}>
-          {status}
-        </Tag>
-      )
+      render: (status: string) => {
+        const label =
+          status === 'bounced'
+            ? t`Bounced`
+            : status === 'complained'
+              ? t`Complained`
+              : status === 'unsubscribed'
+                ? t`Unsubscribed`
+                : status
+        return (
+          <Tag color={status === 'bounced' ? 'red' : status === 'complained' ? 'volcano' : 'default'}>
+            {label}
+          </Tag>
+        )
+      }
     },
     {
       title: t`Reason`,
