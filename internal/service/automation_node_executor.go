@@ -367,15 +367,32 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		return nil, fmt.Errorf("failed to process subject: %w", err)
 	}
 
-	// 11. Get sender (the node's sender wins over the template's)
+	// 11. Get sender (the node's sender wins over the template's), through the
+	// integration that owns the sender the send resolves to: a sender may live in
+	// another email integration of the workspace, with its own rate limit.
 	var nodeSenderID string
 	if config.SenderID != nil {
 		nodeSenderID = *config.SenderID
 	}
-	sender, err := emailProvider.ResolveSender(nodeSenderID, emailContent.SenderID)
+	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, nodeSenderID, emailContent.SenderID)
 	if err != nil {
 		return nil, err
 	}
+	if route.Blocked {
+		// The chosen sender lives only on an integration that cannot send marketing
+		// email: the send goes out with the default sender of the integration the
+		// node resolved to, exactly as a send without a chosen sender would.
+		e.logger.WithFields(map[string]interface{}{
+			"workspace_id":  params.WorkspaceID,
+			"automation_id": params.Automation.ID,
+			"contact_email": params.ContactData.Email,
+			"template_id":   config.TemplateID,
+			"sender_id":     nodeSenderID,
+		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+		nodeSenderID = ""
+	}
+	sender := route.Sender
+	emailProvider, integrationID = route.Provider, route.IntegrationID
 
 	// Flag the send for stop-on-reply only when the automation opts in. This drives
 	// the worker's just-in-time reply guard and the Message-ID capture; absent for

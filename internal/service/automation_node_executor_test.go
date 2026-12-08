@@ -1114,22 +1114,31 @@ func TestEmailNodeExecutor_Execute_NodeSenderOverride(t *testing.T) {
 		wantFromEmail string
 		wantFromName  string
 		// wantSenderID is the override the queued row carries for the worker to check
-		wantSenderID  string
+		wantSenderID string
+		// wantIntegrationID is the integration the row is queued on: the one that
+		// owns the sender the send resolved to
+		wantIntegrationID string
+		// wantRate is the rate limit of that integration, carried by the row
+		wantRate      int
 		wantErrNoSend bool
 	}{
 		{
-			name:          "node sender wins over the template sender on the marketing provider",
-			config:        map[string]interface{}{"template_id": "tpl123", "sender_id": "sender-marketing-2"},
-			wantFromEmail: "marketing2@example.com",
-			wantFromName:  "Marketing Two",
-			wantSenderID:  "sender-marketing-2",
+			name:              "node sender wins over the template sender on the marketing provider",
+			config:            map[string]interface{}{"template_id": "tpl123", "sender_id": "sender-marketing-2"},
+			wantFromEmail:     "marketing2@example.com",
+			wantFromName:      "Marketing Two",
+			wantSenderID:      "sender-marketing-2",
+			wantIntegrationID: "integration123",
+			wantRate:          60,
 		},
 		{
-			name:          "node sender is looked up on the integration the node names",
-			config:        map[string]interface{}{"template_id": "tpl123", "integration_id": overrideIntegrationID, "sender_id": "sender-override-2"},
-			wantFromEmail: "override2@example.com",
-			wantFromName:  "Override Two",
-			wantSenderID:  "sender-override-2",
+			name:              "node sender is looked up on the integration the node names",
+			config:            map[string]interface{}{"template_id": "tpl123", "integration_id": overrideIntegrationID, "sender_id": "sender-override-2"},
+			wantFromEmail:     "override2@example.com",
+			wantFromName:      "Override Two",
+			wantSenderID:      "sender-override-2",
+			wantIntegrationID: overrideIntegrationID,
+			wantRate:          30,
 		},
 		{
 			name:          "no node sender keeps the template sender",
@@ -1149,6 +1158,9 @@ func TestEmailNodeExecutor_Execute_NodeSenderOverride(t *testing.T) {
 			wantErrNoSend: true,
 		},
 		{
+			// The routing to the integration that owns the sender starts from the
+			// marketing integration alone: a node that names an integration keeps
+			// resolving on it, and a sender it does not own fails the send.
 			name:          "a sender of another provider is not found on the node's integration",
 			config:        map[string]interface{}{"template_id": "tpl123", "integration_id": overrideIntegrationID, "sender_id": "sender-marketing-2"},
 			wantErrNoSend: true,
@@ -1190,6 +1202,10 @@ func TestEmailNodeExecutor_Execute_NodeSenderOverride(t *testing.T) {
 						assert.Equal(t, tt.wantFromEmail, entries[0].Payload.FromAddress)
 						assert.Equal(t, tt.wantFromName, entries[0].Payload.FromName)
 						assert.Equal(t, tt.wantSenderID, entries[0].Payload.SenderID)
+						if tt.wantIntegrationID != "" {
+							assert.Equal(t, tt.wantIntegrationID, entries[0].IntegrationID)
+							assert.Equal(t, tt.wantRate, entries[0].Payload.RateLimitPerMinute)
+						}
 						return nil
 					})
 			}
@@ -1213,6 +1229,126 @@ func TestEmailNodeExecutor_Execute_NodeSenderOverride(t *testing.T) {
 				assert.ErrorIs(t, err, domain.ErrSenderNotFound)
 				return
 			}
+			require.NoError(t, err)
+			require.NotNil(t, result)
+		})
+	}
+}
+
+// TestEmailNodeExecutor_Execute_SenderInSecondIntegration covers a sender that
+// lives in another email integration of the workspace: the send is queued on that
+// integration — its connection, its rate limit, its lane — with the sender it
+// owns. A sender only an integration too transactional for marketing owns falls
+// back to the marketing integration's default sender with a warning.
+func TestEmailNodeExecutor_Execute_SenderInSecondIntegration(t *testing.T) {
+	secondIntegrationID := "second_integration789"
+
+	newWorkspace := func(secondKind domain.EmailProviderKind) *domain.Workspace {
+		workspace := createTestWorkspaceWithEmailProvider()
+		workspace.Integrations = append(workspace.Integrations, domain.Integration{
+			ID:   secondIntegrationID,
+			Name: "Second Email Provider",
+			Type: domain.IntegrationTypeEmail,
+			EmailProvider: domain.EmailProvider{
+				Kind:               secondKind,
+				RateLimitPerMinute: 15,
+				Senders: []domain.EmailSender{
+					{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true},
+				},
+			},
+		})
+		return workspace
+	}
+
+	tests := []struct {
+		name              string
+		secondKind        domain.EmailProviderKind
+		config            map[string]interface{}
+		wantFromEmail     string
+		wantIntegrationID  string
+		wantRate          int
+		wantSenderID      string
+	}{
+		{
+			name:              "a node sender owned by a second integration is queued on it",
+			secondKind:        domain.EmailProviderKindSMTP,
+			config:            map[string]interface{}{"template_id": "tpl123", "sender_id": "sender-second"},
+			wantFromEmail:     "second@example.com",
+			wantIntegrationID: secondIntegrationID,
+			wantRate:         15,
+			wantSenderID:     "sender-second",
+		},
+		{
+			name:              "a sender of the marketing integration keeps the send there",
+			secondKind:        domain.EmailProviderKindSMTP,
+			config:            map[string]interface{}{"template_id": "tpl123", "sender_id": "sender1"},
+			wantFromEmail:     "sender@example.com",
+			wantIntegrationID: "integration123",
+			wantRate:          60,
+			wantSenderID:      "sender1",
+		},
+		{
+			name:       "a sender owned only by a transactional-only integration falls back to the marketing default",
+			secondKind: domain.EmailProviderKindMailjet,
+			config:     map[string]interface{}{"template_id": "tpl123", "sender_id": "sender-second"},
+			// The fallback is the marketing integration's default sender, and the row
+			// carries no override for the worker to check against the wrong provider
+			wantFromEmail:     "sender@example.com",
+			wantIntegrationID: "integration123",
+			wantRate:          60,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			mockEmailQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+			mockTemplateRepo := mocks.NewMockTemplateRepository(ctrl)
+			mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+			mockListRepo := mocks.NewMockListRepository(ctrl)
+			mockContactListRepo := mocks.NewMockContactListRepository(ctrl)
+			mockLogger := setupMockLoggerForNodeExecutor(ctrl)
+
+			executor := NewEmailNodeExecutor(mockEmailQueueRepo, mockTemplateRepo, mockWorkspaceRepo, mockListRepo, mockContactListRepo, "https://api.example.com", mockLogger)
+
+			mockWorkspaceRepo.EXPECT().
+				GetByID(gomock.Any(), "ws1").
+				Return(newWorkspace(tt.secondKind), nil)
+
+			mockTemplateRepo.EXPECT().
+				GetTemplateByID(gomock.Any(), "ws1", "tpl123", int64(0)).
+				Return(createTestTemplate(), nil)
+
+			mockListRepo.EXPECT().
+				GetListByID(gomock.Any(), "ws1", "list1").
+				Return(&domain.List{ID: "list1", Name: "Test List"}, nil)
+
+			mockEmailQueueRepo.EXPECT().
+				Enqueue(gomock.Any(), "ws1", gomock.Any()).
+				DoAndReturn(func(ctx context.Context, workspaceID string, entries []*domain.EmailQueueEntry) error {
+					require.Len(t, entries, 1)
+					assert.Equal(t, tt.wantFromEmail, entries[0].Payload.FromAddress)
+					assert.Equal(t, tt.wantIntegrationID, entries[0].IntegrationID)
+					assert.Equal(t, tt.wantRate, entries[0].Payload.RateLimitPerMinute)
+					assert.Equal(t, tt.wantSenderID, entries[0].Payload.SenderID)
+					return nil
+				})
+
+			result, err := executor.Execute(context.Background(), NodeExecutionParams{
+				WorkspaceID: "ws1",
+				Node: &domain.AutomationNode{
+					ID:         "email_node1",
+					Type:       domain.NodeTypeEmail,
+					NextNodeID: strPtr("next_node"),
+					Config:     tt.config,
+				},
+				Contact:     &domain.ContactAutomation{ID: "ca1", ContactEmail: "recipient@example.com"},
+				ContactData: &domain.Contact{Email: "recipient@example.com"},
+				Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+			})
+
 			require.NoError(t, err)
 			require.NotNil(t, result)
 		})

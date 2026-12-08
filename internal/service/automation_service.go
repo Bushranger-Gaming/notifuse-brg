@@ -754,11 +754,12 @@ func decodeEmailNodeConfig(node *domain.AutomationNode) (*domain.EmailNodeConfig
 }
 
 // validateEmailNodeSenders checks that the sender an email node overrides its template's
-// with exists on the node's email provider: the one of its integration, or the workspace's
-// marketing provider when the node names no integration. The workspace is read only when
-// a node carries a sender, so automations that never choose one cost no extra lookup. The
-// config is decoded as the executor decodes it, so the sender and the integration the node
-// names must each be a string, whether or not the other is set.
+// with is usable: it exists on the node's email provider — the one of its integration, or
+// the workspace's marketing provider when the node names no integration — or on another
+// email integration of the workspace, which the send is then routed through. The workspace
+// is read only when a node carries a sender, so automations that never choose one cost no
+// extra lookup. The config is decoded as the executor decodes it, so the sender and the
+// integration the node names must each be a string, whether or not the other is set.
 func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, workspaceID string, nodes []*domain.AutomationNode) error {
 	var workspace *domain.Workspace
 	for _, node := range nodes {
@@ -797,7 +798,7 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 			emailProvider = &integration.EmailProvider
 		} else {
 			var err error
-			emailProvider, err = workspace.GetEmailProvider(true)
+			emailProvider, integrationID, err = workspace.GetEmailProviderWithIntegrationID(true)
 			if err != nil {
 				return domain.NewValidationError(fmt.Sprintf("email node %s: %v", node.ID, err))
 			}
@@ -806,8 +807,14 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 			}
 		}
 
-		if _, err := emailProvider.ResolveSender(senderID, ""); err != nil {
+		// The send goes out through the integration that owns the sender, which may be
+		// another email integration of the workspace than the one the node resolved to.
+		route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
+		if err != nil {
 			return domain.NewValidationError(fmt.Sprintf("email node %s: %v", node.ID, err))
+		}
+		if route.Blocked {
+			return domain.NewValidationError(fmt.Sprintf("email node %s: sender %s is on an integration that cannot send marketing email", node.ID, senderID))
 		}
 	}
 	return nil
