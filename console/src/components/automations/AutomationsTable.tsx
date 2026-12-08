@@ -303,7 +303,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     {
       title: t`List`,
       key: 'list',
-      width: 160,
+      width: 140,
       ellipsis: true,
       responsive: ['lg'],
       render: (_: unknown, record: Automation) => listName(record)
@@ -370,7 +370,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     {
       title: t`Actions`,
       key: 'actions',
-      width: 150,
+      width: 170,
       render: (_: unknown, record: Automation) => rowActions(record)
     }
   ]
