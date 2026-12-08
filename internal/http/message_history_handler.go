@@ -317,6 +317,11 @@ func (h *MessageHistoryHandler) readAutomationParams(r *http.Request) (workspace
 	if err != nil {
 		return "", "", "", nil, nil, err
 	}
+	// An inverted range is a client mistake, not a server fault: 400, not 500. The
+	// service repeats the check for any caller that bypasses HTTP.
+	if from != nil && to != nil && from.After(*to) {
+		return "", "", "", nil, nil, errors.New("from must not be after to")
+	}
 	return workspaceID, automationID, templateID, from, to, nil
 }
 

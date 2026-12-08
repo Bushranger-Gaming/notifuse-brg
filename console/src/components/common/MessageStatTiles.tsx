@@ -58,6 +58,12 @@ export function MessageStatTiles({
     }
   }
 
+  // Without a drill-down the tile is a readout, not a control: no pointer, no hover.
+  const interactive = onFilterClick !== undefined
+  const tileClass = interactive
+    ? 'cursor-pointer hover:bg-gray-50 p-2 rounded transition-colors'
+    : 'p-2 rounded'
+
   // Formatter function for statistics that handles loading state
   const formatStat = (value: number | string) => {
     if (isLoading) {
@@ -71,7 +77,7 @@ export function MessageStatTiles({
       <Col span={3}>
         <Tooltip title={t`${stats.total_sent} total emails sent - Click to view details`}>
           <div
-            className="cursor-pointer hover:bg-gray-50 p-2 rounded transition-colors"
+            className={tileClass}
             onClick={() => navigate('sent')}
           >
             <Statistic
@@ -104,7 +110,9 @@ export function MessageStatTiles({
             className={`p-2 rounded transition-colors ${
               feedbackUnavailable
                 ? 'cursor-not-allowed opacity-50'
-                : 'cursor-pointer hover:bg-gray-50'
+                : interactive
+                  ? 'cursor-pointer hover:bg-gray-50'
+                  : ''
             }`}
             onClick={feedbackUnavailable ? undefined : () => navigate('is_delivered')}
           >
@@ -136,7 +144,7 @@ export function MessageStatTiles({
           }
         >
           <div
-            className="cursor-pointer hover:bg-gray-50 p-2 rounded transition-colors"
+            className={tileClass}
             onClick={() => navigate('is_opened')}
           >
             <Statistic
@@ -167,7 +175,7 @@ export function MessageStatTiles({
           }
         >
           <div
-            className="cursor-pointer hover:bg-gray-50 p-2 rounded transition-colors"
+            className={tileClass}
             onClick={() => navigate('is_clicked')}
           >
             <Statistic
@@ -191,7 +199,7 @@ export function MessageStatTiles({
       <Col span={3}>
         <Tooltip title={t`${stats.total_failed} emails failed to send - Click to view details`}>
           <div
-            className="cursor-pointer hover:bg-gray-50 p-2 rounded transition-colors"
+            className={tileClass}
             onClick={() => navigate('is_failed')}
           >
             <Statistic
@@ -231,7 +239,9 @@ export function MessageStatTiles({
             className={`p-2 rounded transition-colors ${
               feedbackUnavailable
                 ? 'cursor-not-allowed opacity-50'
-                : 'cursor-pointer hover:bg-gray-50'
+                : interactive
+                  ? 'cursor-pointer hover:bg-gray-50'
+                  : ''
             }`}
             onClick={feedbackUnavailable ? undefined : () => navigate('is_bounced')}
           >
@@ -265,7 +275,9 @@ export function MessageStatTiles({
             className={`p-2 rounded transition-colors ${
               feedbackUnavailable
                 ? 'cursor-not-allowed opacity-50'
-                : 'cursor-pointer hover:bg-gray-50'
+                : interactive
+                  ? 'cursor-pointer hover:bg-gray-50'
+                  : ''
             }`}
             onClick={feedbackUnavailable ? undefined : () => navigate('is_complained')}
           >
@@ -290,7 +302,7 @@ export function MessageStatTiles({
       <Col span={3}>
         <Tooltip title={t`${stats.total_unsubscribed} total unsubscribes - Click to view details`}>
           <div
-            className="cursor-pointer hover:bg-gray-50 p-2 rounded transition-colors"
+            className={tileClass}
             onClick={() => navigate('is_unsubscribed')}
           >
             <Statistic

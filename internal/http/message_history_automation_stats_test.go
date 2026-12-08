@@ -262,6 +262,25 @@ func TestMessageHistoryHandler_handleAutomationLinkStats(t *testing.T) {
 		assert.Contains(t, w.Body.String(), "invalid to value")
 	})
 
+	t.Run("inverted range answers 400 without reaching the service", func(t *testing.T) {
+		handler, _, _, mockTracer, _ := setupMessageHistoryHandlerTest(t)
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/api/messages.automationLinkStats?workspace_id=ws123&automation_id=auto123&from=2026-04-01T00:00:00Z&to=2026-03-01T00:00:00Z", nil)
+		w := httptest.NewRecorder()
+
+		mockSpan := &trace.Span{}
+		mockTracer.EXPECT().
+			StartSpan(gomock.Any(), "MessageHistoryHandler.handleAutomationLinkStats").
+			Return(context.Background(), mockSpan)
+		mockTracer.EXPECT().EndSpan(mockSpan, nil)
+
+		handler.handleAutomationLinkStats(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "from must not be after to")
+	})
+
 	t.Run("success passes template and range to the service", func(t *testing.T) {
 		handler, mockService, _, mockTracer, _ := setupMessageHistoryHandlerTest(t)
 
