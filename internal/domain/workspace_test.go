@@ -5199,6 +5199,245 @@ func TestWorkspace_GetEmailProviderWithIntegrationID(t *testing.T) {
 	}
 }
 
+// routeFixture is a workspace whose marketing integration ("mkt") owns a default
+// sender, a second SMTP integration ("second") owns a sender of its own, and a
+// Mailjet integration ("mailjet", transactional-only) owns another.
+func routeFixture() *Workspace {
+	return &Workspace{
+		ID:       "w1",
+		Settings: WorkspaceSettings{MarketingEmailProviderID: "mkt"},
+		Integrations: Integrations{
+			{
+				ID:   "mkt",
+				Type: IntegrationTypeEmail,
+				EmailProvider: EmailProvider{
+					Kind: EmailProviderKindSMTP,
+					Senders: []EmailSender{
+						{ID: "sender-mkt-default", Email: "default@example.com", Name: "Default", IsDefault: true},
+						{ID: "sender-mkt-2", Email: "two@example.com", Name: "Two"},
+					},
+				},
+			},
+			{
+				ID:   "second",
+				Type: IntegrationTypeEmail,
+				EmailProvider: EmailProvider{
+					Kind: EmailProviderKindSMTP,
+					Senders: []EmailSender{
+						{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true},
+					},
+				},
+			},
+			{
+				ID:   "mailjet",
+				Type: IntegrationTypeEmail,
+				EmailProvider: EmailProvider{
+					Kind:    EmailProviderKindMailjet,
+					Senders: []EmailSender{{ID: "sender-mailjet", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true}},
+				},
+			},
+			{ID: "supabase", Type: IntegrationTypeSupabase},
+		},
+	}
+}
+
+func TestWorkspace_ResolveSenderRoute(t *testing.T) {
+	tests := []struct {
+		name               string
+		workspace          *Workspace
+		overrideSenderID   string
+		templateSenderID   string
+		wantSenderEmail    string
+		wantIntegrationID  string
+		wantBlocked        bool
+		wantErr            bool
+		errorContains      string
+	}{
+		{
+			name:              "a sender the marketing integration owns keeps the send there",
+			workspace:         routeFixture(),
+			overrideSenderID:  "sender-mkt-2",
+			templateSenderID:  "sender-mkt-default",
+			wantSenderEmail:   "two@example.com",
+			wantIntegrationID: "mkt",
+		},
+		{
+			name:              "no sender at all uses the marketing integration's default",
+			workspace:         routeFixture(),
+			wantSenderEmail:   "default@example.com",
+			wantIntegrationID: "mkt",
+		},
+		{
+			name:              "an override owned by another integration routes the send there",
+			workspace:         routeFixture(),
+			overrideSenderID:  "sender-second",
+			templateSenderID:  "sender-mkt-default",
+			wantSenderEmail:   "second@example.com",
+			wantIntegrationID: "second",
+		},
+		{
+			name:              "a template sender owned by another integration routes the send there",
+			workspace:         routeFixture(),
+			templateSenderID:  "sender-second",
+			wantSenderEmail:   "second@example.com",
+			wantIntegrationID: "second",
+		},
+		{
+			name:              "an override wins over a template sender owned by another integration",
+			workspace:         routeFixture(),
+			overrideSenderID:  "sender-mkt-2",
+			templateSenderID:  "sender-second",
+			wantSenderEmail:   "two@example.com",
+			wantIntegrationID: "mkt",
+		},
+		{
+			name:          "a sender owned only by a transactional-only integration falls back to the default and is blocked",
+			workspace:     routeFixture(),
+			overrideSenderID: "sender-mailjet",
+			wantSenderEmail:  "default@example.com",
+			wantIntegrationID: "mkt",
+			wantBlocked:     true,
+		},
+		{
+			name:          "an override no integration owns is an error",
+			workspace:     routeFixture(),
+			overrideSenderID: "sender-gone",
+			wantErr:       true,
+			errorContains: "sender not found: sender-gone",
+		},
+		{
+			name:              "a template sender no integration owns falls back to the default",
+			workspace:         routeFixture(),
+			templateSenderID:  "sender-gone",
+			wantSenderEmail:   "default@example.com",
+			wantIntegrationID: "mkt",
+		},
+		{
+			name:     "a nil provider is an error",
+			workspace: nil,
+			wantErr:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var provider *EmailProvider
+			if tt.workspace != nil {
+				integration := tt.workspace.GetIntegrationByID("mkt")
+				require.NotNil(t, integration)
+				provider = &integration.EmailProvider
+			}
+
+			route, err := tt.workspace.ResolveSenderRoute(provider, "mkt", tt.overrideSenderID, tt.templateSenderID)
+
+			if tt.wantErr {
+				require.Error(t, err)
+				if tt.errorContains != "" {
+					assert.Contains(t, err.Error(), tt.errorContains)
+				}
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, route.Sender)
+			assert.Equal(t, tt.wantSenderEmail, route.Sender.Email)
+			assert.Equal(t, tt.wantIntegrationID, route.IntegrationID)
+			assert.Equal(t, tt.wantBlocked, route.Blocked)
+			if !tt.wantBlocked {
+				integration := tt.workspace.GetIntegrationByID(route.IntegrationID)
+				require.NotNil(t, integration)
+				assert.Equal(t, &integration.EmailProvider, route.Provider)
+			}
+		})
+	}
+}
+
+// TestWorkspace_ResolveSenderRoute_NodeNamedIntegrationDoesNotRoute pins that the
+// routing to the integration that owns the sender starts from the marketing
+// integration alone: a send an automation node points at another integration is
+// resolved on that integration, byte for byte as ResolveSender resolves it.
+func TestWorkspace_ResolveSenderRoute_NodeNamedIntegrationDoesNotRoute(t *testing.T) {
+	workspace := routeFixture()
+	second := workspace.GetIntegrationByID("second")
+	require.NotNil(t, second)
+
+	t.Run("an override another integration owns is not found", func(t *testing.T) {
+		_, err := workspace.ResolveSenderRoute(&second.EmailProvider, "second", "sender-mkt-2", "")
+		assert.ErrorIs(t, err, ErrSenderNotFound)
+	})
+
+	t.Run("a template sender another integration owns falls back to the default", func(t *testing.T) {
+		route, err := workspace.ResolveSenderRoute(&second.EmailProvider, "second", "", "sender-mkt-default")
+		require.NoError(t, err)
+		assert.Equal(t, "second", route.IntegrationID)
+		require.NotNil(t, route.Sender)
+		assert.Equal(t, "second@example.com", route.Sender.Email)
+		assert.False(t, route.Blocked)
+	})
+}
+
+// TestWorkspace_ResolveSenderRoute_TransactionalOnlyDoesNotStopRouting pins that
+// a transactional-only integration owning the sender is skipped, not terminal:
+// when a marketing-usable integration later in the list owns the same sender id,
+// the send is routed there.
+func TestWorkspace_ResolveSenderRoute_TransactionalOnlyDoesNotStopRouting(t *testing.T) {
+	workspace := routeFixture()
+	// The Mailjet integration comes after "second" in the fixture; move its sender
+	// id onto "second" too and put a Mailjet owner before it.
+	workspace.Integrations = Integrations{
+		workspace.Integrations[0],
+		{ID: "mailjet-first", Type: IntegrationTypeEmail, EmailProvider: EmailProvider{
+			Kind:    EmailProviderKindMailjet,
+			Senders: []EmailSender{{ID: "sender-shared", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true}},
+		}},
+		workspace.Integrations[1],
+		workspace.Integrations[2],
+	}
+	workspace.Integrations[2].EmailProvider.Senders = append(
+		workspace.Integrations[2].EmailProvider.Senders,
+		EmailSender{ID: "sender-shared", Email: "second-shared@example.com", Name: "Second Shared"},
+	)
+
+	integration := workspace.GetIntegrationByID("mkt")
+	require.NotNil(t, integration)
+
+	route, err := workspace.ResolveSenderRoute(&integration.EmailProvider, "mkt", "sender-shared", "")
+	require.NoError(t, err)
+	assert.False(t, route.Blocked)
+	assert.Equal(t, "second", route.IntegrationID)
+	require.NotNil(t, route.Sender)
+	assert.Equal(t, "second-shared@example.com", route.Sender.Email)
+}
+
+// TestWorkspace_ResolveSenderRoute_PrefersMarketingIntegration pins the abnormal
+// case of one sender id on two integrations: the integration the send resolved to
+// (the marketing one) wins, and the other is never routed to.
+func TestWorkspace_ResolveSenderRoute_PrefersMarketingIntegration(t *testing.T) {
+	workspace := routeFixture()
+	workspace.Integrations[1].EmailProvider.Senders = append(
+		workspace.Integrations[1].EmailProvider.Senders,
+		EmailSender{ID: "sender-mkt-2", Email: "impostor@example.com", Name: "Impostor"},
+	)
+
+	integration := workspace.GetIntegrationByID("mkt")
+	require.NotNil(t, integration)
+
+	route, err := workspace.ResolveSenderRoute(&integration.EmailProvider, "mkt", "sender-mkt-2", "")
+	require.NoError(t, err)
+	assert.Equal(t, "mkt", route.IntegrationID)
+	require.NotNil(t, route.Sender)
+	assert.Equal(t, "two@example.com", route.Sender.Email)
+}
+
+func TestEmailProvider_HasSender(t *testing.T) {
+	provider := &EmailProvider{Senders: []EmailSender{
+		{ID: "sender-1", Email: "one@example.com", IsDefault: true},
+	}}
+
+	assert.True(t, provider.HasSender("sender-1"))
+	assert.False(t, provider.HasSender("sender-gone"), "an id the provider does not have is not its sender")
+	assert.False(t, provider.HasSender(""), "no sender id is not a sender the provider has")
+}
+
 func TestUserWorkspace_HasPermission(t *testing.T) {
 	tests := []struct {
 		name           string

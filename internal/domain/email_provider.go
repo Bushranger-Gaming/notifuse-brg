@@ -173,6 +173,21 @@ func (e *EmailProvider) GetSender(id string) *EmailSender {
 	return nil
 }
 
+// HasSender says whether the provider has a sender with exactly this id. GetSender
+// answers a different question: it falls back to the default sender for an id the
+// provider does not have, so it cannot say whether the id is one of its own.
+func (e *EmailProvider) HasSender(id string) bool {
+	if id == "" {
+		return false
+	}
+	for i := range e.Senders {
+		if e.Senders[i].ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrSenderNotFound is returned when a sender chosen on purpose does not exist on the email provider
 var ErrSenderNotFound = errors.New("sender not found")
 
