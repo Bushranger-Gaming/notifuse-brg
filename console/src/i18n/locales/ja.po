@@ -112,12 +112,14 @@ msgid "{0} does not apply to this event"
 msgstr "{0}はこのイベントには適用されません"
 
 #. placeholder {0}: stats.count_bounced
+#. placeholder {0}: stats.total_bounced
 #: src/components/analytics/EmailMetricsChart.tsx:437
+#: src/components/common/MessageStatTiles.tsx:293
 msgid "{0} emails bounced back"
 msgstr "{0}件のメールがバウンス"
 
 #. placeholder {0}: stats.total_bounced
-#: src/components/common/MessageStatTiles.tsx:227
+#: src/components/common/MessageStatTiles.tsx:292
 msgid "{0} emails bounced back - Click to view details"
 msgstr "{0}件のメールがバウンス - クリックして詳細を表示"
 
@@ -127,12 +129,14 @@ msgid "{0} emails bounced back (hidden from chart)"
 msgstr "{0}件のメールがバウンス (チャートでは非表示)"
 
 #. placeholder {0}: stats.count_failed
+#. placeholder {0}: stats.total_failed
 #: src/components/analytics/EmailMetricsChart.tsx:518
+#: src/components/common/MessageStatTiles.tsx:254
 msgid "{0} emails failed to send"
 msgstr "{0}件のメールが送信失敗"
 
 #. placeholder {0}: stats.total_failed
-#: src/components/common/MessageStatTiles.tsx:192
+#: src/components/common/MessageStatTiles.tsx:253
 msgid "{0} emails failed to send - Click to view details"
 msgstr "{0}件のメールが送信失敗 - クリックして詳細を表示"
 
@@ -142,12 +146,14 @@ msgid "{0} emails failed to send (hidden from chart)"
 msgstr "{0}件のメールが送信失敗 (チャートでは非表示)"
 
 #. placeholder {0}: stats.count_delivered
+#. placeholder {0}: stats.total_delivered
 #: src/components/analytics/EmailMetricsChart.tsx:346
+#: src/components/common/MessageStatTiles.tsx:148
 msgid "{0} emails successfully delivered"
 msgstr "{0}件のメールを配信済み"
 
 #. placeholder {0}: stats.total_delivered
-#: src/components/common/MessageStatTiles.tsx:100
+#: src/components/common/MessageStatTiles.tsx:147
 msgid "{0} emails successfully delivered - Click to view details"
 msgstr "{0}件のメールを配信済み - クリックして詳細を表示"
 
@@ -200,12 +206,14 @@ msgid "{0} seconds"
 msgstr "{0}秒"
 
 #. placeholder {0}: stats.count_clicked
+#. placeholder {0}: stats.total_clicked
 #: src/components/analytics/EmailMetricsChart.tsx:407
+#: src/components/common/MessageStatTiles.tsx:221
 msgid "{0} total clicks"
 msgstr "合計{0}クリック"
 
 #. placeholder {0}: stats.total_clicked
-#: src/components/common/MessageStatTiles.tsx:164
+#: src/components/common/MessageStatTiles.tsx:220
 msgid "{0} total clicks - Click to view details"
 msgstr "合計{0}クリック - クリックして詳細を表示"
 
@@ -215,12 +223,14 @@ msgid "{0} total clicks (hidden from chart)"
 msgstr "合計{0}クリック (チャートでは非表示)"
 
 #. placeholder {0}: stats.count_complained
+#. placeholder {0}: stats.total_complained
 #: src/components/analytics/EmailMetricsChart.tsx:464
+#: src/components/common/MessageStatTiles.tsx:331
 msgid "{0} total complaints"
 msgstr "合計{0}件の苦情"
 
 #. placeholder {0}: stats.total_complained
-#: src/components/common/MessageStatTiles.tsx:261
+#: src/components/common/MessageStatTiles.tsx:330
 msgid "{0} total complaints - Click to view details"
 msgstr "合計{0}件の苦情 - クリックして詳細を表示"
 
@@ -230,12 +240,14 @@ msgid "{0} total complaints (hidden from chart)"
 msgstr "合計{0}件の苦情 (チャートでは非表示)"
 
 #. placeholder {0}: stats.count_sent
+#. placeholder {0}: stats.total_sent
 #: src/components/analytics/EmailMetricsChart.tsx:319
+#: src/components/common/MessageStatTiles.tsx:116
 msgid "{0} total emails sent"
 msgstr "合計{0}件のメールを送信"
 
 #. placeholder {0}: stats.total_sent
-#: src/components/common/MessageStatTiles.tsx:72
+#: src/components/common/MessageStatTiles.tsx:115
 msgid "{0} total emails sent - Click to view details"
 msgstr "合計{0}件のメールを送信 - クリックして詳細を表示"
 
@@ -245,12 +257,14 @@ msgid "{0} total emails sent (hidden from chart)"
 msgstr "合計{0}件のメールを送信 (チャートでは非表示)"
 
 #. placeholder {0}: stats.count_opened
+#. placeholder {0}: stats.total_opened
 #: src/components/analytics/EmailMetricsChart.tsx:375
+#: src/components/common/MessageStatTiles.tsx:186
 msgid "{0} total opens"
 msgstr "合計{0}回開封"
 
 #. placeholder {0}: stats.total_opened
-#: src/components/common/MessageStatTiles.tsx:133
+#: src/components/common/MessageStatTiles.tsx:185
 msgid "{0} total opens - Click to view details"
 msgstr "合計{0}回開封 - クリックして詳細を表示"
 
@@ -260,12 +274,14 @@ msgid "{0} total opens (hidden from chart)"
 msgstr "合計{0}回開封 (チャートでは非表示)"
 
 #. placeholder {0}: stats.count_unsubscribed
+#. placeholder {0}: stats.total_unsubscribed
 #: src/components/analytics/EmailMetricsChart.tsx:491
+#: src/components/common/MessageStatTiles.tsx:367
 msgid "{0} total unsubscribes"
 msgstr "合計{0}件の購読解除"
 
 #. placeholder {0}: stats.total_unsubscribed
-#: src/components/common/MessageStatTiles.tsx:291
+#: src/components/common/MessageStatTiles.tsx:366
 msgid "{0} total unsubscribes - Click to view details"
 msgstr "合計{0}件の購読解除 - クリックして詳細を表示"
 
@@ -684,7 +700,7 @@ msgstr "アクセスキー"
 msgid "Action"
 msgstr "アクション"
 
-#: src/components/automations/AutomationsTable.tsx:387
+#: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
 #: src/pages/BroadcastsPage.tsx:1045
@@ -2110,10 +2126,10 @@ msgstr "バウンスタイプ"
 
 #: src/components/analytics/EmailMetricsChart.tsx:283
 #: src/components/analytics/EmailMetricsChart.tsx:452
-#: src/components/automations/AutomationStatsDrawer.tsx:186
+#: src/components/automations/AutomationStatsDrawer.tsx:207
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
-#: src/components/common/MessageStatTiles.tsx:246
+#: src/components/common/MessageStatTiles.tsx:314
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
@@ -2790,8 +2806,8 @@ msgstr "クリック"
 
 #: src/components/analytics/EmailMetricsChart.tsx:282
 #: src/components/analytics/EmailMetricsChart.tsx:425
-#: src/components/automations/AutomationStatsDrawer.tsx:171
-#: src/components/common/MessageStatTiles.tsx:181
+#: src/components/automations/AutomationStatsDrawer.tsx:186
+#: src/components/common/MessageStatTiles.tsx:239
 #: src/components/contacts/TrackingConsent.tsx:31
 #: src/components/contacts/TrackingConsent.tsx:197
 #: src/components/contacts/TrackingConsent.tsx:201
@@ -2991,7 +3007,7 @@ msgstr "苦情"
 
 #: src/components/analytics/EmailMetricsChart.tsx:284
 #: src/components/analytics/EmailMetricsChart.tsx:479
-#: src/components/common/MessageStatTiles.tsx:280
+#: src/components/common/MessageStatTiles.tsx:352
 #: src/components/lists/ListStats.tsx:158
 msgid "Complaints"
 msgstr "苦情"
@@ -3286,6 +3302,10 @@ msgstr "これらの条件に一致するコンタクトは「はい」パスに
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "これらの条件に一致するコンタクトは「はい」パスに進みます。それ以外は「いいえ」に進みます。"
 
+#: src/components/automations/AutomationsTable.tsx:367
+msgid "Contacts whose journey through this flow failed"
+msgstr "このフローでのジャーニーが失敗した連絡先"
+
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1066
 msgid "Contacts will be added to these lists on import (optional)"
 msgstr "インポート時にコンタクトをこれらのリストに追加（任意）"
@@ -3437,6 +3457,10 @@ msgstr "ゴールを読み込めませんでした"
 #: src/components/templates/CreateTemplateDrawer.tsx:453
 msgid "Could not load the latest version. Please try again."
 msgstr "最新バージョンを読み込めませんでした。もう一度お試しください。"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:244
+msgid "Could not load the stats for this flow"
+msgstr "このフローの統計を読み込めませんでした"
 
 #: src/components/web_analytics/explore/BreakdownDrawer.tsx:171
 msgid "Could not load this breakdown"
@@ -4546,7 +4570,7 @@ msgstr "配信済み"
 
 #: src/components/analytics/EmailMetricsChart.tsx:280
 #: src/components/analytics/EmailMetricsChart.tsx:361
-#: src/components/common/MessageStatTiles.tsx:119
+#: src/components/common/MessageStatTiles.tsx:169
 #: src/components/messages/MessageHistoryTab.tsx:112
 #: src/components/messages/MessageHistoryTab.tsx:114
 #: src/components/messages/MessageHistoryTable.tsx:328
@@ -5300,11 +5324,11 @@ msgstr "メールプロバイダの設定が必要です"
 msgid "Email Provider Required"
 msgstr "メールプロバイダが必要です"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:135
+#: src/components/automations/AutomationStatsDrawer.tsx:150
 msgid "Email step"
 msgstr "メールステップ"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:228
+#: src/components/automations/AutomationStatsDrawer.tsx:260
 msgid "Email steps"
 msgstr "メールステップ"
 
@@ -5867,7 +5891,7 @@ msgid "exited"
 msgstr "終了"
 
 #: src/components/automations/AutomationCard.tsx:274
-#: src/components/automations/AutomationsTable.tsx:372
+#: src/components/automations/AutomationsTable.tsx:378
 msgid "Exited"
 msgstr "終了"
 
@@ -5969,12 +5993,11 @@ msgstr "失敗"
 #: src/components/analytics/EmailMetricsChart.tsx:286
 #: src/components/analytics/EmailMetricsChart.tsx:533
 #: src/components/automations/AutomationCard.tsx:281
-#: src/components/automations/AutomationsTable.tsx:364
-#: src/components/automations/AutomationStatsDrawer.tsx:178
+#: src/components/automations/AutomationStatsDrawer.tsx:197
 #: src/components/automations/nodes/StatNode.tsx:141
 #: src/components/automations/nodes/StatNode.tsx:203
 #: src/components/automations/nodes/StatNode.tsx:362
-#: src/components/common/MessageStatTiles.tsx:205
+#: src/components/common/MessageStatTiles.tsx:269
 #: src/components/contacts/BulkActionProgressModal.tsx:106
 #: src/components/contacts/BulkActionProgressModal.tsx:146
 #: src/components/contacts/BulkUpdateDrawer.tsx:695
@@ -5992,6 +6015,14 @@ msgstr "失敗"
 #: src/pages/TransactionalNotificationsPage.tsx:234
 msgid "Failed"
 msgstr "失敗"
+
+#: src/components/automations/AutomationsTable.tsx:368
+msgid "Failed journeys"
+msgstr "失敗したジャーニー"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:196
+msgid "Failed message sends, not failed contact journeys"
+msgstr "失敗したメール送信数であり、失敗した連絡先ジャーニーではありません"
 
 #: src/pages/AcceptInvitationPage.tsx:85
 msgid "Failed to accept invitation"
@@ -9121,7 +9152,7 @@ msgstr "アトリビューションルールはまだありません。最初の
 msgid "No audit entries match"
 msgstr "一致する監査エントリはありません"
 
-#: src/components/automations/AutomationsTable.tsx:409
+#: src/components/automations/AutomationsTable.tsx:415
 #: src/pages/AutomationsPage.tsx:470
 msgid "No automations found"
 msgstr "オートメーションが見つかりません"
@@ -9133,6 +9164,10 @@ msgstr "オートメーションがまだありません"
 #: src/components/web_analytics/filters/BackfillStatus.tsx:153
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "バックフィルはまだ実行されていません。過去のセッションとゴールにこれらのルールを適用するには、バックフィルを実行してください。"
+
+#: src/components/common/MessageStatTiles.tsx:96
+msgid "No bounce feedback yet - it appears once the sending provider reports it"
+msgstr "バウンスのフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
 
 #: src/pages/BroadcastsPage.tsx:1783
 msgid "No broadcasts found"
@@ -9180,6 +9215,10 @@ msgstr "都市のデータがありません"
 msgid "No comparison"
 msgstr "比較なし"
 
+#: src/components/common/MessageStatTiles.tsx:97
+msgid "No complaint feedback yet - it appears once the sending provider reports it"
+msgstr "苦情のフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
+
 #: src/components/automations/nodes/FilterNode.tsx:61
 msgid "No conditions"
 msgstr "条件なし"
@@ -9223,6 +9262,10 @@ msgstr "データが返されませんでした"
 #: src/components/templates/TemplatePreviewDrawer.tsx:293
 msgid "No default sender configured"
 msgstr "デフォルトの差出人が設定されていません"
+
+#: src/components/common/MessageStatTiles.tsx:95
+msgid "No delivery feedback yet - it appears once the sending provider reports it"
+msgstr "配信のフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
 
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:240
 #: src/pages/WebAnalyticsLivePage.tsx:187
@@ -9298,7 +9341,7 @@ msgstr "アイテムが選択されていません"
 msgid "No licence — Community"
 msgstr ""
 
-#: src/components/automations/AutomationStatsDrawer.tsx:70
+#: src/components/automations/AutomationStatsDrawer.tsx:71
 msgid "No link clicks recorded for this step yet"
 msgstr "このステップではまだリンクのクリックが記録されていません"
 
@@ -9331,8 +9374,8 @@ msgstr "メンバーが見つかりません"
 msgid "No messages found"
 msgstr "メッセージが見つかりません"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:224
-#: src/components/automations/AutomationStatsDrawer.tsx:239
+#: src/components/automations/AutomationStatsDrawer.tsx:256
+#: src/components/automations/AutomationStatsDrawer.tsx:271
 msgid "No messages sent for this flow yet"
 msgstr "このフローではまだメッセージが送信されていません"
 
@@ -9728,7 +9771,7 @@ msgid "Occurred:"
 msgstr "発生日時:"
 
 #. placeholder {0}: described.tracked
-#: src/components/automations/AutomationStatsDrawer.tsx:127
+#: src/components/automations/AutomationStatsDrawer.tsx:142
 msgid "of {0} tracked"
 msgstr "追跡済み {0} 件のうち"
 
@@ -9905,8 +9948,8 @@ msgstr "開封"
 
 #: src/components/analytics/EmailMetricsChart.tsx:281
 #: src/components/analytics/EmailMetricsChart.tsx:393
-#: src/components/automations/AutomationStatsDrawer.tsx:164
-#: src/components/common/MessageStatTiles.tsx:150
+#: src/components/automations/AutomationStatsDrawer.tsx:179
+#: src/components/common/MessageStatTiles.tsx:204
 #: src/components/contacts/TrackingConsent.tsx:28
 #: src/components/contacts/TrackingConsent.tsx:187
 #: src/components/contacts/TrackingConsent.tsx:191
@@ -10197,7 +10240,7 @@ msgstr "確認待ち"
 msgid "Pending invitations"
 msgstr "保留中の招待"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:60
+#: src/components/automations/AutomationStatsDrawer.tsx:61
 #: src/components/broadcasts/BroadcastLinkStats.tsx:47
 msgid "Per-link click data is not available."
 msgstr "リンク別のクリックデータは利用できません。"
@@ -12635,8 +12678,8 @@ msgstr "送信済み"
 
 #: src/components/analytics/EmailMetricsChart.tsx:279
 #: src/components/analytics/EmailMetricsChart.tsx:334
-#: src/components/automations/AutomationStatsDrawer.tsx:156
-#: src/components/common/MessageStatTiles.tsx:85
+#: src/components/automations/AutomationStatsDrawer.tsx:171
+#: src/components/common/MessageStatTiles.tsx:131
 #: src/components/messages/MessageHistoryTab.tsx:99
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
@@ -13105,15 +13148,15 @@ msgstr "SMTPポート"
 msgid "SMTP port is required"
 msgstr "SMTPポートは必須です"
 
-#: src/components/common/MessageStatTiles.tsx:226
+#: src/components/common/MessageStatTiles.tsx:90
 msgid "SMTP provider doesn't support bounce webhooks, so bounce status cannot be tracked"
 msgstr "SMTPプロバイダーはバウンスWebhookをサポートしていないため、バウンスステータスを追跡できません"
 
-#: src/components/common/MessageStatTiles.tsx:260
+#: src/components/common/MessageStatTiles.tsx:91
 msgid "SMTP provider doesn't support complaint webhooks, so spam complaints cannot be tracked"
 msgstr "SMTPプロバイダーは苦情Webhookをサポートしていないため、スパム苦情を追跡できません"
 
-#: src/components/common/MessageStatTiles.tsx:99
+#: src/components/common/MessageStatTiles.tsx:89
 msgid "SMTP provider doesn't support delivery webhooks, so delivery status cannot be tracked"
 msgstr "SMTPプロバイダーは配信Webhookをサポートしていないため、配信ステータスを追跡できません"
 
@@ -13300,7 +13343,7 @@ msgid "Stats"
 msgstr "統計"
 
 #. placeholder {0}: automation?.name || ''
-#: src/components/automations/AutomationStatsDrawer.tsx:210
+#: src/components/automations/AutomationStatsDrawer.tsx:231
 msgid "Stats — {0}"
 msgstr "統計 — {0}"
 
@@ -15155,8 +15198,8 @@ msgid "Unsub"
 msgstr "解除"
 
 #: src/components/analytics/EmailMetricsChart.tsx:506
-#: src/components/automations/AutomationStatsDrawer.tsx:199
-#: src/components/common/MessageStatTiles.tsx:304
+#: src/components/automations/AutomationStatsDrawer.tsx:220
+#: src/components/common/MessageStatTiles.tsx:382
 msgid "Unsub."
 msgstr "解除"
 
@@ -15240,7 +15283,7 @@ msgid "updated"
 msgstr "更新済み"
 
 #: src/components/automations/AutomationCard.tsx:310
-#: src/components/automations/AutomationsTable.tsx:380
+#: src/components/automations/AutomationsTable.tsx:386
 #: src/components/automations/config/TriggerConfigForm.tsx:69
 #: src/components/blog/PostsTable.tsx:290
 msgid "Updated"

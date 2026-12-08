@@ -174,7 +174,21 @@ describe('AutomationsTable', () => {
     expect(at('Enrolled')).toBeGreaterThan(-1)
     expect(at('Active')).toBeGreaterThan(at('Enrolled'))
     expect(at('Active')).toBeLessThan(at('Completed'))
-    expect(at('Failed')).toBeLessThan(at('Exited'))
+    expect(at('Failed journeys')).toBeGreaterThan(-1)
+    expect(at('Failed journeys')).toBeLessThan(at('Exited'))
+  })
+
+  it('labels the journey-failure column "Failed journeys" and explains it in a tooltip', async () => {
+    // The stats drawer's "Failed" counts failed message sends — a different number
+    // that must not be mistaken for this one.
+    renderTable()
+
+    // antd renders the scrolling table's header cells twice; either is the label.
+    expect(screen.getAllByText('Failed journeys').length).toBeGreaterThan(0)
+    await userEvent.hover(screen.getAllByText('Failed journeys')[0])
+    expect(
+      await screen.findByText('Contacts whose journey through this flow failed')
+    ).toBeInTheDocument()
   })
 
   it('keeps name, status and actions on a phone width and drops the secondary columns', () => {
@@ -183,7 +197,7 @@ describe('AutomationsTable', () => {
 
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
     for (const kept of ['Name', 'Status', 'Actions']) expect(headers).toContain(kept)
-    for (const dropped of ['Trigger', 'List', 'Sender', 'Enrolled', 'Active', 'Completed', 'Failed', 'Exited', 'Updated'])
+    for (const dropped of ['Trigger', 'List', 'Sender', 'Enrolled', 'Active', 'Completed', 'Failed journeys', 'Exited', 'Updated'])
       expect(headers).not.toContain(dropped)
   })
 

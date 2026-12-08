@@ -361,9 +361,15 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       render: (_: unknown, record: Automation) => record.stats?.completed ?? 0
     },
     {
-      title: t`Failed`,
+      // Contact journeys that failed, not failed message sends (the stats drawer
+      // shows those): renamed so the two numbers are not mistaken for each other.
+      title: (
+        <Tooltip title={t`Contacts whose journey through this flow failed`}>
+          <span>{t`Failed journeys`}</span>
+        </Tooltip>
+      ),
       key: 'failed',
-      width: 70,
+      width: 130,
       align: 'right',
       responsive: ['xxl'],
       render: (_: unknown, record: Automation) => record.stats?.failed ?? 0
