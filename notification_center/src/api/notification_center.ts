@@ -5,6 +5,7 @@ export interface NotificationCenterParams {
   email: string
   email_hmac: string
   lid?: string
+  lname?: string
   mid?: string
   action?: string
 }
@@ -13,6 +14,10 @@ export interface PreferencesRequest {
   workspace_id: string
   email: string
   email_hmac: string
+  // The link's own action and list, when the page was opened from an email link:
+  // passed on so the server can scope its answer to that one list (or to none)
+  action?: string
+  lid?: string
 }
 
 export interface Contact {
@@ -63,6 +68,9 @@ export interface ContactPreferencesResponse {
   contact_lists?: ContactList[] | null
   logo_url?: string
   website_url?: string
+  // The one list an unsubscribe link names, when the request carried the link's
+  // action and lid: set for a private list too, and for one with no row
+  unsubscribe_list?: List | null
   tracking?: ContactTrackingState
 }
 
@@ -90,9 +98,15 @@ export async function getContactPreferences(
     workspace_id: params.workspace_id,
     email: params.email,
     email_hmac: params.email_hmac
-  }).toString()
+  })
+  if (params.action) {
+    queryParams.set('action', params.action)
+  }
+  if (params.lid) {
+    queryParams.set('lid', params.lid)
+  }
 
-  return api.get<ContactPreferencesResponse>(`/preferences?${queryParams}`)
+  return api.get<ContactPreferencesResponse>(`/preferences?${queryParams.toString()}`)
 }
 
 export function parseNotificationCenterParams(): NotificationCenterParams | null {
@@ -103,6 +117,7 @@ export function parseNotificationCenterParams(): NotificationCenterParams | null
     email: searchParams.get('email') || undefined,
     email_hmac: searchParams.get('email_hmac') || undefined,
     lid: searchParams.get('lid') || undefined,
+    lname: searchParams.get('lname') || undefined,
     mid: searchParams.get('mid') || undefined,
     action: searchParams.get('action') || undefined
   }
@@ -162,6 +177,9 @@ export interface UnsubscribeFromListsRequest {
   email: string
   email_hmac: string
   lids: string[]
+  // Ends every one of the contact's subscriptions (a link that names no list);
+  // the server looks the lists up, so the request carries none
+  all?: boolean
   mid?: string
 }
 

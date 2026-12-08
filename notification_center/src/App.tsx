@@ -55,8 +55,20 @@ function App() {
     success: boolean
     messageKey: string
     listId?: string
+    // The linked list's name, for the message that names it (it arrives with the
+    // preferences for an auto-unsubscribe, which acts before they load)
+    listName?: string
   } | null>(null)
   const [isPreviewMode, setIsPreviewMode] = useState(false)
+  // The unsubscribe link's scope: 'list' when it names one list, 'all' when it names
+  // none (the page then offers a single unsubscribe-from-everything action), null when
+  // the page was not opened from an unsubscribe link at all
+  const [unsubscribeScope, setUnsubscribeScope] = useState<'list' | 'all' | null>(null)
+  // The linked list's name: the server's scoped answer names it, and the link's own
+  // lname parameter is the fallback for a list that no longer exists
+  const [linkedListName, setLinkedListName] = useState<string | null>(null)
+  // Unsubscribe-all in flight
+  const [processingAllUnsubscribe, setProcessingAllUnsubscribe] = useState(false)
   // List the visitor is asked to confirm unsubscribing from (action=confirm_unsubscribe)
   const [pendingUnsubscribeListId, setPendingUnsubscribeListId] = useState<string | null>(null)
   // What the workspace tracks and what is tracked for this contact
@@ -168,6 +180,14 @@ function App() {
           return
         }
 
+        // An unsubscribe link shows the one list it names - or, when it names none, a
+        // single unsubscribe-from-everything action - and never the other lists
+        const fromUnsubscribeLink =
+          params.action === 'unsubscribe' || params.action === 'confirm_unsubscribe'
+        if (fromUnsubscribeLink) {
+          setUnsubscribeScope(params.lid ? 'list' : 'all')
+        }
+
         // Handle confirmation action
         if (params.action === 'confirm' && params.lid) {
           try {
@@ -218,8 +238,10 @@ function App() {
             if (response.success) {
               setConfirmationResult({
                 success: true,
-                messageKey: 'unsubscribeSuccess',
-                listId: params.lid
+                messageKey: 'unsubscribeSuccessList',
+                listId: params.lid,
+                // The list's name arrives with the preferences, which load next
+                listName: params.lname
               })
             } else {
               setConfirmationResult({
@@ -236,11 +258,15 @@ function App() {
           }
         }
 
-        // Load notification center data
+        // Load notification center data. The link's action and list ride along so
+        // the server can scope its answer: an unsubscribe link must not be answered
+        // with the contact's other lists, whatever this page does with them
         const data = await getContactPreferences({
           workspace_id: params.wid,
           email: params.email,
-          email_hmac: params.email_hmac
+          email_hmac: params.email_hmac,
+          ...(fromUnsubscribeLink ? { action: params.action } : {}),
+          ...(fromUnsubscribeLink && params.lid ? { lid: params.lid } : {})
         })
         setNotificationData(data)
 
@@ -314,6 +340,25 @@ function App() {
         setAllLists(combinedLists)
         setSubscriptions(initialSubscriptions)
         setTracking(data.tracking ?? null)
+
+        if (fromUnsubscribeLink && params.lid) {
+          // The scoped answer names the linked list - even a private one, even one
+          // the contact has no row on; the link's own lname is the last resort
+          const scopedName =
+            data.unsubscribe_list && data.unsubscribe_list.id === params.lid
+              ? data.unsubscribe_list.name
+              : ''
+          const name =
+            scopedName || combinedLists.find((list) => list.id === params.lid)?.name || params.lname || ''
+          setLinkedListName(name)
+          // The auto-unsubscribe ran before this, so its banner has at most the
+          // link's lname; give it the resolved name now
+          setConfirmationResult((prev) =>
+            prev && prev.messageKey === 'unsubscribeSuccessList'
+              ? { ...prev, listName: prev.listName || name }
+              : prev
+          )
+        }
 
         // Email links to the tracking dialog only read: a security scanner that opens
         // them must not change what the contact chose
@@ -592,12 +637,51 @@ function App() {
       )
       setPendingUnsubscribeListId(null)
       focusConfirmationResultRef.current = true
-      setConfirmationResult({ success: true, messageKey: 'unsubscribeSuccess', listId })
+      setConfirmationResult({
+        success: true,
+        messageKey: 'unsubscribeSuccessList',
+        listId,
+        listName: linkedListName ?? ''
+      })
     } catch (err) {
       console.error('Failed to unsubscribe:', err)
       setConfirmationResult({ success: false, messageKey: 'unsubscribeFailed' })
     } finally {
       setProcessingLists((prev) => ({ ...prev, [listId]: false }))
+    }
+  }
+
+  // The single action of an unsubscribe link that names no list: end every one of the
+  // contact's subscriptions. The request carries no list ids - the server finds them -
+  // so the page never learns which lists exist
+  const confirmUnsubscribeAll = async () => {
+    const params = parseNotificationCenterParams()
+    if (!params) {
+      return
+    }
+
+    setProcessingAllUnsubscribe(true)
+    try {
+      const response = await unsubscribeOneClick({
+        wid: params.wid,
+        email: params.email,
+        email_hmac: params.email_hmac,
+        lids: [],
+        all: true,
+        mid: params.mid
+      })
+
+      if (!response.success) {
+        throw new Error('Unsubscribe was not successful')
+      }
+
+      focusConfirmationResultRef.current = true
+      setConfirmationResult({ success: true, messageKey: 'unsubscribeAllSuccess' })
+    } catch (err) {
+      console.error('Failed to unsubscribe from all lists:', err)
+      setConfirmationResult({ success: false, messageKey: 'unsubscribeFailed' })
+    } finally {
+      setProcessingAllUnsubscribe(false)
     }
   }
 
@@ -729,13 +813,16 @@ function App() {
 
   const websiteUrl = notificationData?.website_url || '#'
 
-  // The preferences leave out private lists the contact isn't on, so for those the page
-  // only knows the list's ID, which means nothing to them: the card then goes unnamed
+  // The scoped preferences name the linked list even when the contact has no row on it,
+  // so the card goes unnamed only for a list that no longer exists anywhere
   const pendingUnsubscribeList: List | undefined = pendingUnsubscribeListId
-    ? (allLists.find((list) => list.id === pendingUnsubscribeListId) ?? {
+    ? {
         id: pendingUnsubscribeListId,
-        name: ''
-      })
+        name:
+          allLists.find((list) => list.id === pendingUnsubscribeListId)?.name ||
+          linkedListName ||
+          ''
+      }
     : undefined
 
   return (
@@ -842,7 +929,16 @@ function App() {
                   <div className="font-medium">
                     {confirmationResult.success ? t('successHeader') : t('errorHeader')}
                   </div>
-                  <div className="mt-1 text-sm">{t(confirmationResult.messageKey)}</div>
+                  <div className="mt-1 text-sm">
+                    {confirmationResult.messageKey === 'unsubscribeSuccessList'
+                      ? confirmationResult.listName
+                        ? t('unsubscribeSuccessList').replace(
+                            '{list}',
+                            confirmationResult.listName
+                          )
+                        : t('unsubscribeSuccess')
+                      : t(confirmationResult.messageKey)}
+                  </div>
                 </div>
               )}
 
@@ -861,7 +957,6 @@ function App() {
                     size="sm"
                     onClick={() => confirmUnsubscribe(pendingUnsubscribeList.id)}
                     disabled={processingLists[pendingUnsubscribeList.id]}
-                    // The list's own row has an "Unsubscribe" button too
                     aria-label={
                       pendingUnsubscribeList.name
                         ? `${t('unsubscribe')}: ${pendingUnsubscribeList.name}`
@@ -876,6 +971,43 @@ function App() {
                 </div>
               )}
 
+              {/* The one list an unsubscribe link names, once its card is no longer
+                  asking anything: the list stays on the page after confirming */}
+              {unsubscribeScope === 'list' && !pendingUnsubscribeList && (
+                <div
+                  className="mb-6 p-4 rounded-sm border border-gray-300 bg-white"
+                  data-testid="unsubscribe-list"
+                >
+                  {linkedListName && <div className="font-medium">{linkedListName}</div>}
+                </div>
+              )}
+
+              {/* An unsubscribe link that names no list: one action, nothing else. It
+                  disappears once it succeeded, leaving the confirmation banner */}
+              {unsubscribeScope === 'all' && !confirmationResult?.success && (
+                <div
+                  className="mb-6 p-4 rounded-sm border border-gray-300 bg-gray-50"
+                  data-testid="confirm-unsubscribe-all"
+                >
+                  <p className="mt-1 text-sm text-gray-700">{t('unsubscribeAllPrompt')}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={confirmUnsubscribeAll}
+                    disabled={processingAllUnsubscribe}
+                    aria-label={t('unsubscribeAll')}
+                    className="mt-3 cursor-pointer border-red-500 text-red-500 hover:bg-red-50"
+                  >
+                    {processingAllUnsubscribe ? t('processing') : t('unsubscribeAll')}
+                  </Button>
+                </div>
+              )}
+
+              {/* Everything below is the general preferences page, which an
+                  unsubscribe link never shows: it would list the contact's other,
+                  brand-private lists */}
+              {unsubscribeScope === null && (
+                <>
               {/* All Lists section with toggles - showing both public and private lists */}
               {allLists.length > 0 && (
                 <div className="mb-6">
@@ -980,6 +1112,8 @@ function App() {
                   onConfirmOptout={confirmTrackingOptout}
                   onClose={closeTrackingDialog}
                 />
+              )}
+                </>
               )}
             </>
           )}
