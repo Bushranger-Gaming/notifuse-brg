@@ -46,9 +46,26 @@ interface AutomationProviderProps {
   lists: List[]
   segments?: Segment[]
   templates?: Template[]
+  // The workspace's existing categories, offered as suggestions.
+  categories?: string[]
   onSaveSuccess?: () => void
   onClose?: () => void
   children: React.ReactNode
+}
+
+// normalizeTags puts a tag list in its stored form: trimmed, lowercased, empty dropped,
+// duplicates removed, order kept. Mirrors the backend's normalisation, so what the
+// editor saves is what the list page shows.
+export function normalizeTags(tags: string[]): string[] {
+  const seen = new Set<string>()
+  const normalized: string[] = []
+  for (const tag of tags) {
+    const cleaned = tag.trim().toLowerCase()
+    if (cleaned === '' || seen.has(cleaned)) continue
+    seen.add(cleaned)
+    normalized.push(cleaned)
+  }
+  return normalized
 }
 
 export function AutomationProvider({
@@ -57,6 +74,7 @@ export function AutomationProvider({
   lists,
   segments = [],
   templates = [],
+  categories = [],
   onSaveSuccess,
   // Reserved for future use
   onClose: _onClose,
@@ -69,6 +87,8 @@ export function AutomationProvider({
   // Form state
   const [name, setName] = useState(automation?.name || '')
   const [listId, setListId] = useState<string | undefined>(automation?.list_id)
+  const [category, setCategoryState] = useState<string>(automation?.category || '')
+  const [tags, setTagsState] = useState<string[]>(automation?.tags || [])
   const [exitOnReply, setExitOnReply] = useState<boolean>(automation?.exit_on_reply || false)
 
   // Canvas state
@@ -104,6 +124,8 @@ export function AutomationProvider({
       setEdges(flowEdges)
       setName(automation.name)
       setListId(automation.list_id)
+      setCategoryState(automation.category || '')
+      setTagsState(automation.tags || [])
       setExitOnReply(automation.exit_on_reply || false)
     } else {
       // New automation - start with trigger only
@@ -129,6 +151,18 @@ export function AutomationProvider({
 
   const setExitOnReplyWithChange = useCallback((v: boolean) => {
     setExitOnReply(v)
+    setHasUnsavedChanges(true)
+  }, [])
+
+  // The category is stored trimmed; the tags are stored in their normalised form, so
+  // what the list page shows is what was typed.
+  const setCategoryWithChange = useCallback((newCategory: string) => {
+    setCategoryState(newCategory)
+    setHasUnsavedChanges(true)
+  }, [])
+
+  const setTagsWithChange = useCallback((newTags: string[]) => {
+    setTagsState(normalizeTags(newTags))
     setHasUnsavedChanges(true)
   }, [])
 
@@ -345,6 +379,8 @@ export function AutomationProvider({
         name: name.trim(),
         status: automation?.status || 'draft',
         list_id: listId || '',
+        category: category.trim(),
+        tags: normalizeTags(tags),
         exit_on_reply: exitOnReply,
         trigger: triggerConfig,
         root_node_id: rootNodeId,
@@ -369,7 +405,7 @@ export function AutomationProvider({
     } finally {
       setIsSaving(false)
     }
-  }, [name, listId, exitOnReply, nodes, edges, automation, workspace.id, isEditing, validate, createMutation, updateMutation, message, t])
+  }, [name, listId, category, tags, exitOnReply, nodes, edges, automation, workspace.id, isEditing, validate, createMutation, updateMutation, message, t])
 
   // Reset state
   const reset = useCallback(() => {
@@ -377,6 +413,8 @@ export function AutomationProvider({
     setEdges([])
     setName('')
     setListId(undefined)
+    setCategoryState('')
+    setTagsState([])
     setExitOnReply(false)
     setHasUnsavedChanges(false)
     setLastError(null)
@@ -404,6 +442,11 @@ export function AutomationProvider({
     setName: setNameWithChange,
     listId,
     setListId: setListIdWithChange,
+    category,
+    setCategory: setCategoryWithChange,
+    tags,
+    setTags: setTagsWithChange,
+    categorySuggestions: categories,
     exitOnReply,
     setExitOnReply: setExitOnReplyWithChange,
     canvasState,
@@ -431,6 +474,11 @@ export function AutomationProvider({
     setNameWithChange,
     listId,
     setListIdWithChange,
+    category,
+    setCategoryWithChange,
+    tags,
+    setTagsWithChange,
+    categories,
     exitOnReply,
     setExitOnReplyWithChange,
     canvasState,

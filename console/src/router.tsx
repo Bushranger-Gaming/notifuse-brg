@@ -94,6 +94,19 @@ export interface TemplatesSearch {
   q?: string;
 }
 
+// The automations page's list state, so a filtered view can be shared as a link.
+export interface AutomationsSearch {
+  q?: string;
+  status?: string[];
+  category?: string;
+  tags?: string[];
+  sort?: string;
+  page?: number;
+  pageSize?: number;
+  view?: string;
+  group?: boolean;
+}
+
 // Create the root route
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -184,10 +197,49 @@ const workspaceBroadcastsRoute = createRoute({
   },
 });
 
-const workspaceAutomationsRoute = createRoute({
+export const workspaceAutomationsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/automations",
   component: AutomationsPage,
+  validateSearch: (search: Record<string, unknown>): AutomationsSearch => {
+    // Coerce every param to a clean value so a hand-written or shared URL can never
+    // feed a non-string or a wrong shape into the page (the default JSON.parse-based
+    // parser coerces number-looking values and repeats to arrays).
+    const text = (value: unknown): string | undefined => {
+      const single = Array.isArray(value) ? value[0] : value;
+      if (typeof single !== "string") return undefined;
+      const trimmed = single.trim();
+      return trimmed === "" ? undefined : trimmed;
+    };
+    const list = (value: unknown): string[] | undefined => {
+      const values = Array.isArray(value)
+        ? value
+        : value === undefined || value === null
+          ? []
+          : [value];
+      const cleaned = values
+        .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+        .map((v) => v.trim());
+      return cleaned.length > 0 ? cleaned : undefined;
+    };
+    const page = Number(search.page);
+    const pageSize = Number(search.pageSize);
+    return {
+      q: text(search.q),
+      status: list(search.status),
+      category: text(search.category),
+      tags: list(search.tags),
+      sort: text(search.sort),
+      page:
+        Number.isInteger(page) && page > 1 ? page : undefined,
+      pageSize:
+        Number.isInteger(pageSize) && [25, 50, 100].includes(pageSize)
+          ? pageSize
+          : undefined,
+      view: search.view === "cards" ? "cards" : undefined,
+      group: search.group === true || search.group === "true",
+    };
+  },
 });
 
 const workspaceListsRoute = createRoute({

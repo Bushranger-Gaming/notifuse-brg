@@ -29,3 +29,34 @@ describe('automationApi.listNovuWorkflows', () => {
     await expect(automationApi.listNovuWorkflows('ws-1')).rejects.toThrow('not set up')
   })
 })
+
+describe('automationApi.list', () => {
+  it('serialises the new filters, repeating tags', async () => {
+    const answer = { automations: [], total: 0, categories: [] }
+    vi.mocked(api.get).mockResolvedValue(answer)
+
+    const result = await automationApi.list({
+      workspace_id: 'ws 1',
+      q: 'cross-sell',
+      category: '__none__',
+      tags: ['on-hold', 'bitstarz'],
+      sort: 'name:asc',
+      status: ['live'],
+      limit: 25,
+      offset: 50
+    })
+
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith(
+      '/api/automations.list?workspace_id=ws+1&status=live&q=cross-sell&category=__none__&tags=on-hold&tags=bitstarz&sort=name%3Aasc&limit=25&offset=50'
+    )
+    expect(result).toBe(answer)
+  })
+
+  it('omits the filters that are not set', async () => {
+    vi.mocked(api.get).mockResolvedValue({ automations: [], total: 0, categories: [] })
+
+    await automationApi.list({ workspace_id: 'ws-1' })
+
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith('/api/automations.list?workspace_id=ws-1')
+  })
+})

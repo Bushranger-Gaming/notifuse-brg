@@ -1,0 +1,363 @@
+import React, { useState } from 'react'
+import { Table, Badge, Button, Tooltip, Popconfirm, Tag, Space, Typography } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCirclePause, faTrashCan, faPenToSquare } from '@fortawesome/free-regular-svg-icons'
+import { useLingui } from '@lingui/react/macro'
+import dayjs from '../../lib/dayjs'
+import { AutomationFlowViewer } from './AutomationFlowViewer'
+import { automationApi } from '../../services/api/automation'
+import type {
+  Automation,
+  AutomationStatus,
+  AutomationNodeStats
+} from '../../services/api/automation'
+import type { UserPermissions, Sender } from '../../services/api/workspace'
+import type { List } from '../../services/api/list'
+import type { Segment } from '../../services/api/segment'
+import type { Template } from '../../services/api/types'
+
+const { Text } = Typography
+
+// The sender an automation's email nodes send through, resolved to name and address
+// where the workspace's data allows it. Existing data only — the email node's
+// from_override or sender_id, or its template's sender — never an invented field.
+const automationSender = (
+  automation: Automation,
+  templates: Template[],
+  senders: Sender[]
+): string | undefined => {
+  const resolve = (senderID: string): string | undefined => {
+    if (!senderID) return undefined
+    const sender = senders.find((s) => s.id === senderID)
+    return sender ? `${sender.name} <${sender.email}>` : senderID
+  }
+  for (const node of automation.nodes || []) {
+    if (node.type !== 'email') continue
+    const config = node.config as Record<string, unknown>
+    const fromOverride = typeof config.from_override === 'string' ? config.from_override : ''
+    if (fromOverride) return fromOverride
+    const senderID = typeof config.sender_id === 'string' ? config.sender_id : ''
+    if (senderID) return resolve(senderID)
+    // An email node without its own sender falls back to its template's.
+    const templateID = typeof config.template_id === 'string' ? config.template_id : ''
+    const template = templates.find((t) => t.id === templateID)
+    if (template?.email?.sender_id) return resolve(template.email.sender_id)
+  }
+  return undefined
+}
+
+interface AutomationsTableProps {
+  automations: Automation[]
+  lists: List[]
+  segments?: Segment[]
+  templates: Template[]
+  // The senders of the workspace's email providers, for the sender column.
+  senders?: Sender[]
+  permissions: UserPermissions | null
+  workspaceId: string
+  loading?: boolean
+  onActivate: (automation: Automation) => void
+  onPause: (automation: Automation) => void
+  onDelete: (automation: Automation) => void
+  onEdit: (automation: Automation) => void
+}
+
+// One expanded row's flow: the node stats are fetched when the row opens, the way
+// AutomationCard's stats drawer does, and the viewer sizes itself through the same
+// onHeightCalculated callback.
+function ExpandedFlow({
+  automation,
+  workspaceId
+}: {
+  automation: Automation
+  workspaceId: string
+}) {
+  const [nodeStats, setNodeStats] = useState<Record<string, AutomationNodeStats> | null>(null)
+  const [statsLoading, setStatsLoading] = useState(true)
+  const [flowHeight, setFlowHeight] = useState(300)
+
+  React.useEffect(() => {
+    let cancelled = false
+    setStatsLoading(true)
+    automationApi
+      .getNodeStats({ workspace_id: workspaceId, automation_id: automation.id })
+      .then((response) => {
+        if (!cancelled) setNodeStats(response.node_stats)
+      })
+      .catch(() => {
+        // Empty rather than null, so the row does not refetch on every render.
+        if (!cancelled) setNodeStats({})
+      })
+      .finally(() => {
+        if (!cancelled) setStatsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [workspaceId, automation.id])
+
+  return (
+    <div style={{ height: Math.max(flowHeight, 200), overflowX: 'auto' }}>
+      <AutomationFlowViewer
+        automation={automation}
+        nodeStats={nodeStats}
+        loading={statsLoading}
+        onHeightCalculated={setFlowHeight}
+      />
+    </div>
+  )
+}
+
+export const AutomationsTable: React.FC<AutomationsTableProps> = ({
+  automations,
+  lists,
+  segments = [],
+  templates,
+  senders = [],
+  permissions,
+  workspaceId,
+  loading = false,
+  onActivate,
+  onPause,
+  onDelete,
+  onEdit
+}) => {
+  const { t } = useLingui()
+
+  const canWrite = !!permissions?.automations?.write
+
+  const statusBadge = (status: AutomationStatus) => {
+    switch (status) {
+      case 'draft':
+        return <Badge status="default" text={t`Draft`} />
+      case 'live':
+        return <Badge status="processing" text={t`Live`} />
+      case 'paused':
+        return <Badge status="warning" text={t`Paused`} />
+      default:
+        return <Badge status="default" text={status} />
+    }
+  }
+
+  const listName = (automation: Automation) =>
+    automation.list_id
+      ? lists.find((l) => l.id === automation.list_id)?.name || automation.list_id
+      : t`No list`
+
+  const triggerDisplay = (automation: Automation) => {
+    const event = automation.trigger?.event_kind
+    if (!event) return <span className="text-gray-400">{t`No trigger configured`}</span>
+    let filter: string | undefined
+    if (event.startsWith('list.') && automation.trigger?.list_id) {
+      filter = lists.find((l) => l.id === automation.trigger?.list_id)?.name || automation.trigger.list_id
+    } else if (event.startsWith('segment.') && automation.trigger?.segment_id) {
+      filter =
+        segments.find((s) => s.id === automation.trigger?.segment_id)?.name ||
+        automation.trigger.segment_id
+    } else if (event === 'custom_event' && automation.trigger?.custom_event_name) {
+      filter = automation.trigger.custom_event_name
+    }
+    return (
+      <Space size={4} wrap>
+        <Tag color="blue">{event}</Tag>
+        {filter && <Tag color="cyan">{filter}</Tag>}
+      </Space>
+    )
+  }
+
+  // The sender column is omitted when no automation on the page resolves one: a column
+  // of dashes says nothing.
+  const anySender = automations.some((a) => automationSender(a, templates, senders) !== undefined)
+
+  const rowActions = (automation: Automation) => (
+    <Space size="small">
+      {(automation.status === 'draft' || automation.status === 'paused') && (
+        <Tooltip
+          title={
+            !canWrite
+              ? t`You don't have write permission for automations`
+              : t`Edit Automation`
+          }
+        >
+          <Button
+            type="text"
+            size="small"
+            icon={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
+            onClick={() => onEdit(automation)}
+            disabled={!canWrite}
+          />
+        </Tooltip>
+      )}
+      {(automation.status === 'draft' || automation.status === 'paused') && (
+        <Popconfirm
+          title={t`Activate automation?`}
+          description={t`The automation will start processing contacts that match the trigger.`}
+          onConfirm={() => onActivate(automation)}
+          okText={t`Yes, activate`}
+          cancelText={t`Cancel`}
+          disabled={!canWrite}
+        >
+          <Button type="primary" size="small" disabled={!canWrite}>
+            {t`Activate`}
+          </Button>
+        </Popconfirm>
+      )}
+      {automation.status === 'live' && (
+        <Popconfirm
+          title={t`Pause automation?`}
+          description={t`The automation will stop processing new contacts.`}
+          onConfirm={() => onPause(automation)}
+          okText={t`Yes, pause`}
+          cancelText={t`Cancel`}
+          disabled={!canWrite}
+        >
+          <Button
+            type="text"
+            size="small"
+            icon={<FontAwesomeIcon icon={faCirclePause} style={{ opacity: 0.7 }} />}
+            disabled={!canWrite}
+          />
+        </Popconfirm>
+      )}
+      {(automation.status === 'draft' || automation.status === 'paused') && (
+        <Popconfirm
+          title={t`Delete automation?`}
+          description={t`This action cannot be undone.`}
+          onConfirm={() => onDelete(automation)}
+          okText={t`Yes, delete`}
+          okButtonProps={{ danger: true }}
+          cancelText={t`Cancel`}
+          disabled={!canWrite}
+        >
+          <Button
+            type="text"
+            size="small"
+            icon={<FontAwesomeIcon icon={faTrashCan} style={{ opacity: 0.7 }} />}
+            disabled={!canWrite}
+          />
+        </Popconfirm>
+      )}
+    </Space>
+  )
+
+  const columns: ColumnsType<Automation> = [
+    {
+      title: t`Name`,
+      dataIndex: 'name',
+      key: 'name',
+      ellipsis: true,
+      render: (name: string) => <Text strong>{name}</Text>
+    },
+    {
+      title: t`Category`,
+      dataIndex: 'category',
+      key: 'category',
+      width: 140,
+      render: (category: string | undefined) =>
+        category ? <Tag>{category}</Tag> : <span className="text-gray-400">—</span>
+    },
+    {
+      title: t`Tags`,
+      dataIndex: 'tags',
+      key: 'tags',
+      render: (tags: string[] | undefined) => (
+        <Space size={4} wrap>
+          {(tags || []).map((tag) => (
+            <Tag key={tag} color="geekblue">
+              {tag}
+            </Tag>
+          ))}
+        </Space>
+      )
+    },
+    {
+      title: t`Status`,
+      dataIndex: 'status',
+      key: 'status',
+      width: 110,
+      render: (_: unknown, record: Automation) => statusBadge(record.status)
+    },
+    {
+      title: t`Trigger`,
+      key: 'trigger',
+      render: (_: unknown, record: Automation) => triggerDisplay(record)
+    },
+    {
+      title: t`List`,
+      key: 'list',
+      width: 140,
+      ellipsis: true,
+      render: (_: unknown, record: Automation) => listName(record)
+    },
+    ...(anySender
+      ? [
+          {
+            title: t`Sender`,
+            key: 'sender',
+            width: 180,
+            ellipsis: true,
+            render: (_: unknown, record: Automation) => automationSender(record, templates, senders)
+          } as ColumnsType<Automation>[number]
+        ]
+      : []),
+    {
+      title: t`Enrolled`,
+      key: 'enrolled',
+      width: 100,
+      align: 'right',
+      render: (_: unknown, record: Automation) => record.stats?.enrolled ?? 0
+    },
+    {
+      title: t`Completed`,
+      key: 'completed',
+      width: 110,
+      align: 'right',
+      render: (_: unknown, record: Automation) => record.stats?.completed ?? 0
+    },
+    {
+      title: t`Exited`,
+      key: 'exited',
+      width: 100,
+      align: 'right',
+      render: (_: unknown, record: Automation) => record.stats?.exited ?? 0
+    },
+    {
+      title: t`Failed`,
+      key: 'failed',
+      width: 90,
+      align: 'right',
+      render: (_: unknown, record: Automation) => record.stats?.failed ?? 0
+    },
+    {
+      title: t`Updated`,
+      key: 'updated_at',
+      width: 120,
+      render: (_: unknown, record: Automation) => dayjs(record.updated_at).fromNow()
+    },
+    {
+      title: t`Actions`,
+      key: 'actions',
+      width: 160,
+      render: (_: unknown, record: Automation) => rowActions(record)
+    }
+  ]
+
+  return (
+    <Table<Automation>
+      rowKey="id"
+      columns={columns}
+      dataSource={automations}
+      loading={loading}
+      pagination={false}
+      size="middle"
+      expandable={{
+        expandRowByClick: false,
+        expandedRowRender: (record) => <ExpandedFlow automation={record} workspaceId={workspaceId} />
+      }}
+      locale={{
+        emptyText: t`No automations found`
+      }}
+    />
+  )
+}

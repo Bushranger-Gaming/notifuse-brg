@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import {
+  AutoComplete,
   Button,
   Drawer,
   Form,
@@ -31,6 +32,8 @@ interface UpsertAutomationDrawerProps {
   lists?: List[]
   segments?: Segment[]
   templates?: Template[]
+  // The workspace's existing categories, offered as suggestions in the settings.
+  categories?: string[]
   // Controlled mode props
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -45,6 +48,11 @@ function DrawerContent({ onCloseDrawer }: { onCloseDrawer: () => void }) {
     setName,
     listId,
     setListId,
+    category,
+    setCategory,
+    tags,
+    setTags,
+    categorySuggestions,
     exitOnReply,
     setExitOnReply,
     lists,
@@ -205,6 +213,33 @@ function DrawerContent({ onCloseDrawer }: { onCloseDrawer: () => void }) {
             />
           </Form.Item>
           <Form.Item
+            label={t`Category`}
+            style={{ marginBottom: 0, minWidth: 200 }}
+          >
+            <AutoComplete
+              placeholder={t`Category`}
+              value={category}
+              onChange={setCategory}
+              allowClear
+              options={categorySuggestions.map((suggestion) => ({
+                value: suggestion
+              }))}
+            />
+          </Form.Item>
+          <Form.Item
+            label={t`Tags`}
+            style={{ marginBottom: 0, minWidth: 250 }}
+          >
+            <Select
+              mode="tags"
+              placeholder={t`Tags`}
+              value={tags}
+              onChange={setTags}
+              open={false}
+              tokenSeparators={[',', ' ']}
+            />
+          </Form.Item>
+          <Form.Item
             label={
               <Space size={4}>
                 {t`Exit on reply`}
@@ -247,6 +282,7 @@ export function UpsertAutomationDrawer({
   lists = [],
   segments = [],
   templates = [],
+  categories = [],
   open: controlledOpen,
   onOpenChange
 }: UpsertAutomationDrawerProps) {
@@ -312,6 +348,7 @@ export function UpsertAutomationDrawer({
             lists={lists}
             segments={segments}
             templates={templates}
+            categories={categories}
             onSaveSuccess={handleSaveSuccess}
             onClose={handleClose}
           >
