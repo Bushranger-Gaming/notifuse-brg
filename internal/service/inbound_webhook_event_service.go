@@ -353,16 +353,21 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 		return fmt.Errorf("failed to store inbound webhook events: %w", err)
 	}
 
-	return s.applyStoredEvents(ctx, workspaceID, events, integration.EmailProvider.Kind)
+	return s.applyStoredEvents(ctx, workspaceID, events, integration.EmailProvider.Kind, true)
 }
 
 // applyStoredEvents takes events already stored in inbound_webhook_events and applies
 // their effects: message status timestamps and status_info, the contact-list bounce and
-// complaint statuses, the soft-bounce threshold, and provider-reported unsubscribes.
-// Both delivery paths end here — the built-in provider webhooks and the ingested
-// delivery events of the sync job — so an event takes the same effects whichever way
-// it arrived. providerKind drives ClassifyBounce for the stored bounce strings.
-func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, workspaceID string, events []*domain.InboundWebhookEvent, providerKind domain.EmailProviderKind) error {
+// complaint statuses, and provider-reported unsubscribes. Both delivery paths end
+// here — the built-in provider webhooks and the ingested delivery events of the sync
+// job — so an event takes the same effects whichever way it arrived. providerKind
+// drives ClassifyBounce for the stored bounce strings. countSoftBounces decides
+// whether soft bounces also run the consecutive-soft-bounce threshold: the
+// built-in providers' webhooks count (a provider retry schedule is the only
+// soft-bounce policy those sends have), while the ingest path records them only —
+// the sync job that reports them runs its own soft-bounce rule and must not have
+// this one fire under it.
+func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, workspaceID string, events []*domain.InboundWebhookEvent, providerKind domain.EmailProviderKind, countSoftBounces bool) error {
 	updates := []domain.MessageEventUpdate{}
 	var hardEmails []string
 	var softCountEmails []string
@@ -442,7 +447,7 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 		return fmt.Errorf("failed to update message status: %w", err)
 	}
 
-	if len(softCountEmails) > 0 {
+	if countSoftBounces && len(softCountEmails) > 0 {
 		threshold := domain.DefaultSoftBounceThreshold
 		counts, err := s.repo.CountConsecutiveSoftBounces(ctx, workspaceID, softCountEmails)
 		if err != nil {

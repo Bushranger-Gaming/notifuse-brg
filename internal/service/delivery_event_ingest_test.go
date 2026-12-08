@@ -310,8 +310,12 @@ func TestIngestDeliveryEvents_HardBounceUpdatesContactStatus(t *testing.T) {
 }
 
 // TestIngestDeliveryEvents_SoftBounceIsRecordedOnly: a soft bounce stores the
-// event and counts toward the threshold, but never marks the message bounced nor
-// the contact's list status.
+// event, but never marks the message bounced nor the contact's list status, and
+// never even runs the consecutive-soft-bounce counter — the sync job that reports
+// these events runs its own soft-bounce rule, so the threshold the built-in
+// providers' webhooks count (pinned by TestProcessWebhook_SES_TransientGeneral_
+// AtThreshold) must not fire under it. gomock fails the test if either the
+// counter or the escalation is called: neither has an EXPECT.
 func TestIngestDeliveryEvents_SoftBounceIsRecordedOnly(t *testing.T) {
 	f := newIngestFixture(t, ingestMember())
 	f.noStoredEvents()
@@ -334,9 +338,6 @@ func TestIngestDeliveryEvents_SoftBounceIsRecordedOnly(t *testing.T) {
 			assert.Empty(t, updates)
 			return nil
 		})
-	f.repo.EXPECT().
-		CountConsecutiveSoftBounces(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}).
-		Return(map[string]int{}, nil)
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)

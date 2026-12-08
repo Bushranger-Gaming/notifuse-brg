@@ -130,8 +130,11 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 			return nil, fmt.Errorf("failed to store delivery events: %w", err)
 		}
 		// The bounce strings are hardbounce/softbounce, which the SMTP provider
-		// kind classifies exactly as the ingest types mean them.
-		if err := s.applyStoredEvents(ctx, workspaceID, toStore, domain.EmailProviderKindSMTP); err != nil {
+		// kind classifies exactly as the ingest types mean them. Soft bounces are
+		// recorded only: the sync job that reports them runs its own soft-bounce
+		// rule, so the threshold the built-in providers' webhooks count must not
+		// fire under it.
+		if err := s.applyStoredEvents(ctx, workspaceID, toStore, domain.EmailProviderKindSMTP, false); err != nil {
 			tracing.MarkSpanError(ctx, err)
 			return nil, err
 		}
