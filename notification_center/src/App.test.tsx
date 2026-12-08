@@ -595,6 +595,153 @@ describe('Notification Center App', () => {
     })
   })
 
+  // New unsubscribe links carry the list-scoped token (ut) instead of the email
+  // HMAC. The page authenticates every call with it, never with an email_hmac it
+  // does not have, and shows only the one list the token signs.
+  describe('Unsubscribe links with a list-scoped token', () => {
+    const token = 'list-scoped-token'
+    const tokenParams = {
+      wid: testData.validParams.wid,
+      email: testData.validParams.email,
+      ut: token,
+      lid: 'newsletter',
+      lname: 'Newsletter',
+      mid: testData.validParams.mid,
+    }
+
+    beforeEach(() => {
+      vi.mocked(notificationCenterApi.unsubscribeOneClick).mockResolvedValue({ success: true })
+    })
+
+    it('auto-unsubscribes with the token, never an email_hmac', async () => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...tokenParams,
+        action: 'unsubscribe',
+      })
+      mockURLSearchParams({ ...tokenParams, action: 'unsubscribe' } as Record<string, string>)
+
+      render(<App />)
+
+      await waitFor(() => {
+        expect(notificationCenterApi.unsubscribeOneClick).toHaveBeenCalledWith({
+          wid: tokenParams.wid,
+          email: tokenParams.email,
+          ut: token,
+          lids: ['newsletter'],
+          mid: tokenParams.mid,
+        })
+      })
+      const request = vi.mocked(notificationCenterApi.unsubscribeOneClick).mock.calls[0][0]
+      expect(request.email_hmac).toBeUndefined()
+    })
+
+    it('shows only the linked list, before and after the auto-unsubscribe', async () => {
+      const activeOn = (listId: string, listName: string) => ({
+        email: testData.contact.email,
+        list_id: listId,
+        list_name: listName,
+        status: 'active',
+        created_at: '2024-01-01T00:00:00Z',
+        updated_at: '2024-01-01T00:00:00Z',
+      })
+      // Even an answer that carried other lists changes nothing: the page renders
+      // no list section in this mode at all
+      vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValueOnce({
+        contact: testData.contact,
+        public_lists: [],
+        contact_lists: [activeOn('newsletter', 'Newsletter'), activeOn('vip', 'VIP')],
+        unsubscribe_list: { id: 'newsletter', name: 'Newsletter' },
+      })
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...tokenParams,
+        action: 'unsubscribe',
+      })
+      mockURLSearchParams({ ...tokenParams, action: 'unsubscribe' } as Record<string, string>)
+
+      render(<App />)
+
+      expect(await screen.findByText('You have been unsubscribed from Newsletter.')).toBeInTheDocument()
+      expect(screen.getByTestId('unsubscribe-list')).toHaveTextContent('Newsletter')
+      expect(screen.queryByText('VIP')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^subscribe$/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^unsubscribe$/i })).not.toBeInTheDocument()
+    })
+
+    it('asks the server for preferences with the token, and no email_hmac', async () => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...tokenParams,
+        action: 'unsubscribe',
+      })
+      mockURLSearchParams({ ...tokenParams, action: 'unsubscribe' } as Record<string, string>)
+
+      render(<App />)
+
+      await waitFor(() => {
+        expect(notificationCenterApi.getContactPreferences).toHaveBeenCalledWith(
+          expect.objectContaining({ ut: token, lid: 'newsletter' })
+        )
+      })
+      const request = vi.mocked(notificationCenterApi.getContactPreferences).mock.calls[0][0]
+      expect(request.email_hmac).toBeUndefined()
+    })
+
+    // The List-Unsubscribe header link redirects here with the token; confirming
+    // must post it too
+    it('confirms with the token when the header link was opened in a browser', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...tokenParams,
+        action: 'confirm_unsubscribe',
+      })
+      mockURLSearchParams({ ...tokenParams, action: 'confirm_unsubscribe' } as Record<string, string>)
+
+      render(<App />)
+
+      const prompt = await screen.findByTestId('confirm-unsubscribe')
+      expect(within(prompt).getByText('Newsletter')).toBeInTheDocument()
+      expect(notificationCenterApi.unsubscribeOneClick).not.toHaveBeenCalled()
+
+      await user.click(within(prompt).getByRole('button', { name: /unsubscribe/i }))
+
+      expect(notificationCenterApi.unsubscribeOneClick).toHaveBeenCalledWith({
+        wid: tokenParams.wid,
+        email: tokenParams.email,
+        ut: token,
+        lids: ['newsletter'],
+        mid: tokenParams.mid,
+      })
+      expect(await screen.findByText('You have been unsubscribed from Newsletter.')).toBeInTheDocument()
+    })
+
+    // The token authorizes its one unsubscribe and nothing else: a language or
+    // timezone change must not fire a preference write the token cannot authorize
+    it('writes no preferences the token cannot authorize, even after interactions', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValueOnce({
+        contact: testData.contact,
+        public_lists: [],
+        contact_lists: [],
+      })
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...tokenParams,
+        action: 'unsubscribe',
+      })
+      mockURLSearchParams({ ...tokenParams, action: 'unsubscribe' } as Record<string, string>)
+
+      render(<App />)
+
+      await screen.findByText('You have been unsubscribed from Newsletter.')
+
+      await user.click(screen.getByRole('button', { name: /select language/i }))
+      await user.click(screen.getByRole('menuitem', { name: 'Deutsch' }))
+      await act(() => Promise.resolve())
+
+      expect(notificationCenterApi.updateContactPreferences).not.toHaveBeenCalled()
+      // The visitor's language choice still applies to the page they see
+      expect(screen.getByRole('button', { name: /select language/i })).toBeInTheDocument()
+    })
+  })
+
   // The workspace decides who joins a private list: the server refuses a subscribe, so
   // the page must not offer one
   describe('Private lists', () => {

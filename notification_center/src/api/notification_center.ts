@@ -3,7 +3,10 @@ import { api } from './client'
 export interface NotificationCenterParams {
   wid: string
   email: string
-  email_hmac: string
+  // One of the two credentials an email link carries: the general email_hmac, or
+  // the list-scoped unsubscribe token (ut) new unsubscribe links use instead
+  email_hmac?: string
+  ut?: string
   lid?: string
   lname?: string
   mid?: string
@@ -13,7 +16,10 @@ export interface NotificationCenterParams {
 export interface PreferencesRequest {
   workspace_id: string
   email: string
-  email_hmac: string
+  // The credential the link carries: email_hmac, or the list-scoped unsubscribe
+  // token (ut) — never both
+  email_hmac?: string
+  ut?: string
   // The link's own action and list, when the page was opened from an email link:
   // passed on so the server can scope its answer to that one list (or to none)
   action?: string
@@ -82,7 +88,7 @@ export function validateParams(params: Partial<NotificationCenterParams>): strin
   if (!params.email) {
     return 'email is required'
   }
-  if (!params.email_hmac) {
+  if (!params.email_hmac && !params.ut) {
     return 'email_hmac is required'
   }
   if (!params.wid) {
@@ -96,9 +102,15 @@ export async function getContactPreferences(
 ): Promise<ContactPreferencesResponse> {
   const queryParams = new URLSearchParams({
     workspace_id: params.workspace_id,
-    email: params.email,
-    email_hmac: params.email_hmac
+    email: params.email
   })
+  // The credential the link carries: the list-scoped token when there is one, the
+  // email HMAC otherwise. The server refuses a request that carries neither.
+  if (params.ut) {
+    queryParams.set('ut', params.ut)
+  } else {
+    queryParams.set('email_hmac', params.email_hmac ?? '')
+  }
   if (params.action) {
     queryParams.set('action', params.action)
   }
@@ -116,6 +128,7 @@ export function parseNotificationCenterParams(): NotificationCenterParams | null
     wid: searchParams.get('wid') || undefined,
     email: searchParams.get('email') || undefined,
     email_hmac: searchParams.get('email_hmac') || undefined,
+    ut: searchParams.get('ut') || undefined,
     lid: searchParams.get('lid') || undefined,
     lname: searchParams.get('lname') || undefined,
     mid: searchParams.get('mid') || undefined,
@@ -126,7 +139,7 @@ export function parseNotificationCenterParams(): NotificationCenterParams | null
   if (!params.email) {
     return null
   }
-  if (!params.email_hmac) {
+  if (!params.email_hmac && !params.ut) {
     return null
   }
   if (!params.wid) {
@@ -175,10 +188,14 @@ export async function updateContactPreferences(
 export interface UnsubscribeFromListsRequest {
   wid: string
   email: string
-  email_hmac: string
+  // The credential the link carries: the list-scoped unsubscribe token (ut), or
+  // the email HMAC for older links — never both
+  email_hmac?: string
+  ut?: string
   lids: string[]
   // Ends every one of the contact's subscriptions (a link that names no list);
-  // the server looks the lists up, so the request carries none
+  // the server looks the lists up, so the request carries none. Email-hmac links
+  // only: a token names one list and may never end them all
   all?: boolean
   mid?: string
 }

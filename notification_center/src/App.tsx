@@ -10,6 +10,7 @@ import type {
   ContactPreferencesResponse,
   ContactTrackingState,
   List,
+  NotificationCenterParams,
   TrackingConsent
 } from './api/notification_center'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,13 @@ interface PreferenceUpdate {
   language?: string
   timezone?: string
 }
+
+// The credential an email link carries: the list-scoped unsubscribe token when it has
+// one, the email HMAC otherwise. Sent on every call the link's page makes — never both
+const linkCredential = (
+  params: NotificationCenterParams
+): { ut: string; email_hmac?: undefined } | { ut?: undefined; email_hmac: string | undefined } =>
+  params.ut ? { ut: params.ut } : { email_hmac: params.email_hmac }
 
 function App() {
   const [loading, setLoading] = useState(true)
@@ -97,16 +105,19 @@ function App() {
 
   const savePreferences = useCallback((update: PreferenceUpdate) => {
     const params = parseNotificationCenterParams()
-    if (!params) {
+    // A list-scoped token link has no credential for preference writes: its token
+    // authorizes the one unsubscribe and nothing else, so the choice stays local
+    if (!params || !params.email_hmac) {
       return
     }
 
+    const emailHMAC = params.email_hmac
     preferenceWritesRef.current = preferenceWritesRef.current
       .then(() =>
         updateContactPreferences({
           workspace_id: params.wid,
           email: params.email,
-          email_hmac: params.email_hmac,
+          email_hmac: emailHMAC,
           ...update
         })
       )
@@ -181,11 +192,13 @@ function App() {
         }
 
         // An unsubscribe link shows the one list it names - or, when it names none, a
-        // single unsubscribe-from-everything action - and never the other lists
+        // single unsubscribe-from-everything action - and never the other lists. A
+        // list-scoped token (ut) always names one list and always scopes the page,
+        // whatever the unsigned action parameter says
         const fromUnsubscribeLink =
-          params.action === 'unsubscribe' || params.action === 'confirm_unsubscribe'
+          !!params.ut || params.action === 'unsubscribe' || params.action === 'confirm_unsubscribe'
         if (fromUnsubscribeLink) {
-          setUnsubscribeScope(params.lid ? 'list' : 'all')
+          setUnsubscribeScope(params.ut || params.lid ? 'list' : 'all')
         }
 
         // Handle confirmation action
@@ -230,7 +243,7 @@ function App() {
             const response = await unsubscribeOneClick({
               wid: params.wid,
               email: params.email,
-              email_hmac: params.email_hmac,
+              ...linkCredential(params),
               lids: [params.lid],
               mid: params.mid
             })
@@ -258,13 +271,13 @@ function App() {
           }
         }
 
-        // Load notification center data. The link's action and list ride along so
-        // the server can scope its answer: an unsubscribe link must not be answered
-        // with the contact's other lists, whatever this page does with them
+        // Load notification center data. The link's credential, action and list ride
+        // along so the server can scope its answer: an unsubscribe link must not be
+        // answered with the contact's other lists, whatever this page does with them
         const data = await getContactPreferences({
           workspace_id: params.wid,
           email: params.email,
-          email_hmac: params.email_hmac,
+          ...linkCredential(params),
           ...(fromUnsubscribeLink ? { action: params.action } : {}),
           ...(fromUnsubscribeLink && params.lid ? { lid: params.lid } : {})
         })
@@ -580,7 +593,7 @@ function App() {
         await unsubscribeOneClick({
           wid: params.wid,
           email: params.email,
-          email_hmac: params.email_hmac,
+          ...linkCredential(params),
           lids: [listId],
           mid: params.mid
         })
@@ -622,7 +635,7 @@ function App() {
       const response = await unsubscribeOneClick({
         wid: params.wid,
         email: params.email,
-        email_hmac: params.email_hmac,
+        ...linkCredential(params),
         lids: [listId],
         mid: params.mid
       })
@@ -665,7 +678,7 @@ function App() {
       const response = await unsubscribeOneClick({
         wid: params.wid,
         email: params.email,
-        email_hmac: params.email_hmac,
+        ...linkCredential(params),
         lids: [],
         all: true,
         mid: params.mid
@@ -691,7 +704,9 @@ function App() {
     source?: 'email_link'
   ): Promise<boolean> => {
     const params = parseNotificationCenterParams()
-    if (!params || !tracking) {
+    // A tracking write needs the email-hmac credential; the token of an
+    // unsubscribe link authorizes its one unsubscribe and nothing else
+    if (!params || !params.email_hmac || !tracking) {
       return false
     }
     const consent = (allowed: boolean): TrackingConsent => (allowed ? 'granted' : 'denied')
