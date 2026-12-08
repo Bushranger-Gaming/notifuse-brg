@@ -90,8 +90,33 @@ func ingestMember() *domain.UserWorkspace {
 // noStoredEvents answers the dedup lookup with nothing stored.
 func (f *ingestFixture) noStoredEvents() {
 	f.repo.EXPECT().
-		GetExistingIDs(gomock.Any(), ingestWorkspaceID, gomock.Any()).
-		Return(map[string]bool{}, nil)
+		GetEventsByIDs(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		Return(map[string]*domain.InboundWebhookEvent{}, nil)
+}
+
+// storeEventsReturning expects the insert and reports every event of the batch
+// as newly inserted — the outcome when no concurrent request races this one.
+// assert, when given, inspects the events about to be stored.
+func (f *ingestFixture) storeEventsReturning(assert func(events []*domain.InboundWebhookEvent)) {
+	f.repo.EXPECT().
+		StoreEventsReturningInserted(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) (map[string]bool, error) {
+			if assert != nil {
+				assert(events)
+			}
+			inserted := map[string]bool{}
+			for _, event := range events {
+				inserted[event.ID] = true
+			}
+			return inserted, nil
+		})
+}
+
+// markEffectsApplied expects the post-effects marker write.
+func (f *ingestFixture) markEffectsApplied() {
+	f.repo.EXPECT().
+		MarkDeliveryEventEffectsApplied(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		Return(nil)
 }
 
 // event is a valid delivered/bounced/complained event for the address.
@@ -121,11 +146,7 @@ func TestIngestDeliveryEvents_MatchesByMessageID(t *testing.T) {
 		Return(map[string]string{"msg-1": "player@example.com"}, nil)
 
 	var stored []*domain.InboundWebhookEvent
-	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
-			stored = events
-			return nil
-		})
+	f.storeEventsReturning(func(events []*domain.InboundWebhookEvent) { stored = events })
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
 			require.Len(t, updates, 1)
@@ -133,6 +154,7 @@ func TestIngestDeliveryEvents_MatchesByMessageID(t *testing.T) {
 			assert.Equal(t, domain.MessageEventDelivered, updates[0].Event)
 			return nil
 		})
+	f.markEffectsApplied()
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)
@@ -172,13 +194,14 @@ func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
 		f.messageHistory.EXPECT().
 			FindRecentMessagesSentTo(gomock.Any(), ingestWorkspaceID, "player@example.com", gomock.Any(), 72*time.Hour, 50).
 			Return([]*domain.MessageHistory{newer, older}, nil)
-		f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+		f.storeEventsReturning(nil)
 		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
 			DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
 				require.Len(t, updates, 1)
 				assert.Equal(t, "msg-new", updates[0].ID)
 				return nil
 			})
+		f.markEffectsApplied()
 
 		e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
 		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
@@ -210,13 +233,14 @@ func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
 		f.messageHistory.EXPECT().
 			FindRecentMessagesSentTo(gomock.Any(), ingestWorkspaceID, "player@example.com", gomock.Any(), gomock.Any(), gomock.Any()).
 			Return([]*domain.MessageHistory{fromOther, fromOurs}, nil)
-		f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+		f.storeEventsReturning(nil)
 		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
 			DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
 				require.Len(t, updates, 1)
 				assert.Equal(t, "msg-ours", updates[0].ID)
 				return nil
 			})
+		f.markEffectsApplied()
 
 		e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
 		e.SentFrom = "news@kangapokies1.com"
@@ -243,9 +267,12 @@ func TestIngestDeliveryEvents_IdempotentOnProviderEventID(t *testing.T) {
 
 	e := event(domain.DeliveryEventBounceHard, "player@example.com", f.now)
 	id := deliveryEventID(e.Provider, e.ProviderEventID)
+	// A stored event whose effects were applied: a pure duplicate.
+	stored := deliveryEventToStored(e, id, &domain.MessageHistory{ID: "msg-1", ContactEmail: "player@example.com"})
+	stored.RawPayload = `{"effects_applied": true}`
 	f.repo.EXPECT().
-		GetExistingIDs(gomock.Any(), ingestWorkspaceID, []string{id}).
-		Return(map[string]bool{id: true}, nil)
+		GetEventsByIDs(gomock.Any(), ingestWorkspaceID, []string{id}).
+		Return(map[string]*domain.InboundWebhookEvent{id: stored}, nil)
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)
@@ -256,13 +283,12 @@ func TestIngestDeliveryEvents_IdempotentOnProviderEventID(t *testing.T) {
 	f.messageHistory.EXPECT().
 		FindRecentMessagesSentTo(gomock.Any(), ingestWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return([]*domain.MessageHistory{{ID: "msg-1", ContactEmail: "player@example.com", SentAt: sentAgo(time.Hour)}}, nil)
-	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
-			require.Len(t, events, 1)
-			return nil
-		})
+	f.storeEventsReturning(func(events []*domain.InboundWebhookEvent) {
+		require.Len(t, events, 1)
+	})
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
 	f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}, gomock.Any()).Return(nil)
+	f.markEffectsApplied()
 
 	counts, err = f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e, e})
 	require.NoError(t, err)
@@ -284,14 +310,12 @@ func TestIngestDeliveryEvents_HardBounceUpdatesContactStatus(t *testing.T) {
 	f.messageHistory.EXPECT().
 		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
 		Return(map[string]string{"msg-1": "player@example.com"}, nil)
-	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
-			require.Len(t, events, 1)
-			assert.Equal(t, "hardbounce", events[0].BounceType)
-			assert.Equal(t, "unione", events[0].BounceCategory)
-			assert.Equal(t, e.Reason, events[0].BounceDiagnostic)
-			return nil
-		})
+	f.storeEventsReturning(func(events []*domain.InboundWebhookEvent) {
+		require.Len(t, events, 1)
+		assert.Equal(t, "hardbounce", events[0].BounceType)
+		assert.Equal(t, "unione", events[0].BounceCategory)
+		assert.Equal(t, e.Reason, events[0].BounceDiagnostic)
+	})
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
 			require.Len(t, updates, 1)
@@ -303,6 +327,7 @@ func TestIngestDeliveryEvents_HardBounceUpdatesContactStatus(t *testing.T) {
 	f.contactRepo.EXPECT().
 		MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}, gomock.Any()).
 		Return(nil)
+	f.markEffectsApplied()
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)
@@ -327,17 +352,16 @@ func TestIngestDeliveryEvents_SoftBounceIsRecordedOnly(t *testing.T) {
 	f.messageHistory.EXPECT().
 		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
 		Return(map[string]string{"msg-1": "player@example.com"}, nil)
-	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
-			assert.Equal(t, "softbounce", events[0].BounceType)
-			return nil
-		})
+	f.storeEventsReturning(func(events []*domain.InboundWebhookEvent) {
+		assert.Equal(t, "softbounce", events[0].BounceType)
+	})
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
 			// A soft bounce writes no message status at all.
 			assert.Empty(t, updates)
 			return nil
 		})
+	f.markEffectsApplied()
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)
@@ -358,7 +382,7 @@ func TestIngestDeliveryEvents_Complaint(t *testing.T) {
 	f.messageHistory.EXPECT().
 		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
 		Return(map[string]string{"msg-1": "player@example.com"}, nil)
-	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.storeEventsReturning(nil)
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
 			require.Len(t, updates, 1)
@@ -367,6 +391,7 @@ func TestIngestDeliveryEvents_Complaint(t *testing.T) {
 			assert.Equal(t, "spam report", *updates[0].StatusInfo)
 			return nil
 		})
+	f.markEffectsApplied()
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)
@@ -390,7 +415,7 @@ func TestIngestDeliveryEvents_BroadcastStatsFeed(t *testing.T) {
 			GetRecipients(gomock.Any(), ingestWorkspaceID, []string{id}).
 			Return(map[string]string{id: email}, nil)
 	}
-	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.storeEventsReturning(nil)
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
 			byID := map[string]domain.MessageEvent{}
@@ -403,6 +428,7 @@ func TestIngestDeliveryEvents_BroadcastStatsFeed(t *testing.T) {
 			return nil
 		})
 	f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"b@example.com"}, gomock.Any()).Return(nil)
+	f.markEffectsApplied()
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, events)
 	require.NoError(t, err)
@@ -491,8 +517,9 @@ func TestIngestDeliveryEvents_CountsInvalid(t *testing.T) {
 	f.messageHistory.EXPECT().
 		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
 		Return(map[string]string{"msg-1": "player@example.com"}, nil)
-	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.storeEventsReturning(nil)
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.markEffectsApplied()
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
 		[]domain.DeliveryEventIngest{valid, invalidType, invalidProvider})
@@ -512,12 +539,85 @@ func TestIngestDeliveryEvents_ProviderIsNormalized(t *testing.T) {
 	padded.Provider = "  UniOne  "
 
 	id := deliveryEventID("unione", e.ProviderEventID)
+	applied := deliveryEventToStored(e, id, &domain.MessageHistory{ID: "msg-1", ContactEmail: "player@example.com"})
+	applied.RawPayload = `{"effects_applied": true}`
 	f.repo.EXPECT().
-		GetExistingIDs(gomock.Any(), ingestWorkspaceID, []string{id}).
-		Return(map[string]bool{id: true}, nil)
+		GetEventsByIDs(gomock.Any(), ingestWorkspaceID, []string{id}).
+		Return(map[string]*domain.InboundWebhookEvent{id: applied}, nil)
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
 		[]domain.DeliveryEventIngest{padded})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Duplicate: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_EffectsFailureIsRetriedOnReplay pins the atomicity of
+// store and effects: when the effects fail after the insert, the stored row is
+// left without its marker, and the retry — a replay the counts read as a
+// duplicate — applies the effects and sets it. With the round-1 flow the retry
+// saw a stored id, did nothing, and the event's effects were lost forever.
+func TestIngestDeliveryEvents_EffectsFailureIsRetriedOnReplay(t *testing.T) {
+	e := event(domain.DeliveryEventDelivered, "player@example.com", time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC))
+	e.MessageID = "msg-1"
+	id := deliveryEventID(e.Provider, e.ProviderEventID)
+
+	// First attempt: the insert wins, the effects fail.
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+	f.storeEventsReturning(nil)
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		Return(errors.New("database is down"))
+	// The marker write never runs: the effects failed.
+
+	_, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.Error(t, err)
+
+	// The retry finds the stored row with its marker unset, applies the effects
+	// it never got, and marks them applied.
+	retry := newIngestFixture(t, ingestMember())
+	unapplied := deliveryEventToStored(e, id, &domain.MessageHistory{ID: "msg-1", ContactEmail: "player@example.com"})
+	retry.repo.EXPECT().
+		GetEventsByIDs(gomock.Any(), ingestWorkspaceID, []string{id}).
+		Return(map[string]*domain.InboundWebhookEvent{id: unapplied}, nil)
+	retry.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			require.Len(t, updates, 1)
+			assert.Equal(t, "msg-1", updates[0].ID)
+			assert.Equal(t, domain.MessageEventDelivered, updates[0].Event)
+			return nil
+		})
+	retry.repo.EXPECT().
+		MarkDeliveryEventEffectsApplied(gomock.Any(), ingestWorkspaceID, []string{id}).
+		Return(nil)
+
+	counts, err := retry.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Duplicate: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_LostInsertRaceAppliesNothing: when a concurrent
+// request inserted the same event first, the insert returns nothing for this
+// one, so it applies no effects at all — exactly one of the two does.
+func TestIngestDeliveryEvents_LostInsertRaceAppliesNothing(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	e := event(domain.DeliveryEventBounceHard, "player@example.com", time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC))
+	e.MessageID = "msg-1"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+	f.repo.EXPECT().
+		StoreEventsReturningInserted(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		Return(map[string]bool{}, nil)
+	// No SetStatusesIfNotSet, no MarkEmailsAsBounced, no marker write: gomock
+	// fails the test if any of them is called.
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)
 	assert.Equal(t, &domain.DeliveryEventCounts{Duplicate: 1}, counts)
 }

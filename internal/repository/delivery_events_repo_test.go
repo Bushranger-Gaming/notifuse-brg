@@ -52,7 +52,7 @@ func TestMessageHistoryRepository_FindRecentMessagesSentTo(t *testing.T) {
 	})
 }
 
-func TestInboundWebhookEventRepository_GetExistingIDs(t *testing.T) {
+func TestInboundWebhookEventRepository_GetEventsByIDs(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -66,14 +66,81 @@ func TestInboundWebhookEventRepository_GetExistingIDs(t *testing.T) {
 	ws := "ws-1"
 
 	ids := []string{"a", "b", "c"}
+	at := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
-	mock.ExpectQuery(`SELECT id FROM inbound_webhook_events WHERE id = ANY\(\$1\)`).
+	// The marker the ingest reads back lives in the payload, not a column.
+	mock.ExpectQuery(`FROM inbound_webhook_events WHERE id = ANY\(\$1\)`).
 		WithArgs(`{"a","b","c"}`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("b"))
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "type", "source", "integration_id", "recipient_email", "message_id", "timestamp",
+			"raw_payload", "bounce_type", "bounce_category", "bounce_diagnostic", "complaint_feedback_type",
+		}).AddRow("b", "delivered", "unione", "delivery-events", "player@example.com", "msg-1",
+			at, `{"effects_applied": true}`, nil, nil, nil, nil))
 
-	existing, err := repo.GetExistingIDs(ctx, ws, ids)
+	existing, err := repo.GetEventsByIDs(ctx, ws, ids)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]bool{"b": true}, existing)
+	require.Len(t, existing, 1)
+	event := existing["b"]
+	require.NotNil(t, event)
+	assert.Equal(t, domain.EmailEventDelivered, event.Type)
+	assert.Equal(t, domain.WebhookSource("unione"), event.Source)
+	require.NotNil(t, event.MessageID)
+	assert.Equal(t, "msg-1", *event.MessageID)
+	assert.Equal(t, `{"effects_applied": true}`, event.RawPayload)
+}
+
+func TestInboundWebhookEventRepository_StoreEventsReturningInserted(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
+	ctx := context.Background()
+	ws := "ws-1"
+
+	messageID := "msg-1"
+	events := []*domain.InboundWebhookEvent{
+		domain.NewInboundWebhookEvent("a", domain.EmailEventDelivered, "unione", "delivery-events",
+			"player@example.com", &messageID, time.Now().UTC(), `{}`),
+		domain.NewInboundWebhookEvent("b", domain.EmailEventBounce, "unione", "delivery-events",
+			"other@example.com", &messageID, time.Now().UTC(), `{}`),
+	}
+
+	// Only the first row comes back: the second conflicted, so its effects must
+	// not be applied by the caller that lost the race.
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
+	mock.ExpectQuery(`ON CONFLICT DO NOTHING RETURNING id`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("a"))
+
+	inserted, err := repo.StoreEventsReturningInserted(ctx, ws, events)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"a": true}, inserted)
+}
+
+func TestInboundWebhookEventRepository_MarkDeliveryEventEffectsApplied(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(StringArrayConverter{}))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
+	ctx := context.Background()
+	ws := "ws-1"
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
+	mock.ExpectExec(`jsonb_set\(raw_payload::jsonb, '\{effects_applied\}', 'true'::jsonb, true\)`).
+		WithArgs(`{"a","b"}`).
+		WillReturnResult(sqlmock.NewResult(0, 2))
+
+	err = repo.MarkDeliveryEventEffectsApplied(ctx, ws, []string{"a", "b"})
+	require.NoError(t, err)
 }
 
 func TestDeliverabilityRepository_DailyStats(t *testing.T) {

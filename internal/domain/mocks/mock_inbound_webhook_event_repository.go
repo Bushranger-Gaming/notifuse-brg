@@ -64,19 +64,19 @@ func (mr *MockInboundWebhookEventRepositoryMockRecorder) DeleteForEmail(arg0, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteForEmail", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).DeleteForEmail), arg0, arg1, arg2)
 }
 
-// GetExistingIDs mocks base method.
-func (m *MockInboundWebhookEventRepository) GetExistingIDs(arg0 context.Context, arg1 string, arg2 []string) (map[string]bool, error) {
+// GetEventsByIDs mocks base method.
+func (m *MockInboundWebhookEventRepository) GetEventsByIDs(arg0 context.Context, arg1 string, arg2 []string) (map[string]*domain.InboundWebhookEvent, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetExistingIDs", arg0, arg1, arg2)
-	ret0, _ := ret[0].(map[string]bool)
+	ret := m.ctrl.Call(m, "GetEventsByIDs", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[string]*domain.InboundWebhookEvent)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// GetExistingIDs indicates an expected call of GetExistingIDs.
-func (mr *MockInboundWebhookEventRepositoryMockRecorder) GetExistingIDs(arg0, arg1, arg2 interface{}) *gomock.Call {
+// GetEventsByIDs indicates an expected call of GetEventsByIDs.
+func (mr *MockInboundWebhookEventRepositoryMockRecorder) GetEventsByIDs(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetExistingIDs", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).GetExistingIDs), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetEventsByIDs", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).GetEventsByIDs), arg0, arg1, arg2)
 }
 
 // ListEvents mocks base method.
@@ -94,6 +94,20 @@ func (mr *MockInboundWebhookEventRepositoryMockRecorder) ListEvents(arg0, arg1, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListEvents", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).ListEvents), arg0, arg1, arg2)
 }
 
+// MarkDeliveryEventEffectsApplied mocks base method.
+func (m *MockInboundWebhookEventRepository) MarkDeliveryEventEffectsApplied(arg0 context.Context, arg1 string, arg2 []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkDeliveryEventEffectsApplied", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// MarkDeliveryEventEffectsApplied indicates an expected call of MarkDeliveryEventEffectsApplied.
+func (mr *MockInboundWebhookEventRepositoryMockRecorder) MarkDeliveryEventEffectsApplied(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkDeliveryEventEffectsApplied", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).MarkDeliveryEventEffectsApplied), arg0, arg1, arg2)
+}
+
 // StoreEvents mocks base method.
 func (m *MockInboundWebhookEventRepository) StoreEvents(arg0 context.Context, arg1 string, arg2 []*domain.InboundWebhookEvent) error {
 	m.ctrl.T.Helper()
@@ -106,6 +120,21 @@ func (m *MockInboundWebhookEventRepository) StoreEvents(arg0 context.Context, ar
 func (mr *MockInboundWebhookEventRepositoryMockRecorder) StoreEvents(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StoreEvents", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).StoreEvents), arg0, arg1, arg2)
+}
+
+// StoreEventsReturningInserted mocks base method.
+func (m *MockInboundWebhookEventRepository) StoreEventsReturningInserted(arg0 context.Context, arg1 string, arg2 []*domain.InboundWebhookEvent) (map[string]bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StoreEventsReturningInserted", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[string]bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StoreEventsReturningInserted indicates an expected call of StoreEventsReturningInserted.
+func (mr *MockInboundWebhookEventRepositoryMockRecorder) StoreEventsReturningInserted(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StoreEventsReturningInserted", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).StoreEventsReturningInserted), arg0, arg1, arg2)
 }
 
 // StoreReplyEvent mocks base method.

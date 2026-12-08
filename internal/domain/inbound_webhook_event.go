@@ -300,9 +300,22 @@ type InboundWebhookEventRepository interface {
 	// payload are cleared and the rows stay.
 	DeleteForEmail(ctx context.Context, workspaceID, email string) error
 
-	// GetExistingIDs reports which of ids name a stored event, so an ingest can
-	// tell a replayed provider event from a new one before applying effects.
-	GetExistingIDs(ctx context.Context, workspaceID string, ids []string) (map[string]bool, error)
+	// StoreEventsReturningInserted stores events like StoreEvents and reports
+	// which of their ids were newly inserted. An event that conflicts — a
+	// replayed ingest event on the primary key, a retried reply on the dedup
+	// index — returns no row and is reported absent, so exactly one of two
+	// concurrent callers of a batch learns it won and applies the effects.
+	StoreEventsReturningInserted(ctx context.Context, workspaceID string, events []*InboundWebhookEvent) (map[string]bool, error)
+
+	// GetEventsByIDs returns the stored events named by ids that exist, so an
+	// ingest can tell a replayed provider event from a new one and read back
+	// whether the replayed one's effects were applied.
+	GetEventsByIDs(ctx context.Context, workspaceID string, ids []string) (map[string]*InboundWebhookEvent, error)
+
+	// MarkDeliveryEventEffectsApplied sets the effects_applied marker in the
+	// stored payload of the named ingested delivery events, so a replay knows
+	// their effects landed and must not apply them again.
+	MarkDeliveryEventEffectsApplied(ctx context.Context, workspaceID string, ids []string) error
 
 	// CountConsecutiveSoftBounces returns, for each given recipient email, the
 	// number of countable soft-bounce events recorded since that email's last

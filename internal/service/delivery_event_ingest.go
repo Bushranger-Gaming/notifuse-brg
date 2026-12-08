@@ -96,23 +96,33 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 	for _, p := range pending {
 		ids = append(ids, p.id)
 	}
-	stored, err := s.repo.GetExistingIDs(ctx, workspaceID, ids)
+	stored, err := s.repo.GetEventsByIDs(ctx, workspaceID, ids)
 	if err != nil {
 		tracing.MarkSpanError(ctx, err)
 		return nil, fmt.Errorf("failed to look up stored delivery events: %w", err)
 	}
 
 	var fresh []pendingEvent
+	// unapplied holds replayed events whose effects never landed: a request that
+	// failed between the insert and the effects leaves its rows stored but
+	// unmarked, and the replay of such an event is the retry that applies them.
+	// Re-applying is safe anyway — every effect is idempotent — which is also
+	// why rows stored before the marker existed can be re-applied once.
+	var unapplied []*domain.InboundWebhookEvent
 	for _, p := range pending {
-		if stored[p.id] {
+		if existing, ok := stored[p.id]; ok {
 			counts.Duplicate++
+			if !deliveryEventEffectsApplied(existing.RawPayload) {
+				unapplied = append(unapplied, existing)
+			}
 			continue
 		}
 		fresh = append(fresh, p)
 	}
 
 	// Match every fresh event to the message it reports on. A miss is counted,
-	// never guessed at.
+	// never guessed at. The match itself is not a success yet: an event that
+	// loses the insert race below is a duplicate, not a match.
 	toStore := make([]*domain.InboundWebhookEvent, 0, len(fresh))
 	for _, p := range fresh {
 		matched, err := s.matchDeliveryEvent(ctx, workspaceID, p.reported)
@@ -124,23 +134,50 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 			counts.Unmatched++
 			continue
 		}
-		counts.Matched++
 		toStore = append(toStore, deliveryEventToStored(p.reported, p.id, matched))
 	}
 
+	// Store and apply in one step per event: the insert reports which rows this
+	// request actually inserted, and only those take the effects — so two
+	// concurrent requests carrying the same event cannot both apply them. The
+	// effects path writes through its own repositories and cannot join the
+	// insert's transaction, so the pairing is recorded in the stored payload
+	// instead: a request that dies between the insert and the effects leaves the
+	// marker unset, and the retry applies them then.
+	applied := unapplied
 	if len(toStore) > 0 {
-		if err := s.repo.StoreEvents(ctx, workspaceID, toStore); err != nil {
+		inserted, err := s.repo.StoreEventsReturningInserted(ctx, workspaceID, toStore)
+		if err != nil {
 			tracing.MarkSpanError(ctx, err)
 			return nil, fmt.Errorf("failed to store delivery events: %w", err)
 		}
+		for _, event := range toStore {
+			if inserted[event.ID] {
+				counts.Matched++
+				applied = append(applied, event)
+			} else {
+				counts.Duplicate++
+			}
+		}
+	}
+
+	if len(applied) > 0 {
 		// The bounce strings are hardbounce/softbounce, which the SMTP provider
 		// kind classifies exactly as the ingest types mean them. Soft bounces are
 		// recorded only: the sync job that reports them runs its own soft-bounce
 		// rule, so the threshold the built-in providers' webhooks count must not
 		// fire under it.
-		if err := s.applyStoredEvents(ctx, workspaceID, toStore, domain.EmailProviderKindSMTP, false); err != nil {
+		if err := s.applyStoredEvents(ctx, workspaceID, applied, domain.EmailProviderKindSMTP, false); err != nil {
 			tracing.MarkSpanError(ctx, err)
 			return nil, err
+		}
+		appliedIDs := make([]string, 0, len(applied))
+		for _, event := range applied {
+			appliedIDs = append(appliedIDs, event.ID)
+		}
+		if err := s.repo.MarkDeliveryEventEffectsApplied(ctx, workspaceID, appliedIDs); err != nil {
+			tracing.MarkSpanError(ctx, err)
+			return nil, fmt.Errorf("failed to mark delivery events applied: %w", err)
 		}
 	}
 
@@ -152,6 +189,20 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 		Info("Ingested delivery events")
 
 	return counts, nil
+}
+
+// deliveryEventEffectsApplied reads the effects_applied marker out of a stored
+// event's payload. Absent (a row stored before the marker existed) reads as
+// false: the effects are idempotent, so applying them once more is the safe
+// reading of a row whose state is unknown.
+func deliveryEventEffectsApplied(rawPayload string) bool {
+	var payload struct {
+		EffectsApplied *bool `json:"effects_applied"`
+	}
+	if err := json.Unmarshal([]byte(rawPayload), &payload); err != nil {
+		return false
+	}
+	return payload.EffectsApplied != nil && *payload.EffectsApplied
 }
 
 // deliveryEventID derives the stored event's id from the provider's own event id, so
@@ -257,6 +308,9 @@ func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, match
 		"sent_from":         reported.SentFrom,
 		"reason":            reported.Reason,
 		"matched_message":   matched.ID,
+		// Set true by MarkDeliveryEventEffectsApplied once the effects have
+		// landed; a replay of an event whose marker is unset applies them.
+		"effects_applied": false,
 	})
 
 	event := domain.NewInboundWebhookEvent(
