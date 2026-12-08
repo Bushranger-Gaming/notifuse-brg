@@ -255,7 +255,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
   )
 
   // Column budget: at 1440 px the content area is about 1140 px wide, and the columns shown there
-  // (expand, name, status, trigger, list, enrolled, active, actions) add up to about 1120, so the
+  // (expand, name, status, trigger, list, enrolled, active, actions) add up to about 1070, so the
   // table fits without scrolling. The other stats, sender and updated join from 1600 px (xxl). No
   // column is fixed: sticky cells over a scrolling table let the cells underneath show through.
   const columns: ColumnsType<Automation> = [
@@ -265,11 +265,11 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       title: t`Name`,
       dataIndex: 'name',
       key: 'name',
-      width: 320,
+      width: 300,
       render: (_: unknown, record: Automation) => (
-        <div style={{ width: 296 }}>
+        <div style={{ width: 276 }}>
           <Tooltip title={record.name} placement="topLeft">
-            <Text strong ellipsis style={{ display: 'block', maxWidth: 296 }}>
+            <Text strong ellipsis style={{ display: 'block', maxWidth: 276 }}>
               {record.name}
             </Text>
           </Tooltip>
@@ -296,7 +296,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     {
       title: t`Trigger`,
       key: 'trigger',
-      width: 200,
+      width: 170,
       responsive: ['md'],
       render: (_: unknown, record: Automation) => triggerDisplay(record)
     },
