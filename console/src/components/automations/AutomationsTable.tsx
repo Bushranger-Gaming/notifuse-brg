@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Table, Badge, Button, Tooltip, Popconfirm, Tag, Space, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCirclePause, faTrashCan, faPenToSquare, faChartLine } from '@fortawesome/free-regular-svg-icons'
+import { faCirclePause, faTrashCan, faPenToSquare, faChartBar } from '@fortawesome/free-regular-svg-icons'
 import { useLingui } from '@lingui/react/macro'
 import dayjs from '../../lib/dayjs'
 import { AutomationFlowViewer } from './AutomationFlowViewer'
@@ -194,7 +194,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           type="text"
           size="small"
           aria-label={t`Stats`}
-          icon={<FontAwesomeIcon icon={faChartLine} style={{ opacity: 0.7 }} />}
+          icon={<FontAwesomeIcon icon={faChartBar} style={{ opacity: 0.7 }} />}
           onClick={() => onStats(automation)}
           data-testid="automation-stats-button"
         />
