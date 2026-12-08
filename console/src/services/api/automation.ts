@@ -243,6 +243,10 @@ export interface Automation {
   name: string
   status: AutomationStatus
   list_id: string
+  // One optional grouping for the list page; empty means none.
+  category?: string
+  // Short lowercase labels, normalised on save (trim, lowercase, dedupe).
+  tags?: string[]
   exit_on_reply?: boolean // Stop the journey when the contact replies (requires inbound reply setup at the ESP)
   trigger?: TimelineTriggerConfig
   trigger_sql?: string
@@ -285,11 +289,33 @@ export interface NodeExecution {
   error?: string
 }
 
+// The list's category filter value that selects automations with no category. A
+// category is free text, so the sentinel cannot collide with a real one.
+export const NO_CATEGORY_FILTER = '__none__'
+
+// One row of the list answer's categories: a distinct category of the workspace's
+// automations with its count. The empty category means "no category".
+export interface AutomationCategoryCount {
+  category: string
+  count: number
+}
+
+// One row of the list answer's tags: a distinct tag of the workspace's automations
+// with its count.
+export interface AutomationTagCount {
+  tag: string
+  count: number
+}
+
 // API Request types
 export interface ListAutomationsRequest {
   workspace_id: string
   status?: AutomationStatus[]
   list_id?: string
+  q?: string
+  category?: string
+  tags?: string[]
+  sort?: string
   limit?: number
   offset?: number
 }
@@ -297,6 +323,10 @@ export interface ListAutomationsRequest {
 export interface ListAutomationsResponse {
   automations: Automation[]
   total: number
+  categories: AutomationCategoryCount[]
+  // The workspace's distinct tags with their counts, like categories an unfiltered
+  // aggregate: the tags filter offers what exists, not just this page's rows.
+  tags: AutomationTagCount[]
 }
 
 export interface GetAutomationRequest {
@@ -388,6 +418,13 @@ export const automationApi = {
       params.status.forEach((s) => searchParams.append('status', s))
     }
     if (params.list_id) searchParams.append('list_id', params.list_id)
+    if (params.q) searchParams.append('q', params.q)
+    if (params.category) searchParams.append('category', params.category)
+    if (params.tags && params.tags.length > 0) {
+      // Repeated parameter: the server reads every tags= value.
+      params.tags.forEach((tag) => searchParams.append('tags', tag))
+    }
+    if (params.sort) searchParams.append('sort', params.sort)
     if (params.limit) searchParams.append('limit', params.limit.toString())
     if (params.offset) searchParams.append('offset', params.offset.toString())
 

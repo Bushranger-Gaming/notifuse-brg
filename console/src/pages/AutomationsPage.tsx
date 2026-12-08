@@ -1,23 +1,64 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Row, Col, Typography, Space, App, Empty, Pagination } from 'antd'
-import { useParams } from '@tanstack/react-router'
-import { useState } from 'react'
-import { PlusOutlined } from '@ant-design/icons'
+import {
+  Row,
+  Col,
+  Typography,
+  Space,
+  App,
+  Empty,
+  Pagination,
+  Input,
+  Select,
+  Switch,
+  Segmented,
+  Collapse,
+  Tooltip
+} from 'antd'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { PlusOutlined, TableOutlined, AppstoreOutlined } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
 import { ApiError } from '../services/api/errors'
-import { automationApi, Automation } from '../services/api/automation'
+import {
+  automationApi,
+  Automation,
+  AutomationStatus,
+  NO_CATEGORY_FILTER
+} from '../services/api/automation'
 import { listsApi } from '../services/api/list'
 import { listSegments } from '../services/api/segment'
 import { templatesApi } from '../services/api/template'
 import { useWorkspacePermissions, useAuth } from '../contexts/AuthContext'
+import { workspaceAutomationsRoute } from '../router'
 import { AutomationCard } from '../components/automations/AutomationCard'
+import { AutomationsTable } from '../components/automations/AutomationsTable'
 import { UpsertAutomationDrawer } from '../components/automations/UpsertAutomationDrawer'
 
-const { Title } = Typography
+const { Title, Text } = Typography
+
+// The card/table choice is remembered per browser. The URL can still override it, so a
+// link someone shares opens the view they meant to share.
+const VIEW_STORAGE_KEY = 'notifuse.automations.view'
+const SEARCH_DEBOUNCE_MS = 300
+const DEFAULT_PAGE_SIZE = 50
+const PAGE_SIZE_OPTIONS = [25, 50, 100]
+
+// The sort dropdown's options, on the API's whitelist. The empty value is the default
+// order (created_at DESC) the list has always had.
+const SORT_OPTIONS: { value: string; labelKey: 'newest' | 'nameAsc' | 'nameDesc' | 'updatedDesc' | 'updatedAsc' | 'status' }[] = [
+  { value: '', labelKey: 'newest' },
+  { value: 'name:asc', labelKey: 'nameAsc' },
+  { value: 'name:desc', labelKey: 'nameDesc' },
+  { value: 'updated_at:desc', labelKey: 'updatedDesc' },
+  { value: 'updated_at:asc', labelKey: 'updatedAsc' },
+  { value: 'status:asc', labelKey: 'status' }
+]
 
 export function AutomationsPage() {
   const { t } = useLingui()
   const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId' })
+  const search = useSearch({ from: workspaceAutomationsRoute.id })
+  const navigate = useNavigate()
   const { permissions } = useWorkspacePermissions(workspaceId)
   const { workspaces } = useAuth()
   const queryClient = useQueryClient()
@@ -26,11 +67,67 @@ export function AutomationsPage() {
   // Get current workspace
   const currentWorkspace = workspaces.find((w) => w.id === workspaceId)
 
+  // The filters, sort and pagination live in the URL, so a filtered view can be shared
+  // as a link and survives a reload.
+  const q = search.q || ''
+  // The URL is user-editable: keep only real statuses, so a hand-typed value never reaches the API.
+  const statusFilter: AutomationStatus[] = (search.status || []).filter(
+    (s): s is AutomationStatus => s === 'draft' || s === 'live' || s === 'paused'
+  )
+  const categoryFilter = search.category || ''
+  const tagsFilter = search.tags || []
+  const sort = search.sort || ''
+  const currentPage = search.page || 1
+  const pageSize = search.pageSize || DEFAULT_PAGE_SIZE
+  const groupByCategory = search.group === true
+
+  // The search box keeps its own immediate state and reaches the URL (and so the query)
+  // after a short debounce; every other filter writes straight through.
+  const [searchInput, setSearchInput] = useState(q)
+  useEffect(() => {
+    setSearchInput(q)
+  }, [q])
+  useEffect(() => {
+    if (searchInput === q) return
+    const timer = setTimeout(() => {
+      navigate({
+        to: '.',
+        search: (prev: Record<string, unknown>) => ({ ...prev, q: searchInput || undefined, page: undefined }),
+        replace: true
+      })
+    }, SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [searchInput, q, navigate])
+
+  // The view toggle: the URL wins whenever it names a view, and only a URL with no
+  // view falls back to what this browser chose last time, or the table.
+  const [view, setView] = useState<'table' | 'cards'>(() =>
+    search.view === 'cards' ? 'cards' : 'table'
+  )
+  useEffect(() => {
+    setView(
+      search.view ?? (window.localStorage.getItem(VIEW_STORAGE_KEY) === 'cards' ? 'cards' : 'table')
+    )
+  }, [search.view])
+
+  const setUrlSearch = (patch: Record<string, unknown>) => {
+    navigate({
+      to: '.',
+      search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }),
+      replace: true
+    })
+  }
+
+  const changeView = (next: 'table' | 'cards') => {
+    setView(next)
+    window.localStorage.setItem(VIEW_STORAGE_KEY, next)
+    // The choice goes to the URL explicitly, table included: a link shared from the
+    // table view opens the table even for a browser that remembers cards.
+    setUrlSearch({ view: next })
+  }
+
   // State for editing automation
   const [editingAutomation, setEditingAutomation] = useState<Automation | undefined>(undefined)
-
-  const [currentPage, setCurrentPage] = useState(1)
-  const pageSize = 10
 
   // Fetch automations
   const {
@@ -38,12 +135,17 @@ export function AutomationsPage() {
     isLoading: isLoadingAutomations,
     error: automationsError
   } = useQuery({
-    queryKey: ['automations', workspaceId, currentPage, pageSize],
+    queryKey: ['automations', workspaceId, q, statusFilter, categoryFilter, tagsFilter, sort, currentPage, pageSize],
     queryFn: () =>
       automationApi.list({
         workspace_id: workspaceId,
         limit: pageSize,
-        offset: (currentPage - 1) * pageSize
+        offset: (currentPage - 1) * pageSize,
+        ...(q ? { q } : {}),
+        ...(statusFilter.length > 0 ? { status: statusFilter } : {}),
+        ...(categoryFilter ? { category: categoryFilter } : {}),
+        ...(tagsFilter.length > 0 ? { tags: tagsFilter } : {}),
+        ...(sort ? { sort } : {})
       }),
     enabled: !!workspaceId
   })
@@ -75,9 +177,26 @@ export function AutomationsPage() {
 
   const automations = automationsData?.automations || []
   const totalAutomations = automationsData?.total || 0
+  const categories = automationsData?.categories || []
+  const tagCounts = automationsData?.tags || []
   const lists = listsData?.lists || []
   const segments = segmentsData?.segments || []
   const templates = templatesData?.templates || []
+
+  // The sender column resolves sender ids against the workspace's email providers.
+  const senders = useMemo(() => {
+    const all = (currentWorkspace?.integrations || []).flatMap((i) => i.email_provider?.senders || [])
+    return all
+  }, [currentWorkspace])
+
+  // The tags filter offers the workspace's distinct tags (a server-side aggregate over
+  // every non-deleted automation, not just the loaded page) plus any already selected —
+  // a shared link can name a tag no automation carries any more.
+  const tagOptions = useMemo(() => {
+    const tags = new Set<string>(tagsFilter)
+    for (const entry of tagCounts) tags.add(entry.tag)
+    return Array.from(tags).sort()
+  }, [tagCounts, tagsFilter])
 
   // Handle activate automation
   const handleActivate = async (automation: Automation) => {
@@ -139,11 +258,63 @@ export function AutomationsPage() {
   }
 
   // Handle page change
-  const handlePageChange = (page: number) => {
-    setCurrentPage(page)
+  const handlePageChange = (page: number, size: number) => {
+    setUrlSearch({ page: page > 1 ? page : undefined, pageSize: size !== DEFAULT_PAGE_SIZE ? size : undefined })
     // Scroll to top smoothly
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+
+  const categoryOptions = categories.map((c) => ({
+    value: c.category === '' ? NO_CATEGORY_FILTER : c.category,
+    label:
+      c.category === ''
+        ? t`No category (${c.count})`
+        : t`${c.category} (${c.count})`
+  }))
+
+  const sortLabels: Record<string, string> = {
+    newest: t`Newest first`,
+    nameAsc: t`Name (A to Z)`,
+    nameDesc: t`Name (Z to A)`,
+    updatedDesc: t`Recently updated`,
+    updatedAsc: t`Least recently updated`,
+    status: t`Status`
+  }
+
+  // Grouping by category happens over the loaded page's rows: the sections carry their
+  // counts from what is visible, and automations without a category go last.
+  const groupedSections = useMemo(() => {
+    if (!groupByCategory) return []
+    const groups = new Map<string, Automation[]>()
+    for (const automation of automations) {
+      const key = automation.category || ''
+      const bucket = groups.get(key) || []
+      bucket.push(automation)
+      groups.set(key, bucket)
+    }
+    return Array.from(groups.entries()).sort((a, b) => {
+      if (a[0] === '') return 1
+      if (b[0] === '') return -1
+      return a[0].localeCompare(b[0])
+    })
+  }, [automations, groupByCategory])
+
+  const tableProps = {
+    automations,
+    lists,
+    segments,
+    templates,
+    senders,
+    permissions,
+    workspaceId,
+    loading: isLoadingAutomations,
+    onActivate: handleActivate,
+    onPause: handlePause,
+    onDelete: handleDelete,
+    onEdit: handleEdit
+  }
+
+  const categorySuggestions = categories.map((c) => c.category).filter((c) => c !== '')
 
   if (automationsError) {
     return (
@@ -156,9 +327,9 @@ export function AutomationsPage() {
 
   return (
     <div>
-      <Row justify="space-between" align="middle" className="mb-6">
+      <Row justify="space-between" align="middle" gutter={[8, 8]} className="mb-6">
         <Col>
-          <Title level={4} style={{ margin: 0 }}>
+          <Title level={4} style={{ margin: 0, whiteSpace: 'nowrap' }}>
             {t`Automations`}
           </Title>
         </Col>
@@ -170,6 +341,7 @@ export function AutomationsPage() {
                 lists={lists}
                 segments={segments}
                 templates={templates}
+                categories={categorySuggestions}
                 buttonProps={{
                   type: 'primary',
                   icon: <PlusOutlined />,
@@ -182,29 +354,112 @@ export function AutomationsPage() {
         </Col>
       </Row>
 
+      {/* Toolbar: search, filters, sort, grouping and the view toggle. Every change is
+          a URL change, so the state is shareable and survives a reload. */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Input.Search
+          allowClear
+          placeholder={t`Search automations`}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          style={{ width: '100%', maxWidth: 240 }}
+          data-testid="automations-search"
+        />
+        <Select
+          mode="multiple"
+          allowClear
+          placeholder={t`Status`}
+          value={statusFilter}
+          onChange={(value: string[]) =>
+            setUrlSearch({ status: value.length > 0 ? value : undefined, page: undefined })
+          }
+          options={[
+            { value: 'live', label: t`Live` },
+            { value: 'paused', label: t`Paused` },
+            { value: 'draft', label: t`Draft` }
+          ]}
+          style={{ minWidth: 140 }}
+          data-testid="automations-status-filter"
+        />
+        <Select
+          allowClear
+          placeholder={t`Category`}
+          value={categoryFilter || undefined}
+          onChange={(value?: string) =>
+            setUrlSearch({ category: value || undefined, page: undefined })
+          }
+          options={categoryOptions}
+          style={{ minWidth: 160 }}
+          data-testid="automations-category-filter"
+        />
+        <Select
+          mode="multiple"
+          allowClear
+          placeholder={t`Tags`}
+          value={tagsFilter}
+          onChange={(value: string[]) =>
+            setUrlSearch({ tags: value.length > 0 ? value : undefined, page: undefined })
+          }
+          options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
+          style={{ minWidth: 140 }}
+          data-testid="automations-tags-filter"
+        />
+        <Select
+          value={sort}
+          onChange={(value: string) => setUrlSearch({ sort: value || undefined })}
+          options={SORT_OPTIONS.map((option) => ({
+            value: option.value,
+            label: sortLabels[option.labelKey]
+          }))}
+          style={{ width: 190 }}
+          data-testid="automations-sort"
+        />
+        <Tooltip title={t`Group by category`}>
+          <span className="flex items-center gap-2 whitespace-nowrap">
+            <Text type="secondary">{t`Group by category`}</Text>
+            <Switch
+              checked={groupByCategory}
+              onChange={(checked: boolean) => setUrlSearch({ group: checked || undefined })}
+              data-testid="automations-group"
+            />
+          </span>
+        </Tooltip>
+        <Segmented
+          value={view}
+          onChange={(value) => changeView(value as 'table' | 'cards')}
+          options={[
+            { value: 'table', icon: <TableOutlined />, label: t`Table` },
+            { value: 'cards', icon: <AppstoreOutlined />, label: t`Cards` }
+          ]}
+          data-testid="automations-view-toggle"
+        />
+      </div>
+
       {isLoadingAutomations ? (
         <div className="text-center py-12 text-gray-500">{t`Loading automations...`}</div>
       ) : automations.length === 0 ? (
-        <Empty
-          description={t`No automations yet`}
-          className="py-12"
-        >
-          {currentWorkspace && (
-            <UpsertAutomationDrawer
-              workspace={currentWorkspace}
-              lists={lists}
-              segments={segments}
-              templates={templates}
-              buttonProps={{
-                type: 'primary',
-                icon: <PlusOutlined />,
-                disabled: !permissions?.automations?.write
-              }}
-              buttonContent={t`Create your first automation`}
-            />
-          )}
-        </Empty>
-      ) : (
+        totalAutomations === 0 && !q && statusFilter.length === 0 && !categoryFilter && tagsFilter.length === 0 ? (
+          <Empty description={t`No automations yet`} className="py-12">
+            {currentWorkspace && (
+              <UpsertAutomationDrawer
+                workspace={currentWorkspace}
+                lists={lists}
+                segments={segments}
+                templates={templates}
+                categories={categorySuggestions}
+                buttonProps={{
+                  type: 'primary',
+                  icon: <PlusOutlined />,
+                  disabled: !permissions?.automations?.write
+                }}
+                buttonContent={t`Create your first automation`}
+              />
+            )}
+          </Empty>
+        ) : (
+          <Empty description={t`No automations found`} className="py-12" />
+        )
+      ) : view === 'cards' ? (
         <>
           {automations.map((automation) => (
             <AutomationCard
@@ -220,20 +475,35 @@ export function AutomationsPage() {
               onEdit={handleEdit}
             />
           ))}
-
-          {totalAutomations > pageSize && (
-            <div className="flex justify-center mt-6">
-              <Pagination
-                current={currentPage}
-                total={totalAutomations}
-                pageSize={pageSize}
-                onChange={handlePageChange}
-                showSizeChanger={false}
-                showTotal={(total, range) => t`${range[0]}-${range[1]} of ${total} automations`}
-              />
-            </div>
-          )}
         </>
+      ) : groupByCategory ? (
+        <Collapse
+          defaultActiveKey={groupedSections.map(([category]) => category)}
+          items={groupedSections.map(([category, rows]) => ({
+            key: category,
+            label:
+              category === ''
+                ? t`No category (${rows.length})`
+                : t`${category} (${rows.length})`,
+            children: <AutomationsTable {...tableProps} automations={rows} />
+          }))}
+        />
+      ) : (
+        <AutomationsTable {...tableProps} />
+      )}
+
+      {totalAutomations > 0 && (
+        <div className="flex justify-center mt-6">
+          <Pagination
+            current={currentPage}
+            total={totalAutomations}
+            pageSize={pageSize}
+            onChange={handlePageChange}
+            showSizeChanger
+            pageSizeOptions={PAGE_SIZE_OPTIONS.map((size) => String(size))}
+            showTotal={(total, range) => t`${range[0]}-${range[1]} of ${total} automations`}
+          />
+        </div>
       )}
 
       {/* Edit Automation Drawer (controlled) */}
@@ -244,6 +514,7 @@ export function AutomationsPage() {
           lists={lists}
           segments={segments}
           templates={templates}
+          categories={categorySuggestions}
           open={!!editingAutomation}
           onOpenChange={(open) => {
             if (!open) handleEditClose()

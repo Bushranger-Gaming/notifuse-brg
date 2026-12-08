@@ -2455,3 +2455,227 @@ func TestAutomationService_Update_OmittedListIDKeepsTheStoredList(t *testing.T) 
 		assert.Empty(t, persisted.ListID)
 	})
 }
+
+func TestAutomationService_List_PassesTheNewFiltersThrough(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockAutomationRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+
+	service := NewAutomationService(mockRepo, mockAuthService, nil, mockLogger, false)
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+
+	filter := domain.AutomationFilter{
+		Q:        "cross-sell",
+		Category: domain.AutomationNoCategory,
+		Tags:     []string{"on-hold", "bitstarz"},
+		Sort:     "name:asc",
+		Limit:    25,
+		Offset:   50,
+	}
+
+	userWorkspace := &domain.UserWorkspace{
+		UserID:      "user-123",
+		WorkspaceID: workspaceID,
+		Role:        "admin",
+		Permissions: domain.FullPermissions,
+	}
+	mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+
+	// The filter reaches the repository unchanged: a dropped q or category would
+	// silently answer the unfiltered list.
+	mockRepo.EXPECT().List(ctx, workspaceID, filter).Return(nil, 0, nil)
+
+	_, _, err := service.List(ctx, workspaceID, filter)
+	assert.NoError(t, err)
+}
+
+func TestAutomationService_ListCategories(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockAutomationRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+
+	service := NewAutomationService(mockRepo, mockAuthService, nil, mockLogger, false)
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+
+	userWorkspace := &domain.UserWorkspace{
+		UserID:      "user-123",
+		WorkspaceID: workspaceID,
+		Role:        "admin",
+		Permissions: domain.FullPermissions,
+	}
+
+	t.Run("answers the repository aggregate", func(t *testing.T) {
+		expected := []domain.AutomationCategoryCount{
+			{Category: "Welcome", Count: 5},
+			{Category: "", Count: 2},
+		}
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockRepo.EXPECT().ListCategories(ctx, workspaceID).Return(expected, nil)
+
+		categories, err := service.ListCategories(ctx, workspaceID)
+		assert.NoError(t, err)
+		assert.Equal(t, expected, categories)
+	})
+
+	t.Run("read permission is required", func(t *testing.T) {
+		readOnly := &domain.UserWorkspace{
+			UserID:      "user-123",
+			WorkspaceID: workspaceID,
+			Role:        "member",
+			Permissions: domain.UserPermissions{},
+		}
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, readOnly, nil)
+
+		_, err := service.ListCategories(ctx, workspaceID)
+		assert.Error(t, err)
+	})
+}
+
+func TestAutomationService_ListTags(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockAutomationRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+
+	service := NewAutomationService(mockRepo, mockAuthService, nil, mockLogger, false)
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+
+	userWorkspace := &domain.UserWorkspace{
+		UserID:      "user-123",
+		WorkspaceID: workspaceID,
+		Role:        "admin",
+		Permissions: domain.FullPermissions,
+	}
+
+	t.Run("answers the repository aggregate", func(t *testing.T) {
+		expected := []domain.AutomationTagCount{
+			{Tag: "on-hold", Count: 5},
+			{Tag: "bitstarz", Count: 3},
+		}
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockRepo.EXPECT().ListTags(ctx, workspaceID).Return(expected, nil)
+
+		tags, err := service.ListTags(ctx, workspaceID)
+		assert.NoError(t, err)
+		assert.Equal(t, expected, tags)
+	})
+
+	t.Run("read permission is required", func(t *testing.T) {
+		readOnly := &domain.UserWorkspace{
+			UserID:      "user-123",
+			WorkspaceID: workspaceID,
+			Role:        "member",
+			Permissions: domain.UserPermissions{},
+		}
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, readOnly, nil)
+
+		_, err := service.ListTags(ctx, workspaceID)
+		assert.Error(t, err)
+	})
+}
+
+func TestAutomationService_Update_OmittedCategoryAndTagsKeepTheStoredGrouping(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockAutomationRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+
+	service := NewAutomationService(mockRepo, mockAuthService, nil, mockLogger, false)
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+
+	stored := createTestAutomationService("auto-123", workspaceID)
+	stored.Category = "Cross-sell"
+	stored.Tags = []string{"bitstarz", "on-hold"}
+
+	userWorkspace := &domain.UserWorkspace{
+		UserID:      "user-123",
+		WorkspaceID: workspaceID,
+		Role:        "admin",
+		Permissions: domain.FullPermissions,
+	}
+
+	updateFrom := func(t *testing.T, classification string) *domain.Automation {
+		t.Helper()
+		body := `{
+			"workspace_id": "workspace-123",
+			"automation": {
+				"id": "auto-123",
+				"workspace_id": "workspace-123",
+				"name": "Renamed from a script",
+				"status": "draft",
+				"trigger": {"event_kind": "email.opened", "frequency": "once"}` + classification + `
+			}
+		}`
+		req := decodeUpdateAutomationRequest(t, body)
+		require.NoError(t, req.Validate())
+
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockRepo.EXPECT().GetByID(ctx, workspaceID, "auto-123").Return(stored, nil)
+
+		var persisted *domain.Automation
+		mockRepo.EXPECT().
+			UpdateIfStatus(ctx, workspaceID, gomock.Any(), domain.AutomationStatusDraft).
+			DoAndReturn(func(_ context.Context, _ string, a *domain.Automation, _ domain.AutomationStatus) (bool, error) {
+				persisted = a
+				return true, nil
+			})
+
+		require.NoError(t, service.Update(ctx, workspaceID, req.Automation))
+		require.NotNil(t, persisted)
+		return persisted
+	}
+
+	t.Run("a body naming neither keeps the stored category and tags", func(t *testing.T) {
+		persisted := updateFrom(t, "")
+		assert.Equal(t, "Cross-sell", persisted.Category)
+		assert.Equal(t, []string{"bitstarz", "on-hold"}, persisted.Tags)
+		assert.Equal(t, "Renamed from a script", persisted.Name, "the edit the caller did ask for must still land")
+	})
+
+	t.Run("nulls are read as absent", func(t *testing.T) {
+		persisted := updateFrom(t, `,"category": null, "tags": null`)
+		assert.Equal(t, "Cross-sell", persisted.Category)
+		assert.Equal(t, []string{"bitstarz", "on-hold"}, persisted.Tags)
+	})
+
+	t.Run("explicit values replace the stored ones", func(t *testing.T) {
+		persisted := updateFrom(t, `,"category": "Welcome", "tags": ["cold"]`)
+		assert.Equal(t, "Welcome", persisted.Category)
+		assert.Equal(t, []string{"cold"}, persisted.Tags)
+	})
+
+	t.Run("clearing stays expressible", func(t *testing.T) {
+		persisted := updateFrom(t, `,"category": "", "tags": []`)
+		assert.Empty(t, persisted.Category)
+		assert.Empty(t, persisted.Tags)
+	})
+
+	t.Run("each key is kept on its own", func(t *testing.T) {
+		persisted := updateFrom(t, `,"category": "Welcome"`)
+		assert.Equal(t, "Welcome", persisted.Category)
+		assert.Equal(t, []string{"bitstarz", "on-hold"}, persisted.Tags, "naming the category must not clear the tags")
+	})
+
+	t.Run("tags are normalised before they are stored", func(t *testing.T) {
+		persisted := updateFrom(t, `,"tags": ["  On-Hold ", "ON-HOLD", ""]`)
+		assert.Equal(t, []string{"on-hold"}, persisted.Tags)
+	})
+}

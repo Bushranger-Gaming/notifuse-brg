@@ -283,7 +283,8 @@ vi.mock('../components/contacts/ContactsCsvUploadProvider', () => ({
 // Mock router module for route references
 vi.mock('../router', () => ({
   workspaceContactsRoute: { id: '/console/workspace/$workspaceId/contacts', to: '/console/workspace/$workspaceId/contacts' },
-  workspaceFileManagerRoute: { id: '/console/workspace/$workspaceId/file-manager' }
+  workspaceFileManagerRoute: { id: '/console/workspace/$workspaceId/file-manager' },
+  workspaceAutomationsRoute: { id: '/console/workspace/$workspaceId/automations' }
 }))
 
 // Pages - imported after mocks

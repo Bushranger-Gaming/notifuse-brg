@@ -35,6 +35,13 @@ export interface AutomationContextType {
   setName: (name: string) => void
   listId: string | undefined
   setListId: (id: string | undefined) => void
+  // The automation's grouping: one optional category (suggested from the ones the
+  // workspace already uses) and lowercase tags.
+  category: string
+  setCategory: (category: string) => void
+  tags: string[]
+  setTags: (tags: string[]) => void
+  categorySuggestions: string[]
   exitOnReply: boolean
   setExitOnReply: (v: boolean) => void
 

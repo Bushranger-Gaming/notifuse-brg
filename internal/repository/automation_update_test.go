@@ -33,12 +33,15 @@ func TestAutomationUpdateBuilder(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Contains(t, query, "UPDATE automations SET")
-		assert.Contains(t, query, "WHERE id = $10 AND workspace_id = $11",
-			"both keys scope the update; placeholders follow the nine SET columns")
-		require.Len(t, args, 11)
+		assert.Contains(t, query, "WHERE id = $12 AND workspace_id = $13",
+			"both keys scope the update; placeholders follow the eleven SET columns")
+		require.Len(t, args, 13)
 		assert.Equal(t, "Flow", args[0])
-		assert.Equal(t, "auto-1", args[9])
-		assert.Equal(t, "ws-1", args[10])
+		// category and tags sit between list_id and trigger_config, so a shifted
+		// placeholder means a column went missing.
+		assert.Nil(t, args[3], "an unset category is stored as NULL")
+		assert.Equal(t, "auto-1", args[11])
+		assert.Equal(t, "ws-1", args[12])
 		assert.False(t, automation.UpdatedAt.IsZero(), "the builder stamps UpdatedAt")
 		assert.Equal(t, time.UTC, automation.UpdatedAt.Location())
 	})
