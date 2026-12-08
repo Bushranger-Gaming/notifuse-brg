@@ -88,7 +88,7 @@ msgstr "{0, plural, one {# fila exportada} other {# filas exportadas}}"
 
 #. placeholder {0}: c.category
 #. placeholder {1}: c.count
-#: src/pages/AutomationsPage.tsx:274
+#: src/pages/AutomationsPage.tsx:272
 msgid "{0} ({1})"
 msgstr "{0} ({1})"
 
@@ -276,7 +276,7 @@ msgstr "{0} cancelaciones de suscripción totales (ocultos del gráfico)"
 
 #. placeholder {0}: range[0]
 #. placeholder {1}: range[1]
-#: src/pages/AutomationsPage.tsx:506
+#: src/pages/AutomationsPage.tsx:504
 msgid "{0}-{1} of {total} automations"
 msgstr "{0}-{1} de {total} automatizaciones"
 
@@ -295,7 +295,7 @@ msgid "{capability} requires a Notifuse licence."
 msgstr ""
 
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:489
+#: src/pages/AutomationsPage.tsx:487
 msgid "{category} ({0})"
 msgstr "{category} ({0})"
 
@@ -1685,7 +1685,7 @@ msgstr "Enviar ganador automáticamente"
 msgid "Automation"
 msgstr "Automatización"
 
-#: src/pages/AutomationsPage.tsx:210
+#: src/pages/AutomationsPage.tsx:208
 msgid "Automation activated successfully"
 msgstr "Automatización activada exitosamente"
 
@@ -1693,7 +1693,7 @@ msgstr "Automatización activada exitosamente"
 msgid "Automation created successfully"
 msgstr "Automatización creada exitosamente"
 
-#: src/pages/AutomationsPage.tsx:244
+#: src/pages/AutomationsPage.tsx:242
 msgid "Automation deleted successfully"
 msgstr "Automatización eliminada exitosamente"
 
@@ -1701,7 +1701,7 @@ msgstr "Automatización eliminada exitosamente"
 msgid "Automation flows — their triggers, nodes and per-contact execution history."
 msgstr "Flujos de automatización: sus disparadores, nodos e historial de ejecución por contacto."
 
-#: src/pages/AutomationsPage.tsx:229
+#: src/pages/AutomationsPage.tsx:227
 msgid "Automation paused successfully"
 msgstr "Automatización pausada exitosamente"
 
@@ -1719,7 +1719,7 @@ msgstr "Automatización:"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
 #: src/layouts/WorkspaceLayout.tsx:428
-#: src/pages/AutomationsPage.tsx:335
+#: src/pages/AutomationsPage.tsx:333
 #: src/services/api/errors.ts:90
 msgid "Automations"
 msgstr "Automatizaciones"
@@ -2515,7 +2515,7 @@ msgstr ""
 msgid "Capitalize"
 msgstr "Capitalizar"
 
-#: src/pages/AutomationsPage.tsx:434
+#: src/pages/AutomationsPage.tsx:432
 msgid "Cards"
 msgstr "Tarjetas"
 
@@ -2532,7 +2532,7 @@ msgstr "Categorías"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:75
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:890
-#: src/pages/AutomationsPage.tsx:388
+#: src/pages/AutomationsPage.tsx:386
 #: src/pages/TemplatesPage.tsx:231
 msgid "Category"
 msgstr "Categoría"
@@ -3598,7 +3598,7 @@ msgstr "Crear clave API"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:152
 #: src/components/automations/UpsertAutomationDrawer.tsx:324
-#: src/pages/AutomationsPage.tsx:352
+#: src/pages/AutomationsPage.tsx:350
 msgid "Create Automation"
 msgstr "Crear automatización"
 
@@ -3691,7 +3691,7 @@ msgstr "Crear webhook"
 msgid "Create Workspace"
 msgstr "Crear espacio de trabajo"
 
-#: src/pages/AutomationsPage.tsx:457
+#: src/pages/AutomationsPage.tsx:455
 msgid "Create your first automation"
 msgstr "Crea tu primera automatización"
 
@@ -4827,7 +4827,7 @@ msgstr "{0} archivo(s) descargado(s)"
 #: src/components/automations/AutomationCard.tsx:63
 #: src/components/automations/AutomationsTable.tsx:134
 #: src/components/blog/PostStatusTag.tsx:33
-#: src/pages/AutomationsPage.tsx:381
+#: src/pages/AutomationsPage.tsx:379
 #: src/pages/BroadcastsPage.tsx:258
 #: src/pages/BroadcastsPage.tsx:1679
 msgid "Draft"
@@ -5695,7 +5695,7 @@ msgstr "es igual a"
 msgid "Error"
 msgstr "Error"
 
-#: src/pages/AutomationsPage.tsx:324
+#: src/pages/AutomationsPage.tsx:322
 msgid "Error loading automations"
 msgstr "Error al cargar automatizaciones"
 
@@ -5987,7 +5987,7 @@ msgstr "Fallido"
 msgid "Failed to accept invitation"
 msgstr "Error al aceptar invitación"
 
-#: src/pages/AutomationsPage.tsx:218
+#: src/pages/AutomationsPage.tsx:216
 msgid "Failed to activate automation"
 msgstr "Error al activar automatización"
 
@@ -6075,7 +6075,7 @@ msgstr "Error al crear plantilla: {0}"
 msgid "Failed to create workspace"
 msgstr "Error al crear espacio de trabajo"
 
-#: src/pages/AutomationsPage.tsx:248
+#: src/pages/AutomationsPage.tsx:246
 msgid "Failed to delete automation"
 msgstr "Error al eliminar automatización"
 
@@ -6227,7 +6227,7 @@ msgstr "Error al cargar la configuración"
 msgid "Failed to load webhook subscriptions"
 msgstr "Error al cargar suscripciones de webhook"
 
-#: src/pages/AutomationsPage.tsx:233
+#: src/pages/AutomationsPage.tsx:231
 msgid "Failed to pause automation"
 msgstr "Error al pausar automatización"
 
@@ -7053,8 +7053,8 @@ msgstr "Atributos de grupo"
 #~ msgid "Group by"
 #~ msgstr ""
 
+#: src/pages/AutomationsPage.tsx:417
 #: src/pages/AutomationsPage.tsx:419
-#: src/pages/AutomationsPage.tsx:421
 msgid "Group by category"
 msgstr "Agrupar por categoría"
 
@@ -7991,7 +7991,7 @@ msgstr "Aprende cómo habilitar la retransmisión SMTP"
 msgid "Learn more"
 msgstr "Más información"
 
-#: src/pages/AutomationsPage.tsx:282
+#: src/pages/AutomationsPage.tsx:280
 msgid "Least recently updated"
 msgstr "Actualizado hace más tiempo"
 
@@ -8327,7 +8327,7 @@ msgstr "La escritura de Listas concede también la escritura de contactos. Suscr
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
 #: src/layouts/WorkspaceLayout.tsx:310
-#: src/pages/AutomationsPage.tsx:379
+#: src/pages/AutomationsPage.tsx:377
 msgid "Live"
 msgstr "En vivo"
 
@@ -8365,7 +8365,7 @@ msgstr "Cargar el registro del espacio de trabajo, al que dan acceso tanto la le
 msgid "Loaded the latest version of this template (v{0})."
 msgstr "Se ha cargado la última versión de esta plantilla (v{0})."
 
-#: src/pages/AutomationsPage.tsx:441
+#: src/pages/AutomationsPage.tsx:439
 msgid "Loading automations..."
 msgstr "Cargando automatizaciones..."
 
@@ -8941,11 +8941,11 @@ msgstr "N/D"
 msgid "Name"
 msgstr "Nombre"
 
-#: src/pages/AutomationsPage.tsx:279
+#: src/pages/AutomationsPage.tsx:277
 msgid "Name (A to Z)"
 msgstr "Nombre (A a Z)"
 
-#: src/pages/AutomationsPage.tsx:280
+#: src/pages/AutomationsPage.tsx:278
 msgid "Name (Z to A)"
 msgstr "Nombre (Z a A)"
 
@@ -9024,7 +9024,7 @@ msgstr "Nueva ventana"
 msgid "New workspace"
 msgstr "Nuevo espacio de trabajo"
 
-#: src/pages/AutomationsPage.tsx:278
+#: src/pages/AutomationsPage.tsx:276
 msgid "Newest first"
 msgstr "Más nuevos primero"
 
@@ -9112,11 +9112,11 @@ msgid "No audit entries match"
 msgstr "Ninguna entrada de auditoría coincide"
 
 #: src/components/automations/AutomationsTable.tsx:374
-#: src/pages/AutomationsPage.tsx:462
+#: src/pages/AutomationsPage.tsx:460
 msgid "No automations found"
 msgstr "No se encontraron automatizaciones"
 
-#: src/pages/AutomationsPage.tsx:444
+#: src/pages/AutomationsPage.tsx:442
 msgid "No automations yet"
 msgstr "Sin automatizaciones aún"
 
@@ -9148,8 +9148,8 @@ msgstr "Sin categoría"
 
 #. placeholder {0}: c.count
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:273
-#: src/pages/AutomationsPage.tsx:488
+#: src/pages/AutomationsPage.tsx:271
+#: src/pages/AutomationsPage.tsx:486
 msgid "No category ({0})"
 msgstr "Sin categoría ({0})"
 
@@ -10144,7 +10144,7 @@ msgstr "¿Pausar envío masivo?"
 
 #: src/components/automations/AutomationCard.tsx:67
 #: src/components/automations/AutomationsTable.tsx:138
-#: src/pages/AutomationsPage.tsx:380
+#: src/pages/AutomationsPage.tsx:378
 #: src/pages/BroadcastsPage.tsx:284
 #: src/pages/BroadcastsPage.tsx:524
 #: src/pages/BroadcastsPage.tsx:1227
@@ -11158,7 +11158,7 @@ msgstr "Mensajes fallidos recientes"
 msgid "Recent New Contacts"
 msgstr "Contactos nuevos recientes"
 
-#: src/pages/AutomationsPage.tsx:281
+#: src/pages/AutomationsPage.tsx:279
 msgid "Recently updated"
 msgstr "Actualizados recientemente"
 
@@ -11990,7 +11990,7 @@ msgstr "Ancho de pantalla por debajo del cual se activa el diseño móvil. Valor
 msgid "Search"
 msgstr "Buscar"
 
-#: src/pages/AutomationsPage.tsx:364
+#: src/pages/AutomationsPage.tsx:362
 msgid "Search automations"
 msgstr "Buscar automatizaciones"
 
@@ -13281,8 +13281,8 @@ msgstr "Estado"
 #: src/components/web_analytics/filters/FilterTable.tsx:264
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:82
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:378
-#: src/pages/AutomationsPage.tsx:283
-#: src/pages/AutomationsPage.tsx:373
+#: src/pages/AutomationsPage.tsx:281
+#: src/pages/AutomationsPage.tsx:371
 #: src/pages/BroadcastsPage.tsx:537
 msgid "Status"
 msgstr "Estado"
@@ -13530,7 +13530,7 @@ msgstr "Configuración del sistema"
 msgid "System SMTP"
 msgstr "SMTP del sistema"
 
-#: src/pages/AutomationsPage.tsx:433
+#: src/pages/AutomationsPage.tsx:431
 msgid "Table"
 msgstr "Tabla"
 
@@ -13543,7 +13543,7 @@ msgstr "Tabla de contenidos"
 #: src/components/automations/UpsertAutomationDrawer.tsx:235
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:137
 #: src/components/web_analytics/filters/FilterTable.tsx:252
-#: src/pages/AutomationsPage.tsx:400
+#: src/pages/AutomationsPage.tsx:398
 msgid "Tags"
 msgstr "Etiquetas"
 
