@@ -1030,6 +1030,12 @@ func (s *TransactionalNotificationService) TestTemplate(ctx context.Context, wor
 		return fmt.Errorf("failed to send test email: %w", err)
 	}
 
+	channelOptions := emailOptions.ToChannelOptions()
+	if channelOptions == nil {
+		channelOptions = &domain.ChannelOptions{}
+	}
+	channelOptions.FromAddress = emailSender.Email
+
 	// record the message history
 	return s.messageHistoryRepo.Create(ctx, workspaceID, workspace.Settings.SecretKey, &domain.MessageHistory{
 		ID:              messageID,
@@ -1041,7 +1047,7 @@ func (s *TransactionalNotificationService) TestTemplate(ctx context.Context, wor
 		MessageData: domain.MessageData{
 			Data: messageData,
 		},
-		ChannelOptions: emailOptions.ToChannelOptions(),
+		ChannelOptions: channelOptions,
 		OpensTracked:   opensTracked,
 		ClicksTracked:  clicksTracked,
 		SentAt:         time.Now().UTC(),

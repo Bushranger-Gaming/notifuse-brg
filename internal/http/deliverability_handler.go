@@ -1,6 +1,8 @@
 package http
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -38,6 +40,7 @@ func (h *DeliverabilityHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/deliverability.dailyStats", requireAuth(http.HandlerFunc(h.handleDailyStats)))
 	mux.Handle("/api/deliverability.topBounceReasons", requireAuth(http.HandlerFunc(h.handleTopBounceReasons)))
 	mux.Handle("/api/deliverability.suppressedList", requireAuth(http.HandlerFunc(h.handleSuppressedList)))
+	mux.Handle("/api/deliverability.reenable", requireAuth(http.HandlerFunc(h.handleReenable)))
 }
 
 // parseStatsRange reads the shared from/to query parameters as UTC dates. from
@@ -162,4 +165,41 @@ func (h *DeliverabilityHandler) handleSuppressedList(w http.ResponseWriter, r *h
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *DeliverabilityHandler) handleReenable(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req domain.ReenableSuppressedRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := req.Validate(); err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if err := h.service.ReenableBounced(r.Context(), req.WorkspaceID, req.Email, req.ListID); err != nil {
+		if writeServiceError(w, err, "You do not have permission to re-enable contacts") {
+			return
+		}
+		var notFound *domain.ErrContactListNotFound
+		if errors.As(err, &notFound) {
+			WriteJSONError(w, notFound.Error(), http.StatusNotFound)
+			return
+		}
+		var refused *domain.SuppressionReenableRefused
+		if errors.As(err, &refused) {
+			WriteJSONError(w, refused.Error(), http.StatusConflict)
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to re-enable bounced contact")
+		WriteJSONError(w, "Failed to re-enable contact", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }

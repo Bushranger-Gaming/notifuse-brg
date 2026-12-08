@@ -310,6 +310,8 @@ func TestBroadcastService_SendToIndividual_Success(t *testing.T) {
 			// Verify list_id is populated from broadcast audience
 			assert.NotNil(t, msg.ListID)
 			assert.Equal(t, b.Audience.List, *msg.ListID)
+			require.NotNil(t, msg.ChannelOptions)
+			assert.Equal(t, "from@example.com", msg.ChannelOptions.FromAddress)
 		},
 	).Return(nil)
 

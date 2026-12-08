@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/asaskevich/govalidator"
 )
 
 // Deliverability: what the console's Deliverability page reads. Sent, delivered,
@@ -104,6 +106,42 @@ type SuppressedListResult struct {
 	HasMore    bool                 `json:"has_more"`
 }
 
+// ReenableSuppressedRequest is the deliberately narrow command behind the
+// Deliverability page's row action. It carries no target status because the
+// only permitted transition is bounced -> active.
+type ReenableSuppressedRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	Email       string `json:"email"`
+	ListID      string `json:"list_id"`
+}
+
+func (r *ReenableSuppressedRequest) Validate() error {
+	if r.WorkspaceID == "" {
+		return fmt.Errorf("workspace_id is required")
+	}
+	r.Email = NormalizeEmail(r.Email)
+	if r.Email == "" {
+		return fmt.Errorf("email is required")
+	}
+	if !govalidator.IsEmail(r.Email) {
+		return fmt.Errorf("invalid email format: %s", r.Email)
+	}
+	if r.ListID == "" {
+		return fmt.Errorf("list_id is required")
+	}
+	return nil
+}
+
+// SuppressionReenableRefused reports a membership whose current state cannot
+// take the narrow bounced -> active transition.
+type SuppressionReenableRefused struct {
+	Status ContactListStatus
+}
+
+func (e *SuppressionReenableRefused) Error() string {
+	return fmt.Sprintf("only bounced contacts can be re-enabled; current status is %s", e.Status)
+}
+
 // DeliverabilityRepository reads the deliverability queries' tables.
 type DeliverabilityRepository interface {
 	// DailyStats returns one row per UTC day in [from, to] that sent anything.
@@ -115,6 +153,9 @@ type DeliverabilityRepository interface {
 
 	// ListSuppressed pages the suppressed contacts of the requested tab.
 	ListSuppressed(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedListResult, error)
+
+	// ReenableBounced atomically changes one live bounced membership to active.
+	ReenableBounced(ctx context.Context, workspaceID, email, listID string) error
 }
 
 // DeliverabilityServiceInterface is what the HTTP handler consumes.
@@ -127,4 +168,7 @@ type DeliverabilityServiceInterface interface {
 
 	// ListSuppressed authenticates the caller and pages the suppressed table.
 	ListSuppressed(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedListResult, error)
+
+	// ReenableBounced authenticates and performs the narrow bounced -> active transition.
+	ReenableBounced(ctx context.Context, workspaceID, email, listID string) error
 }

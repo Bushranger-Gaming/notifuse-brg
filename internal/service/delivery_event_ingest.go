@@ -30,6 +30,11 @@ const deliveryEventCandidates = 50
 // through, stored in inbound_webhook_events.integration_id.
 const deliveryEventIntegrationID = "delivery-events"
 
+type pendingEvent struct {
+	reported domain.DeliveryEventIngest
+	id       string
+}
+
 // IngestDeliveryEvents matches, stores and applies a batch of provider delivery events
 // reported by the sync job. See the interface doc for the contract.
 func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, workspaceID string, events []domain.DeliveryEventIngest) (*domain.DeliveryEventCounts, error) {
@@ -62,10 +67,6 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 	// An event's id is derived from its provider_event_id, so a replayed event
 	// carries the id of the row that already stores it — in this batch or in the
 	// table, whichever is seen first.
-	type pendingEvent struct {
-		reported domain.DeliveryEventIngest
-		id       string
-	}
 	seen := map[string]bool{}
 	var pending []pendingEvent
 	for i := range events {
@@ -123,19 +124,12 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 	// Match every fresh event to the message it reports on. A miss is counted,
 	// never guessed at. The match itself is not a success yet: an event that
 	// loses the insert race below is a duplicate, not a match.
-	toStore := make([]*domain.InboundWebhookEvent, 0, len(fresh))
-	for _, p := range fresh {
-		matched, err := s.matchDeliveryEvent(ctx, workspaceID, p.reported)
-		if err != nil {
-			tracing.MarkSpanError(ctx, err)
-			return nil, err
-		}
-		if matched == nil {
-			counts.Unmatched++
-			continue
-		}
-		toStore = append(toStore, deliveryEventToStored(p.reported, p.id, matched))
+	toStore, unmatched, err := s.matchDeliveryEvents(ctx, workspaceID, fresh)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, err
 	}
+	counts.Unmatched += unmatched
 
 	// Store and apply in one step per event: the insert reports which rows this
 	// request actually inserted, and only those take the effects — so two
@@ -213,62 +207,110 @@ func deliveryEventID(provider, providerEventID string) string {
 		[]byte("notifuse/delivery-event/"+provider+"/"+providerEventID)).String()
 }
 
-// matchDeliveryEvent finds the message an event reports on. An event that names a
-// message id is matched by that id alone, exactly: the address, when it names one,
-// must be the address the message was sent to. An event without an id is matched by
-// recipient address: the most recent message sent to it at or before the event inside
-// the window, preferring the sender's domain when the event names one. Returns nil
-// when nothing matches.
-func (s *InboundWebhookEventService) matchDeliveryEvent(ctx context.Context, workspaceID string, reported domain.DeliveryEventIngest) (*domain.MessageHistory, error) {
-	if reported.MessageID != "" {
-		recipients, err := s.messageHistoryRepo.GetRecipients(ctx, workspaceID, []string{reported.MessageID})
+// matchDeliveryEvents finds the message each fresh event reports on. An event
+// that names a message id is matched by that id alone, exactly: the address,
+// when it names one, must be the address the message was sent to. An event
+// without an id must name its sender, and matches only a message that sender
+// verifiably sent (see pickDeliveryEventCandidate); an event that names
+// neither id nor sender is never guessed at. Both lookups run once for the
+// whole batch, not once per event.
+func (s *InboundWebhookEventService) matchDeliveryEvents(ctx context.Context, workspaceID string, fresh []pendingEvent) ([]*domain.InboundWebhookEvent, int, error) {
+	var byID, byAddress []pendingEvent
+	for _, p := range fresh {
+		if p.reported.MessageID != "" {
+			byID = append(byID, p)
+		} else {
+			byAddress = append(byAddress, p)
+		}
+	}
+
+	var recipients map[string]string
+	if len(byID) > 0 {
+		ids := make([]string, 0, len(byID))
+		for _, p := range byID {
+			ids = append(ids, p.reported.MessageID)
+		}
+		var err error
+		recipients, err = s.messageHistoryRepo.GetRecipients(ctx, workspaceID, dedupeStrings(ids))
 		if err != nil {
-			return nil, fmt.Errorf("failed to look up the message a delivery event names: %w", err)
+			return nil, 0, fmt.Errorf("failed to look up the messages delivery events name: %w", err)
 		}
-		recipient, ok := recipients[reported.MessageID]
-		if !ok {
-			return nil, nil
-		}
-		if reported.ContactEmail != "" && !sameAddress(recipient, reported.ContactEmail) {
-			return nil, nil
-		}
-		return &domain.MessageHistory{ID: reported.MessageID, ContactEmail: recipient}, nil
 	}
 
-	candidates, err := s.messageHistoryRepo.FindRecentMessagesSentTo(ctx, workspaceID, reported.ContactEmail, reported.EventTime, deliveryEventWindow, deliveryEventCandidates)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find the messages sent to a delivery event's address: %w", err)
+	// Only events that name a sender reach the window query; the others are
+	// unmatched without one.
+	lookups := make([]domain.MessageWindowLookup, 0, len(byAddress))
+	lookupIndexes := make([]int, 0, len(byAddress))
+	for i, p := range byAddress {
+		if p.reported.SentFrom == "" {
+			continue
+		}
+		lookups = append(lookups, domain.MessageWindowLookup{Email: p.reported.ContactEmail, NotAfter: p.reported.EventTime})
+		lookupIndexes = append(lookupIndexes, i)
 	}
-	return pickDeliveryEventCandidate(candidates, reported.SentFrom), nil
-}
-
-// pickDeliveryEventCandidate chooses the message an event without an id belongs to:
-// the most recent one in the window, preferring one sent from the event's sender
-// domain. The domain is read off smtp_message_id, which carries the domain of the
-// address the send went out from; a message stored without one cannot be told apart
-// by sender and keeps its place in the recency order.
-func pickDeliveryEventCandidate(candidates []*domain.MessageHistory, sentFrom string) *domain.MessageHistory {
-	if len(candidates) == 0 {
-		return nil
-	}
-	if senderDomain := addressDomain(sentFrom); senderDomain != "" {
-		for _, candidate := range candidates {
-			if candidate.SMTPMessageID != nil && addressDomain(*candidate.SMTPMessageID) == senderDomain {
-				return candidate
+	candidates := make([][]*domain.MessageHistory, len(byAddress))
+	if len(lookups) > 0 {
+		found, err := s.messageHistoryRepo.FindRecentMessagesSentToBatch(ctx, workspaceID, lookups, deliveryEventWindow, deliveryEventCandidates)
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to find the messages sent to a batch of delivery events' addresses: %w", err)
+		}
+		for i, byAddressIndex := range lookupIndexes {
+			if i < len(found) {
+				candidates[byAddressIndex] = found[i]
 			}
 		}
 	}
-	return candidates[0]
+
+	toStore := make([]*domain.InboundWebhookEvent, 0, len(fresh))
+	unmatched := 0
+	for _, p := range byID {
+		recipient, ok := recipients[p.reported.MessageID]
+		if !ok {
+			unmatched++
+			continue
+		}
+		if p.reported.ContactEmail != "" && !sameAddress(recipient, p.reported.ContactEmail) {
+			unmatched++
+			continue
+		}
+		toStore = append(toStore, deliveryEventToStored(p.reported, p.id,
+			&domain.MessageHistory{ID: p.reported.MessageID, ContactEmail: recipient}))
+	}
+	for i, p := range byAddress {
+		if p.reported.SentFrom == "" {
+			// No id and no sender: nothing to match but the address alone,
+			// which several sends may share — never guess.
+			unmatched++
+			continue
+		}
+		matched := pickDeliveryEventCandidate(candidates[i], p.reported.SentFrom)
+		if matched == nil {
+			unmatched++
+			continue
+		}
+		toStore = append(toStore, deliveryEventToStored(p.reported, p.id, matched))
+	}
+	return toStore, unmatched, nil
 }
 
-// addressDomain is the lowercased domain of an address, "" for none. An RFC
-// Message-ID value is local@domain, so it reads the same way.
-func addressDomain(address string) string {
-	at := strings.LastIndex(address, "@")
-	if at < 0 || at == len(address)-1 {
-		return ""
+// pickDeliveryEventCandidate chooses the message an event without an id belongs
+// to: the most recent candidate whose sender address matches the event's
+// sender. The send address is kept in channel_options.from_address and compared
+// case-insensitively. A candidate stored before that field existed cannot be
+// told apart by sender and is no candidate: better an unmatched event the sync
+// job replays with a message id than a guess. (The normal path is that id:
+// X-Metadata names the message, and the sync job sends it whenever the provider
+// echoes the header.)
+func pickDeliveryEventCandidate(candidates []*domain.MessageHistory, sentFrom string) *domain.MessageHistory {
+	if strings.TrimSpace(sentFrom) == "" {
+		return nil
 	}
-	return strings.ToLower(address[at+1:])
+	for _, candidate := range candidates {
+		if candidate.ChannelOptions != nil && sameAddress(candidate.ChannelOptions.FromAddress, sentFrom) {
+			return candidate
+		}
+	}
+	return nil
 }
 
 // deliveryEventToStored turns a matched reported event into the stored event shape,

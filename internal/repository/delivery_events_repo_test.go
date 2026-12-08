@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMessageHistoryRepository_FindRecentMessagesSentTo(t *testing.T) {
+func TestMessageHistoryRepository_FindRecentMessagesSentToBatch(t *testing.T) {
 	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
 	defer cleanup()
 
@@ -21,32 +22,35 @@ func TestMessageHistoryRepository_FindRecentMessagesSentTo(t *testing.T) {
 	ws := "ws-1"
 	notAfter := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 
-	t.Run("returns the window's messages newest first", func(t *testing.T) {
+	t.Run("returns each lookup's window newest first in one indexed query", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
-		rows := sqlmock.NewRows([]string{"id", "contact_email", "sent_at", "smtp_message_id"}).
-			AddRow("msg-new", "player@example.com", notAfter.Add(-time.Hour), nil).
-			AddRow("msg-old", "player@example.com", notAfter.Add(-30*time.Hour), "x@kanga.example")
-		mock.ExpectQuery(`SELECT id, contact_email, sent_at, smtp_message_id FROM message_history`).
-			WithArgs("player@example.com", "DELETED_EMAIL", notAfter, notAfter.Add(-72*time.Hour), 50).
+		rows := sqlmock.NewRows([]string{"ordinality", "id", "contact_email", "sent_at", "from_address"}).
+			AddRow(1, "msg-new", "player@example.com", notAfter.Add(-time.Hour), "News@Example.com").
+			AddRow(1, "msg-old", "player@example.com", notAfter.Add(-30*time.Hour), nil).
+			AddRow(2, "msg-two", "second@example.com", notAfter.Add(-2*time.Hour), "other@example.net")
+		mock.ExpectQuery(`FROM unnest\(\$1::text\[\], \$2::timestamptz\[\]\) WITH ORDINALITY`).
+			WithArgs(`{"player@example.com","second@example.com"}`, sqlmock.AnyArg(), "DELETED_EMAIL", "72h0m0s", 50).
 			WillReturnRows(rows)
 
-		messages, err := repo.FindRecentMessagesSentTo(ctx, ws, "player@example.com", notAfter, 72*time.Hour, 50)
+		messages, err := repo.FindRecentMessagesSentToBatch(ctx, ws, []domain.MessageWindowLookup{
+			{Email: "Player@Example.com", NotAfter: notAfter},
+			{Email: "second@example.com", NotAfter: notAfter},
+		}, 72*time.Hour, 50)
 		require.NoError(t, err)
 		require.Len(t, messages, 2)
-		assert.Equal(t, "msg-new", messages[0].ID)
-		assert.Nil(t, messages[0].SMTPMessageID)
-		assert.Equal(t, "msg-old", messages[1].ID)
-		require.NotNil(t, messages[1].SMTPMessageID)
-		assert.Equal(t, "x@kanga.example", *messages[1].SMTPMessageID)
+		require.Len(t, messages[0], 2)
+		assert.Equal(t, "msg-new", messages[0][0].ID)
+		require.NotNil(t, messages[0][0].ChannelOptions)
+		assert.Equal(t, "News@Example.com", messages[0][0].ChannelOptions.FromAddress)
+		assert.Equal(t, "msg-old", messages[0][1].ID)
+		assert.Nil(t, messages[0][1].ChannelOptions)
+		require.Len(t, messages[1], 1)
+		assert.Equal(t, "msg-two", messages[1][0].ID)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("compares the address case-insensitively", func(t *testing.T) {
-		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
-		mock.ExpectQuery(`lower\(contact_email\) = lower\(\$1\)`).
-			WithArgs("Player@Example.com", "DELETED_EMAIL", notAfter, notAfter.Add(-72*time.Hour), 50).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "contact_email", "sent_at", "smtp_message_id"}))
-
-		messages, err := repo.FindRecentMessagesSentTo(ctx, ws, "Player@Example.com", notAfter, 72*time.Hour, 50)
+	t.Run("an empty batch needs no workspace connection", func(t *testing.T) {
+		messages, err := repo.FindRecentMessagesSentToBatch(ctx, ws, nil, 72*time.Hour, 50)
 		require.NoError(t, err)
 		assert.Empty(t, messages)
 	})
@@ -222,7 +226,7 @@ func TestDeliverabilityRepository_ListSuppressed(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
 		rows := sqlmock.NewRows([]string{"email", "list_id", "name", "status", "updated_at", "reason"}).
 			AddRow("player@example.com", "l1", "VIPs", "bounced", suppressedAt, "hardbounce unione 5.1.1 mailbox not found")
-		mock.ExpectQuery(`FROM contact_lists cl`).
+		mock.ExpectQuery(`mh\.contact_email = cl\.email\s+AND mh\.list_id = cl\.list_id`).
 			WithArgs(`{"bounced","complained"}`, 21).
 			WillReturnRows(rows)
 
@@ -264,5 +268,57 @@ func TestDeliverabilityRepository_ListSuppressed(t *testing.T) {
 		result, err := repo.ListSuppressed(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Search: "kanga", Limit: 20})
 		require.NoError(t, err)
 		assert.Empty(t, result.Contacts)
+	})
+}
+
+func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	repo := NewDeliverabilityRepository(mockWorkspaceRepo)
+
+	t.Run("changes only a live bounced membership", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT status\s+FROM contact_lists`).
+			WithArgs("player@example.com", "list-1").
+			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("bounced"))
+		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
+			WithArgs(domain.ContactListStatusActive, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		err := repo.ReenableBounced(context.Background(), "ws-1", "Player@Example.com", "list-1")
+		require.NoError(t, err)
+	})
+
+	t.Run("refuses a complaint without updating it", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT status\s+FROM contact_lists`).
+			WithArgs("player@example.com", "list-1").
+			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("complained"))
+		mock.ExpectRollback()
+
+		err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		var refused *domain.SuppressionReenableRefused
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, domain.ContactListStatusComplained, refused.Status)
+	})
+
+	t.Run("a missing or removed membership is not found", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT status\s+FROM contact_lists`).
+			WithArgs("player@example.com", "list-1").
+			WillReturnError(sql.ErrNoRows)
+		mock.ExpectRollback()
+
+		err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		var notFound *domain.ErrContactListNotFound
+		require.ErrorAs(t, err, &notFound)
 	})
 }

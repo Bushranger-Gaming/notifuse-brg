@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/tracing"
@@ -161,6 +162,7 @@ func suppressedStatuses(status string) []string {
 const suppressedReasonSQL = `
 	(SELECT mh.status_info FROM message_history mh
 	 WHERE mh.contact_email = cl.email
+	 AND mh.list_id = cl.list_id
 	 AND (CASE WHEN cl.status = 'unsubscribed'
 	          THEN mh.unsubscribed_at IS NOT NULL
 	          ELSE mh.bounced_at IS NOT NULL OR mh.complained_at IS NOT NULL END)
@@ -248,6 +250,59 @@ func (r *deliverabilityRepository) ListSuppressed(ctx context.Context, workspace
 		result.NextCursor = cursor
 	}
 	return result, nil
+}
+
+// ReenableBounced locks the live membership and applies only bounced -> active.
+// The lock keeps a complaint or unsubscribe written concurrently from being
+// overwritten after a stale read.
+func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspaceID, email, listID string) error {
+	workspaceDB, err := r.connection(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+
+	tx, err := workspaceDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin re-enable transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var status domain.ContactListStatus
+	err = tx.QueryRowContext(ctx, `
+		SELECT status
+		FROM contact_lists
+		WHERE email = $1 AND list_id = $2 AND deleted_at IS NULL
+		FOR UPDATE`, domain.NormalizeEmail(email), listID).Scan(&status)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return &domain.ErrContactListNotFound{Message: "contact list relationship not found"}
+		}
+		return fmt.Errorf("failed to read contact-list status for re-enable: %w", err)
+	}
+	if status != domain.ContactListStatusBounced {
+		return &domain.SuppressionReenableRefused{Status: status}
+	}
+
+	result, err := tx.ExecContext(ctx, `
+		UPDATE contact_lists
+		SET status = $1, updated_at = $2
+		WHERE email = $3 AND list_id = $4
+		AND deleted_at IS NULL AND status = $5`,
+		domain.ContactListStatusActive, time.Now().UTC(), domain.NormalizeEmail(email), listID, domain.ContactListStatusBounced)
+	if err != nil {
+		return fmt.Errorf("failed to re-enable bounced contact: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to read re-enable result: %w", err)
+	}
+	if rows != 1 {
+		return fmt.Errorf("re-enable changed %d memberships, expected 1", rows)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit re-enable: %w", err)
+	}
+	return nil
 }
 
 type suppressedCursor struct {

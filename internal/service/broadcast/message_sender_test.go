@@ -496,6 +496,8 @@ func TestSendBatch(t *testing.T) {
 		// Verify list_id is populated from broadcast audience
 		assert.NotNil(t, msg.ListID)
 		assert.Equal(t, "list-1", *msg.ListID)
+		require.NotNil(t, msg.ChannelOptions)
+		assert.Equal(t, "sender@example.com", msg.ChannelOptions.FromAddress)
 	}).Return(nil).Times(2)
 
 	// Create message sender
