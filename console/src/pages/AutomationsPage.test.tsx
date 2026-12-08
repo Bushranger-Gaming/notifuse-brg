@@ -222,6 +222,32 @@ describe('AutomationsPage', () => {
     expect(screen.getByText('No category (1)')).toBeInTheDocument()
   })
 
+  it('offers the workspace-wide tags for the filter, plus any selected tag', async () => {
+    // The aggregate reaches past the loaded page: a tag no row on this page carries
+    // is still offered, and so is a tag a shared link selected that exists nowhere
+    // but in the link.
+    automationList.mockResolvedValue({
+      automations: [makeAutomation('auto-1', { tags: ['page-tag'] })],
+      total: 1,
+      categories: [],
+      tags: [
+        { tag: 'on-hold', count: 2 },
+        { tag: 'bitstarz', count: 1 }
+      ]
+    })
+    currentSearch = { tags: ['link-tag'] }
+    renderPage()
+
+    // antd's select opens its dropdown on a mousedown of the component root.
+    fireEvent.mouseDown(screen.getByTestId('automations-tags-filter'))
+
+    // antd's option markup wraps the text in more than one node, so the assertions
+    // count matches rather than demanding a single one.
+    expect(await screen.findByText('on-hold')).toBeInTheDocument()
+    expect(screen.getAllByText('bitstarz').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('link-tag').length).toBeGreaterThan(0)
+  })
+
   it('offers the workspace categories as suggestions to the editor', async () => {
     automationList.mockResolvedValue({
       automations: [makeAutomation('auto-1')],

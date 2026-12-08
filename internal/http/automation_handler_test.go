@@ -214,6 +214,8 @@ func TestAutomationHandler_List(t *testing.T) {
 		automationSvc.EXPECT().List(gomock.Any(), "workspace-123", gomock.Any()).Return(expectedAutomations, 2, nil)
 		automationSvc.EXPECT().ListCategories(gomock.Any(), "workspace-123").
 			Return([]domain.AutomationCategoryCount{{Category: "Welcome", Count: 2}}, nil)
+		automationSvc.EXPECT().ListTags(gomock.Any(), "workspace-123").
+			Return([]domain.AutomationTagCount{{Tag: "on-hold", Count: 1}}, nil)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/automations.list?workspace_id=workspace-123", nil)
 		req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
@@ -227,6 +229,7 @@ func TestAutomationHandler_List(t *testing.T) {
 			Automations []*domain.Automation             `json:"automations"`
 			Total       int                              `json:"total"`
 			Categories  []domain.AutomationCategoryCount `json:"categories"`
+			Tags        []domain.AutomationTagCount      `json:"tags"`
 		}
 		err := json.NewDecoder(w.Body).Decode(&response)
 		require.NoError(t, err)
@@ -235,6 +238,9 @@ func TestAutomationHandler_List(t *testing.T) {
 		require.Len(t, response.Categories, 1)
 		assert.Equal(t, "Welcome", response.Categories[0].Category)
 		assert.Equal(t, 2, response.Categories[0].Count)
+		require.Len(t, response.Tags, 1)
+		assert.Equal(t, "on-hold", response.Tags[0].Tag)
+		assert.Equal(t, 1, response.Tags[0].Count)
 	})
 
 	t.Run("filters parsed from the query and passed through", func(t *testing.T) {
@@ -245,6 +251,7 @@ func TestAutomationHandler_List(t *testing.T) {
 				return nil, 0, nil
 			})
 		automationSvc.EXPECT().ListCategories(gomock.Any(), "workspace-123").Return(nil, nil)
+			automationSvc.EXPECT().ListTags(gomock.Any(), "workspace-123").Return(nil, nil)
 
 		req := httptest.NewRequest(http.MethodGet,
 			"/api/automations.list?workspace_id=workspace-123&q=cross-sell&category=Welcome&tags=on-hold&tags=bitstarz&sort=name:asc&status=live&status=draft&limit=25&offset=50", nil)

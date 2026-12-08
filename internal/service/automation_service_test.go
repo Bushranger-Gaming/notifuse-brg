@@ -2541,6 +2541,53 @@ func TestAutomationService_ListCategories(t *testing.T) {
 	})
 }
 
+func TestAutomationService_ListTags(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockAutomationRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+
+	service := NewAutomationService(mockRepo, mockAuthService, nil, mockLogger, false)
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+
+	userWorkspace := &domain.UserWorkspace{
+		UserID:      "user-123",
+		WorkspaceID: workspaceID,
+		Role:        "admin",
+		Permissions: domain.FullPermissions,
+	}
+
+	t.Run("answers the repository aggregate", func(t *testing.T) {
+		expected := []domain.AutomationTagCount{
+			{Tag: "on-hold", Count: 5},
+			{Tag: "bitstarz", Count: 3},
+		}
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockRepo.EXPECT().ListTags(ctx, workspaceID).Return(expected, nil)
+
+		tags, err := service.ListTags(ctx, workspaceID)
+		assert.NoError(t, err)
+		assert.Equal(t, expected, tags)
+	})
+
+	t.Run("read permission is required", func(t *testing.T) {
+		readOnly := &domain.UserWorkspace{
+			UserID:      "user-123",
+			WorkspaceID: workspaceID,
+			Role:        "member",
+			Permissions: domain.UserPermissions{},
+		}
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, readOnly, nil)
+
+		_, err := service.ListTags(ctx, workspaceID)
+		assert.Error(t, err)
+	})
+}
+
 func TestAutomationService_Update_OmittedCategoryAndTagsKeepTheStoredGrouping(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()

@@ -449,6 +449,49 @@ func (r *AutomationRepository) ListCategories(ctx context.Context, workspaceID s
 	return categories, nil
 }
 
+// ListTags answers the distinct tags of the workspace's non-deleted automations with
+// their counts. The unnest of the tags array spreads one row per carried tag, so an
+// automation carrying a tag twice still counts it once (the tags are deduplicated on
+// save) and an automation carrying none contributes nothing.
+func (r *AutomationRepository) ListTags(ctx context.Context, workspaceID string) ([]domain.AutomationTagCount, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	query, args, err := automationPsql.
+		Select("tag", "COUNT(*)").
+		From("automations").
+		Join("unnest(automations.tags) AS tag ON true").
+		Where(sq.Eq{"workspace_id": workspaceID, "deleted_at": nil}).
+		GroupBy("tag").
+		OrderBy("COUNT(*) DESC", "tag ASC").
+		ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("failed to build query: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list automation tags: %w", err)
+	}
+	defer rows.Close()
+
+	var tags []domain.AutomationTagCount
+	for rows.Next() {
+		var entry domain.AutomationTagCount
+		if err := rows.Scan(&entry.Tag, &entry.Count); err != nil {
+			return nil, fmt.Errorf("failed to scan automation tag row: %w", err)
+		}
+		tags = append(tags, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating automation tag rows: %w", err)
+	}
+
+	return tags, nil
+}
+
 // Update updates an automation
 func (r *AutomationRepository) Update(ctx context.Context, workspaceID string, automation *domain.Automation) error {
 	return r.UpdateTx(ctx, nil, workspaceID, automation)

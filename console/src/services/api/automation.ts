@@ -300,6 +300,13 @@ export interface AutomationCategoryCount {
   count: number
 }
 
+// One row of the list answer's tags: a distinct tag of the workspace's automations
+// with its count.
+export interface AutomationTagCount {
+  tag: string
+  count: number
+}
+
 // API Request types
 export interface ListAutomationsRequest {
   workspace_id: string
@@ -317,6 +324,9 @@ export interface ListAutomationsResponse {
   automations: Automation[]
   total: number
   categories: AutomationCategoryCount[]
+  // The workspace's distinct tags with their counts, like categories an unfiltered
+  // aggregate: the tags filter offers what exists, not just this page's rows.
+  tags: AutomationTagCount[]
 }
 
 export interface GetAutomationRequest {

@@ -137,8 +137,9 @@ func (h *AutomationHandler) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The category dropdown shows every category of the workspace, whatever the filters
-	// narrowed the rows to, so it comes from its own unfiltered aggregate.
+	// The category and tags dropdowns show every category and tag of the workspace,
+	// whatever the filters narrowed the rows to, so each comes from its own unfiltered
+	// aggregate.
 	categories, err := h.service.ListCategories(r.Context(), req.WorkspaceID)
 	if err != nil {
 		h.logger.WithField("error", err.Error()).Error("Failed to list automation categories")
@@ -152,10 +153,24 @@ func (h *AutomationHandler) handleList(w http.ResponseWriter, r *http.Request) {
 		categories = []domain.AutomationCategoryCount{}
 	}
 
+	tags, err := h.service.ListTags(r.Context(), req.WorkspaceID)
+	if err != nil {
+		h.logger.WithField("error", err.Error()).Error("Failed to list automation tags")
+		if writePermissionError(w, err) {
+			return
+		}
+		WriteJSONError(w, "Failed to list automations", http.StatusInternalServerError)
+		return
+	}
+	if tags == nil {
+		tags = []domain.AutomationTagCount{}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"automations": automations,
 		"total":       total,
 		"categories":  categories,
+		"tags":        tags,
 	})
 }
 

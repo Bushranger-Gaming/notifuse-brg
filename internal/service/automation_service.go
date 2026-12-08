@@ -162,6 +162,30 @@ func (s *AutomationService) ListCategories(ctx context.Context, workspaceID stri
 	return categories, nil
 }
 
+// ListTags answers the distinct tags of the workspace's non-deleted automations with
+// their counts, for the list page's tags filter.
+func (s *AutomationService) ListTags(ctx context.Context, workspaceID string) ([]domain.AutomationTagCount, error) {
+	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate: %w", err)
+	}
+
+	if !userWorkspace.HasPermission(domain.PermissionResourceAutomations, domain.PermissionTypeRead) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceAutomations,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to automations required",
+		)
+	}
+
+	tags, err := s.repo.ListTags(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list automation tags: %w", err)
+	}
+
+	return tags, nil
+}
+
 // ListNovuWorkflows lists the Novu workflows of the CRM bridge that a novu_message node can
 // send through. Reading the automations is enough: the list only fills a picker. It returns
 // *domain.NovuBridgeUnavailableError when the bridge is not set up or cannot answer.

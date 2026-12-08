@@ -2302,6 +2302,34 @@ func TestAutomationRepository_ListCategories(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestAutomationRepository_ListTags(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+
+	// One row per distinct tag over the workspace's non-deleted automations: the
+	// unnest of the tags arrays spreads them, and the counts ignore soft-deleted rows.
+	mock.ExpectQuery("SELECT tag, COUNT.*FROM automations.*JOIN unnest.*deleted_at IS NULL").
+		WillReturnRows(sqlmock.NewRows([]string{"tag", "count"}).
+			AddRow("on-hold", 5).
+			AddRow("bitstarz", 3))
+
+	tags, err := repo.ListTags(ctx, "workspace-123")
+	require.NoError(t, err)
+	require.Len(t, tags, 2)
+	assert.Equal(t, domain.AutomationTagCount{Tag: "on-hold", Count: 5}, tags[0])
+	assert.Equal(t, domain.AutomationTagCount{Tag: "bitstarz", Count: 3}, tags[1])
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectQuery("SELECT tag, COUNT.*FROM automations").
+		WillReturnError(fmt.Errorf("database error"))
+	_, err = repo.ListTags(ctx, "workspace-123")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to list automation tags")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestAutomationRepository_CreateStoresCategoryAndTags(t *testing.T) {
 	db, mock, repo := setupAutomationMock(t)
 	defer func() { _ = db.Close() }()

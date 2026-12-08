@@ -999,6 +999,13 @@ type AutomationCategoryCount struct {
 	Count    int    `json:"count"`
 }
 
+// AutomationTagCount is one row of the list answer's tags: the distinct tags of the
+// workspace's non-deleted automations with their counts.
+type AutomationTagCount struct {
+	Tag   string `json:"tag"`
+	Count int    `json:"count"`
+}
+
 // AutomationFilter defines filtering options for listing automations
 type AutomationFilter struct {
 	Status []AutomationStatus
@@ -1090,6 +1097,10 @@ type AutomationRepository interface {
 	// automations with their counts, ignoring any list filter — the category dropdown
 	// always shows every category there is.
 	ListCategories(ctx context.Context, workspaceID string) ([]AutomationCategoryCount, error)
+	// ListTags answers the distinct tags of the workspace's non-deleted automations
+	// with their counts, ignoring any list filter — same rule as ListCategories, so
+	// the tags dropdown always shows every tag there is.
+	ListTags(ctx context.Context, workspaceID string) ([]AutomationTagCount, error)
 	Update(ctx context.Context, workspaceID string, automation *Automation) error
 	UpdateTx(ctx context.Context, tx *sql.Tx, workspaceID string, automation *Automation) error
 	// UpdateIfStatus persists the automation only while its stored status is still
@@ -1168,6 +1179,9 @@ type AutomationService interface {
 	// automations with their counts, so the list page's category filter and the editor's
 	// suggestions offer what is already in use.
 	ListCategories(ctx context.Context, workspaceID string) ([]AutomationCategoryCount, error)
+	// ListTags answers the distinct tags of the workspace's non-deleted automations with
+	// their counts, for the list page's tags filter.
+	ListTags(ctx context.Context, workspaceID string) ([]AutomationTagCount, error)
 	Update(ctx context.Context, workspaceID string, automation *Automation) error
 	Delete(ctx context.Context, workspaceID, automationID string) error
 

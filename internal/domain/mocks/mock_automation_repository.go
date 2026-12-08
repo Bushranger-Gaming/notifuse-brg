@@ -359,6 +359,21 @@ func (mr *MockAutomationRepositoryMockRecorder) ListContactAutomations(arg0, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListContactAutomations", reflect.TypeOf((*MockAutomationRepository)(nil).ListContactAutomations), arg0, arg1, arg2)
 }
 
+// ListTags mocks base method.
+func (m *MockAutomationRepository) ListTags(arg0 context.Context, arg1 string) ([]domain.AutomationTagCount, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTags", arg0, arg1)
+	ret0, _ := ret[0].([]domain.AutomationTagCount)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTags indicates an expected call of ListTags.
+func (mr *MockAutomationRepositoryMockRecorder) ListTags(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTags", reflect.TypeOf((*MockAutomationRepository)(nil).ListTags), arg0, arg1)
+}
+
 // Update mocks base method.
 func (m *MockAutomationRepository) Update(arg0 context.Context, arg1 string, arg2 *domain.Automation) error {
 	m.ctrl.T.Helper()

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { api } from './client'
 import { automationApi } from './automation'
+import type { ListAutomationsResponse } from './automation'
 
 // The service module imports the api client, which pulls in the router.
 vi.mock('./client', () => ({
@@ -32,7 +33,12 @@ describe('automationApi.listNovuWorkflows', () => {
 
 describe('automationApi.list', () => {
   it('serialises the new filters, repeating tags', async () => {
-    const answer = { automations: [], total: 0, categories: [] }
+    const answer: ListAutomationsResponse = {
+      automations: [],
+      total: 0,
+      categories: [],
+      tags: [{ tag: 'on-hold', count: 2 }]
+    }
     vi.mocked(api.get).mockResolvedValue(answer)
 
     const result = await automationApi.list({

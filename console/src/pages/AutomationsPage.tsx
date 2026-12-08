@@ -180,6 +180,7 @@ export function AutomationsPage() {
   const automations = automationsData?.automations || []
   const totalAutomations = automationsData?.total || 0
   const categories = automationsData?.categories || []
+  const tagCounts = automationsData?.tags || []
   const lists = listsData?.lists || []
   const segments = segmentsData?.segments || []
   const templates = templatesData?.templates || []
@@ -190,15 +191,14 @@ export function AutomationsPage() {
     return all
   }, [currentWorkspace])
 
-  // The tags filter offers the union of the tags on the loaded automations plus any
-  // already selected (a shared link can name a tag no longer on this page's rows).
+  // The tags filter offers the workspace's distinct tags (a server-side aggregate over
+  // every non-deleted automation, not just the loaded page) plus any already selected —
+  // a shared link can name a tag no automation carries any more.
   const tagOptions = useMemo(() => {
     const tags = new Set<string>(tagsFilter)
-    for (const automation of automations) {
-      for (const tag of automation.tags || []) tags.add(tag)
-    }
+    for (const entry of tagCounts) tags.add(entry.tag)
     return Array.from(tags).sort()
-  }, [automations, tagsFilter])
+  }, [tagCounts, tagsFilter])
 
   // Handle activate automation
   const handleActivate = async (automation: Automation) => {
