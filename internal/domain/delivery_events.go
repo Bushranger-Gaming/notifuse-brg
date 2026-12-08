@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/asaskevich/govalidator"
@@ -30,9 +31,25 @@ const (
 // MaxDeliveryEventsPerBatch is the most events one ingest request accepts.
 const MaxDeliveryEventsPerBatch = 1000
 
-// maxDeliveryEventProviderLength bounds the free-form provider name, which is
-// stored in the source column (VARCHAR(50)).
-const maxDeliveryEventProviderLength = 50
+// deliveryEventProviders is the closed set a delivery event's provider may be:
+// the relay's upstreams the sync job downloads events from, plus "smtp" for a
+// plain relay report and "other" for whatever arrives next. The provider is
+// part of the idempotency key, so a different spelling of the same provider
+// must not become a second event.
+var deliveryEventProviders = map[string]struct{}{
+	"unione": {},
+	"postal": {},
+	"ses":    {},
+	"smtp":   {},
+	"other":  {},
+}
+
+// NormalizeDeliveryEventProvider spells a provider one way — trimmed and
+// lowercased — so the idempotency key, the stored source and the payload all
+// see the same string whatever case or padding the sync job sent.
+func NormalizeDeliveryEventProvider(provider string) string {
+	return strings.ToLower(strings.TrimSpace(provider))
+}
 
 // DeliveryEventIngest is one event as the sync job reports it.
 type DeliveryEventIngest struct {
@@ -84,7 +101,9 @@ func (r *IngestDeliveryEventsRequest) Validate() error {
 
 // InvalidReason returns the reason an event cannot be ingested, or "" when it can.
 // An event is invalid when it names no message and no address, when the address
-// is not an address, or when the type or provider is missing or unknown.
+// is not an address, or when the type or provider is missing or unknown: the
+// provider is validated in its normalized spelling against the closed set
+// deliveryEventProviders.
 func (e *DeliveryEventIngest) InvalidReason() string {
 	if e.MessageID == "" && e.ContactEmail == "" {
 		return "no message_id and no contact_email"
@@ -100,11 +119,8 @@ func (e *DeliveryEventIngest) InvalidReason() string {
 	default:
 		return "invalid type"
 	}
-	if e.Provider == "" {
-		return "provider is required"
-	}
-	if len(e.Provider) > maxDeliveryEventProviderLength {
-		return "provider is too long"
+	if _, ok := deliveryEventProviders[NormalizeDeliveryEventProvider(e.Provider)]; !ok {
+		return "unknown provider: " + e.Provider
 	}
 	if e.ProviderEventID == "" {
 		return "provider_event_id is required"

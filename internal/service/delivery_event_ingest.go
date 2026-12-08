@@ -70,6 +70,10 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 	var pending []pendingEvent
 	for i := range events {
 		reported := events[i]
+		// One spelling of the provider before anything reads it: the
+		// idempotency key is derived from it, so "UniOne " and "unione" must
+		// name the same event, not a second one.
+		reported.Provider = domain.NormalizeDeliveryEventProvider(reported.Provider)
 		if reason := reported.InvalidReason(); reason != "" {
 			counts.Invalid++
 			s.logger.WithField("workspace_id", workspaceID).
@@ -258,7 +262,7 @@ func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, match
 	event := domain.NewInboundWebhookEvent(
 		id,
 		eventType,
-		domain.WebhookSource(strings.ToLower(reported.Provider)),
+		domain.WebhookSource(reported.Provider),
 		deliveryEventIntegrationID,
 		matched.ContactEmail,
 		&messageID,

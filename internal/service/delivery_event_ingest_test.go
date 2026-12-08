@@ -465,20 +465,27 @@ func TestIngestDeliveryEvents_PermissionEnforcement(t *testing.T) {
 }
 
 // TestIngestDeliveryEvents_CountsInvalid: an event that names no message and no
-// address, or carries an unknown type, is counted invalid; the rest of the batch
-// still goes through.
+// address, or carries an unknown type or a provider outside the closed set, is
+// counted invalid; the rest of the batch still goes through.
 func TestIngestDeliveryEvents_CountsInvalid(t *testing.T) {
 	f := newIngestFixture(t, ingestMember())
 	f.noStoredEvents()
 
 	valid := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
 	valid.MessageID = "msg-1"
-	invalid := domain.DeliveryEventIngest{
+	invalidType := domain.DeliveryEventIngest{
 		ContactEmail:    "ghost@example.com",
 		EventTime:       f.now,
 		Type:            "opened",
 		Provider:        "unione",
-		ProviderEventID: "evt-bad",
+		ProviderEventID: "evt-bad-type",
+	}
+	invalidProvider := domain.DeliveryEventIngest{
+		ContactEmail:    "ghost@example.com",
+		EventTime:       f.now,
+		Type:            domain.DeliveryEventDelivered,
+		Provider:        "sendgrid",
+		ProviderEventID: "evt-bad-provider",
 	}
 
 	f.messageHistory.EXPECT().
@@ -488,7 +495,29 @@ func TestIngestDeliveryEvents_CountsInvalid(t *testing.T) {
 	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
 
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
-		[]domain.DeliveryEventIngest{valid, invalid})
+		[]domain.DeliveryEventIngest{valid, invalidType, invalidProvider})
 	require.NoError(t, err)
-	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1, Invalid: 1}, counts)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1, Invalid: 2}, counts)
+}
+
+// TestIngestDeliveryEvents_ProviderIsNormalized: the provider is trimmed and
+// lowercased before anything reads it, so a replay in a different spelling is
+// the same event — a duplicate, not a second stored row.
+func TestIngestDeliveryEvents_ProviderIsNormalized(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+
+	e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
+	e.MessageID = "msg-1"
+	padded := e
+	padded.Provider = "  UniOne  "
+
+	id := deliveryEventID("unione", e.ProviderEventID)
+	f.repo.EXPECT().
+		GetExistingIDs(gomock.Any(), ingestWorkspaceID, []string{id}).
+		Return(map[string]bool{id: true}, nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
+		[]domain.DeliveryEventIngest{padded})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Duplicate: 1}, counts)
 }
