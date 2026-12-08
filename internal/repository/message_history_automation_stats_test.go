@@ -198,6 +198,111 @@ func TestMessageHistoryRepository_GetAutomationStats(t *testing.T) {
 	})
 }
 
+// The sqlmock aggregates above are fabricated rows, so they cannot catch a wrong
+// join or aggregation in the SQL itself. These tests pin the query text: the
+// version-resolution join (automation queue sends record template_version 0, which
+// must resolve to the newest non-deleted version), the automation filter that
+// scopes every row, the sent_at range bounds, and the unique-link counting
+// expression. The behaviour on real Kanga data is checked after deploy.
+func TestMessageHistoryRepository_GetAutomationStatsSQLShape(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
+	defer cleanup()
+
+	ctx := context.Background()
+
+	stepColumns := []string{
+		"template_id", "template_name", "template_subject",
+		"total_sent", "total_delivered", "total_failed", "total_opened",
+		"total_clicked", "total_bounced", "total_complained", "total_unsubscribed",
+		"total_opens_tracked", "total_clicks_tracked",
+	}
+
+	expectConnection := func() {
+		// The workspace filter: every query goes through its own workspace database.
+		mockWorkspaceRepo.EXPECT().
+			GetConnection(gomock.Any(), "workspace-123").
+			Return(db, nil)
+	}
+
+	t.Run("joins the recorded version when template_version is set", func(t *testing.T) {
+		expectConnection()
+
+		mock.ExpectQuery(
+			`LEFT JOIN templates t ON t\.id = mh\.template_id` +
+				`[\s\S]*WHEN COALESCE\(mh\.template_version, 0\) > 0 THEN mh\.template_version` +
+				`[\s\S]*WHERE mh\.automation_id = \$1` +
+				`[\s\S]*GROUP BY mh\.template_id`,
+		).
+			WithArgs("auto-123", nil, nil).
+			WillReturnRows(sqlmock.NewRows(stepColumns))
+
+		result, err := repo.GetAutomationStats(ctx, "workspace-123", "auto-123", nil, nil)
+		require.NoError(t, err)
+		require.Empty(t, result.Steps)
+	})
+
+	t.Run("resolves template_version 0 to the newest non-deleted version", func(t *testing.T) {
+		expectConnection()
+
+		mock.ExpectQuery(
+			`ELSE \(` +
+				`[\s\S]*SELECT MAX\(v\.version\) FROM templates v` +
+				`[\s\S]*WHERE v\.id = mh\.template_id AND v\.deleted_at IS NULL` +
+				`[\s\S]*WHERE mh\.automation_id = \$1`,
+		).
+			WithArgs("auto-123", nil, nil).
+			WillReturnRows(sqlmock.NewRows(stepColumns))
+
+		result, err := repo.GetAutomationStats(ctx, "workspace-123", "auto-123", nil, nil)
+		require.NoError(t, err)
+		require.Empty(t, result.Steps)
+	})
+
+	t.Run("bounds the range on sent_at in date order", func(t *testing.T) {
+		expectConnection()
+
+		from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+		to := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+
+		mock.ExpectQuery(
+			`WHERE mh\.automation_id = \$1` +
+				`[\s\S]*mh\.sent_at >= \$2` +
+				`[\s\S]*mh\.sent_at <= \$3`,
+		).
+			WithArgs("auto-123", &from, &to).
+			WillReturnRows(sqlmock.NewRows(stepColumns))
+
+		_, err := repo.GetAutomationStats(ctx, "workspace-123", "auto-123", &from, &to)
+		require.NoError(t, err)
+	})
+}
+
+func TestMessageHistoryRepository_GetAutomationLinkStatsSQLShape(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
+	defer cleanup()
+
+	ctx := context.Background()
+
+	t.Run("counts unique clicks per message and sums the per-URL totals", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().
+			GetConnection(gomock.Any(), "workspace-123").
+			Return(db, nil)
+
+		mock.ExpectQuery(
+			`COALESCE\(SUM\(\(e\.value->>'count'\)::int\), 0\) AS total_clicks` +
+				`[\s\S]*COUNT\(\*\) AS unique_clicks` +
+				`[\s\S]*WHERE automation_id = \$1` +
+				`[\s\S]*LIMIT 200`,
+		).
+			WithArgs("auto-123", "", nil, nil).
+			WillReturnRows(sqlmock.NewRows([]string{"url", "total_clicks", "unique_clicks"}))
+
+		stats, err := repo.GetAutomationLinkStats(ctx, "workspace-123", "auto-123", "", nil, nil)
+		require.NoError(t, err)
+		require.Empty(t, stats)
+	})
+}
+
 func TestMessageHistoryRepository_GetAutomationLinkStats(t *testing.T) {
 	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
 	defer cleanup()

@@ -172,7 +172,7 @@ type LinkClickStats struct {
 type AutomationStepStats struct {
 	TemplateID      string                 `json:"template_id"`
 	TemplateName    string                 `json:"template_name,omitempty"`    // from the templates table; empty when it no longer exists
-	TemplateSubject string                 `json:"template_subject,omitempty"` // subject of the version the messages were sent with
+	TemplateSubject string                 `json:"template_subject,omitempty"` // subject of the version the messages were sent with; when message_history recorded no version (automation queue sends), the newest non-deleted version's
 	Stats           MessageHistoryStatusSum `json:"stats"`
 }
 

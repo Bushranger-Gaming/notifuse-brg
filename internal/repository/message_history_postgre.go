@@ -1348,18 +1348,30 @@ func (r *MessageHistoryRepository) GetAutomationStats(ctx context.Context, works
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
-	// The templates join is on (id, version): message_history stores the exact version
-	// the message was sent with. LEFT JOIN, because a deleted template's steps still
-	// happened — they keep their template_id and lose their name and subject.
-	// Steps are ordered by first send, which is the order the flow sends them in;
-	// a step with only unsent attempts has a NULL first send and sorts last.
+	// The templates join resolves the version each message was sent with. A recorded
+	// template_version > 0 is exact; but automation queue entries carry no template
+	// version and the worker writes 0, so version 0 (or NULL) resolves to the
+	// template's newest non-deleted version. LEFT JOIN, because a deleted template's
+	// steps still happened — they keep their template_id and lose their name and
+	// subject (no non-deleted version means the subquery is NULL and nothing joins).
+	// Steps stay grouped by template_id alone, so one template is one row whatever
+	// mix of versions its messages recorded. Steps are ordered by first send, which
+	// is the order the flow sends them in; a step with only unsent attempts has a
+	// NULL first send and sorts last.
 	query := `
 		SELECT
 			mh.template_id,
 			MAX(t.name),
 			MAX(t.email->>'subject'),` + automationStepSelect + `
 		FROM message_history mh
-		LEFT JOIN templates t ON t.id = mh.template_id AND t.version = mh.template_version
+		LEFT JOIN templates t ON t.id = mh.template_id
+			AND t.version = CASE
+				WHEN COALESCE(mh.template_version, 0) > 0 THEN mh.template_version
+				ELSE (
+					SELECT MAX(v.version) FROM templates v
+					WHERE v.id = mh.template_id AND v.deleted_at IS NULL
+				)
+			END
 		WHERE mh.automation_id = $1
 		  AND ($2::timestamptz IS NULL OR mh.sent_at >= $2)
 		  AND ($3::timestamptz IS NULL OR mh.sent_at <= $3)
