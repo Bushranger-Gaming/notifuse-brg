@@ -181,7 +181,7 @@ func TestSendToRecipientSuccess(t *testing.T) {
 
 	// Test
 	timeoutAt := time.Now().Add(30 * time.Second)
-	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 	assert.NoError(t, err)
 }
 
@@ -255,7 +255,7 @@ func TestSendToRecipientCompileFailure(t *testing.T) {
 
 	// Test - this should fail due to template compilation issues
 	timeoutAt := time.Now().Add(30 * time.Second)
-	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 	assert.Error(t, err)
 	broadcastErr, ok := err.(*BroadcastError)
 	assert.True(t, ok)
@@ -303,11 +303,11 @@ func TestWithMockMessageSender(t *testing.T) {
 	messageID := "test-message-id"
 	timeoutAt := time.Now().Add(30 * time.Second)
 	mockSender.EXPECT().
-		SendToRecipient(ctx, workspaceID, "test-integration-id", gomock.Any(), "https://api.test.com", testTrackingDecision(trackingEnabled), gomock.Any(), broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "").
+		SendToRecipient(ctx, workspaceID, "test-integration-id", gomock.Any(), "https://api.test.com", testTrackingDecision(trackingEnabled), gomock.Any(), broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "", gomock.Any()).
 		Return(nil)
 
 	// Use the mock (normally this would be in the system under test)
-	err := mockSender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(trackingEnabled), nil, broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "")
+	err := mockSender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(trackingEnabled), nil, broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "", &domain.Workspace{})
 
 	// Verify the result
 	assert.NoError(t, err)
@@ -323,11 +323,11 @@ func TestWithMockMessageSender(t *testing.T) {
 	// Set up expectations with specific return values
 	timeoutAt = time.Now().Add(30 * time.Second)
 	mockSender.EXPECT().
-		SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), gomock.Any(), broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "").
+		SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), gomock.Any(), broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "", gomock.Any()).
 		Return(1, 0, nil)
 
 	// Use the mock
-	sent, failed, err := mockSender.SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), nil, broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "")
+	sent, failed, err := mockSender.SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), nil, broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "", &domain.Workspace{})
 
 	// Verify results
 	assert.NoError(t, err)
@@ -377,11 +377,11 @@ func TestErrorHandlingWithMock(t *testing.T) {
 	mockError := errors.New("send failed: service unavailable")
 	messageID := "test-message-id"
 	mockSender.EXPECT().
-		SendToRecipient(ctx, workspaceID, "test-integration-id", gomock.Any(), "https://api.test.com", testTrackingDecision(trackingEnabled), gomock.Any(), broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "").
+		SendToRecipient(ctx, workspaceID, "test-integration-id", gomock.Any(), "https://api.test.com", testTrackingDecision(trackingEnabled), gomock.Any(), broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "", gomock.Any()).
 		Return(mockError)
 
 	// Call the method
-	err := mockSender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(trackingEnabled), nil, broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "")
+	err := mockSender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(trackingEnabled), nil, broadcast, messageID, recipientEmail, template, templateData, nil, timeoutAt, "", "", &domain.Workspace{})
 
 	// Verify error handling
 	assert.Error(t, err)
@@ -398,10 +398,10 @@ func TestErrorHandlingWithMock(t *testing.T) {
 	batchError := errors.New("batch processing failed")
 
 	mockSender.EXPECT().
-		SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), gomock.Any(), broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "").
+		SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), gomock.Any(), broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "", gomock.Any()).
 		Return(0, 0, batchError)
 
-	sent, failed, err := mockSender.SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), nil, broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "")
+	sent, failed, err := mockSender.SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), nil, broadcast.ID, mockContacts, mockTemplates, nil, timeoutAt, "", &domain.Workspace{})
 	assert.Error(t, err)
 	assert.Equal(t, batchError, err)
 	assert.Equal(t, 0, sent)
@@ -528,7 +528,7 @@ func TestSendBatch(t *testing.T) {
 		},
 	}
 	templates := map[string]*domain.Template{"template-123": template}
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, sent)
 	assert.Equal(t, 0, failed)
@@ -748,7 +748,7 @@ func TestSendBatch_VariationSender(t *testing.T) {
 				})
 			}
 
-			sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, time.Now().Add(30*time.Second), "")
+			sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, time.Now().Add(30*time.Second), "", &domain.Workspace{})
 
 			if tt.wantPause {
 				// Counting the recipients as failed sends would let the orchestrator advance
@@ -842,7 +842,7 @@ func TestSendToRecipient_SenderOverride(t *testing.T) {
 
 			sender := NewMessageSender(mockBroadcastRepository, mockMessageHistoryRepo, mockTemplateRepo, mockEmailService, nil, mockLogger, TestConfig(), "")
 
-			err := sender.SendToRecipient(context.Background(), "workspace-123", "test-integration-id", "", "https://api.test.com", testTrackingDecision(true), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, time.Now().Add(30*time.Second), "", "")
+			err := sender.SendToRecipient(context.Background(), "workspace-123", "test-integration-id", "", "https://api.test.com", testTrackingDecision(true), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, time.Now().Add(30*time.Second), "", "", &domain.Workspace{})
 
 			if tt.wantSenderFail {
 				require.Error(t, err)
@@ -902,7 +902,7 @@ func TestSendBatch_EmptyRecipients(t *testing.T) {
 
 	// Call the method being tested with empty recipients
 	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), nil, broadcastID, []*domain.ContactWithList{},
-		map[string]*domain.Template{}, emailProvider, timeoutAt, "")
+		map[string]*domain.Template{}, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 	// Verify results
 	assert.NoError(t, err)
@@ -970,7 +970,7 @@ func TestSendBatch_CircuitBreakerOpen(t *testing.T) {
 
 	// Call the method being tested
 	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", workspaceSecretKey, "https://api.example.com", "", testTrackingPolicy(trackingEnabled), nil, broadcastID, recipients,
-		map[string]*domain.Template{}, emailProvider, timeoutAt, "")
+		map[string]*domain.Template{}, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 	// Verify results
 	assert.Error(t, err)
@@ -1116,7 +1116,7 @@ func TestSendBatch_WithFailure(t *testing.T) {
 		},
 	}
 	templates := map[string]*domain.Template{"template-123": template}
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	assert.NoError(t, err)
 	assert.Equal(t, 0, sent)
 	assert.Equal(t, 1, failed)
@@ -1235,7 +1235,7 @@ func TestSendBatch_RecordMessageFails(t *testing.T) {
 		},
 	}
 	templates := map[string]*domain.Template{"template-123": template}
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -1332,7 +1332,7 @@ func TestSendToRecipientWithLiquidSubject(t *testing.T) {
 		Return(nil)
 
 	// Call the method
-	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, messageID, email, template, templateData, emailProvider, timeoutAt, "", "")
+	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, messageID, email, template, templateData, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 
 	// Verify
 	assert.NoError(t, err)
@@ -1517,7 +1517,7 @@ func TestSendToRecipient_ErrorCases(t *testing.T) {
 			SendEmail(gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(nil)
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		assert.NoError(t, err)
 		// UTM parameters should be initialized to non-nil
 		assert.NotNil(t, broadcast.UTMParameters)
@@ -1576,7 +1576,7 @@ func TestSendToRecipient_ErrorCases(t *testing.T) {
 			},
 		}
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emptyEmailProvider, timeoutAt, "", "")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emptyEmailProvider, timeoutAt, "", "", &domain.Workspace{})
 		assert.Error(t, err)
 		broadcastErr, ok := err.(*BroadcastError)
 		assert.True(t, ok)
@@ -1649,7 +1649,7 @@ func TestSendToRecipient_ErrorCases(t *testing.T) {
 			Return(nil).
 			MaxTimes(1) // Allow 0 or 1 calls
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, templateData, emailProvider, timeoutAt, "", "")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, templateData, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		// This might succeed or fail depending on the Liquid processor implementation
 		// If it fails, it should be a template compile error
 		if err != nil {
@@ -1728,7 +1728,7 @@ func TestSendToRecipient_ErrorCases(t *testing.T) {
 			Return(nil).
 			Times(1)
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-1", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-1", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		assert.NoError(t, err)
 
 		// Create a context that will be cancelled quickly
@@ -1747,7 +1747,7 @@ func TestSendToRecipient_ErrorCases(t *testing.T) {
 		// Second message should fail due to context cancellation
 		// Note: Error could be ErrCodeRateLimitExceeded (cancelled during rate limiting)
 		// or ErrCodeSendFailed (cancelled during email send)
-		err = sender.SendToRecipient(cancelCtx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-2", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+		err = sender.SendToRecipient(cancelCtx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-2", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		assert.Error(t, err)
 		broadcastErr, ok := err.(*BroadcastError)
 		if assert.True(t, ok, "Expected error to be a BroadcastError but got: %T", err) {
@@ -1843,7 +1843,7 @@ func TestSendToRecipient_LanguageResolution(t *testing.T) {
 				return nil
 			})
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-fr", "fr-user@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "fr", "en")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-fr", "fr-user@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "fr", "en", &domain.Workspace{})
 		assert.NoError(t, err)
 	})
 
@@ -1856,7 +1856,7 @@ func TestSendToRecipient_LanguageResolution(t *testing.T) {
 				return nil
 			})
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-default", "default-user@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "en")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-default", "default-user@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "en", &domain.Workspace{})
 		assert.NoError(t, err)
 	})
 
@@ -1869,7 +1869,7 @@ func TestSendToRecipient_LanguageResolution(t *testing.T) {
 				return nil
 			})
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-unknown", "de-user@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "de", "en")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-unknown", "de-user@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "de", "en", &domain.Workspace{})
 		assert.NoError(t, err)
 	})
 
@@ -1879,7 +1879,7 @@ func TestSendToRecipient_LanguageResolution(t *testing.T) {
 			Email: nil,
 		}
 
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-nil", "user@example.com", nilEmailTemplate, map[string]interface{}{}, emailProvider, timeoutAt, "", "en")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-nil", "user@example.com", nilEmailTemplate, map[string]interface{}{}, emailProvider, timeoutAt, "", "en", &domain.Workspace{})
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "email content not available")
 	})
@@ -1930,7 +1930,7 @@ func TestSendBatch_AdvancedScenarios(t *testing.T) {
 			GetBroadcast(ctx, workspaceID, broadcastID).
 			Return(nil, nil)
 
-		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, map[string]*domain.Template{}, nil, timeoutAt, "")
+		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, map[string]*domain.Template{}, nil, timeoutAt, "", &domain.Workspace{})
 
 		assert.Error(t, err)
 		assert.Equal(t, 0, sent)
@@ -1997,7 +1997,7 @@ func TestSendBatch_AdvancedScenarios(t *testing.T) {
 		// Use a timeout that's already passed
 		pastTimeout := time.Now().Add(-1 * time.Second)
 
-		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, pastTimeout, "")
+		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, pastTimeout, "", &domain.Workspace{})
 
 		// Should return immediately without processing any recipients
 		assert.NoError(t, err)
@@ -2088,7 +2088,7 @@ func TestSendBatch_AdvancedScenarios(t *testing.T) {
 			}).
 			Return(nil).Times(2)
 
-		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 		assert.NoError(t, err)
 		assert.Equal(t, 2, sent)
@@ -2169,7 +2169,7 @@ func TestSendBatch_AdvancedScenarios(t *testing.T) {
 			}).
 			Return(nil)
 
-		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 		assert.NoError(t, err)
 		assert.Equal(t, 1, sent)
@@ -2253,7 +2253,7 @@ func TestSendBatch_AdvancedScenarios(t *testing.T) {
 			}).
 			Return(nil).Times(3)
 
-		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+		sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 		assert.NoError(t, err) // SendBatch itself doesn't return error, just counts
 		assert.Equal(t, 0, sent)
@@ -2483,7 +2483,7 @@ func TestSendBatch_TemplateDataBuildFailure(t *testing.T) {
 		}).
 		Return(nil).AnyTimes()
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 	// Should handle the case gracefully
 	assert.NoError(t, err)
@@ -2587,7 +2587,7 @@ func TestSendBatch_EmptyEmailContact(t *testing.T) {
 		}).
 		Return(nil).Times(1)
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 	assert.NoError(t, err)
 	assert.Equal(t, 1, sent)
@@ -2661,7 +2661,7 @@ func TestSendBatch_NoVariations(t *testing.T) {
 		GetBroadcast(ctx, workspaceID, broadcastID).
 		Return(broadcast, nil)
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 
 	assert.NoError(t, err)
 	assert.Equal(t, 0, sent)
@@ -2730,7 +2730,7 @@ func TestSendToRecipient_CompilationFailsWithNilHTML(t *testing.T) {
 		},
 	}
 
-	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 
 	// Should fail with template compilation error
 	assert.Error(t, err)
@@ -2813,7 +2813,7 @@ func TestSendToRecipient_CircuitBreakerSuccessRecording(t *testing.T) {
 		SendEmail(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil)
 
-	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-123", "test@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 
 	assert.NoError(t, err)
 	// Circuit breaker should have recorded success and reset failures
@@ -2997,12 +2997,12 @@ func TestPerBroadcastRateLimit(t *testing.T) {
 			Return(nil).Times(2)
 
 		// First send should be fast
-		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-1", "test1@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+		err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-1", "test1@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		assert.NoError(t, err)
 
 		// Second send should be delayed due to broadcast rate limit
 		start := time.Now()
-		err = sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-2", "test2@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+		err = sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", "https://api.test.com", testTrackingDecision(tracking), nil, broadcast, "message-2", "test2@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 		elapsed := time.Since(start)
 		assert.NoError(t, err)
 
@@ -3130,7 +3130,7 @@ func TestSendBatch_WithRecipientFeed_Success(t *testing.T) {
 	}
 	templates := map[string]*domain.Template{"template-123": template}
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -3244,7 +3244,7 @@ func TestSendBatch_WithRecipientFeed_PauseOnFailure(t *testing.T) {
 	}
 	templates := map[string]*domain.Template{"template-123": template}
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	// Broadcast should pause on first feed failure
 	assert.Error(t, err)
 	assert.True(t, errors.Is(err, ErrBroadcastShouldPause), "Expected ErrBroadcastShouldPause")
@@ -3392,7 +3392,7 @@ func TestSendBatch_WithBothFeeds(t *testing.T) {
 	}
 	templates := map[string]*domain.Template{"template-123": template}
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -3508,7 +3508,7 @@ func TestSendBatch_WithRecipientFeed_Disabled(t *testing.T) {
 	}
 	templates := map[string]*domain.Template{"template-123": template}
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -3619,7 +3619,7 @@ func TestSendBatch_WithRecipientFeed_NilSettings(t *testing.T) {
 	}
 	templates := map[string]*domain.Template{"template-123": template}
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", "https://api.example.com", "", testTrackingPolicy(tracking), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	assert.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -3734,9 +3734,9 @@ func TestSendToRecipient_ABVariantsUseOwnUTMContent(t *testing.T) {
 	)
 
 	timeoutAt := time.Now().Add(30 * time.Second)
-	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", endpoint, testTrackingDecision(true), nil, broadcast, "message-1", "recipient1@example.com", templateA, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", endpoint, testTrackingDecision(true), nil, broadcast, "message-1", "recipient1@example.com", templateA, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 	require.NoError(t, err)
-	err = sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", endpoint, testTrackingDecision(true), nil, broadcast, "message-2", "recipient2@example.com", templateB, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+	err = sender.SendToRecipient(ctx, workspaceID, "test-integration-id", "", endpoint, testTrackingDecision(true), nil, broadcast, "message-2", "recipient2@example.com", templateB, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 	require.NoError(t, err)
 
 	require.Len(t, sentRequests, 2)
@@ -3855,7 +3855,7 @@ func TestSendBatch_ABVariantsPerRecipientUTMContent(t *testing.T) {
 	recipients := []*domain.ContactWithList{
 		{Contact: &domain.Contact{Email: "recipient1@example.com"}, ListID: "list-1", ListName: "Test List"},
 	}
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", endpoint, "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", endpoint, "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	require.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -3867,7 +3867,7 @@ func TestSendBatch_ABVariantsPerRecipientUTMContent(t *testing.T) {
 	recipients = []*domain.ContactWithList{
 		{Contact: &domain.Contact{Email: "recipient2@example.com"}, ListID: "list-1", ListName: "Test List"},
 	}
-	sent, failed, err = sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", endpoint, "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err = sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", endpoint, "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	require.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -3989,7 +3989,7 @@ func TestSendBatch_ExplicitUTMContentNotOverridden(t *testing.T) {
 	recipients := []*domain.ContactWithList{
 		{Contact: &domain.Contact{Email: "recipient1@example.com"}, ListID: "list-1", ListName: "Test List"},
 	}
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", endpoint, "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", "secret-key-123", endpoint, "", testTrackingPolicy(true), nil, broadcastID, recipients, templates, emailProvider, timeoutAt, "", &domain.Workspace{})
 	require.NoError(t, err)
 	assert.Equal(t, 1, sent)
 	assert.Equal(t, 0, failed)
@@ -4104,7 +4104,7 @@ func sendBatchTrackedLinks(t *testing.T, secretKey string, webAnalytics *domain.
 		"",
 	)
 
-	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", secretKey, endpoint, "", testTrackingPolicy(true), webAnalytics, broadcastID, recipients, templates, emailProvider, time.Now().Add(30*time.Second), "")
+	sent, failed, err := sender.SendBatch(ctx, workspaceID, "test-integration-id", secretKey, endpoint, "", testTrackingPolicy(true), webAnalytics, broadcastID, recipients, templates, emailProvider, time.Now().Add(30*time.Second), "", &domain.Workspace{})
 	require.NoError(t, err)
 	require.Equal(t, len(emails), sent)
 	require.Equal(t, 0, failed)
@@ -4303,7 +4303,7 @@ func TestSendToRecipient_SignsTrackedLinks(t *testing.T) {
 	)
 
 	timeoutAt := time.Now().Add(30 * time.Second)
-	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", secretKey, endpoint, testTrackingDecision(true), nil, broadcast, "message-1", "recipient1@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "")
+	err := sender.SendToRecipient(ctx, workspaceID, "test-integration-id", secretKey, endpoint, testTrackingDecision(true), nil, broadcast, "message-1", "recipient1@example.com", template, map[string]interface{}{}, emailProvider, timeoutAt, "", "", &domain.Workspace{})
 	require.NoError(t, err)
 	require.NotNil(t, sent)
 
@@ -4385,7 +4385,7 @@ func TestSendToRecipient_ListUnsubscribeHeader(t *testing.T) {
 			}
 			err := sender.SendToRecipient(context.Background(), "workspace-123", "integration-1", "",
 				"https://api.test.com", testTrackingDecision(true), nil, broadcast, "message-123", "test@example.com",
-				template, data, emailProvider, time.Now().Add(30*time.Second), "", "")
+				template, data, emailProvider, time.Now().Add(30*time.Second), "", "", &domain.Workspace{})
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantURL, sentRequest.EmailOptions.ListUnsubscribeURL)

@@ -55,7 +55,7 @@ func enqueueForConsent(t *testing.T, broadcast *domain.Broadcast, policy domain.
 	_, _, err := sender.SendBatch(context.Background(), "workspace-1", "integration-1",
 		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		"https://track.example.com", "", policy, nil, broadcast.ID, recipients,
-		map[string]*domain.Template{"template-1": template}, emailProvider, time.Now().Add(time.Minute), "")
+		map[string]*domain.Template{"template-1": template}, emailProvider, time.Now().Add(time.Minute), "", &domain.Workspace{})
 	require.NoError(t, err)
 	return got
 }
@@ -157,7 +157,7 @@ func TestQueueMessageSender_BuildQueueEntry_MintsNoIdentityWithoutClickConsent(t
 			"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 			"https://track.example.com", decision, webAnalytics,
 			&domain.Broadcast{ID: "broadcast-1"}, "msg-1", "a@example.com", template,
-			map[string]interface{}{}, emailProvider, "", "", "")
+			map[string]interface{}{}, emailProvider, "", "", "", &domain.Workspace{})
 		require.NoError(t, err)
 		return entry
 	}

@@ -72,6 +72,7 @@ func (s *queueMessageSender) SendToRecipient(
 	timeoutAt time.Time,
 	contactLanguage string,
 	workspaceDefaultLanguage string,
+	senderRouter domain.SenderRouter,
 ) error {
 	// The sender override is the one of the variation that carries the template
 	var senderID string
@@ -80,7 +81,7 @@ func (s *queueMessageSender) SendToRecipient(
 	}
 
 	// Build the email payload
-	entry, err := s.buildQueueEntry(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, email, template, data, emailProvider, contactLanguage, workspaceDefaultLanguage, senderID)
+	entry, err := s.buildQueueEntry(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, email, template, data, emailProvider, contactLanguage, workspaceDefaultLanguage, senderID, senderRouter)
 	if err != nil {
 		return err
 	}
@@ -115,6 +116,7 @@ func (s *queueMessageSender) SendBatch(
 	emailProvider *domain.EmailProvider,
 	timeoutAt time.Time,
 	workspaceDefaultLanguage string,
+	senderRouter domain.SenderRouter,
 ) (sent int, failed int, err error) {
 	if len(recipients) == 0 {
 		return 0, 0, nil
@@ -127,7 +129,7 @@ func (s *queueMessageSender) SendBatch(
 	}
 
 	// A variation whose sender is gone pauses the broadcast before anything is built or enqueued
-	if err := checkVariationSenders(broadcast, emailProvider); err != nil {
+	if err := checkVariationSenders(broadcast, emailProvider, integrationID, senderRouter); err != nil {
 		s.logger.WithFields(map[string]interface{}{
 			"broadcast_id": broadcastID,
 			"workspace_id": workspaceID,
@@ -255,7 +257,7 @@ func (s *queueMessageSender) SendBatch(
 		}
 
 		// Build queue entry
-		entry, err := s.buildQueueEntry(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, recipient.Contact.Email, template, data, emailProvider, contactLanguage, workspaceDefaultLanguage, senderID)
+		entry, err := s.buildQueueEntry(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, recipient.Contact.Email, template, data, emailProvider, contactLanguage, workspaceDefaultLanguage, senderID, senderRouter)
 		if err != nil {
 			s.logger.WithFields(map[string]interface{}{
 				"broadcast_id": broadcastID,
@@ -319,6 +321,7 @@ func (s *queueMessageSender) buildQueueEntry(
 	contactLanguage string,
 	workspaceDefaultLanguage string,
 	senderID string,
+	senderRouter domain.SenderRouter,
 ) (*domain.EmailQueueEntry, error) {
 	// Default utm_content on a per-recipient copy: the broadcast is shared
 	// across recipients and A/B variants differ per recipient, so the shared
@@ -373,11 +376,29 @@ func (s *queueMessageSender) buildQueueEntry(
 		return nil, fmt.Errorf("email content not available after language resolution")
 	}
 
-	// Get sender (the variation's sender if set, else the template's sender ID, else the default)
-	sender, err := emailProvider.ResolveSender(senderID, emailContent.SenderID)
+	// Get sender (the variation's sender if set, else the template's sender ID, else the
+	// default), through the integration that owns the sender the send resolves to: a
+	// sender may live in another email integration of the workspace, with its own
+	// rate limit, and the row is queued on that integration so its lane, connection
+	// and circuit breaker serve it.
+	route, err := senderRouter.ResolveSenderRoute(emailProvider, integrationID, senderID, emailContent.SenderID)
 	if err != nil {
 		return nil, err
 	}
+	if route.Blocked {
+		// The chosen sender lives only on an integration that cannot send marketing
+		// email: the row carries the default sender of the integration the send
+		// resolved to, exactly as a send without a chosen sender would.
+		s.logger.WithFields(map[string]interface{}{
+			"broadcast_id": broadcast.ID,
+			"workspace_id": workspaceID,
+			"recipient":    email,
+			"sender_id":    senderID,
+		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+		senderID = ""
+	}
+	sender := route.Sender
+	emailProvider, integrationID = route.Provider, route.IntegrationID
 
 	// Compile template with the provided data
 	compileReq := notifuse_mjml.CompileTemplateRequest{
