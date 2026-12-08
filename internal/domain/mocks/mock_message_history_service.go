@@ -7,6 +7,7 @@ package mocks
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	domain "github.com/Notifuse/notifuse/internal/domain"
 	gomock "github.com/golang/mock/gomock"
@@ -33,6 +34,36 @@ func NewMockMessageHistoryService(ctrl *gomock.Controller) *MockMessageHistorySe
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockMessageHistoryService) EXPECT() *MockMessageHistoryServiceMockRecorder {
 	return m.recorder
+}
+
+// GetAutomationLinkStats mocks base method.
+func (m *MockMessageHistoryService) GetAutomationLinkStats(arg0 context.Context, arg1, arg2, arg3 string, arg4, arg5 *time.Time) ([]domain.LinkClickStats, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAutomationLinkStats", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].([]domain.LinkClickStats)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAutomationLinkStats indicates an expected call of GetAutomationLinkStats.
+func (mr *MockMessageHistoryServiceMockRecorder) GetAutomationLinkStats(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAutomationLinkStats", reflect.TypeOf((*MockMessageHistoryService)(nil).GetAutomationLinkStats), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
+// GetAutomationStats mocks base method.
+func (m *MockMessageHistoryService) GetAutomationStats(arg0 context.Context, arg1, arg2 string, arg3, arg4 *time.Time) (*domain.AutomationStatsResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAutomationStats", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(*domain.AutomationStatsResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAutomationStats indicates an expected call of GetAutomationStats.
+func (mr *MockMessageHistoryServiceMockRecorder) GetAutomationStats(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAutomationStats", reflect.TypeOf((*MockMessageHistoryService)(nil).GetAutomationStats), arg0, arg1, arg2, arg3, arg4)
 }
 
 // GetBroadcastLinkStats mocks base method.

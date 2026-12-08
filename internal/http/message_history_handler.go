@@ -1,7 +1,11 @@
 package http
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/http/middleware"
@@ -62,6 +66,8 @@ func (h *MessageHistoryHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/messages.broadcastStats", requireAuth(http.HandlerFunc(h.handleBroadcastStats)))
 	mux.Handle("/api/messages.broadcastVariationStats", requireAuth(http.HandlerFunc(h.handleBroadcastVariationStats)))
 	mux.Handle("/api/messages.broadcastLinkStats", requireAuth(http.HandlerFunc(h.handleBroadcastLinkStats)))
+	mux.Handle("/api/messages.automationStats", requireAuth(http.HandlerFunc(h.handleAutomationStats)))
+	mux.Handle("/api/messages.automationLinkStats", requireAuth(http.HandlerFunc(h.handleAutomationLinkStats)))
 }
 
 // handleList handles requests to list message history with pagination and filtering
@@ -266,6 +272,120 @@ func (h *MessageHistoryHandler) handleBroadcastLinkStats(w http.ResponseWriter, 
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to get link stats")
 		WriteJSONError(w, "Failed to get link stats", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"link_stats": linkStats,
+	})
+}
+
+// parseOptionalTime reads an RFC3339 timestamp query parameter. Empty means unset
+// (nil); a malformed value is a 400 the caller reports.
+func parseOptionalTime(query url.Values, name string) (*time.Time, error) {
+	value := query.Get(name)
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s value: %s", name, value)
+	}
+	return &parsed, nil
+}
+
+// readAutomationParams validates the parameters the automation stats endpoints
+// share: workspace_id and automation_id are required, from/to and template_id are
+// optional.
+func (h *MessageHistoryHandler) readAutomationParams(r *http.Request) (workspaceID, automationID, templateID string, from, to *time.Time, err error) {
+	automationID = r.URL.Query().Get("automation_id")
+	if automationID == "" {
+		return "", "", "", nil, nil, errors.New("automation_id is required")
+	}
+
+	workspaceID = r.URL.Query().Get("workspace_id")
+	if workspaceID == "" {
+		return "", "", "", nil, nil, errors.New("workspace_id is required")
+	}
+
+	templateID = r.URL.Query().Get("template_id")
+	from, err = parseOptionalTime(r.URL.Query(), "from")
+	if err != nil {
+		return "", "", "", nil, nil, err
+	}
+	to, err = parseOptionalTime(r.URL.Query(), "to")
+	if err != nil {
+		return "", "", "", nil, nil, err
+	}
+	return workspaceID, automationID, templateID, from, to, nil
+}
+
+func (h *MessageHistoryHandler) handleAutomationStats(w http.ResponseWriter, r *http.Request) {
+	// codecov:ignore:start
+	ctx, span := h.tracer.StartSpan(r.Context(), "MessageHistoryHandler.handleAutomationStats")
+	defer func() {
+		if span != nil {
+			h.tracer.EndSpan(span, nil)
+		}
+	}()
+	// codecov:ignore:end
+
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	workspaceID, automationID, _, from, to, err := h.readAutomationParams(r)
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.service.GetAutomationStats(ctx, workspaceID, automationID, from, to)
+	if err != nil {
+		if writePermissionError(w, err) {
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to get automation stats")
+		WriteJSONError(w, "Failed to get automation stats", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"automation_id": automationID,
+		"stats":         result.Totals,
+		"steps":         result.Steps,
+	})
+}
+
+func (h *MessageHistoryHandler) handleAutomationLinkStats(w http.ResponseWriter, r *http.Request) {
+	// codecov:ignore:start
+	ctx, span := h.tracer.StartSpan(r.Context(), "MessageHistoryHandler.handleAutomationLinkStats")
+	defer func() {
+		if span != nil {
+			h.tracer.EndSpan(span, nil)
+		}
+	}()
+	// codecov:ignore:end
+
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	workspaceID, automationID, templateID, from, to, err := h.readAutomationParams(r)
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	linkStats, err := h.service.GetAutomationLinkStats(ctx, workspaceID, automationID, templateID, from, to)
+	if err != nil {
+		if writePermissionError(w, err) {
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to get automation link stats")
+		WriteJSONError(w, "Failed to get automation link stats", http.StatusInternalServerError)
 		return
 	}
 
