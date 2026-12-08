@@ -1,0 +1,268 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"fmt"
+	"strings"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/tracing"
+	"github.com/lib/pq"
+)
+
+type deliverabilityRepository struct {
+	workspaceRepo domain.WorkspaceRepository
+}
+
+// NewDeliverabilityRepository creates the PostgreSQL repository the Deliverability
+// page reads from.
+func NewDeliverabilityRepository(workspaceRepo domain.WorkspaceRepository) domain.DeliverabilityRepository {
+	return &deliverabilityRepository{workspaceRepo: workspaceRepo}
+}
+
+// dayExpression buckets a message by the UTC date it was sent on, which every
+// outcome of that message is counted under: the page answers "what happened to
+// the day's sending", not "what landed today".
+const dayExpression = `to_char((sent_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD')`
+
+func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID string) (*sql.DB, error) {
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	return workspaceDB, nil
+}
+
+// DailyStats returns one row per UTC day in the range that sent anything. Hard
+// bounces and complaints are the message columns the webhook and ingest paths
+// set; soft bounces live only in inbound_webhook_events, so they are counted
+// from there — every bounce event naming a message that never hard-bounced.
+func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
+	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "DailyStats")
+	defer tracing.EndSpan(span, nil)
+
+	workspaceDB, err := r.connection(ctx, workspaceID)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, err
+	}
+
+	query := `
+		WITH days AS (
+			SELECT ` + dayExpression + ` AS day,
+				COUNT(*)::int AS sent,
+				COUNT(delivered_at)::int AS delivered,
+				COUNT(bounced_at)::int AS bounce_hard,
+				COUNT(complained_at)::int AS complaint
+			FROM message_history
+			WHERE sent_at IS NOT NULL
+				AND (sent_at AT TIME ZONE 'UTC')::date >= $2::date
+				AND (sent_at AT TIME ZONE 'UTC')::date <= $3::date
+			GROUP BY 1
+		), soft AS (
+			SELECT ` + dayExpression + ` AS day, COUNT(*)::int AS bounce_soft
+			FROM inbound_webhook_events e
+			JOIN message_history mh ON mh.id = e.message_id
+			WHERE e.type = 'bounce'
+				AND mh.bounced_at IS NULL
+				AND mh.sent_at IS NOT NULL
+				AND (mh.sent_at AT TIME ZONE 'UTC')::date >= $2::date
+				AND (mh.sent_at AT TIME ZONE 'UTC')::date <= $3::date
+			GROUP BY 1
+		)
+		SELECT days.day, days.sent, days.delivered, days.bounce_hard,
+			COALESCE(soft.bounce_soft, 0), days.complaint
+		FROM days
+		LEFT JOIN soft ON soft.day = days.day
+		ORDER BY days.day`
+
+	rows, err := workspaceDB.QueryContext(ctx, query, params.From, params.To)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to query daily deliverability: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	days := []domain.DeliverabilityDay{}
+	for rows.Next() {
+		var day domain.DeliverabilityDay
+		if err := rows.Scan(&day.Date, &day.Sent, &day.Delivered, &day.BounceHard, &day.BounceSoft, &day.Complaint); err != nil {
+			tracing.MarkSpanError(ctx, err)
+			return nil, fmt.Errorf("failed to scan a daily deliverability row: %w", err)
+		}
+		days = append(days, day)
+	}
+	if err := rows.Err(); err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to read daily deliverability rows: %w", err)
+	}
+	return days, nil
+}
+
+// TopBounceReasons returns the distinct bounce explanations of the events in the
+// range, most frequent first. An event without a diagnostic counts as unknown
+// rather than disappearing, so the numbers add up to the bounce events.
+func (r *deliverabilityRepository) TopBounceReasons(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams, limit int) ([]domain.BounceReasonCount, error) {
+	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "TopBounceReasons")
+	defer tracing.EndSpan(span, nil)
+
+	workspaceDB, err := r.connection(ctx, workspaceID)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, err
+	}
+
+	query := `
+		SELECT COALESCE(NULLIF(trim(e.bounce_diagnostic), ''), 'unknown') AS reason, COUNT(*)::int
+		FROM inbound_webhook_events e
+		WHERE e.type = 'bounce'
+			AND e.timestamp >= $1
+			AND e.timestamp < $2
+		GROUP BY 1
+		ORDER BY 2 DESC, 1
+		LIMIT $3`
+
+	rows, err := workspaceDB.QueryContext(ctx, query, params.From, params.To.AddDate(0, 0, 1), limit)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to query top bounce reasons: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	reasons := []domain.BounceReasonCount{}
+	for rows.Next() {
+		var reason domain.BounceReasonCount
+		if err := rows.Scan(&reason.Reason, &reason.Count); err != nil {
+			tracing.MarkSpanError(ctx, err)
+			return nil, fmt.Errorf("failed to scan a top bounce reason row: %w", err)
+		}
+		reasons = append(reasons, reason)
+	}
+	if err := rows.Err(); err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to read top bounce reason rows: %w", err)
+	}
+	return reasons, nil
+}
+
+// suppressedStatuses is the tab a status filter selects.
+func suppressedStatuses(status string) []string {
+	if status == "unsubscribed" {
+		return []string{"unsubscribed"}
+	}
+	return []string{"bounced", "complained"}
+}
+
+// suppressedReasonSQL reads the row's reason out of the message that took the
+// contact out: the status_info the bounce or complaint recorded. For an
+// unsubscribed row there usually is none, so the column reads empty.
+const suppressedReasonSQL = `
+	(SELECT mh.status_info FROM message_history mh
+	 WHERE mh.contact_email = cl.email
+	 AND (CASE WHEN cl.status = 'unsubscribed'
+	          THEN mh.unsubscribed_at IS NOT NULL
+	          ELSE mh.bounced_at IS NOT NULL OR mh.complained_at IS NOT NULL END)
+	 ORDER BY GREATEST(COALESCE(mh.unsubscribed_at, '-infinity'::timestamptz),
+	                   COALESCE(mh.bounced_at, '-infinity'::timestamptz),
+	                   COALESCE(mh.complained_at, '-infinity'::timestamptz)) DESC
+	 LIMIT 1)`
+
+// ListSuppressed pages the contact-list rows a delivery outcome suppressed, in
+// (email, list) order, keyset-paginated so a contact added mid-scroll cannot
+// shift the page. Only live memberships are listed: a row a removal deleted
+// stays removed even while it keeps the status.
+func (r *deliverabilityRepository) ListSuppressed(ctx context.Context, workspaceID string, params domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
+	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "ListSuppressed")
+	defer tracing.EndSpan(span, nil)
+
+	workspaceDB, err := r.connection(ctx, workspaceID)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, err
+	}
+
+	args := []interface{}{pq.Array(suppressedStatuses(params.Status))}
+	query := `
+		SELECT cl.email, cl.list_id, l.name, cl.status, cl.updated_at,
+			` + suppressedReasonSQL + `
+		FROM contact_lists cl
+		LEFT JOIN lists l ON l.id = cl.list_id AND l.deleted_at IS NULL
+		WHERE cl.status = ANY($1)
+		AND cl.deleted_at IS NULL`
+
+	if params.Search != "" {
+		args = append(args, "%"+params.Search+"%")
+		query += fmt.Sprintf(" AND cl.email ILIKE $%d", len(args))
+	}
+
+	if params.Cursor != "" {
+		cursor, err := decodeSuppressedCursor(params.Cursor)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, cursor.email, cursor.listID)
+		query += fmt.Sprintf(" AND (cl.email > $%d OR (cl.email = $%d AND cl.list_id > $%d))",
+			len(args)-1, len(args)-1, len(args))
+	}
+
+	args = append(args, params.Limit+1)
+	query += fmt.Sprintf(" ORDER BY cl.email, cl.list_id LIMIT $%d", len(args))
+
+	rows, err := workspaceDB.QueryContext(ctx, query, args...)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to query suppressed contacts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	contacts := []*domain.SuppressedContact{}
+	for rows.Next() {
+		contact := &domain.SuppressedContact{}
+		var listName sql.NullString
+		var reason sql.NullString
+		if err := rows.Scan(&contact.Email, &contact.ListID, &listName, &contact.Status, &contact.Date, &reason); err != nil {
+			tracing.MarkSpanError(ctx, err)
+			return nil, fmt.Errorf("failed to scan a suppressed contact row: %w", err)
+		}
+		if listName.Valid {
+			contact.ListName = listName.String
+		}
+		if reason.Valid {
+			contact.Reason = reason.String
+		}
+		contacts = append(contacts, contact)
+	}
+	if err := rows.Err(); err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to read suppressed contact rows: %w", err)
+	}
+
+	result := &domain.SuppressedListResult{Contacts: contacts}
+	if len(contacts) > params.Limit {
+		result.HasMore = true
+		result.Contacts = contacts[:params.Limit]
+		last := result.Contacts[len(result.Contacts)-1]
+		cursor := base64.StdEncoding.EncodeToString([]byte(last.Email + "~" + last.ListID))
+		result.NextCursor = cursor
+	}
+	return result, nil
+}
+
+type suppressedCursor struct {
+	email  string
+	listID string
+}
+
+func decodeSuppressedCursor(encoded string) (*suppressedCursor, error) {
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("invalid cursor encoding: %w", err)
+	}
+	parts := strings.SplitN(string(decoded), "~", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return nil, fmt.Errorf("invalid cursor format: expected email~list_id")
+	}
+	return &suppressedCursor{email: parts[0], listID: parts[1]}, nil
+}

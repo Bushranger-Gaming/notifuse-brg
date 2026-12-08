@@ -1,0 +1,165 @@
+package http
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/http/middleware"
+	"github.com/Notifuse/notifuse/pkg/logger"
+	"github.com/Notifuse/notifuse/pkg/tracing"
+)
+
+// DeliverabilityHandler serves the console's Deliverability page.
+type DeliverabilityHandler struct {
+	service      domain.DeliverabilityServiceInterface
+	getJWTSecret func() ([]byte, error)
+	logger       logger.Logger
+	tracer       tracing.Tracer
+}
+
+// NewDeliverabilityHandler creates a DeliverabilityHandler.
+func NewDeliverabilityHandler(service domain.DeliverabilityServiceInterface, getJWTSecret func() ([]byte, error), logger logger.Logger) *DeliverabilityHandler {
+	return &DeliverabilityHandler{
+		service:      service,
+		getJWTSecret: getJWTSecret,
+		logger:       logger,
+		tracer:       tracing.GetTracer(),
+	}
+}
+
+// RegisterRoutes registers the deliverability HTTP endpoints.
+func (h *DeliverabilityHandler) RegisterRoutes(mux *http.ServeMux) {
+	authMiddleware := middleware.NewAuthMiddleware(h.getJWTSecret)
+	requireAuth := authMiddleware.RequireAuth()
+
+	mux.Handle("/api/deliverability.dailyStats", requireAuth(http.HandlerFunc(h.handleDailyStats)))
+	mux.Handle("/api/deliverability.topBounceReasons", requireAuth(http.HandlerFunc(h.handleTopBounceReasons)))
+	mux.Handle("/api/deliverability.suppressedList", requireAuth(http.HandlerFunc(h.handleSuppressedList)))
+}
+
+// parseStatsRange reads the shared from/to query parameters as UTC dates. from
+// is required; to defaults to from when absent, so a single day needs one
+// parameter.
+func parseStatsRange(queryValues map[string][]string) (domain.DeliverabilityStatsParams, error) {
+	var params domain.DeliverabilityStatsParams
+	from, err := time.Parse("2006-01-02", firstQueryValue(queryValues, "from"))
+	if err != nil {
+		return params, errRange("from", "YYYY-MM-DD")
+	}
+	params.From = from
+	to := firstQueryValue(queryValues, "to")
+	if to == "" {
+		to = firstQueryValue(queryValues, "from")
+	}
+	parsedTo, err := time.Parse("2006-01-02", to)
+	if err != nil {
+		return params, errRange("to", "YYYY-MM-DD")
+	}
+	params.To = parsedTo
+	if params.To.Before(params.From) {
+		return params, errRange("to", "on or after from")
+	}
+	return params, nil
+}
+
+func firstQueryValue(queryValues map[string][]string, key string) string {
+	if values, ok := queryValues[key]; ok && len(values) > 0 {
+		return values[0]
+	}
+	return ""
+}
+
+func errRange(field, expected string) error {
+	return fmt.Errorf("%s must be a UTC date %s", field, expected)
+}
+
+func (h *DeliverabilityHandler) handleDailyStats(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	workspaceID := r.URL.Query().Get("workspace_id")
+	if workspaceID == "" {
+		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
+		return
+	}
+	params, err := parseStatsRange(r.URL.Query())
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	days, err := h.service.DailyStats(r.Context(), workspaceID, params)
+	if err != nil {
+		if writeServiceError(w, err, "You do not have permission to read deliverability") {
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to read daily deliverability")
+		WriteJSONError(w, "Failed to read daily deliverability", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"days": days})
+}
+
+func (h *DeliverabilityHandler) handleTopBounceReasons(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	workspaceID := r.URL.Query().Get("workspace_id")
+	if workspaceID == "" {
+		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
+		return
+	}
+	params, err := parseStatsRange(r.URL.Query())
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	limit := 10
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			WriteJSONError(w, "limit must be a number", http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+
+	reasons, err := h.service.TopBounceReasons(r.Context(), workspaceID, params, limit)
+	if err != nil {
+		if writeServiceError(w, err, "You do not have permission to read deliverability") {
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to read top bounce reasons")
+		WriteJSONError(w, "Failed to read top bounce reasons", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"reasons": reasons})
+}
+
+func (h *DeliverabilityHandler) handleSuppressedList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var params domain.SuppressedListParams
+	if err := params.FromQuery(r.URL.Query()); err != nil {
+		WriteJSONError(w, "Invalid parameters: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.service.ListSuppressed(r.Context(), params.WorkspaceID, params)
+	if err != nil {
+		if writeServiceError(w, err, "You do not have permission to read deliverability") {
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to read suppressed contacts")
+		WriteJSONError(w, "Failed to read suppressed contacts", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
