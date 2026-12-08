@@ -656,13 +656,14 @@ func (ws *WorkspaceSettings) ValidateCustomFieldLabels() error {
 		return nil
 	}
 
-	// Define valid custom field names
+	// Define valid custom field names. The string, number and datetime families
+	// run to 15 slots; JSON stays at 5.
 	validFields := make(map[string]bool)
 	for i := 1; i <= 5; i++ {
-		validFields[fmt.Sprintf("custom_string_%d", i)] = true
-		validFields[fmt.Sprintf("custom_number_%d", i)] = true
-		validFields[fmt.Sprintf("custom_datetime_%d", i)] = true
 		validFields[fmt.Sprintf("custom_json_%d", i)] = true
+	}
+	for _, column := range CustomFieldColumnNames() {
+		validFields[column] = true
 	}
 
 	// Validate each custom field label

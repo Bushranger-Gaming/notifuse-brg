@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -22,8 +23,9 @@ import (
 )
 
 // contactColumnsPattern is the regex pattern for matching explicit contact columns in queries.
-// This matches the contactColumnsWithPrefix("c") output in contact_postgres.go.
-const contactColumnsPattern = `c\.email, c\.external_id, c\.timezone, c\.language, c\.first_name, c\.last_name, c\.full_name, c\.phone, c\.address_line_1, c\.address_line_2, c\.country, c\.postcode, c\.state, c\.job_title, c\.custom_string_1, c\.custom_string_2, c\.custom_string_3, c\.custom_string_4, c\.custom_string_5, c\.custom_number_1, c\.custom_number_2, c\.custom_number_3, c\.custom_number_4, c\.custom_number_5, c\.custom_datetime_1, c\.custom_datetime_2, c\.custom_datetime_3, c\.custom_datetime_4, c\.custom_datetime_5, c\.custom_json_1, c\.custom_json_2, c\.custom_json_3, c\.custom_json_4, c\.custom_json_5, c\.created_at, c\.updated_at, c\.db_created_at, c\.db_updated_at, c\.tracking_opens_consent, c\.tracking_clicks_consent, c\.tracking_consent_updated_at, c\.tracking_consent_source`
+// This matches the contactColumnsWithPrefix("c") output in contact_postgres.go,
+// and is derived from it so the two cannot drift apart.
+var contactColumnsPattern = regexp.QuoteMeta(strings.Join(contactColumnsWithPrefix("c"), ", "))
 
 // setupMockDB creates a mock database and sqlmock for testing
 func setupMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock, func()) {
@@ -54,21 +56,29 @@ func TestGetContactByEmail(t *testing.T) {
 	// Test case 1: Contact found
 	rows := sqlmock.NewRows([]string{
 		"email", "external_id", "timezone", "language",
-		"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
-		"country", "postcode", "state", "job_title",
+		"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 		"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+		"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+		"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 		"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+		"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+		"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 		"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+		"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+		"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 		"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 		"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 	}).
 		AddRow(
 			email, "ext123", "Europe/Paris", "en-US",
-			"John", "Doe", "John Doe", "+1234567890", "123 Main St", "Apt 4B",
-			"USA", "12345", "CA", "Developer",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "USA", "12345", "CA", "Developer",
 			"Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			42.0, 43.0, 44.0, 45.0, 46.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			now, now, now, now, now,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
 			now, now, now, now, nil, nil, nil, nil,
 		)
@@ -137,21 +147,29 @@ func TestGetContactByExternalID(t *testing.T) {
 	// Test case 1: Contact found
 	rows := sqlmock.NewRows([]string{
 		"email", "external_id", "timezone", "language",
-		"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
-		"country", "postcode", "state", "job_title",
+		"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 		"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+		"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+		"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 		"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+		"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+		"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 		"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+		"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+		"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 		"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 		"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 	}).
 		AddRow(
 			email, externalID, "Europe/Paris", "en-US",
-			"John", "Doe", "John Doe", "+1234567890", "123 Main St", "Apt 4B",
-			"USA", "12345", "CA", "Developer",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "USA", "12345", "CA", "Developer",
 			"Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			42.0, 43.0, 44.0, 45.0, 46.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			now, now, now, now, now,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
 			now, now, now, now, nil, nil, nil, nil,
 		)
@@ -208,17 +226,28 @@ func TestGetContactByExternalID(t *testing.T) {
 
 		rows := sqlmock.NewRows([]string{
 			"email", "external_id", "timezone", "language",
-			"first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			email, "e-123", "Europe/Paris", "en-US", "John", "Doe", "John Doe", "", "", "", "", "", "", "",
-			"", "", "", "", "", 0, 0, 0, 0, 0, time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{},
+			email, "e-123", "Europe/Paris", "en-US",
+			"John", "Doe", "John Doe", "", "",
+			"", "", "", "", "",
+			"", "", "", "", "",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			0, 0, 0, 0, 0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{},
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
@@ -278,21 +307,29 @@ func TestFetchContact(t *testing.T) {
 		// Test with a custom filter (phone number)
 		rows := sqlmock.NewRows([]string{
 			"email", "external_id", "timezone", "language",
-			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
-			"country", "postcode", "state", "job_title",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
 				email, "ext123", "Europe/Paris", "en-US",
-				"John", "Doe", "John Doe", "+1234567890", "123 Main St", "Apt 4B",
-				"USA", "12345", "CA", "Developer",
+				"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+				"Apt 4B", "USA", "12345", "CA", "Developer",
 				"Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				42.0, 43.0, 44.0, 45.0, 46.0,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now, now, now, now, now,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
 				now, now, now, now, nil, nil, nil, nil,
 			)
@@ -346,21 +383,29 @@ func TestFetchContact(t *testing.T) {
 	t.Run("with error on contact lists query", func(t *testing.T) {
 		rows := sqlmock.NewRows([]string{
 			"email", "external_id", "timezone", "language",
-			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
-			"country", "postcode", "state", "job_title",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
 				email, "ext123", "Europe/Paris", "en-US",
-				"John", "Doe", "John Doe", "+1234567890", "123 Main St", "Apt 4B",
-				"USA", "12345", "CA", "Developer",
+				"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+				"Apt 4B", "USA", "12345", "CA", "Developer",
 				"Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				42.0, 43.0, 44.0, 45.0, 46.0,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now, now, now, now, now,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
 				now, now, now, now, nil, nil, nil, nil,
 			)
@@ -398,23 +443,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -479,23 +531,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -563,10 +622,16 @@ func TestGetContacts(t *testing.T) {
 		rows := sqlmock.NewRows([]string{
 			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
 			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
 			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		})
@@ -579,8 +644,11 @@ func TestGetContacts(t *testing.T) {
 				fmt.Sprintf("+%d", i), "123 Main St", "Apt 4B", "US", "12345", "CA",
 				"Engineer",
 				"custom1", "custom2", "custom3", "custom4", "custom5",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				1.0, 2.0, 3.0, 4.0, 5.0,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now, now, now, now, now,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 				[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 				now.Add(time.Duration(-i)*time.Hour), now, now.Add(time.Duration(-i)*time.Hour), now, nil, nil, nil, nil, // Use decreasing created_at times
@@ -807,23 +875,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -921,23 +996,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query with EXISTS subquery
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -1001,23 +1083,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query with EXISTS subquery
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -1081,23 +1170,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query with EXISTS subquery
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -1160,23 +1256,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query with EXISTS subquery for segments
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -1250,23 +1353,30 @@ func TestGetContacts(t *testing.T) {
 
 		// Set up expectations for the workspace database query with EXISTS subquery for single segment
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name",
-			"phone", "address_line_1", "address_line_2", "country", "postcode", "state",
-			"job_title", "custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4",
-			"custom_string_5", "custom_number_1", "custom_number_2", "custom_number_3",
-			"custom_number_4", "custom_number_5", "custom_datetime_1", "custom_datetime_2",
-			"custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
+			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
+			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).AddRow(
-			"test@example.com", "ext123", "UTC", "en", "John", "Doe", "John Doe",
-			"+1234567890", "123 Main St", "Apt 4B", "US", "12345", "CA",
-			"Engineer",
+			"test@example.com", "ext123", "UTC", "en",
+			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+			"Apt 4B", "US", "12345", "CA", "Engineer",
 			"custom1", "custom2", "custom3", "custom4", "custom5",
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			1.0, 2.0, 3.0, 4.0, 5.0,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 		)
 
@@ -1340,8 +1450,14 @@ func TestGetContactsForBroadcast(t *testing.T) {
 			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
 			"country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
 			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 			"list_id", "list_name", // Additional columns for list filtering
@@ -1351,8 +1467,11 @@ func TestGetContactsForBroadcast(t *testing.T) {
 				"John", "Doe", "John Doe", "+1234567890", "123 Main St", "Apt 4B",
 				"USA", "12345", "CA", "Developer",
 				"Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				42.0, 43.0, 44.0, 45.0, 46.0,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now, now, now, now, now,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
 				now, now, now, now, domain.TrackingConsentDenied, domain.TrackingConsentGranted, now, domain.TrackingConsentSourceImport,
 				"list1", "Marketing List", // Additional values for list filtering
@@ -1362,8 +1481,11 @@ func TestGetContactsForBroadcast(t *testing.T) {
 				"Jane", "Smith", "Jane Smith", "+0987654321", "456 Oak Ave", "",
 				"USA", "54321", "NY", "Designer",
 				"Custom 1-2", "Custom 2-2", "Custom 3-2", "Custom 4-2", "Custom 5-2",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				52.0, 53.0, 54.0, 55.0, 56.0,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now, now, now, now, now,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1-2"}`), []byte(`{"key": "value2-2"}`), []byte(`{"key": "value3-2"}`), []byte(`{"key": "value4-2"}`), []byte(`{"key": "value5-2"}`),
 				now, now, now, now, nil, nil, nil, nil,
 				"list1", "Marketing List", // Additional values for list filtering - same list
@@ -1496,21 +1618,29 @@ func TestGetContactsForBroadcast(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		rows := sqlmock.NewRows([]string{
 			"email", "external_id", "timezone", "language",
-			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
-			"country", "postcode", "state", "job_title",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
+			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
 				"test1@example.com", "ext123", "Europe/Paris", "en-US",
-				"John", "Doe", "John Doe", "+1234567890", "123 Main St", "Apt 4B",
-				"USA", "12345", "CA", "Developer",
+				"John", "Doe", "John Doe", "+1234567890", "123 Main St",
+				"Apt 4B", "USA", "12345", "CA", "Developer",
 				"Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				42.0, 43.0, 44.0, 45.0, 46.0,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now, now, now, now, now,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
 				now, now, now, now, nil, nil, nil, nil,
 			).
@@ -1519,8 +1649,11 @@ func TestGetContactsForBroadcast(t *testing.T) {
 				"Jane", "Smith", "Jane Smith", "+0987654321", "456 Oak Ave", "",
 				"USA", "54321", "NY", "Designer",
 				"Custom 1-2", "Custom 2-2", "Custom 3-2", "Custom 4-2", "Custom 5-2",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				52.0, 53.0, 54.0, 55.0, 56.0,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now, now, now, now, now,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1-2"}`), []byte(`{"key": "value2-2"}`), []byte(`{"key": "value3-2"}`), []byte(`{"key": "value4-2"}`), []byte(`{"key": "value5-2"}`),
 				now, now, now, now, nil, nil, nil, nil,
 			)
@@ -1640,15 +1773,25 @@ func TestGetContactsForBroadcast(t *testing.T) {
 			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
 			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow("test1@example.com", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil, createdAt1, createdAt1, createdAt1, createdAt1, nil, nil, nil, nil).
 			AddRow("test2@example.com", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil, createdAt2, createdAt2, createdAt2, createdAt2, nil, nil, nil, nil)
 
@@ -1780,8 +1923,14 @@ func TestGetContactsForBroadcast(t *testing.T) {
 			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2",
 			"country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
 			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 			"list_id", "list_name",
@@ -1789,9 +1938,9 @@ func TestGetContactsForBroadcast(t *testing.T) {
 			"confirmed@example.com", nil, nil, nil,
 			nil, nil, nil, nil, nil, nil,
 			nil, nil, nil, nil,
-			nil, nil, nil, nil, nil,
-			nil, nil, nil, nil, nil,
-			nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			nil, nil, nil, nil,
 			nil, now, now, now, now, nil, nil, nil, nil,
 			"list-doi", "Double Opt-In List",
@@ -2898,4 +3047,60 @@ func TestCreateContactIfAbsent(t *testing.T) {
 		require.Error(t, err)
 		assert.False(t, created)
 	})
+}
+
+// The custom field families run to slot 15. The INSERT flattening and the
+// UPDATE map are what carry a slot through an upsert, so both are pinned here:
+// every slot has a value at its column's position, a field the update did not
+// name keeps its stored value, and one it named is written.
+func TestContactInsertArgsAndUpdateMap_CustomFieldSlotsSixToFifteen(t *testing.T) {
+	now := time.Now().UTC()
+	contact := &domain.Contact{
+		Email:            "slots@example.com",
+		CustomString12:   &domain.NullableString{String: "twelve"},
+		CustomNumber12:   &domain.NullableFloat64{Float64: 12.5},
+		CustomDatetime15: &domain.NullableTime{Time: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
+	}
+
+	args, err := contactInsertArgs(contact, now)
+	require.NoError(t, err)
+	require.Len(t, args, contactInsertFieldCount)
+	require.Len(t, contactInsertColumnList, contactInsertFieldCount)
+
+	valueAt := func(column string) interface{} {
+		for i, col := range contactInsertColumnList {
+			if col == column {
+				return args[i]
+			}
+		}
+		t.Fatalf("no insert column %s", column)
+		return nil
+	}
+	assert.Equal(t, "twelve", valueAt("custom_string_12").(sql.NullString).String)
+	assert.Equal(t, 12.5, valueAt("custom_number_12").(sql.NullFloat64).Float64)
+	assert.True(t, valueAt("custom_datetime_15").(sql.NullTime).Valid)
+	for _, column := range domain.CustomFieldColumnNames() {
+		assert.NotNil(t, valueAt(column), "column %s has no insert value", column)
+	}
+	// A slot nobody named inserts as NULL, not as a zero value.
+	assert.False(t, valueAt("custom_string_6").(sql.NullString).Valid)
+
+	// The update path writes the merged contact whole: an unnamed slot keeps
+	// the stored value, a named one takes the new value, and an explicit null
+	// clears it.
+	merged := &domain.Contact{
+		Email:          "slots@example.com",
+		CustomString12: &domain.NullableString{String: "kept"},
+		CustomNumber12: &domain.NullableFloat64{Float64: 99},
+	}
+	updateMap, err := contactUpdateMap(merged)
+	require.NoError(t, err)
+	assert.Equal(t, "kept", updateMap["custom_string_12"].(sql.NullString).String)
+	assert.Equal(t, 99.0, updateMap["custom_number_12"].(sql.NullFloat64).Float64)
+
+	merged.CustomString12 = &domain.NullableString{IsNull: true}
+	updateMap, err = contactUpdateMap(merged)
+	require.NoError(t, err)
+	assert.False(t, updateMap["custom_string_12"].(sql.NullString).Valid,
+		"an explicit null clears the stored value")
 }

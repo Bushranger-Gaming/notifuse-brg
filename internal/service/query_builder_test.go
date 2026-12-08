@@ -3050,3 +3050,79 @@ func TestQueryBuilder_JSONScalarSemanticsOnPostgres(t *testing.T) {
 		assert.Equal(t, []string{"index@example.com"}, matchedEmails(t, db, byIndex, indexArgs))
 	})
 }
+
+// The custom field families run to slot 15: a filter on any of them has to be
+// as accepted, and compile against the real column, as one on slot 1.
+func TestQueryBuilder_BuildSQL_CustomFieldSlotsSixToFifteen(t *testing.T) {
+	qb := NewQueryBuilder()
+
+	t.Run("number filter on custom_number_12", func(t *testing.T) {
+		tree := &domain.TreeNode{
+			Kind: "leaf",
+			Leaf: &domain.TreeNodeLeaf{
+				Source: "contacts",
+				Contact: &domain.ContactCondition{
+					Filters: []*domain.DimensionFilter{
+						{
+							FieldName:    "custom_number_12",
+							FieldType:    "number",
+							Operator:     "gte",
+							NumberValues: []float64{7.5},
+						},
+					},
+				},
+			},
+		}
+
+		sql, args, err := qb.BuildSQL(tree)
+		require.NoError(t, err)
+		assert.Equal(t, "SELECT email FROM contacts WHERE (custom_number_12 >= $1)", sql)
+		assert.Equal(t, []interface{}{7.5}, args)
+	})
+
+	t.Run("relative-day filter on custom_datetime_15", func(t *testing.T) {
+		tree := &domain.TreeNode{
+			Kind: "leaf",
+			Leaf: &domain.TreeNodeLeaf{
+				Source: "contacts",
+				Contact: &domain.ContactCondition{
+					Filters: []*domain.DimensionFilter{
+						{
+							FieldName:    "custom_datetime_15",
+							FieldType:    "time",
+							Operator:     "in_the_last_days",
+							StringValues: []string{"7"},
+						},
+					},
+				},
+			},
+		}
+
+		sql, args, err := qb.BuildSQL(tree)
+		require.NoError(t, err)
+		assert.Equal(t, "SELECT email FROM contacts WHERE (custom_datetime_15 > NOW() - INTERVAL '7 days')", sql)
+		assert.Empty(t, args)
+	})
+
+	t.Run("slot 16 is refused", func(t *testing.T) {
+		tree := &domain.TreeNode{
+			Kind: "leaf",
+			Leaf: &domain.TreeNodeLeaf{
+				Source: "contacts",
+				Contact: &domain.ContactCondition{
+					Filters: []*domain.DimensionFilter{
+						{
+							FieldName:    "custom_string_16",
+							FieldType:    "string",
+							Operator:     "equals",
+							StringValues: []string{"no"},
+						},
+					},
+				},
+			},
+		}
+
+		_, _, err := qb.BuildSQL(tree)
+		require.ErrorContains(t, err, "invalid field name: custom_string_16")
+	})
+}

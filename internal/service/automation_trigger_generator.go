@@ -12,27 +12,26 @@ import (
 )
 
 // AllowedContactFields defines valid field names for updated_fields filter (prevents SQL injection)
-var AllowedContactFields = map[string]bool{
-	// Core fields
-	"external_id": true, "timezone": true, "language": true,
-	"first_name": true, "last_name": true, "phone": true,
-	// Address fields
-	"address_line_1": true, "address_line_2": true,
-	"country": true, "postcode": true, "state": true,
-	// Custom string fields
-	"custom_string_1": true, "custom_string_2": true, "custom_string_3": true,
-	"custom_string_4": true, "custom_string_5": true,
-	// Custom number fields
-	"custom_number_1": true, "custom_number_2": true, "custom_number_3": true,
-	"custom_number_4": true, "custom_number_5": true,
-	// Custom datetime fields
-	"custom_datetime_1": true, "custom_datetime_2": true, "custom_datetime_3": true,
-	"custom_datetime_4": true, "custom_datetime_5": true,
-	// Custom JSON fields
-	"custom_json_1": true, "custom_json_2": true, "custom_json_3": true,
-	"custom_json_4": true, "custom_json_5": true,
-	// Tracking consent
-	"tracking_opens_consent": true, "tracking_clicks_consent": true,
+var AllowedContactFields = buildAllowedContactFields()
+
+// buildAllowedContactFields lays out the fixed fields, then every custom field
+// column from the domain list, so a new slot is filterable the moment it is
+// added there.
+func buildAllowedContactFields() map[string]bool {
+	fields := map[string]bool{
+		// Core fields
+		"external_id": true, "timezone": true, "language": true,
+		"first_name": true, "last_name": true, "phone": true,
+		// Address fields
+		"address_line_1": true, "address_line_2": true,
+		"country": true, "postcode": true, "state": true,
+		// Tracking consent
+		"tracking_opens_consent": true, "tracking_clicks_consent": true,
+	}
+	for _, column := range domain.CustomFieldColumnNames() {
+		fields[column] = true
+	}
+	return fields
 }
 
 // identifierPattern accepts what may be concatenated into a PostgreSQL identifier.

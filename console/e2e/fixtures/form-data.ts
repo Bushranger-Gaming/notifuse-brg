@@ -50,16 +50,46 @@ export interface ContactFormData {
   custom_string_3?: string
   custom_string_4?: string
   custom_string_5?: string
+  custom_string_6?: string
+  custom_string_7?: string
+  custom_string_8?: string
+  custom_string_9?: string
+  custom_string_10?: string
+  custom_string_11?: string
+  custom_string_12?: string
+  custom_string_13?: string
+  custom_string_14?: string
+  custom_string_15?: string
   custom_number_1?: number
   custom_number_2?: number
   custom_number_3?: number
   custom_number_4?: number
   custom_number_5?: number
+  custom_number_6?: number
+  custom_number_7?: number
+  custom_number_8?: number
+  custom_number_9?: number
+  custom_number_10?: number
+  custom_number_11?: number
+  custom_number_12?: number
+  custom_number_13?: number
+  custom_number_14?: number
+  custom_number_15?: number
   custom_datetime_1?: string
   custom_datetime_2?: string
   custom_datetime_3?: string
   custom_datetime_4?: string
   custom_datetime_5?: string
+  custom_datetime_6?: string
+  custom_datetime_7?: string
+  custom_datetime_8?: string
+  custom_datetime_9?: string
+  custom_datetime_10?: string
+  custom_datetime_11?: string
+  custom_datetime_12?: string
+  custom_datetime_13?: string
+  custom_datetime_14?: string
+  custom_datetime_15?: string
 }
 
 // Minimal contact data for basic payload verification tests
@@ -87,16 +117,46 @@ export const testContactData: ContactFormData = {
   custom_string_3: 'Custom String Value 3',
   custom_string_4: 'Custom String Value 4',
   custom_string_5: 'Custom String Value 5',
+  custom_string_6: 'Custom String Value 6',
+  custom_string_7: 'Custom String Value 7',
+  custom_string_8: 'Custom String Value 8',
+  custom_string_9: 'Custom String Value 9',
+  custom_string_10: 'Custom String Value 10',
+  custom_string_11: 'Custom String Value 11',
+  custom_string_12: 'Custom String Value 12',
+  custom_string_13: 'Custom String Value 13',
+  custom_string_14: 'Custom String Value 14',
+  custom_string_15: 'Custom String Value 15',
   custom_number_1: 100,
   custom_number_2: 200,
   custom_number_3: 300,
   custom_number_4: 400,
   custom_number_5: 500,
+  custom_number_6: 600,
+  custom_number_7: 700,
+  custom_number_8: 800,
+  custom_number_9: 900,
+  custom_number_10: 1000,
+  custom_number_11: 1100,
+  custom_number_12: 1200,
+  custom_number_13: 1300,
+  custom_number_14: 1400,
+  custom_number_15: 1500,
   custom_datetime_1: '2024-01-15T10:30:00Z',
   custom_datetime_2: '2024-02-20T14:45:00Z',
   custom_datetime_3: '2024-03-25T09:00:00Z',
   custom_datetime_4: '2024-04-30T16:15:00Z',
-  custom_datetime_5: '2024-05-05T11:30:00Z'
+  custom_datetime_5: '2024-05-05T11:30:00Z',
+  custom_datetime_6: '2024-02-15T10:30:00Z',
+  custom_datetime_7: '2024-03-15T10:30:00Z',
+  custom_datetime_8: '2024-04-15T10:30:00Z',
+  custom_datetime_9: '2024-05-15T10:30:00Z',
+  custom_datetime_10: '2024-06-15T10:30:00Z',
+  custom_datetime_11: '2024-07-15T10:30:00Z',
+  custom_datetime_12: '2024-08-15T10:30:00Z',
+  custom_datetime_13: '2024-09-15T10:30:00Z',
+  custom_datetime_14: '2024-10-15T10:30:00Z',
+  custom_datetime_15: '2024-11-15T10:30:00Z'
 }
 
 // ============================================

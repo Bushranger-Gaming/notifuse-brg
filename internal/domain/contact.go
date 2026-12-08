@@ -51,18 +51,48 @@ type Contact struct {
 	CustomString3 *NullableString `json:"custom_string_3,omitempty" valid:"optional"`
 	CustomString4 *NullableString `json:"custom_string_4,omitempty" valid:"optional"`
 	CustomString5 *NullableString `json:"custom_string_5,omitempty" valid:"optional"`
+	CustomString6 *NullableString `json:"custom_string_6,omitempty" valid:"optional"`
+	CustomString7 *NullableString `json:"custom_string_7,omitempty" valid:"optional"`
+	CustomString8 *NullableString `json:"custom_string_8,omitempty" valid:"optional"`
+	CustomString9 *NullableString `json:"custom_string_9,omitempty" valid:"optional"`
+	CustomString10 *NullableString `json:"custom_string_10,omitempty" valid:"optional"`
+	CustomString11 *NullableString `json:"custom_string_11,omitempty" valid:"optional"`
+	CustomString12 *NullableString `json:"custom_string_12,omitempty" valid:"optional"`
+	CustomString13 *NullableString `json:"custom_string_13,omitempty" valid:"optional"`
+	CustomString14 *NullableString `json:"custom_string_14,omitempty" valid:"optional"`
+	CustomString15 *NullableString `json:"custom_string_15,omitempty" valid:"optional"`
 
 	CustomNumber1 *NullableFloat64 `json:"custom_number_1,omitempty" valid:"optional"`
 	CustomNumber2 *NullableFloat64 `json:"custom_number_2,omitempty" valid:"optional"`
 	CustomNumber3 *NullableFloat64 `json:"custom_number_3,omitempty" valid:"optional"`
 	CustomNumber4 *NullableFloat64 `json:"custom_number_4,omitempty" valid:"optional"`
 	CustomNumber5 *NullableFloat64 `json:"custom_number_5,omitempty" valid:"optional"`
+	CustomNumber6 *NullableFloat64 `json:"custom_number_6,omitempty" valid:"optional"`
+	CustomNumber7 *NullableFloat64 `json:"custom_number_7,omitempty" valid:"optional"`
+	CustomNumber8 *NullableFloat64 `json:"custom_number_8,omitempty" valid:"optional"`
+	CustomNumber9 *NullableFloat64 `json:"custom_number_9,omitempty" valid:"optional"`
+	CustomNumber10 *NullableFloat64 `json:"custom_number_10,omitempty" valid:"optional"`
+	CustomNumber11 *NullableFloat64 `json:"custom_number_11,omitempty" valid:"optional"`
+	CustomNumber12 *NullableFloat64 `json:"custom_number_12,omitempty" valid:"optional"`
+	CustomNumber13 *NullableFloat64 `json:"custom_number_13,omitempty" valid:"optional"`
+	CustomNumber14 *NullableFloat64 `json:"custom_number_14,omitempty" valid:"optional"`
+	CustomNumber15 *NullableFloat64 `json:"custom_number_15,omitempty" valid:"optional"`
 
 	CustomDatetime1 *NullableTime `json:"custom_datetime_1,omitempty" valid:"optional"`
 	CustomDatetime2 *NullableTime `json:"custom_datetime_2,omitempty" valid:"optional"`
 	CustomDatetime3 *NullableTime `json:"custom_datetime_3,omitempty" valid:"optional"`
 	CustomDatetime4 *NullableTime `json:"custom_datetime_4,omitempty" valid:"optional"`
 	CustomDatetime5 *NullableTime `json:"custom_datetime_5,omitempty" valid:"optional"`
+	CustomDatetime6 *NullableTime `json:"custom_datetime_6,omitempty" valid:"optional"`
+	CustomDatetime7 *NullableTime `json:"custom_datetime_7,omitempty" valid:"optional"`
+	CustomDatetime8 *NullableTime `json:"custom_datetime_8,omitempty" valid:"optional"`
+	CustomDatetime9 *NullableTime `json:"custom_datetime_9,omitempty" valid:"optional"`
+	CustomDatetime10 *NullableTime `json:"custom_datetime_10,omitempty" valid:"optional"`
+	CustomDatetime11 *NullableTime `json:"custom_datetime_11,omitempty" valid:"optional"`
+	CustomDatetime12 *NullableTime `json:"custom_datetime_12,omitempty" valid:"optional"`
+	CustomDatetime13 *NullableTime `json:"custom_datetime_13,omitempty" valid:"optional"`
+	CustomDatetime14 *NullableTime `json:"custom_datetime_14,omitempty" valid:"optional"`
+	CustomDatetime15 *NullableTime `json:"custom_datetime_15,omitempty" valid:"optional"`
 
 	CustomJSON1 *NullableJSON `json:"custom_json_1,omitempty" valid:"optional"`
 	CustomJSON2 *NullableJSON `json:"custom_json_2,omitempty" valid:"optional"`
@@ -91,6 +121,76 @@ type Contact struct {
 	ContactSegments []*ContactSegment `json:"contact_segments"`
 	// Not persisted
 	EmailHMAC string `json:"email_hmac,omitempty"`
+}
+
+// Slot counts of the custom field families. The string, number and datetime
+// columns run 1..15; JSON stays at 5.
+const (
+	CustomStringSlotCount   = 15
+	CustomNumberSlotCount   = 15
+	CustomDatetimeSlotCount = 15
+	CustomJSONSlotCount     = 5
+)
+
+// CustomFieldColumnNames returns every custom field column name in table
+// order: custom_string_1..15, custom_number_1..15, custom_datetime_1..15,
+// custom_json_1..5. One source of the list, so the repository column list,
+// the trigger bodies and the migration cannot drift apart.
+func CustomFieldColumnNames() []string {
+	columns := make([]string, 0, CustomStringSlotCount+CustomNumberSlotCount+CustomDatetimeSlotCount+CustomJSONSlotCount)
+	for _, family := range []struct {
+		prefix string
+		count  int
+	}{
+		{"custom_string", CustomStringSlotCount},
+		{"custom_number", CustomNumberSlotCount},
+		{"custom_datetime", CustomDatetimeSlotCount},
+		{"custom_json", CustomJSONSlotCount},
+	} {
+		for i := 1; i <= family.count; i++ {
+			columns = append(columns, fmt.Sprintf("%s_%d", family.prefix, i))
+		}
+	}
+	return columns
+}
+
+// CustomStringSlots returns the addresses of the custom string fields, in slot
+// order. Callers that loop over every slot (JSON parsing, merging, building
+// SQL arguments) share one list instead of fifteen hand-written blocks each.
+func (c *Contact) CustomStringSlots() []**NullableString {
+	return []**NullableString{
+		&c.CustomString1, &c.CustomString2, &c.CustomString3, &c.CustomString4, &c.CustomString5,
+		&c.CustomString6, &c.CustomString7, &c.CustomString8, &c.CustomString9, &c.CustomString10,
+		&c.CustomString11, &c.CustomString12, &c.CustomString13, &c.CustomString14, &c.CustomString15,
+	}
+}
+
+// CustomNumberSlots returns the addresses of the custom number fields, in slot
+// order. See CustomStringSlots.
+func (c *Contact) CustomNumberSlots() []**NullableFloat64 {
+	return []**NullableFloat64{
+		&c.CustomNumber1, &c.CustomNumber2, &c.CustomNumber3, &c.CustomNumber4, &c.CustomNumber5,
+		&c.CustomNumber6, &c.CustomNumber7, &c.CustomNumber8, &c.CustomNumber9, &c.CustomNumber10,
+		&c.CustomNumber11, &c.CustomNumber12, &c.CustomNumber13, &c.CustomNumber14, &c.CustomNumber15,
+	}
+}
+
+// CustomDatetimeSlots returns the addresses of the custom datetime fields, in
+// slot order. See CustomStringSlots.
+func (c *Contact) CustomDatetimeSlots() []**NullableTime {
+	return []**NullableTime{
+		&c.CustomDatetime1, &c.CustomDatetime2, &c.CustomDatetime3, &c.CustomDatetime4, &c.CustomDatetime5,
+		&c.CustomDatetime6, &c.CustomDatetime7, &c.CustomDatetime8, &c.CustomDatetime9, &c.CustomDatetime10,
+		&c.CustomDatetime11, &c.CustomDatetime12, &c.CustomDatetime13, &c.CustomDatetime14, &c.CustomDatetime15,
+	}
+}
+
+// CustomJSONSlots returns the addresses of the custom JSON fields, in slot
+// order. See CustomStringSlots.
+func (c *Contact) CustomJSONSlots() []**NullableJSON {
+	return []**NullableJSON{
+		&c.CustomJSON1, &c.CustomJSON2, &c.CustomJSON3, &c.CustomJSON4, &c.CustomJSON5,
+	}
 }
 
 // Validate ensures that the contact has all required fields
@@ -218,29 +318,10 @@ type dbContact struct {
 	State        sql.NullString
 	JobTitle     sql.NullString
 
-	CustomString1 sql.NullString
-	CustomString2 sql.NullString
-	CustomString3 sql.NullString
-	CustomString4 sql.NullString
-	CustomString5 sql.NullString
-
-	CustomNumber1 sql.NullFloat64
-	CustomNumber2 sql.NullFloat64
-	CustomNumber3 sql.NullFloat64
-	CustomNumber4 sql.NullFloat64
-	CustomNumber5 sql.NullFloat64
-
-	CustomDatetime1 sql.NullTime
-	CustomDatetime2 sql.NullTime
-	CustomDatetime3 sql.NullTime
-	CustomDatetime4 sql.NullTime
-	CustomDatetime5 sql.NullTime
-
-	CustomJSON1 []byte
-	CustomJSON2 []byte
-	CustomJSON3 []byte
-	CustomJSON4 []byte
-	CustomJSON5 []byte
+	CustomStrings   [CustomStringSlotCount]sql.NullString
+	CustomNumbers   [CustomNumberSlotCount]sql.NullFloat64
+	CustomDatetimes [CustomDatetimeSlotCount]sql.NullTime
+	CustomJSONs     [CustomJSONSlotCount][]byte
 
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -259,8 +340,10 @@ func ScanContact(scanner interface {
 }) (*Contact, error) {
 	var dbc dbContact
 
-	// Try to scan with contact list fields first
-	err := scanner.Scan(
+	// The destinations follow the column order of contactColumns in
+	// internal/repository/contact_postgres.go: the fixed fields, then the
+	// custom families, then the timestamps and the consents.
+	dest := []interface{}{
 		&dbc.Email,
 		&dbc.ExternalID,
 		&dbc.Timezone,
@@ -275,26 +358,20 @@ func ScanContact(scanner interface {
 		&dbc.Postcode,
 		&dbc.State,
 		&dbc.JobTitle,
-		&dbc.CustomString1,
-		&dbc.CustomString2,
-		&dbc.CustomString3,
-		&dbc.CustomString4,
-		&dbc.CustomString5,
-		&dbc.CustomNumber1,
-		&dbc.CustomNumber2,
-		&dbc.CustomNumber3,
-		&dbc.CustomNumber4,
-		&dbc.CustomNumber5,
-		&dbc.CustomDatetime1,
-		&dbc.CustomDatetime2,
-		&dbc.CustomDatetime3,
-		&dbc.CustomDatetime4,
-		&dbc.CustomDatetime5,
-		&dbc.CustomJSON1,
-		&dbc.CustomJSON2,
-		&dbc.CustomJSON3,
-		&dbc.CustomJSON4,
-		&dbc.CustomJSON5,
+	}
+	for i := range dbc.CustomStrings {
+		dest = append(dest, &dbc.CustomStrings[i])
+	}
+	for i := range dbc.CustomNumbers {
+		dest = append(dest, &dbc.CustomNumbers[i])
+	}
+	for i := range dbc.CustomDatetimes {
+		dest = append(dest, &dbc.CustomDatetimes[i])
+	}
+	for i := range dbc.CustomJSONs {
+		dest = append(dest, &dbc.CustomJSONs[i])
+	}
+	dest = append(dest,
 		&dbc.CreatedAt,
 		&dbc.UpdatedAt,
 		&dbc.DBCreatedAt,
@@ -304,6 +381,8 @@ func ScanContact(scanner interface {
 		&dbc.TrackingConsentUpdatedAt,
 		&dbc.TrackingConsentSource,
 	)
+
+	err := scanner.Scan(dest...)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan contact: %w", err)
@@ -368,95 +447,32 @@ func ScanContact(scanner interface {
 		c.JobTitle = &NullableString{String: dbc.JobTitle.String, IsNull: false}
 	}
 
-	if dbc.CustomString1.Valid {
-		c.CustomString1 = &NullableString{String: dbc.CustomString1.String, IsNull: false}
+	for i, slot := range c.CustomStringSlots() {
+		if dbc.CustomStrings[i].Valid {
+			*slot = &NullableString{String: dbc.CustomStrings[i].String, IsNull: false}
+		}
 	}
 
-	if dbc.CustomString2.Valid {
-		c.CustomString2 = &NullableString{String: dbc.CustomString2.String, IsNull: false}
+	for i, slot := range c.CustomNumberSlots() {
+		if dbc.CustomNumbers[i].Valid {
+			*slot = &NullableFloat64{Float64: dbc.CustomNumbers[i].Float64, IsNull: false}
+		}
 	}
 
-	if dbc.CustomString3.Valid {
-		c.CustomString3 = &NullableString{String: dbc.CustomString3.String, IsNull: false}
-	}
-
-	if dbc.CustomString4.Valid {
-		c.CustomString4 = &NullableString{String: dbc.CustomString4.String, IsNull: false}
-	}
-
-	if dbc.CustomString5.Valid {
-		c.CustomString5 = &NullableString{String: dbc.CustomString5.String, IsNull: false}
-	}
-
-	if dbc.CustomNumber1.Valid {
-		c.CustomNumber1 = &NullableFloat64{Float64: dbc.CustomNumber1.Float64, IsNull: false}
-	}
-
-	if dbc.CustomNumber2.Valid {
-		c.CustomNumber2 = &NullableFloat64{Float64: dbc.CustomNumber2.Float64, IsNull: false}
-	}
-
-	if dbc.CustomNumber3.Valid {
-		c.CustomNumber3 = &NullableFloat64{Float64: dbc.CustomNumber3.Float64, IsNull: false}
-	}
-
-	if dbc.CustomNumber4.Valid {
-		c.CustomNumber4 = &NullableFloat64{Float64: dbc.CustomNumber4.Float64, IsNull: false}
-	}
-
-	if dbc.CustomNumber5.Valid {
-		c.CustomNumber5 = &NullableFloat64{Float64: dbc.CustomNumber5.Float64, IsNull: false}
-	}
-
-	if dbc.CustomDatetime1.Valid {
-		c.CustomDatetime1 = &NullableTime{Time: dbc.CustomDatetime1.Time, IsNull: false}
-	}
-
-	if dbc.CustomDatetime2.Valid {
-		c.CustomDatetime2 = &NullableTime{Time: dbc.CustomDatetime2.Time, IsNull: false}
-	}
-
-	if dbc.CustomDatetime3.Valid {
-		c.CustomDatetime3 = &NullableTime{Time: dbc.CustomDatetime3.Time, IsNull: false}
-	}
-
-	if dbc.CustomDatetime4.Valid {
-		c.CustomDatetime4 = &NullableTime{Time: dbc.CustomDatetime4.Time, IsNull: false}
-	}
-
-	if dbc.CustomDatetime5.Valid {
-		c.CustomDatetime5 = &NullableTime{Time: dbc.CustomDatetime5.Time, IsNull: false}
+	for i, slot := range c.CustomDatetimeSlots() {
+		if dbc.CustomDatetimes[i].Valid {
+			*slot = &NullableTime{Time: dbc.CustomDatetimes[i].Time, IsNull: false}
+		}
 	}
 
 	// Handle JSON fields
-	if len(dbc.CustomJSON1) > 0 && string(dbc.CustomJSON1) != "null" {
-		var data interface{}
-		if err := json.Unmarshal(dbc.CustomJSON1, &data); err == nil {
-			c.CustomJSON1 = &NullableJSON{Data: data, IsNull: false}
-		}
-	}
-	if len(dbc.CustomJSON2) > 0 && string(dbc.CustomJSON2) != "null" {
-		var data interface{}
-		if err := json.Unmarshal(dbc.CustomJSON2, &data); err == nil {
-			c.CustomJSON2 = &NullableJSON{Data: data, IsNull: false}
-		}
-	}
-	if len(dbc.CustomJSON3) > 0 && string(dbc.CustomJSON3) != "null" {
-		var data interface{}
-		if err := json.Unmarshal(dbc.CustomJSON3, &data); err == nil {
-			c.CustomJSON3 = &NullableJSON{Data: data, IsNull: false}
-		}
-	}
-	if len(dbc.CustomJSON4) > 0 && string(dbc.CustomJSON4) != "null" {
-		var data interface{}
-		if err := json.Unmarshal(dbc.CustomJSON4, &data); err == nil {
-			c.CustomJSON4 = &NullableJSON{Data: data, IsNull: false}
-		}
-	}
-	if len(dbc.CustomJSON5) > 0 && string(dbc.CustomJSON5) != "null" {
-		var data interface{}
-		if err := json.Unmarshal(dbc.CustomJSON5, &data); err == nil {
-			c.CustomJSON5 = &NullableJSON{Data: data, IsNull: false}
+	for i, slot := range c.CustomJSONSlots() {
+		raw := dbc.CustomJSONs[i]
+		if len(raw) > 0 && string(raw) != "null" {
+			var data interface{}
+			if err := json.Unmarshal(raw, &data); err == nil {
+				*slot = &NullableJSON{Data: data, IsNull: false}
+			}
 		}
 	}
 
@@ -918,54 +934,24 @@ func FromJSON(data interface{}) (*Contact, error) {
 	}
 
 	// Parse custom string fields
-	if err := parseNullableString(jsonResult, "custom_string_1", &contact.CustomString1); err != nil {
-		return nil, err
-	}
-	if err := parseNullableString(jsonResult, "custom_string_2", &contact.CustomString2); err != nil {
-		return nil, err
-	}
-	if err := parseNullableString(jsonResult, "custom_string_3", &contact.CustomString3); err != nil {
-		return nil, err
-	}
-	if err := parseNullableString(jsonResult, "custom_string_4", &contact.CustomString4); err != nil {
-		return nil, err
-	}
-	if err := parseNullableString(jsonResult, "custom_string_5", &contact.CustomString5); err != nil {
-		return nil, err
+	for i, slot := range contact.CustomStringSlots() {
+		if err := parseNullableString(jsonResult, fmt.Sprintf("custom_string_%d", i+1), slot); err != nil {
+			return nil, err
+		}
 	}
 
 	// Parse custom number fields
-	if err := parseNullableFloat(jsonResult, "custom_number_1", &contact.CustomNumber1); err != nil {
-		return nil, err
-	}
-	if err := parseNullableFloat(jsonResult, "custom_number_2", &contact.CustomNumber2); err != nil {
-		return nil, err
-	}
-	if err := parseNullableFloat(jsonResult, "custom_number_3", &contact.CustomNumber3); err != nil {
-		return nil, err
-	}
-	if err := parseNullableFloat(jsonResult, "custom_number_4", &contact.CustomNumber4); err != nil {
-		return nil, err
-	}
-	if err := parseNullableFloat(jsonResult, "custom_number_5", &contact.CustomNumber5); err != nil {
-		return nil, err
+	for i, slot := range contact.CustomNumberSlots() {
+		if err := parseNullableFloat(jsonResult, fmt.Sprintf("custom_number_%d", i+1), slot); err != nil {
+			return nil, err
+		}
 	}
 
 	// Parse custom datetime fields
-	if err := parseNullableTime(jsonResult, "custom_datetime_1", &contact.CustomDatetime1); err != nil {
-		return nil, err
-	}
-	if err := parseNullableTime(jsonResult, "custom_datetime_2", &contact.CustomDatetime2); err != nil {
-		return nil, err
-	}
-	if err := parseNullableTime(jsonResult, "custom_datetime_3", &contact.CustomDatetime3); err != nil {
-		return nil, err
-	}
-	if err := parseNullableTime(jsonResult, "custom_datetime_4", &contact.CustomDatetime4); err != nil {
-		return nil, err
-	}
-	if err := parseNullableTime(jsonResult, "custom_datetime_5", &contact.CustomDatetime5); err != nil {
-		return nil, err
+	for i, slot := range contact.CustomDatetimeSlots() {
+		if err := parseNullableTime(jsonResult, fmt.Sprintf("custom_datetime_%d", i+1), slot); err != nil {
+			return nil, err
+		}
 	}
 
 	// Tracking consent
@@ -991,24 +977,13 @@ func FromJSON(data interface{}) (*Contact, error) {
 	}
 
 	// Parse custom JSON fields if they exist
-	for i := 1; i <= 5; i++ {
-		field := fmt.Sprintf("custom_json_%d", i)
+	for i, slot := range contact.CustomJSONSlots() {
+		field := fmt.Sprintf("custom_json_%d", i+1)
 		if value := jsonResult.Get(field); value.Exists() {
 			// Check if the value is explicitly null
 			if value.Type == gjson.Null {
 				// Set the field as null
-				switch i {
-				case 1:
-					contact.CustomJSON1 = &NullableJSON{Data: nil, IsNull: true}
-				case 2:
-					contact.CustomJSON2 = &NullableJSON{Data: nil, IsNull: true}
-				case 3:
-					contact.CustomJSON3 = &NullableJSON{Data: nil, IsNull: true}
-				case 4:
-					contact.CustomJSON4 = &NullableJSON{Data: nil, IsNull: true}
-				case 5:
-					contact.CustomJSON5 = &NullableJSON{Data: nil, IsNull: true}
-				}
+				*slot = &NullableJSON{Data: nil, IsNull: true}
 				continue
 			}
 
@@ -1027,18 +1002,7 @@ func FromJSON(data interface{}) (*Contact, error) {
 			// jsonb subscripting and ->>, which answer NULL on a scalar rather
 			// than raising.
 			// Set the custom JSON field
-			switch i {
-			case 1:
-				contact.CustomJSON1 = &NullableJSON{Data: value.Value(), IsNull: false}
-			case 2:
-				contact.CustomJSON2 = &NullableJSON{Data: value.Value(), IsNull: false}
-			case 3:
-				contact.CustomJSON3 = &NullableJSON{Data: value.Value(), IsNull: false}
-			case 4:
-				contact.CustomJSON4 = &NullableJSON{Data: value.Value(), IsNull: false}
-			case 5:
-				contact.CustomJSON5 = &NullableJSON{Data: value.Value(), IsNull: false}
-			}
+			*slot = &NullableJSON{Data: value.Value(), IsNull: false}
 		}
 	}
 
@@ -1105,6 +1069,17 @@ func parseNullableTime(result gjson.Result, field string, target **NullableTime)
 	return nil
 }
 
+// mergeNullableSlots overwrites each destination slot whose source slot holds
+// a value — a non-nil pointer, an explicit JSON null included. A nil source
+// pointer means the field was not sent, and the stored value stays.
+func mergeNullableSlots[T any](dst, src []**T) {
+	for i := range dst {
+		if *src[i] != nil {
+			*dst[i] = *src[i]
+		}
+	}
+}
+
 // Merge updates non-nil fields from another contact
 func (c *Contact) Merge(other *Contact) {
 	if other == nil {
@@ -1157,73 +1132,13 @@ func (c *Contact) Merge(other *Contact) {
 		c.JobTitle = other.JobTitle
 	}
 
-	// Custom string fields
-	if other.CustomString1 != nil {
-		c.CustomString1 = other.CustomString1
-	}
-	if other.CustomString2 != nil {
-		c.CustomString2 = other.CustomString2
-	}
-	if other.CustomString3 != nil {
-		c.CustomString3 = other.CustomString3
-	}
-	if other.CustomString4 != nil {
-		c.CustomString4 = other.CustomString4
-	}
-	if other.CustomString5 != nil {
-		c.CustomString5 = other.CustomString5
-	}
-
-	// Custom number fields
-	if other.CustomNumber1 != nil {
-		c.CustomNumber1 = other.CustomNumber1
-	}
-	if other.CustomNumber2 != nil {
-		c.CustomNumber2 = other.CustomNumber2
-	}
-	if other.CustomNumber3 != nil {
-		c.CustomNumber3 = other.CustomNumber3
-	}
-	if other.CustomNumber4 != nil {
-		c.CustomNumber4 = other.CustomNumber4
-	}
-	if other.CustomNumber5 != nil {
-		c.CustomNumber5 = other.CustomNumber5
-	}
-
-	// Custom datetime fields
-	if other.CustomDatetime1 != nil {
-		c.CustomDatetime1 = other.CustomDatetime1
-	}
-	if other.CustomDatetime2 != nil {
-		c.CustomDatetime2 = other.CustomDatetime2
-	}
-	if other.CustomDatetime3 != nil {
-		c.CustomDatetime3 = other.CustomDatetime3
-	}
-	if other.CustomDatetime4 != nil {
-		c.CustomDatetime4 = other.CustomDatetime4
-	}
-	if other.CustomDatetime5 != nil {
-		c.CustomDatetime5 = other.CustomDatetime5
-	}
-
-	// Custom JSON fields
-	if other.CustomJSON1 != nil {
-		c.CustomJSON1 = other.CustomJSON1
-	}
-	if other.CustomJSON2 != nil {
-		c.CustomJSON2 = other.CustomJSON2
-	}
-	if other.CustomJSON3 != nil {
-		c.CustomJSON3 = other.CustomJSON3
-	}
-	if other.CustomJSON4 != nil {
-		c.CustomJSON4 = other.CustomJSON4
-	}
-	if other.CustomJSON5 != nil {
-		c.CustomJSON5 = other.CustomJSON5
-	}
+	// Custom fields: a slot the update named (including an explicit null)
+	// replaces the stored one; a slot it left out keeps what is stored. The
+	// same rule the hand-written fields above follow, over the slot lists.
+	mergeNullableSlots(c.CustomStringSlots(), other.CustomStringSlots())
+	mergeNullableSlots(c.CustomNumberSlots(), other.CustomNumberSlots())
+	mergeNullableSlots(c.CustomDatetimeSlots(), other.CustomDatetimeSlots())
+	mergeNullableSlots(c.CustomJSONSlots(), other.CustomJSONSlots())
 
 	// Tracking consent
 	if other.TrackingOpensConsent != nil {

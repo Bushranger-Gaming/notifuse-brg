@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [44.0] - 2026-12-07
+
+- **Feature**: Contacts gain ten more custom fields of each typed kind: `custom_string_6` to `custom_string_15`, `custom_number_6` to `custom_number_15` and `custom_datetime_6` to `custom_datetime_15` (custom JSON fields stay at five). The new fields behave exactly like the existing ones everywhere: they are read and written through the API (`contacts.upsert`, `contacts.import`, `contacts.list` and `contacts.get`), CSV import and export, the contact drawer and the contacts table's column picker, segments and the automation trigger conditions, the per-recipient data feed, workspace custom field labels, contact timeline change tracking and `contact.*` webhook payloads.
+
 ## [43.0] - 2026-11-07
 
 - **Feature**: Contacts can now agree to or refuse open tracking and click tracking, each on its own. Their choice is stored on the contact (`tracking_opens_consent`, `tracking_clicks_consent`, with the date and source of the change), set through the API, the console, CSV import and the notification center, exported, filterable in the contact list and in segments, usable as an automation trigger field, and sent in contact webhooks. A contact who refused gets no open pixel or no tracked links, and a later refusal also stops recording opens and clicks of emails already sent.

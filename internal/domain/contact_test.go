@@ -274,16 +274,46 @@ func TestScanContact(t *testing.T) {
 			sql.NullString{String: "Custom 3", Valid: true},     // CustomString3
 			sql.NullString{String: "Custom 4", Valid: true},     // CustomString4
 			sql.NullString{String: "Custom 5", Valid: true},     // CustomString5
+			sql.NullString{String: "Custom 6", Valid: true},      // CustomString6
+			sql.NullString{String: "Custom 7", Valid: true},      // CustomString7
+			sql.NullString{String: "Custom 8", Valid: true},      // CustomString8
+			sql.NullString{String: "Custom 9", Valid: true},      // CustomString9
+			sql.NullString{String: "Custom 10", Valid: true},     // CustomString10
+			sql.NullString{String: "Custom 11", Valid: true},     // CustomString11
+			sql.NullString{String: "Custom 12", Valid: true},     // CustomString12
+			sql.NullString{String: "Custom 13", Valid: true},     // CustomString13
+			sql.NullString{String: "Custom 14", Valid: true},     // CustomString14
+			sql.NullString{String: "Custom 15", Valid: true},     // CustomString15
 			sql.NullFloat64{Float64: 42.0, Valid: true},         // CustomNumber1
 			sql.NullFloat64{Float64: 43.0, Valid: true},         // CustomNumber2
 			sql.NullFloat64{Float64: 44.0, Valid: true},         // CustomNumber3
 			sql.NullFloat64{Float64: 45.0, Valid: true},         // CustomNumber4
 			sql.NullFloat64{Float64: 46.0, Valid: true},         // CustomNumber5
+			sql.NullFloat64{Float64: 43.0, Valid: true},          // CustomNumber6
+			sql.NullFloat64{Float64: 44.0, Valid: true},          // CustomNumber7
+			sql.NullFloat64{Float64: 45.0, Valid: true},          // CustomNumber8
+			sql.NullFloat64{Float64: 46.0, Valid: true},          // CustomNumber9
+			sql.NullFloat64{Float64: 47.0, Valid: true},          // CustomNumber10
+			sql.NullFloat64{Float64: 48.0, Valid: true},          // CustomNumber11
+			sql.NullFloat64{Float64: 49.0, Valid: true},          // CustomNumber12
+			sql.NullFloat64{Float64: 50.0, Valid: true},          // CustomNumber13
+			sql.NullFloat64{Float64: 51.0, Valid: true},          // CustomNumber14
+			sql.NullFloat64{Float64: 52.0, Valid: true},          // CustomNumber15
 			sql.NullTime{Time: now, Valid: true},                // CustomDatetime1
 			sql.NullTime{Time: now, Valid: true},                // CustomDatetime2
 			sql.NullTime{Time: now, Valid: true},                // CustomDatetime3
 			sql.NullTime{Time: now, Valid: true},                // CustomDatetime4
 			sql.NullTime{Time: now, Valid: true},                // CustomDatetime5
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime6
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime7
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime8
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime9
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime10
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime11
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime12
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime13
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime14
+			sql.NullTime{Time: now, Valid: true},                 // CustomDatetime15
 			jsonData1,                                           // CustomJSON1
 			jsonData2,                                           // CustomJSON2
 			jsonData3,                                           // CustomJSON3
@@ -381,16 +411,46 @@ func TestScanContact(t *testing.T) {
 				sql.NullString{String: "", Valid: false},      // CustomString3
 				sql.NullString{String: "", Valid: false},      // CustomString4
 				sql.NullString{String: "", Valid: false},      // CustomString5
+				sql.NullString{String: "", Valid: false},             // CustomString6
+				sql.NullString{String: "", Valid: false},             // CustomString7
+				sql.NullString{String: "", Valid: false},             // CustomString8
+				sql.NullString{String: "", Valid: false},             // CustomString9
+				sql.NullString{String: "", Valid: false},             // CustomString10
+				sql.NullString{String: "", Valid: false},             // CustomString11
+				sql.NullString{String: "", Valid: false},             // CustomString12
+				sql.NullString{String: "", Valid: false},             // CustomString13
+				sql.NullString{String: "", Valid: false},             // CustomString14
+				sql.NullString{String: "", Valid: false},             // CustomString15
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber1
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber2
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber3
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber4
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber5
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber6
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber7
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber8
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber9
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber10
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber11
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber12
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber13
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber14
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber15
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime1
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime2
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime3
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime4
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime5
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime6
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime7
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime8
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime9
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime10
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime11
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime12
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime13
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime14
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime15
 				[]byte("null"), // CustomJSON1
 				[]byte("null"), // CustomJSON2
 				[]byte("null"), // CustomJSON3
@@ -461,16 +521,46 @@ func TestScanContact(t *testing.T) {
 				sql.NullString{String: "", Valid: false},      // CustomString3
 				sql.NullString{String: "", Valid: false},      // CustomString4
 				sql.NullString{String: "", Valid: false},      // CustomString5
+				sql.NullString{String: "", Valid: false},             // CustomString6
+				sql.NullString{String: "", Valid: false},             // CustomString7
+				sql.NullString{String: "", Valid: false},             // CustomString8
+				sql.NullString{String: "", Valid: false},             // CustomString9
+				sql.NullString{String: "", Valid: false},             // CustomString10
+				sql.NullString{String: "", Valid: false},             // CustomString11
+				sql.NullString{String: "", Valid: false},             // CustomString12
+				sql.NullString{String: "", Valid: false},             // CustomString13
+				sql.NullString{String: "", Valid: false},             // CustomString14
+				sql.NullString{String: "", Valid: false},             // CustomString15
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber1
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber2
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber3
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber4
 				sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber5
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber6
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber7
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber8
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber9
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber10
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber11
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber12
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber13
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber14
+				sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber15
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime1
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime2
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime3
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime4
 				sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime5
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime6
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime7
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime8
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime9
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime10
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime11
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime12
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime13
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime14
+				sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime15
 				[]byte(`{invalid json}`),                      // CustomJSON1
 				[]byte("null"),                                // CustomJSON2
 				[]byte("null"),                                // CustomJSON3
@@ -2676,16 +2766,46 @@ func TestScanContact_SetsDBTimestamps(t *testing.T) {
 			sql.NullString{String: "", Valid: false},      // CustomString3
 			sql.NullString{String: "", Valid: false},      // CustomString4
 			sql.NullString{String: "", Valid: false},      // CustomString5
+			sql.NullString{String: "", Valid: false},             // CustomString6
+			sql.NullString{String: "", Valid: false},             // CustomString7
+			sql.NullString{String: "", Valid: false},             // CustomString8
+			sql.NullString{String: "", Valid: false},             // CustomString9
+			sql.NullString{String: "", Valid: false},             // CustomString10
+			sql.NullString{String: "", Valid: false},             // CustomString11
+			sql.NullString{String: "", Valid: false},             // CustomString12
+			sql.NullString{String: "", Valid: false},             // CustomString13
+			sql.NullString{String: "", Valid: false},             // CustomString14
+			sql.NullString{String: "", Valid: false},             // CustomString15
 			sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber1
 			sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber2
 			sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber3
 			sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber4
 			sql.NullFloat64{Float64: 0, Valid: false},     // CustomNumber5
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber6
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber7
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber8
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber9
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber10
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber11
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber12
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber13
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber14
+			sql.NullFloat64{Float64: 0, Valid: false},            // CustomNumber15
 			sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime1
 			sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime2
 			sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime3
 			sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime4
 			sql.NullTime{Time: time.Time{}, Valid: false}, // CustomDatetime5
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime6
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime7
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime8
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime9
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime10
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime11
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime12
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime13
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime14
+			sql.NullTime{Time: time.Time{}, Valid: false},        // CustomDatetime15
 			[]byte("null"), // CustomJSON1
 			[]byte("null"), // CustomJSON2
 			[]byte("null"), // CustomJSON3
@@ -3152,4 +3272,55 @@ func TestUpsertContactOperation_ContactIsAdditive(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, gjson.GetBytes(encoded, "Err").Exists())
 	})
+}
+
+// Slots 6-15 parse, round-trip and clear exactly like slots 1-5: a value is
+// stored, an explicit null clears, and an absent key leaves the field nil (not
+// sent), which is what the merge semantics keep.
+func TestFromJSON_CustomFieldSlotsSixToFifteen(t *testing.T) {
+	when := "2026-12-01T12:00:00Z"
+
+	contact, err := FromJSON([]byte(fmt.Sprintf(`{
+		"email": "slots@example.com",
+		"custom_string_12": "twelve",
+		"custom_number_12": 12.5,
+		"custom_datetime_15": "%s"
+	}`, when)))
+	require.NoError(t, err)
+
+	require.NotNil(t, contact.CustomString12)
+	assert.Equal(t, "twelve", contact.CustomString12.String)
+	assert.False(t, contact.CustomString12.IsNull)
+	require.NotNil(t, contact.CustomNumber12)
+	assert.Equal(t, 12.5, contact.CustomNumber12.Float64)
+	require.NotNil(t, contact.CustomDatetime15)
+	assert.True(t, contact.CustomDatetime15.Time.Equal(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)))
+	assert.False(t, contact.CustomDatetime15.IsNull)
+
+	// Slots nobody named stay nil, not an explicit null.
+	assert.Nil(t, contact.CustomString6)
+	assert.Nil(t, contact.CustomNumber15)
+	assert.Nil(t, contact.CustomDatetime6)
+
+	// The wire form round-trips: a slot set on the struct is emitted under its
+	// own key, and a cleared slot is emitted as null.
+	encoded, err := json.Marshal(contact)
+	require.NoError(t, err)
+	assert.Equal(t, "twelve", gjson.GetBytes(encoded, "custom_string_12").String())
+	assert.Equal(t, 12.5, gjson.GetBytes(encoded, "custom_number_12").Float())
+	assert.Equal(t, when, gjson.GetBytes(encoded, "custom_datetime_15").String())
+	assert.False(t, gjson.GetBytes(encoded, "custom_string_6").Exists())
+
+	contact.CustomString12 = &NullableString{IsNull: true}
+	encoded, err = json.Marshal(contact)
+	require.NoError(t, err)
+	assert.True(t, gjson.GetBytes(encoded, "custom_string_12").Exists())
+	assert.Equal(t, "null", string(gjson.GetBytes(encoded, "custom_string_12").Raw))
+
+	// Merge keeps an unnamed slot and replaces a named one.
+	stored := &Contact{Email: "slots@example.com", CustomString12: &NullableString{String: "kept"}}
+	stored.Merge(&Contact{Email: "slots@example.com", CustomNumber12: &NullableFloat64{Float64: 1}})
+	assert.Equal(t, "kept", stored.CustomString12.String)
+	require.NotNil(t, stored.CustomNumber12)
+	assert.Equal(t, 1.0, stored.CustomNumber12.Float64)
 }

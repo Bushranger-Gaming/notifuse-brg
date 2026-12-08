@@ -50,10 +50,12 @@ func (qb *QueryBuilder) initializeContactFields() {
 		"first_name", "last_name", "phone",
 		"address_line_1", "address_line_2", "country", "postcode", "state",
 		"job_title",
-		"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
-		// Tracking consent: granted, denied, or not set (unknown).
-		"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_source",
 	}
+	for i := 1; i <= domain.CustomStringSlotCount; i++ {
+		stringFields = append(stringFields, fmt.Sprintf("custom_string_%d", i))
+	}
+	// Tracking consent: granted, denied, or not set (unknown).
+	stringFields = append(stringFields, "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_source")
 	for _, field := range stringFields {
 		qb.allowedFields[field] = fieldConfig{
 			dbColumn:  field,
@@ -62,8 +64,9 @@ func (qb *QueryBuilder) initializeContactFields() {
 	}
 
 	// Number fields
-	numberFields := []string{
-		"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+	numberFields := make([]string, 0, domain.CustomNumberSlotCount)
+	for i := 1; i <= domain.CustomNumberSlotCount; i++ {
+		numberFields = append(numberFields, fmt.Sprintf("custom_number_%d", i))
 	}
 	for _, field := range numberFields {
 		qb.allowedFields[field] = fieldConfig{
@@ -75,7 +78,9 @@ func (qb *QueryBuilder) initializeContactFields() {
 	// Time fields
 	timeFields := []string{
 		"created_at", "updated_at", "tracking_consent_updated_at",
-		"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+	}
+	for i := 1; i <= domain.CustomDatetimeSlotCount; i++ {
+		timeFields = append(timeFields, fmt.Sprintf("custom_datetime_%d", i))
 	}
 	for _, field := range timeFields {
 		qb.allowedFields[field] = fieldConfig{
@@ -85,8 +90,9 @@ func (qb *QueryBuilder) initializeContactFields() {
 	}
 
 	// JSON fields (stored as JSONB in PostgreSQL)
-	jsonFields := []string{
-		"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+	jsonFields := make([]string, 0, domain.CustomJSONSlotCount)
+	for i := 1; i <= domain.CustomJSONSlotCount; i++ {
+		jsonFields = append(jsonFields, fmt.Sprintf("custom_json_%d", i))
 	}
 	for _, field := range jsonFields {
 		qb.allowedFields[field] = fieldConfig{

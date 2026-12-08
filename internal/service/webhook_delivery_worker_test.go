@@ -2320,13 +2320,12 @@ func TestBuildTestPayload(t *testing.T) {
 			"email", "external_id", "timezone", "language",
 			"first_name", "last_name", "full_name", "phone",
 			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
-			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
-			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
-			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
-			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
+		}
+		expected = append(expected, domain.CustomFieldColumnNames()...)
+		expected = append(expected,
 			"created_at", "updated_at", "db_created_at", "db_updated_at",
 			"tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
-		}
+		)
 		assert.ElementsMatch(t, expected, keysOf(contact))
 	})
 

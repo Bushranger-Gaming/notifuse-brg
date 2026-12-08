@@ -125,20 +125,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Prepare mock for existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				existingContact.Email, "old-ext", nil, nil, "Old", "Name", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				existingContact.Email, "old-ext", nil, nil,
+				"Old", "Name", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				existingContact.CreatedAt, existingContact.UpdatedAt, existingContact.CreatedAt, existingContact.UpdatedAt, nil, nil, nil, nil,
 			)
@@ -358,20 +368,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create a mock for existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "old-ext", nil, nil, "Old", "Name", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				email, "old-ext", nil, nil,
+				"Old", "Name", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), nil, nil, nil, nil,
 			)
@@ -531,20 +551,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create an existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "ext123", nil, nil, "John", "Doe", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				email, "ext123", nil, nil,
+				"John", "Doe", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
 			)
@@ -762,20 +792,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create an existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "old-ext", "UTC", "en-US", "Old", "Name", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				email, "old-ext", "UTC", "en-US",
+				"Old", "Name", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), nil, nil, nil, nil,
 			)
@@ -843,20 +883,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create existing contact with all fields populated
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "old-ext", "UTC", "en-US", "Old", "Name", "Old Name", "+1234567000",
-				"Old Address 1", "Old Address 2", "Old Country", "Old Postcode", "Old State", "Old Job Title",
+				email, "old-ext", "UTC", "en-US",
+				"Old", "Name", "Old Name", "+1234567000", "Old Address 1",
+				"Old Address 2", "Old Country", "Old Postcode", "Old State", "Old Job Title",
 				"Old Custom 1", "Old Custom 2", "Old Custom 3", "Old Custom 4", "Old Custom 5",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				1.1, 2.2, 3.3, 4.4, 5.5,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now.Add(-10*time.Hour), now.Add(-20*time.Hour), now.Add(-30*time.Hour), now.Add(-40*time.Hour), now.Add(-50*time.Hour),
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"old":"json1"}`), []byte(`{"old":"json2"}`), []byte(`{"old":"json3"}`), []byte(`{"old":"json4"}`), []byte(`{"old":"json5"}`),
 				now.Add(-24*time.Hour), now.Add(-12*time.Hour), now.Add(-24*time.Hour), now.Add(-12*time.Hour), nil, nil, nil, nil,
 			)
@@ -957,20 +1007,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create existing contact with all fields populated
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "ext123", "UTC", "en-US", "John", "Doe", "John Doe", "+1234567890",
-				"Address 1", "Address 2", "Country", "Postcode", "State", "Job Title",
+				email, "ext123", "UTC", "en-US",
+				"John", "Doe", "John Doe", "+1234567890", "Address 1",
+				"Address 2", "Country", "Postcode", "State", "Job Title",
 				"Custom 1", "Custom 2", "Custom 3", "Custom 4", "Custom 5",
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				1.1, 2.2, 3.3, 4.4, 5.5,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				now.Add(-1*time.Hour), now.Add(-2*time.Hour), now.Add(-3*time.Hour), now.Add(-4*time.Hour), now.Add(-5*time.Hour),
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key1":"value1"}`), []byte(`{"key2":"value2"}`), []byte(`{"key3":"value3"}`), []byte(`{"key4":"value4"}`), []byte(`{"key5":"value5"}`),
 				now.Add(-24*time.Hour), now.Add(-12*time.Hour), now.Add(-24*time.Hour), now.Add(-12*time.Hour), nil, nil, nil, nil,
 			)
@@ -1058,20 +1118,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create an existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "old-ext", "UTC", "en-US", "Old", "Name", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				email, "old-ext", "UTC", "en-US",
+				"Old", "Name", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), nil, nil, nil, nil,
 			)
@@ -1133,20 +1203,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create an existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "old-ext", "UTC", "en-US", "Old", "Name", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				email, "old-ext", "UTC", "en-US",
+				"Old", "Name", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), nil, nil, nil, nil,
 			)
@@ -1207,20 +1287,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create an existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "old-ext", "UTC", "en-US", "Old", "Name", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				email, "old-ext", "UTC", "en-US",
+				"Old", "Name", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), nil, nil, nil, nil,
 			)
@@ -1281,20 +1371,30 @@ func TestUpsertContact(t *testing.T) {
 
 		// Create an existing contact
 		rows := sqlmock.NewRows([]string{
-			"email", "external_id", "timezone", "language", "first_name", "last_name", "full_name", "phone",
-			"address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
+			"email", "external_id", "timezone", "language",
+			"first_name", "last_name", "full_name", "phone", "address_line_1", "address_line_2", "country", "postcode", "state", "job_title",
 			"custom_string_1", "custom_string_2", "custom_string_3", "custom_string_4", "custom_string_5",
+			"custom_string_6", "custom_string_7", "custom_string_8", "custom_string_9", "custom_string_10",
+			"custom_string_11", "custom_string_12", "custom_string_13", "custom_string_14", "custom_string_15",
 			"custom_number_1", "custom_number_2", "custom_number_3", "custom_number_4", "custom_number_5",
+			"custom_number_6", "custom_number_7", "custom_number_8", "custom_number_9", "custom_number_10",
+			"custom_number_11", "custom_number_12", "custom_number_13", "custom_number_14", "custom_number_15",
 			"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
 			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
 		}).
 			AddRow(
-				email, "old-ext", "UTC", "en-US", "Old", "Name", nil, nil,
-				nil, nil, nil, nil, nil, nil,
+				email, "old-ext", "UTC", "en-US",
+				"Old", "Name", nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				nil, nil, nil, nil, nil,
 				now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), now.Add(-24*time.Hour), nil, nil, nil, nil,
 			)

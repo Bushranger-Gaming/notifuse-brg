@@ -1383,7 +1383,7 @@ func testListStatuses(action string) (string, interface{}) {
 // testContactRecord mirrors to_jsonb() over a contacts row: every column, with
 // the ones a typical contact leaves unset present and null.
 func testContactRecord(now string) map[string]interface{} {
-	return map[string]interface{}{
+	record := map[string]interface{}{
 		"email":             "test@example.com",
 		"external_id":       "ext_456",
 		"timezone":          "Europe/Paris",
@@ -1398,36 +1398,19 @@ func testContactRecord(now string) map[string]interface{} {
 		"postcode":          nil,
 		"state":             nil,
 		"job_title":         nil,
-		"custom_string_1":   nil,
-		"custom_string_2":   nil,
-		"custom_string_3":   nil,
-		"custom_string_4":   nil,
-		"custom_string_5":   nil,
-		"custom_number_1":   nil,
-		"custom_number_2":   nil,
-		"custom_number_3":   nil,
-		"custom_number_4":   nil,
-		"custom_number_5":   nil,
-		"custom_datetime_1": nil,
-		"custom_datetime_2": nil,
-		"custom_datetime_3": nil,
-		"custom_datetime_4": nil,
-		"custom_datetime_5": nil,
-		"custom_json_1":     nil,
-		"custom_json_2":     nil,
-		"custom_json_3":     nil,
-		"custom_json_4":     nil,
-		"custom_json_5":     nil,
-		"created_at":        now,
-		"updated_at":        now,
-		"db_created_at":     now,
-		"db_updated_at":     now,
-		// Column order of the contacts table: the consent columns come last.
-		"tracking_opens_consent":      "granted",
-		"tracking_clicks_consent":     nil,
-		"tracking_consent_updated_at": now,
-		"tracking_consent_source":     "api",
 	}
+	for _, column := range domain.CustomFieldColumnNames() {
+		record[column] = nil
+	}
+	record["created_at"] = now
+	record["updated_at"] = now
+	record["db_created_at"] = now
+	record["db_updated_at"] = now
+	record["tracking_opens_consent"] = "granted"
+	record["tracking_clicks_consent"] = nil
+	record["tracking_consent_updated_at"] = now
+	record["tracking_consent_source"] = "api"
+	return record
 }
 
 // testCustomEventRecord mirrors to_jsonb() over a custom_events row.
