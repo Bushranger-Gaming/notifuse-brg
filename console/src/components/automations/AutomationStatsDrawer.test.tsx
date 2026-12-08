@@ -144,7 +144,24 @@ describe('AutomationStatsDrawer', () => {
     )
   })
 
-  it("shows '-' for provider-feedback tiles when the workspace sends over SMTP", async () => {
+  it('shows every feedback tile as a number when only delivered is recorded', async () => {
+    // The round-2 rule checked each metric on its own and used the workspace default:
+    // 10 delivered, 0 bounced, 0 complained showed 100% / - / -. Feedback in scope
+    // means every feedback tile is a number.
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_delivered: 10 }),
+      steps: [{ template_id: 'tpl-welcome', stats: sum({ total_sent: 10, total_delivered: 10 }) }]
+    }
+    renderDrawer(smtpWorkspace)
+
+    await waitFor(() => expect(screen.getAllByText('tpl-welcome').length).toBeGreaterThan(0))
+    for (const tile of ['Delivered', 'Bounced', 'Complaints']) {
+      expect(within(tileStatistic(tile)).queryByText('-')).not.toBeInTheDocument()
+    }
+  })
+
+  it("shows '-' for provider-feedback tiles when no message has any feedback", async () => {
     state.statsResult = {
       automation_id: 'auto-1',
       stats: sum({ total_sent: 10 }),
@@ -201,11 +218,11 @@ describe('AutomationStatsDrawer', () => {
 
     await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
 
-    // Tiles: Bounced shows its rate (2/10), Delivered and Complaints stay "-" — no
-    // message in scope has that feedback and the default provider reports none.
+    // Tiles: feedback exists in scope (a bounce), so all three show numbers: Bounced
+    // its rate (2/10), and Delivered / Complaints a real zero, not "-".
     expect(within(tileStatistic('Bounced')).getByText('20%')).toBeInTheDocument()
-    expect(within(tileStatistic('Delivered')).getByText('-')).toBeInTheDocument()
-    expect(within(tileStatistic('Complaints')).getByText('-')).toBeInTheDocument()
+    expect(within(tileStatistic('Delivered')).queryByText('-')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Complaints')).queryByText('-')).not.toBeInTheDocument()
 
     // Per step the same rule on that step's own messages: the bounced step shows
     // its count, the quiet one keeps "-".

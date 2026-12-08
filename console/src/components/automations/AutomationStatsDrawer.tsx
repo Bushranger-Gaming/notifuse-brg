@@ -9,7 +9,6 @@ import {
 } from '../../services/api/messages_history'
 import type { Automation } from '../../services/api/automation'
 import type { Workspace } from '../../services/api/types'
-import { isSmtpMarketingProvider } from '../../lib/emailTracking'
 import { MessageStatTiles } from '../common/MessageStatTiles'
 import type { FeedbackUnavailable } from '../common/MessageStatTiles'
 import { LinkClicksTable } from '../common/LinkClicksTable'
@@ -110,18 +109,19 @@ export function AutomationStatsDrawer({
   }
   const steps = data?.steps ?? []
 
-  // Feedback availability comes from the data, not from the workspace's default
-  // provider: a step can send through another integration. The numbers show when
-  // any message in scope has the timestamp set, or when a webhook-capable provider
-  // is configured (the workspace default as the proxy for it); otherwise "-".
-  // Per step the same rule on that step's own messages.
-  const providerSupportsWebhooks = !isSmtpMarketingProvider(workspace)
-  const stepFeedbackAvailable = (step: AutomationStepStats): boolean =>
-    step.stats.total_bounced > 0 || providerSupportsWebhooks
+  // Feedback availability comes from the data only: a step can send through any
+  // integration, so the workspace's default provider says nothing about it. When any
+  // message in scope has delivery feedback (delivered, bounced or complained), all three
+  // show as numbers (a 0 is then a real 0); with none at all they show "-". Per step
+  // the same rule on that step's own messages.
+  const hasFeedback = (s: { total_delivered: number; total_bounced: number; total_complained: number }) =>
+    s.total_delivered + s.total_bounced + s.total_complained > 0
+  const stepFeedbackAvailable = (step: AutomationStepStats): boolean => hasFeedback(step.stats)
+  const flowFeedback = hasFeedback(stats)
   const feedbackUnavailable: FeedbackUnavailable = {
-    delivered: !(stats.total_delivered > 0 || providerSupportsWebhooks),
-    bounced: !(stats.total_bounced > 0 || providerSupportsWebhooks),
-    complained: !(stats.total_complained > 0 || providerSupportsWebhooks)
+    delivered: !flowFeedback,
+    bounced: !flowFeedback,
+    complained: !flowFeedback
   }
 
   const errorMessage = error instanceof Error ? error.message : error ? String(error) : ''
