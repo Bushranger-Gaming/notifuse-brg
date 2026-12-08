@@ -22,6 +22,7 @@ import { ApiError } from '../services/api/errors'
 import {
   automationApi,
   Automation,
+  AutomationStatus,
   NO_CATEGORY_FILTER
 } from '../services/api/automation'
 import { listsApi } from '../services/api/list'
@@ -69,7 +70,10 @@ export function AutomationsPage() {
   // The filters, sort and pagination live in the URL, so a filtered view can be shared
   // as a link and survives a reload.
   const q = search.q || ''
-  const statusFilter = search.status || []
+  // The URL is user-editable: keep only real statuses, so a hand-typed value never reaches the API.
+  const statusFilter: AutomationStatus[] = (search.status || []).filter(
+    (s): s is AutomationStatus => s === 'draft' || s === 'live' || s === 'paused'
+  )
   const categoryFilter = search.category || ''
   const tagsFilter = search.tags || []
   const sort = search.sort || ''

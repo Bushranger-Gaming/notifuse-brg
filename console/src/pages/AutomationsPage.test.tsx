@@ -180,8 +180,10 @@ describe('AutomationsPage', () => {
     expect(navigateMock).toHaveBeenCalledTimes(1)
     const patch = appliedPatch(navigateMock.mock.calls[0][0])
     expect(patch.q).toBe('cross')
-    expect(patch.page).toBeUndefined(), 'a new search restarts from page 1'
-    expect(patch.keep).toBe('me'), 'the other state survives the patch'
+    // a new search restarts from page 1
+    expect(patch.page).toBeUndefined()
+    // the other state survives the patch
+    expect(patch.keep).toBe('me')
   })
 
   it('defaults to the table view and remembers the browser choice', async () => {
