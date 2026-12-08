@@ -32,6 +32,7 @@ import { useWorkspacePermissions, useAuth } from '../contexts/AuthContext'
 import { workspaceAutomationsRoute } from '../router'
 import { AutomationCard } from '../components/automations/AutomationCard'
 import { AutomationsTable } from '../components/automations/AutomationsTable'
+import { AutomationStatsDrawer } from '../components/automations/AutomationStatsDrawer'
 import { UpsertAutomationDrawer } from '../components/automations/UpsertAutomationDrawer'
 
 const { Title, Text } = Typography
@@ -128,6 +129,9 @@ export function AutomationsPage() {
 
   // State for editing automation
   const [editingAutomation, setEditingAutomation] = useState<Automation | undefined>(undefined)
+
+  // State for the flow whose message statistics are open
+  const [statsAutomation, setStatsAutomation] = useState<Automation | undefined>(undefined)
 
   // Fetch automations
   const {
@@ -252,6 +256,11 @@ export function AutomationsPage() {
     setEditingAutomation(automation)
   }
 
+  // Handle opening a flow's message statistics
+  const handleStats = (automation: Automation) => {
+    setStatsAutomation(automation)
+  }
+
   // Handle edit drawer close
   const handleEditClose = () => {
     setEditingAutomation(undefined)
@@ -311,7 +320,8 @@ export function AutomationsPage() {
     onActivate: handleActivate,
     onPause: handlePause,
     onDelete: handleDelete,
-    onEdit: handleEdit
+    onEdit: handleEdit,
+    onStats: handleStats
   }
 
   const categorySuggestions = categories.map((c) => c.category).filter((c) => c !== '')
@@ -505,6 +515,15 @@ export function AutomationsPage() {
           />
         </div>
       )}
+
+      {/* Flow message statistics Drawer (controlled) */}
+      <AutomationStatsDrawer
+        open={!!statsAutomation}
+        onClose={() => setStatsAutomation(undefined)}
+        workspaceId={workspaceId}
+        automation={statsAutomation}
+        workspace={currentWorkspace}
+      />
 
       {/* Edit Automation Drawer (controlled) */}
       {currentWorkspace && editingAutomation && (

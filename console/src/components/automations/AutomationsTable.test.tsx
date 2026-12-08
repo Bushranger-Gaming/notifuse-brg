@@ -118,6 +118,7 @@ const renderTable = (props: Partial<Parameters<typeof AutomationsTable>[0]> = {}
         onPause={noop}
         onDelete={noop}
         onEdit={noop}
+        onStats={noop}
         {...props}
       />
     </I18nProvider>
@@ -138,6 +139,22 @@ describe('AutomationsTable', () => {
     expect(screen.getByText('on-hold')).toBeInTheDocument()
     expect(screen.getByText('12')).toBeInTheDocument()
     expect(screen.getByText('Kanga News <news@kanga.example>')).toBeInTheDocument()
+  })
+
+  it('opens a flow’s stats from a row action, whatever its status and without write permission', async () => {
+    const onStats = vi.fn()
+    renderTable({
+      onStats,
+      automations: [makeAutomation({ status: 'live' })],
+      permissions: { automations: { read: true, write: false } } as never
+    })
+
+    const button = screen.getByTestId('automation-stats-button')
+    expect(button).toBeEnabled()
+    await userEvent.click(button)
+
+    expect(onStats).toHaveBeenCalledTimes(1)
+    expect(onStats).toHaveBeenCalledWith(expect.objectContaining({ id: 'auto-1' }))
   })
 
   it('shows an Active column derived from the lifecycle counts, after Enrolled', () => {
