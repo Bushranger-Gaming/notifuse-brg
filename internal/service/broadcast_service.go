@@ -143,21 +143,26 @@ func (s *BroadcastService) CreateBroadcast(ctx context.Context, request *domain.
 }
 
 // validateVariationSenders checks that the sender a variation overrides its template's with
-// exists on the workspace's marketing email provider. The workspace is read only when a
-// variation carries a sender, so broadcasts that never choose one cost no extra lookup.
+// is usable: it exists on the workspace's marketing email provider, or on another email
+// integration of the workspace, which the send is then routed through. The workspace is
+// read only when a variation carries a sender, so broadcasts that never choose one cost no
+// extra lookup.
 func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspaceID string, variations []domain.BroadcastVariation) error {
+	var workspace *domain.Workspace
 	var emailProvider *domain.EmailProvider
+	var integrationID string
 	for i, variation := range variations {
 		if variation.SenderID == "" {
 			continue
 		}
 
-		if emailProvider == nil {
-			workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+		if workspace == nil {
+			var err error
+			workspace, err = s.workspaceRepo.GetByID(ctx, workspaceID)
 			if err != nil {
 				return fmt.Errorf("failed to get workspace: %w", err)
 			}
-			emailProvider, err = workspace.GetEmailProvider(true)
+			emailProvider, integrationID, err = workspace.GetEmailProviderWithIntegrationID(true)
 			if err != nil {
 				return domain.NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))
 			}
@@ -166,8 +171,14 @@ func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspa
 			}
 		}
 
-		if _, err := emailProvider.ResolveSender(variation.SenderID, ""); err != nil {
+		// The send goes out through the integration that owns the sender, which may be
+		// another email integration of the workspace than the marketing one.
+		route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, variation.SenderID, "")
+		if err != nil {
 			return domain.NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))
+		}
+		if route.Blocked {
+			return domain.NewValidationError(fmt.Sprintf("variation %d: sender %s is on an integration that cannot send marketing email", i+1, variation.SenderID))
 		}
 	}
 	return nil
