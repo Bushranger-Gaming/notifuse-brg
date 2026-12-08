@@ -461,6 +461,50 @@ func (r *MessageHistoryRepository) GetRecipients(ctx context.Context, workspaceI
 	return recipients, nil
 }
 
+// FindRecentMessagesSentTo returns up to limit messages sent to email inside the window
+// ending at notAfter, newest first. The address is compared case-insensitively; a
+// redacted address names no one. Only the columns the event matcher reads are
+// populated, so message_data is never decrypted here.
+func (r *MessageHistoryRepository) FindRecentMessagesSentTo(ctx context.Context, workspaceID, email string, notAfter time.Time, window time.Duration, limit int) ([]*domain.MessageHistory, error) {
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := workspaceDB.QueryContext(ctx, `
+		SELECT id, contact_email, sent_at, smtp_message_id
+		FROM message_history
+		WHERE lower(contact_email) = lower($1)
+		AND contact_email <> $2
+		AND sent_at IS NOT NULL
+		AND sent_at <= $3
+		AND sent_at >= $4
+		ORDER BY sent_at DESC, id DESC
+		LIMIT $5`,
+		email, redactedContactEmail, notAfter, notAfter.Add(-window), limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find recent messages sent to an address: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	messages := []*domain.MessageHistory{}
+	for rows.Next() {
+		message := &domain.MessageHistory{}
+		var smtpMessageID sql.NullString
+		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.SentAt, &smtpMessageID); err != nil {
+			return nil, fmt.Errorf("failed to scan a recent message: %w", err)
+		}
+		if smtpMessageID.Valid {
+			message.SMTPMessageID = &smtpMessageID.String
+		}
+		messages = append(messages, message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read recent messages: %w", err)
+	}
+	return messages, nil
+}
+
 // SetStatusesIfNotSet updates multiple message statuses in a single batch operation
 // but only if the corresponding status timestamp is not already set. An unsubscribe is
 // not recorded on a message whose address an erasure redacted: it would fire the

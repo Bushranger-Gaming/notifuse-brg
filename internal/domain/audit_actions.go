@@ -240,6 +240,8 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"lists.subscribe":            {},
 	"contactLists.removeContact": {},
 	"contactLists.updateStatus":  {},
+	// the sync job's delivery-event batches: data plane, and frequent
+	"messages.ingestDeliveryEvents": {},
 	// utilities and tests that change nothing durable
 	"llm.chat":                     {},
 	"email.testProvider":           {},
@@ -295,6 +297,9 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"contacts.getByExternalID":         {},
 	"customEvents.get":                 {},
 	"customEvents.list":                {},
+	"deliverability.dailyStats":        {},
+	"deliverability.suppressedList":    {},
+	"deliverability.topBounceReasons":  {},
 	"inboundWebhookEvents.list":        {},
 	"licence.get":                      {},
 	"lists.get":                        {},

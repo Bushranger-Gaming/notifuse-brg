@@ -1,0 +1,493 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/domain/mocks"
+	"github.com/golang/mock/gomock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	pkgmocks "github.com/Notifuse/notifuse/pkg/mocks"
+)
+
+const ingestWorkspaceID = "ws-ingest"
+
+// ingestFixture wires the service with the repositories the ingest touches and a
+// member allowed to write webhook events.
+type ingestFixture struct {
+	service        *InboundWebhookEventService
+	repo           *mocks.MockInboundWebhookEventRepository
+	messageHistory *mocks.MockMessageHistoryRepository
+	contactRepo    *mocks.MockContactRepository
+	authService    *mocks.MockAuthService
+	workspaceRepo  *mocks.MockWorkspaceRepository
+	automationRepo *mocks.MockAutomationRepository
+	log            *pkgmocks.MockLogger
+	userWorkspace  *domain.UserWorkspace
+	now            time.Time
+}
+
+func newIngestFixture(t *testing.T, userWorkspace *domain.UserWorkspace) *ingestFixture {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+
+	f := &ingestFixture{
+		repo:           mocks.NewMockInboundWebhookEventRepository(ctrl),
+		messageHistory: mocks.NewMockMessageHistoryRepository(ctrl),
+		contactRepo:    mocks.NewMockContactRepository(ctrl),
+		authService:    mocks.NewMockAuthService(ctrl),
+		workspaceRepo:  mocks.NewMockWorkspaceRepository(ctrl),
+		automationRepo: mocks.NewMockAutomationRepository(ctrl),
+		log:            pkgmocks.NewMockLogger(ctrl),
+		userWorkspace:  userWorkspace,
+		now:            time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
+	}
+
+	f.log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(f.log).AnyTimes()
+	f.log.EXPECT().WithFields(gomock.Any()).Return(f.log).AnyTimes()
+	f.log.EXPECT().Info(gomock.Any()).AnyTimes()
+	f.log.EXPECT().Warn(gomock.Any()).AnyTimes()
+	f.log.EXPECT().Debug(gomock.Any()).AnyTimes()
+	f.log.EXPECT().Error(gomock.Any()).AnyTimes()
+
+	f.authService.EXPECT().
+		AuthenticateUserForWorkspace(gomock.Any(), ingestWorkspaceID).
+		DoAndReturn(func(ctx context.Context, _ string) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+			return ctx, &domain.User{ID: "u1"}, f.userWorkspace, nil
+		}).
+		AnyTimes()
+
+	f.service = NewInboundWebhookEventService(
+		f.repo,
+		f.authService,
+		f.log,
+		f.workspaceRepo,
+		f.messageHistory,
+		f.contactRepo,
+		f.automationRepo,
+		nil,
+	)
+	return f
+}
+
+func ingestMember() *domain.UserWorkspace {
+	return &domain.UserWorkspace{
+		UserID:      "u1",
+		WorkspaceID: ingestWorkspaceID,
+		Role:        "member",
+		Permissions: domain.UserPermissions{
+			domain.PermissionResourceWebhookEvents: {Read: true, Write: true},
+		},
+	}
+}
+
+// noStoredEvents answers the dedup lookup with nothing stored.
+func (f *ingestFixture) noStoredEvents() {
+	f.repo.EXPECT().
+		GetExistingIDs(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		Return(map[string]bool{}, nil)
+}
+
+// event is a valid delivered/bounced/complained event for the address.
+func event(eventType domain.DeliveryEventType, email string, at time.Time) domain.DeliveryEventIngest {
+	return domain.DeliveryEventIngest{
+		ContactEmail:    email,
+		EventTime:       at,
+		Type:            eventType,
+		Provider:        "unione",
+		ProviderEventID: "evt-" + string(eventType) + "-" + email,
+	}
+}
+
+// TestIngestDeliveryEvents_MatchesByMessageID covers the exact-id path: an event
+// that names a message matches it, and one that names a message sent to another
+// address does not match at all.
+func TestIngestDeliveryEvents_MatchesByMessageID(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	eventTime := f.now
+	e := event(domain.DeliveryEventDelivered, "player@example.com", eventTime)
+	e.MessageID = "msg-1"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+
+	var stored []*domain.InboundWebhookEvent
+	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
+			stored = events
+			return nil
+		})
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			require.Len(t, updates, 1)
+			assert.Equal(t, "msg-1", updates[0].ID)
+			assert.Equal(t, domain.MessageEventDelivered, updates[0].Event)
+			return nil
+		})
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+	require.Len(t, stored, 1)
+	assert.Equal(t, domain.EmailEventDelivered, stored[0].Type)
+	assert.Equal(t, "msg-1", *stored[0].MessageID)
+	assert.Equal(t, domain.WebhookSource("unione"), stored[0].Source)
+}
+
+func TestIngestDeliveryEvents_MessageIDForAnotherAddressIsUnmatched(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	e := event(domain.DeliveryEventDelivered, "other@example.com", f.now)
+	e.MessageID = "msg-1"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Unmatched: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_MatchesByEmailWindow covers the address path: the
+// latest message sent to the address at or before the event inside 72 h wins,
+// and nothing outside the window does.
+func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
+	older := &domain.MessageHistory{ID: "msg-old", ContactEmail: "player@example.com", SentAt: sentAgo(30 * time.Hour)}
+	newer := &domain.MessageHistory{ID: "msg-new", ContactEmail: "player@example.com", SentAt: sentAgo(2 * time.Hour)}
+
+	t.Run("the latest message in the window wins", func(t *testing.T) {
+		f := newIngestFixture(t, ingestMember())
+		f.noStoredEvents()
+		f.messageHistory.EXPECT().
+			FindRecentMessagesSentTo(gomock.Any(), ingestWorkspaceID, "player@example.com", gomock.Any(), 72*time.Hour, 50).
+			Return([]*domain.MessageHistory{newer, older}, nil)
+		f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+				require.Len(t, updates, 1)
+				assert.Equal(t, "msg-new", updates[0].ID)
+				return nil
+			})
+
+		e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+		require.NoError(t, err)
+		assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+	})
+
+	t.Run("nothing in the window leaves the event unmatched", func(t *testing.T) {
+		f := newIngestFixture(t, ingestMember())
+		f.noStoredEvents()
+		f.messageHistory.EXPECT().
+			FindRecentMessagesSentTo(gomock.Any(), ingestWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]*domain.MessageHistory{}, nil)
+
+		e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+		require.NoError(t, err)
+		assert.Equal(t, &domain.DeliveryEventCounts{Unmatched: 1}, counts)
+	})
+
+	t.Run("a sent_from domain prefers its own sender's message", func(t *testing.T) {
+		f := newIngestFixture(t, ingestMember())
+		f.noStoredEvents()
+		fromOther := &domain.MessageHistory{ID: "msg-new", ContactEmail: "player@example.com", SentAt: sentAgo(1 * time.Hour)}
+		fromOurs := &domain.MessageHistory{
+			ID: "msg-ours", ContactEmail: "player@example.com", SentAt: sentAgo(2 * time.Hour),
+			SMTPMessageID: stringPtr("msg-ours@kangapokies1.com"),
+		}
+		f.messageHistory.EXPECT().
+			FindRecentMessagesSentTo(gomock.Any(), ingestWorkspaceID, "player@example.com", gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([]*domain.MessageHistory{fromOther, fromOurs}, nil)
+		f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+				require.Len(t, updates, 1)
+				assert.Equal(t, "msg-ours", updates[0].ID)
+				return nil
+			})
+
+		e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
+		e.SentFrom = "news@kangapokies1.com"
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+		require.NoError(t, err)
+		assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+	})
+}
+
+// f_sentAt builds a SentAt relative to a fixed now, so window arithmetic reads in hours.
+var windowNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+
+func sentAgo(ago time.Duration) time.Time {
+	return windowNow.Add(-ago)
+}
+
+func stringPtr(s string) *string { return &s }
+
+// TestIngestDeliveryEvents_IdempotentOnProviderEventID covers the replay: an
+// event whose derived id is already stored counts as a duplicate and changes
+// nothing — no store, no effects.
+func TestIngestDeliveryEvents_IdempotentOnProviderEventID(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+
+	e := event(domain.DeliveryEventBounceHard, "player@example.com", f.now)
+	id := deliveryEventID(e.Provider, e.ProviderEventID)
+	f.repo.EXPECT().
+		GetExistingIDs(gomock.Any(), ingestWorkspaceID, []string{id}).
+		Return(map[string]bool{id: true}, nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Duplicate: 1}, counts)
+
+	// The same event twice in one batch is a duplicate too.
+	f.noStoredEvents()
+	f.messageHistory.EXPECT().
+		FindRecentMessagesSentTo(gomock.Any(), ingestWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return([]*domain.MessageHistory{{ID: "msg-1", ContactEmail: "player@example.com", SentAt: sentAgo(time.Hour)}}, nil)
+	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
+			require.Len(t, events, 1)
+			return nil
+		})
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}, gomock.Any()).Return(nil)
+
+	counts, err = f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e, e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1, Duplicate: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_HardBounceUpdatesContactStatus covers the hard-bounce
+// effects: the message is marked bounced with the reason, and the contact's
+// addresses are marked bounced on their lists — the same writes the built-in
+// webhook path makes.
+func TestIngestDeliveryEvents_HardBounceUpdatesContactStatus(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	e := event(domain.DeliveryEventBounceHard, "player@example.com", f.now)
+	e.MessageID = "msg-1"
+	e.Reason = "5.1.1 mailbox not found"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
+			require.Len(t, events, 1)
+			assert.Equal(t, "hardbounce", events[0].BounceType)
+			assert.Equal(t, "unione", events[0].BounceCategory)
+			assert.Equal(t, e.Reason, events[0].BounceDiagnostic)
+			return nil
+		})
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			require.Len(t, updates, 1)
+			assert.Equal(t, domain.MessageEventBounced, updates[0].Event)
+			require.NotNil(t, updates[0].StatusInfo)
+			assert.Contains(t, *updates[0].StatusInfo, e.Reason)
+			return nil
+		})
+	f.contactRepo.EXPECT().
+		MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}, gomock.Any()).
+		Return(nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_SoftBounceIsRecordedOnly: a soft bounce stores the
+// event and counts toward the threshold, but never marks the message bounced nor
+// the contact's list status.
+func TestIngestDeliveryEvents_SoftBounceIsRecordedOnly(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	e := event(domain.DeliveryEventBounceSoft, "player@example.com", f.now)
+	e.MessageID = "msg-1"
+	e.Reason = "4.2.2 mailbox full"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, events []*domain.InboundWebhookEvent) error {
+			assert.Equal(t, "softbounce", events[0].BounceType)
+			return nil
+		})
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			// A soft bounce writes no message status at all.
+			assert.Empty(t, updates)
+			return nil
+		})
+	f.repo.EXPECT().
+		CountConsecutiveSoftBounces(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}).
+		Return(map[string]int{}, nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_Complaint: a complaint marks the message complained
+// with the reason — the write whose database trigger sets the contact's list
+// status to complained, the same write the built-in path makes.
+func TestIngestDeliveryEvents_Complaint(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	e := event(domain.DeliveryEventComplaint, "player@example.com", f.now)
+	e.MessageID = "msg-1"
+	e.Reason = "spam report"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			require.Len(t, updates, 1)
+			assert.Equal(t, domain.MessageEventComplained, updates[0].Event)
+			require.NotNil(t, updates[0].StatusInfo)
+			assert.Equal(t, "spam report", *updates[0].StatusInfo)
+			return nil
+		})
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_BroadcastStatsFeed pins requirement D4: the ingest's
+// delivered/bounced/complained updates go through SetStatusesIfNotSet — the very
+// writes GetBroadcastStats counts and the per-contact message log reads.
+func TestIngestDeliveryEvents_BroadcastStatsFeed(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	events := []domain.DeliveryEventIngest{
+		{MessageID: "msg-d", ContactEmail: "a@example.com", EventTime: f.now, Type: domain.DeliveryEventDelivered, Provider: "unione", ProviderEventID: "e1"},
+		{MessageID: "msg-b", ContactEmail: "b@example.com", EventTime: f.now, Type: domain.DeliveryEventBounceHard, Provider: "unione", ProviderEventID: "e2"},
+		{MessageID: "msg-c", ContactEmail: "c@example.com", EventTime: f.now, Type: domain.DeliveryEventComplaint, Provider: "unione", ProviderEventID: "e3"},
+	}
+	for id, email := range map[string]string{"msg-d": "a@example.com", "msg-b": "b@example.com", "msg-c": "c@example.com"} {
+		f.messageHistory.EXPECT().
+			GetRecipients(gomock.Any(), ingestWorkspaceID, []string{id}).
+			Return(map[string]string{id: email}, nil)
+	}
+	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			byID := map[string]domain.MessageEvent{}
+			for _, update := range updates {
+				byID[update.ID] = update.Event
+			}
+			assert.Equal(t, domain.MessageEventDelivered, byID["msg-d"])
+			assert.Equal(t, domain.MessageEventBounced, byID["msg-b"])
+			assert.Equal(t, domain.MessageEventComplained, byID["msg-c"])
+			return nil
+		})
+	f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"b@example.com"}, gomock.Any()).Return(nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, events)
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 3}, counts)
+}
+
+// TestIngestDeliveryEvents_WorkspaceIsolation pins the workspace scoping at the
+// service layer: the repository calls carry the authenticated workspace id (the
+// mocks above assert it on every call), and an unexpected call for any other
+// workspace fails the test outright — gomock rejects what was never expected.
+func TestIngestDeliveryEvents_WorkspaceIsolation(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	e := event(domain.DeliveryEventBounceHard, "player@example.com", f.now)
+	e.MessageID = "msg-1"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{}, nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Unmatched: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_PermissionEnforcement: the ingest is gated like the
+// webhook event reads — a member who cannot write webhook events is refused, and
+// a nil membership denies rather than bypasses.
+func TestIngestDeliveryEvents_PermissionEnforcement(t *testing.T) {
+	t.Run("a member granted only read cannot ingest", func(t *testing.T) {
+		f := newIngestFixture(t, &domain.UserWorkspace{
+			UserID:      "u1",
+			WorkspaceID: ingestWorkspaceID,
+			Role:        "member",
+			Permissions: domain.UserPermissions{
+				domain.PermissionResourceWebhookEvents: {Read: true},
+			},
+		})
+
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
+			[]domain.DeliveryEventIngest{event(domain.DeliveryEventDelivered, "player@example.com", time.Now())})
+		require.Error(t, err)
+		assert.Nil(t, counts)
+		var permErr *domain.PermissionError
+		require.True(t, errors.As(err, &permErr))
+		assert.Equal(t, domain.PermissionResourceWebhookEvents, permErr.Resource)
+		assert.Equal(t, domain.PermissionTypeWrite, permErr.Permission)
+	})
+
+	t.Run("a nil membership is denied, not waved through", func(t *testing.T) {
+		f := newIngestFixture(t, nil)
+
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
+			[]domain.DeliveryEventIngest{event(domain.DeliveryEventDelivered, "player@example.com", time.Now())})
+		require.Error(t, err)
+		assert.Nil(t, counts)
+		assert.IsType(t, &domain.PermissionError{}, err)
+	})
+}
+
+// TestIngestDeliveryEvents_CountsInvalid: an event that names no message and no
+// address, or carries an unknown type, is counted invalid; the rest of the batch
+// still goes through.
+func TestIngestDeliveryEvents_CountsInvalid(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	valid := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
+	valid.MessageID = "msg-1"
+	invalid := domain.DeliveryEventIngest{
+		ContactEmail:    "ghost@example.com",
+		EventTime:       f.now,
+		Type:            "opened",
+		Provider:        "unione",
+		ProviderEventID: "evt-bad",
+	}
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+	f.repo.EXPECT().StoreEvents(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
+		[]domain.DeliveryEventIngest{valid, invalid})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1, Invalid: 1}, counts)
+}

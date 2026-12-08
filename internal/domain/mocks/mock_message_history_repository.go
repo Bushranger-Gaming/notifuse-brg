@@ -64,6 +64,21 @@ func (mr *MockMessageHistoryRepositoryMockRecorder) DeleteForEmail(arg0, arg1, a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteForEmail", reflect.TypeOf((*MockMessageHistoryRepository)(nil).DeleteForEmail), arg0, arg1, arg2)
 }
 
+// FindRecentMessagesSentTo mocks base method.
+func (m *MockMessageHistoryRepository) FindRecentMessagesSentTo(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 time.Duration, arg5 int) ([]*domain.MessageHistory, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindRecentMessagesSentTo", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].([]*domain.MessageHistory)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindRecentMessagesSentTo indicates an expected call of FindRecentMessagesSentTo.
+func (mr *MockMessageHistoryRepositoryMockRecorder) FindRecentMessagesSentTo(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindRecentMessagesSentTo", reflect.TypeOf((*MockMessageHistoryRepository)(nil).FindRecentMessagesSentTo), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
 // GetBroadcastLinkStats mocks base method.
 func (m *MockMessageHistoryRepository) GetBroadcastLinkStats(arg0 context.Context, arg1, arg2, arg3 string) ([]domain.LinkClickStats, error) {
 	m.ctrl.T.Helper()

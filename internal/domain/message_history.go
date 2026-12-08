@@ -224,6 +224,12 @@ type MessageHistoryRepository interface {
 	// address an erasure redacted: they name no one.
 	GetRecipients(ctx context.Context, workspaceID string, ids []string) (map[string]string, error)
 
+	// FindRecentMessagesSentTo returns up to limit messages sent to email inside the
+	// window ending at notAfter, newest first, for matching a delivery event that names
+	// no message id. Only id, contact_email, sent_at and smtp_message_id are populated;
+	// the message data stays unread, so no secret key is needed.
+	FindRecentMessagesSentTo(ctx context.Context, workspaceID, email string, notAfter time.Time, window time.Duration, limit int) ([]*MessageHistory, error)
+
 	// DeleteForEmail deletes all message history records for a specific email
 	DeleteForEmail(ctx context.Context, workspaceID, email string) error
 }

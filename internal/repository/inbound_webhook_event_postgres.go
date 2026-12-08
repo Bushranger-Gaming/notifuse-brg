@@ -358,6 +358,41 @@ func (r *inboundWebhookEventRepository) ListEvents(ctx context.Context, workspac
 	}, nil
 }
 
+// GetExistingIDs reports which of ids name a stored event. An ingest derives
+// every event's id deterministically from its provider_event_id, so an id that
+// is already there means the provider replayed the event.
+func (r *inboundWebhookEventRepository) GetExistingIDs(ctx context.Context, workspaceID string, ids []string) (map[string]bool, error) {
+	existing := map[string]bool{}
+	if len(ids) == 0 {
+		return existing, nil
+	}
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := workspaceDB.QueryContext(ctx,
+		`SELECT id FROM inbound_webhook_events WHERE id = ANY($1)`,
+		pq.Array(ids))
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up existing webhook events: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("failed to scan an existing webhook event id: %w", err)
+		}
+		existing[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read existing webhook event ids: %w", err)
+	}
+	return existing, nil
+}
+
 // countConsecutiveSoftBouncesSQL counts bounce events that count toward the
 // soft-bounce threshold for each recipient email since that email's last
 // successful delivery.

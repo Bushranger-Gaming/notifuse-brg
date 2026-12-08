@@ -64,6 +64,21 @@ func (mr *MockInboundWebhookEventRepositoryMockRecorder) DeleteForEmail(arg0, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteForEmail", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).DeleteForEmail), arg0, arg1, arg2)
 }
 
+// GetExistingIDs mocks base method.
+func (m *MockInboundWebhookEventRepository) GetExistingIDs(arg0 context.Context, arg1 string, arg2 []string) (map[string]bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetExistingIDs", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[string]bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetExistingIDs indicates an expected call of GetExistingIDs.
+func (mr *MockInboundWebhookEventRepositoryMockRecorder) GetExistingIDs(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetExistingIDs", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).GetExistingIDs), arg0, arg1, arg2)
+}
+
 // ListEvents mocks base method.
 func (m *MockInboundWebhookEventRepository) ListEvents(arg0 context.Context, arg1 string, arg2 domain.InboundWebhookEventListParams) (*domain.InboundWebhookEventListResult, error) {
 	m.ctrl.T.Helper()

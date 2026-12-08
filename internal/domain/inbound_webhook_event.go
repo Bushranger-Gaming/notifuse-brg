@@ -271,6 +271,13 @@ type InboundWebhookEventServiceInterface interface {
 
 	// ListEvents retrieves all inbound webhook events for a workspace
 	ListEvents(ctx context.Context, workspaceID string, params InboundWebhookEventListParams) (*InboundWebhookEventListResult, error)
+
+	// IngestDeliveryEvents applies a batch of provider delivery events reported
+	// by the external sync job (see DeliveryEventIngest): each event is matched
+	// to a sent message, stored in inbound_webhook_events idempotently on its
+	// provider_event_id, and takes the same effects a built-in provider webhook
+	// of that event type takes. Unmatched events are counted, never guessed.
+	IngestDeliveryEvents(ctx context.Context, workspaceID string, events []DeliveryEventIngest) (*DeliveryEventCounts, error)
 }
 
 // InboundWebhookEventRepository is the interface for inbound webhook event operations
@@ -292,6 +299,10 @@ type InboundWebhookEventRepository interface {
 	// facts about deliverability, not contact data, so the address and the raw
 	// payload are cleared and the rows stay.
 	DeleteForEmail(ctx context.Context, workspaceID, email string) error
+
+	// GetExistingIDs reports which of ids name a stored event, so an ingest can
+	// tell a replayed provider event from a new one before applying effects.
+	GetExistingIDs(ctx context.Context, workspaceID string, ids []string) (map[string]bool, error)
 
 	// CountConsecutiveSoftBounces returns, for each given recipient email, the
 	// number of countable soft-bounce events recorded since that email's last
