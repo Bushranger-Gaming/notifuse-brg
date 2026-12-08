@@ -353,6 +353,16 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 		return fmt.Errorf("failed to store inbound webhook events: %w", err)
 	}
 
+	return s.applyStoredEvents(ctx, workspaceID, events, integration.EmailProvider.Kind)
+}
+
+// applyStoredEvents takes events already stored in inbound_webhook_events and applies
+// their effects: message status timestamps and status_info, the contact-list bounce and
+// complaint statuses, the soft-bounce threshold, and provider-reported unsubscribes.
+// Both delivery paths end here — the built-in provider webhooks and the ingested
+// delivery events of the sync job — so an event takes the same effects whichever way
+// it arrived. providerKind drives ClassifyBounce for the stored bounce strings.
+func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, workspaceID string, events []*domain.InboundWebhookEvent, providerKind domain.EmailProviderKind) error {
 	updates := []domain.MessageEventUpdate{}
 	var hardEmails []string
 	var softCountEmails []string
@@ -371,7 +381,7 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 
 		case domain.EmailEventBounce:
 			class := domain.ClassifyBounce(domain.BounceInput{
-				Provider:   integration.EmailProvider.Kind,
+				Provider:   providerKind,
 				Type:       event.BounceType,
 				Subtype:    event.BounceCategory,
 				Diagnostic: event.BounceDiagnostic,
