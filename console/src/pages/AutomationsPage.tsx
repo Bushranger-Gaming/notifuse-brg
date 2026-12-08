@@ -522,7 +522,6 @@ export function AutomationsPage() {
         onClose={() => setStatsAutomation(undefined)}
         workspaceId={workspaceId}
         automation={statsAutomation}
-        workspace={currentWorkspace}
       />
 
       {/* Edit Automation Drawer (controlled) */}

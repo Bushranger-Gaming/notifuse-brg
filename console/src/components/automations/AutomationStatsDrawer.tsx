@@ -8,7 +8,6 @@ import {
   AutomationStepStats
 } from '../../services/api/messages_history'
 import type { Automation } from '../../services/api/automation'
-import type { Workspace } from '../../services/api/types'
 import { MessageStatTiles } from '../common/MessageStatTiles'
 import type { FeedbackUnavailable } from '../common/MessageStatTiles'
 import { LinkClicksTable } from '../common/LinkClicksTable'
@@ -24,9 +23,6 @@ interface AutomationStatsDrawerProps {
   onClose: () => void
   workspaceId: string
   automation: Automation | undefined
-  // Used only as the webhook-support fallback of the feedback tiles; the tiles
-  // themselves decide from the flow's own data (see feedbackUnavailable below).
-  workspace?: Workspace
 }
 
 // Per-link clicks of one email step. Mounted only when the step row is expanded
@@ -81,8 +77,7 @@ export function AutomationStatsDrawer({
   open,
   onClose,
   workspaceId,
-  automation,
-  workspace
+  automation
 }: AutomationStatsDrawerProps) {
   const { t } = useLingui()
 

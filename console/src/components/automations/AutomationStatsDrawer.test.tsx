@@ -6,7 +6,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { AutomationStatsDrawer } from './AutomationStatsDrawer'
 import type { Automation } from '../../services/api/automation'
-import type { Workspace } from '../../services/api/types'
 
 const state = vi.hoisted(() => ({
   statsResult: {} as Record<string, unknown>,
@@ -45,13 +44,7 @@ const sum = (over: Record<string, number> = {}) => ({
   ...over
 })
 
-const smtpWorkspace = {
-  id: 'ws-1',
-  settings: { marketing_email_provider_id: 'integration-1' },
-  integrations: [{ id: 'integration-1', email_provider: { kind: 'smtp' } }]
-} as unknown as Workspace
-
-const renderDrawer = (workspace?: Workspace) => {
+const renderDrawer = () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -61,7 +54,6 @@ const renderDrawer = (workspace?: Workspace) => {
           onClose={() => {}}
           workspaceId="ws-1"
           automation={automation}
-          workspace={workspace}
         />
       </App>
     </QueryClientProvider>
@@ -153,7 +145,7 @@ describe('AutomationStatsDrawer', () => {
       stats: sum({ total_sent: 10, total_delivered: 10 }),
       steps: [{ template_id: 'tpl-welcome', stats: sum({ total_sent: 10, total_delivered: 10 }) }]
     }
-    renderDrawer(smtpWorkspace)
+    renderDrawer()
 
     await waitFor(() => expect(screen.getAllByText('tpl-welcome').length).toBeGreaterThan(0))
     for (const tile of ['Delivered', 'Bounced', 'Complaints']) {
@@ -167,7 +159,7 @@ describe('AutomationStatsDrawer', () => {
       stats: sum({ total_sent: 10 }),
       steps: [{ template_id: 'tpl-welcome', stats: sum({ total_sent: 10 }) }]
     }
-    renderDrawer(smtpWorkspace)
+    renderDrawer()
 
     // Wait for the data itself: the section header renders while loading too. The
     // template id shows twice (name fallback and the id line) when no name resolved.
@@ -214,7 +206,7 @@ describe('AutomationStatsDrawer', () => {
         }
       ]
     }
-    renderDrawer(smtpWorkspace)
+    renderDrawer()
 
     await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
 
