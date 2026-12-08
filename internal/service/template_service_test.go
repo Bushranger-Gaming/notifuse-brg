@@ -2604,6 +2604,51 @@ func TestTemplateService_UpdateTemplate_AbsentFields(t *testing.T) {
 		require.NoError(t, svc.UpdateTemplate(ctx, workspaceID, newIncoming()))
 	})
 
+	// Tags follow the translations rule: a save that named none keeps what is stored,
+	// so an API update that never heard of tags cannot lose them on the new version.
+	t.Run("omitted tags are preserved on the new version", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		svc, mockRepo, _, mockAuthService, _ := setupTemplateServiceTest(ctrl)
+
+		stored := newStored(nil)
+		stored.Tags = []string{"welcome", "vip"}
+
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{ID: userID}, writePerms, nil)
+		mockRepo.EXPECT().GetTemplateByID(ctx, workspaceID, templateID, int64(0)).Return(stored, nil)
+		mockRepo.EXPECT().UpdateTemplate(ctx, workspaceID, gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, _ string, tmpl *domain.Template, _ int64) error {
+				assert.Equal(t, []string{"welcome", "vip"}, tmpl.Tags)
+				return nil
+			},
+		)
+
+		require.NoError(t, svc.UpdateTemplate(ctx, workspaceID, newIncoming()))
+	})
+
+	t.Run("explicit tags replace the stored ones, normalised", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		svc, mockRepo, _, mockAuthService, _ := setupTemplateServiceTest(ctrl)
+
+		stored := newStored(nil)
+		stored.Tags = []string{"welcome"}
+
+		incoming := newIncoming()
+		incoming.Tags = []string{" Q4 ", "q4", ""}
+
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{ID: userID}, writePerms, nil)
+		mockRepo.EXPECT().GetTemplateByID(ctx, workspaceID, templateID, int64(0)).Return(stored, nil)
+		mockRepo.EXPECT().UpdateTemplate(ctx, workspaceID, gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, _ string, tmpl *domain.Template, _ int64) error {
+				assert.Equal(t, []string{"q4"}, tmpl.Tags)
+				return nil
+			},
+		)
+
+		require.NoError(t, svc.UpdateTemplate(ctx, workspaceID, incoming))
+	})
+
 	t.Run("omitted translations are preserved and restamped with the new name", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()

@@ -125,6 +125,7 @@ func (s *TransactionalNotificationService) CreateNotification(
 		Channels:         params.Channels,
 		TrackingSettings: params.TrackingSettings,
 		Metadata:         params.Metadata,
+		Tags:             params.Tags,
 	}
 
 	// Validate the notification templates exist
@@ -265,6 +266,13 @@ func (s *TransactionalNotificationService) UpdateNotification(
 	// edited must not have the blocks it left out overwritten with their zero
 	// value. Channels especially — stripping them leaves the notification
 	// unsendable, and these carry password resets and magic links.
+	//
+	// Tags follow the patch rule wherever the notification is managed from: they
+	// are operator classification, not behaviour, so an integration-managed
+	// notification may be tagged too.
+	if params.Tags != nil {
+		notification.Tags = params.Tags
+	}
 	//
 	// Tracking settings turn on what the body said rather than on what it contains.
 	// Their zero value is a real instruction — tracking off, no UTMs — so treating

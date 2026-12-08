@@ -84,6 +84,9 @@ func (h *BroadcastHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID:   req.WorkspaceID,
 		Status:        domain.BroadcastStatus(req.Status),
 		Search:        req.Search,
+		Category:      req.Category,
+		Tags:          req.Tags,
+		Sender:        req.Sender,
 		Limit:         req.Limit,
 		Offset:        req.Offset,
 		WithTemplates: req.WithTemplates,
@@ -109,10 +112,22 @@ func (h *BroadcastHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 	if broadcasts == nil {
 		broadcasts = []*domain.Broadcast{}
 	}
+	// Same for the aggregates: the filter dropdowns read them whether or not
+	// anything is classified yet.
+	categories := response.Categories
+	if categories == nil {
+		categories = []domain.BroadcastCategoryCount{}
+	}
+	tagCounts := response.Tags
+	if tagCounts == nil {
+		tagCounts = []domain.BroadcastTagCount{}
+	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"broadcasts":  broadcasts,
 		"total_count": response.TotalCount,
+		"categories":  categories,
+		"tags":        tagCounts,
 	})
 }
 

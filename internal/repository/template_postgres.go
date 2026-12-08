@@ -61,6 +61,7 @@ func (r *templateRepository) CreateTemplate(ctx context.Context, workspaceID str
 			email,
 			web,
 			category,
+			tags,
 			template_macro_id,
 			integration_id,
 			test_data,
@@ -69,7 +70,7 @@ func (r *templateRepository) CreateTemplate(ctx context.Context, workspaceID str
 			created_at,
 			updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	`
 	_, err = workspaceDB.ExecContext(ctx, query,
 		template.ID,
@@ -79,6 +80,7 @@ func (r *templateRepository) CreateTemplate(ctx context.Context, workspaceID str
 		template.Email,
 		template.Web,
 		template.Category,
+		tagsValue(template.Tags),
 		template.TemplateMacroID,
 		template.IntegrationID,
 		template.TestData,
@@ -138,6 +140,7 @@ func (r *templateRepository) GetTemplateByID(ctx context.Context, workspaceID st
 				email,
 				web,
 				category,
+				tags,
 				template_macro_id,
 				integration_id,
 				test_data,
@@ -161,6 +164,7 @@ func (r *templateRepository) GetTemplateByID(ctx context.Context, workspaceID st
 				email,
 				web,
 				category,
+				tags,
 				template_macro_id,
 				integration_id,
 				test_data,
@@ -241,6 +245,7 @@ func (r *templateRepository) GetTemplates(ctx context.Context, workspaceID strin
 		"t.email",
 		"t.web",
 		"t.category",
+		"t.tags",
 		"t.template_macro_id",
 		"t.integration_id",
 		"t.test_data",
@@ -345,6 +350,7 @@ func (r *templateRepository) UpdateTemplate(ctx context.Context, workspaceID str
 		template.Email,
 		template.Web,
 		template.Category,
+		tagsValue(template.Tags),
 		template.TemplateMacroID,
 		template.IntegrationID,
 		template.TestData,
@@ -416,6 +422,9 @@ func scanTemplate(scanner interface {
 		integrationID    sql.NullString
 		translationsJSON []byte
 		deletedAt        sql.NullTime
+		// The tags column is NOT NULL with an array default, and pq.StringArray
+		// scans a NULL as empty, so no separate nullable is needed.
+		tags pq.StringArray
 	)
 
 	err := scanner.Scan(
@@ -426,6 +435,7 @@ func scanTemplate(scanner interface {
 		&template.Email,
 		&template.Web,
 		&template.Category,
+		&tags,
 		&templateMacroID,
 		&integrationID,
 		&template.TestData,
@@ -449,6 +459,8 @@ func scanTemplate(scanner interface {
 	if deletedAt.Valid {
 		template.DeletedAt = &deletedAt.Time
 	}
+
+	template.Tags = tags
 
 	// Unmarshal translations JSON, always initialize to empty map for consistency
 	template.Translations = make(map[string]domain.TemplateTranslation)

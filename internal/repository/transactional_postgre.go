@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/lib/pq"
 )
 
 // TransactionalNotificationRepository implements domain.TransactionalNotificationRepository
@@ -37,9 +38,9 @@ func (r *TransactionalNotificationRepository) Create(ctx context.Context, worksp
 
 	query := `
 		INSERT INTO transactional_notifications (
-			id, name, description, channels, tracking_settings, metadata, integration_id, created_at, updated_at
+			id, name, description, channels, tracking_settings, metadata, integration_id, tags, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 		)
 	`
 
@@ -53,6 +54,7 @@ func (r *TransactionalNotificationRepository) Create(ctx context.Context, worksp
 		notification.TrackingSettings,
 		notification.Metadata,
 		notification.IntegrationID,
+		tagsValue(notification.Tags),
 		notification.CreatedAt,
 		notification.UpdatedAt,
 	)
@@ -83,8 +85,9 @@ func (r *TransactionalNotificationRepository) Update(ctx context.Context, worksp
 			tracking_settings = $4,
 			metadata = $5,
 			integration_id = $6,
-			updated_at = $7
-		WHERE id = $8 AND deleted_at IS NULL
+			tags = $7,
+			updated_at = $8
+		WHERE id = $9 AND deleted_at IS NULL
 	`
 
 	result, err := db.ExecContext(
@@ -96,6 +99,7 @@ func (r *TransactionalNotificationRepository) Update(ctx context.Context, worksp
 		notification.TrackingSettings,
 		notification.Metadata,
 		notification.IntegrationID,
+		tagsValue(notification.Tags),
 		notification.UpdatedAt,
 		notification.ID,
 	)
@@ -125,12 +129,15 @@ func (r *TransactionalNotificationRepository) Get(ctx context.Context, workspace
 	}
 
 	query := `
-		SELECT id, name, description, channels, tracking_settings, metadata, integration_id, created_at, updated_at, deleted_at
+		SELECT id, name, description, channels, tracking_settings, metadata, integration_id, tags, created_at, updated_at, deleted_at
 		FROM transactional_notifications
 		WHERE id = $1 AND deleted_at IS NULL
 	`
 
 	var notification domain.TransactionalNotification
+	// The tags column arrives as a PostgreSQL array literal; pq.StringArray is
+	// what scans it into the plain []string field.
+	var tags pq.StringArray
 	err = db.QueryRowContext(ctx, query, id).Scan(
 		&notification.ID,
 		&notification.Name,
@@ -139,6 +146,7 @@ func (r *TransactionalNotificationRepository) Get(ctx context.Context, workspace
 		&notification.TrackingSettings,
 		&notification.Metadata,
 		&notification.IntegrationID,
+		&tags,
 		&notification.CreatedAt,
 		&notification.UpdatedAt,
 		&notification.DeletedAt,
@@ -150,6 +158,7 @@ func (r *TransactionalNotificationRepository) Get(ctx context.Context, workspace
 		}
 		return nil, fmt.Errorf("failed to get transactional notification: %w", err)
 	}
+	notification.Tags = tags
 
 	return &notification, nil
 }
@@ -170,8 +179,17 @@ func (r *TransactionalNotificationRepository) List(ctx context.Context, workspac
 	// Search by name if provided
 	if search, ok := filter["search"]; ok {
 		whereClause += fmt.Sprintf(" AND (name ILIKE $%d OR id ILIKE $%d)", argIndex, argIndex)
-		searchPattern := "%" + search.(string) + "%"
+		searchPattern := "%" + escapeLikePattern(search.(string)) + "%"
 		args = append(args, searchPattern)
+		argIndex++
+	}
+
+	// Tags filter: && is array overlap, so a notification carrying ANY of the
+	// filter's tags matches.
+	if tags, ok := filter["tags"].([]string); ok && len(tags) > 0 {
+		whereClause += fmt.Sprintf(" AND tags && $%d", argIndex)
+		args = append(args, tagsValue(tags))
+		argIndex++
 	}
 
 	// Count total matching records
@@ -190,7 +208,7 @@ func (r *TransactionalNotificationRepository) List(ctx context.Context, workspac
 
 	// Get the actual records
 	query := `
-		SELECT id, name, description, channels, tracking_settings, metadata, integration_id, created_at, updated_at, deleted_at
+		SELECT id, name, description, channels, tracking_settings, metadata, integration_id, tags, created_at, updated_at, deleted_at
 		FROM transactional_notifications
 		` + whereClause + `
 		ORDER BY created_at DESC
@@ -205,6 +223,9 @@ func (r *TransactionalNotificationRepository) List(ctx context.Context, workspac
 	var notifications []*domain.TransactionalNotification
 	for rows.Next() {
 		var notification domain.TransactionalNotification
+		// The tags column arrives as a PostgreSQL array literal; pq.StringArray is
+		// what scans it into the plain []string field.
+		var tags pq.StringArray
 		err := rows.Scan(
 			&notification.ID,
 			&notification.Name,
@@ -213,6 +234,7 @@ func (r *TransactionalNotificationRepository) List(ctx context.Context, workspac
 			&notification.TrackingSettings,
 			&notification.Metadata,
 			&notification.IntegrationID,
+			&tags,
 			&notification.CreatedAt,
 			&notification.UpdatedAt,
 			&notification.DeletedAt,
@@ -220,6 +242,7 @@ func (r *TransactionalNotificationRepository) List(ctx context.Context, workspac
 		if err != nil {
 			return nil, 0, fmt.Errorf("failed to scan transactional notification: %w", err)
 		}
+		notification.Tags = tags
 		notifications = append(notifications, &notification)
 	}
 

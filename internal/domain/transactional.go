@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -64,6 +65,8 @@ type TransactionalNotification struct {
 	TrackingSettings notifuse_mjml.TrackingSettings `json:"tracking_settings"`
 	Metadata         MapOfAny                       `json:"metadata,omitempty"`
 	IntegrationID    *string                        `json:"integration_id,omitempty"` // Set if notification is managed by an integration (e.g., Supabase)
+	// Tags are short lowercase labels, normalised on save (see NormalizeTags).
+	Tags []string `json:"tags"`
 
 	// System timestamps
 	CreatedAt time.Time  `json:"created_at"`
@@ -97,6 +100,7 @@ type TransactionalNotificationCreateParams struct {
 	Channels         ChannelTemplates               `json:"channels" validate:"required,min=1"`
 	TrackingSettings notifuse_mjml.TrackingSettings `json:"tracking_settings"`
 	Metadata         MapOfAny                       `json:"metadata,omitempty"`
+	Tags             []string                       `json:"tags,omitempty"`
 }
 
 // TransactionalNotificationUpdateParams contains the parameters for updating an existing transactional notification
@@ -106,6 +110,9 @@ type TransactionalNotificationUpdateParams struct {
 	Channels         ChannelTemplates               `json:"channels,omitempty"`
 	TrackingSettings notifuse_mjml.TrackingSettings `json:"tracking_settings,omitempty"`
 	Metadata         MapOfAny                       `json:"metadata,omitempty"`
+	// Tags is nil for a body that named no tags (absent or null): the update then
+	// keeps the stored ones. An explicit empty array clears.
+	Tags []string `json:"tags,omitempty"`
 
 	trackingSettingsOmitted bool
 }
@@ -250,6 +257,7 @@ type TransactionalNotificationService interface {
 type ListTransactionalRequest struct {
 	WorkspaceID string                 `json:"workspace_id"`
 	Search      string                 `json:"search,omitempty"`
+	Tags        []string               `json:"tags,omitempty"`
 	Limit       int                    `json:"limit,omitempty"`
 	Offset      int                    `json:"offset,omitempty"`
 	Filter      map[string]interface{} `json:"filter,omitempty"`
@@ -264,6 +272,13 @@ func (req *ListTransactionalRequest) FromURLParams(values map[string][]string) e
 
 	req.Search = getFirstValue(values, "search")
 
+	// Repeated tags parameter: every tags= value is one tag, empties dropped.
+	for _, tag := range values["tags"] {
+		if tag = strings.TrimSpace(tag); tag != "" {
+			req.Tags = append(req.Tags, tag)
+		}
+	}
+
 	if limitStr := getFirstValue(values, "limit"); limitStr != "" {
 		if limit, err := strconv.Atoi(limitStr); err == nil {
 			req.Limit = limit
@@ -276,12 +291,15 @@ func (req *ListTransactionalRequest) FromURLParams(values map[string][]string) e
 		}
 	}
 
-	// Convert search to filter if provided
+	// Convert search and tags to filters, which is the shape the repository reads.
 	if req.Filter == nil {
 		req.Filter = make(map[string]interface{})
 	}
 	if req.Search != "" {
 		req.Filter["search"] = req.Search
+	}
+	if len(req.Tags) > 0 {
+		req.Filter["tags"] = req.Tags
 	}
 
 	return nil
@@ -343,6 +361,27 @@ func (req *CreateTransactionalRequest) Validate() error {
 		return NewValidationError(err.Error())
 	}
 
+	// Tags share the classification bounds of every list page item; the stored
+	// form is the normalised one.
+	req.Notification.Tags = NormalizeTags(req.Notification.Tags)
+	if err := validateTags(req.Notification.Tags); err != nil {
+		return NewValidationError(err.Error())
+	}
+
+	return nil
+}
+
+// validateTags bounds an already-normalised tag list. Shared by the create and
+// update request validators so both check exactly what would be stored.
+func validateTags(tags []string) error {
+	if len(tags) > MaxTags {
+		return fmt.Errorf("tags cannot exceed %d entries", MaxTags)
+	}
+	for _, tag := range tags {
+		if utf8.RuneCountInString(tag) > MaxTagLength {
+			return fmt.Errorf("tag %q cannot exceed %d characters", tag, MaxTagLength)
+		}
+	}
 	return nil
 }
 
@@ -398,6 +437,16 @@ func (req *UpdateTransactionalRequest) Validate() error {
 		return NewValidationError(err.Error())
 	}
 
+	// Tags are normalised here only when the body named them: nil is the
+	// "not part of this edit" signal the service reads, and normalising it would
+	// turn an absent key into an instruction to clear.
+	if req.Updates.Tags != nil {
+		req.Updates.Tags = NormalizeTags(req.Updates.Tags)
+		if err := validateTags(req.Updates.Tags); err != nil {
+			return NewValidationError(err.Error())
+		}
+	}
+
 	// At least one field must be updated. Tracking settings count on presence rather
 	// than on content: a body that sends them emptied is asking for a change, and
 	// rejecting it as an empty update is the same blind spot as ignoring it.
@@ -405,6 +454,7 @@ func (req *UpdateTransactionalRequest) Validate() error {
 		req.Updates.Description == "" &&
 		req.Updates.Channels == nil &&
 		req.Updates.Metadata == nil &&
+		req.Updates.Tags == nil &&
 		!req.Updates.TrackingSettingsSpecified() {
 		return NewValidationError("at least one field must be updated")
 	}

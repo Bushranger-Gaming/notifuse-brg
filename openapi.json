@@ -1896,7 +1896,7 @@
     "/api/broadcasts.list": {
       "get": {
         "summary": "List broadcasts",
-        "description": "Retrieves a list of broadcasts with pagination and optional filtering by status. Supports fetching template details for each variation.",
+        "description": "Retrieves a list of broadcasts with pagination and optional filtering by status, name or subject search, category, tags and sender. Supports fetching template details for each variation. The response also carries the workspace-wide categories and tags, with counts, to fill filter dropdowns.",
         "operationId": "listBroadcasts",
         "security": [
           {
@@ -1934,6 +1934,50 @@
               ]
             },
             "description": "Filter broadcasts by status"
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Case-insensitive text matched against the broadcast name and the subject of its variations' templates",
+            "example": "spring"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact category to match. Use `__none__` to select broadcasts that have no category.",
+            "example": "promo"
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Repeat the parameter for each tag (`tags=vip&tags=q4`). Matches broadcasts carrying any of the tags."
+          },
+          {
+            "name": "sender",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "ID of a sender. Matches broadcasts with a variation that effectively sends from it, either through its own sender override or through its template's sender.",
+            "example": "0b1e8c34-5a2f-4d7e-9c61-3f8a2d4e6b70"
           },
           {
             "name": "limit",
@@ -9030,6 +9074,25 @@
             "description": "Current status of the broadcast",
             "example": "draft"
           },
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Optional free-form category used to group and filter broadcasts. Empty when none.",
+            "example": "promo"
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "Short labels used to filter broadcasts. Stored trimmed, lowercased and de-duplicated.",
+            "example": [
+              "vip",
+              "q4"
+            ]
+          },
           "audience": {
             "$ref": "#/components/schemas/AudienceSettings"
           },
@@ -9376,6 +9439,21 @@
             "example": "Spring Newsletter 2024",
             "maxLength": 255
           },
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "See `Broadcast.category`. `__none__` is reserved and rejected.",
+            "example": "promo"
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "See `Broadcast.tags`."
+          },
           "audience": {
             "$ref": "#/components/schemas/AudienceSettings"
           },
@@ -9427,6 +9505,21 @@
             "description": "Name of the broadcast",
             "example": "Spring Newsletter 2024",
             "maxLength": 255
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Omit to keep the stored category; send an empty string to clear it. `__none__` is reserved and rejected.",
+            "example": "promo"
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "Omit to keep the stored tags; send an empty array to clear them."
           },
           "audience": {
             "allOf": [
@@ -9675,6 +9768,40 @@
             "type": "integer",
             "description": "Total number of broadcasts matching the query",
             "example": 45
+          },
+          "categories": {
+            "type": "array",
+            "description": "Distinct categories of all the workspace's broadcasts (not only the filtered page) with their counts. The empty category stands for broadcasts without one.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "example": "promo"
+                },
+                "count": {
+                  "type": "integer",
+                  "example": 3
+                }
+              }
+            }
+          },
+          "tags": {
+            "type": "array",
+            "description": "Distinct tags of all the workspace's broadcasts (not only the filtered page) with their counts.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tag": {
+                  "type": "string",
+                  "example": "vip"
+                },
+                "count": {
+                  "type": "integer",
+                  "example": 5
+                }
+              }
+            }
           }
         }
       },
@@ -10093,6 +10220,19 @@
               }
             }
           },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "Short labels used to filter templates. Stored trimmed, lowercased and de-duplicated. They belong to the template, not to a version: every new version carries them forward.",
+            "example": [
+              "welcome",
+              "vip"
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -10280,12 +10420,21 @@
               "$ref": "#/components/schemas/TemplateTranslation"
             },
             "description": "Per-language content variants, keyed by language code. Every key must be one of the workspace's configured languages."
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "See `Template.tags`."
           }
         }
       },
       "UpdateTemplateRequest": {
         "type": "object",
-        "description": "Replaces the template's content, creating a new version. Fields the body omits are not cleared: translations are carried over from the stored template, and integration_id is server-owned and always preserved.",
+        "description": "Replaces the template's content, creating a new version. Fields the body omits are not cleared: translations and tags are carried over from the stored template, and integration_id is server-owned and always preserved.",
         "required": [
           "workspace_id",
           "id",
@@ -10363,6 +10512,15 @@
               "$ref": "#/components/schemas/TemplateTranslation"
             },
             "description": "Per-language content variants, keyed by language code. Every key must be one of the workspace's configured languages. Omit the property to keep the stored translations untouched; send an empty object to delete all of them."
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "description": "Omit the property to keep the stored tags on the new version; send an empty array to clear them. See `Template.tags`."
           }
         }
       },

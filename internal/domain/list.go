@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/asaskevich/govalidator"
+	"github.com/lib/pq"
 )
 
 //go:generate mockgen -destination mocks/mock_list_service.go -package mocks github.com/Notifuse/notifuse/internal/domain ListService
@@ -22,9 +24,13 @@ type List struct {
 	IsPublic            bool               `json:"is_public" db:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
-	CreatedAt           time.Time          `json:"created_at"`
-	UpdatedAt           time.Time          `json:"updated_at"`
-	DeletedAt           *time.Time         `json:"-" db:"deleted_at"`
+	// Category groups the list on the list page. Empty means none.
+	Category string `json:"category"`
+	// Tags are short lowercase labels, normalised on save (see NormalizeTags).
+	Tags      []string   `json:"tags"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	DeletedAt *time.Time `json:"-" db:"deleted_at"`
 }
 
 // Validate performs validation on the list fields
@@ -46,6 +52,14 @@ func (l *List) Validate() error {
 		return fmt.Errorf("invalid list: name length must be between 1 and 255")
 	}
 
+	// Category and tags share the classification bounds of every list page item.
+	category, tags, err := ValidateClassification(l.Category, l.Tags)
+	if err != nil {
+		return fmt.Errorf("invalid list: %w", err)
+	}
+	l.Category = category
+	l.Tags = tags
+
 	// Validate optional template references if they exist
 	if l.DoubleOptInTemplate != nil {
 		if err := l.DoubleOptInTemplate.Validate(); err != nil {
@@ -64,6 +78,8 @@ type dbList struct {
 	IsPublic            bool
 	Description         string
 	DoubleOptInTemplate *TemplateReference
+	Category            sql.NullString
+	Tags                pq.StringArray
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	DeletedAt           *time.Time
@@ -81,6 +97,8 @@ func ScanList(scanner interface {
 		&dbl.IsPublic,
 		&dbl.Description,
 		&dbl.DoubleOptInTemplate,
+		&dbl.Category,
+		&dbl.Tags,
 		&dbl.CreatedAt,
 		&dbl.UpdatedAt,
 		&dbl.DeletedAt,
@@ -95,6 +113,8 @@ func ScanList(scanner interface {
 		IsPublic:            dbl.IsPublic,
 		Description:         dbl.Description,
 		DoubleOptInTemplate: dbl.DoubleOptInTemplate,
+		Category:            dbl.Category.String,
+		Tags:                dbl.Tags,
 		CreatedAt:           dbl.CreatedAt,
 		UpdatedAt:           dbl.UpdatedAt,
 		DeletedAt:           dbl.DeletedAt,
@@ -112,6 +132,8 @@ type CreateListRequest struct {
 	IsPublic            bool               `json:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
+	Category            string             `json:"category,omitempty"`
+	Tags                []string           `json:"tags,omitempty"`
 }
 
 func (r *CreateListRequest) Validate() (list *List, workspaceID string, err error) {
@@ -153,6 +175,8 @@ func (r *CreateListRequest) Validate() (list *List, workspaceID string, err erro
 		IsPublic:            r.IsPublic,
 		Description:         r.Description,
 		DoubleOptInTemplate: r.DoubleOptInTemplate,
+		Category:            r.Category,
+		Tags:                r.Tags,
 	}, r.WorkspaceID, nil
 }
 
@@ -217,6 +241,10 @@ type UpdateListRequest struct {
 	IsPublic            bool               `json:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
+	// Category and Tags follow the request's wholesale rule: they are written as
+	// sent, an omitted one as its zero value (none), exactly like description.
+	Category string   `json:"category,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
 
 	// Named for omission so that the zero value means "present": a request
 	// assembled in Go has no body to read presence from, and a caller filling the
@@ -293,6 +321,8 @@ func (r *UpdateListRequest) Validate() (list *List, workspaceID string, err erro
 		IsPublic:            r.IsPublic,
 		Description:         r.Description,
 		DoubleOptInTemplate: r.DoubleOptInTemplate,
+		Category:            r.Category,
+		Tags:                r.Tags,
 	}, r.WorkspaceID, nil
 }
 

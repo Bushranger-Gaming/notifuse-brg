@@ -17,6 +17,8 @@ const broadcastListColumns = `id,
 			workspace_id,
 			name,
 			status,
+			category,
+			tags,
 			audience,
 			schedule,
 			test_settings,
@@ -40,6 +42,26 @@ const broadcastListColumns = `id,
 // LIKE/ILIKE pattern so a user-provided search term is matched literally.
 func escapeLikePattern(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// broadcastVariationsJSON is the broadcast's variations as a JSON array for the
+// list filters. A broadcast saved without variations stores "variations": null,
+// and jsonb_array_elements refuses a scalar (failing the whole list query), so
+// anything that is not an array reads as no variations.
+const broadcastVariationsJSON = `CASE
+					WHEN jsonb_typeof(broadcasts.test_settings -> 'variations') = 'array'
+					THEN broadcasts.test_settings -> 'variations'
+					ELSE '[]'::jsonb
+				END`
+
+// tagsValue maps a tag list to its stored form: an empty or absent list is an
+// empty array, because the tags columns are NOT NULL. Shared by every
+// repository writing one of the classified entities' tags columns.
+func tagsValue(tags []string) interface{} {
+	if tags == nil {
+		tags = []string{}
+	}
+	return pq.Array(tags)
 }
 
 // broadcastRepository implements domain.BroadcastRepository for PostgreSQL
@@ -105,6 +127,8 @@ func (r *broadcastRepository) CreateBroadcastTx(ctx context.Context, tx *sql.Tx,
 			workspace_id,
 			name,
 			status,
+			category,
+			tags,
 			audience,
 			schedule,
 			test_settings,
@@ -124,7 +148,7 @@ func (r *broadcastRepository) CreateBroadcastTx(ctx context.Context, tx *sql.Tx,
 			data_feed,
 			tracking_mode
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NULLIF($22, '')
+			$1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, NULLIF($24, '')
 		)
 	`
 
@@ -133,6 +157,8 @@ func (r *broadcastRepository) CreateBroadcastTx(ctx context.Context, tx *sql.Tx,
 		broadcast.WorkspaceID,
 		broadcast.Name,
 		broadcast.Status,
+		broadcast.Category,
+		tagsValue(broadcast.Tags),
 		broadcast.Audience,
 		broadcast.Schedule,
 		broadcast.TestSettings,
@@ -168,6 +194,8 @@ const getBroadcastQuery = `
 			workspace_id,
 			name,
 			status,
+			category,
+			tags,
 			audience,
 			schedule,
 			test_settings,
@@ -256,23 +284,25 @@ func (r *broadcastRepository) UpdateBroadcastTx(ctx context.Context, tx *sql.Tx,
 		UPDATE broadcasts SET
 			name = $3,
 			status = $4,
-			audience = $5,
-			schedule = $6,
-			test_settings = $7,
-			utm_parameters = $8,
-			metadata = $9,
-			winning_template = $10,
-			test_sent_at = $11,
-			winner_sent_at = $12,
-			updated_at = $13,
-			started_at = $14,
-			completed_at = $15,
-			cancelled_at = $16,
-			paused_at = $17,
-			pause_reason = $18,
-			enqueued_count = $19,
-			data_feed = $20,
-			tracking_mode = NULLIF($21, '')
+			category = NULLIF($5, ''),
+			tags = $6,
+			audience = $7,
+			schedule = $8,
+			test_settings = $9,
+			utm_parameters = $10,
+			metadata = $11,
+			winning_template = $12,
+			test_sent_at = $13,
+			winner_sent_at = $14,
+			updated_at = $15,
+			started_at = $16,
+			completed_at = $17,
+			cancelled_at = $18,
+			paused_at = $19,
+			pause_reason = $20,
+			enqueued_count = $21,
+			data_feed = $22,
+			tracking_mode = NULLIF($23, '')
 		WHERE id = $1 AND workspace_id = $2
 			AND status != 'cancelled'
 			AND status != 'processed'
@@ -283,6 +313,8 @@ func (r *broadcastRepository) UpdateBroadcastTx(ctx context.Context, tx *sql.Tx,
 		broadcast.WorkspaceID,
 		broadcast.Name,
 		broadcast.Status,
+		broadcast.Category,
+		tagsValue(broadcast.Tags),
 		broadcast.Audience,
 		broadcast.Schedule,
 		broadcast.TestSettings,
@@ -443,10 +475,65 @@ func (r *broadcastRepository) ListBroadcastsTx(ctx context.Context, tx *sql.Tx, 
 		argIdx++
 	}
 
-	// Search filter: case-insensitive substring match on the broadcast name.
+	// Search filter: case-insensitive substring match on the broadcast name and
+	// on the subjects of the templates its variations send (the latest version
+	// of each, the one a send renders). Every predicate is a bound parameter;
+	// the LIKE metacharacters in it are escaped so a name containing % or _
+	// matches itself.
 	if params.Search != "" {
-		conditions = append(conditions, fmt.Sprintf("name ILIKE $%d", argIdx))
+		conditions = append(conditions, fmt.Sprintf(`(name ILIKE $%d OR EXISTS (
+				SELECT 1
+				FROM jsonb_array_elements(%s) AS v
+				JOIN LATERAL (
+					SELECT templates.email ->> 'subject' AS subject
+					FROM templates
+					WHERE templates.id = v ->> 'template_id'
+					ORDER BY templates.version DESC
+					LIMIT 1
+				) AS t ON TRUE
+				WHERE t.subject ILIKE $%d
+			))`, argIdx, broadcastVariationsJSON, argIdx))
 		args = append(args, "%"+escapeLikePattern(params.Search)+"%")
+		argIdx++
+	}
+
+	// Category filter: exact match, with the sentinel value selecting the
+	// broadcasts with no category at all (stored as NULL, hence IS NULL).
+	if params.Category != "" {
+		if params.Category == domain.NoCategory {
+			conditions = append(conditions, "category IS NULL")
+		} else {
+			conditions = append(conditions, fmt.Sprintf("category = $%d", argIdx))
+			args = append(args, params.Category)
+			argIdx++
+		}
+	}
+
+	// Tags filter: && is array overlap, so a broadcast carrying ANY of the
+	// filter's tags matches.
+	if len(params.Tags) > 0 {
+		conditions = append(conditions, fmt.Sprintf("tags && $%d", argIdx))
+		args = append(args, tagsValue(params.Tags))
+		argIdx++
+	}
+
+	// Sender filter: the sender a variation effectively sends from — its own
+	// override, else the sender of its template's latest version — matching what
+	// the console's From line shows for the variation.
+	if params.Sender != "" {
+		conditions = append(conditions, fmt.Sprintf(`EXISTS (
+				SELECT 1
+				FROM jsonb_array_elements(%s) AS v
+				LEFT JOIN LATERAL (
+					SELECT templates.email ->> 'sender_id' AS sender_id
+					FROM templates
+					WHERE templates.id = v ->> 'template_id'
+					ORDER BY templates.version DESC
+					LIMIT 1
+				) AS t ON TRUE
+				WHERE COALESCE(NULLIF(v ->> 'sender_id', ''), t.sender_id) = $%d
+			)`, broadcastVariationsJSON, argIdx))
+		args = append(args, params.Sender)
 		argIdx++
 	}
 
@@ -487,10 +574,84 @@ func (r *broadcastRepository) ListBroadcastsTx(ctx context.Context, tx *sql.Tx, 
 		return nil, fmt.Errorf("error iterating broadcast rows: %w", err)
 	}
 
+	// The category and tags dropdowns show every category and tag of the
+	// workspace, not just this page's rows, so both aggregates run unfiltered —
+	// the same rule automations.list follows.
+	categories, err := listBroadcastCategories(ctx, tx, params.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	tagCounts, err := listBroadcastTags(ctx, tx, params.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+
 	return &domain.BroadcastListResponse{
 		Broadcasts: broadcasts,
 		TotalCount: totalCount,
+		Categories: categories,
+		Tags:       tagCounts,
 	}, nil
+}
+
+// listBroadcastCategories answers the distinct categories of the workspace's
+// broadcasts with their counts. A NULL category is reported as "".
+func listBroadcastCategories(ctx context.Context, tx *sql.Tx, workspaceID string) ([]domain.BroadcastCategoryCount, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT COALESCE(category, ''), COUNT(*)
+		FROM broadcasts
+		WHERE workspace_id = $1
+		GROUP BY COALESCE(category, '')
+		ORDER BY COUNT(*) DESC, COALESCE(category, '') ASC
+	`, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list broadcast categories: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var categories []domain.BroadcastCategoryCount
+	for rows.Next() {
+		var entry domain.BroadcastCategoryCount
+		if err := rows.Scan(&entry.Category, &entry.Count); err != nil {
+			return nil, fmt.Errorf("failed to scan broadcast category row: %w", err)
+		}
+		categories = append(categories, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating broadcast category rows: %w", err)
+	}
+	return categories, nil
+}
+
+// listBroadcastTags answers the distinct tags of the workspace's broadcasts
+// with their counts. The unnest of the tags array spreads one row per carried
+// tag; the tags are deduplicated on save, so each counts once.
+func listBroadcastTags(ctx context.Context, tx *sql.Tx, workspaceID string) ([]domain.BroadcastTagCount, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT tag, COUNT(*)
+		FROM broadcasts
+		JOIN unnest(broadcasts.tags) AS tag ON true
+		WHERE workspace_id = $1
+		GROUP BY tag
+		ORDER BY COUNT(*) DESC, tag ASC
+	`, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list broadcast tags: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var tags []domain.BroadcastTagCount
+	for rows.Next() {
+		var entry domain.BroadcastTagCount
+		if err := rows.Scan(&entry.Tag, &entry.Count); err != nil {
+			return nil, fmt.Errorf("failed to scan broadcast tag row: %w", err)
+		}
+		tags = append(tags, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating broadcast tag rows: %w", err)
+	}
+	return tags, nil
 }
 
 // ListBroadcasts retrieves a list of broadcasts
@@ -560,6 +721,8 @@ func scanBroadcast(scanner interface {
 	broadcast := &domain.Broadcast{}
 	var winningTemplate sql.NullString
 	var pauseReason sql.NullString
+	var category sql.NullString
+	var tags pq.StringArray
 	var dataFeed domain.DataFeedSettings
 	var trackingMode sql.NullString
 
@@ -568,6 +731,8 @@ func scanBroadcast(scanner interface {
 		&broadcast.WorkspaceID,
 		&broadcast.Name,
 		&broadcast.Status,
+		&category,
+		&tags,
 		&broadcast.Audience,
 		&broadcast.Schedule,
 		&broadcast.TestSettings,
@@ -599,6 +764,8 @@ func scanBroadcast(scanner interface {
 	if pauseReason.Valid {
 		broadcast.PauseReason = &pauseReason.String
 	}
+	broadcast.Category = category.String
+	broadcast.Tags = tags
 	broadcast.TrackingMode = trackingMode.String
 
 	// Set DataFeed pointer if it has any data

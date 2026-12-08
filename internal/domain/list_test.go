@@ -110,6 +110,15 @@ func TestList_Validate(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "the reserved sentinel is refused as a category",
+			list: List{
+				ID:       "list123",
+				Name:     "My List",
+				Category: NoCategory,
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -124,6 +133,20 @@ func TestList_Validate(t *testing.T) {
 	}
 }
 
+// Classification is normalised as it is validated: what Validate leaves on the
+// list is the stored form.
+func TestList_Validate_NormalisesClassification(t *testing.T) {
+	list := List{
+		ID:       "list123",
+		Name:     "My List",
+		Category: "  Newsletter ",
+		Tags:     []string{" VIP ", "vip", ""},
+	}
+	require.NoError(t, list.Validate())
+	assert.Equal(t, "Newsletter", list.Category)
+	assert.Equal(t, []string{"vip"}, list.Tags)
+}
+
 func TestScanList(t *testing.T) {
 	now := time.Now()
 
@@ -136,6 +159,8 @@ func TestScanList(t *testing.T) {
 			true,             // IsPublic
 			"This is a list", // Description
 			nil,              // DoubleOptInTemplate
+			nil,              // Category
+			nil,              // Tags
 			now,              // CreatedAt
 			now,              // UpdatedAt
 			nil,              // DeletedAt

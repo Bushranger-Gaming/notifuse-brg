@@ -2639,3 +2639,58 @@ func TestHandleRetryFailed(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, w.Code)
 	})
 }
+
+// The list endpoint passes the classification filters through to the service and
+// answers the workspace-wide aggregates alongside the rows.
+func TestHandleList_ClassificationFilters(t *testing.T) {
+	handler, mockService, _, _, ctrl := setupBroadcastHandler(t)
+	defer ctrl.Finish()
+
+	t.Run("category, tags and sender reach the service", func(t *testing.T) {
+		mockService.EXPECT().
+			ListBroadcasts(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, params domain.ListBroadcastsParams) (*domain.BroadcastListResponse, error) {
+				assert.Equal(t, "promo", params.Category)
+				assert.Equal(t, []string{"q4", "vip"}, params.Tags)
+				assert.Equal(t, "sender-1", params.Sender)
+				return &domain.BroadcastListResponse{
+					Broadcasts: []*domain.Broadcast{},
+					TotalCount: 0,
+					Categories: []domain.BroadcastCategoryCount{{Category: "promo", Count: 3}},
+					Tags:       []domain.BroadcastTagCount{{Tag: "q4", Count: 2}},
+				}, nil
+			})
+
+		req := httptest.NewRequest(http.MethodGet,
+			"/api/broadcasts.list?workspace_id=workspace123&category=promo&tags=q4&tags=vip&sender=sender-1", nil)
+		w := httptest.NewRecorder()
+		handler.HandleList(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var body struct {
+			Broadcasts []*domain.Broadcast             `json:"broadcasts"`
+			TotalCount int                             `json:"total_count"`
+			Categories []domain.BroadcastCategoryCount `json:"categories"`
+			Tags       []domain.BroadcastTagCount      `json:"tags"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		assert.Empty(t, body.Broadcasts)
+		assert.Equal(t, 0, body.TotalCount)
+		assert.Equal(t, []domain.BroadcastCategoryCount{{Category: "promo", Count: 3}}, body.Categories)
+		assert.Equal(t, []domain.BroadcastTagCount{{Tag: "q4", Count: 2}}, body.Tags)
+	})
+
+	t.Run("empty aggregates answer as arrays, not null", func(t *testing.T) {
+		mockService.EXPECT().
+			ListBroadcasts(gomock.Any(), gomock.Any()).
+			Return(&domain.BroadcastListResponse{Broadcasts: []*domain.Broadcast{}, TotalCount: 0}, nil)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/broadcasts.list?workspace_id=workspace123", nil)
+		w := httptest.NewRecorder()
+		handler.HandleList(w, req)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `"categories":[]`)
+		assert.Contains(t, w.Body.String(), `"tags":[]`)
+	})
+}

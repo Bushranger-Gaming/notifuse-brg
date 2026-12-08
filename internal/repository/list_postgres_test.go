@@ -16,6 +16,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	"github.com/golang/mock/gomock"
+	"github.com/lib/pq"
 )
 
 func TestListRepository(t *testing.T) {
@@ -47,8 +48,8 @@ func TestListRepository(t *testing.T) {
 		t.Run("successful creation", func(t *testing.T) {
 			sqlMock.ExpectExec(regexp.QuoteMeta(`
 				INSERT INTO lists (id, name, is_double_optin, is_public, description,
-				                   double_optin_template, created_at, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				                   double_optin_template, category, tags, created_at, updated_at)
+				VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10)
 			`)).WithArgs(
 				testList.ID,
 				testList.Name,
@@ -56,6 +57,8 @@ func TestListRepository(t *testing.T) {
 				testList.IsPublic,
 				testList.Description,
 				testList.DoubleOptInTemplate,
+				testList.Category,
+				tagsValue(testList.Tags),
 				sqlmock.AnyArg(),
 				sqlmock.AnyArg(),
 			).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -67,8 +70,8 @@ func TestListRepository(t *testing.T) {
 		t.Run("database error", func(t *testing.T) {
 			sqlMock.ExpectExec(regexp.QuoteMeta(`
 				INSERT INTO lists (id, name, is_double_optin, is_public, description,
-				                   double_optin_template, created_at, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				                   double_optin_template, category, tags, created_at, updated_at)
+				VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10)
 			`)).WithArgs(
 				testList.ID,
 				testList.Name,
@@ -76,6 +79,8 @@ func TestListRepository(t *testing.T) {
 				testList.IsPublic,
 				testList.Description,
 				testList.DoubleOptInTemplate,
+				testList.Category,
+				tagsValue(testList.Tags),
 				sqlmock.AnyArg(),
 				sqlmock.AnyArg(),
 			).WillReturnError(errors.New("database error"))
@@ -90,7 +95,7 @@ func TestListRepository(t *testing.T) {
 		t.Run("list found", func(t *testing.T) {
 			rows := sqlmock.NewRows([]string{
 				"id", "name", "is_double_optin", "is_public", "description", "double_optin_template",
-				"created_at", "updated_at", "deleted_at",
+				"category", "tags", "created_at", "updated_at", "deleted_at",
 			}).AddRow(
 				testList.ID,
 				testList.Name,
@@ -98,6 +103,8 @@ func TestListRepository(t *testing.T) {
 				testList.IsPublic,
 				testList.Description,
 				testList.DoubleOptInTemplate,
+				"Newsletter",
+				pq.StringArray{"vip"},
 				testList.CreatedAt,
 				testList.UpdatedAt,
 				nil,
@@ -105,7 +112,7 @@ func TestListRepository(t *testing.T) {
 
 			sqlMock.ExpectQuery(regexp.QuoteMeta(`
 				SELECT id, name, is_double_optin, is_public, description, double_optin_template,
-				created_at, updated_at, deleted_at
+				category, tags, created_at, updated_at, deleted_at
 				FROM lists
 				WHERE id = $1 AND deleted_at IS NULL
 			`)).WithArgs(testList.ID).WillReturnRows(rows)
@@ -122,7 +129,7 @@ func TestListRepository(t *testing.T) {
 		t.Run("list not found", func(t *testing.T) {
 			sqlMock.ExpectQuery(regexp.QuoteMeta(`
 				SELECT id, name, is_double_optin, is_public, description, double_optin_template,
-				created_at, updated_at, deleted_at
+				category, tags, created_at, updated_at, deleted_at
 				FROM lists
 				WHERE id = $1 AND deleted_at IS NULL
 			`)).WithArgs(testList.ID).WillReturnError(sql.ErrNoRows)
@@ -136,7 +143,7 @@ func TestListRepository(t *testing.T) {
 		t.Run("database error", func(t *testing.T) {
 			sqlMock.ExpectQuery(regexp.QuoteMeta(`
 				SELECT id, name, is_double_optin, is_public, description, double_optin_template,
-				created_at, updated_at, deleted_at
+				category, tags, created_at, updated_at, deleted_at
 				FROM lists
 				WHERE id = $1 AND deleted_at IS NULL
 			`)).WithArgs(testList.ID).WillReturnError(errors.New("database error"))
@@ -152,7 +159,7 @@ func TestListRepository(t *testing.T) {
 		t.Run("successful retrieval", func(t *testing.T) {
 			rows := sqlmock.NewRows([]string{
 				"id", "name", "is_double_optin", "is_public", "description",
-				"double_optin_template", "created_at", "updated_at", "deleted_at",
+				"double_optin_template", "category", "tags", "created_at", "updated_at", "deleted_at",
 			}).AddRow(
 				testList.ID,
 				testList.Name,
@@ -160,6 +167,8 @@ func TestListRepository(t *testing.T) {
 				testList.IsPublic,
 				testList.Description,
 				testList.DoubleOptInTemplate,
+				"Newsletter",
+				pq.StringArray{"vip"},
 				testList.CreatedAt,
 				testList.UpdatedAt,
 				nil,
@@ -167,7 +176,7 @@ func TestListRepository(t *testing.T) {
 
 			sqlMock.ExpectQuery(regexp.QuoteMeta(`
 				SELECT id, name, is_double_optin, is_public, description, double_optin_template,
-				created_at, updated_at, deleted_at
+				category, tags, created_at, updated_at, deleted_at
 				FROM lists
 				WHERE deleted_at IS NULL
 				ORDER BY created_at DESC
@@ -186,7 +195,7 @@ func TestListRepository(t *testing.T) {
 		t.Run("database error", func(t *testing.T) {
 			sqlMock.ExpectQuery(regexp.QuoteMeta(`
 				SELECT id, name, is_double_optin, is_public, description, double_optin_template,
-				created_at, updated_at, deleted_at
+				category, tags, created_at, updated_at, deleted_at
 				FROM lists
 				WHERE deleted_at IS NULL
 				ORDER BY created_at DESC
@@ -204,8 +213,8 @@ func TestListRepository(t *testing.T) {
 			sqlMock.ExpectExec(regexp.QuoteMeta(`
 				UPDATE lists
 				SET name = $1, is_double_optin = $2, is_public = $3, description = $4, updated_at = $5,
-				    double_optin_template = $6
-				WHERE id = $7 AND deleted_at IS NULL
+				    double_optin_template = $6, category = NULLIF($7, ''), tags = $8
+				WHERE id = $9 AND deleted_at IS NULL
 			`)).WithArgs(
 				testList.Name,
 				testList.IsDoubleOptin,
@@ -213,6 +222,8 @@ func TestListRepository(t *testing.T) {
 				testList.Description,
 				sqlmock.AnyArg(),
 				testList.DoubleOptInTemplate,
+				testList.Category,
+				tagsValue(testList.Tags),
 				testList.ID,
 			).WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -224,8 +235,8 @@ func TestListRepository(t *testing.T) {
 			sqlMock.ExpectExec(regexp.QuoteMeta(`
 				UPDATE lists
 				SET name = $1, is_double_optin = $2, is_public = $3, description = $4, updated_at = $5,
-				    double_optin_template = $6
-				WHERE id = $7 AND deleted_at IS NULL
+				    double_optin_template = $6, category = NULLIF($7, ''), tags = $8
+				WHERE id = $9 AND deleted_at IS NULL
 			`)).WithArgs(
 				testList.Name,
 				testList.IsDoubleOptin,
@@ -233,6 +244,8 @@ func TestListRepository(t *testing.T) {
 				testList.Description,
 				sqlmock.AnyArg(),
 				testList.DoubleOptInTemplate,
+				testList.Category,
+				tagsValue(testList.Tags),
 				testList.ID,
 			).WillReturnResult(sqlmock.NewResult(0, 0))
 
@@ -245,8 +258,8 @@ func TestListRepository(t *testing.T) {
 			sqlMock.ExpectExec(regexp.QuoteMeta(`
 				UPDATE lists
 				SET name = $1, is_double_optin = $2, is_public = $3, description = $4, updated_at = $5,
-				    double_optin_template = $6
-				WHERE id = $7 AND deleted_at IS NULL
+				    double_optin_template = $6, category = NULLIF($7, ''), tags = $8
+				WHERE id = $9 AND deleted_at IS NULL
 			`)).WithArgs(
 				testList.Name,
 				testList.IsDoubleOptin,
@@ -254,6 +267,8 @@ func TestListRepository(t *testing.T) {
 				testList.Description,
 				sqlmock.AnyArg(),
 				testList.DoubleOptInTemplate,
+				testList.Category,
+				tagsValue(testList.Tags),
 				testList.ID,
 			).WillReturnError(errors.New("database error"))
 

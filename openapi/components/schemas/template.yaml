@@ -74,6 +74,16 @@ Template:
         fr:
           email:
             subject: Bienvenue
+    tags:
+      type: array
+      maxItems: 20
+      items:
+        type: string
+        maxLength: 32
+      description: >-
+        Short labels used to filter templates. Stored trimmed, lowercased and de-duplicated.
+        They belong to the template, not to a version: every new version carries them forward.
+      example: [welcome, vip]
     created_at:
       type: string
       format: date-time
@@ -248,12 +258,19 @@ CreateTemplateRequest:
       description: >-
         Per-language content variants, keyed by language code. Every key must be one of the
         workspace's configured languages.
+    tags:
+      type: array
+      maxItems: 20
+      items:
+        type: string
+        maxLength: 32
+      description: See `Template.tags`.
 
 UpdateTemplateRequest:
   type: object
   description: >-
     Replaces the template's content, creating a new version. Fields the body omits are not
-    cleared: translations are carried over from the stored template, and integration_id is
+    cleared: translations and tags are carried over from the stored template, and integration_id is
     server-owned and always preserved.
   required:
     - workspace_id
@@ -321,6 +338,15 @@ UpdateTemplateRequest:
         Per-language content variants, keyed by language code. Every key must be one of the
         workspace's configured languages. Omit the property to keep the stored translations
         untouched; send an empty object to delete all of them.
+    tags:
+      type: array
+      maxItems: 20
+      items:
+        type: string
+        maxLength: 32
+      description: >-
+        Omit the property to keep the stored tags on the new version; send an empty array to
+        clear them. See `Template.tags`.
 
 DeleteTemplateRequest:
   type: object

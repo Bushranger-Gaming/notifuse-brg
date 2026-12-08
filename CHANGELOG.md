@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [46.0] - 2026-12-09
+
+- **Feature**: Broadcasts and lists gain a category (one optional grouping, up to 64 characters) and tags (up to 20 lowercase labels of up to 32 characters each, trimmed and deduplicated); templates and transactional notifications gain tags. They are set through each entity's create and update endpoints — an update that names neither keeps the stored values, and a template save that omits tags keeps them on the new version. `broadcasts.list` gains the filters `category` (exact; `__none__` selects broadcasts without one), `tags` (match any) and `sender` (the sender a variation effectively sends from: its override, else its template's), its search now also matches the subjects of the templates the variations send, and it answers `categories` and `tags` aggregates alongside the rows. `transactional.list` gains a `tags` filter (match any).
+
+- **Feature**: The console's broadcasts, templates, lists and transactional notifications pages each get a filter bar: search (by name and, for broadcasts and templates, subject — on broadcasts the subject of the templates their variations send), a category filter on broadcasts and lists, a tags filter on all four, plus status and sender on broadcasts and public/private on lists. On broadcasts and transactional notifications the filtering happens server side; on templates and lists, which load everything, client side. Every filter lives in the URL, so a filtered view can be shared as a link. Each item's create/edit drawer offers the category (with the workspace's existing categories as suggestions) and the tags, and the list pages show them compactly next to the name.
+
 ## [45.0] - 2026-12-08
 
 - **Feature**: Automations gain a category (one optional grouping, up to 64 characters) and tags (up to 20 lowercase labels of up to 32 characters each, trimmed and deduplicated), set through `automations.create` and `automations.update`. An update that names neither keeps the stored values. `automations.list` gains the filters `q` (name contains, case-insensitive), `category` (exact; `__none__` selects automations without one) and `tags` (match any), a `sort` parameter (`name`, `updated_at`, `status`, `created_at`, each with an optional `:asc`/`:desc` suffix), and answers `categories` — every distinct category of the workspace's automations with its count — alongside the rows.

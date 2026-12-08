@@ -13,6 +13,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	"github.com/Notifuse/notifuse/pkg/notifuse_mjml"
 	"github.com/golang/mock/gomock"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -58,6 +59,7 @@ func createSampleTransactionalNotification() *domain.TransactionalNotification {
 			UTMMedium:      "email",
 			UTMCampaign:    "welcome",
 		},
+		Tags: []string{"onboarding"},
 		Metadata: map[string]interface{}{
 			"category": "onboarding",
 			"priority": "high",
@@ -89,6 +91,7 @@ func TestTransactionalNotificationRepository_Create(t *testing.T) {
 				sqlmock.AnyArg(), // tracking_settings (complex type)
 				sqlmock.AnyArg(), // metadata (complex type)
 				notification.IntegrationID,
+				tagsValue(notification.Tags),
 				sqlmock.AnyArg(), // created_at
 				sqlmock.AnyArg(), // updated_at
 			).
@@ -122,6 +125,7 @@ func TestTransactionalNotificationRepository_Create(t *testing.T) {
 				sqlmock.AnyArg(), // tracking_settings (complex type)
 				sqlmock.AnyArg(), // metadata (complex type)
 				notification.IntegrationID,
+				tagsValue(notification.Tags),
 				sqlmock.AnyArg(), // created_at
 				sqlmock.AnyArg(), // updated_at
 			).
@@ -154,6 +158,7 @@ func TestTransactionalNotificationRepository_Update(t *testing.T) {
 				sqlmock.AnyArg(), // tracking_settings (complex type)
 				sqlmock.AnyArg(), // metadata (complex type)
 				notification.IntegrationID,
+				tagsValue(notification.Tags),
 				sqlmock.AnyArg(), // updated_at
 				notification.ID,
 			).
@@ -186,6 +191,7 @@ func TestTransactionalNotificationRepository_Update(t *testing.T) {
 				sqlmock.AnyArg(), // tracking_settings (complex type)
 				sqlmock.AnyArg(), // metadata (complex type)
 				notification.IntegrationID,
+				tagsValue(notification.Tags),
 				sqlmock.AnyArg(), // updated_at
 				notification.ID,
 			).
@@ -209,6 +215,7 @@ func TestTransactionalNotificationRepository_Update(t *testing.T) {
 				sqlmock.AnyArg(), // tracking_settings (complex type)
 				sqlmock.AnyArg(), // metadata (complex type)
 				notification.IntegrationID,
+				tagsValue(notification.Tags),
 				sqlmock.AnyArg(), // updated_at
 				notification.ID,
 			).
@@ -235,6 +242,7 @@ func TestTransactionalNotificationRepository_Update(t *testing.T) {
 				sqlmock.AnyArg(), // tracking_settings (complex type)
 				sqlmock.AnyArg(), // metadata (complex type)
 				notification.IntegrationID,
+				tagsValue(notification.Tags),
 				sqlmock.AnyArg(), // updated_at
 				notification.ID,
 			).
@@ -270,7 +278,7 @@ func TestTransactionalNotificationRepository_Get(t *testing.T) {
 
 		rows := sqlmock.NewRows([]string{
 			"id", "name", "description", "channels", "tracking_settings",
-			"metadata", "integration_id", "created_at", "updated_at", "deleted_at",
+			"metadata", "integration_id", "tags", "created_at", "updated_at", "deleted_at",
 		}).AddRow(
 			notification.ID,
 			notification.Name,
@@ -279,6 +287,7 @@ func TestTransactionalNotificationRepository_Get(t *testing.T) {
 			trackingSettingsJSON,
 			metadataJSON,
 			notification.IntegrationID,
+			pq.StringArray{"onboarding"},
 			notification.CreatedAt,
 			notification.UpdatedAt,
 			nil, // deleted_at is nil
@@ -370,7 +379,7 @@ func TestTransactionalNotificationRepository_List(t *testing.T) {
 		// Set up data query
 		dataRows := sqlmock.NewRows([]string{
 			"id", "name", "description", "channels", "tracking_settings",
-			"metadata", "integration_id", "created_at", "updated_at", "deleted_at",
+			"metadata", "integration_id", "tags", "created_at", "updated_at", "deleted_at",
 		}).AddRow(
 			notification.ID,
 			notification.Name,
@@ -379,6 +388,7 @@ func TestTransactionalNotificationRepository_List(t *testing.T) {
 			trackingSettingsJSON,
 			metadataJSON,
 			notification.IntegrationID,
+			pq.StringArray{"onboarding"},
 			notification.CreatedAt,
 			notification.UpdatedAt,
 			nil, // deleted_at is nil
@@ -422,7 +432,7 @@ func TestTransactionalNotificationRepository_List(t *testing.T) {
 		// Set up data query with search param
 		dataRows := sqlmock.NewRows([]string{
 			"id", "name", "description", "channels", "tracking_settings",
-			"metadata", "integration_id", "created_at", "updated_at", "deleted_at",
+			"metadata", "integration_id", "tags", "created_at", "updated_at", "deleted_at",
 		}).AddRow(
 			notification.ID,
 			notification.Name,
@@ -431,6 +441,7 @@ func TestTransactionalNotificationRepository_List(t *testing.T) {
 			trackingSettingsJSON,
 			metadataJSON,
 			notification.IntegrationID,
+			pq.StringArray{"onboarding"},
 			notification.CreatedAt,
 			notification.UpdatedAt,
 			nil, // deleted_at is nil
@@ -540,7 +551,7 @@ func TestTransactionalNotificationRepository_List(t *testing.T) {
 		// Create rows with an error during iteration
 		dataRows := sqlmock.NewRows([]string{
 			"id", "name", "description", "channels", "tracking_settings",
-			"metadata", "integration_id", "created_at", "updated_at", "deleted_at",
+			"metadata", "integration_id", "tags", "created_at", "updated_at", "deleted_at",
 		}).AddRow(
 			notification.ID,
 			notification.Name,
@@ -549,6 +560,7 @@ func TestTransactionalNotificationRepository_List(t *testing.T) {
 			trackingSettingsJSON,
 			metadataJSON,
 			notification.IntegrationID,
+			pq.StringArray{"onboarding"},
 			notification.CreatedAt,
 			notification.UpdatedAt,
 			nil, // deleted_at is nil
@@ -640,4 +652,57 @@ func TestTransactionalNotificationRepository_Delete(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to get rows affected")
 	})
+}
+
+// The tags filter of transactional.list: array overlap, bound as one parameter.
+func TestTransactionalNotificationRepository_ListTagsFilter(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupTransactionalTest(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+	notification := createSampleTransactionalNotification()
+
+	mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+
+	filter := map[string]interface{}{"tags": []string{"auth", "security"}}
+
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM transactional_notifications WHERE deleted_at IS NULL AND tags && \$1`).
+		WithArgs(pq.Array([]string{"auth", "security"})).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+	channelsJSON, err := json.Marshal(notification.Channels)
+	require.NoError(t, err)
+	trackingSettingsJSON, err := json.Marshal(notification.TrackingSettings)
+	require.NoError(t, err)
+	metadataJSON, err := json.Marshal(notification.Metadata)
+	require.NoError(t, err)
+
+	dataRows := sqlmock.NewRows([]string{
+		"id", "name", "description", "channels", "tracking_settings",
+		"metadata", "integration_id", "tags", "created_at", "updated_at", "deleted_at",
+	}).AddRow(
+		notification.ID,
+		notification.Name,
+		notification.Description,
+		channelsJSON,
+		trackingSettingsJSON,
+		metadataJSON,
+		notification.IntegrationID,
+		pq.StringArray{"onboarding"},
+		notification.CreatedAt,
+		notification.UpdatedAt,
+		nil,
+	)
+
+	mock.ExpectQuery(`SELECT .* FROM transactional_notifications WHERE deleted_at IS NULL AND tags && .+ ORDER BY created_at DESC`).
+		WithArgs(pq.Array([]string{"auth", "security"})).
+		WillReturnRows(dataRows)
+
+	results, count, err := repo.List(ctx, workspaceID, filter, 0, 0)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, 1, count)
+	assert.Equal(t, []string{"onboarding"}, results[0].Tags)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

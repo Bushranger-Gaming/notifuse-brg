@@ -427,6 +427,13 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, workspaceID string
 		template.Translations = existingTemplate.Translations
 	}
 
+	// Tags follow the same rule: a save that named no tags keeps the stored ones,
+	// so an API update (or an integration) that never heard of them cannot lose
+	// them on the new version row. An explicit empty array still clears.
+	if template.Tags == nil {
+		template.Tags = existingTemplate.Tags
+	}
+
 	// G5. Against requestedTranslations, not the merged map: a nil map is "not part of this
 	// edit" and preserves what is stored, so comparing the merged value would refuse a save
 	// that never mentioned translations at all.
