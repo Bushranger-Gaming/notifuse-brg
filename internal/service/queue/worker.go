@@ -163,6 +163,7 @@ type EmailQueueWorker struct {
 	// constructor to avoid churning every caller).
 	automationRepo  domain.AutomationRepository
 	rateLimiter     *IntegrationRateLimiter
+	destThrottle    *DestinationThrottle
 	circuitBreaker  *IntegrationCircuitBreaker
 	errorClassifier *emailerror.Classifier
 	config          *EmailQueueWorkerConfig
@@ -241,6 +242,7 @@ func NewEmailQueueWorker(
 		lastCleanupTime: time.Now(),
 		lastOrphanCheck: make(map[string]time.Time),
 		rateLimiter:     NewIntegrationRateLimiter(),
+		destThrottle:    NewDestinationThrottle(),
 		circuitBreaker:  NewIntegrationCircuitBreaker(cbConfig),
 		errorClassifier: emailerror.NewClassifier(),
 		config:          config,
@@ -449,6 +451,21 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		return
 	}
 
+	// The integration's throttle, when it has one or a slowdown is in force. Groups whose
+	// window is full for this round are left out of the fetch, so that their rows, first
+	// in the queue, cannot hold up the other groups behind them; when every group is full
+	// there is nothing to fetch, and no probe is taken for a round that cannot send it.
+	throttleKey := workspace.ID + "/" + integration.ID
+	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, w.destThrottle.now())
+	var fullGroups []domain.DestinationGroup
+	if policy != nil {
+		var allFull bool
+		fullGroups, allFull = w.destThrottle.Blocked(throttleKey, policy, w.destThrottle.now().Add(w.config.RoundWindow))
+		if allFull {
+			return
+		}
+	}
+
 	ticket, allowed := w.circuitBreaker.Allow(integration.ID)
 	if !allowed {
 		// Open within its cooldown, or a probe is already out: the rows stay as they are.
@@ -470,7 +487,13 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}()
 
-	entries, err := w.queueRepo.FetchPendingForIntegration(w.ctx, workspace.ID, integration.ID, limit)
+	var entries []*domain.EmailQueueEntry
+	var err error
+	if len(fullGroups) > 0 {
+		entries, err = w.queueRepo.FetchPendingForIntegrationExcludingGroups(w.ctx, workspace.ID, integration.ID, limit, fullGroups)
+	} else {
+		entries, err = w.queueRepo.FetchPendingForIntegration(w.ctx, workspace.ID, integration.ID, limit)
+	}
 	if err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
@@ -488,6 +511,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// Counted from the end of the fetch, so a slow database delays the round instead
 	// of leaving no time to send.
 	deadline := time.Now().Add(w.config.RoundWindow)
+	throttleDeadline := w.destThrottle.now().Add(w.config.RoundWindow)
 
 	w.logger.WithFields(map[string]interface{}{
 		"workspace_id":   workspace.ID,
@@ -526,9 +550,22 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		if dispatched && w.rateLimiter.CurrentGeneration(integration.ID) != roundGeneration {
 			break
 		}
+		// A row whose group has no place left in this round stays in the queue as it is:
+		// not claimed, not counted as an attempt, and the rows of the other groups behind
+		// it are still sent.
+		var destSlot DestinationSlot
+		if policy != nil {
+			var reserved bool
+			destSlot, reserved = w.destThrottle.Reserve(throttleKey, policy, domain.DestinationGroupOf(entry.ContactEmail), throttleDeadline)
+			if !reserved {
+				<-slots
+				continue
+			}
+		}
 		slot, ok := w.rateLimiter.ReserveBefore(integration.ID, ratePerMinute, deadline)
 		if !ok {
 			// The next token falls in the next round; so do the rows left.
+			w.destThrottle.Cancel(destSlot)
 			break
 		}
 		if !dispatched {
@@ -553,14 +590,20 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 			// old pace, so the row is left for the next round. The lane's own deferred
 			// CancelProbe does not fire once probeSent is set, so a probe is given back
 			// here, or the breaker would refuse every later probe.
-			if !w.waitForToken(slot.Reservation, slot.Delay) ||
+			wait := slot.Delay
+			if destSlot.Delay > wait {
+				wait = destSlot.Delay
+			}
+			if !w.waitForToken(slot.Reservation, wait) ||
 				w.rateLimiter.CurrentGeneration(integration.ID) != slot.Generation {
+				w.destThrottle.Cancel(destSlot)
 				if probe != nil {
 					w.circuitBreaker.CancelProbe(integration.ID, *probe)
 				}
 				return
 			}
-			if opened := w.processEntry(workspace, integration, entry, probe, slot.Generation); opened != nil {
+			release := func() { w.destThrottle.Cancel(destSlot) }
+			if opened := w.processReservedEntry(workspace, integration, entry, probe, slot.Generation, release); opened != nil {
 				openedMu.Lock()
 				if openedErr == nil {
 					openedErr = opened
@@ -683,6 +726,22 @@ func (w *EmailQueueWorker) SetAutomationRepo(repo domain.AutomationRepository) {
 // reserved in. It returns the classified error when this send's failure opened the
 // circuit, for the lane to act on once its sends are done.
 func (w *EmailQueueWorker) processEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64) *emailerror.ClassifiedError {
+	return w.processReservedEntry(workspace, integration, entry, probe, generation, nil)
+}
+
+// processReservedEntry is processEntry for a row that holds a place in the integration's
+// destination throttle. Given back through release, the place is free again when the row is
+// not sent after all: the circuit opened while it waited, a reply ended the journey, its
+// sender was gone. Without that, an outage that opens the circuit mid-round would use up the
+// window's places on emails that never left.
+func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64, release func()) *emailerror.ClassifiedError {
+	reachedProvider := false
+	defer func() {
+		if !reachedProvider && release != nil {
+			release()
+		}
+	}()
+
 	var ticket Ticket
 	if probe != nil {
 		ticket = *probe
@@ -809,6 +868,7 @@ func (w *EmailQueueWorker) processEntry(workspace *domain.Workspace, integration
 	}
 
 	// Send the email
+	reachedProvider = true
 	err := w.emailService.SendEmail(w.sendCtx, *request, true) // isMarketing = true
 	if err != nil {
 		if w.sendCtx.Err() != nil {

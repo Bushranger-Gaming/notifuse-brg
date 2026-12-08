@@ -2112,6 +2112,8 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 	switch req.Type {
 	case domain.IntegrationTypeEmail:
 		integration.EmailProvider = req.Provider
+		// Slowdowns are set through their own API, never through the integration.
+		integration.EmailProvider.DestinationSlowdowns = nil
 	case domain.IntegrationTypeSupabase:
 		integration.SupabaseSettings = req.SupabaseSettings
 	case domain.IntegrationTypeLLM:
@@ -2540,6 +2542,11 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		// silently wipes them: the SES tenant and configuration set stop being sent, and
 		// stop-on-reply breaks because the inbound topic ARN is gone.
 		preserveDerivedSESFields(&updatedIntegration, existingIntegration)
+		// The same for the destination slowdowns: they are set through their own API, and the
+		// console, like any client that saves the whole provider, does not send them back. The
+		// ones that ran out are dropped here, so they are cleaned whenever the integration is saved.
+		updatedIntegration.EmailProvider.DestinationSlowdowns = domain.ActiveDestinationSlowdowns(
+			existingIntegration.EmailProvider.DestinationSlowdowns, time.Now())
 	case domain.IntegrationTypeSupabase:
 		// Preserve existing encrypted keys if new keys are not provided
 		if req.SupabaseSettings != nil {

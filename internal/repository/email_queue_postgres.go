@@ -233,6 +233,75 @@ func (r *EmailQueueRepository) FetchPendingForIntegration(ctx context.Context, w
 	return scanEmailQueueEntries(rows)
 }
 
+// recipientDomainSQL is the mail domain of a row's recipient in lower case, read the way
+// domain.DestinationGroupOf reads it: after the last "@" of the address.
+const recipientDomainSQL = `COALESCE(lower(substring(btrim(contact_email) from '@([^@]*)$')), '')`
+
+// excludedGroupsFilter is the filter of the rows of one integration that are not addressed
+// to any of the excluded destination groups, with the patterns it binds from $3 on. The
+// patterns are the ones domain.DestinationGroupOf matches with, so the rows left out are
+// the rows the worker would hold back; "other" is every row no other group claims.
+func excludedGroupsFilter(excluded []domain.DestinationGroup) (string, []interface{}) {
+	wanted := make(map[domain.DestinationGroup]bool, len(excluded))
+	for _, group := range excluded {
+		wanted[group] = true
+	}
+
+	var args []interface{}
+	placeholders := map[domain.DestinationGroup]string{}
+	for _, group := range domain.DestinationGroups {
+		if group == domain.DestinationGroupOther || !(wanted[group] || wanted[domain.DestinationGroupOther]) {
+			continue
+		}
+		args = append(args, domain.DestinationDomainPattern(group))
+		placeholders[group] = fmt.Sprintf("$%d", len(args)+2)
+	}
+
+	var conditions []string
+	for _, group := range domain.DestinationGroups {
+		if !wanted[group] {
+			continue
+		}
+		if group != domain.DestinationGroupOther {
+			conditions = append(conditions, recipientDomainSQL+" ~ "+placeholders[group])
+			continue
+		}
+		var claimed []string
+		for _, known := range domain.DestinationGroups {
+			if placeholder, ok := placeholders[known]; ok {
+				claimed = append(claimed, recipientDomainSQL+" ~ "+placeholder)
+			}
+		}
+		conditions = append(conditions, "NOT ("+strings.Join(claimed, " OR ")+")")
+	}
+	if len(conditions) == 0 {
+		return `integration_id = $1`, nil
+	}
+	return `integration_id = $1 AND NOT (` + strings.Join(conditions, " OR ") + `)`, args
+}
+
+// FetchPendingForIntegrationExcludingGroups returns up to limit due rows of one
+// integration, as FetchPendingForIntegration does, leaving out the rows addressed to the
+// excluded destination groups
+func (r *EmailQueueRepository) FetchPendingForIntegrationExcludingGroups(ctx context.Context, workspaceID string, integrationID string, limit int, excluded []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
+	filter, patterns := excludedGroupsFilter(excluded)
+	if len(patterns) == 0 && filter == `integration_id = $1` {
+		return r.FetchPendingForIntegration(ctx, workspaceID, integrationID, limit)
+	}
+
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	args := append([]interface{}{integrationID, limit}, patterns...)
+	rows, err := db.QueryContext(ctx, dueRowsSQL(filter), args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query pending emails: %w", err)
+	}
+	return scanEmailQueueEntries(rows)
+}
+
 // FetchPendingOrphans returns up to limit due rows whose integration is not in
 // integrationIDs
 func (r *EmailQueueRepository) FetchPendingOrphans(ctx context.Context, workspaceID string, integrationIDs []string, limit int) ([]*domain.EmailQueueEntry, error) {

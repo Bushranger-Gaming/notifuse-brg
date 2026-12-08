@@ -1,0 +1,111 @@
+DestinationGroup:
+  type: string
+  enum:
+    - gmail
+    - microsoft
+    - yahoo
+    - apple
+    - other
+  description: |
+    The receiving provider a recipient's mailbox belongs to, read from the domain of the address (case-insensitive).
+    `gmail`: gmail.com, googlemail.com. `microsoft`: outlook.*, hotmail.*, live.* (country variants such as hotmail.co.uk or live.com.au included) and msn.com.
+    `yahoo`: yahoo.*, ymail.com, rocketmail.com. `apple`: icloud.com, me.com, mac.com. `other`: every other domain.
+
+DestinationSlowdown:
+  type: object
+  description: A temporary slowdown of one destination group of an email integration.
+  required:
+    - group
+    - factor
+    - until
+    - reason
+  properties:
+    group:
+      $ref: '#/DestinationGroup'
+    factor:
+      type: number
+      format: double
+      minimum: 0.05
+      maximum: 1
+      description: The group's limit is lowered to `ceil(limit * factor)` emails per window, never below 1.
+      example: 0.25
+    until:
+      type: string
+      format: date-time
+      description: When the slowdown ends. A slowdown whose time has passed is ignored and removed by the next write.
+      example: '2026-12-09T14:00:00Z'
+    reason:
+      type: string
+      maxLength: 200
+      description: Why the group was slowed down, for the people reading the console.
+      example: 'SMTP 421 4.7.28'
+
+SetDestinationSlowdownRequest:
+  type: object
+  required:
+    - workspace_id
+    - integration_id
+    - group
+    - factor
+    - until
+  properties:
+    workspace_id:
+      type: string
+      description: The ID of the workspace
+      example: ws_1234567890
+    integration_id:
+      type: string
+      description: The ID of the email integration
+      example: 7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11
+    group:
+      $ref: '#/DestinationGroup'
+    factor:
+      type: number
+      format: double
+      minimum: 0.05
+      maximum: 1
+      description: Share of the group's limit to keep, from 0.05 to 1.
+      example: 0.25
+    until:
+      type: string
+      format: date-time
+      description: When the slowdown ends. It must be in the future and at most 24 hours ahead.
+      example: '2026-12-09T14:00:00Z'
+    reason:
+      type: string
+      maxLength: 200
+      description: Why the group is slowed down.
+      example: 'SMTP 421 4.7.28'
+
+ClearDestinationSlowdownRequest:
+  type: object
+  required:
+    - workspace_id
+    - integration_id
+    - group
+  properties:
+    workspace_id:
+      type: string
+      description: The ID of the workspace
+      example: ws_1234567890
+    integration_id:
+      type: string
+      description: The ID of the email integration
+      example: 7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11
+    group:
+      $ref: '#/DestinationGroup'
+
+DestinationSlowdownsResponse:
+  type: object
+  required:
+    - success
+    - slowdowns
+  properties:
+    success:
+      type: boolean
+      example: true
+    slowdowns:
+      type: array
+      description: The integration's slowdowns in force after the call, in the order of the groups.
+      items:
+        $ref: '#/DestinationSlowdown'

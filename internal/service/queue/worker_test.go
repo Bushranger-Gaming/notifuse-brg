@@ -1971,6 +1971,9 @@ type fakeQueue struct {
 	ctxErrs    []error // the context error of every outcome written
 	takenBy    map[string]bool
 	onFailed   func(id string)
+
+	// excludedFetches is, per integration, the groups left out of each fetch that left any out.
+	excludedFetches map[string][][]domain.DestinationGroup
 }
 
 func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
@@ -1983,26 +1986,51 @@ func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
 		given:    map[string]int{},
 		released: map[string]int{},
 		takenBy:  map[string]bool{},
+
+		excludedFetches: map[string][][]domain.DestinationGroup{},
 	}
+}
+
+// fetch is the due rows of one integration, up to limit, leaving out the rows addressed to
+// the excluded destination groups.
+func (q *fakeQueue) fetch(integrationID string, limit int, excluded []domain.DestinationGroup) []*domain.EmailQueueEntry {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.fetches[integrationID] = append(q.fetches[integrationID], limit)
+	if len(excluded) > 0 {
+		q.excludedFetches[integrationID] = append(q.excludedFetches[integrationID], excluded)
+	}
+	var due []*domain.EmailQueueEntry
+	for _, row := range q.rows {
+		if len(due) == limit {
+			break
+		}
+		if row.IntegrationID != integrationID || row.Status != domain.EmailQueueStatusPending {
+			continue
+		}
+		skip := false
+		for _, group := range excluded {
+			if domain.DestinationGroupOf(row.ContactEmail) == group {
+				skip = true
+			}
+		}
+		if skip {
+			continue
+		}
+		copied := *row
+		due = append(due, &copied)
+	}
+	return due
 }
 
 func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 	m.EXPECT().FetchPendingForIntegration(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int) ([]*domain.EmailQueueEntry, error) {
-			q.mu.Lock()
-			defer q.mu.Unlock()
-			q.fetches[integrationID] = append(q.fetches[integrationID], limit)
-			var due []*domain.EmailQueueEntry
-			for _, row := range q.rows {
-				if len(due) == limit {
-					break
-				}
-				if row.IntegrationID == integrationID && row.Status == domain.EmailQueueStatusPending {
-					copied := *row
-					due = append(due, &copied)
-				}
-			}
-			return due, nil
+			return q.fetch(integrationID, limit, nil), nil
+		}).AnyTimes()
+	m.EXPECT().FetchPendingForIntegrationExcludingGroups(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int, excluded []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
+			return q.fetch(integrationID, limit, excluded), nil
 		}).AnyTimes()
 	m.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	m.EXPECT().MarkAsProcessing(gomock.Any(), gomock.Any(), gomock.Any()).

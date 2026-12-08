@@ -167,6 +167,12 @@ type EmailQueueRepository interface {
 	// higher priority), then created_at ASC.
 	FetchPendingForIntegration(ctx context.Context, workspaceID string, integrationID string, limit int) ([]*EmailQueueEntry, error)
 
+	// FetchPendingForIntegrationExcludingGroups is FetchPendingForIntegration without the
+	// rows addressed to the destination groups given, which an email throttle has no
+	// place left for. They stay queued as they are; leaving them out of the fetch is what
+	// keeps a full group from filling the batch ahead of the others.
+	FetchPendingForIntegrationExcludingGroups(ctx context.Context, workspaceID string, integrationID string, limit int, excluded []DestinationGroup) ([]*EmailQueueEntry, error)
+
 	// FetchPendingOrphans returns up to limit due rows whose integration is not in
 	// integrationIDs, so that rows of a deleted integration still reach a terminal
 	// state. An empty list matches every due row.

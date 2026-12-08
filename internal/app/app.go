@@ -197,6 +197,9 @@ type App struct {
 	sesDiscoveryService *service.SESDiscoveryService
 	sendGridService     *service.SendGridService
 
+	// integrationSlowdownService sets the temporary slowdowns of an email integration's destination groups
+	integrationSlowdownService *service.IntegrationSlowdownService
+
 	// Cache
 	blogCache         cache.Cache // Dedicated cache for blog rendering
 	oidcExchangeCache cache.Cache // One-time OIDC exchange codes (single-instance)
@@ -897,6 +900,7 @@ func (a *App) InitServices() error {
 	a.sparkPostService = service.NewSparkPostService(httpClient, a.authService, a.logger)
 	a.sesService = service.NewSESService(a.authService, a.logger)
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
+	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
 	// Initialize email service
@@ -1652,6 +1656,7 @@ func (a *App) InitHandlers() error {
 	inboundWebhookEventHandler := httpHandler.NewInboundWebhookEventHandler(a.inboundWebhookEventService, getJWTSecret, a.rateLimiter, a.logger)
 	webhookRegistrationHandler := httpHandler.NewWebhookRegistrationHandler(a.webhookRegistrationService, getJWTSecret, a.logger)
 	sesHandler := httpHandler.NewSESHandler(a.sesDiscoveryService, getJWTSecret, a.logger)
+	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
 	supabaseWebhookHandler := httpHandler.NewSupabaseWebhookHandler(a.supabaseService, a.logger)
 	messageHistoryHandler := httpHandler.NewMessageHistoryHandler(
 		a.messageHistoryService,
@@ -1745,6 +1750,7 @@ func (a *App) InitHandlers() error {
 	inboundWebhookEventHandler.RegisterRoutes(a.mux)
 	webhookRegistrationHandler.RegisterRoutes(a.mux)
 	sesHandler.RegisterRoutes(a.mux)
+	integrationSlowdownHandler.RegisterRoutes(a.mux)
 	supabaseWebhookHandler.RegisterRoutes(a.mux)
 	messageHistoryHandler.RegisterRoutes(a.mux)
 	notificationCenterHandler.RegisterRoutes(a.mux)

@@ -1,0 +1,361 @@
+package queue
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/golang/mock/gomock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// throttleLane is a lane test whose destination throttle runs on a clock the test moves,
+// and whose sends are recorded by recipient.
+type throttleLane struct {
+	*laneTest
+	clock *fakeClock
+
+	mu     sync.Mutex
+	sentTo []string
+}
+
+func newThrottleLane(t *testing.T, cfg *EmailQueueWorkerConfig, jitter float64, rows ...*domain.EmailQueueEntry) *throttleLane {
+	t.Helper()
+	l := &throttleLane{laneTest: newLaneTest(t, cfg, rows...), clock: newFakeClock()}
+	l.w.destThrottle.now = l.clock.Now
+	l.w.destThrottle.jitter = func() float64 { return jitter }
+	l.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
+		DoAndReturn(func(_ context.Context, request domain.SendEmailProviderRequest, _ bool) error {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.sentTo = append(l.sentTo, request.To)
+			return nil
+		}).AnyTimes()
+	return l
+}
+
+// round runs one round of every lane of the workspace.
+func (l *throttleLane) round(t *testing.T, workspace *domain.Workspace) {
+	t.Helper()
+	within(t, 10*time.Second, func() { l.w.processWorkspace(workspace) })
+}
+
+func (l *throttleLane) sent() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.sentTo...)
+}
+
+// batchOf is a worker configuration whose lanes fetch at most n rows a round, so that what
+// a round fetches is a few rows, as it is for an integration with a modest rate.
+func batchOf(n int) *EmailQueueWorkerConfig {
+	cfg := DefaultWorkerConfig()
+	cfg.BatchSize = n
+	return cfg
+}
+
+// mailRow is a pending broadcast row of an integration addressed to email.
+func mailRow(integrationID, email string) *domain.EmailQueueEntry {
+	id := integrationID + "-row-" + email
+	return &domain.EmailQueueEntry{
+		ID:            id,
+		Status:        domain.EmailQueueStatusPending,
+		SourceType:    domain.EmailQueueSourceBroadcast,
+		SourceID:      "bc-1",
+		IntegrationID: integrationID,
+		ContactEmail:  email,
+		MessageID:     "msg-" + id,
+		MaxAttempts:   3,
+	}
+}
+
+func mailRows(integrationID string, emails ...string) []*domain.EmailQueueEntry {
+	rows := make([]*domain.EmailQueueEntry, len(emails))
+	for i, email := range emails {
+		rows[i] = mailRow(integrationID, email)
+	}
+	return rows
+}
+
+func numbered(format string, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf(format, i+1)
+	}
+	return out
+}
+
+// throttledWorkspace is a workspace with one SES integration, "intg-1", with the throttle
+// and the slowdowns given.
+func throttledWorkspace(rate int, throttle *domain.ThrottleSettings, slowdowns ...domain.DestinationSlowdown) *domain.Workspace {
+	integration := emailIntegration("intg-1", domain.EmailProviderKindSES, rate)
+	integration.EmailProvider.Throttle = throttle
+	integration.EmailProvider.DestinationSlowdowns = slowdowns
+	return &domain.Workspace{ID: "ws-1", Integrations: []domain.Integration{integration}}
+}
+
+func sortedCopy(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
+	t.Run("a full Gmail window does not stall Outlook mail queued behind it", func(t *testing.T) {
+		// The queue holds six Gmail rows, then three Outlook rows; a round fetches two.
+		emails := append(numbered("g%d@gmail.com", 6), numbered("o%d@outlook.com", 3)...)
+		l := newThrottleLane(t, batchOf(2), 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 300, false))
+
+		l.round(t, workspace)
+		assert.Equal(t, []string{"g1@gmail.com", "g2@gmail.com"}, l.sent(), "Gmail takes its two")
+
+		// Gmail's window is full. The next rows in the queue are Gmail's, and a round that
+		// fetched them would send nothing: Outlook's are fetched instead.
+		l.round(t, workspace)
+		assert.Equal(t, []string{"g1@gmail.com", "g2@gmail.com", "o1@outlook.com", "o2@outlook.com"}, l.sent())
+		assert.Equal(t, [][]domain.DestinationGroup{{domain.DestinationGroupGmail}}, l.queue.excludedFetches["intg-1"])
+
+		// Outlook's window is full too: nothing is left to send, and the rows left wait.
+		l.round(t, workspace)
+		assert.Len(t, l.sent(), 4)
+	})
+
+	t.Run("a message over the limit stays queued untouched, and goes when the window allows", func(t *testing.T) {
+		emails := append(numbered("g%d@gmail.com", 6), numbered("o%d@outlook.com", 3)...)
+		l := newThrottleLane(t, batchOf(2), 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 300, false))
+
+		for i := 0; i < 3; i++ {
+			l.round(t, workspace)
+		}
+
+		// Five rows are waiting. None was claimed, so none counts an attempt, and none was
+		// given back, failed or recorded as sent.
+		waiting := []string{"intg-1-row-g3@gmail.com", "intg-1-row-g4@gmail.com", "intg-1-row-g5@gmail.com", "intg-1-row-g6@gmail.com", "intg-1-row-o3@outlook.com"}
+		for _, id := range waiting {
+			status, attempts := rowStatus(l.laneTest, id)
+			assert.Equal(t, domain.EmailQueueStatusPending, status, id)
+			assert.Zero(t, attempts, id)
+			assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.claims }, id), id)
+		}
+		assert.Zero(t, l.queue.failedCount("intg-1"))
+		assert.Zero(t, l.queue.releasedCount("intg-1"))
+		assert.Len(t, l.historyErrs(), 4, "a history row for each email sent, none for the ones waiting")
+		assert.Equal(t, 5, l.queue.pending())
+
+		// A window later, the rest go, two of each group at a time.
+		for window := 0; window < 3 && l.queue.pending() > 0; window++ {
+			l.clock.Advance(301 * time.Second)
+			for i := 0; i < 4; i++ {
+				l.round(t, workspace)
+			}
+		}
+
+		assert.Zero(t, l.queue.pending())
+		assert.Equal(t, sortedCopy(emails), sortedCopy(l.sent()), "every email was sent, once")
+		assert.Zero(t, l.queue.failedCount("intg-1"))
+		assert.Zero(t, l.queue.releasedCount("intg-1"))
+	})
+
+	t.Run("the limit is shared by every group when the throttle is not per destination", func(t *testing.T) {
+		emails := []string{"a@gmail.com", "b@outlook.com", "c@yahoo.com", "d@gmail.com", "e@icloud.com", "f@example.com"}
+		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(6000, enabledThrottle(false, 3, 300, false))
+
+		l.round(t, workspace)
+		assert.Equal(t, emails[:3], l.sent(), "three in all, in queue order")
+
+		fetches := len(l.queue.fetchLimits("intg-1"))
+		l.round(t, workspace)
+		assert.Len(t, l.sent(), 3)
+		assert.Equal(t, fetches, len(l.queue.fetchLimits("intg-1")), "a full total window leaves nothing to fetch")
+
+		l.clock.Advance(301 * time.Second)
+		l.round(t, workspace)
+		assert.Equal(t, emails, l.sent())
+	})
+
+	t.Run("the rate limit per minute still applies, and the stricter of the two wins", func(t *testing.T) {
+		emails := numbered("g%d@gmail.com", 5)
+		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
+		// 12 a minute is one email every five seconds; the throttle would take a hundred.
+		workspace := throttledWorkspace(12, enabledThrottle(true, 100, 300, false))
+
+		l.round(t, workspace)
+		l.round(t, workspace)
+
+		assert.Equal(t, emails[:1], l.sent(), "one email, at the pace of the rate limit")
+	})
+
+	t.Run("spreading sends the window's quota apart, not at once", func(t *testing.T) {
+		emails := numbered("g%d@gmail.com", 4)
+
+		t.Run("without it the four go in one round", func(t *testing.T) {
+			l := newThrottleLane(t, batchOf(10), 0.5, mailRows("intg-1", emails...)...)
+			l.round(t, throttledWorkspace(6000, enabledThrottle(true, 4, 60, false)))
+			assert.Len(t, l.sent(), 4)
+		})
+
+		t.Run("with it the next one is a gap away", func(t *testing.T) {
+			l := newThrottleLane(t, batchOf(10), 0.5, mailRows("intg-1", emails...)...)
+			workspace := throttledWorkspace(6000, enabledThrottle(true, 4, 60, true))
+
+			l.round(t, workspace)
+			assert.Equal(t, emails[:1], l.sent(), "the gap of 15s does not fall in a two second round")
+
+			l.clock.Advance(15 * time.Second)
+			l.round(t, workspace)
+			assert.Equal(t, emails[:2], l.sent())
+
+			l.clock.Advance(15 * time.Second)
+			l.round(t, workspace)
+			l.clock.Advance(15 * time.Second)
+			l.round(t, workspace)
+			assert.Equal(t, emails, l.sent(), "four in the window, a gap apart")
+		})
+	})
+
+	t.Run("a slowdown lowers its group's limit while it lasts, and the others are not touched", func(t *testing.T) {
+		emails := append(numbered("g%d@gmail.com", 6), numbered("o%d@outlook.com", 6)...)
+		l := newThrottleLane(t, batchOf(20), 0, mailRows("intg-1", emails...)...)
+		slowdown := domain.DestinationSlowdown{
+			Group: domain.DestinationGroupGmail, Factor: 0.5, Until: l.clock.Now().Add(time.Hour), Reason: "421 4.7.28",
+		}
+		workspace := throttledWorkspace(6000, enabledThrottle(true, 4, 300, false), slowdown)
+
+		l.round(t, workspace)
+		sentTo := l.sent()
+		assert.Len(t, sentTo, 6, "two of Gmail's four, and all four of Outlook's")
+		assert.Equal(t, 2, countDomain(sentTo, "gmail.com"))
+		assert.Equal(t, 4, countDomain(sentTo, "outlook.com"))
+
+		// Once the slowdown has run out the group has its whole limit back.
+		l.clock.Advance(2 * time.Hour)
+		l.round(t, workspace)
+		assert.Equal(t, 6, countDomain(l.sent(), "gmail.com"), "the four it had left, up to the four of the window")
+	})
+
+	t.Run("a slowdown cleared before its time restores the limit", func(t *testing.T) {
+		emails := numbered("g%d@gmail.com", 8)
+		l := newThrottleLane(t, batchOf(20), 0, mailRows("intg-1", emails...)...)
+		slowdown := domain.DestinationSlowdown{Group: domain.DestinationGroupGmail, Factor: 0.25, Until: l.clock.Now().Add(time.Hour)}
+
+		l.round(t, throttledWorkspace(6000, enabledThrottle(true, 4, 300, false), slowdown))
+		assert.Len(t, l.sent(), 1, "ceil(4 * 0.25)")
+
+		l.clock.Advance(301 * time.Second)
+		l.round(t, throttledWorkspace(6000, enabledThrottle(true, 4, 300, false)))
+		assert.Len(t, l.sent(), 5, "four more once it is cleared")
+	})
+
+	t.Run("automation rows are limited the same as broadcast rows", func(t *testing.T) {
+		rows := mailRows("intg-1", "a@gmail.com", "b@gmail.com", "c@gmail.com")
+		for _, row := range rows {
+			row.SourceType = domain.EmailQueueSourceAutomation
+			row.SourceID = "auto-1"
+		}
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+		workspace := throttledWorkspace(6000, enabledThrottle(true, 1, 300, false))
+
+		l.round(t, workspace)
+
+		assert.Equal(t, []string{"a@gmail.com"}, l.sent())
+		assert.Equal(t, 2, l.queue.pending())
+	})
+
+	t.Run("integrations of one workspace are limited each on their own", func(t *testing.T) {
+		rows := append(mailRows("intg-1", "a@gmail.com", "b@gmail.com"), mailRows("intg-2", "c@gmail.com", "d@gmail.com")...)
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+		first := emailIntegration("intg-1", domain.EmailProviderKindSES, 6000)
+		second := emailIntegration("intg-2", domain.EmailProviderKindSES, 6000)
+		first.EmailProvider.Throttle = enabledThrottle(true, 1, 300, false)
+		second.EmailProvider.Throttle = enabledThrottle(true, 1, 300, false)
+		workspace := &domain.Workspace{ID: "ws-1", Integrations: []domain.Integration{first, second}}
+
+		l.round(t, workspace)
+
+		assert.ElementsMatch(t, []string{"a@gmail.com", "c@gmail.com"}, l.sent())
+	})
+
+	t.Run("an integration without a throttle sends exactly as before", func(t *testing.T) {
+		emails := append(numbered("g%d@gmail.com", 10), numbered("o%d@outlook.com", 10)...)
+
+		for name, workspace := range map[string]*domain.Workspace{
+			"no throttle":         throttledWorkspace(6000, nil),
+			"a disabled throttle": throttledWorkspace(6000, &domain.ThrottleSettings{Enabled: false, PerDestination: true, MaxPerWindow: 1, WindowSeconds: 60}),
+			"only expired slowdowns": throttledWorkspace(6000, nil, domain.DestinationSlowdown{
+				Group: domain.DestinationGroupGmail, Factor: 0.05, Until: newFakeClock().Now().Add(-time.Minute),
+			}),
+		} {
+			t.Run(name, func(t *testing.T) {
+				l := newThrottleLane(t, batchOf(50), 0, mailRows("intg-1", emails...)...)
+
+				l.round(t, workspace)
+
+				assert.Equal(t, emails, l.sent(), "every row in queue order, in one round")
+				assert.Empty(t, l.queue.excludedFetches["intg-1"])
+				assert.Empty(t, l.w.destThrottle.buckets, "the throttle was not touched")
+			})
+		}
+	})
+}
+
+func countDomain(emails []string, mailDomain string) int {
+	n := 0
+	for _, email := range emails {
+		if len(email) > len(mailDomain) && email[len(email)-len(mailDomain):] == mailDomain {
+			n++
+		}
+	}
+	return n
+}
+
+// A place in the throttle is held for an email, and given back when the email is not sent.
+func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *testing.T) {
+	const key = "ws-1/intg-1"
+	workspace := throttledWorkspace(6000, enabledThrottle(true, 1, 300, false))
+	integration := workspace.GetIntegrationByID("intg-1")
+
+	reserve := func(l *throttleLane) (DestinationSlot, bool) {
+		policy := destinationPolicyFor(&integration.EmailProvider, 6000, l.clock.Now())
+		return l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, l.clock.Now())
+	}
+
+	t.Run("a circuit that opened while the row waited leaves the place free", func(t *testing.T) {
+		rows := mailRows("intg-1", "a@gmail.com")
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+		slot, ok := reserve(l)
+		require.True(t, ok)
+		_, ok = reserve(l)
+		require.False(t, ok, "the one place is held")
+		openCircuit(t, l.w, "intg-1")
+
+		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"),
+			func() { l.w.destThrottle.Cancel(slot) })
+
+		assert.Nil(t, opened)
+		assert.Empty(t, l.sent())
+		_, ok = reserve(l)
+		assert.True(t, ok, "the email stayed queued and its place is free for the next")
+	})
+
+	t.Run("an email that was sent keeps its place", func(t *testing.T) {
+		rows := mailRows("intg-1", "a@gmail.com")
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+		slot, ok := reserve(l)
+		require.True(t, ok)
+
+		l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"),
+			func() { l.w.destThrottle.Cancel(slot) })
+
+		assert.Equal(t, []string{"a@gmail.com"}, l.sent())
+		_, ok = reserve(l)
+		assert.False(t, ok)
+	})
+}

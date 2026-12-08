@@ -76,6 +76,12 @@ type EmailProvider struct {
 	SendGrid           *SendGridSettings  `json:"sendgrid,omitempty"`
 	Senders            []EmailSender      `json:"senders"`
 	RateLimitPerMinute int                `json:"rate_limit_per_minute"`
+	// Throttle limits sends per window, in total or per destination group, on top of
+	// RateLimitPerMinute. Absent means off: the integration sends as it always did.
+	Throttle *ThrottleSettings `json:"throttle,omitempty"`
+	// DestinationSlowdowns are the temporary slowdowns set through the slowdown API. They
+	// belong to the server: an update of the integration keeps the stored ones.
+	DestinationSlowdowns []DestinationSlowdown `json:"destination_slowdowns,omitempty"`
 }
 
 // Validate validates the email provider settings
@@ -88,6 +94,10 @@ func (e *EmailProvider) Validate(passphrase string) error {
 	// Validate rate limit
 	if e.RateLimitPerMinute <= 0 {
 		return fmt.Errorf("rate limit per minute is required and must be greater than 0")
+	}
+
+	if err := e.Throttle.Validate(); err != nil {
+		return err
 	}
 
 	// Validate senders

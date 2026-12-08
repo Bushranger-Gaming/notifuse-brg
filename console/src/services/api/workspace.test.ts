@@ -156,3 +156,19 @@ describe('workspaceService.inviteMember', () => {
     expect(Object.keys(permissions).sort()).toEqual([...ALL_PERMISSION_RESOURCES].sort())
   })
 })
+
+describe('workspaceService.clearDestinationSlowdown', () => {
+  it('posts the workspace, integration and group to integrations.clearDestinationSlowdown', async () => {
+    vi.mocked(api.post).mockResolvedValue({ success: true, slowdowns: [] })
+
+    const response = await workspaceService.clearDestinationSlowdown({
+      workspace_id: 'ws1',
+      integration_id: 'int1',
+      group: 'microsoft'
+    })
+
+    expect(vi.mocked(api.post).mock.calls[0][0]).toBe('/api/integrations.clearDestinationSlowdown')
+    expect(sentBody()).toEqual({ workspace_id: 'ws1', integration_id: 'int1', group: 'microsoft' })
+    expect(response).toEqual({ success: true, slowdowns: [] })
+  })
+})

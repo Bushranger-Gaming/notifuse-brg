@@ -1,0 +1,350 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+//go:generate mockgen -destination mocks/mock_integration_slowdown_service.go -package mocks github.com/Notifuse/notifuse/internal/domain IntegrationSlowdownServiceInterface
+
+// DestinationGroup is the receiving provider a recipient's mailbox belongs to. Email
+// integrations throttle each group on its own, since Gmail refuses mail at a pace
+// Outlook still accepts.
+type DestinationGroup string
+
+const (
+	DestinationGroupGmail     DestinationGroup = "gmail"
+	DestinationGroupMicrosoft DestinationGroup = "microsoft"
+	DestinationGroupYahoo     DestinationGroup = "yahoo"
+	DestinationGroupApple     DestinationGroup = "apple"
+	DestinationGroupOther     DestinationGroup = "other"
+)
+
+// DestinationGroups is every group, in the order they are listed to a client.
+var DestinationGroups = []DestinationGroup{
+	DestinationGroupGmail,
+	DestinationGroupMicrosoft,
+	DestinationGroupYahoo,
+	DestinationGroupApple,
+	DestinationGroupOther,
+}
+
+// IsValid reports whether g is one of the five groups.
+func (g DestinationGroup) IsValid() bool {
+	for _, known := range DestinationGroups {
+		if g == known {
+			return true
+		}
+	}
+	return false
+}
+
+// destinationRule lists the mail domains of one group: exact names, and brands that
+// exist under many country domains (hotmail.com, hotmail.co.uk, hotmail.com.au).
+type destinationRule struct {
+	group  DestinationGroup
+	exact  []string
+	brands []string
+}
+
+// destinationRules is the single source of the grouping. The matching patterns are built
+// from it, and the queue's SQL filter uses the same patterns, so the worker and the
+// database cannot disagree about which group a row belongs to. "other" has no rule: it
+// is every domain no rule claims.
+var destinationRules = []destinationRule{
+	{group: DestinationGroupGmail, exact: []string{"gmail.com", "googlemail.com"}},
+	{group: DestinationGroupMicrosoft, exact: []string{"msn.com"}, brands: []string{"outlook", "hotmail", "live"}},
+	{group: DestinationGroupYahoo, exact: []string{"ymail.com", "rocketmail.com"}, brands: []string{"yahoo"}},
+	{group: DestinationGroupApple, exact: []string{"icloud.com", "me.com", "mac.com"}},
+}
+
+// countrySuffix is what follows a brand: one label (hotmail.fr, yahoo.com is "com" too) or
+// a second-level suffix and a country code (hotmail.co.uk, live.com.au). A brand under any
+// other shape, such as outlook.example.org, is somebody's own domain and stays "other".
+const countrySuffix = `([a-z]{2,}|(com|co|net|org)\.[a-z]{2})`
+
+var (
+	destinationPatterns   = map[DestinationGroup]string{}
+	destinationExpression = map[DestinationGroup]*regexp.Regexp{}
+)
+
+func init() {
+	for _, rule := range destinationRules {
+		var alternatives []string
+		for _, name := range rule.exact {
+			alternatives = append(alternatives, regexp.QuoteMeta(name))
+		}
+		if len(rule.brands) > 0 {
+			alternatives = append(alternatives, "("+strings.Join(rule.brands, "|")+`)\.`+countrySuffix)
+		}
+		pattern := "^(" + strings.Join(alternatives, "|") + ")$"
+		destinationPatterns[rule.group] = pattern
+		destinationExpression[rule.group] = regexp.MustCompile(pattern)
+	}
+}
+
+// DestinationDomainPattern returns the regular expression a lower-cased mail domain must
+// match to belong to the group, in a syntax both Go and PostgreSQL read. It is empty for
+// "other", which is the domains matching none of the others.
+func DestinationDomainPattern(group DestinationGroup) string {
+	return destinationPatterns[group]
+}
+
+// DestinationGroupOf maps a recipient's email address to its group. The domain is read
+// after the last "@" and compared in lower case, so Gmail.COM is gmail. An address with
+// no domain is "other".
+func DestinationGroupOf(email string) DestinationGroup {
+	email = strings.Trim(email, " ")
+	at := strings.LastIndex(email, "@")
+	if at < 0 {
+		return DestinationGroupOther
+	}
+	mailDomain := strings.ToLower(email[at+1:])
+	for _, rule := range destinationRules {
+		if destinationExpression[rule.group].MatchString(mailDomain) {
+			return rule.group
+		}
+	}
+	return DestinationGroupOther
+}
+
+// Throttle windows an email integration may use, in seconds.
+var ThrottleWindowSeconds = []int{60, 300, 900, 3600}
+
+// ThrottleSettings limits how fast an email integration sends: at most MaxPerWindow emails
+// in any WindowSeconds, in total or for each destination group, in addition to the
+// integration's rate limit per minute. A message over the limit waits in the queue. An
+// integration without the block, or with it disabled, sends as it always did.
+type ThrottleSettings struct {
+	Enabled bool `json:"enabled"`
+	// PerDestination limits each destination group on its own; off, the limit is shared
+	// by every recipient of the integration.
+	PerDestination bool `json:"per_destination"`
+	MaxPerWindow   int  `json:"max_per_window"`
+	WindowSeconds  int  `json:"window_seconds"`
+	// SpreadRandomly spaces the sends of a window with random jitter instead of sending
+	// the window's quota at once.
+	SpreadRandomly bool `json:"spread_randomly"`
+}
+
+// Window is the throttle window as a duration.
+func (t *ThrottleSettings) Window() time.Duration {
+	return time.Duration(t.WindowSeconds) * time.Second
+}
+
+// Validate checks the settings of an enabled throttle. A disabled one is never read, so
+// the values it keeps are not checked.
+func (t *ThrottleSettings) Validate() error {
+	if t == nil || !t.Enabled {
+		return nil
+	}
+	if t.MaxPerWindow < 1 {
+		return fmt.Errorf("throttle: max_per_window must be at least 1")
+	}
+	for _, seconds := range ThrottleWindowSeconds {
+		if t.WindowSeconds == seconds {
+			return nil
+		}
+	}
+	return fmt.Errorf("throttle: window_seconds must be one of %s", joinInts(ThrottleWindowSeconds))
+}
+
+func joinInts(values []int) string {
+	parts := make([]string, len(values))
+	for i, v := range values {
+		parts[i] = fmt.Sprintf("%d", v)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Bounds of a temporary slowdown.
+const (
+	DestinationSlowdownMinFactor = 0.05
+	DestinationSlowdownMaxFactor = 1.0
+	DestinationSlowdownMaxAhead  = 24 * time.Hour
+	DestinationSlowdownMaxReason = 200
+)
+
+// DestinationSlowdown temporarily lowers the limit of one destination group of an email
+// integration to Factor of what it is, until Until. It is written by the slowdown API
+// and never through the integration form, and it is not a setting: once Until has
+// passed it is ignored, and the next write removes it.
+type DestinationSlowdown struct {
+	Group  DestinationGroup `json:"group"`
+	Factor float64          `json:"factor"`
+	Until  time.Time        `json:"until"`
+	Reason string           `json:"reason"`
+}
+
+// Active reports whether the slowdown is still in force at now.
+func (s DestinationSlowdown) Active(now time.Time) bool {
+	return s.Until.After(now)
+}
+
+// ScaledLimit is limit lowered by the slowdown: ceil(limit * factor), never below 1.
+func (s DestinationSlowdown) ScaledLimit(limit int) int {
+	// The product is rounded before it is rounded up: 20 * 0.35 is 7.000000000000001 in
+	// floating point, and must not cost the group a place.
+	product := math.Round(float64(limit)*s.Factor*1e9) / 1e9
+	scaled := int(math.Ceil(product))
+	if scaled < 1 {
+		return 1
+	}
+	if scaled > limit && limit >= 1 {
+		return limit
+	}
+	return scaled
+}
+
+// ActiveDestinationSlowdowns returns the slowdowns in force at now, one per group, in the
+// order of DestinationGroups. A group named twice keeps its last entry.
+func ActiveDestinationSlowdowns(slowdowns []DestinationSlowdown, now time.Time) []DestinationSlowdown {
+	latest := make(map[DestinationGroup]DestinationSlowdown, len(slowdowns))
+	for _, slowdown := range slowdowns {
+		if slowdown.Active(now) && slowdown.Group.IsValid() {
+			latest[slowdown.Group] = slowdown
+		}
+	}
+	active := make([]DestinationSlowdown, 0, len(latest))
+	for _, group := range DestinationGroups {
+		if slowdown, ok := latest[group]; ok {
+			active = append(active, slowdown)
+		}
+	}
+	return active
+}
+
+// WithDestinationSlowdown returns the slowdowns after setting one: the ones in force
+// without the entry of its group, plus the new one.
+func WithDestinationSlowdown(slowdowns []DestinationSlowdown, set DestinationSlowdown, now time.Time) []DestinationSlowdown {
+	kept := make([]DestinationSlowdown, 0, len(slowdowns)+1)
+	for _, slowdown := range ActiveDestinationSlowdowns(slowdowns, now) {
+		if slowdown.Group != set.Group {
+			kept = append(kept, slowdown)
+		}
+	}
+	kept = append(kept, set)
+	sortDestinationSlowdowns(kept)
+	return kept
+}
+
+// WithoutDestinationSlowdown returns the slowdowns in force after removing the group's.
+func WithoutDestinationSlowdown(slowdowns []DestinationSlowdown, group DestinationGroup, now time.Time) []DestinationSlowdown {
+	kept := make([]DestinationSlowdown, 0, len(slowdowns))
+	for _, slowdown := range ActiveDestinationSlowdowns(slowdowns, now) {
+		if slowdown.Group != group {
+			kept = append(kept, slowdown)
+		}
+	}
+	return kept
+}
+
+func sortDestinationSlowdowns(slowdowns []DestinationSlowdown) {
+	order := make(map[DestinationGroup]int, len(DestinationGroups))
+	for i, group := range DestinationGroups {
+		order[group] = i
+	}
+	sort.SliceStable(slowdowns, func(i, j int) bool {
+		return order[slowdowns[i].Group] < order[slowdowns[j].Group]
+	})
+}
+
+// ErrIntegrationNotFound is returned when the workspace has no integration with the ID.
+var ErrIntegrationNotFound = errors.New("integration not found")
+
+// ErrNotEmailIntegration is returned when a slowdown is addressed to an integration that
+// is not an email provider.
+var ErrNotEmailIntegration = errors.New("integration is not an email integration")
+
+// SetDestinationSlowdownRequest slows one destination group of an email integration down
+// for a while.
+type SetDestinationSlowdownRequest struct {
+	WorkspaceID   string           `json:"workspace_id"`
+	IntegrationID string           `json:"integration_id"`
+	Group         DestinationGroup `json:"group"`
+	Factor        float64          `json:"factor"`
+	Until         time.Time        `json:"until"`
+	Reason        string           `json:"reason"`
+}
+
+// Validate checks the request against the clock.
+func (r *SetDestinationSlowdownRequest) Validate() error {
+	return r.ValidateAt(time.Now())
+}
+
+// ValidateAt checks the request as if it were made at now.
+func (r *SetDestinationSlowdownRequest) ValidateAt(now time.Time) error {
+	if r.WorkspaceID == "" {
+		return fmt.Errorf("workspace_id is required")
+	}
+	if r.IntegrationID == "" {
+		return fmt.Errorf("integration_id is required")
+	}
+	if !r.Group.IsValid() {
+		return fmt.Errorf("group must be one of %s", joinGroups())
+	}
+	if math.IsNaN(r.Factor) || r.Factor < DestinationSlowdownMinFactor || r.Factor > DestinationSlowdownMaxFactor {
+		return fmt.Errorf("factor must be between %g and %g", DestinationSlowdownMinFactor, DestinationSlowdownMaxFactor)
+	}
+	if r.Until.IsZero() {
+		return fmt.Errorf("until is required")
+	}
+	if !r.Until.After(now) {
+		return fmt.Errorf("until must be in the future")
+	}
+	if r.Until.After(now.Add(DestinationSlowdownMaxAhead)) {
+		return fmt.Errorf("until must be at most 24 hours ahead")
+	}
+	if utf8.RuneCountInString(r.Reason) > DestinationSlowdownMaxReason {
+		return fmt.Errorf("reason must be at most %d characters", DestinationSlowdownMaxReason)
+	}
+	return nil
+}
+
+// Slowdown is the entry the request sets.
+func (r *SetDestinationSlowdownRequest) Slowdown() DestinationSlowdown {
+	return DestinationSlowdown{Group: r.Group, Factor: r.Factor, Until: r.Until.UTC(), Reason: r.Reason}
+}
+
+// ClearDestinationSlowdownRequest ends a slowdown before its time.
+type ClearDestinationSlowdownRequest struct {
+	WorkspaceID   string           `json:"workspace_id"`
+	IntegrationID string           `json:"integration_id"`
+	Group         DestinationGroup `json:"group"`
+}
+
+// Validate checks the request.
+func (r *ClearDestinationSlowdownRequest) Validate() error {
+	if r.WorkspaceID == "" {
+		return fmt.Errorf("workspace_id is required")
+	}
+	if r.IntegrationID == "" {
+		return fmt.Errorf("integration_id is required")
+	}
+	if !r.Group.IsValid() {
+		return fmt.Errorf("group must be one of %s", joinGroups())
+	}
+	return nil
+}
+
+func joinGroups() string {
+	parts := make([]string, len(DestinationGroups))
+	for i, group := range DestinationGroups {
+		parts[i] = string(group)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// IntegrationSlowdownServiceInterface is the slowdown API. Both calls answer the
+// slowdowns in force afterwards.
+type IntegrationSlowdownServiceInterface interface {
+	SetDestinationSlowdown(ctx context.Context, req SetDestinationSlowdownRequest) ([]DestinationSlowdown, error)
+	ClearDestinationSlowdown(ctx context.Context, req ClearDestinationSlowdownRequest) ([]DestinationSlowdown, error)
+}

@@ -169,6 +169,21 @@ func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegration(arg0,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegration", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegration), arg0, arg1, arg2, arg3)
 }
 
+// FetchPendingForIntegrationExcludingGroups mocks base method.
+func (m *MockEmailQueueRepository) FetchPendingForIntegrationExcludingGroups(arg0 context.Context, arg1, arg2 string, arg3 int, arg4 []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchPendingForIntegrationExcludingGroups", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].([]*domain.EmailQueueEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchPendingForIntegrationExcludingGroups indicates an expected call of FetchPendingForIntegrationExcludingGroups.
+func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationExcludingGroups(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegrationExcludingGroups", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegrationExcludingGroups), arg0, arg1, arg2, arg3, arg4)
+}
+
 // FetchPendingOrphans mocks base method.
 func (m *MockEmailQueueRepository) FetchPendingOrphans(arg0 context.Context, arg1 string, arg2 []string, arg3 int) ([]*domain.EmailQueueEntry, error) {
 	m.ctrl.T.Helper()

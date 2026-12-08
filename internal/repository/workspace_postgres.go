@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/lib/pq"
@@ -340,6 +341,95 @@ func (r *workspaceRepository) PatchIntegrationSESSettings(ctx context.Context, w
 	}
 
 	return nil
+}
+
+// UpdateIntegrationDestinationSlowdowns changes the destination slowdowns of one email
+// integration and nothing else of it.
+//
+// Like PatchIntegrationSESSettings it writes only the field it owns, so it cannot undo an
+// edit of the integration made at the same time, as a read and rewrite of the whole
+// integrations array would. The row stays locked from the read to the write, so two
+// slowdown calls cannot lose each other's change either. The slowdowns are handed to
+// change as stored, expired ones included, and what it returns is written back.
+func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.Context, workspaceID string, integrationID string, change func(current []domain.DestinationSlowdown) ([]domain.DestinationSlowdown, error)) ([]domain.DestinationSlowdown, error) {
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var stored []byte
+	err = tx.QueryRowContext(ctx, `SELECT integrations FROM workspaces WHERE id = $1 FOR UPDATE`, workspaceID).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &domain.ErrWorkspaceNotFound{WorkspaceID: workspaceID}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read integrations: %w", err)
+	}
+
+	var integrations []struct {
+		ID            string `json:"id"`
+		Type          string `json:"type"`
+		EmailProvider struct {
+			DestinationSlowdowns []domain.DestinationSlowdown `json:"destination_slowdowns"`
+		} `json:"email_provider"`
+	}
+	if err := json.Unmarshal(stored, &integrations); err != nil {
+		return nil, fmt.Errorf("failed to decode integrations: %w", err)
+	}
+	index := -1
+	for i := range integrations {
+		if integrations[i].ID == integrationID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return nil, domain.ErrIntegrationNotFound
+	}
+	if integrations[index].Type != string(domain.IntegrationTypeEmail) {
+		return nil, domain.ErrNotEmailIntegration
+	}
+
+	updated, err := change(integrations[index].EmailProvider.DestinationSlowdowns)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		updated = []domain.DestinationSlowdown{}
+	}
+
+	position := strconv.Itoa(index)
+	now := time.Now().UTC()
+	if len(updated) == 0 {
+		// No slowdown left: the key goes, so an integration without any stores the same
+		// JSON as one that never had any.
+		_, err = tx.ExecContext(ctx, `
+			UPDATE workspaces
+			SET integrations = integrations #- ARRAY[$2::text, 'email_provider', 'destination_slowdowns'],
+			    updated_at = $3
+			WHERE id = $1
+		`, workspaceID, position, now)
+	} else {
+		encoded, marshalErr := json.Marshal(updated)
+		if marshalErr != nil {
+			return nil, fmt.Errorf("failed to encode destination slowdowns: %w", marshalErr)
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE workspaces
+			SET integrations = jsonb_set(integrations, ARRAY[$2::text, 'email_provider', 'destination_slowdowns'], $3::jsonb, true),
+			    updated_at = $4
+			WHERE id = $1
+		`, workspaceID, position, encoded, now)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to write destination slowdowns: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit destination slowdowns: %w", err)
+	}
+	return updated, nil
 }
 
 func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Workspace) error {
