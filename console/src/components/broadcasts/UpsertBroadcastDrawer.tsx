@@ -35,6 +35,7 @@ import type { List } from '../../services/api/list'
 import { DataFeedSettings } from './DataFeedSettings'
 import type { GlobalFeedSettings, RecipientFeedSettings } from '../../services/api/broadcast'
 import { getEmailTrackingPolicy, TRACKING_DOCS_URL } from '../../lib/emailTracking'
+import { marketingSenderOptionGroups } from '../../utils/marketingSenders'
 
 // Custom component to handle A/B testing configuration
 const ABTestingConfig = ({ form }: { form: ReturnType<typeof Form.useForm>[0] }) => {
@@ -116,20 +117,17 @@ export function UpsertBroadcastDrawer({
   const workspaceTracks = trackingPolicy.opens_enabled || trackingPolicy.clicks_enabled
   const broadcastUntracked = Form.useWatch('tracking_mode', form) === 'no_tracking'
 
-  // A variation may send from one of the marketing provider's senders in place of the sender
-  // its template names. The empty value is "no override": the template's sender is used.
-  const senderOptions = useMemo(() => {
-    const marketingProvider = workspace.integrations?.find(
-      (integration) => integration.id === workspace.settings.marketing_email_provider_id
-    )
-    return [
+  // A variation may send from one of the senders a marketing send can use — any
+  // email integration whose kind may serve marketing, grouped by integration — in
+  // place of the sender its template names. The empty value is "no override": the
+  // template's sender is used.
+  const senderOptions = useMemo(
+    () => [
       { value: '', label: t`Template sender` },
-      ...(marketingProvider?.email_provider?.senders ?? []).map((sender) => ({
-        value: sender.id,
-        label: `${sender.name} <${sender.email}>`
-      }))
-    ]
-  }, [workspace.integrations, workspace.settings.marketing_email_provider_id, t])
+      ...marketingSenderOptionGroups(workspace, (sender) => `${sender.name} <${sender.email}>`)
+    ],
+    [workspace, t]
+  )
   // The form keeps "no override" as an absent sender_id, so it is not sent at all; the select
   // shows it as the "Template sender" option.
   const senderFieldProps = {

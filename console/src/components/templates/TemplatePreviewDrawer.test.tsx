@@ -42,11 +42,19 @@ const message = (metadata?: Record<string, unknown>): MessageHistory =>
     updated_at: '2026-08-01T10:00:00Z'
   }) as MessageHistory
 
-const openDrawer = async (messageHistory?: MessageHistory) => {
+const openDrawer = async (
+  messageHistory?: MessageHistory,
+  record: Template = template,
+  previewWorkspace: Workspace = workspace
+) => {
   render(
     <ConfigProvider>
       <App>
-        <TemplatePreviewDrawer record={template} workspace={workspace} messageHistory={messageHistory}>
+        <TemplatePreviewDrawer
+          record={record}
+          workspace={previewWorkspace}
+          messageHistory={messageHistory}
+        >
           <button>open</button>
         </TemplatePreviewDrawer>
       </App>
@@ -82,5 +90,60 @@ describe('TemplatePreviewDrawer metadata tab', () => {
     await openDrawer()
 
     expect(screen.queryByText('Metadata')).not.toBeInTheDocument()
+  })
+})
+
+describe('TemplatePreviewDrawer marketing sender', () => {
+  it('shows a template sender owned by a second marketing-usable integration', async () => {
+    const marketingTemplate = {
+      ...template,
+      category: 'marketing',
+      email: { sender_id: 'sender-second' }
+    } as unknown as Template
+    const marketingWorkspace = {
+      ...workspace,
+      settings: { ...workspace.settings, marketing_email_provider_id: 'int-marketing' },
+      integrations: [
+        {
+          id: 'int-marketing',
+          name: 'Marketing',
+          type: 'email',
+          email_provider: {
+            kind: 'smtp',
+            rate_limit_per_minute: 60,
+            senders: [
+              {
+                id: 'sender-default',
+                name: 'Default',
+                email: 'default@example.com',
+                is_default: true
+              }
+            ]
+          }
+        },
+        {
+          id: 'int-second',
+          name: 'Second',
+          type: 'email',
+          email_provider: {
+            kind: 'smtp',
+            rate_limit_per_minute: 15,
+            senders: [
+              {
+                id: 'sender-second',
+                name: 'Second',
+                email: 'second@example.com',
+                is_default: true
+              }
+            ]
+          }
+        }
+      ]
+    } as unknown as Workspace
+
+    await openDrawer(undefined, marketingTemplate, marketingWorkspace)
+
+    expect(screen.getByText('second@example.com', { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText('default@example.com', { exact: false })).not.toBeInTheDocument()
   })
 })

@@ -515,14 +515,22 @@ describe('UpsertBroadcastDrawer sender', () => {
     ;(broadcastApi.update as Mock).mockResolvedValue({ broadcast: {} })
   })
 
-  it('lists the template sender first, then the marketing provider senders as Name <email>', async () => {
+  it('lists the template sender first, then the senders of every integration a marketing send can use', async () => {
     await openEditDrawer(singleVariation(), senderWorkspace)
     await goToTab('4. Content')
 
     const options = await openSenderOptions()
 
-    // The transactional provider's sender is left out: the broadcast does not go through it.
-    expect(options.map((option) => option.textContent)).toEqual(['Template sender', HELLO, SUPPORT])
+    // The senders of the marketing provider first, then those of the other usable
+    // integration, grouped by the integration they send through.
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Template sender',
+      HELLO,
+      SUPPORT,
+      'Alerts <alerts@example.com>'
+    ])
+    const groups = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-item-group'))
+    expect(groups.map((group) => group.textContent)).toEqual(['Marketing', 'Transactional'])
   })
 
   it('offers only the template sender when the workspace has no marketing provider senders', async () => {
@@ -632,23 +640,27 @@ describe('UpsertBroadcastDrawer sender', () => {
     expect(screen.queryByText('Template 3', { selector: 'label' })).not.toBeInTheDocument()
   })
 
-  // The marketing provider is the one the broadcast goes through; when it cannot be found, or has
-  // no senders to list, the select holds only "Template sender". The workspace keeps other
-  // integrations with senders, so a lookup that ignored the provider id would offer one.
+  // The marketing provider is the one a send resolves to before its sender routes it;
+  // when it cannot be found there is nothing to send through, so the select holds only
+  // "Template sender" — the workspace keeps other integrations with senders, but a send
+  // would fail before routing. A marketing provider that resolves but lists no senders
+  // still routes a chosen sender to the integration that owns it, so those are offered.
   it.each([
     [
       'is not set',
       {
         settings: { ...senderWorkspace.settings, marketing_email_provider_id: undefined },
         integrations: senderWorkspace.integrations
-      }
+      },
+      ['Template sender']
     ],
     [
       'is not among the integrations of the workspace',
       {
         settings: { ...senderWorkspace.settings, marketing_email_provider_id: 'int-gone' },
         integrations: senderWorkspace.integrations
-      }
+      },
+      ['Template sender']
     ],
     [
       'has no email provider',
@@ -658,7 +670,8 @@ describe('UpsertBroadcastDrawer sender', () => {
           ...(senderWorkspace.integrations ?? []).slice(0, 1),
           { id: 'int-marketing', name: 'Marketing', type: 'supabase' }
         ]
-      }
+      },
+      ['Template sender']
     ],
     [
       'lists no senders',
@@ -673,16 +686,17 @@ describe('UpsertBroadcastDrawer sender', () => {
             email_provider: { kind: 'ses', rate_limit_per_minute: 25 }
           }
         ]
-      }
+      },
+      ['Template sender', 'Alerts <alerts@example.com>']
     ]
-  ])('offers only the template sender when the marketing provider %s', async (_, patch) => {
+  ])('offers the senders a send can use when the marketing provider %s', async (_, patch, want) => {
     const drawerWorkspace = { ...senderWorkspace, ...patch } as unknown as Workspace
     await openEditDrawer(singleVariation(), drawerWorkspace)
     await goToTab('4. Content')
 
     const options = await openSenderOptions()
 
-    expect(options.map((option) => option.textContent)).toEqual(['Template sender'])
+    expect(options.map((option) => option.textContent)).toEqual(want)
   })
 
   it('offers the senders of a marketing provider the workspace gained after the drawer first rendered', async () => {
@@ -702,7 +716,12 @@ describe('UpsertBroadcastDrawer sender', () => {
 
     const options = await openSenderOptions()
 
-    expect(options.map((option) => option.textContent)).toEqual(['Template sender', HELLO, SUPPORT])
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Template sender',
+      HELLO,
+      SUPPORT,
+      'Alerts <alerts@example.com>'
+    ])
   })
 })
 
