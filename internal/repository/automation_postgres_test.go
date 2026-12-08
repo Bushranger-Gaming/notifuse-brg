@@ -2262,15 +2262,14 @@ func TestAutomationRepository_List_SortWhitelist(t *testing.T) {
 
 	// An unknown sort never reaches the database, let alone the ORDER BY: the column is
 	// chosen from a fixed whitelist, and everything else is refused.
-	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "name; DROP TABLE automations"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid sort")
-	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "enrolled"})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid sort")
-	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "name:up"})
-	require.Error(t, err, "a suffix that is neither asc nor desc is refused, never interpolated")
-	assert.Contains(t, err.Error(), "invalid sort")
+	for _, sort := range []string{
+		"name; DROP TABLE automations", "enrolled", "name:up",
+		"name:anything:asc", "name:", ":asc", "NAME", "name:DESC",
+	} {
+		_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: sort})
+		require.Error(t, err, "%s must be refused before any query runs", sort)
+		assert.Contains(t, err.Error(), "invalid sort")
+	}
 }
 
 func TestAutomationRepository_ListCategories(t *testing.T) {

@@ -264,14 +264,18 @@ func TestAutomationHandler_List(t *testing.T) {
 	})
 
 	t.Run("unknown sort is a bad request", func(t *testing.T) {
-		query := url.Values{"workspace_id": {"workspace-123"}, "sort": {"name;DROP TABLE automations"}}
-		req := httptest.NewRequest(http.MethodGet, "/api/automations.list?"+query.Encode(), nil)
-		req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
+		// Anything the one parser refuses is the caller's own input, answered here
+		// rather than surfacing as the repository's 500.
+		for _, sort := range []string{"name;DROP TABLE automations", "name:anything:asc", "name:", ":asc", "NAME", "name:DESC"} {
+			query := url.Values{"workspace_id": {"workspace-123"}, "sort": {sort}}
+			req := httptest.NewRequest(http.MethodGet, "/api/automations.list?"+query.Encode(), nil)
+			req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
 
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, req)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
 
-		assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "%s must be a bad request", sort)
+		}
 	})
 
 	t.Run("validation error - missing workspace_id", func(t *testing.T) {

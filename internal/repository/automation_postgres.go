@@ -76,34 +76,37 @@ func escapeAutomationLike(term string) string {
 	return replacer.Replace(term)
 }
 
-// automationOrderBy resolves a whitelisted sort to its ORDER BY clause. The column comes
-// from a fixed map, so an unwhitelisted sort is an error rather than SQL. Without a
-// suffix, name and status ascend and the timestamp columns descend (recency first).
+// automationOrderByColumns maps a sort field the domain parser accepted to the fixed
+// column expression it orders by. The parser whitelists the field, and this map is the
+// last gate before the ORDER BY: whatever reaches the SQL is known text.
+var automationOrderByColumns = map[string]string{
+	"name":       "name",
+	"updated_at": "updated_at",
+	"status":     "status",
+	"created_at": "created_at",
+}
+
+// automationOrderBy resolves a sort to its ORDER BY clause through the domain's one
+// parser; an unparsable sort is an error rather than SQL. An empty sort keeps the
+// default order (created_at DESC, recency first).
 func automationOrderBy(sort string) (string, error) {
-	if sort == "" {
+	column, desc, err := domain.ParseAutomationSort(sort)
+	if err != nil {
+		return "", err
+	}
+	if column == "" {
 		return "created_at DESC", nil
 	}
-	column, direction, hasSuffix := strings.Cut(sort, ":")
-	switch column {
-	case "name", "updated_at", "status", "created_at":
-	default:
+	expr, ok := automationOrderByColumns[column]
+	if !ok {
+		// Unreachable while this map covers the parser's whitelist; kept so a drift
+		// between the two is a refusal, not an interpolation.
 		return "", fmt.Errorf("invalid sort: %s", sort)
 	}
-	if hasSuffix {
-		// The suffix too: anything but asc and desc is refused, never interpolated.
-		switch strings.ToLower(direction) {
-		case "asc", "desc":
-		default:
-			return "", fmt.Errorf("invalid sort: %s", sort)
-		}
-		return column + " " + strings.ToUpper(direction), nil
+	if desc {
+		return expr + " DESC", nil
 	}
-	switch column {
-	case "name", "status":
-		return column + " ASC", nil
-	default:
-		return column + " DESC", nil
-	}
+	return expr + " ASC", nil
 }
 
 // WithTransaction executes a function within a transaction

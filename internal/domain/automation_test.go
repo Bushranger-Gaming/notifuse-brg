@@ -2411,19 +2411,45 @@ func TestAutomation_CategoryAndTagsSpecified(t *testing.T) {
 	})
 }
 
-func TestIsValidAutomationSort(t *testing.T) {
-	for _, sort := range []string{
-		"name", "updated_at", "status", "created_at",
-		"name:asc", "name:desc", "updated_at:asc", "updated_at:desc",
-		"status:asc", "status:desc", "created_at:asc", "created_at:desc",
-	} {
-		assert.True(t, IsValidAutomationSort(sort), "%s is a whitelisted sort", sort)
+func TestParseAutomationSort(t *testing.T) {
+	valid := []struct {
+		sort   string
+		column string
+		desc   bool
+	}{
+		{"", "", false}, // empty is the default order, not an error
+		{"name", "name", false},
+		{"status", "status", false},
+		{"updated_at", "updated_at", true}, // a bare timestamp field keeps recency first
+		{"created_at", "created_at", true},
+		{"name:asc", "name", false},
+		{"name:desc", "name", true},
+		{"updated_at:asc", "updated_at", false},
+		{"updated_at:desc", "updated_at", true},
+		{"status:asc", "status", false},
+		{"created_at:desc", "created_at", true},
+	}
+	for _, tc := range valid {
+		column, desc, err := ParseAutomationSort(tc.sort)
+		require.NoError(t, err, "%s parses", tc.sort)
+		assert.Equal(t, tc.column, column, "%s resolves to its column", tc.sort)
+		assert.Equal(t, tc.desc, desc, "%s resolves to its direction", tc.sort)
 	}
 
+	// Everything else is refused — lowercase only, exactly one optional colon, the
+	// field from the whitelist — so what reaches the database is never a guess.
 	for _, sort := range []string{
-		"", "enrolled", "stats", "name; DROP TABLE automations", "name:up", "name:", ":asc", "NAME",
+		"name:anything:asc", // two colons: the direction is not asc or desc
+		"name:",             // a trailing colon is an empty direction
+		":asc",              // an empty field
+		"NAME",              // the field is lowercase only
+		"name:DESC",         // the suffix is lowercase only
+		"Name:asc",
+		"enrolled", "stats", "name; DROP TABLE automations", "name:up", " name", "name ",
 	} {
-		assert.False(t, IsValidAutomationSort(sort), "%s must be refused, never interpolated", sort)
+		_, _, err := ParseAutomationSort(sort)
+		require.Error(t, err, "%q must be refused, never interpolated", sort)
+		assert.Contains(t, err.Error(), "invalid sort")
 	}
 }
 
@@ -2467,12 +2493,14 @@ func TestListAutomationsRequest_FromURLParams_FiltersAndSort(t *testing.T) {
 	})
 
 	t.Run("an unknown sort fails validation", func(t *testing.T) {
-		var req ListAutomationsRequest
-		err := req.FromURLParams(map[string][]string{
-			"workspace_id": {"ws-1"},
-			"sort":         {"name; DROP TABLE automations"},
-		})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "invalid sort")
+		for _, sort := range []string{"name; DROP TABLE automations", "name:anything:asc", "name:", ":asc", "NAME", "name:DESC"} {
+			var req ListAutomationsRequest
+			err := req.FromURLParams(map[string][]string{
+				"workspace_id": {"ws-1"},
+				"sort":         {sort},
+			})
+			require.Error(t, err, "%s must be refused at the request's edge", sort)
+			assert.Contains(t, err.Error(), "invalid sort")
+		}
 	})
 }

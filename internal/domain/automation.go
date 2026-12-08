@@ -1024,7 +1024,7 @@ type AutomationFilter struct {
 // offers existing categories rather than free typing.
 const AutomationNoCategory = "__none__"
 
-// automationSortColumns is the fixed whitelist an ORDER BY is built from. A sort outside
+// automationSortColumns is the fixed whitelist a sort is parsed against. A field outside
 // it is refused, never interpolated.
 var automationSortColumns = map[string]string{
 	"name":       "name",
@@ -1033,19 +1033,36 @@ var automationSortColumns = map[string]string{
 	"created_at": "created_at",
 }
 
-// IsValidAutomationSort reports whether sort names a whitelisted column, with an optional
-// ":asc" or ":desc" suffix.
-func IsValidAutomationSort(sort string) bool {
-	column, _, found := strings.Cut(sort, ":")
-	if !found {
-		// No suffix: the whole string must be the column (a trailing ":" is not a sort).
-		_, ok := automationSortColumns[sort]
-		return ok
+// ParseAutomationSort parses a sort into its column and direction; it is the one
+// parser both request validation and the repository order by are built on. An empty
+// sort is the default order and answers ("", false, nil). Otherwise the sort is
+// `<field>` or `<field>:asc|desc` with exactly one optional colon, and the field and
+// the suffix are lowercase only — "NAME" and "name:DESC" are refused rather than
+// guessed, so what reaches the database is always text that was spelled exactly as
+// whitelisted.
+//
+// A bare field keeps the list's own default direction: name and status ascend, the
+// timestamp columns descend (recency first).
+func ParseAutomationSort(sort string) (column string, desc bool, err error) {
+	if sort == "" {
+		return "", false, nil
 	}
-	if _, ok := automationSortColumns[column]; !ok {
-		return false
+	field, direction, hasSuffix := strings.Cut(sort, ":")
+	expr, ok := automationSortColumns[field]
+	if !ok {
+		return "", false, fmt.Errorf("invalid sort: %s (must be name, updated_at, status or created_at, with an optional :asc or :desc suffix, all lowercase)", sort)
 	}
-	return strings.HasSuffix(sort, ":asc") || strings.HasSuffix(sort, ":desc")
+	if !hasSuffix {
+		return expr, expr == "updated_at" || expr == "created_at", nil
+	}
+	switch direction {
+	case "asc":
+		return expr, false, nil
+	case "desc":
+		return expr, true, nil
+	default:
+		return "", false, fmt.Errorf("invalid sort: %s (must be name, updated_at, status or created_at, with an optional :asc or :desc suffix, all lowercase)", sort)
+	}
 }
 
 // ContactAutomationFilter defines filtering options for listing contact automations
@@ -1302,8 +1319,8 @@ func (r *ListAutomationsRequest) Validate() error {
 	if r.WorkspaceID == "" {
 		return fmt.Errorf("workspace_id is required")
 	}
-	if r.Sort != "" && !IsValidAutomationSort(r.Sort) {
-		return fmt.Errorf("invalid sort: %s (must be name, updated_at, status or created_at, with an optional :asc or :desc suffix)", r.Sort)
+	if _, _, err := ParseAutomationSort(r.Sort); err != nil {
+		return err
 	}
 	return nil
 }
