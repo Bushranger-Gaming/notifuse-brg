@@ -342,6 +342,11 @@ func (h *NotificationCenterHandler) handleUnsubscribe(w http.ResponseWriter, r *
 		WriteJSONError(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
+	// all names no list: a request that carries both is refused, never read as "all".
+	if req.All && len(req.ListIDs) > 0 {
+		WriteJSONError(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
 
 	if err := h.listService.UnsubscribeFromLists(r.Context(), &req, false); err != nil {
 		h.writeUnsubscribeError(w, err)
@@ -434,6 +439,11 @@ func (h *NotificationCenterHandler) handleUnsubscribeOneClick(w http.ResponseWri
 		// (the contact stays subscribed while the provider sees success). A missing
 		// token is a real 400, never a silent success. Authorization is the HMAC below.
 		bodyBytes, _ := io.ReadAll(io.LimitReader(r.Body, maxUnsubscribeBodyBytes))
+		// One-click never accepts all, in the query or in the form body.
+		if oneClickAsksAll(r.URL.Query(), r.Header.Get("Content-Type"), bodyBytes) {
+			WriteJSONError(w, "Invalid request", http.StatusBadRequest)
+			return
+		}
 		if !carriesOneClickToken(r.Header.Get("Content-Type"), bodyBytes) {
 			h.logger.WithField("user_agent", r.Header.Get("User-Agent")).
 				Warn("One-click unsubscribe POST missing RFC 8058 List-Unsubscribe=One-Click token")
@@ -459,6 +469,22 @@ func (h *NotificationCenterHandler) handleUnsubscribeOneClick(w http.ResponseWri
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 	})
+}
+
+// oneClickAsksAll reports whether a one-click request carries an "all" parameter, in
+// its query string or its form body (url-encoded or multipart): one-click refuses it.
+func oneClickAsksAll(query url.Values, contentType string, body []byte) bool {
+	if query.Has("all") {
+		return true
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err == nil && mediaType == "multipart/form-data" {
+		return strings.Contains(string(body), `name="all"`)
+	}
+	if form, err := url.ParseQuery(string(body)); err == nil && form.Has("all") {
+		return true
+	}
+	return false
 }
 
 // carriesOneClickToken reports whether a one-click POST body carries the RFC 8058

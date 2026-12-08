@@ -1462,6 +1462,8 @@ func TestNotificationCenterHandler_handleUnsubscribe_Token(t *testing.T) {
 		{"token with two lids", `{"wid":"ws123","email":"test@example.com","ut":"token","lids":["list1","list2"]}`},
 		{"token without lids", `{"wid":"ws123","email":"test@example.com","ut":"token"}`},
 		{"token with the legacy email HMAC", `{"wid":"ws123","email":"test@example.com","ut":"token","email_hmac":"deadbeef","lids":["list1"]}`},
+		// all names no list: with lids it is refused, never read as all (the service ignored lids)
+		{"email HMAC with lids and all", `{"wid":"ws123","email":"test@example.com","email_hmac":"deadbeef","lids":["list1"],"all":true}`},
 	}
 	for _, rc := range structuralRejects {
 		t.Run("rejects "+rc.name, func(t *testing.T) {
@@ -1536,6 +1538,29 @@ func TestNotificationCenterHandler_OneClickNeverAll(t *testing.T) {
 		assert.Empty(t, captured.EmailHMAC)
 		assert.Equal(t, []string{"list1"}, captured.ListIDs)
 	})
+
+	// The form path (RFC 8058) must refuse all too, wherever it is carried: its
+	// form field used to be ignored, so the request passed as a one-list unsubscribe.
+	formRejects := []struct{ name, query, contentType, body string }{
+		{"all in the form body with the email HMAC", "wid=ws123&email=test%40example.com&email_hmac=deadbeef&lids=list1",
+			"application/x-www-form-urlencoded", "List-Unsubscribe=One-Click&all=true"},
+		{"all in the form body with the token", "wid=ws123&email=test%40example.com&ut=token&lids=list1",
+			"application/x-www-form-urlencoded", "List-Unsubscribe=One-Click&all=true"},
+		{"all in the query", "wid=ws123&email=test%40example.com&email_hmac=deadbeef&lids=list1&all=true",
+			"application/x-www-form-urlencoded", "List-Unsubscribe=One-Click"},
+		{"all in a multipart body", "wid=ws123&email=test%40example.com&ut=token&lids=list1",
+			"multipart/form-data; boundary=XX",
+			"--XX\r\nContent-Disposition: form-data; name=\"List-Unsubscribe\"\r\n\r\nOne-Click\r\n--XX\r\nContent-Disposition: form-data; name=\"all\"\r\n\r\ntrue\r\n--XX--\r\n"},
+	}
+	for _, fc := range formRejects {
+		t.Run("rejects form "+fc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/unsubscribe-oneclick?"+fc.query, strings.NewReader(fc.body))
+			req.Header.Set("Content-Type", fc.contentType)
+			rec := httptest.NewRecorder()
+			handler.handleUnsubscribeOneClick(rec, req)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
 
 	t.Run("token one-click POST with two lids is a 400", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost,

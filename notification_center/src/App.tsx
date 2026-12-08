@@ -201,8 +201,9 @@ function App() {
           setUnsubscribeScope(params.ut || params.lid ? 'list' : 'all')
         }
 
-        // Handle confirmation action
-        if (params.action === 'confirm' && params.lid) {
+        // Handle confirmation action. Never from an unsubscribe link: its token (ut)
+        // authorises one unsubscribe only, so an edited action must not subscribe anyone
+        if (params.action === 'confirm' && params.lid && !params.ut) {
           try {
             // Use the existing API client to subscribe to lists
             const response = await subscribeToLists({

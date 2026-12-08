@@ -613,6 +613,19 @@ describe('Notification Center App', () => {
       vi.mocked(notificationCenterApi.unsubscribeOneClick).mockResolvedValue({ success: true })
     })
 
+    it('never subscribes when a token link is edited to action=confirm on another list', async () => {
+      const edited = { ...tokenParams, action: 'confirm', lid: 'public-list-b' }
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(edited)
+      mockURLSearchParams(edited as Record<string, string>)
+
+      render(<App />)
+
+      await waitFor(() => {
+        expect(notificationCenterApi.getContactPreferences).toHaveBeenCalled()
+      })
+      expect(notificationCenterApi.subscribeToLists).not.toHaveBeenCalled()
+    })
+
     it('auto-unsubscribes with the token, never an email_hmac', async () => {
       vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
         ...tokenParams,
