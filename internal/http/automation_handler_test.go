@@ -103,6 +103,26 @@ func TestAutomationHandler_Create(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
+	t.Run("the reserved no-category filter value is refused", func(t *testing.T) {
+		automation := createTestAutomation("auto-123", "workspace-123")
+		automation.Category = " __NONE__ "
+
+		reqBody := domain.CreateAutomationRequest{
+			WorkspaceID: "workspace-123",
+			Automation:  automation,
+		}
+		body, err := json.Marshal(reqBody)
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/automations.create", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
+
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
 	t.Run("service error", func(t *testing.T) {
 		automation := createTestAutomation("auto-123", "workspace-123")
 
@@ -288,6 +308,26 @@ func TestAutomationHandler_Update(t *testing.T) {
 		mux.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("the reserved no-category filter value is refused", func(t *testing.T) {
+		automation := createTestAutomation("auto-123", "workspace-123")
+		automation.Category = "__none__"
+
+		reqBody := domain.UpdateAutomationRequest{
+			WorkspaceID: "workspace-123",
+			Automation:  automation,
+		}
+		body, err := json.Marshal(reqBody)
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/automations.update", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+createTestToken(t, secretKey, "test-user"))
+
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
 	t.Run("validation error", func(t *testing.T) {

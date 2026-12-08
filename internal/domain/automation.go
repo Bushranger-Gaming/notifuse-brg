@@ -389,6 +389,12 @@ func (a *Automation) Validate() error {
 
 	// Category is free text; the stored form is the trimmed one.
 	a.Category = strings.TrimSpace(a.Category)
+	// The list filter reads the sentinel as "no category at all", so a category stored
+	// as that value would be unreachable through the filter. It is refused whatever
+	// the case, after trimming — the same comparisons the filter itself accepts.
+	if strings.EqualFold(a.Category, AutomationNoCategory) {
+		return fmt.Errorf("category cannot be the reserved value %s", AutomationNoCategory)
+	}
 	if utf8.RuneCountInString(a.Category) > MaxAutomationCategoryLength {
 		return fmt.Errorf("category cannot exceed %d characters", MaxAutomationCategoryLength)
 	}
@@ -1013,8 +1019,9 @@ type AutomationFilter struct {
 }
 
 // AutomationNoCategory is the filter value that selects automations without a category.
-// A category is free text, so the sentinel cannot collide with a real one: it would have
-// to be entered as a category verbatim, and the editor offers existing categories.
+// A category is free text, so the sentinel cannot collide with a real one: Validate
+// refuses it as a stored category (case-insensitively, after trimming), and the editor
+// offers existing categories rather than free typing.
 const AutomationNoCategory = "__none__"
 
 // automationSortColumns is the fixed whitelist an ORDER BY is built from. A sort outside

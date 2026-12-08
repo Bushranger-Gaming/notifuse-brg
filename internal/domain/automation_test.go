@@ -2304,6 +2304,18 @@ func TestAutomation_Validate_CategoryAndTags(t *testing.T) {
 		assert.Contains(t, err.Error(), "category cannot exceed")
 	})
 
+	t.Run("the reserved no-category filter value is refused", func(t *testing.T) {
+		// The list filter reads __none__ as "no category at all"; a category stored
+		// as that value would be unreachable through the filter, so it never lands.
+		for _, reserved := range []string{"__none__", " __NONE__ ", "__None__"} {
+			automation := newAutomation()
+			automation.Category = reserved
+			err := automation.Validate()
+			require.Error(t, err, "%q must be refused, after trimming, whatever the case", reserved)
+			assert.Contains(t, err.Error(), "reserved")
+		}
+	})
+
 	t.Run("tags are normalised on save", func(t *testing.T) {
 		automation := newAutomation()
 		automation.Tags = []string{" On-Hold ", "on-hold", "BitStarz", ""}
