@@ -497,12 +497,12 @@ func (r *MessageHistoryRepository) FindRecentMessagesSentToBatch(ctx context.Con
 			AND contact_email <> $3
 			AND sent_at IS NOT NULL
 			AND sent_at <= w.not_after
-			AND sent_at >= w.not_after - $4::interval
+			AND sent_at >= w.not_after - make_interval(secs => $4)
 			ORDER BY sent_at DESC, id DESC
 			LIMIT $5
 		) mh ON true
 		ORDER BY w.ordinality, mh.sent_at DESC, mh.id DESC`,
-		pq.Array(emails), pq.Array(notAfters), redactedContactEmail, window.String(), limit)
+		pq.Array(emails), pq.Array(notAfters), redactedContactEmail, window.Seconds(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find the recent messages of a batch of addresses: %w", err)
 	}

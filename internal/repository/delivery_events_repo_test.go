@@ -29,7 +29,7 @@ func TestMessageHistoryRepository_FindRecentMessagesSentToBatch(t *testing.T) {
 			AddRow(1, "msg-old", "player@example.com", notAfter.Add(-30*time.Hour), nil).
 			AddRow(2, "msg-two", "second@example.com", notAfter.Add(-2*time.Hour), "other@example.net")
 		mock.ExpectQuery(`FROM unnest\(\$1::text\[\], \$2::timestamptz\[\]\) WITH ORDINALITY`).
-			WithArgs(`{"player@example.com","second@example.com"}`, sqlmock.AnyArg(), "DELETED_EMAIL", "72h0m0s", 50).
+			WithArgs(`{"player@example.com","second@example.com"}`, sqlmock.AnyArg(), "DELETED_EMAIL", float64(72*60*60), 50).
 			WillReturnRows(rows)
 
 		messages, err := repo.FindRecentMessagesSentToBatch(ctx, ws, []domain.MessageWindowLookup{
