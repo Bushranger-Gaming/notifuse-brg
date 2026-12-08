@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Typography,
@@ -9,6 +9,7 @@ import {
   Modal,
   message,
   Segmented,
+  Select,
   Tag,
   Input,
   TableColumnType
@@ -49,6 +50,7 @@ const getIntegrationIcon = (integrationType: string) => {
 interface TemplatesSearch {
   category?: string
   q?: string
+  tags?: string[]
 }
 
 export function TemplatesPage() {
@@ -66,6 +68,7 @@ export function TemplatesPage() {
   // Search term derived from the URL; the box filters the (already-loaded)
   // template list client-side, so no server round-trip is involved.
   const searchQ = search.q ?? ''
+  const tagsFilter = search.tags ?? []
   // Local mirror of the search box: it is the source of truth for filtering so
   // results update instantly as the user types. The URL is only updated after a
   // short debounce, purely to make the term shareable and back/forward-friendly.
@@ -179,12 +182,29 @@ export function TemplatesPage() {
   // matches nothing doesn't hide the search box itself.
   const allTemplates = data?.templates ?? []
   const hasTemplates = !isLoading && allTemplates.length > 0
-  // Client-side name filter (case-insensitive substring), applied on top of the
-  // server-side category filter already reflected in `data`.
+  // The tags the loaded templates carry, plus any already selected — a shared
+  // link can name a tag no template carries any more.
+  const tagOptions = useMemo(() => {
+    const tags = new Set<string>(tagsFilter)
+    for (const tpl of allTemplates) {
+      for (const tag of tpl.tags || []) tags.add(tag)
+    }
+    return Array.from(tags).sort()
+  }, [allTemplates, tagsFilter])
+
+  // Client-side name/subject filter (case-insensitive substring) and tag filter,
+  // applied on top of the server-side category filter already reflected in `data`.
   const normalizedQuery = searchInput.trim().toLowerCase()
-  const filteredTemplates = normalizedQuery
-    ? allTemplates.filter((tpl) => tpl.name.toLowerCase().includes(normalizedQuery))
-    : allTemplates
+  const filteredTemplates = allTemplates.filter((tpl) => {
+    if (tagsFilter.length > 0 && !tagsFilter.some((tag) => (tpl.tags || []).includes(tag))) {
+      return false
+    }
+    if (!normalizedQuery) return true
+    return (
+      tpl.name.toLowerCase().includes(normalizedQuery) ||
+      (tpl.email?.subject || '').toLowerCase().includes(normalizedQuery)
+    )
+  })
 
   // Add function to handle testing a template
   const handleTestTemplate = (template: Template) => {
@@ -222,6 +242,15 @@ export function TemplatesPage() {
             </Tooltip>
             {record.email?.editor_mode === 'code' && (
               <Tag variant="filled" color="geekblue">{t`Code`}</Tag>
+            )}
+            {(record.tags || []).length > 0 && (
+              <Space size={4} wrap>
+                {record.tags.map((tag) => (
+                  <Tag key={tag} className="!mr-0">
+                    {tag}
+                  </Tag>
+                ))}
+              </Space>
             )}
           </Space>
         )
@@ -422,7 +451,7 @@ export function TemplatesPage() {
         )}
       </div>
 
-      <div className="flex justify-between items-center mb-4 gap-4">
+      <div className="flex flex-wrap justify-between items-center mb-4 gap-4">
         <Segmented
           options={categories}
           // Use selectedCategory from search params as value
@@ -430,17 +459,34 @@ export function TemplatesPage() {
           // Update search params on change
           onChange={(value) => setSelectedCategory(value as string)}
         />
-        <Input.Search
-          allowClear
-          placeholder={t`Search by name`}
-          value={searchInput}
-          onChange={(e) => handleSearchChange(e.target.value)}
-          onBlur={() => {
-            const trimmed = searchInput.trim()
-            if (trimmed !== searchInput) setSearchInput(trimmed)
-          }}
-          className="max-w-xs"
-        />
+        <div className="flex items-center gap-2">
+          <Select
+            mode="multiple"
+            allowClear
+            placeholder={t`Tags`}
+            value={tagsFilter}
+            onChange={(value: string[]) =>
+              navigate({
+                search: (prev) => ({ ...prev, tags: value.length > 0 ? value : undefined })
+              })
+            }
+            options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
+            style={{ minWidth: 160 }}
+            data-testid="templates-tags-filter"
+          />
+          <Input.Search
+            allowClear
+            placeholder={t`Search by name or subject`}
+            value={searchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            onBlur={() => {
+              const trimmed = searchInput.trim()
+              if (trimmed !== searchInput) setSearchInput(trimmed)
+            }}
+            className="max-w-xs"
+            data-testid="templates-search"
+          />
+        </div>
       </div>
 
       {isLoading ? (
@@ -487,7 +533,9 @@ export function TemplatesPage() {
           ) : (
             <>
               <Title level={4} type="secondary">
-                {t`No templates found for category "${selectedCategory}"`}
+                {normalizedQuery || tagsFilter.length > 0
+                  ? t`No templates match your search`
+                  : t`No templates found for category "${selectedCategory}"`}
               </Title>
               <Paragraph type="secondary">
                 {t`Try selecting a different category or`}{' '}

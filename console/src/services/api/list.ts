@@ -13,6 +13,10 @@ export interface List {
   is_double_optin: boolean
   is_public: boolean
   description?: string
+  // One optional grouping for the list page; empty means none.
+  category?: string
+  // Short lowercase labels, normalised on save (trim, lowercase, dedupe).
+  tags?: string[]
   slug?: string
   double_optin_template?: TemplateReference
   created_at: string
@@ -27,6 +31,8 @@ export interface CreateListRequest {
   is_public: boolean
   description?: string
   double_optin_template?: TemplateReference
+  category?: string
+  tags?: string[]
 }
 
 export interface GetListsRequest {
@@ -47,6 +53,8 @@ export interface UpdateListRequest {
   is_public: boolean
   description?: string
   double_optin_template?: TemplateReference
+  category?: string
+  tags?: string[]
 }
 
 export interface DeleteListRequest {

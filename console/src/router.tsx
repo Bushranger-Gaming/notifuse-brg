@@ -87,12 +87,55 @@ export interface FileManagerSearch {
 export interface BroadcastsSearch {
   status?: string;
   q?: string;
+  category?: string;
+  tags?: string[];
+  sender?: string;
 }
 
 export interface TemplatesSearch {
   category?: string;
   q?: string;
+  tags?: string[];
 }
+
+// The lists page's list state, so a filtered view can be shared as a link.
+export interface ListsSearch {
+  q?: string;
+  category?: string;
+  tags?: string[];
+  visibility?: "public" | "private";
+}
+
+// The transactional notifications page's list state, so a filtered view can be
+// shared as a link.
+export interface TransactionalSearch {
+  q?: string;
+  tags?: string[];
+}
+
+// Coerce a query param to a clean string or undefined so a hand-written or
+// shared URL can never feed a non-string into a page. Shared by the four list
+// pages' search schemas.
+const listPageText = (value: unknown): string | undefined => {
+  const single = Array.isArray(value) ? value[0] : value;
+  if (typeof single !== "string") return undefined;
+  const trimmed = single.trim();
+  return trimmed === "" ? undefined : trimmed;
+};
+
+// Coerce a query param to a clean tag list: repeated values or a single value,
+// trimmed, empties dropped, undefined when nothing is left.
+const listPageTags = (value: unknown): string[] | undefined => {
+  const values = Array.isArray(value)
+    ? value
+    : value === undefined || value === null
+      ? []
+      : [value];
+  const cleaned = values
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+    .map((v) => v.trim());
+  return cleaned.length > 0 ? cleaned : undefined;
+};
 
 // The automations page's list state, so a filtered view can be shared as a link.
 export interface AutomationsSearch {
@@ -184,16 +227,13 @@ const workspaceBroadcastsRoute = createRoute({
   path: "/broadcasts",
   component: BroadcastsPage,
   validateSearch: (search: Record<string, unknown>): BroadcastsSearch => {
-    // Repeated query keys (?status=a&status=b) parse to arrays; coerce to a
-    // single value, trim, and drop empties so the page always sees a clean
-    // string or undefined.
-    const normalize = (value: unknown): string | undefined => {
-      const single = Array.isArray(value) ? value[0] : value;
-      if (typeof single !== "string") return undefined;
-      const trimmed = single.trim();
-      return trimmed === "" ? undefined : trimmed;
+    return {
+      status: listPageText(search.status),
+      q: listPageText(search.q),
+      category: listPageText(search.category),
+      tags: listPageTags(search.tags),
+      sender: listPageText(search.sender),
     };
-    return { status: normalize(search.status), q: normalize(search.q) };
   },
 });
 
@@ -251,6 +291,17 @@ const workspaceListsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/lists",
   component: ListsPage,
+  validateSearch: (search: Record<string, unknown>): ListsSearch => {
+    return {
+      q: listPageText(search.q),
+      category: listPageText(search.category),
+      tags: listPageTags(search.tags),
+      visibility:
+        search.visibility === "public" || search.visibility === "private"
+          ? search.visibility
+          : undefined,
+    };
+  },
 });
 
 export const workspaceFileManagerRoute = createRoute({
@@ -266,6 +317,12 @@ const workspaceTransactionalNotificationsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/transactional-notifications",
   component: TransactionalNotificationsPage,
+  validateSearch: (search: Record<string, unknown>): TransactionalSearch => {
+    return {
+      q: listPageText(search.q),
+      tags: listPageTags(search.tags),
+    };
+  },
 });
 
 // The tab is typed; the message tab's own filters (is_failed and friends) pass
@@ -343,17 +400,11 @@ const workspaceTemplatesRoute = createRoute({
   path: "/templates",
   component: TemplatesPage,
   validateSearch: (search: Record<string, unknown>): TemplatesSearch => {
-    // The default JSON.parse-based search parser coerces number/boolean-looking
-    // values (?q=123 -> number, ?q=a&q=b -> array), and the search box calls
-    // .trim() on q. Coerce every param to a clean string or undefined so a
-    // hand-written or shared URL can never feed a non-string into the page.
-    const normalize = (value: unknown): string | undefined => {
-      const single = Array.isArray(value) ? value[0] : value;
-      if (typeof single !== "string") return undefined;
-      const trimmed = single.trim();
-      return trimmed === "" ? undefined : trimmed;
+    return {
+      category: listPageText(search.category),
+      q: listPageText(search.q),
+      tags: listPageTags(search.tags),
     };
-    return { category: normalize(search.category), q: normalize(search.q) };
   },
 });
 

@@ -84,6 +84,11 @@ function renderDrawer(ui: ReactElement) {
   )
 }
 
+// The drawer has two selects (tags and tracking); the tracking one is addressed by
+// its form field id.
+const trackingSelect = () =>
+  document.getElementById('tracking_settings_tracking_mode') as HTMLElement
+
 const openCreateDrawer = async () => {
   renderDrawer(<UpsertTransactionalNotificationDrawer workspace={workspace} />)
   await userEvent.click(screen.getByRole('button', { name: /Create Notification/i }))
@@ -109,7 +114,7 @@ describe('UpsertTransactionalNotificationDrawer tracking mode', () => {
   it('renders the tracking select with both options', async () => {
     await openCreateDrawer()
 
-    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(trackingSelect())
 
     expect(await screen.findByText('Disabled for this notification')).toBeInTheDocument()
     // "Follow workspace setting" appears twice: as the selected value and as an option.
@@ -120,7 +125,7 @@ describe('UpsertTransactionalNotificationDrawer tracking mode', () => {
     await openCreateDrawer()
     await fillRequiredFields()
 
-    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(trackingSelect())
     await userEvent.click(await screen.findByText('No open or click tracking, keep UTM parameters'))
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -161,7 +166,7 @@ describe('UpsertTransactionalNotificationDrawer tracking mode', () => {
     await openCreateDrawer()
     await fillRequiredFields()
 
-    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(trackingSelect())
     await userEvent.click(await screen.findByText('Disabled for this notification'))
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -207,7 +212,7 @@ describe('UpsertTransactionalNotificationDrawer tracking mode', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: /Edit Notification/i }))
 
-    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(trackingSelect())
     await userEvent.click(await screen.findByText('Follow workspace setting'))
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -229,7 +234,7 @@ describe('UpsertTransactionalNotificationDrawer tracking mode', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: /Edit Notification/i }))
 
-    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(trackingSelect())
     await userEvent.click(await screen.findByText('Disabled for this notification'))
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -286,7 +291,7 @@ describe('UpsertTransactionalNotificationDrawer tracking mode', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: /Edit Notification/i }))
 
-    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(trackingSelect())
     await userEvent.click(await screen.findByText('Disabled for this notification'))
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -336,5 +341,47 @@ describe('UpsertTransactionalNotificationDrawer name and API identifier length',
     const payload = (transactionalNotificationsApi.create as Mock).mock.calls[0][0]
     expect(payload.notification.id).toBe('password_reset_email_for_a_user')
     expect(payload.notification.name).toBe('Password reset email for a user list')
+  })
+})
+
+// The tags field: seeded from the stored notification, sent on every save (an
+// explicit empty array is how tags are cleared), absent from a create that never
+// touched it means "none".
+describe('UpsertTransactionalNotificationDrawer tags', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(transactionalNotificationsApi.create as Mock).mockResolvedValue({
+      notification: {}
+    })
+    ;(transactionalNotificationsApi.update as Mock).mockResolvedValue({
+      notification: {}
+    })
+  })
+
+  it('creates a notification with no tags', async () => {
+    await openCreateDrawer()
+    await fillRequiredFields()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(transactionalNotificationsApi.create).toHaveBeenCalled())
+    const payload = (transactionalNotificationsApi.create as Mock).mock.calls[0][0]
+    expect(payload.notification.tags).toEqual([])
+  })
+
+  it('sends the stored tags through an edit that never touched them', async () => {
+    renderDrawer(
+      <UpsertTransactionalNotificationDrawer
+        workspace={workspace}
+        notification={makeNotification(undefined, { tags: ['auth'] })}
+      />
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Edit Notification/i }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(transactionalNotificationsApi.update).toHaveBeenCalled())
+    const payload = (transactionalNotificationsApi.update as Mock).mock.calls[0][0]
+    expect(payload.updates.tags).toEqual(['auth'])
   })
 })

@@ -19,7 +19,8 @@ import {
   Pagination,
   Tag,
   Table,
-  Segmented
+  Segmented,
+  Select
 } from 'antd'
 import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
@@ -28,7 +29,8 @@ import {
   Broadcast,
   BroadcastVariation,
   TestResultsResponse,
-  getStatusesForGroup
+  getStatusesForGroup,
+  NO_CATEGORY_FILTER
 } from '../services/api/broadcast'
 import { listsApi } from '../services/api/list'
 import { taskApi } from '../services/api/task'
@@ -59,7 +61,7 @@ import {
   faSpinner,
   faRefresh
 } from '@fortawesome/free-solid-svg-icons'
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import dayjs from '../lib/dayjs'
 import { canSelectWinner } from '../lib/abTestWinner'
 import { UpsertBroadcastDrawer } from '../components/broadcasts/UpsertBroadcastDrawer'
@@ -389,6 +391,8 @@ interface BroadcastCardProps {
   broadcast: Broadcast
   lists: List[]
   segments: { id: string; name: string; color: string; users_count?: number }[]
+  // The workspace's existing categories, offered as suggestions in the editor.
+  categories?: string[]
   workspaceId: string
   onDelete: (broadcast: Broadcast) => void
   onPause: (broadcast: Broadcast) => void
@@ -408,6 +412,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
   broadcast,
   lists,
   segments,
+  categories = [],
   workspaceId,
   onDelete,
   onPause,
@@ -610,7 +615,19 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
       }}
       title={
         <Space size="large">
-          <div>{broadcast.name}</div>
+          <div>
+            <div>{broadcast.name}</div>
+            {/* The classification, compactly under the name like the automations
+                table shows it. */}
+            <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
+              {broadcast.category && <span>{broadcast.category}</span>}
+              {(broadcast.tags || []).map((tag) => (
+                <Tag key={tag} className="!mr-0">
+                  {tag}
+                </Tag>
+              ))}
+            </div>
+          </div>
           <div className="text-xs font-normal">
             {task ? (
               <Popover
@@ -687,6 +704,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
                     broadcast={broadcast}
                     lists={lists}
                     segments={segments}
+                    categories={categories}
                     buttonContent={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
                     buttonProps={{
                       size: 'small',
@@ -1337,14 +1355,20 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
   )
 }
 
-// URL search params for the broadcasts list (status group + name search query)
+// URL search params for the broadcasts list. Every filter lives here so a
+// filtered view can be shared as a link.
 interface BroadcastsSearch {
   status?: string
   q?: string
+  category?: string
+  tags?: string[]
+  sender?: string
 }
 
 // Valid Segmented status group values. Anything else falls back to 'all'.
 const STATUS_GROUP_VALUES = ['all', 'draft', 'scheduled', 'sending', 'sent', 'failed']
+
+const NO_TAGS: string[] = []
 
 export function BroadcastsPage() {
   const { t } = useLingui()
@@ -1360,7 +1384,13 @@ export function BroadcastsPage() {
       ? routeSearch.status
       : 'all'
   const searchTerm = routeSearch.q ?? ''
-  const hasActiveFilter = statusGroup !== 'all' || searchTerm !== ''
+  const categoryFilter = routeSearch.category ?? ''
+  // A stable empty value: a fresh [] every render would re-run the effect below
+  // that resets the page whenever the filters change, pinning pagination to page 1.
+  const tagsFilter = routeSearch.tags ?? NO_TAGS
+  const senderFilter = routeSearch.sender ?? ''
+  const hasActiveFilter =
+    statusGroup !== 'all' || searchTerm !== '' || categoryFilter !== '' || tagsFilter.length > 0 || senderFilter !== ''
 
   // Local mirror of the search box so typing stays responsive; the URL (and
   // therefore the query) is only updated after a short debounce.
@@ -1387,8 +1417,30 @@ export function BroadcastsPage() {
   // Find the current workspace from the workspaces array
   const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
 
+  // The sender filter offers the marketing provider's senders, the ones a
+  // variation can override its template's sender with.
+  const senderOptions = useMemo(() => {
+    const marketingProvider = currentWorkspace?.integrations?.find(
+      (integration) => integration.id === currentWorkspace?.settings?.marketing_email_provider_id
+    )
+    return (marketingProvider?.email_provider?.senders || []).map((sender) => ({
+      value: sender.id,
+      label: `${sender.name} <${sender.email}>`
+    }))
+  }, [currentWorkspace])
+
   const { data, isLoading } = useQuery({
-    queryKey: ['broadcasts', workspaceId, currentPage, pageSize, statusGroup, searchTerm],
+    queryKey: [
+      'broadcasts',
+      workspaceId,
+      currentPage,
+      pageSize,
+      statusGroup,
+      searchTerm,
+      categoryFilter,
+      tagsFilter,
+      senderFilter
+    ],
     queryFn: () => {
       return broadcastApi.list({
         workspace_id: workspaceId,
@@ -1396,7 +1448,10 @@ export function BroadcastsPage() {
         limit: pageSize,
         offset: (currentPage - 1) * pageSize,
         statuses: getStatusesForGroup(statusGroup),
-        search: searchTerm || undefined
+        search: searchTerm || undefined,
+        category: categoryFilter || undefined,
+        tags: tagsFilter.length > 0 ? tagsFilter : undefined,
+        sender: senderFilter || undefined
       })
     },
     // Keep the previous page's results visible while a new filter/search/page
@@ -1432,7 +1487,7 @@ export function BroadcastsPage() {
   // statusGroup/searchTerm) without going through the handlers below.
   useEffect(() => {
     setCurrentPage(1)
-  }, [statusGroup, searchTerm])
+  }, [statusGroup, searchTerm, categoryFilter, tagsFilter, senderFilter])
 
   // Safety net: if we land on an out-of-range page (current page is empty but
   // matches exist, e.g. after data changes), jump back to the first page so
@@ -1476,12 +1531,28 @@ export function BroadcastsPage() {
     }, 300)
   }
 
+  // Every filter change is a URL change (and a page reset), so the state is
+  // shareable and survives a reload.
+  const setUrlSearch = (patch: Record<string, unknown>) => {
+    setCurrentPage(1)
+    navigate({ replace: true, search: (prev) => ({ ...prev, ...patch }) })
+  }
+
   const handleClearFilters = () => {
     if (debounceRef.current) clearTimeout(debounceRef.current)
     lastNavigatedQRef.current = ''
     setSearchInput('')
     setCurrentPage(1)
-    navigate({ search: (prev) => ({ ...prev, status: undefined, q: undefined }) })
+    navigate({
+      search: (prev) => ({
+        ...prev,
+        status: undefined,
+        q: undefined,
+        category: undefined,
+        tags: undefined,
+        sender: undefined
+      })
+    })
   }
 
   // Fetch lists for the current workspace
@@ -1638,6 +1709,10 @@ export function BroadcastsPage() {
   }
 
   const hasBroadcasts = !isLoading && data?.broadcasts && data.broadcasts.length > 0
+  // The editor's category field offers what already exists.
+  const categorySuggestions = (data?.categories || [])
+    .map((c) => c.category)
+    .filter((c) => c !== '')
   const hasMarketingEmailProvider = currentWorkspace?.settings?.marketing_email_provider_id
 
   return (
@@ -1658,6 +1733,7 @@ export function BroadcastsPage() {
                   workspace={currentWorkspace}
                   lists={lists}
                   segments={segments}
+                  categories={categorySuggestions}
                   buttonContent={<>{t`Create Broadcast`}</>}
                   buttonProps={{
                     disabled: !permissions?.broadcasts?.write
@@ -1670,19 +1746,65 @@ export function BroadcastsPage() {
       </div>
 
       {(hasBroadcasts || hasActiveFilter) && (
-        <div className="flex justify-between items-center mb-6 gap-4">
-          <Segmented
-            value={statusGroup}
-            onChange={(value) => handleStatusGroupChange(value as string)}
-            options={[
-              { label: t`All`, value: 'all' },
-              { label: t`Draft`, value: 'draft' },
-              { label: t`Scheduled`, value: 'scheduled' },
-              { label: t`Sending`, value: 'sending' },
-              { label: t`Sent`, value: 'sent' },
-              { label: t`Failed`, value: 'failed' }
-            ]}
-          />
+        <div className="flex flex-wrap justify-between items-center mb-6 gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              value={statusGroup}
+              onChange={(value) => handleStatusGroupChange(value as string)}
+              options={[
+                { label: t`All`, value: 'all' },
+                { label: t`Draft`, value: 'draft' },
+                { label: t`Scheduled`, value: 'scheduled' },
+                { label: t`Sending`, value: 'sending' },
+                { label: t`Sent`, value: 'sent' },
+                { label: t`Failed`, value: 'failed' }
+              ]}
+            />
+            <Select
+              allowClear
+              placeholder={t`Category`}
+              value={categoryFilter || undefined}
+              onChange={(value?: string) =>
+                setUrlSearch({ category: value || undefined })
+              }
+              options={(data?.categories || []).map((c) => ({
+                value: c.category === '' ? NO_CATEGORY_FILTER : c.category,
+                label:
+                  c.category === ''
+                    ? t`No category (${c.count})`
+                    : t`${c.category} (${c.count})`
+              }))}
+              style={{ minWidth: 160 }}
+              data-testid="broadcasts-category-filter"
+            />
+            <Select
+              mode="multiple"
+              allowClear
+              placeholder={t`Tags`}
+              value={tagsFilter}
+              onChange={(value: string[]) =>
+                setUrlSearch({ tags: value.length > 0 ? value : undefined })
+              }
+              options={Array.from(
+                new Set([...(data?.tags || []).map((entry) => entry.tag), ...tagsFilter])
+              )
+                .sort()
+                .map((tag) => ({ value: tag, label: tag }))}
+              style={{ minWidth: 140 }}
+              data-testid="broadcasts-tags-filter"
+            />
+            <Select
+              allowClear
+              placeholder={t`Sender`}
+              value={senderFilter || undefined}
+              onChange={(value?: string) =>
+                setUrlSearch({ sender: value || undefined })
+              }
+              options={senderOptions}
+              style={{ minWidth: 160 }}
+              data-testid="broadcasts-sender-filter"
+            />
+          </div>
           <Input.Search
             allowClear
             placeholder={t`Search by name`}
@@ -1695,6 +1817,7 @@ export function BroadcastsPage() {
               if (trimmed !== searchInput) setSearchInput(trimmed)
             }}
             className="max-w-xs"
+            data-testid="broadcasts-search"
           />
         </div>
       )}
@@ -1734,6 +1857,7 @@ export function BroadcastsPage() {
               broadcast={broadcast}
               lists={lists}
               segments={segments}
+              categories={categorySuggestions}
               workspaceId={workspaceId}
               onDelete={openDeleteModal}
               onPause={handlePauseBroadcast}
@@ -1797,6 +1921,7 @@ export function BroadcastsPage() {
                     workspace={currentWorkspace}
                     lists={lists}
                     segments={segments}
+                    categories={categorySuggestions}
                     buttonContent={t`Create Broadcast`}
                     buttonProps={{
                       disabled: !permissions?.broadcasts?.write

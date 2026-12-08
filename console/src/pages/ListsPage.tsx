@@ -12,9 +12,10 @@ import {
   Divider,
   Modal,
   Input,
+  Select,
   message
 } from 'antd'
-import { useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { listsApi } from '../services/api/list'
 import type { AutomationRef, ListInUseError } from '../services/api/list'
 import { ApiError } from '../services/api/errors'
@@ -28,7 +29,7 @@ import { Check, X } from 'lucide-react'
 import TemplatePreviewDrawer from '../components/templates/TemplatePreviewDrawer'
 import { CreateTemplateDrawer } from '../components/templates/CreateTemplateDrawer'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ImportContactsToListButton } from '../components/lists/ImportContactsToListButton'
 import { ListStats } from '../components/lists/ListStats'
@@ -109,9 +110,21 @@ const TemplatePreviewButton = ({
   )
 }
 
+// The page's list state, so a filtered view can be shared as a link.
+interface ListsSearch {
+  q?: string
+  category?: string
+  tags?: string[]
+  visibility?: 'public' | 'private'
+}
+
+const SEARCH_DEBOUNCE_MS = 300
+
 export function ListsPage() {
   const { t } = useLingui()
   const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId/lists' })
+  const search = useSearch({ from: '/console/workspace/$workspaceId/lists' }) as ListsSearch
+  const navigate = useNavigate({ from: '/console/workspace/$workspaceId/lists' })
   const [deleteModalVisible, setDeleteModalVisible] = useState(false)
   const [listToDelete, setListToDelete] = useState<List | null>(null)
   const [confirmationInput, setConfirmationInput] = useState('')
@@ -127,6 +140,44 @@ export function ListsPage() {
       return listsApi.list({ workspace_id: workspaceId })
     }
   })
+
+  // The filters live in the URL, so a filtered view can be shared as a link and
+  // survives a reload. The search box keeps its own immediate state and reaches
+  // the URL after a short debounce; every other filter writes straight through.
+  const q = search.q || ''
+  const categoryFilter = search.category || ''
+  const tagsFilter = search.tags || []
+  const visibilityFilter = search.visibility
+
+  const setUrlSearch = (patch: Record<string, unknown>) => {
+    navigate({ replace: true, search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) })
+  }
+
+  const [searchInput, setSearchInput] = useState(q)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const lastNavigatedQRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (q !== lastNavigatedQRef.current) {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+      setSearchInput(q)
+      lastNavigatedQRef.current = q
+    }
+  }, [q])
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+    }
+  }, [])
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      const trimmed = value.trim()
+      lastNavigatedQRef.current = trimmed
+      navigate({ replace: true, search: (prev) => ({ ...prev, q: trimmed || undefined }) })
+    }, SEARCH_DEBOUNCE_MS)
+  }
 
   // Why the list cannot be deleted: the live automations to pause, the first three by name and
   // any others counted, or only how many for a member who may not read automations. Each case
@@ -214,6 +265,59 @@ export function ListsPage() {
 
   const hasLists = !isLoading && data?.lists && data.lists.length > 0
 
+  // The category and tags dropdowns offer what the loaded lists carry, plus any
+  // already selected — a shared link can name one nothing carries any more.
+  const categoryOptions = useMemo(() => {
+    const categories = new Map<string, number>()
+    for (const list of data?.lists || []) {
+      const key = list.category || ''
+      categories.set(key, (categories.get(key) || 0) + 1)
+    }
+    return Array.from(categories.entries())
+      .sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : a[0].localeCompare(b[0])))
+      .map(([category, count]) => ({
+        // The empty category is offered under the sentinel an empty value cannot
+        // carry: an empty value is how "no filter at all" is spelled.
+        value: category === '' ? '__none__' : category,
+        label: category === '' ? t`No category (${count})` : t`${category} (${count})`
+      }))
+  }, [data?.lists, t])
+
+  const tagOptions = useMemo(() => {
+    const tags = new Set<string>(tagsFilter)
+    for (const list of data?.lists || []) {
+      for (const tag of list.tags || []) tags.add(tag)
+    }
+    return Array.from(tags).sort()
+  }, [data?.lists, tagsFilter])
+
+  // All filtering is client side: the list endpoint loads every list anyway.
+  const hasActiveFilter = q !== '' || categoryFilter !== '' || tagsFilter.length > 0 || !!visibilityFilter
+  const filteredLists = useMemo(() => {
+    const normalizedQuery = q.trim().toLowerCase()
+    return (data?.lists || []).filter((list) => {
+      if (normalizedQuery) {
+        const inName = list.name.toLowerCase().includes(normalizedQuery)
+        const inId = list.id.toLowerCase().includes(normalizedQuery)
+        if (!inName && !inId) return false
+      }
+      if (categoryFilter === '__none__' && list.category) return false
+      if (categoryFilter !== '' && categoryFilter !== '__none__' && list.category !== categoryFilter) {
+        return false
+      }
+      if (tagsFilter.length > 0 && !tagsFilter.some((tag) => (list.tags || []).includes(tag))) {
+        return false
+      }
+      if (visibilityFilter === 'public' && !list.is_public) return false
+      if (visibilityFilter === 'private' && list.is_public) return false
+      return true
+    })
+  }, [data?.lists, q, categoryFilter, tagsFilter, visibilityFilter])
+
+  const categorySuggestions = (data?.lists || [])
+    .map((list) => list.category || '')
+    .filter((category) => category !== '')
+
   if (!workspace) {
     return <div>{t`Loading...`}</div>
   }
@@ -241,6 +345,7 @@ export function ListsPage() {
               <div>
                 <CreateListDrawer
                   workspaceId={workspaceId}
+                  categories={categorySuggestions}
                   buttonProps={{
                     disabled: !permissions?.lists?.write
                   }}
@@ -251,6 +356,54 @@ export function ListsPage() {
         )}
       </div>
 
+      {(hasLists || hasActiveFilter) && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Input.Search
+            allowClear
+            placeholder={t`Search lists`}
+            value={searchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            style={{ width: '100%', maxWidth: 220 }}
+            data-testid="lists-search"
+          />
+          <Select
+            allowClear
+            placeholder={t`Category`}
+            value={categoryFilter || undefined}
+            onChange={(value?: string) => setUrlSearch({ category: value || undefined })}
+            options={categoryOptions}
+            style={{ minWidth: 160 }}
+            data-testid="lists-category-filter"
+          />
+          <Select
+            mode="multiple"
+            allowClear
+            placeholder={t`Tags`}
+            value={tagsFilter}
+            onChange={(value: string[]) =>
+              setUrlSearch({ tags: value.length > 0 ? value : undefined })
+            }
+            options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
+            style={{ minWidth: 140 }}
+            data-testid="lists-tags-filter"
+          />
+          <Select
+            allowClear
+            placeholder={t`Visibility`}
+            value={visibilityFilter}
+            onChange={(value?: 'public' | 'private') =>
+              setUrlSearch({ visibility: value || undefined })
+            }
+            options={[
+              { value: 'public', label: t`Public` },
+              { value: 'private', label: t`Private` }
+            ]}
+            style={{ minWidth: 120 }}
+            data-testid="lists-visibility-filter"
+          />
+        </div>
+      )}
+
       {isLoading ? (
         <Row gutter={[16, 16]}>
           {[1, 2, 3].map((key) => (
@@ -259,13 +412,25 @@ export function ListsPage() {
             </Col>
           ))}
         </Row>
-      ) : hasLists ? (
+      ) : filteredLists.length > 0 ? (
         <Space orientation="vertical" size="large">
-          {data.lists.map((list: List) => (
+          {filteredLists.map((list: List) => (
             <Card
               title={
                 <div className="flex items-center justify-between">
-                  <Text strong>{list.name}</Text>
+                  <div>
+                    <Text strong>{list.name}</Text>
+                    {(list.category || (list.tags || []).length > 0) && (
+                      <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
+                        {list.category && <span>{list.category}</span>}
+                        {(list.tags || []).map((tag) => (
+                          <Tag key={tag} className="!mr-0">
+                            {tag}
+                          </Tag>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               }
               extra={
@@ -297,6 +462,7 @@ export function ListsPage() {
                       <CreateListDrawer
                         workspaceId={workspaceId}
                         list={list}
+                        categories={categorySuggestions}
                         buttonProps={{
                           type: 'text',
                           size: 'small',
@@ -366,6 +532,12 @@ export function ListsPage() {
             </Card>
           ))}
         </Space>
+      ) : hasActiveFilter ? (
+        <div className="text-center py-12">
+          <Title level={4} type="secondary">
+            {t`No lists match your filters`}
+          </Title>
+        </div>
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">
@@ -373,7 +545,11 @@ export function ListsPage() {
           </Title>
           <Paragraph type="secondary">{t`Create your first list to get started`}</Paragraph>
           <div className="mt-4">
-            <CreateListDrawer workspaceId={workspaceId} buttonProps={{ size: 'large' }} />
+            <CreateListDrawer
+              workspaceId={workspaceId}
+              categories={categorySuggestions}
+              buttonProps={{ size: 'large' }}
+            />
           </div>
         </div>
       )}

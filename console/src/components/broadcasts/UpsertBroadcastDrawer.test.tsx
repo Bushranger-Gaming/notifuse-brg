@@ -163,7 +163,7 @@ describe('UpsertBroadcastDrawer data feeds', () => {
       screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
       'Weekly Newsletter'
     )
-    await userEvent.click(screen.getAllByRole('combobox')[0])
+    await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
     await userEvent.click(await screen.findByText('Newsletter'))
 
     await goToTab('4. Content')
@@ -244,7 +244,7 @@ describe('UpsertBroadcastDrawer schedule', () => {
       screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
       'Weekly Newsletter'
     )
-    await userEvent.click(screen.getAllByRole('combobox')[0])
+    await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
     await userEvent.click(await screen.findByText('Newsletter'))
 
     await goToTab('4. Content')
@@ -264,7 +264,7 @@ describe('UpsertBroadcastDrawer schedule', () => {
       screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
       'Weekly Newsletter'
     )
-    await userEvent.click(screen.getAllByRole('combobox')[0])
+    await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
     await userEvent.click(await screen.findByText('Newsletter'))
 
     await goToTab('2. Web Analytics')
@@ -766,5 +766,68 @@ describe('UpsertBroadcastDrawer duplicate template', () => {
 
     expect((await screen.findAllByText(duplicateMessage)).length).toBeGreaterThan(0)
     expect(broadcastApi.update).not.toHaveBeenCalled()
+  })
+})
+
+// The classification fields: seeded from the stored broadcast, always sent (an
+// explicit empty tag list is how the tags are cleared).
+describe('UpsertBroadcastDrawer classification', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(broadcastApi.update as Mock).mockResolvedValue({ broadcast: {} })
+    ;(broadcastApi.create as Mock).mockResolvedValue({ broadcast: {} })
+  })
+
+  it('sends the stored category and tags through an edit that never touched them', async () => {
+    await openEditDrawer(
+      makeBroadcast({ category: 'promo', tags: ['q4', 'vip'] })
+    )
+    await save()
+
+    expect(updatePayload().category).toBe('promo')
+    expect(updatePayload().tags).toEqual(['q4', 'vip'])
+  })
+
+  it('creates a broadcast without a classification', async () => {
+    renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} />)
+    await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))
+
+    await userEvent.type(
+      screen.getByPlaceholderText('E.g. Weekly Newsletter - May 2023'),
+      'New one'
+    )
+    await userEvent.click(screen.getByRole('combobox', { name: 'List' }))
+    await userEvent.click(await screen.findByText('Newsletter'))
+
+    // A new broadcast starts without a template, which the Content tab requires: until it is
+    // filled the form refuses to submit and create is never reached.
+    await goToTab('4. Content')
+    await userEvent.type(await screen.findByPlaceholderText('Select template'), 'tmpl1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(broadcastApi.create).toHaveBeenCalledTimes(1))
+    const payload = (broadcastApi.create as Mock).mock.calls[0][0]
+    expect(payload.category).toBeUndefined()
+    expect(payload.tags).toEqual([])
+  })
+
+  it('offers the workspace categories as suggestions', async () => {
+    renderDrawer(
+      <UpsertBroadcastDrawer
+        workspace={workspace}
+        broadcast={makeBroadcast({ category: 'promo' })}
+        lists={lists}
+        categories={['promo', 'welcome']}
+      />
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Edit Broadcast/i }))
+
+    // The stored category seeds the field, and the suggestions are offered.
+    const categoryInput = screen.getByRole('combobox', { name: 'Category' })
+    expect(categoryInput).toHaveValue('promo')
+    await userEvent.click(categoryInput)
+    // Ant Design renders each option twice (visible item and screen-reader list), so a
+    // singular query would be ambiguous.
+    expect((await screen.findAllByText('welcome')).length).toBeGreaterThan(0)
   })
 })

@@ -13,9 +13,12 @@ import {
   Spin,
   Segmented,
   Descriptions,
-  Divider
+  Divider,
+  Input,
+  Select,
+  Tag
 } from 'antd'
-import { useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
 import {
   transactionalNotificationsApi,
@@ -32,7 +35,7 @@ import {
 } from '@fortawesome/free-regular-svg-icons'
 import { faTerminal, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import UpsertTransactionalNotificationDrawer from '../components/transactional/UpsertTransactionalNotificationDrawer'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import dayjs from '../lib/dayjs'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
 import SendTemplateModal from '../components/templates/SendTemplateModal'
@@ -135,7 +138,18 @@ const TransactionalNotificationCard: React.FC<{
               {getIntegrationIcon(integration.type)}
             </Tooltip>
           )}
-          <div>{notification.name}</div>
+          <div>
+            <div>{notification.name}</div>
+            {(notification.tags || []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
+                {(notification.tags || []).map((tag) => (
+                  <Tag key={tag} className="!mr-0">
+                    {tag}
+                  </Tag>
+                ))}
+              </div>
+            )}
+          </div>
         </Space>
       }
       extra={
@@ -270,12 +284,58 @@ const TransactionalNotificationCard: React.FC<{
   )
 }
 
+// The page's list state, so a filtered view can be shared as a link.
+interface TransactionalSearch {
+  q?: string
+  tags?: string[]
+}
+
+const SEARCH_DEBOUNCE_MS = 300
+
 export function TransactionalNotificationsPage() {
   const { t } = useLingui()
   const { workspaceId } = useParams({ strict: false })
+  const search = useSearch({ strict: false }) as TransactionalSearch
+  const navigate = useNavigate({ strict: false })
   const { workspaces } = useAuth()
   const { permissions } = useWorkspacePermissions(workspaceId as string)
   const queryClient = useQueryClient()
+
+  // The filters live in the URL and are applied server side (the endpoint reads
+  // search and tags). The search box keeps its own immediate state and reaches
+  // the URL after a short debounce; the tags filter writes straight through.
+  const q = search.q || ''
+  const tagsFilter = search.tags || []
+
+  const setUrlSearch = (patch: Record<string, unknown>) => {
+    navigate({ replace: true, search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) })
+  }
+
+  const [searchInput, setSearchInput] = useState(q)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const lastNavigatedQRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (q !== lastNavigatedQRef.current) {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+      setSearchInput(q)
+      lastNavigatedQRef.current = q
+    }
+  }, [q])
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+    }
+  }, [])
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      const trimmed = value.trim()
+      lastNavigatedQRef.current = trimmed
+      navigate({ replace: true, search: (prev) => ({ ...prev, q: trimmed || undefined }) })
+    }, SEARCH_DEBOUNCE_MS)
+  }
 
   // Find the current workspace from the workspaces array
   const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
@@ -295,10 +355,12 @@ export function TransactionalNotificationsPage() {
     isLoading: isLoadingNotifications,
     error: notificationsError
   } = useQuery({
-    queryKey: ['transactional-notifications', workspaceId],
+    queryKey: ['transactional-notifications', workspaceId, q, tagsFilter],
     queryFn: () =>
       transactionalNotificationsApi.list({
-        workspace_id: workspaceId as string
+        workspace_id: workspaceId as string,
+        search: q || undefined,
+        tags: tagsFilter.length > 0 ? tagsFilter : undefined
       }),
     enabled: !!workspaceId
   })
@@ -415,6 +477,38 @@ export function TransactionalNotificationsPage() {
           </Space>
         )}
       </div>
+
+      {(hasNotifications || q !== '' || tagsFilter.length > 0) && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Input.Search
+            allowClear
+            placeholder={t`Search notifications`}
+            value={searchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            style={{ width: '100%', maxWidth: 220 }}
+            data-testid="transactional-search"
+          />
+          <Select
+            mode="multiple"
+            allowClear
+            placeholder={t`Tags`}
+            value={tagsFilter}
+            onChange={(value: string[]) =>
+              setUrlSearch({ tags: value.length > 0 ? value : undefined })
+            }
+            options={Array.from(
+              new Set([
+                ...(notificationsData?.notifications || []).flatMap((n) => n.tags || []),
+                ...tagsFilter
+              ])
+            )
+              .sort()
+              .map((tag) => ({ value: tag, label: tag }))}
+            style={{ minWidth: 140 }}
+            data-testid="transactional-tags-filter"
+          />
+        </div>
+      )}
 
       {isLoadingNotifications ? (
         <div>

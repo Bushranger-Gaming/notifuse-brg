@@ -132,6 +132,10 @@ export interface Broadcast {
   name: string
   channel_type: string
   status: BroadcastStatus
+  // One optional grouping for the list page; empty means none.
+  category?: string
+  // Short lowercase labels, normalised on save (trim, lowercase, dedupe).
+  tags?: string[]
   audience: AudienceSettings
   schedule: ScheduleSettings
   test_settings: BroadcastTestSettings
@@ -162,6 +166,8 @@ export type BroadcastTrackingMode = 'inherit' | 'no_tracking'
 export interface CreateBroadcastRequest {
   workspace_id: string
   name: string
+  category?: string
+  tags?: string[]
   audience: AudienceSettings
   schedule: ScheduleSettings
   test_settings: BroadcastTestSettings
@@ -177,6 +183,10 @@ export interface UpdateBroadcastRequest {
   workspace_id: string
   id: string
   name: string
+  // Patch keys like the rest of the request: naming neither keeps the stored
+  // classification; an explicit empty tag list clears the tags.
+  category?: string
+  tags?: string[]
   audience: AudienceSettings
   // Optional because the edit drawer deliberately never sends it: it renders no date control,
   // so the only schedule it could build is the empty default — and that unbooks a scheduled
@@ -195,6 +205,13 @@ export interface ListBroadcastsRequest {
   workspace_id: string
   statuses?: BroadcastStatus[]
   search?: string
+  // Exact match; NO_CATEGORY_FILTER selects broadcasts without a category.
+  category?: string
+  // Matches broadcasts carrying ANY of these tags.
+  tags?: string[]
+  // The sender a variation effectively sends from: its override, else its
+  // template's.
+  sender?: string
   limit?: number
   offset?: number
   with_templates?: boolean
@@ -223,9 +240,30 @@ export const getStatusesForGroup = (group: string | undefined): BroadcastStatus[
   return BROADCAST_STATUS_GROUPS[group as Exclude<BroadcastStatusGroup, 'all'>]
 }
 
+// The list filter value that selects broadcasts with no category. A category is
+// free text, so the sentinel cannot collide with a real one.
+export const NO_CATEGORY_FILTER = '__none__'
+
+// One row of the list answer's categories: a distinct category of the workspace's
+// broadcasts with its count. The empty category means "no category".
+export interface BroadcastCategoryCount {
+  category: string
+  count: number
+}
+
+// One row of the list answer's tags: a distinct tag of the workspace's
+// broadcasts with its count.
+export interface BroadcastTagCount {
+  tag: string
+  count: number
+}
+
 export interface ListBroadcastsResponse {
   broadcasts: Broadcast[]
   total_count: number
+  // Workspace-wide aggregates for the filter dropdowns, like automations.list.
+  categories: BroadcastCategoryCount[]
+  tags: BroadcastTagCount[]
 }
 
 export interface GetBroadcastRequest {
@@ -347,6 +385,12 @@ export const broadcastApi = {
     if (params.statuses && params.statuses.length > 0)
       searchParams.append('status', params.statuses.join(','))
     if (params.search) searchParams.append('search', params.search)
+    if (params.category) searchParams.append('category', params.category)
+    if (params.tags && params.tags.length > 0) {
+      // Repeated parameter: the server reads every tags= value.
+      params.tags.forEach((tag) => searchParams.append('tags', tag))
+    }
+    if (params.sender) searchParams.append('sender', params.sender)
     if (params.limit) searchParams.append('limit', params.limit.toString())
     if (params.offset) searchParams.append('offset', params.offset.toString())
     if (params.with_templates !== undefined)

@@ -22,6 +22,8 @@ export interface TransactionalNotification {
   tracking_settings: TrackingSettings
   metadata?: Record<string, unknown>
   integration_id?: string
+  // Short lowercase labels, normalised on save (trim, lowercase, dedupe).
+  tags?: string[]
   created_at: string
   updated_at: string
   deleted_at?: string
@@ -53,6 +55,7 @@ export interface CreateTransactionalNotificationRequest {
     channels: ChannelTemplates
     tracking_settings: TrackingSettings
     metadata?: Record<string, unknown>
+    tags?: string[]
   }
 }
 
@@ -65,12 +68,16 @@ export interface UpdateTransactionalNotificationRequest {
     channels?: ChannelTemplates
     tracking_settings?: TrackingSettings
     metadata?: Record<string, unknown>
+    // Omitted keeps the stored tags; an explicit empty array clears them.
+    tags?: string[]
   }
 }
 
 export interface ListTransactionalNotificationsRequest {
   workspace_id: string
   search?: string
+  // Matches notifications carrying ANY of these tags.
+  tags?: string[]
   limit?: number
   offset?: number
 }
@@ -124,6 +131,10 @@ export const transactionalNotificationsApi = {
     const searchParams = new URLSearchParams()
     searchParams.append('workspace_id', params.workspace_id)
     if (params.search) searchParams.append('search', params.search)
+    if (params.tags && params.tags.length > 0) {
+      // Repeated parameter: the server reads every tags= value.
+      params.tags.forEach((tag) => searchParams.append('tags', tag))
+    }
     if (params.limit) searchParams.append('limit', params.limit.toString())
     if (params.offset) searchParams.append('offset', params.offset.toString())
 
