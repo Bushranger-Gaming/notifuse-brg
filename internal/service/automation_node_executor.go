@@ -385,7 +385,6 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		e.logger.WithFields(map[string]interface{}{
 			"workspace_id":  params.WorkspaceID,
 			"automation_id": params.Automation.ID,
-			"contact_email": params.ContactData.Email,
 			"template_id":   config.TemplateID,
 			"sender_id":     nodeSenderID,
 		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")

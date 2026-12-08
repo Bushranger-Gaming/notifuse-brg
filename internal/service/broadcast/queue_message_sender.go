@@ -392,7 +392,6 @@ func (s *queueMessageSender) buildQueueEntry(
 		s.logger.WithFields(map[string]interface{}{
 			"broadcast_id": broadcast.ID,
 			"workspace_id": workspaceID,
-			"recipient":    email,
 			"sender_id":    senderID,
 		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
 		senderID = ""
