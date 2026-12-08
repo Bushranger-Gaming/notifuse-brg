@@ -1551,6 +1551,9 @@ func TestNotificationCenterHandler_OneClickNeverAll(t *testing.T) {
 		{"all in a multipart body", "wid=ws123&email=test%40example.com&ut=token&lids=list1",
 			"multipart/form-data; boundary=XX",
 			"--XX\r\nContent-Disposition: form-data; name=\"List-Unsubscribe\"\r\n\r\nOne-Click\r\n--XX\r\nContent-Disposition: form-data; name=\"all\"\r\n\r\ntrue\r\n--XX--\r\n"},
+		{"all in a multipart body, unquoted name", "wid=ws123&email=test%40example.com&email_hmac=deadbeef&lids=list1",
+			"multipart/form-data; boundary=XX",
+			"--XX\r\nContent-Disposition: form-data; name=\"List-Unsubscribe\"\r\n\r\nOne-Click\r\n--XX\r\nContent-Disposition: form-data; name=all\r\n\r\ntrue\r\n--XX--\r\n"},
 	}
 	for _, fc := range formRejects {
 		t.Run("rejects form "+fc.name, func(t *testing.T) {

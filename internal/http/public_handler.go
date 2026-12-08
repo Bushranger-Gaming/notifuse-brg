@@ -1,12 +1,14 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/Notifuse/notifuse/internal/http/middleware"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"slices"
@@ -477,9 +479,25 @@ func oneClickAsksAll(query url.Values, contentType string, body []byte) bool {
 	if query.Has("all") {
 		return true
 	}
-	mediaType, _, err := mime.ParseMediaType(contentType)
+	mediaType, params, err := mime.ParseMediaType(contentType)
 	if err == nil && mediaType == "multipart/form-data" {
-		return strings.Contains(string(body), `name="all"`)
+		// Parse the parts: a textual match misses the unquoted form (name=all). A body
+		// that cannot be parsed falls back to a text match of both spellings, so a
+		// receiver's slightly malformed one-click body is not refused for that alone.
+		mr := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+		for {
+			part, perr := mr.NextPart()
+			if perr == io.EOF {
+				return false
+			}
+			if perr != nil {
+				text := string(body)
+				return strings.Contains(text, `name="all"`) || strings.Contains(text, "name=all")
+			}
+			if part.FormName() == "all" {
+				return true
+			}
+		}
 	}
 	if form, err := url.ParseQuery(string(body)); err == nil && form.Has("all") {
 		return true
