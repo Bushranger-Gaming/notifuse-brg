@@ -23,6 +23,11 @@ const (
 type NotificationCenterService interface {
 	// GetContactPreferences returns public lists and notifications for a contact
 	GetContactPreferences(ctx context.Context, workspaceID string, email string, emailHMAC string) (*ContactPreferencesResponse, error)
+	// GetContactPreferencesForUnsubscribeToken answers a request authenticated by
+	// an unsubscribe link's list-scoped token instead of the email HMAC. An
+	// invalid token is an error; a valid one authenticates the contact, and the
+	// handler scopes the answer to the list the token signs.
+	GetContactPreferencesForUnsubscribeToken(ctx context.Context, workspaceID string, email string, listID string, token string) (*ContactPreferencesResponse, error)
 	// UpdateContactPreferences updates a contact's language, timezone and/or
 	// tracking consent. The contact must exist.
 	UpdateContactPreferences(ctx context.Context, req *UpdateContactPreferencesRequest) error
@@ -35,17 +40,25 @@ type NotificationCenterRequest struct {
 	Action      string `json:"action,omitempty"`     // Optional action (e.g., "confirm", "unsubscribe")
 	ListID      string `json:"list_id,omitempty"`    // List ID for actions
 	MessageID   string `json:"message_id,omitempty"` // Message ID for tracking
+	// UnsubscribeToken is the list-scoped credential (ut) new unsubscribe links
+	// carry in place of EmailHMAC. It authorizes reading that one list only.
+	UnsubscribeToken string `json:"ut,omitempty"`
 }
 
 func (r *NotificationCenterRequest) Validate() error {
 	if r.Email == "" {
 		return errors.New("email is required")
 	}
-	if r.EmailHMAC == "" {
+	if r.EmailHMAC == "" && r.UnsubscribeToken == "" {
 		return errors.New("email_hmac is required")
 	}
 	if r.WorkspaceID == "" {
 		return errors.New("workspace_id is required")
+	}
+	// The token signs one list: a request carrying it must name that list for the
+	// verification to mean anything.
+	if r.UnsubscribeToken != "" && r.ListID == "" {
+		return errors.New("lid is required with ut")
 	}
 	return nil
 }
@@ -57,6 +70,7 @@ func (r *NotificationCenterRequest) FromURLValues(values url.Values) error {
 	r.Action = values.Get("action")
 	r.ListID = values.Get("lid")
 	r.MessageID = values.Get("mid")
+	r.UnsubscribeToken = values.Get("ut")
 	return r.Validate()
 }
 

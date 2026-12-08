@@ -355,6 +355,11 @@ type UnsubscribeFromListsRequest struct {
 	EmailHMAC   string   `json:"email_hmac"`
 	ListIDs     []string `json:"lids"`
 	MessageID   string   `json:"mid"`
+	// UnsubscribeToken is the list-scoped credential new unsubscribe links carry
+	// (ut) in place of EmailHMAC. It authorizes exactly one list - the one it
+	// signs - and is verified by ListService.UnsubscribeFromLists against the
+	// workspace secret key.
+	UnsubscribeToken string `json:"ut,omitempty"`
 	// All ends every one of the contact's subscriptions, for an unsubscribe link
 	// that names no list. The client cannot name them - the same link must not
 	// teach it which lists exist - so the server looks them up itself.
@@ -393,16 +398,17 @@ func (r *UnsubscribeFromListsRequest) FromURLParams(queryParams url.Values) (err
 // parameters are carried in the URL query, not in the POST body, so the handler
 // reads them from here and ignores the body. The keys match those emitted by
 // BuildTemplateData when it builds the one-click unsubscribe URL (wid, email,
-// email_hmac, lids, mid).
+// ut, lids, mid; links minted before the list-scoped token carry email_hmac).
 //
-// email_hmac is deliberately not required here: authentication is owned by
-// ListService.UnsubscribeFromLists, which verifies the HMAC against the workspace
-// secret key. This method only validates that the request structurally identifies
-// a contact and list(s) to act on.
+// Neither credential is required here: authentication is owned by
+// ListService.UnsubscribeFromLists, which verifies the token (or the legacy HMAC)
+// against the workspace secret key. This method only validates that the request
+// structurally identifies a contact and list(s) to act on.
 func (r *UnsubscribeFromListsRequest) FromOneClickURLParams(queryParams url.Values) error {
 	r.WorkspaceID = queryParams.Get("wid")
 	r.Email = queryParams.Get("email")
 	r.EmailHMAC = queryParams.Get("email_hmac")
+	r.UnsubscribeToken = queryParams.Get("ut")
 	r.ListIDs = queryParams["lids"]
 	r.MessageID = queryParams.Get("mid")
 
@@ -426,13 +432,13 @@ func (r *UnsubscribeFromListsRequest) FromOneClickURLParams(queryParams url.Valu
 // console). Unlike the mail-client one-click POST (see FromOneClickURLParams), the SPA
 // sends the identifying params as a JSON body with no query string and no
 // "List-Unsubscribe=One-Click" token; the struct's json tags map the body keys
-// (wid, email, email_hmac, lids, mid, all).
+// (wid, email, email_hmac or ut, lids, mid, all).
 //
-// email_hmac is deliberately not required here, matching FromOneClickURLParams:
-// authentication is owned by ListService.UnsubscribeFromLists, which verifies the HMAC
-// against the workspace secret key. This method only validates that the request
-// structurally identifies a contact and list(s) to act on: named list(s), or every
-// subscription at once (All).
+// Neither credential is required here, matching FromOneClickURLParams:
+// authentication is owned by ListService.UnsubscribeFromLists, which verifies the
+// list-scoped token (or the legacy HMAC) against the workspace secret key. This
+// method only validates that the request structurally identifies a contact and
+// list(s) to act on: named list(s), or every subscription at once (All).
 func (r *UnsubscribeFromListsRequest) FromJSONBody(body io.Reader) error {
 	if err := json.NewDecoder(body).Decode(r); err != nil {
 		return fmt.Errorf("invalid request body: %w", err)
@@ -466,6 +472,12 @@ type ListService interface {
 
 	// GetListByID retrieves a list by ID
 	GetListByID(ctx context.Context, workspaceID string, id string) (*List, error)
+
+	// GetListNameByID reads a list's id and name with no workspace user
+	// authenticated, for public surfaces reached through a signed link (an
+	// unsubscribe link naming a private list) rather than a console session. It
+	// exposes nothing else about the list.
+	GetListNameByID(ctx context.Context, workspaceID string, id string) (*List, error)
 
 	// GetLists retrieves all lists
 	GetLists(ctx context.Context, workspaceID string) ([]*List, error)

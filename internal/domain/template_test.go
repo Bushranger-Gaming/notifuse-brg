@@ -1872,7 +1872,9 @@ func TestBuildTemplateData(t *testing.T) {
 		assert.Equal(t, "list-789", listData["id"])
 		assert.Equal(t, "Newsletter", listData["name"])
 
-		// Check unsubscribe URL
+		// Check unsubscribe URL. It carries the list-scoped token (ut), never the
+		// email HMAC: the token authorizes this one list only, so the email holds no
+		// credential that opens the full preferences page or changes another list.
 		unsubscribeURL, ok := data["unsubscribe_url"].(string)
 		assert.True(t, ok)
 		assert.Contains(t, unsubscribeURL, "https://api.example.com/notification-center?action=unsubscribe")
@@ -1881,6 +1883,8 @@ func TestBuildTemplateData(t *testing.T) {
 		assert.Contains(t, unsubscribeURL, "lname=Newsletter")
 		assert.Contains(t, unsubscribeURL, "wid=ws-123")
 		assert.Contains(t, unsubscribeURL, "mid=msg-456")
+		assert.Contains(t, unsubscribeURL, "ut="+UnsubscribeToken(workspaceSecretKey, "test@example.com", "list-789"))
+		assert.NotContains(t, unsubscribeURL, "email_hmac=")
 
 		// Check tracking data
 		assert.Equal(t, messageID, data["message_id"])
@@ -1915,10 +1919,8 @@ func TestBuildTemplateData(t *testing.T) {
 		assert.NotContains(t, notificationCenterURL, "lid=")    // Should not contain list ID
 
 		// Check one-click unsubscribe URL (RFC 8058). This is the URL placed in the
-		// List-Unsubscribe header and POSTed by mail clients. It MUST carry email_hmac:
-		// the public /unsubscribe-oneclick endpoint has no bearer token, so the service
-		// authenticates the request by verifying this HMAC against the workspace secret
-		// key. Without it the unsubscribe is rejected (see ListService.UnsubscribeFromLists).
+		// List-Unsubscribe header and POSTed by mail clients. Like the in-body link it
+		// carries the list-scoped token (ut) for exactly this list, and no email_hmac.
 		oneclickURL, ok := data["oneclick_unsubscribe_url"].(string)
 		assert.True(t, ok)
 		assert.Contains(t, oneclickURL, "https://api.example.com/unsubscribe-oneclick")
@@ -1929,8 +1931,9 @@ func TestBuildTemplateData(t *testing.T) {
 		assert.Equal(t, "list-789", oneclickQuery.Get("lids"))
 		assert.Equal(t, "ws-123", oneclickQuery.Get("wid"))
 		assert.Equal(t, "msg-456", oneclickQuery.Get("mid"))
-		assert.Equal(t, ComputeEmailHMAC("test@example.com", workspaceSecretKey), oneclickQuery.Get("email_hmac"),
-			"one-click URL must include a valid email_hmac or the unsubscribe will be rejected by the service")
+		assert.Equal(t, UnsubscribeToken(workspaceSecretKey, "test@example.com", "list-789"), oneclickQuery.Get("ut"),
+			"one-click URL must include a valid list-scoped token or the unsubscribe will be rejected by the service")
+		assert.Empty(t, oneclickQuery.Get("email_hmac"))
 	})
 
 	t.Run("with minimal data", func(t *testing.T) {
