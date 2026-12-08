@@ -2268,6 +2268,9 @@ func TestAutomationRepository_List_SortWhitelist(t *testing.T) {
 	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "enrolled"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid sort")
+	_, _, err = repo.List(ctx, "workspace-123", domain.AutomationFilter{Sort: "name:up"})
+	require.Error(t, err, "a suffix that is neither asc nor desc is refused, never interpolated")
+	assert.Contains(t, err.Error(), "invalid sort")
 }
 
 func TestAutomationRepository_ListCategories(t *testing.T) {

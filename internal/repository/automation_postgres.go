@@ -84,21 +84,25 @@ func automationOrderBy(sort string) (string, error) {
 		return "created_at DESC", nil
 	}
 	column, direction, hasSuffix := strings.Cut(sort, ":")
-	if !hasSuffix {
-		switch column {
-		case "name", "status":
-			direction = "ASC"
-		default:
-			direction = "DESC"
-		}
-	} else {
-		direction = strings.ToUpper(direction)
-	}
 	switch column {
 	case "name", "updated_at", "status", "created_at":
-		return column + " " + direction, nil
 	default:
 		return "", fmt.Errorf("invalid sort: %s", sort)
+	}
+	if hasSuffix {
+		// The suffix too: anything but asc and desc is refused, never interpolated.
+		switch strings.ToLower(direction) {
+		case "asc", "desc":
+		default:
+			return "", fmt.Errorf("invalid sort: %s", sort)
+		}
+		return column + " " + strings.ToUpper(direction), nil
+	}
+	switch column {
+	case "name", "status":
+		return column + " ASC", nil
+	default:
+		return column + " DESC", nil
 	}
 }
 

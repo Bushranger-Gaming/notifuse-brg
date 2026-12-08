@@ -148,6 +148,9 @@ func (h *AutomationHandler) handleList(w http.ResponseWriter, r *http.Request) {
 		WriteJSONError(w, "Failed to list automations", http.StatusInternalServerError)
 		return
 	}
+	if categories == nil {
+		categories = []domain.AutomationCategoryCount{}
+	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"automations": automations,
