@@ -13,7 +13,7 @@ class ResizeObserverStub {
 vi.stubGlobal('ResizeObserver', ResizeObserverStub)
 // Ant Design's responsive columns ask matchMedia for "(min-width: Npx)"-style queries; the stub answers
 // them for a settable viewport width (desktop by default), so a test can also render a phone width.
-let viewportWidth = 1440
+let viewportWidth = 1920
 const setViewportWidth = (width: number) => {
   viewportWidth = width
 }
@@ -123,7 +123,7 @@ const renderTable = (props: Partial<Parameters<typeof AutomationsTable>[0]> = {}
 describe('AutomationsTable', () => {
   beforeEach(() => {
     getNodeStats.mockClear()
-    setViewportWidth(1440)
+    setViewportWidth(1920)
   })
 
   it('renders the classification, stats and sender columns from the automation data', () => {
@@ -157,13 +157,13 @@ describe('AutomationsTable', () => {
     expect(at('Failed')).toBeLessThan(at('Exited'))
   })
 
-  it('keeps name, status, enrolled and actions on a phone width and drops the secondary columns', () => {
+  it('keeps name, status and actions on a phone width and drops the secondary columns', () => {
     setViewportWidth(390)
     renderTable()
 
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
-    for (const kept of ['Name', 'Status', 'Enrolled', 'Actions']) expect(headers).toContain(kept)
-    for (const dropped of ['Trigger', 'List', 'Sender', 'Completed', 'Failed', 'Exited', 'Updated'])
+    for (const kept of ['Name', 'Status', 'Actions']) expect(headers).toContain(kept)
+    for (const dropped of ['Trigger', 'List', 'Sender', 'Enrolled', 'Active', 'Completed', 'Failed', 'Exited', 'Updated'])
       expect(headers).not.toContain(dropped)
   })
 

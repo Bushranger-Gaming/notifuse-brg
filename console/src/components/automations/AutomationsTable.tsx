@@ -254,32 +254,34 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     </Space>
   )
 
+  // Column budget: at 1440 px the content area is about 1140 px wide, and the columns shown there
+  // (expand, name, status, trigger, list, enrolled, active, actions) add up to about 1120, so the
+  // table fits without scrolling. The other stats, sender and updated join from 1600 px (xxl). No
+  // column is fixed: sticky cells over a scrolling table let the cells underneath show through.
   const columns: ColumnsType<Automation> = [
     {
       // Name carries the grouping underneath it (category, then tags), so the table needs no
-      // separate category and tags columns. Fixed left with a width: an ellipsis column with no
-      // width is squeezed to nothing when the table is wider than the page.
+      // separate category and tags columns.
       title: t`Name`,
       dataIndex: 'name',
       key: 'name',
-      width: 340,
-      fixed: 'left',
+      width: 320,
       render: (_: unknown, record: Automation) => (
-        <div className="min-w-0">
+        <div style={{ width: 296 }}>
           <Tooltip title={record.name} placement="topLeft">
-            <Text strong ellipsis className="block">
+            <Text strong ellipsis style={{ display: 'block', maxWidth: 296 }}>
               {record.name}
             </Text>
           </Tooltip>
           {(record.category || (record.tags || []).length > 0) && (
-            <Space size={4} wrap className="mt-1">
+            <div className="mt-1 flex flex-wrap gap-1">
               {record.category && <Tag className="m-0">{record.category}</Tag>}
               {(record.tags || []).map((tag) => (
                 <Tag key={tag} color="geekblue" className="m-0">
                   {tag}
                 </Tag>
               ))}
-            </Space>
+            </div>
           )}
         </div>
       )
@@ -294,14 +296,14 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     {
       title: t`Trigger`,
       key: 'trigger',
-      width: 220,
+      width: 200,
       responsive: ['md'],
       render: (_: unknown, record: Automation) => triggerDisplay(record)
     },
     {
       title: t`List`,
       key: 'list',
-      width: 170,
+      width: 160,
       ellipsis: true,
       responsive: ['lg'],
       render: (_: unknown, record: Automation) => listName(record)
@@ -313,7 +315,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
             key: 'sender',
             width: 200,
             ellipsis: true,
-            responsive: ['xl'],
+            responsive: ['xxl'],
             render: (_: unknown, record: Automation) => automationSender(record, templates, senders)
           } as ColumnsType<Automation>[number]
         ]
@@ -321,16 +323,17 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     {
       title: t`Enrolled`,
       key: 'enrolled',
-      width: 90,
+      width: 80,
       align: 'right',
+      responsive: ['sm'],
       render: (_: unknown, record: Automation) => record.stats?.enrolled ?? 0
     },
     {
       title: t`Active`,
       key: 'active',
-      width: 80,
+      width: 70,
       align: 'right',
-      responsive: ['sm'],
+      responsive: ['lg'],
       render: (_: unknown, record: Automation) => activeCount(record.stats)
     },
     {
@@ -338,37 +341,36 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       key: 'completed',
       width: 100,
       align: 'right',
-      responsive: ['md'],
+      responsive: ['xxl'],
       render: (_: unknown, record: Automation) => record.stats?.completed ?? 0
     },
     {
       title: t`Failed`,
       key: 'failed',
-      width: 80,
+      width: 70,
       align: 'right',
-      responsive: ['md'],
+      responsive: ['xxl'],
       render: (_: unknown, record: Automation) => record.stats?.failed ?? 0
     },
     {
       title: t`Exited`,
       key: 'exited',
-      width: 80,
+      width: 70,
       align: 'right',
-      responsive: ['lg'],
+      responsive: ['xxl'],
       render: (_: unknown, record: Automation) => record.stats?.exited ?? 0
     },
     {
       title: t`Updated`,
       key: 'updated_at',
       width: 120,
-      responsive: ['lg'],
+      responsive: ['xxl'],
       render: (_: unknown, record: Automation) => dayjs(record.updated_at).fromNow()
     },
     {
       title: t`Actions`,
       key: 'actions',
       width: 150,
-      fixed: 'right',
       render: (_: unknown, record: Automation) => rowActions(record)
     }
   ]
