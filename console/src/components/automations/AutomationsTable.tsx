@@ -10,7 +10,8 @@ import { automationApi } from '../../services/api/automation'
 import type {
   Automation,
   AutomationStatus,
-  AutomationNodeStats
+  AutomationNodeStats,
+  AutomationStats
 } from '../../services/api/automation'
 import type { UserPermissions, Sender } from '../../services/api/workspace'
 import type { List } from '../../services/api/list'
@@ -170,6 +171,13 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
   // of dashes says nothing.
   const anySender = automations.some((a) => automationSender(a, templates, senders) !== undefined)
 
+  // activeCount derives the journeys still running: active, completed, exited and
+  // failed are the complete set of journey statuses (ContactAutomationStatus), and
+  // enrolled counts every journey ever started, so the active ones are exactly the
+  // remainder. The wire stats carry no active counter of their own.
+  const activeCount = (stats?: AutomationStats): number =>
+    stats ? stats.enrolled - stats.completed - stats.exited - stats.failed : 0
+
   const rowActions = (automation: Automation) => (
     <Space size="small">
       {(automation.status === 'draft' || automation.status === 'paused') && (
@@ -309,6 +317,13 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       render: (_: unknown, record: Automation) => record.stats?.enrolled ?? 0
     },
     {
+      title: t`Active`,
+      key: 'active',
+      width: 100,
+      align: 'right',
+      render: (_: unknown, record: Automation) => activeCount(record.stats)
+    },
+    {
       title: t`Completed`,
       key: 'completed',
       width: 110,
@@ -316,18 +331,18 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       render: (_: unknown, record: Automation) => record.stats?.completed ?? 0
     },
     {
-      title: t`Exited`,
-      key: 'exited',
-      width: 100,
-      align: 'right',
-      render: (_: unknown, record: Automation) => record.stats?.exited ?? 0
-    },
-    {
       title: t`Failed`,
       key: 'failed',
       width: 90,
       align: 'right',
       render: (_: unknown, record: Automation) => record.stats?.failed ?? 0
+    },
+    {
+      title: t`Exited`,
+      key: 'exited',
+      width: 100,
+      align: 'right',
+      render: (_: unknown, record: Automation) => record.stats?.exited ?? 0
     },
     {
       title: t`Updated`,

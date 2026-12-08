@@ -124,6 +124,26 @@ describe('AutomationsTable', () => {
     expect(screen.getByText('Kanga News <news@kanga.example>')).toBeInTheDocument()
   })
 
+  it('shows an Active column derived from the lifecycle counts, after Enrolled', () => {
+    // active, completed, exited and failed are the complete set of journey statuses
+    // (ContactAutomationStatus), and enrolled counts every journey ever started, so
+    // the journeys still running are exactly the remainder.
+    renderTable({
+      automations: [makeAutomation({ stats: { enrolled: 12, completed: 5, exited: 2, failed: 1 } })]
+    })
+
+    expect(screen.getByText('4')).toBeInTheDocument()
+
+    // The plan's column order: Active sits with the stats, and Exited stays after
+    // Failed.
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
+    const at = (title: string) => headers.indexOf(title)
+    expect(at('Enrolled')).toBeGreaterThan(-1)
+    expect(at('Active')).toBeGreaterThan(at('Enrolled'))
+    expect(at('Active')).toBeLessThan(at('Completed'))
+    expect(at('Failed')).toBeLessThan(at('Exited'))
+  })
+
   it('omits the sender column when no automation resolves a sender', () => {
     renderTable({
       automations: [makeAutomation({ nodes: [] })]
