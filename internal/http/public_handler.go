@@ -109,8 +109,72 @@ func (h *NotificationCenterHandler) handleGetPreferences(w http.ResponseWriter, 
 		return
 	}
 
+	h.scopePreferencesToUnsubscribeLink(r, &req, response)
+
 	// Write the response
 	writeJSON(w, http.StatusOK, response)
+}
+
+// scopePreferencesToUnsubscribeLink strips everything but the list an unsubscribe
+// link names out of a preferences answer. Lists are private per brand and partner: a
+// player unsubscribing from one email must not be shown - must not even be told, by
+// this API - which others they are on. The SPA hides the rest of the page, but the
+// enforcement is here, so a scoped request cannot read the other lists no matter what
+// asks with the link's parameters.
+//
+// A link that names no list (an unsubscribe action without lid) is scoped to nothing:
+// it may end every subscription (UnsubscribeFromListsRequest.All), so it may not show
+// them. Any other action - a preferences link, a tracking link, the double opt-in
+// confirmation - keeps the full answer the general page is built from.
+func (h *NotificationCenterHandler) scopePreferencesToUnsubscribeLink(r *http.Request, req *domain.NotificationCenterRequest, resp *domain.ContactPreferencesResponse) {
+	if req.Action != domain.NotificationCenterActionUnsubscribe &&
+		req.Action != domain.NotificationCenterActionConfirmUnsubscribe {
+		return
+	}
+
+	if req.ListID == "" {
+		resp.PublicLists = nil
+		resp.ContactLists = nil
+		if resp.Contact != nil {
+			resp.Contact.ContactLists = nil
+		}
+		return
+	}
+
+	public := make([]*domain.List, 0, len(resp.PublicLists))
+	for _, list := range resp.PublicLists {
+		if list.ID == req.ListID {
+			public = append(public, list)
+		}
+	}
+	resp.PublicLists = public
+
+	// Rows in any status stay: the page reads them to tell an active subscription
+	// from a pending one, and to recognize an already-unsubscribed contact.
+	rows := make([]*domain.ContactList, 0, len(resp.ContactLists))
+	for _, row := range resp.ContactLists {
+		if row.ListID == req.ListID {
+			rows = append(rows, row)
+		}
+	}
+	resp.ContactLists = rows
+	if resp.Contact != nil {
+		// The contact object carries the same rows, and would leak them unfiltered
+		resp.Contact.ContactLists = rows
+	}
+
+	// Name the list even when it is private and the contact has no row on it (a
+	// deleted list has no name left to give, and the page falls back to the link's
+	// own lname parameter).
+	for _, list := range public {
+		if list.ID == req.ListID {
+			resp.UnsubscribeList = list
+			return
+		}
+	}
+	if list, err := h.listService.GetListByID(r.Context(), req.WorkspaceID, req.ListID); err == nil {
+		resp.UnsubscribeList = list
+	}
 }
 
 func (h *NotificationCenterHandler) handleUpdatePreferences(w http.ResponseWriter, r *http.Request) {
@@ -356,7 +420,7 @@ func carriesOneClickToken(contentType string, body []byte) bool {
 
 // oneClickConfirmationAction is the notification center action a GET on the one-click
 // URL lands on: the page names the list and unsubscribes only when the visitor clicks.
-const oneClickConfirmationAction = "confirm_unsubscribe"
+const oneClickConfirmationAction = domain.NotificationCenterActionConfirmUnsubscribe
 
 // redirectOneClickToConfirmation answers a GET or HEAD on the List-Unsubscribe URL. Mail
 // clients open that URL in a browser instead of POSTing whenever they do not offer

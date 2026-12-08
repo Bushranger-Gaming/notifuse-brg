@@ -10,6 +10,16 @@ import (
 
 //go:generate mockgen -destination mocks/mock_notification_center_service.go -package mocks github.com/Notifuse/notifuse/internal/domain NotificationCenterService
 
+// Notification-center URL actions an unsubscribe link can carry: the in-body
+// unsubscribe link (action=unsubscribe, built by BuildTemplateData) and the page a
+// GET on the List-Unsubscribe one-click URL is redirected to
+// (action=confirm_unsubscribe, see the /unsubscribe-oneclick handler). Both name one
+// list (lid) - or none, for a link that unsubscribes from everything.
+const (
+	NotificationCenterActionUnsubscribe        = "unsubscribe"
+	NotificationCenterActionConfirmUnsubscribe = "confirm_unsubscribe"
+)
+
 type NotificationCenterService interface {
 	// GetContactPreferences returns public lists and notifications for a contact
 	GetContactPreferences(ctx context.Context, workspaceID string, email string, emailHMAC string) (*ContactPreferencesResponse, error)
@@ -57,6 +67,12 @@ type ContactPreferencesResponse struct {
 	ContactLists []*ContactList `json:"contact_lists"`
 	LogoURL      string         `json:"logo_url"`
 	WebsiteURL   string         `json:"website_url"`
+	// UnsubscribeList names the one list an unsubscribe link is about, when the
+	// preferences were requested from that link (the /preferences handler scopes
+	// the answer to it). It is set for a private list too, and for one the
+	// contact has no row on: the link introduced the contact to that list, so its
+	// name is theirs to see - and nothing else about it is exposed here.
+	UnsubscribeList *List `json:"unsubscribe_list,omitempty"`
 	// Tracking tells the widget what the workspace tracks and what is tracked
 	// for this contact now, which for an unknown consent depends on the
 	// workspace. The recorded consent itself is on Contact.
