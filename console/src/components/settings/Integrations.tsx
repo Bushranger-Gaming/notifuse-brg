@@ -80,6 +80,8 @@ import { v4 as uuidv4 } from 'uuid'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { DestinationThrottleFields } from './DestinationThrottleFields'
 import { DestinationSlowdownsList } from './DestinationSlowdowns'
+import { SenderGroupsTable } from './SenderGroupsTable'
+import { SENDER_NOTE_MAX_LENGTH, senderNotesToSave } from './senderGroups'
 import {
   useActiveSlowdowns,
   useDestinationGroupLabel,
@@ -424,18 +426,7 @@ const EmailIntegration = ({
         <Descriptions.Item label={t`Name`}>{integration.name}</Descriptions.Item>
         <Descriptions.Item label={t`Senders`}>
           {provider.senders && provider.senders.length > 0 ? (
-            <div>
-              {provider.senders.map((sender, index) => (
-                <div key={sender.id || index} className="mb-1">
-                  {sender.name} &lt;{sender.email}&gt;
-                  {sender.is_default && (
-                    <Tag variant="filled" color="blue" className="!ml-2">
-                      {t`Default`}
-                    </Tag>
-                  )}
-                </div>
-              ))}
-            </div>
+            <SenderGroupsTable senders={provider.senders} />
           ) : (
             <span>{t`No senders configured`}</span>
           )}
@@ -804,6 +795,9 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   // Edit an existing sender
   const editSender = (index: number) => {
     const sender = senders[index]
+    // Cleared first: a sender without a route or a purpose has no such key, and setFieldsValue
+    // would leave the ones of the sender edited before it in the fields.
+    senderForm.resetFields()
     senderForm.setFieldsValue(sender)
     setEditingSenderIndex(index)
     setSenderFormVisible(true)
@@ -839,17 +833,23 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
       const needsDefault =
         newSenders.length === 0 || !newSenders.some((sender) => sender.is_default)
 
+      // The route and purpose are trimmed and left out when empty, as the server stores them.
+      const { route, purpose, ...required } = values
+      const notes = senderNotesToSave({ route, purpose })
+
       if (editingSenderIndex !== null) {
         // Update existing sender
         newSenders[editingSenderIndex] = {
-          ...values,
+          ...required,
+          ...notes,
           id: newSenders[editingSenderIndex].id || uuidv4(),
           is_default: newSenders[editingSenderIndex].is_default || needsDefault
         }
       } else {
         // Add new sender
         newSenders.push({
-          ...values,
+          ...required,
+          ...notes,
           id: uuidv4(),
           is_default: needsDefault
         })
@@ -2821,6 +2821,16 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
             rules={[{ required: true, message: 'Name is required' }]}
           >
             <Input placeholder="Sender Name" disabled={!isOwner} />
+          </Form.Item>
+          <Form.Item
+            name="route"
+            label={t`Leaves through`}
+            extra={t`Free text, e.g. Postal, mail-dispatch.org`}
+          >
+            <Input maxLength={SENDER_NOTE_MAX_LENGTH} disabled={!isOwner} />
+          </Form.Item>
+          <Form.Item name="purpose" label={t`Used for`} extra={t`What this sender is for`}>
+            <Input maxLength={SENDER_NOTE_MAX_LENGTH} disabled={!isOwner} />
           </Form.Item>
         </Form>
       </Modal>

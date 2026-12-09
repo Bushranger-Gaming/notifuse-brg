@@ -1019,3 +1019,234 @@ describe('Integrations — active slowdowns', () => {
     expect(screen.queryByRole('button', { name: /^Clear/ })).not.toBeInTheDocument()
   })
 })
+
+describe('Integrations — senders on the card', () => {
+  const kangaSenders = [
+    {
+      id: 'sender_promo',
+      email: 'promo@kangapokies1.com',
+      name: 'Kanga',
+      is_default: true,
+      route: 'UniOne EU1',
+      purpose: "Kanga's official domain"
+    },
+    {
+      id: 'sender_rr',
+      email: 'hi@mail.royalreels.com',
+      name: 'Royal Reels',
+      is_default: false,
+      route: 'Postal, mail-dispatch.org',
+      purpose: 'Old-brand domains for archive players'
+    },
+    {
+      id: 'sender_tp',
+      email: 'hi@mail.thepokies.com',
+      name: 'The Pokies',
+      is_default: false,
+      route: 'Postal, mail-dispatch.org',
+      purpose: 'Old-brand domains for archive players'
+    },
+    { id: 'sender_plain', email: 'plain@example.com', name: 'Plain', is_default: false }
+  ]
+
+  // The senders table inside the card's "Senders" row.
+  const sendersTable = async () => {
+    await screen.findByText('Senders')
+    return screen.findByTestId('sender-groups')
+  }
+  // The card's descriptions are a table too, so a row is told by antd's own class, not by its tbody.
+  const bodyRowsOf = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole('row')
+      .filter((row) => row.classList.contains('ant-table-row'))
+
+  it('groups the senders into rows by where they leave through and what they are used for', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration({ senders: kangaSenders })] })
+
+    const table = await sendersTable()
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Sender', 'Leaves through', 'Used for'])
+    const rows = bodyRowsOf(table)
+    expect(rows).toHaveLength(3)
+
+    expect(within(rows[0]).getByText('Kanga <promo@kangapokies1.com>')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('UniOne EU1')).toBeInTheDocument()
+    expect(within(rows[0]).getByText("Kanga's official domain")).toBeInTheDocument()
+
+    expect(within(rows[1]).getByText('Royal Reels <hi@mail.royalreels.com>')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('The Pokies <hi@mail.thepokies.com>')).toBeInTheDocument()
+    expect(within(rows[1]).getAllByText('Postal, mail-dispatch.org')).toHaveLength(1)
+
+    // The senders nobody described are the last row, with an em dash in both text columns.
+    expect(within(rows[2]).getByText('Plain <plain@example.com>')).toBeInTheDocument()
+    expect(within(rows[2]).getAllByText('\u2014')).toHaveLength(2)
+  })
+
+  it('still marks the default sender', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration({ senders: kangaSenders })] })
+
+    const table = within(await sendersTable())
+    expect(table.getByText('Kanga <promo@kangapokies1.com>').closest('.ant-tag')).toHaveTextContent(
+      'Default'
+    )
+    expect(table.getAllByText('Default')).toHaveLength(1)
+  })
+
+  it('shows senders saved before the fields existed as one undescribed row', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration()] })
+
+    const rows = bodyRowsOf(await sendersTable())
+    expect(rows).toHaveLength(1)
+    expect(within(rows[0]).getByText('Acme <hello@example.com>')).toBeInTheDocument()
+    expect(within(rows[0]).getAllByText('\u2014')).toHaveLength(2)
+  })
+
+  it('says so when the integration has no sender', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration({ senders: [] })] })
+
+    expect(await screen.findByText('No senders configured')).toBeInTheDocument()
+    expect(screen.queryByTestId('sender-groups')).not.toBeInTheDocument()
+  })
+})
+
+describe('Integrations — route and purpose of a sender', () => {
+  const twoSenders = () =>
+    sendgridIntegration({
+      senders: [
+        {
+          id: 'sender_1',
+          email: 'promo@example.com',
+          name: 'Promo',
+          is_default: true,
+          route: 'UniOne EU1',
+          purpose: 'Official domain'
+        },
+        { id: 'sender_2', email: 'old@example.com', name: 'Old', is_default: false }
+      ]
+    })
+
+  const drawer = () => document.querySelector('.ant-drawer') as HTMLElement
+  // The sender form is the antd modal; role and name cannot pick it out, because the test setup
+  // gives every dialog the same id for its title.
+  const senderModal = () => document.querySelector('.ant-modal') as HTMLElement
+
+  // The pencil of the drawer's sender row with this address.
+  const editSenderButton = (email: string) =>
+    (within(drawer()).getByText(email).closest('tr') as HTMLElement)
+      .querySelector('[data-icon="pen-to-square"]')
+      ?.closest('button') as HTMLElement
+
+  const openSender = async (
+    user: ReturnType<typeof userEvent.setup>,
+    email: string
+  ): Promise<HTMLElement> => {
+    await user.click(editSenderButton(email))
+    await screen.findByText('Edit Sender')
+    return senderModal()
+  }
+
+  const saveSender = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(within(senderModal()).getByRole('button', { name: 'Save' }))
+  }
+
+  it('asks for both in the sender form, with a line of help each', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'promo@example.com'))
+
+    expect(modal.getByLabelText('Leaves through')).toHaveValue('UniOne EU1')
+    expect(modal.getByLabelText('Used for')).toHaveValue('Official domain')
+    expect(modal.getByText('Free text, e.g. Postal, mail-dispatch.org')).toBeInTheDocument()
+    expect(modal.getByText('What this sender is for')).toBeInTheDocument()
+    expect(modal.getByLabelText('Leaves through')).toHaveAttribute('maxlength', '200')
+    expect(modal.getByLabelText('Used for')).toHaveAttribute('maxlength', '200')
+  })
+
+  it('does not carry the texts of one sender into the form of the next', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    await openSender(user, 'promo@example.com')
+    await user.click(within(senderModal()).getByRole('button', { name: 'Cancel' }))
+    const modal = within(await openSender(user, 'old@example.com'))
+
+    expect(modal.getByLabelText('Leaves through')).toHaveValue('')
+    expect(modal.getByLabelText('Used for')).toHaveValue('')
+  })
+
+  it('saves what was typed with the integration, trimmed', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'old@example.com'))
+    await user.type(modal.getByLabelText('Leaves through'), '  Postal, mail-dispatch.org ')
+    await user.type(modal.getByLabelText('Used for'), 'Archive players')
+    await saveSender(user)
+    await user.click(within(drawer()).getByRole('button', { name: 'Save' }))
+
+    const senders = (await savedProvider()).senders
+    expect(senders).toEqual([
+      {
+        id: 'sender_1',
+        email: 'promo@example.com',
+        name: 'Promo',
+        is_default: true,
+        route: 'UniOne EU1',
+        purpose: 'Official domain'
+      },
+      {
+        id: 'sender_2',
+        email: 'old@example.com',
+        name: 'Old',
+        is_default: false,
+        route: 'Postal, mail-dispatch.org',
+        purpose: 'Archive players'
+      }
+    ])
+  })
+
+  it('leaves both out of a sender that has none, so it saves as it did before', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'old@example.com'))
+    await user.type(modal.getByLabelText('Used for'), '   ')
+    await saveSender(user)
+    await user.click(within(drawer()).getByRole('button', { name: 'Save' }))
+
+    const old = (await savedProvider()).senders.find((sender) => sender.id === 'sender_2')
+    expect(old).toEqual({ id: 'sender_2', email: 'old@example.com', name: 'Old', is_default: false })
+    expect(Object.keys(old ?? {})).not.toContain('route')
+    expect(Object.keys(old ?? {})).not.toContain('purpose')
+  })
+
+  it('clears a text that was emptied', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'promo@example.com'))
+    await user.clear(modal.getByLabelText('Leaves through'))
+    await saveSender(user)
+    await user.click(within(drawer()).getByRole('button', { name: 'Save' }))
+
+    const promo = (await savedProvider()).senders.find((sender) => sender.id === 'sender_1')
+    expect(promo).toEqual({
+      id: 'sender_1',
+      email: 'promo@example.com',
+      name: 'Promo',
+      is_default: true,
+      purpose: 'Official domain'
+    })
+  })
+
+  it('keeps the actions of the edit drawer: default, edit and delete', async () => {
+    await openEditDrawer(twoSenders())
+
+    const rowOf = (email: string) =>
+      within(editSenderButton(email).closest('tr') as HTMLElement)
+    // A sender that is not the default can be made it, edited and deleted.
+    expect(rowOf('old@example.com').getAllByRole('button')).toHaveLength(3)
+    // The default sender is edited or deleted; it carries the Default badge instead of the button.
+    expect(rowOf('promo@example.com').getAllByRole('button')).toHaveLength(2)
+    expect(rowOf('promo@example.com').getByText('Default')).toBeInTheDocument()
+  })
+})

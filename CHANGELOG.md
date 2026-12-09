@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [46.2] - 2026-12-09
+
+- **Feature**: The senders of an email integration can carry two optional notes, `route` ("Leaves through", for example `Postal, mail-dispatch.org`) and `purpose` ("Used for", for example `Kanga's official domain`), free text of at most 200 characters, trimmed and left out of the stored sender when empty. They are sent with the integration's provider on `workspaces.createIntegration` and `workspaces.updateIntegration` like the rest of the sender (an update replaces the whole senders list, so a sender sent without them has them cleared), and nothing reads them to send. They live inside the integration's JSON document, so no migration is needed, and senders saved before the fields existed load and save unchanged. An over-long note is refused with a 400.
+
+- **Feature**: The console's integrations page shows the senders of an email integration as a table with the columns Sender, Leaves through and Used for. Senders that share both texts are one row, listed as wrapping chips, in the order they first appear; the senders with neither text come last, under an em dash. The sender form gains the two inputs, and the add, edit, delete and default actions stay in the integration's edit drawer.
+
 ## [46.1] - 2026-12-09
 
 - **Feature**: An automation email step can be marked high priority, with `"priority": "high"` in the step's config (absent or `"normal"` is the step as it was; any other value is refused when the automation is saved, and no migration is needed). Its emails are queued with priority 3 instead of 5. The worker already takes the lowest priority number first within an integration, oldest first within a priority, so a welcome or verification email from such a step goes ahead of every broadcast and automation email waiting in the queue, instead of behind a campaign's backlog. It works with the destination throttle as any row does: a high priority email whose destination group has no place left stays queued, uncounted as an attempt, and does not hold back the other groups; it is the first of its group when the window opens. Broadcasts are unchanged, and a steady stream of high priority emails goes ahead of the rest for as long as it lasts.

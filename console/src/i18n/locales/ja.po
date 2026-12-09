@@ -365,15 +365,15 @@ msgstr "{language}コードをクリップボードにコピーしました"
 msgid "{leafCount, plural, one {# condition} other {# conditions}}"
 msgstr "{leafCount, plural, one {#件の条件} other {#件の条件}}"
 
-#: src/components/settings/Integrations.tsx:184
+#: src/components/settings/Integrations.tsx:186
 msgid "{limit} emails per {period} for each destination"
 msgstr "宛先ごとに{period}あたり{limit}通"
 
-#: src/components/settings/Integrations.tsx:183
+#: src/components/settings/Integrations.tsx:185
 msgid "{limit} emails per {period} for each destination, except {ownLimits}"
 msgstr "宛先ごとに{period}あたり{limit}通、ただし{ownLimits}"
 
-#: src/components/settings/Integrations.tsx:185
+#: src/components/settings/Integrations.tsx:187
 msgid "{limit} emails per {period} in total"
 msgstr "合計で{period}あたり{limit}通"
 
@@ -787,7 +787,7 @@ msgstr "アクティブフィルター"
 #~ msgid "Active Sessions"
 #~ msgstr ""
 
-#: src/components/settings/Integrations.tsx:525
+#: src/components/settings/Integrations.tsx:516
 msgid "Active slowdowns"
 msgstr "有効な速度低下"
 
@@ -1172,7 +1172,7 @@ msgstr "すべてのディメンションを選択済み"
 msgid "All emails have been sent."
 msgstr "すべてのメールが送信されました。"
 
-#: src/components/settings/Integrations.tsx:474
+#: src/components/settings/Integrations.tsx:465
 msgid "All marketing emails (broadcasts, campaigns) will be sent through this provider from now on."
 msgstr "今後、すべてのマーケティングメール (ブロードキャスト、キャンペーン) はこのプロバイダーを通じて送信されます。"
 
@@ -1190,7 +1190,7 @@ msgstr "全辺"
 msgid "All time"
 msgstr "全期間"
 
-#: src/components/settings/Integrations.tsx:493
+#: src/components/settings/Integrations.tsx:484
 msgid "All transactional emails (notifications, password resets, etc.) will be sent through this provider from now on."
 msgstr "今後、すべてのトランザクションメール (通知、パスワードリセットなど) はこのプロバイダーを通じて送信されます。"
 
@@ -1241,7 +1241,7 @@ msgstr "互換性向上のため、常にフォールバックフォントを指
 msgid "Always set to the specified value"
 msgstr "常に指定した値を設定"
 
-#: src/components/settings/Integrations.tsx:257
+#: src/components/settings/Integrations.tsx:259
 msgid "Amazon SES (inbound-smtp.<region>.amazonaws.com, in a region that supports email receiving)"
 msgstr "Amazon SES (inbound-smtp.<region>.amazonaws.com、メール受信に対応したリージョン)"
 
@@ -2122,7 +2122,7 @@ msgstr "左下"
 msgid "Bottom Right"
 msgstr "右下"
 
-#: src/components/settings/Integrations.tsx:302
+#: src/components/settings/Integrations.tsx:304
 msgid "bounce"
 msgstr "バウンス"
 
@@ -2498,11 +2498,11 @@ msgstr "キャンペーン"
 #: src/components/settings/EditPermissionsDrawer.tsx:101
 #: src/components/settings/Integrations.tsx:2669
 #: src/components/settings/Integrations.tsx:2800
-#: src/components/settings/Integrations.tsx:2835
-#: src/components/settings/Integrations.tsx:2882
-#: src/components/settings/Integrations.tsx:2930
-#: src/components/settings/Integrations.tsx:2977
-#: src/components/settings/Integrations.tsx:3014
+#: src/components/settings/Integrations.tsx:2845
+#: src/components/settings/Integrations.tsx:2892
+#: src/components/settings/Integrations.tsx:2940
+#: src/components/settings/Integrations.tsx:2987
+#: src/components/settings/Integrations.tsx:3024
 #: src/components/settings/SystemSettingsDrawer.tsx:176
 #: src/components/settings/WebhookCard.tsx:430
 #: src/components/settings/WebhookCard.tsx:450
@@ -2840,7 +2840,7 @@ msgstr "クリック率"
 msgid "Click Rate"
 msgstr "クリック率"
 
-#: src/components/settings/Integrations.tsx:277
+#: src/components/settings/Integrations.tsx:279
 msgid "Click Register Webhooks to set up reply forwarding, then point your domain's MX records at {mxTarget}."
 msgstr "「Webhookを登録」をクリックして返信転送を設定し、ドメインのMXレコードを{mxTarget}に向けてください。"
 
@@ -3076,7 +3076,7 @@ msgstr "苦情メール"
 msgid "Complained"
 msgstr "苦情報告済み"
 
-#: src/components/settings/Integrations.tsx:306
+#: src/components/settings/Integrations.tsx:308
 msgid "complaint"
 msgstr "苦情"
 
@@ -3257,7 +3257,7 @@ msgstr "外部サービスを接続・管理"
 #~ msgid "Connect Notifuse to more than 8,000 apps with Zapier"
 #~ msgstr "Zapierを使ってNotifuseを8,000以上のアプリと連携"
 
-#: src/components/settings/Integrations.tsx:3003
+#: src/components/settings/Integrations.tsx:3013
 #: src/components/settings/ZapierSettings.tsx:288
 msgid "Connect Zapier"
 msgstr "Zapierを接続"
@@ -4344,7 +4344,7 @@ msgstr "デフォルト"
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:232
 #: src/components/integrations/LLMIntegration.tsx:228
-#: src/components/settings/Integrations.tsx:433
+#: src/components/settings/SenderGroupsTable.tsx:43
 msgid "Default"
 msgstr "デフォルト"
 
@@ -4413,7 +4413,7 @@ msgstr "遅延"
 #: src/components/file_manager/fileManager.tsx:778
 #: src/components/file_manager/fileManager.tsx:951
 #: src/components/segment/input.tsx:401
-#: src/components/settings/Integrations.tsx:403
+#: src/components/settings/Integrations.tsx:405
 #: src/components/settings/Integrations.tsx:1559
 #: src/components/settings/Integrations.tsx:1718
 #: src/components/settings/Integrations.tsx:1787
@@ -4613,7 +4613,7 @@ msgstr "この条件を削除しますか？"
 msgid "Delete this connection?"
 msgstr "この接続を削除しますか？"
 
-#: src/components/settings/Integrations.tsx:397
+#: src/components/settings/Integrations.tsx:399
 #: src/components/settings/Integrations.tsx:1553
 #: src/components/settings/Integrations.tsx:1712
 #: src/components/settings/Integrations.tsx:1781
@@ -4675,7 +4675,7 @@ msgstr "このWebhookを削除すると、これを作成したZapが動作し�
 msgid "Deliverability"
 msgstr "配信到達性"
 
-#: src/components/settings/Integrations.tsx:298
+#: src/components/settings/Integrations.tsx:300
 #: src/components/timeline/ContactTimeline.tsx:636
 msgid "delivered"
 msgstr "配信済み"
@@ -5112,7 +5112,7 @@ msgstr "編集"
 #: src/components/automations/UpsertAutomationDrawer.tsx:324
 #: src/components/blog/PostsTable.tsx:349
 #: src/components/email_builder/ui/ImportFontInput.tsx:218
-#: src/components/settings/Integrations.tsx:387
+#: src/components/settings/Integrations.tsx:389
 #: src/components/settings/Integrations.tsx:1543
 #: src/components/settings/Integrations.tsx:1702
 #: src/components/settings/Integrations.tsx:1771
@@ -5288,7 +5288,7 @@ msgstr "値を編集"
 msgid "Edit Webhook"
 msgstr "Webhookを編集"
 
-#: src/components/settings/Integrations.tsx:3003
+#: src/components/settings/Integrations.tsx:3013
 msgid "Edit Zapier connection"
 msgstr "Zapier接続を編集"
 
@@ -5499,7 +5499,7 @@ msgstr "メール:"
 msgid "Emails are being delivered. {0} still to go."
 msgstr "メールを配信中です。残り {0} 件。"
 
-#: src/components/settings/Integrations.tsx:181
+#: src/components/settings/Integrations.tsx:183
 msgid "Emails per {period} for each destination: {ownLimits}"
 msgstr "宛先ごとに{period}あたりのメール数: {ownLimits}"
 
@@ -5658,7 +5658,7 @@ msgstr "一意の英数字IDを入力"
 msgid "Enter a whole number of at least 1"
 msgstr "1以上の整数を入力してください"
 
-#: src/components/settings/Integrations.tsx:2848
+#: src/components/settings/Integrations.tsx:2858
 msgid "Enter an email address to receive a test email:"
 msgstr "テストメールを受け取るメールアドレスを入力:"
 
@@ -6454,7 +6454,7 @@ msgstr "グローバルフィードの更新に失敗しました: {0}"
 msgid "Failed to regenerate webhook secret"
 msgstr "Webhookシークレットの再生成に失敗しました"
 
-#: src/components/settings/Integrations.tsx:238
+#: src/components/settings/Integrations.tsx:240
 msgid "Failed to register webhooks"
 msgstr "Webhookの登録に失敗しました"
 
@@ -6568,7 +6568,7 @@ msgstr "テストメールの送信に失敗しました: {0}"
 msgid "Failed to send test webhook"
 msgstr "テストWebhookの送信に失敗しました"
 
-#: src/components/settings/Integrations.tsx:760
+#: src/components/settings/Integrations.tsx:751
 msgid "Failed to set default provider"
 msgstr "デフォルトプロバイダの設定に失敗しました"
 
@@ -6979,7 +6979,7 @@ msgstr "整形"
 #~ msgid "Forwards inbound replies to Notifuse so automations can stop when a contact replies (Exit on reply). Registering webhooks creates the Mailgun route; you must also point your domain's MX records at Mailgun."
 #~ msgstr ""
 
-#: src/components/settings/Integrations.tsx:263
+#: src/components/settings/Integrations.tsx:265
 msgid "Forwards inbound replies to Notifuse so automations can stop when a contact replies (Exit on reply). Registering webhooks creates the provider-side route; you must also point your domain's MX records at your email provider."
 msgstr "受信した返信をNotifuseへ転送し、コンタクトが返信したときにオートメーションを停止できるようにします (返信時に離脱)。Webhookを登録するとプロバイダー側のルートが作成されます。加えて、ドメインのMXレコードをメールプロバイダーに向ける必要があります。"
 
@@ -6992,6 +6992,10 @@ msgstr "{0}件のメールアドレスが見つかりました"
 #: src/components/blog/PostDrawer.tsx:292
 msgid "Found unsaved changes from {0}"
 msgstr "{0}からの未保存の変更が見つかりました"
+
+#: src/components/settings/Integrations.tsx:2828
+msgid "Free text, e.g. Postal, mail-dispatch.org"
+msgstr "自由入力。例: Postal, mail-dispatch.org"
 
 #: src/components/automations/AutomationCard.tsx:307
 #: src/components/automations/config/TriggerConfigForm.tsx:382
@@ -7716,7 +7720,7 @@ msgstr "ペイロード内で。"
 msgid "In-app / push message"
 msgstr "アプリ内 / プッシュメッセージ"
 
-#: src/components/settings/Integrations.tsx:271
+#: src/components/settings/Integrations.tsx:273
 msgid "inbound replies"
 msgstr "受信返信"
 
@@ -8191,7 +8195,7 @@ msgstr "詳細"
 msgid "Least recently updated"
 msgstr "最も長く更新されていない"
 
-#: src/components/settings/Integrations.tsx:712
+#: src/components/settings/Integrations.tsx:703
 msgid "Leave blank to keep the current value"
 msgstr "現在の値を維持するには空欄のままにしてください"
 
@@ -8223,6 +8227,11 @@ msgstr "空欄にすると、ブロードキャストのオーディエンスか
 #: src/components/settings/Integrations.tsx:2343
 msgid "Leave empty to use the one Notifuse manages for this integration."
 msgstr "空欄にすると、このインテグレーション用にNotifuseが管理しているものが使用されます。"
+
+#: src/components/settings/Integrations.tsx:2827
+#: src/components/settings/SenderGroupsTable.tsx:52
+msgid "Leaves through"
+msgstr "送信経路"
 
 #: src/components/timeline/ContactTimeline.tsx:618
 msgid "left"
@@ -8606,7 +8615,7 @@ msgstr "Webhook配信を読み込み中..."
 msgid "Loading webhook events..."
 msgstr "Webhookイベントを読み込み中..."
 
-#: src/components/settings/Integrations.tsx:287
+#: src/components/settings/Integrations.tsx:289
 msgid "Loading webhook status..."
 msgstr "Webhookステータスを読み込み中..."
 
@@ -8685,7 +8694,7 @@ msgstr "小文字"
 msgid "Magic code sent to your email"
 msgstr "マジックコードをメールに送信しました"
 
-#: src/components/settings/Integrations.tsx:258
+#: src/components/settings/Integrations.tsx:260
 msgid "Mailgun (mxa.mailgun.org / mxb.mailgun.org)"
 msgstr "Mailgun (mxa.mailgun.org / mxb.mailgun.org)"
 
@@ -8773,7 +8782,7 @@ msgstr "マーケティングキャンペーン: その下書き、A/Bバリエ�
 msgid "Marketing Email Provider Required"
 msgstr "マーケティングメールプロバイダーが必要です"
 
-#: src/components/settings/Integrations.tsx:449
+#: src/components/settings/Integrations.tsx:440
 msgid "Marketing Emails"
 msgstr "マーケティングメール"
 
@@ -9150,7 +9159,7 @@ msgstr "N/A"
 #: src/components/segment/button_upsert.tsx:442
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:125
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:154
-#: src/components/settings/Integrations.tsx:424
+#: src/components/settings/Integrations.tsx:426
 #: src/components/settings/Integrations.tsx:1575
 #: src/components/settings/Integrations.tsx:1734
 #: src/components/settings/Integrations.tsx:1801
@@ -9282,10 +9291,10 @@ msgstr "次回実行"
 #: src/components/messages/MessageHistoryTab.tsx:187
 #: src/components/messages/MessageHistoryTab.tsx:203
 #: src/components/settings/CustomFieldsConfiguration.tsx:214
-#: src/components/settings/Integrations.tsx:359
-#: src/components/settings/Integrations.tsx:401
-#: src/components/settings/Integrations.tsx:477
-#: src/components/settings/Integrations.tsx:496
+#: src/components/settings/Integrations.tsx:361
+#: src/components/settings/Integrations.tsx:403
+#: src/components/settings/Integrations.tsx:468
+#: src/components/settings/Integrations.tsx:487
 #: src/components/settings/Integrations.tsx:1557
 #: src/components/settings/Integrations.tsx:1716
 #: src/components/settings/Integrations.tsx:1785
@@ -9669,7 +9678,7 @@ msgstr "サンプル値がありません"
 msgid "No saved blocks yet"
 msgstr "保存されたブロックがまだありません"
 
-#: src/components/settings/Integrations.tsx:440
+#: src/components/settings/Integrations.tsx:431
 msgid "No senders configured"
 msgstr "差出人が設定されていません"
 
@@ -9781,8 +9790,8 @@ msgstr "通常"
 msgid "Not all visitors come with the same intent. This rate should be interpreted with caution as it includes all traffic regardless of purpose."
 msgstr "すべての訪問者が同じ意図を持っているわけではありません。この率は目的を問わずすべてのトラフィックを含むため、解釈には注意が必要です。"
 
-#: src/components/settings/Integrations.tsx:459
-#: src/components/settings/Integrations.tsx:465
+#: src/components/settings/Integrations.tsx:450
+#: src/components/settings/Integrations.tsx:456
 msgid "Not assigned"
 msgstr "未割り当て"
 
@@ -11255,7 +11264,7 @@ msgstr "この連絡先を再有効化しますか？"
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "再有効化にはリストと連絡先への書き込み権限が必要です"
 
-#: src/components/settings/Integrations.tsx:367
+#: src/components/settings/Integrations.tsx:369
 msgid "Re-register"
 msgstr "再登録"
 
@@ -11603,12 +11612,12 @@ msgstr "リージョン"
 msgid "Regional (~11km precision)"
 msgstr "地域レベル (約11kmの精度)"
 
-#: src/components/settings/Integrations.tsx:318
-#: src/components/settings/Integrations.tsx:367
+#: src/components/settings/Integrations.tsx:320
+#: src/components/settings/Integrations.tsx:369
 msgid "Register Webhooks"
 msgstr "Webhookを登録"
 
-#: src/components/settings/Integrations.tsx:355
+#: src/components/settings/Integrations.tsx:357
 msgid "Register webhooks?"
 msgstr "Webhookを登録しますか？"
 
@@ -11744,7 +11753,7 @@ msgstr "Y軸で繰り返し"
 msgid "Replied"
 msgstr "返信あり"
 
-#: src/components/settings/Integrations.tsx:276
+#: src/components/settings/Integrations.tsx:278
 msgid "Reply forwarding is set up. Inbound replies also require your domain's MX records to point at {mxTarget}."
 msgstr "返信転送が設定されました。受信返信には、ドメインのMXレコードが{mxTarget}を指している必要もあります。"
 
@@ -12160,10 +12169,10 @@ msgstr "サンドボックスモード"
 #: src/components/settings/CustomFieldsConfiguration.tsx:293
 #: src/components/settings/Integrations.tsx:2672
 #: src/components/settings/Integrations.tsx:2803
-#: src/components/settings/Integrations.tsx:2890
-#: src/components/settings/Integrations.tsx:2938
-#: src/components/settings/Integrations.tsx:2985
-#: src/components/settings/Integrations.tsx:3021
+#: src/components/settings/Integrations.tsx:2900
+#: src/components/settings/Integrations.tsx:2948
+#: src/components/settings/Integrations.tsx:2995
+#: src/components/settings/Integrations.tsx:3031
 #: src/components/settings/SystemSettingsDrawer.tsx:245
 #: src/components/settings/WebhooksSettings.tsx:253
 #: src/components/templates/CreateTemplateDrawer.tsx:689
@@ -12855,7 +12864,7 @@ msgstr "テストを送信"
 
 #: src/components/broadcasts/SendVariationTestModal.tsx:88
 #: src/components/broadcasts/SendVariationTestModal.tsx:102
-#: src/components/settings/Integrations.tsx:2844
+#: src/components/settings/Integrations.tsx:2854
 #: src/components/templates/SendTemplateModal.tsx:263
 #: src/components/templates/SendTemplateModal.tsx:277
 #: src/pages/BroadcastsPage.tsx:170
@@ -12870,6 +12879,7 @@ msgstr "SMTPリレーを使用してトランザクション通知を送信。�
 #: src/components/automations/AutomationsTable.tsx:330
 #: src/components/automations/config/EmailConfigForm.tsx:155
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:944
+#: src/components/settings/SenderGroupsTable.tsx:26
 #: src/components/templates/CreateTemplateDrawer.tsx:987
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1798
@@ -12887,7 +12897,7 @@ msgstr "送信者 {0}"
 msgid "Sender Name"
 msgstr "送信者名"
 
-#: src/components/settings/Integrations.tsx:425
+#: src/components/settings/Integrations.tsx:427
 #: src/components/settings/Integrations.tsx:2482
 msgid "Senders"
 msgstr "送信者"
@@ -12921,7 +12931,7 @@ msgstr ""
 msgid "Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails."
 msgstr "キュー内のブロードキャストや他のオートメーションメールより先に送信されます。ウェルカムメール、認証メール、その他の時間が重要なメールに使用してください。"
 
-#: src/components/settings/Integrations.tsx:519
+#: src/components/settings/Integrations.tsx:510
 msgid "Sends are spread randomly across the window."
 msgstr "送信はウィンドウ全体にランダムに分散されます。"
 
@@ -13038,7 +13048,7 @@ msgstr "セッション (前期間)"
 msgid "Sessions with less engaged time than this count as bounces."
 msgstr "これより短いエンゲージメント時間のセッションはバウンスとして数えられます。"
 
-#: src/components/settings/Integrations.tsx:757
+#: src/components/settings/Integrations.tsx:748
 msgid "Set as default marketing email provider"
 msgstr "デフォルトのマーケティングメールプロバイダーに設定"
 
@@ -13046,15 +13056,15 @@ msgstr "デフォルトのマーケティングメールプロバイダーに設
 msgid "Set as default sender"
 msgstr "デフォルトの送信者に設定"
 
-#: src/components/settings/Integrations.tsx:757
+#: src/components/settings/Integrations.tsx:748
 msgid "Set as default transactional email provider"
 msgstr "デフォルトのトランザクションメールプロバイダーに設定"
 
-#: src/components/settings/Integrations.tsx:473
+#: src/components/settings/Integrations.tsx:464
 msgid "Set as marketing email provider?"
 msgstr "マーケティングメールプロバイダーに設定しますか？"
 
-#: src/components/settings/Integrations.tsx:492
+#: src/components/settings/Integrations.tsx:483
 msgid "Set as transactional email provider?"
 msgstr "トランザクションメールプロバイダーに設定しますか？"
 
@@ -14129,7 +14139,7 @@ msgstr "キーワード"
 
 #: src/components/broadcasts/GlobalFeedSettings.tsx:122
 #: src/components/broadcasts/RecipientFeedSettings.tsx:130
-#: src/components/settings/Integrations.tsx:410
+#: src/components/settings/Integrations.tsx:412
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:104
 #: src/components/web_analytics/tabs/FiltersTab.tsx:127
 #: src/pages/TransactionalNotificationsPage.tsx:189
@@ -14169,7 +14179,7 @@ msgstr "ここではテスト配信を利用できません。Zapierのフック
 msgid "Test duration (hours)"
 msgstr "テスト期間（時間）"
 
-#: src/components/settings/Integrations.tsx:2830
+#: src/components/settings/Integrations.tsx:2840
 msgid "Test Email Provider"
 msgstr "メールプロバイダーをテスト"
 
@@ -14592,7 +14602,7 @@ msgstr "このアカウントはすでに別のシングルサインオンのID�
 #: src/components/blog/DeletePostModal.tsx:36
 #: src/components/contacts/DeleteContactModal.tsx:54
 #: src/components/settings/DeleteWorkspace.tsx:45
-#: src/components/settings/Integrations.tsx:398
+#: src/components/settings/Integrations.tsx:400
 #: src/components/settings/Integrations.tsx:1554
 #: src/components/settings/Integrations.tsx:1713
 #: src/components/settings/Integrations.tsx:1782
@@ -14870,7 +14880,7 @@ msgstr "ワークスペース「{0}」とすべてのデータが完全に削除
 msgid "This will permanently remove the contact and their subscriptions."
 msgstr "コンタクトと購読が完全に削除されます。"
 
-#: src/components/settings/Integrations.tsx:356
+#: src/components/settings/Integrations.tsx:358
 msgid "This will register or update webhook endpoints for this email provider."
 msgstr "このメールプロバイダーのWebhookエンドポイントを登録または更新します。"
 
@@ -14878,7 +14888,7 @@ msgstr "このメールプロバイダーのWebhookエンドポイントを登�
 msgid "This will replace all content with the default language template. Continue?"
 msgstr "すべてのコンテンツがデフォルト言語のテンプレートで置き換えられます。続行しますか？"
 
-#: src/components/settings/Integrations.tsx:2856
+#: src/components/settings/Integrations.tsx:2866
 msgid "This will send a real test email to the address provided."
 msgstr "指定されたアドレスに実際のテストメールが送信されます。"
 
@@ -14902,7 +14912,7 @@ msgstr "このワークスペースは同意が不明な連絡先をトラッキ
 msgid "This wrapper has no sections. Add a section to display content."
 msgstr "このラッパーにはセクションがありません。コンテンツを表示するにはセクションを追加してください。"
 
-#: src/components/settings/Integrations.tsx:515
+#: src/components/settings/Integrations.tsx:506
 msgid "Throttle"
 msgstr "スロットル"
 
@@ -15272,7 +15282,7 @@ msgstr "どのフィルタールールも分類していないトラフィック
 msgid "Transactional"
 msgstr "トランザクション"
 
-#: src/components/settings/Integrations.tsx:454
+#: src/components/settings/Integrations.tsx:445
 msgid "Transactional Emails"
 msgstr "トランザクションメール"
 
@@ -15724,11 +15734,11 @@ msgstr "自分で管理するテナントを使用します。AWS側で関連付
 msgid "Use Anyway"
 msgstr "そのまま使用"
 
-#: src/components/settings/Integrations.tsx:486
+#: src/components/settings/Integrations.tsx:477
 msgid "Use for Marketing"
 msgstr "マーケティングに使用"
 
-#: src/components/settings/Integrations.tsx:505
+#: src/components/settings/Integrations.tsx:496
 msgid "Use for Transactional"
 msgstr "トランザクションに使用"
 
@@ -15774,7 +15784,9 @@ msgstr "TLSを使用"
 msgid "Use workspace default"
 msgstr "ワークスペースのデフォルトを使用"
 
-#: src/components/settings/Integrations.tsx:443
+#: src/components/settings/Integrations.tsx:434
+#: src/components/settings/Integrations.tsx:2832
+#: src/components/settings/SenderGroupsTable.tsx:60
 msgid "Used for"
 msgstr "用途"
 
@@ -16154,15 +16166,15 @@ msgstr "Webhookサブスクリプション"
 msgid "Webhook URL"
 msgstr "Webhook URL"
 
-#: src/components/settings/Integrations.tsx:286
-#: src/components/settings/Integrations.tsx:294
-#: src/components/settings/Integrations.tsx:326
+#: src/components/settings/Integrations.tsx:288
+#: src/components/settings/Integrations.tsx:296
+#: src/components/settings/Integrations.tsx:328
 #: src/components/settings/SettingsSidebar.tsx:100
 #: src/components/settings/WebhooksSettings.tsx:207
 msgid "Webhooks"
 msgstr "Webhooks"
 
-#: src/components/settings/Integrations.tsx:235
+#: src/components/settings/Integrations.tsx:237
 msgid "Webhooks registered successfully"
 msgstr "Webhooksが正常に登録されました"
 
@@ -16233,6 +16245,10 @@ msgstr "私が洞察を共有するブログへようこそ..."
 #: src/components/web_analytics/explore/CsvExportModal.tsx:151
 msgid "What gets exported"
 msgstr "エクスポートされる内容"
+
+#: src/components/settings/Integrations.tsx:2832
+msgid "What this sender is for"
+msgstr "この送信者の用途"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:95
 #: src/components/settings/audit_logs/AuditLogTable.tsx:181
@@ -16526,10 +16542,10 @@ msgstr "年次"
 #: src/components/messages/MessageHistoryTab.tsx:186
 #: src/components/messages/MessageHistoryTab.tsx:202
 #: src/components/settings/CustomFieldsConfiguration.tsx:213
-#: src/components/settings/Integrations.tsx:358
-#: src/components/settings/Integrations.tsx:400
-#: src/components/settings/Integrations.tsx:476
-#: src/components/settings/Integrations.tsx:495
+#: src/components/settings/Integrations.tsx:360
+#: src/components/settings/Integrations.tsx:402
+#: src/components/settings/Integrations.tsx:467
+#: src/components/settings/Integrations.tsx:486
 #: src/components/settings/Integrations.tsx:1556
 #: src/components/settings/Integrations.tsx:1715
 #: src/components/settings/Integrations.tsx:1784
