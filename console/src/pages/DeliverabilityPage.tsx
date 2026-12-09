@@ -58,7 +58,7 @@ export function DeliverabilityPage() {
 
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ['deliverability-daily', workspaceId, from, to],
-    queryFn: () => getDailyStats(workspaceId, from, to),
+    queryFn: () => getDailyStats(workspaceId ?? '', from, to),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
     refetchOnWindowFocus: false
@@ -66,7 +66,7 @@ export function DeliverabilityPage() {
 
   const { data: reasons, isLoading: reasonsLoading } = useQuery({
     queryKey: ['deliverability-reasons', workspaceId, from, to],
-    queryFn: () => getTopBounceReasons(workspaceId, from, to, 10),
+    queryFn: () => getTopBounceReasons(workspaceId ?? '', from, to, 10),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
     refetchOnWindowFocus: false
