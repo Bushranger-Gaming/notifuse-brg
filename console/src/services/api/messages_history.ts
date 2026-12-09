@@ -6,6 +6,7 @@ import { api } from './client'
  */
 export interface ChannelOptions {
   // Email options
+  from_address?: string
   from_name?: string
   cc?: string[]
   bcc?: string[]

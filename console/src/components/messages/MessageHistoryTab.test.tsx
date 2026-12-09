@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, ConfigProvider } from 'antd'
 import { MessageHistoryTab } from './MessageHistoryTab'
 
-const STORAGE_KEY = 'message_columns_visibility'
+const STORAGE_KEY = 'message_columns_visibility_v2'
 
 // vi.mock factories are hoisted above every top-level binding, so the fixture the
 // listMessages mock resolves to has to be hoisted with them.
@@ -66,42 +66,44 @@ const renderTab = () => {
   )
 }
 
-describe('MessageHistoryTab metadata column default', () => {
+// The v2 defaults: Message ID, Metadata and Integration start hidden, Sender starts
+// visible. The storage key was bumped to _v2 so every map saved under the v1 defaults
+// (metadata and id visible, no sender key) is left behind unread.
+describe('MessageHistoryTab default column visibility', () => {
   beforeEach(() => {
     localStorage.clear()
   })
 
-  it('shows the metadata column on a first visit', async () => {
-    // The column is deliberately absent from DEFAULT_VISIBLE_COLUMNS, so an unset key
-    // reads as visible — the same way the contact drawer and the failed-messages card
-    // show every column by passing no map at all.
+  it('shows the sender column and hides id, metadata and integration on a first visit', async () => {
+    renderTab()
+
+    await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
+    expect(screen.getByText('Sender')).toBeInTheDocument()
+    // 'Message ID' is also the label of an id filter button, so one match = filter only.
+    expect(screen.getAllByText('Message ID').length).toBe(1)
+    expect(screen.queryByText('Metadata')).not.toBeInTheDocument()
+    expect(screen.queryByText('Integration')).not.toBeInTheDocument()
+  })
+
+  it('ignores the map saved under the v1 storage key', async () => {
+    localStorage.setItem(
+      'message_columns_visibility',
+      JSON.stringify({ id: true, metadata: true, contact_email: true })
+    )
+    renderTab()
+
+    await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
+    expect(screen.getAllByText('Message ID').length).toBe(1)
+    expect(screen.queryByText('Metadata')).not.toBeInTheDocument()
+  })
+
+  it('still honours an explicit choice saved under the v2 key', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ metadata: true }))
     renderTab()
 
     await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
     expect(screen.getByText('Metadata')).toBeInTheDocument()
     expect(screen.getByText(/order_id/)).toBeInTheDocument()
-  })
-
-  it('shows the column for a user whose stored map predates it', async () => {
-    // Stored maps written before this column existed carry no `metadata` key, and the
-    // merge with DEFAULT_VISIBLE_COLUMNS does not add one.
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ id: true, external_id: false, contact_email: true, created_at: true })
-    )
-    renderTab()
-
-    await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
-    expect(screen.getByText('Metadata')).toBeInTheDocument()
-  })
-
-  it('hides the column once the user turns it off', async () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ metadata: false }))
-    renderTab()
-
-    await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
-    expect(screen.queryByText('Metadata')).not.toBeInTheDocument()
-    expect(screen.queryByText(/order_id/)).not.toBeInTheDocument()
   })
 })
 
