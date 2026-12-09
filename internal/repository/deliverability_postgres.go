@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -262,8 +262,7 @@ func (r *deliverabilityRepository) ListSuppressed(ctx context.Context, workspace
 		result.HasMore = true
 		result.Contacts = contacts[:params.Limit]
 		last := result.Contacts[len(result.Contacts)-1]
-		cursor := base64.StdEncoding.EncodeToString([]byte(last.Email + "~" + last.ListID))
-		result.NextCursor = cursor
+		result.NextCursor = encodeSuppressedCursor(last.Email, last.ListID)
 	}
 	return result, nil
 }
@@ -326,14 +325,32 @@ type suppressedCursor struct {
 	listID string
 }
 
+// suppressedCursorJSON is the cursor's payload. A JSON pair rather than
+// "email~list_id": an address may itself contain "~", and splitting on it
+// would hand the next page the wrong keyset position.
+type suppressedCursorJSON struct {
+	Email  string `json:"e"`
+	ListID string `json:"l"`
+}
+
+// encodeSuppressedCursor names the position after one (address, list) row. It is
+// URL-safe base64, so it travels in a query string as it is.
+func encodeSuppressedCursor(email, listID string) string {
+	payload, _ := json.Marshal(suppressedCursorJSON{Email: email, ListID: listID})
+	return base64.RawURLEncoding.EncodeToString(payload)
+}
+
 func decodeSuppressedCursor(encoded string) (*suppressedCursor, error) {
-	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	decoded, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		return nil, fmt.Errorf("invalid cursor encoding: %w", err)
 	}
-	parts := strings.SplitN(string(decoded), "~", 2)
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return nil, fmt.Errorf("invalid cursor format: expected email~list_id")
+	var payload suppressedCursorJSON
+	if err := json.Unmarshal(decoded, &payload); err != nil {
+		return nil, fmt.Errorf("invalid cursor format: %w", err)
 	}
-	return &suppressedCursor{email: parts[0], listID: parts[1]}, nil
+	if payload.Email == "" || payload.ListID == "" {
+		return nil, fmt.Errorf("invalid cursor format: email and list id are required")
+	}
+	return &suppressedCursor{email: payload.Email, listID: payload.ListID}, nil
 }

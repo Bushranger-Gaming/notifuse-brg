@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"regexp"
 	"strconv"
 	"strings"
@@ -338,6 +339,78 @@ func TestDeliverabilityRepository_ListSuppressed(t *testing.T) {
 		result, err := repo.ListSuppressed(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Search: "kanga", Limit: 20})
 		require.NoError(t, err)
 		assert.Empty(t, result.Contacts)
+	})
+}
+
+// An address may contain "~", so the cursor that carries the last row's address and
+// list id must not depend on it staying out of the address.
+func TestDeliverabilityRepository_ListSuppressedCursorSurvivesTildeInEmail(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(StringArrayConverter{}))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	repo := NewDeliverabilityRepository(mockWorkspaceRepo)
+
+	ctx := context.Background()
+	ws := "ws-1"
+	at := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	columns := []string{"email", "list_id", "name", "status", "updated_at", "reason"}
+	const tildeEmail = "first~last@example.com"
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil).Times(2)
+	// Limit 1 asks for two rows: the second one's presence is what sets HasMore.
+	mock.ExpectQuery(`FROM contact_lists cl`).
+		WithArgs(`{"bounced","complained"}`, 2).
+		WillReturnRows(sqlmock.NewRows(columns).
+			AddRow(tildeEmail, "list~one", "VIPs", "bounced", at, nil).
+			AddRow("zed@example.com", "list-2", "VIPs", "bounced", at, nil))
+
+	first, err := repo.ListSuppressed(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 1})
+	require.NoError(t, err)
+	require.True(t, first.HasMore)
+	require.Len(t, first.Contacts, 1)
+	require.NotEmpty(t, first.NextCursor)
+
+	// The next page resumes strictly after the whole (address, list) pair.
+	mock.ExpectQuery(`cl\.email > \$2 OR \(cl\.email = \$2 AND cl\.list_id > \$3\)`).
+		WithArgs(`{"bounced","complained"}`, tildeEmail, "list~one", 2).
+		WillReturnRows(sqlmock.NewRows(columns).
+			AddRow("zed@example.com", "list-2", "VIPs", "bounced", at, nil))
+
+	second, err := repo.ListSuppressed(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 1, Cursor: first.NextCursor})
+	require.NoError(t, err)
+	require.Len(t, second.Contacts, 1)
+	assert.Equal(t, "zed@example.com", second.Contacts[0].Email)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDecodeSuppressedCursor(t *testing.T) {
+	t.Run("round-trips an address and list id whatever characters they hold", func(t *testing.T) {
+		for _, c := range []suppressedCursor{
+			{email: "plain@example.com", listID: "list-1"},
+			{email: "first~last@example.com", listID: "list~one"},
+			{email: "~@example.com", listID: "~"},
+			{email: "a+b/c=d@example.com", listID: "l"},
+		} {
+			got, err := decodeSuppressedCursor(encodeSuppressedCursor(c.email, c.listID))
+			require.NoError(t, err)
+			assert.Equal(t, c, *got)
+		}
+	})
+
+	t.Run("refuses what is not a cursor this code made", func(t *testing.T) {
+		for _, bad := range []string{
+			"not a cursor!",
+			"",
+			base64.RawURLEncoding.EncodeToString([]byte("email~list")),
+			base64.RawURLEncoding.EncodeToString([]byte(`{"e":"","l":"list"}`)),
+			base64.RawURLEncoding.EncodeToString([]byte(`{"e":"a@example.com","l":""}`)),
+		} {
+			_, err := decodeSuppressedCursor(bad)
+			assert.Error(t, err, "cursor %q", bad)
+		}
 	})
 }
 
