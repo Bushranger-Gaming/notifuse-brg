@@ -34,6 +34,8 @@ import dayjs from '../lib/dayjs'
 import TemplatePreviewDrawer from '../components/templates/TemplatePreviewDrawer'
 import SendTemplateModal from '../components/templates/SendTemplateModal'
 import { useLingui } from '@lingui/react/macro'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 
 const { Title, Paragraph, Text } = Typography
 
@@ -73,6 +75,25 @@ export function TemplateSender({
   }
   if (sender) {
     return <>{`${sender.name} <${sender.email}>`}</>
+  }
+  // An id that no integration has any more: the template still names it, and the send
+  // falls back to the default sender. Say so, instead of the "default" tag hiding a stale
+  // reference. An id that does exist, on an integration this template cannot send through,
+  // is a different case and keeps the default tag.
+  const isKnownSomewhere = workspace?.integrations?.some((integration) =>
+    integration.email_provider?.senders?.some((candidate) => candidate.id === senderId)
+  )
+  if (workspace && senderId && !isKnownSomewhere) {
+    return (
+      <Space size={4}>
+        <span>{senderId}</span>
+        <Tooltip title={t`This sender no longer exists; sends fall back to the integration's default sender`}>
+          <Tag variant="filled" color="orange" tabIndex={0}>
+            {t`Unknown sender`}
+          </Tag>
+        </Tooltip>
+      </Space>
+    )
   }
   return (
     <Tag variant="filled" color="blue">
@@ -156,6 +177,14 @@ export function TemplatesPage() {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   }, [])
+
+  // Puts the search and the tags filter back to nothing
+  const clearFilters = () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    lastNavigatedQRef.current = ''
+    setSearchInput('')
+    navigate({ replace: true, search: (prev) => ({ ...prev, q: undefined, tags: undefined }) })
+  }
 
   // Backend categories + All
   const categories = [
@@ -271,15 +300,7 @@ export function TemplatesPage() {
             {record.email?.editor_mode === 'code' && (
               <Tag variant="filled" color="geekblue">{t`Code`}</Tag>
             )}
-            {(record.tags || []).length > 0 && (
-              <Space size={4} wrap>
-                {(record.tags ?? []).map((tag) => (
-                  <Tag key={tag} className="!mr-0">
-                    {tag}
-                  </Tag>
-                ))}
-              </Space>
-            )}
+            <ClassificationLine tags={record.tags} />
           </Space>
         )
       }
@@ -345,6 +366,7 @@ export function TemplatesPage() {
             >
               <div>
                 <CreateTemplateDrawer
+                  tagSuggestions={tagOptions}
                   template={record}
                   workspace={workspace}
                   buttonContent={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
@@ -367,6 +389,7 @@ export function TemplatesPage() {
             >
               <div>
                 <CreateTemplateDrawer
+                  tagSuggestions={tagOptions}
                   fromTemplate={record}
                   workspace={workspace}
                   buttonContent={<FontAwesomeIcon icon={faCopy} style={{ opacity: 0.7 }} />}
@@ -455,6 +478,7 @@ export function TemplatesPage() {
           >
             <div>
               <CreateTemplateDrawer
+                tagSuggestions={tagOptions}
                 workspace={workspace}
                 buttonProps={{
                   disabled: !permissions?.templates?.write
@@ -511,7 +535,11 @@ export function TemplatesPage() {
           dataSource={filteredTemplates}
           rowKey="id"
           pagination={{ hideOnSinglePage: true }}
-          locale={{ emptyText: t`No templates match your search` }}
+          locale={{
+            emptyText: (
+              <FilteredEmpty title={t`No templates match these filters`} onClear={clearFilters} />
+            )
+          }}
           className="border border-gray-200 rounded-md"
         />
       ) : (
@@ -533,6 +561,7 @@ export function TemplatesPage() {
                   >
                     <div>
                       <CreateTemplateDrawer
+                        tagSuggestions={tagOptions}
                         workspace={workspace}
                         buttonProps={{
                           size: 'large',

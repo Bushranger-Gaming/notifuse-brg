@@ -1,4 +1,4 @@
-import { Form, InputNumber, Select, Switch } from 'antd'
+import { Divider, Form, InputNumber, Select, Switch } from 'antd'
 import type { FormInstance } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import {
@@ -37,7 +37,10 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
 
   return (
     <div className="mb-6" data-testid="throttle-settings">
-      <div className="font-medium">{t`Throttle settings`}</div>
+      {/* A section of its own: the divider and a larger title set it apart from the
+          fields above, which it would otherwise read as more of. */}
+      <Divider className="mt-2 mb-4" />
+      <div className="text-base font-medium">{t`Throttle settings`}</div>
       <div className="text-xs text-gray-600 mb-4">
         {t`Limits how many emails are sent per window, on top of the rate limit above. Emails over the limit wait in the queue and go out later; none are dropped.`}
       </div>
@@ -49,16 +52,6 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
         initialValue={false}
       >
         <Switch disabled={!isOwner} />
-      </Form.Item>
-
-      <Form.Item
-        name={['throttle', 'per_destination']}
-        label={t`Per destination`}
-        valuePropName="checked"
-        initialValue={true}
-        extra={t`Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability.`}
-      >
-        <Switch disabled={locked} />
       </Form.Item>
 
       <Form.Item
@@ -80,11 +73,35 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
         <InputNumber min={1} precision={0} style={{ width: '100%' }} disabled={locked} />
       </Form.Item>
 
+      <Form.Item
+        name={['throttle', 'window_seconds']}
+        label={t`Window size`}
+        initialValue={DEFAULT_THROTTLE_WINDOW_SECONDS}
+      >
+        <Select
+          disabled={locked}
+          options={THROTTLE_WINDOW_SECONDS.map((seconds) => ({
+            value: seconds,
+            label: windowLabel(seconds)
+          }))}
+        />
+      </Form.Item>
+
+      <Form.Item
+        name={['throttle', 'per_destination']}
+        label={t`Per destination`}
+        valuePropName="checked"
+        initialValue={true}
+        extra={t`Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability.`}
+      >
+        <Switch disabled={locked} />
+      </Form.Item>
+
       {/* Hidden, not unmounted, while per destination is off: a field that is not mounted is left
           out of what the form submits, and the server keeps the limits for when it is switched
           back on. */}
       <div
-        className="mb-4"
+        className="mb-4 rounded-md bg-gray-50 p-3"
         data-testid="throttle-group-limits"
         style={perDestination ? undefined : { display: 'none' }}
       >
@@ -113,25 +130,11 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
       </div>
 
       <Form.Item
-        name={['throttle', 'window_seconds']}
-        label={t`Window size`}
-        initialValue={DEFAULT_THROTTLE_WINDOW_SECONDS}
-      >
-        <Select
-          disabled={locked}
-          options={THROTTLE_WINDOW_SECONDS.map((seconds) => ({
-            value: seconds,
-            label: windowLabel(seconds)
-          }))}
-        />
-      </Form.Item>
-
-      <Form.Item
         name={['throttle', 'spread_randomly']}
         label={t`Spread randomly`}
         valuePropName="checked"
         initialValue={false}
-        extra={t`Spaces sends out with random gaps instead of sending a window's quota at once.`}
+        extra={t`Sends go out with random gaps instead of the whole window's quota at once.`}
       >
         <Switch disabled={locked} />
       </Form.Item>

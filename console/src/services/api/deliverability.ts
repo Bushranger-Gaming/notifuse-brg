@@ -32,6 +32,10 @@ export interface SuppressedContact {
   status: string
   reason?: string
   date?: string
+  /** On a bounced row of the table grouped by address: the status re-enabling it would
+   * restore. Absent when its history does not show it was subscribed before the bounce, so
+   * re-enabling it is refused. */
+  restore_status?: 'active' | 'pending'
 }
 
 export interface SuppressedListParams {
@@ -45,6 +49,44 @@ export interface SuppressedListResult {
   contacts: SuppressedContact[]
   next_cursor?: string
   has_more: boolean
+}
+
+/** One email address of the suppressed table with every list that put it there:
+ * a hard bounce marks every list the address is on, so they are shown together. */
+export interface SuppressedAddress {
+  email: string
+  /** The status every list shares, or "mixed" when they differ. */
+  status: string
+  list_count: number
+  /** The most recent reason any of the lists recorded. */
+  reason?: string
+  /** The most recent change among the lists. */
+  date?: string
+  lists: SuppressedContact[]
+}
+
+export interface SuppressedAddressResult {
+  addresses: SuppressedAddress[]
+  next_cursor?: string
+  has_more: boolean
+}
+
+/** What happened to one list of a re-enable request. */
+export type ReenableOutcome = 'reenabled' | 'refused' | 'not_found' | 'failed'
+
+export interface ReenableListResult {
+  list_id: string
+  outcome: ReenableOutcome
+  /** The status the list came back to, or the one it has when it was refused. */
+  status?: string
+  /** Why a list was refused, in words an operator can act on. */
+  reason?: string
+}
+
+export interface ReenableResult {
+  /** True only when every requested list was re-enabled. */
+  success: boolean
+  results: ReenableListResult[]
 }
 
 /** Per-day sent/delivered/bounce/complaint counts for a UTC date range (inclusive). */
@@ -92,19 +134,35 @@ export function listSuppressed(
   return api.get<SuppressedListResult>(`/api/deliverability.suppressedList?${queryParams.toString()}`)
 }
 
-/**
- * Moves one live membership from bounced back to the status it had before the bounce
- * (active, or pending for a double opt-in never confirmed). Answers 409 when it is not
- * bounced or when its status before the bounce cannot be established.
- */
+/** Pages the suppressed table one entry per address, each with its lists, so an
+ * address on several lists is one row and never split across two pages. */
+export function listSuppressedByAddress(
+  workspaceId: string,
+  params: SuppressedListParams
+): Promise<SuppressedAddressResult> {
+  const queryParams = new URLSearchParams()
+  queryParams.append('workspace_id', workspaceId)
+  queryParams.append('status', params.status)
+  queryParams.append('group', 'email')
+  if (params.search) queryParams.append('search', params.search)
+  if (params.cursor) queryParams.append('cursor', params.cursor)
+  if (params.limit) queryParams.append('limit', String(params.limit))
+  return api.get<SuppressedAddressResult>(`/api/deliverability.suppressedList?${queryParams.toString()}`)
+}
+
+/** Moves an address on the given lists from bounced back to the status each had before the
+ * bounce (active, or pending for a double opt-in never confirmed). The lists are judged one
+ * by one: a list that is no longer bounced, or whose history does not show it was subscribed
+ * before the bounce, is refused in its own result and never stops the others. A server error
+ * answers 500, which rejects. */
 export function reenableSuppressed(
   workspaceId: string,
   email: string,
-  listId: string
-): Promise<{ success: boolean; status?: string }> {
-  return api.post<{ success: boolean; status?: string }>('/api/deliverability.reenable', {
+  listIds: string[]
+): Promise<ReenableResult> {
+  return api.post<ReenableResult>('/api/deliverability.reenable', {
     workspace_id: workspaceId,
     email,
-    list_id: listId
+    list_ids: listIds
   })
 }

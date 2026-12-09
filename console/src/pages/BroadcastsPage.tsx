@@ -78,6 +78,8 @@ import { Workspace, UserPermissions } from '../services/api/types'
 import { Template } from '../services/api/template'
 import { Template as BroadcastTemplate } from '../services/api/broadcast'
 import Subtitle from '../components/common/subtitle'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 import {
   describeVariationRate,
   toVariationMetrics,
@@ -396,8 +398,9 @@ interface BroadcastCardProps {
   broadcast: Broadcast
   lists: List[]
   segments: { id: string; name: string; color: string; users_count?: number }[]
-  // The workspace's existing categories, offered as suggestions in the editor.
+  // The workspace's existing categories and tags, offered as suggestions in the editor.
   categories?: string[]
+  tagSuggestions?: string[]
   workspaceId: string
   onDelete: (broadcast: Broadcast) => void
   onPause: (broadcast: Broadcast) => void
@@ -418,6 +421,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
   lists,
   segments,
   categories = [],
+  tagSuggestions = [],
   workspaceId,
   onDelete,
   onPause,
@@ -624,14 +628,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
             <div>{broadcast.name}</div>
             {/* The classification, compactly under the name like the automations
                 table shows it. */}
-            <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
-              {broadcast.category && <span>{broadcast.category}</span>}
-              {(broadcast.tags || []).map((tag) => (
-                <Tag key={tag} className="!mr-0">
-                  {tag}
-                </Tag>
-              ))}
-            </div>
+            <ClassificationLine category={broadcast.category} tags={broadcast.tags} />
           </div>
           <div className="text-xs font-normal">
             {task ? (
@@ -710,6 +707,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
                     lists={lists}
                     segments={segments}
                     categories={categories}
+                    tagSuggestions={tagSuggestions}
                     buttonContent={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
                     buttonProps={{
                       size: 'small',
@@ -1718,6 +1716,8 @@ export function BroadcastsPage() {
   const categorySuggestions = (data?.categories || [])
     .map((c) => c.category)
     .filter((c) => c !== '')
+  // ...and so does its tags field.
+  const tagSuggestions = (data?.tags || []).map((entry) => entry.tag)
   const hasMarketingEmailProvider = currentWorkspace?.settings?.marketing_email_provider_id
 
   return (
@@ -1739,6 +1739,7 @@ export function BroadcastsPage() {
                   lists={lists}
                   segments={segments}
                   categories={categorySuggestions}
+                  tagSuggestions={tagSuggestions}
                   buttonContent={<>{t`Create Broadcast`}</>}
                   buttonProps={{
                     disabled: !permissions?.broadcasts?.write
@@ -1863,6 +1864,7 @@ export function BroadcastsPage() {
               lists={lists}
               segments={segments}
               categories={categorySuggestions}
+              tagSuggestions={tagSuggestions}
               workspaceId={workspaceId}
               onDelete={openDeleteModal}
               onPause={handlePauseBroadcast}
@@ -1895,17 +1897,7 @@ export function BroadcastsPage() {
           )}
         </div>
       ) : hasActiveFilter ? (
-        <div className="text-center py-12">
-          <Title level={4} type="secondary">
-            {t`No broadcasts match your filters`}
-          </Title>
-          <Paragraph type="secondary">
-            {t`Try adjusting your search or status filter`}
-          </Paragraph>
-          <div className="mt-4">
-            <Button onClick={handleClearFilters}>{t`Clear filters`}</Button>
-          </div>
-        </div>
+        <FilteredEmpty title={t`No broadcasts match these filters`} onClear={handleClearFilters} />
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">
@@ -1927,6 +1919,7 @@ export function BroadcastsPage() {
                     lists={lists}
                     segments={segments}
                     categories={categorySuggestions}
+                    tagSuggestions={tagSuggestions}
                     buttonContent={t`Create Broadcast`}
                     buttonProps={{
                       disabled: !permissions?.broadcasts?.write

@@ -1,4 +1,5 @@
 import type React from 'react'
+import dayjs from '../../lib/dayjs'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -166,7 +167,7 @@ describe('Integrations — marketing rate limit', () => {
     const item = field.closest('.ant-form-item') as HTMLElement
     expect(
       within(item).getByText(
-        "Applies to the senders of this integration: broadcasts and automation emails sent from one of them go at up to this rate, each integration at its own. Keep it at or below your provider's sending limit, minus your transactional traffic."
+        "Broadcasts and automation emails sent from this integration's senders go at up to this rate. Each integration has its own limit. Keep it at or below your provider's sending limit, minus your transactional traffic."
       )
     ).toBeInTheDocument()
   })
@@ -451,6 +452,32 @@ const savedProvider = async (): Promise<EmailProvider> => {
 }
 
 describe('Integrations — throttle settings', () => {
+  // The window size is the unit of the maximum, and the limits per destination belong to the
+  // per-destination switch: values that belong together sit together.
+  it('lists the maximum, then its window, then per destination with its limits, then spread', async () => {
+    await openEditDrawer(sendgridIntegration())
+
+    const labels = within(screen.getByTestId('throttle-settings'))
+      .getAllByText(/./, { selector: 'label' })
+      .map((label) => label.textContent)
+    const order = [
+      'Enable throttling',
+      'Maximum emails per window',
+      'Window size',
+      'Per destination',
+      'Spread randomly'
+    ].map((label) => labels.indexOf(label))
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+
+    // The per-destination limits are revealed right under their switch
+    const perDestination = throttleItem('Per destination')
+    const groupLimits = screen.getByTestId('throttle-group-limits')
+    const spread = throttleItem('Spread randomly')
+    expect(perDestination.compareDocumentPosition(groupLimits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(groupLimits.compareDocumentPosition(spread) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('starts a new integration with throttling off and every other field locked', async () => {
     const user = userEvent.setup()
     renderIntegrations()
@@ -481,7 +508,7 @@ describe('Integrations — throttle settings', () => {
       screen.getByText(/Limits each receiving provider \(Gmail, Microsoft, Yahoo, Apple, other\) independently\. Recommended for deliverability\./)
     ).toBeInTheDocument()
     expect(
-      screen.getByText("Spaces sends out with random gaps instead of sending a window's quota at once.")
+      screen.getByText("Sends go out with random gaps instead of the whole window's quota at once.")
     ).toBeInTheDocument()
     expect(screen.getByText(/none are dropped/)).toBeInTheDocument()
   })
@@ -626,13 +653,13 @@ describe('Integrations — throttle settings', () => {
     expect('destination_slowdowns' in provider).toBe(false)
   })
 
-  it('says on the Rate limit field that throttling applies on top', async () => {
+  it('says on the Rate limit field that throttling, below, applies on top', async () => {
     await openEditDrawer(sendgridIntegration())
 
     // The card behind the drawer carries the same sentence, so look inside the drawer only.
     expect(
       within(screen.getByRole('dialog')).getByText(
-        'This limit applies to the senders of this integration; throttling applies on top.'
+        'Throttling, below, applies on top of this limit.'
       )
     ).toBeInTheDocument()
   })
@@ -813,13 +840,13 @@ describe('Integrations — limits per destination group', () => {
 })
 
 describe('Integrations — throttle on the card', () => {
-  it('says on the Rate Limit for Marketing line that throttling applies on top', async () => {
+  it('says on the Rate Limit for Marketing line that throttling applies on top of it', async () => {
     renderIntegrations({ integrations: [sendgridIntegration()] })
 
     const row = (await screen.findByText('Rate Limit for Marketing')).closest('tr') as HTMLElement
     expect(
       within(row).getByText(
-        'This limit applies to the senders of this integration; throttling applies on top.'
+        'Throttling, below, applies on top of this limit.'
       )
     ).toBeInTheDocument()
   })
@@ -921,7 +948,7 @@ describe('Integrations — active slowdowns', () => {
 
     const row = await screen.findByTestId('slowdown-gmail')
     expect(within(row).getByText('Gmail')).toBeInTheDocument()
-    expect(row).toHaveTextContent(`25% of the normal limit, until ${new Date(until).toLocaleString()}`)
+    expect(row).toHaveTextContent(`25% of the normal limit, until ${dayjs(until).format('YYYY-MM-DD HH:mm')}`)
     expect(within(row).getByText('UniOne reported throttling')).toBeInTheDocument()
   })
 
@@ -978,6 +1005,7 @@ describe('Integrations — active slowdowns', () => {
     const { onSave } = renderIntegrations({ integrations: [withBoth] })
 
     await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await screen.findByRole('button', { name: 'Clear' }))
 
     await waitFor(() =>
       expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledWith({
@@ -994,6 +1022,30 @@ describe('Integrations — active slowdowns', () => {
     expect(screen.getByTestId('slowdown-yahoo')).toBeInTheDocument()
   })
 
+  // Clear lifts a protection in one click otherwise, while every other consequential action
+  // of the console (activate, delete, re-enable) asks first.
+  it('asks before clearing a slowdown, naming the group and what happens', async () => {
+    const user = userEvent.setup()
+    renderIntegrations({ integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })] })
+
+    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+
+    expect(await screen.findByText('Clear the Gmail slowdown?')).toBeInTheDocument()
+    expect(screen.getByText('Sending to Gmail returns to its normal limit now.')).toBeInTheDocument()
+    expect(workspaceService.clearDestinationSlowdown).not.toHaveBeenCalled()
+  })
+
+  it('clears nothing when the confirmation is cancelled', async () => {
+    const user = userEvent.setup()
+    renderIntegrations({ integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })] })
+
+    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+
+    expect(workspaceService.clearDestinationSlowdown).not.toHaveBeenCalled()
+    expect(screen.getByTestId('slowdown-gmail')).toBeInTheDocument()
+  })
+
   it('keeps the slowdown on screen and does not refresh when the clear fails', async () => {
     const user = userEvent.setup()
     vi.mocked(workspaceService.clearDestinationSlowdown).mockRejectedValue(new Error('forbidden'))
@@ -1004,6 +1056,7 @@ describe('Integrations — active slowdowns', () => {
     })
 
     await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await screen.findByRole('button', { name: 'Clear' }))
 
     await waitFor(() => expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(showError).toHaveBeenCalledWith('forbidden'))

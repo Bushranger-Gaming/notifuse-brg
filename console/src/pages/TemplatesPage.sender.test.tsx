@@ -1,6 +1,7 @@
 import '../__tests__/resizeObserverMock'
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { ConfigProvider } from 'antd'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
@@ -82,11 +83,29 @@ describe('template sender column', () => {
     expect(screen.queryByText(/offers@example.com/)).not.toBeInTheDocument()
   })
 
-  it('shows the default tag, never "undefined", for a sender no integration has', () => {
+  // The "default" tag used to stand in for an id nothing resolves, hiding a stale reference
+  it('shows the id with an Unknown sender tag, never "undefined", for a sender no integration has', async () => {
     const { container } = renderSender(template('marketing', 'sender-gone'))
 
-    expect(screen.getByText('default')).toBeInTheDocument()
+    expect(container).toHaveTextContent('sender-gone')
+    expect(screen.getByText('Unknown sender')).toBeInTheDocument()
+    expect(screen.getByText('Unknown sender').closest('.ant-tag')).toHaveClass('ant-tag-orange')
+    expect(screen.queryByText('default')).not.toBeInTheDocument()
     expect(container).not.toHaveTextContent('undefined')
+
+    // The tag explains itself, and can be reached from the keyboard
+    expect(screen.getByText('Unknown sender').closest('.ant-tag')).toHaveAttribute('tabindex', '0')
+    await userEvent.hover(screen.getByText('Unknown sender'))
+    expect(
+      await screen.findByText("This sender no longer exists; sends fall back to the integration's default sender")
+    ).toBeInTheDocument()
+  })
+
+  it('does the same for a transactional template whose sender id nothing has', () => {
+    renderSender(template('transactional', 'sender-gone'))
+
+    expect(screen.getByText('Unknown sender')).toBeInTheDocument()
+    expect(screen.getByText('sender-gone')).toBeInTheDocument()
   })
 
   it('shows the default tag for a sender only an integration that cannot send marketing has', () => {

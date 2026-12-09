@@ -168,8 +168,62 @@ describe('Notification Center App', () => {
       render(<App />)
 
       await waitFor(() => {
-        expect(screen.getByText(/failed to unsubscribe/i)).toBeInTheDocument()
+        expect(
+          screen.getByText('We could not unsubscribe you. Please try again.')
+        ).toBeInTheDocument()
       })
+    })
+
+    // A failed link-driven unsubscribe must not strand the contact on an error with
+    // no button: the confirmation card appears and its Unsubscribe button is the retry
+    it('offers a retry after the auto-unsubscribe fails, and a retry unsubscribes', async () => {
+      const user = userEvent.setup()
+      const mockUnsubscribe = vi.mocked(notificationCenterApi.unsubscribeOneClick)
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...testData.validParams,
+        action: 'unsubscribe',
+      })
+      mockUnsubscribe.mockReset()
+      mockUnsubscribe.mockRejectedValueOnce(new Error('boom'))
+      mockUnsubscribe.mockResolvedValue({ success: true })
+      mockURLSearchParams({ ...testData.validParams, action: 'unsubscribe' })
+
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe')
+      expect(within(card).getByText('Newsletter')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not unsubscribe you. Please try again.'
+      )
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1)
+
+      await user.click(within(card).getByRole('button', { name: 'Unsubscribe: Newsletter' }))
+
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(2)
+      expect(mockUnsubscribe).toHaveBeenLastCalledWith(
+        expect.objectContaining({ lids: [testData.validParams.lid] })
+      )
+      expect(await screen.findByText('You have been unsubscribed from Newsletter.')).toBeInTheDocument()
+      expect(screen.queryByTestId('confirm-unsubscribe')).not.toBeInTheDocument()
+    })
+
+    it('offers the same retry when the server answers success: false', async () => {
+      const mockUnsubscribe = vi.mocked(notificationCenterApi.unsubscribeOneClick)
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...testData.validParams,
+        action: 'unsubscribe',
+      })
+      mockUnsubscribe.mockReset()
+      mockUnsubscribe.mockResolvedValue({ success: false })
+      mockURLSearchParams({ ...testData.validParams, action: 'unsubscribe' })
+
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe')
+      expect(
+        within(card).getByRole('button', { name: 'Unsubscribe: Newsletter' })
+      ).toBeEnabled()
+      expect(screen.getByRole('alert')).toHaveTextContent(/please try again/i)
     })
 
     it('should not unsubscribe if lid parameter is missing', async () => {
@@ -343,8 +397,8 @@ describe('Notification Center App', () => {
       const prompt = await screen.findByTestId('confirm-unsubscribe')
       await user.click(within(prompt).getByRole('button', { name: /unsubscribe/i }))
 
-      expect(await screen.findByText(/failed to unsubscribe/i)).toBeInTheDocument()
-      expect(screen.getByText(/failed to unsubscribe/i).closest('[role="alert"]')).not.toBeNull()
+      expect(await screen.findByText(/please try again/i)).toBeInTheDocument()
+      expect(screen.getByText(/please try again/i).closest('[role="alert"]')).not.toBeNull()
       expect(screen.getByTestId('confirm-unsubscribe')).toBeInTheDocument()
     })
 
@@ -555,14 +609,14 @@ describe('Notification Center App', () => {
 
       const card = await screen.findByTestId('confirm-unsubscribe-all')
       expect(
-        within(card).getByRole('button', { name: /unsubscribe from all our emails/i })
+        within(card).getByRole('button', { name: /unsubscribe from all marketing emails/i })
       ).toBeInTheDocument()
       // Opening the page unsubscribes nothing
       expect(notificationCenterApi.unsubscribeOneClick).not.toHaveBeenCalled()
       expect(screen.queryByText('Newsletter')).not.toBeInTheDocument()
 
       await user.click(
-        within(card).getByRole('button', { name: /unsubscribe from all our emails/i })
+        within(card).getByRole('button', { name: /unsubscribe from all marketing emails/i })
       )
 
       // The request carries no list ids: the server finds the contact's own
@@ -574,10 +628,41 @@ describe('Notification Center App', () => {
         all: true,
         mid: noListParams.mid,
       })
-      expect(await screen.findByText(/unsubscribed from all our emails/i)).toBeInTheDocument()
+      expect(await screen.findByText(/unsubscribed from all our marketing emails/i)).toBeInTheDocument()
       // Still nothing about any list
       expect(screen.queryByText('Newsletter')).not.toBeInTheDocument()
       expect(screen.queryByTestId('confirm-unsubscribe-all')).not.toBeInTheDocument()
+    })
+
+    // The casino sends account and payment mail itself: only marketing mail is ended
+    it('says it ends marketing emails only, and that account emails still arrive', async () => {
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe-all')
+      expect(card).toHaveTextContent(
+        'You will stop receiving marketing emails from every list you are on. Account and payment emails still reach you.'
+      )
+      expect(within(card).getByRole('button')).toHaveTextContent(
+        'Unsubscribe from all marketing emails'
+      )
+    })
+
+    it('keeps the action available after a failure, so it can be tried again', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.unsubscribeOneClick).mockRejectedValueOnce(new Error('boom'))
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe-all')
+      await user.click(within(card).getByRole('button'))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'We could not unsubscribe you. Please try again.'
+      )
+
+      await user.click(within(screen.getByTestId('confirm-unsubscribe-all')).getByRole('button'))
+      expect(notificationCenterApi.unsubscribeOneClick).toHaveBeenCalledTimes(2)
+      expect(
+        await screen.findByText('You have been unsubscribed from all our marketing emails.')
+      ).toBeInTheDocument()
     })
 
     it('asks the server for preferences scoped to no list', async () => {
@@ -1282,6 +1367,135 @@ describe('Notification Center App', () => {
         const errorTexts = screen.getAllByText(/error/i)
         expect(errorTexts.length).toBeGreaterThan(0)
       })
+    })
+  })
+})
+
+// What the unsubscribe page shows and how its one action looks and is named
+describe('Unsubscribe page presentation', () => {
+  const listParams = { ...testData.validParams, action: 'confirm_unsubscribe' }
+  const noListParams = {
+    wid: testData.validParams.wid,
+    email: testData.validParams.email,
+    email_hmac: testData.validParams.email_hmac,
+    mid: testData.validParams.mid,
+    action: 'unsubscribe',
+  }
+
+  beforeEach(() => {
+    vi.mocked(notificationCenterApi.unsubscribeOneClick).mockReset()
+    vi.mocked(notificationCenterApi.unsubscribeOneClick).mockResolvedValue({ success: true })
+    // An earlier test leaves the preferences call rejecting; clearAllMocks keeps that
+    vi.mocked(notificationCenterApi.getContactPreferences).mockReset()
+    vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValue({
+      contact: testData.contact,
+      public_lists: [{ id: 'newsletter', name: 'Newsletter' }],
+      contact_lists: [
+        {
+          email: testData.contact.email,
+          list_id: 'newsletter',
+          list_name: 'Newsletter',
+          status: 'active',
+          created_at: '2024-01-01T00:00:00Z',
+          updated_at: '2024-01-01T00:00:00Z',
+        },
+      ],
+      unsubscribe_list: { id: 'newsletter', name: 'Newsletter' },
+    })
+  })
+
+  describe('the result banner', () => {
+    beforeEach(() => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...testData.validParams,
+        action: 'unsubscribe',
+      })
+      mockURLSearchParams({ ...testData.validParams, action: 'unsubscribe' })
+    })
+
+    // The outcome sentence is the heading; a generic "Success!" above it only said less
+    it('leads with the outcome sentence, not with the word Success', async () => {
+      render(<App />)
+
+      const banner = (await screen.findByText('You have been unsubscribed from Newsletter.')).closest(
+        '[role="status"]'
+      ) as HTMLElement
+      expect(banner).not.toBeNull()
+      expect(banner).toHaveTextContent(/^You have been unsubscribed from Newsletter\.$/)
+      expect(within(banner).getByText('You have been unsubscribed from Newsletter.').parentElement).toHaveClass(
+        'font-medium'
+      )
+      expect(screen.queryByText(/success!/i)).not.toBeInTheDocument()
+    })
+
+    it('marks success and failure with a drawn icon hidden from readers, not a glyph in the text', async () => {
+      render(<App />)
+      const success = await screen.findByTestId('outcome-success')
+      expect(success).toHaveAttribute('aria-hidden', 'true')
+      expect(success.closest('[role="status"]')).not.toBeNull()
+      expect(document.body.textContent).not.toMatch(/[✓✗]/)
+    })
+
+    it('shows the failure the same way, with the cross', async () => {
+      vi.mocked(notificationCenterApi.unsubscribeOneClick).mockRejectedValue(new Error('boom'))
+      render(<App />)
+
+      const failure = await screen.findByTestId('outcome-failure')
+      expect(failure).toHaveAttribute('aria-hidden', 'true')
+      const banner = failure.closest('[role="alert"]') as HTMLElement
+      expect(banner).toHaveTextContent('We could not unsubscribe you. Please try again.')
+      expect(banner).not.toHaveTextContent(/error/i)
+      expect(document.body.textContent).not.toMatch(/[✓✗]/)
+    })
+  })
+
+  describe('the unsubscribe buttons', () => {
+    // A page opened from a phone: one clear, full-width primary, red because it ends a subscription
+    it('is a large, solid, full-width action on the list confirmation card', async () => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(listParams)
+      mockURLSearchParams(listParams)
+      render(<App />)
+
+      const button = within(await screen.findByTestId('confirm-unsubscribe')).getByRole('button')
+      expect(button).toHaveClass('bg-destructive', 'text-white', 'h-10', 'w-full', 'sm:w-auto', 'mt-4')
+      expect(button).not.toHaveClass('border-red-500')
+      // The list card's accessible name adds the list and starts with the visible word
+      expect(button).toHaveAccessibleName('Unsubscribe: Newsletter')
+    })
+
+    it('is a large, solid, full-width action on the unsubscribe-from-all card', async () => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(noListParams)
+      mockURLSearchParams(noListParams)
+      render(<App />)
+
+      const button = within(await screen.findByTestId('confirm-unsubscribe-all')).getByRole('button')
+      expect(button).toHaveClass('bg-destructive', 'text-white', 'h-10', 'w-full', 'sm:w-auto', 'mt-4')
+      expect(button).not.toHaveClass('border-red-500')
+    })
+
+    // WCAG 2.5.3: the accessible name must contain the visible label. A fixed aria-label
+    // kept saying "Unsubscribe from all marketing emails" while the button read "Processing...".
+    it('is named by its visible text while it works', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(noListParams)
+      mockURLSearchParams(noListParams)
+      let finish: (value: { success: boolean }) => void = () => {}
+      vi.mocked(notificationCenterApi.unsubscribeOneClick).mockReturnValue(
+        new Promise((resolve) => (finish = resolve))
+      )
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe-all')
+      const button = within(card).getByRole('button')
+      expect(button).toHaveAccessibleName('Unsubscribe from all marketing emails')
+      expect(button).not.toHaveAttribute('aria-label')
+
+      await user.click(button)
+      expect(within(card).getByRole('button')).toHaveAccessibleName('Processing...')
+      expect(within(card).getByRole('button')).toHaveTextContent('Processing...')
+
+      finish({ success: true })
+      await screen.findByText('You have been unsubscribed from all our marketing emails.')
     })
   })
 })

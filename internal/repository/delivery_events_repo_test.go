@@ -583,3 +583,172 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 		require.ErrorAs(t, err, &notFound)
 	})
 }
+
+// One hard bounce marks every list an address is on, so the grouped table shows the
+// address once with its lists inside it, and pages by address so an address is
+// never split between two pages.
+func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(StringArrayConverter{}))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	repo := NewDeliverabilityRepository(mockWorkspaceRepo)
+
+	ctx := context.Background()
+	ws := "ws-1"
+	older := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	newer := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	columns := []string{"email", "list_id", "name", "status", "updated_at", "reason", "restore_status"}
+
+	t.Run("one entry per address, with the lists, the shared status, the latest date and reason", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
+		// The page is chosen by address (GROUP BY cl.email) and every row of those
+		// addresses is then read: the limit counts addresses, not rows.
+		mock.ExpectQuery(`WITH page AS \(\s*SELECT cl\.email\s+FROM contact_lists cl.*GROUP BY cl\.email ORDER BY cl\.email LIMIT \$2\)`+
+			`.*JOIN page ON page\.email = cl\.email`).
+			WithArgs(`{"bounced","complained"}`, 21).
+			WillReturnRows(sqlmock.NewRows(columns).
+				AddRow("player@example.com", "l1", "VIPs", "bounced", older, "mailbox full", "active").
+				AddRow("player@example.com", "l2", "News", "bounced", newer, "mailbox not found", "pending").
+				AddRow("player@example.com", "l3", nil, "bounced", older, nil, nil).
+				AddRow("solo@example.com", "l1", "VIPs", "complained", older, nil, nil))
+
+		result, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 20, Group: "email"})
+		require.NoError(t, err)
+		require.Len(t, result.Addresses, 2)
+		assert.False(t, result.HasMore)
+
+		player := result.Addresses[0]
+		assert.Equal(t, "player@example.com", player.Email)
+		assert.Equal(t, 3, player.ListCount)
+		assert.Equal(t, "bounced", player.Status, "lists that share a status show it")
+		require.NotNil(t, player.Date)
+		assert.Equal(t, newer, *player.Date, "the most recent change among the lists")
+		assert.Equal(t, "mailbox not found", player.Reason, "the reason of the most recent list")
+		require.Len(t, player.Lists, 3)
+		assert.Equal(t, "l1", player.Lists[0].ListID)
+		assert.Equal(t, "VIPs", player.Lists[0].ListName)
+		assert.Equal(t, "mailbox full", player.Lists[0].Reason)
+		// what re-enabling each bounced row would restore, read the way the action reads it
+		assert.Equal(t, "active", player.Lists[0].RestoreStatus)
+		assert.Equal(t, "pending", player.Lists[1].RestoreStatus)
+		assert.Empty(t, player.Lists[2].RestoreStatus, "no history that it was subscribed: the action would refuse it")
+
+		solo := result.Addresses[1]
+		assert.Equal(t, 1, solo.ListCount)
+		assert.Equal(t, "complained", solo.Status)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("an address whose lists differ is mixed", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
+		mock.ExpectQuery(`GROUP BY cl\.email`).
+			WithArgs(`{"bounced","complained"}`, 21).
+			WillReturnRows(sqlmock.NewRows(columns).
+				AddRow("player@example.com", "l1", "VIPs", "bounced", older, nil, nil).
+				AddRow("player@example.com", "l2", "News", "complained", newer, nil, nil))
+
+		result, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 20, Group: "email"})
+		require.NoError(t, err)
+		require.Len(t, result.Addresses, 1)
+		assert.Equal(t, domain.SuppressedStatusMixed, result.Addresses[0].Status)
+		assert.Equal(t, 2, result.Addresses[0].ListCount)
+	})
+
+	t.Run("a reason is taken from a list that has one, not blanked by one that does not", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
+		mock.ExpectQuery(`GROUP BY cl\.email`).
+			WithArgs(`{"unsubscribed"}`, 21).
+			WillReturnRows(sqlmock.NewRows(columns).
+				AddRow("player@example.com", "l1", "VIPs", "unsubscribed", older, "one-click", nil).
+				AddRow("player@example.com", "l2", "News", "unsubscribed", newer, nil, nil))
+
+		result, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "unsubscribed", Limit: 20, Group: "email"})
+		require.NoError(t, err)
+		require.Len(t, result.Addresses, 1)
+		assert.Equal(t, "one-click", result.Addresses[0].Reason)
+	})
+
+	t.Run("pages by address: an address with many lists is never split across pages", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil).Times(2)
+		// Limit 1 asks for two addresses: the second one's presence sets HasMore and
+		// all of the first address's lists are on this page.
+		mock.ExpectQuery(`GROUP BY cl\.email`).
+			WithArgs(`{"bounced","complained"}`, 2).
+			WillReturnRows(sqlmock.NewRows(columns).
+				AddRow("first~last@example.com", "l1", "VIPs", "bounced", older, nil, nil).
+				AddRow("first~last@example.com", "l2", "News", "bounced", older, nil, nil).
+				AddRow("first~last@example.com", "l3", "Promos", "bounced", older, nil, nil).
+				AddRow("zed@example.com", "l1", "VIPs", "bounced", older, nil, nil))
+
+		first, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 1, Group: "email"})
+		require.NoError(t, err)
+		require.True(t, first.HasMore)
+		require.Len(t, first.Addresses, 1)
+		assert.Len(t, first.Addresses[0].Lists, 3)
+		require.NotEmpty(t, first.NextCursor)
+
+		// The next page resumes strictly after the address, whatever it contains
+		mock.ExpectQuery(`AND cl\.email > \$2 GROUP BY cl\.email`).
+			WithArgs(`{"bounced","complained"}`, "first~last@example.com", 2).
+			WillReturnRows(sqlmock.NewRows(columns).
+				AddRow("zed@example.com", "l1", "VIPs", "bounced", older, nil, nil))
+
+		second, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 1, Group: "email", Cursor: first.NextCursor})
+		require.NoError(t, err)
+		require.Len(t, second.Addresses, 1)
+		assert.Equal(t, "zed@example.com", second.Addresses[0].Email)
+		assert.False(t, second.HasMore)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("search filters the addresses", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
+		mock.ExpectQuery(`cl\.email ILIKE \$2`).
+			WithArgs(`{"bounced","complained"}`, "%kanga%", 21).
+			WillReturnRows(sqlmock.NewRows(columns))
+
+		result, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Search: "kanga", Limit: 20, Group: "email"})
+		require.NoError(t, err)
+		assert.Empty(t, result.Addresses)
+	})
+
+	t.Run("refuses a cursor that is not an address cursor", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
+
+		_, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 20, Cursor: "not a cursor!"})
+		assert.Error(t, err)
+	})
+}
+
+func TestDecodeSuppressedGroupCursor(t *testing.T) {
+	for _, email := range []string{"plain@example.com", "first~last@example.com", "a+b/c=d@example.com"} {
+		got, err := decodeSuppressedGroupCursor(encodeSuppressedGroupCursor(email))
+		require.NoError(t, err)
+		assert.Equal(t, email, got)
+	}
+	for _, bad := range []string{"", "not a cursor!", base64.RawURLEncoding.EncodeToString([]byte(`{"e":""}`))} {
+		_, err := decodeSuppressedGroupCursor(bad)
+		assert.Error(t, err, "cursor %q", bad)
+	}
+}
+
+// The cursors the repository hands out are the ones the params accept, for the kind of page
+// they were issued for and for no other
+func TestSuppressedCursorsAreAcceptedByTheirPageKind(t *testing.T) {
+	flat := encodeSuppressedCursor("first~last@example.com", "list~one")
+	grouped := encodeSuppressedGroupCursor("first~last@example.com")
+
+	flatParams := domain.SuppressedListParams{WorkspaceID: "ws-1", Cursor: flat}
+	assert.NoError(t, flatParams.Validate())
+	groupedParams := domain.SuppressedListParams{WorkspaceID: "ws-1", Group: domain.SuppressedGroupByEmail, Cursor: grouped}
+	assert.NoError(t, groupedParams.Validate())
+
+	// a flat cursor never resumes a grouped page: it would skip the rest of that address
+	_, err := decodeSuppressedGroupCursor(flat)
+	assert.Error(t, err)
+	mismatched := domain.SuppressedListParams{WorkspaceID: "ws-1", Group: domain.SuppressedGroupByEmail, Cursor: flat}
+	assert.Error(t, mismatched.Validate())
+}

@@ -3,6 +3,8 @@ import { useLingui } from '@lingui/react/macro'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCopy, faCircleQuestion } from '@fortawesome/free-regular-svg-icons'
 import type { LinkClickStats } from '../../services/api/messages_history'
+import { formatRate } from '../../lib/format'
+import { Count } from './Count'
 
 // Single sequential hue for the magnitude bars — the brand primary at reduced opacity
 // (a solid primary reads too bright as a full bar), over a lighter tint of it as the track.
@@ -17,21 +19,22 @@ interface LinkClicksTableProps {
   recipients?: number
   // Empty-state text, worded for the source (a broadcast variation, a flow step).
   emptyText: string
-}
-
-// Percentage formatter mirroring MessageStatTiles' getRate so per-link and aggregate
-// rates round the same way.
-const formatRate = (numerator: number, denominator: number) => {
-  if (!denominator) return '-'
-  const pct = (numerator / denominator) * 100
-  return pct === 0 || pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`
+  // What the rows belong to, so the tooltips name it: a broadcast's variation, or an
+  // automation's email step.
+  subject?: 'variation' | 'step'
 }
 
 /**
  * The per-link click table a broadcast's variation rows show — extracted so flows
  * can show exactly the same table for their own messages.
  */
-export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, emptyText }: LinkClicksTableProps) {
+export function LinkClicksTable({
+  linkStats,
+  isLoading = false,
+  recipients = 0,
+  emptyText,
+  subject = 'variation'
+}: LinkClicksTableProps) {
   const { t } = useLingui()
   const { message } = App.useApp()
 
@@ -56,10 +59,14 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
                   title={
                     <div className="space-y-2">
                       <div>
-                        {t`Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers.`}
+                        {subject === 'step'
+                          ? t`Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this step's total number of clickers.`
+                          : t`Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers.`}
                       </div>
                       <div>
-                        {t`Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total.`}
+                        {subject === 'step'
+                          ? t`Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the step's Clicks total.`
+                          : t`Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total.`}
                       </div>
                       <div>
                         {t`Counts may include automated security-scanner and Apple Mail prefetch clicks; Unique clicks is the most reliable human signal.`}
@@ -91,6 +98,7 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
                   <Button
                     type="text"
                     size="small"
+                    aria-label={t`Copy URL`}
                     icon={<FontAwesomeIcon icon={faCopy} style={{ opacity: 0.7 }} />}
                     onClick={() => copyUrl(url)}
                   />
@@ -122,16 +130,24 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
                     }}
                   />
                 </div>
-                <span className="tabular-nums text-right" style={{ minWidth: 40 }}>
-                  {value.toLocaleString()}
+                <span className="text-right" style={{ minWidth: 40 }}>
+                  <Count value={value} />
                 </span>
               </div>
             )
           },
           {
             title: (
-              <Tooltip title={t`Unique clicks ÷ recipients of this variation whose clicks were tracked.`}>
-                <span className="cursor-help">{t`Click rate`}</span>
+              <Tooltip
+                title={
+                  subject === 'step'
+                    ? t`Unique clicks ÷ recipients of this step whose clicks were tracked.`
+                    : t`Unique clicks ÷ recipients of this variation whose clicks were tracked.`
+                }
+              >
+                <span tabIndex={0} className="cursor-help">
+                  {t`Click rate`}
+                </span>
               </Tooltip>
             ),
             key: 'click_rate',
@@ -146,7 +162,9 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
               <Tooltip
                 title={t`All click events, including repeat clicks. May be inflated by bots and prefetching.`}
               >
-                <span className="cursor-help">{t`Total clicks`}</span>
+                <span tabIndex={0} className="cursor-help">
+                  {t`Total clicks`}
+                </span>
               </Tooltip>
             ),
             dataIndex: 'total_clicks',
@@ -155,7 +173,9 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
             align: 'right' as const,
             sorter: (a: LinkClickStats, b: LinkClickStats) => a.total_clicks - b.total_clicks,
             render: (value: number) => (
-              <span className="tabular-nums text-gray-500">{value.toLocaleString()}</span>
+              <span className="text-gray-500">
+                <Count value={value} />
+              </span>
             )
           }
         ]}
@@ -166,7 +186,7 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
         locale={{ emptyText }}
       />
       {linkStats.length >= 200 && (
-        <div className="text-xs text-gray-400 mt-1">
+        <div className="text-xs text-gray-500 mt-1">
           {t`Showing the top 200 links by unique clicks.`}
         </div>
       )}

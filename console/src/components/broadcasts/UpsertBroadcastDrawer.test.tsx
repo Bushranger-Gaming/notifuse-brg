@@ -822,6 +822,18 @@ describe('UpsertBroadcastDrawer classification', () => {
     expect(updatePayload().tags).toEqual(['q4'])
   })
 
+  it('explains the tags field and holds category and tags to the server limits', async () => {
+    renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} tagSuggestions={['q4']} />)
+    await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))
+
+    expect(await screen.findByTestId('tags-hint')).toHaveTextContent(
+      'Press Enter, comma or space to add a tag. Tags are saved in lowercase.'
+    )
+    expect(document.querySelector('input[maxlength="64"]')).not.toBeNull()
+    expect(screen.queryByPlaceholderText('Category')).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Tags')).not.toBeInTheDocument()
+  })
+
   it('creates a broadcast without a classification', async () => {
     renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} />)
     await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))

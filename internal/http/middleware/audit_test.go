@@ -318,6 +318,52 @@ func TestAuditMiddleware_ServicesEnrichAfterAuth(t *testing.T) {
 	assert.Equal(t, "u1", recorder.rows[0].ActorID)
 }
 
+// A call that changes several things records each change as a row of its own: the
+// request's row carries the first, a sibling row each further one, all sharing the
+// actor, the workspace, the target and the request id.
+func TestAuditMiddleware_RecordsSiblingRows(t *testing.T) {
+	change := map[string]domain.AuditChange{"status": {Old: "bounced", New: "active"}}
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		record := domain.AuditFromContext(r.Context())
+		record.SetActorClaims("u1", string(domain.UserTypeUser))
+		record.SetTarget(domain.AuditTargetContact, "player@example.com", "")
+		record.AddMetadata("list_id", "list-1")
+		record.SetChanges(change)
+		record.AddSibling(change, map[string]any{"list_id": "list-2"})
+		record.AddSibling(change, map[string]any{"list_id": "list-3"})
+		w.WriteHeader(http.StatusOK)
+	}
+
+	t.Run("one row per change, in order", func(t *testing.T) {
+		recorder := &captureRecorder{}
+		serve(t, recorder, handler, auditedRequest(http.MethodPost, "/api/deliverability.reenable",
+			`{"workspace_id":"ws1","email":"player@example.com"}`))
+
+		require.Len(t, recorder.rows, 3)
+		for i, listID := range []string{"list-1", "list-2", "list-3"} {
+			row := recorder.rows[i]
+			assert.Equal(t, "deliverability.reenable", row.Action)
+			assert.Equal(t, "ws1", row.WorkspaceID)
+			assert.Equal(t, "u1", row.ActorID)
+			assert.Equal(t, "player@example.com", row.TargetID)
+			assert.Equal(t, listID, row.Metadata["list_id"])
+			assert.Equal(t, recorder.rows[0].RequestID, row.RequestID)
+			assert.Equal(t, domain.AuditOutcomeSuccess, row.Outcome)
+		}
+		assert.NotSame(t, recorder.rows[1], recorder.rows[2])
+	})
+
+	t.Run("a request that is skipped records no sibling either", func(t *testing.T) {
+		recorder := &captureRecorder{}
+		skipping := func(w http.ResponseWriter, r *http.Request) {
+			handler(w, r)
+			domain.AuditFromContext(r.Context()).Skip()
+		}
+		serve(t, recorder, skipping, auditedRequest(http.MethodPost, "/api/deliverability.reenable", `{"workspace_id":"ws1"}`))
+		assert.Empty(t, recorder.rows)
+	})
+}
+
 func TestAuditMiddleware_LateEnrichmentIsIgnored(t *testing.T) {
 	recorder := &captureRecorder{}
 	var record *domain.AuditRecord

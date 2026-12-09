@@ -12,6 +12,7 @@ import { faArrowPointer, faTriangleExclamation, faBan } from '@fortawesome/free-
 import type { MessageHistoryStatusSum } from '../../services/api/messages_history'
 import { isPartiallyTracked, trackedBase } from '../../lib/emailTracking'
 import { TrackedTooltipTitle } from './TrackedTooltipTitle'
+import { NO_DATA, formatCount, formatRate } from '../../lib/format'
 
 // Per-metric feedback availability: true means that tile shows "-" because no
 // message in scope has the feedback and the provider reports none.
@@ -31,6 +32,9 @@ interface MessageStatTilesProps {
   // Drill into the logs filtered by this status. Absent for sources the logs page
   // cannot filter on (flows): the tiles render inert.
   onFilterClick?: (filterType: string) => void
+  // For a narrow container (the flow stats drawer): two rows of four tiles instead of
+  // eight across, so no label has to fit in an eighth of the width.
+  compact?: boolean
 }
 
 /**
@@ -44,22 +48,14 @@ export function MessageStatTiles({
   stats,
   isLoading = false,
   feedbackUnavailable = false,
-  onFilterClick
+  onFilterClick,
+  compact = false
 }: MessageStatTilesProps) {
   const { t } = useLingui()
 
   // Opens and clicks are shares of the emails that carried the pixel or tracked links.
   const opensBase = trackedBase(stats.total_sent, stats.total_opens_tracked)
   const clicksBase = trackedBase(stats.total_sent, stats.total_clicks_tracked)
-
-  const getRate = (numerator: number, denominator: number) => {
-    if (denominator === 0) return '-'
-    const percentage = (numerator / denominator) * 100
-    if (percentage === 0 || percentage >= 10) {
-      return `${Math.round(percentage)}%`
-    }
-    return `${percentage.toFixed(1)}%`
-  }
 
   const navigate = (filterType: string) => {
     if (onFilterClick) {
@@ -103,22 +99,33 @@ export function MessageStatTiles({
     if (isLoading) {
       return <Spin size="small" />
     }
-    return value
+    // No data is one quiet glyph, never a figure (a counter that did not arrive reads the same)
+    if (value === NO_DATA || value === undefined || value === null) {
+      return <span className="text-gray-500">{NO_DATA}</span>
+    }
+    return typeof value === 'number' ? formatCount(value) : value
   }
 
+  // Eight across by default (the broadcast view). Compact: outcomes on the first row
+  // (Sent, Delivered, Opens, Clicks), problems on the second (Failed, Bounced,
+  // Complaints, Unsub.), each column a quarter of the width.
+  const colSpan = compact ? 6 : 3
+
   return (
-    <Row gutter={[16, 16]} wrap className="flex-nowrap overflow-x-auto">
-      <Col span={3}>
+    <Row gutter={[16, 16]} wrap className={compact ? undefined : 'flex-nowrap overflow-x-auto'}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             interactive
-              ? t`${stats.total_sent} total emails sent - Click to view details`
-              : t`${stats.total_sent} total emails sent`
+              ? t`${formatCount(stats.total_sent)} total emails sent - Click to view details`
+              : t`${formatCount(stats.total_sent)} total emails sent`
           }
         >
           <div
             className={tileClass}
             onClick={() => navigate('sent')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -127,7 +134,7 @@ export function MessageStatTiles({
                     icon={faPaperPlane}
                     style={{ opacity: 0.7 }}
                     className="text-blue-500"
-                  />{' '}
+                  />
                   {t`Sent`}
                 </Space>
               }
@@ -138,14 +145,14 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             unavailable('delivered')
               ? unavailableTitle('delivered')
               : interactive
-                ? t`${stats.total_delivered} emails successfully delivered - Click to view details`
-                : t`${stats.total_delivered} emails successfully delivered`
+                ? t`${formatCount(stats.total_delivered)} emails successfully delivered - Click to view details`
+                : t`${formatCount(stats.total_delivered)} emails successfully delivered`
           }
         >
           <div
@@ -157,6 +164,8 @@ export function MessageStatTiles({
                   : ''
             }`}
             onClick={unavailable('delivered') ? undefined : () => navigate('is_delivered')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive || unavailable('delivered') ? 0 : undefined}
           >
             <Statistic
               title={
@@ -165,25 +174,25 @@ export function MessageStatTiles({
                     icon={faCircleCheck}
                     style={{ opacity: 0.7 }}
                     className="text-green-500"
-                  />{' '}
+                  />
                   {t`Delivered`}
                 </Space>
               }
-              value={unavailable('delivered') ? '-' : getRate(stats.total_delivered, stats.total_sent)}
+              value={unavailable('delivered') ? NO_DATA : formatRate(stats.total_delivered, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             <TrackedTooltipTitle
               title={
                 interactive
-                  ? t`${stats.total_opened} total opens - Click to view details`
-                  : t`${stats.total_opened} total opens`
+                  ? t`${formatCount(stats.total_opened)} total opens - Click to view details`
+                  : t`${formatCount(stats.total_opened)} total opens`
               }
               tracked={isPartiallyTracked(stats.total_sent, stats.total_opens_tracked) ? opensBase : undefined}
             />
@@ -192,6 +201,8 @@ export function MessageStatTiles({
           <div
             className={tileClass}
             onClick={() => navigate('is_opened')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -200,25 +211,25 @@ export function MessageStatTiles({
                     icon={faEye}
                     style={{ opacity: 0.7 }}
                     className="text-purple-500"
-                  />{' '}
+                  />
                   {t`Opens`}
                 </Space>
               }
-              value={getRate(stats.total_opened, opensBase)}
+              value={formatRate(stats.total_opened, opensBase)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             <TrackedTooltipTitle
               title={
                 interactive
-                  ? t`${stats.total_clicked} total clicks - Click to view details`
-                  : t`${stats.total_clicked} total clicks`
+                  ? t`${formatCount(stats.total_clicked)} total clicks - Click to view details`
+                  : t`${formatCount(stats.total_clicked)} total clicks`
               }
               tracked={isPartiallyTracked(stats.total_sent, stats.total_clicks_tracked) ? clicksBase : undefined}
             />
@@ -227,6 +238,8 @@ export function MessageStatTiles({
           <div
             className={tileClass}
             onClick={() => navigate('is_clicked')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -235,28 +248,30 @@ export function MessageStatTiles({
                     icon={faArrowPointer}
                     style={{ opacity: 0.7 }}
                     className="text-cyan-500 mr-1"
-                  />{' '}
+                  />
                   {t`Clicks`}
                 </Space>
               }
-              value={getRate(stats.total_clicked, clicksBase)}
+              value={formatRate(stats.total_clicked, clicksBase)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             interactive
-              ? t`${stats.total_failed} emails failed to send - Click to view details`
-              : t`${stats.total_failed} emails failed to send`
+              ? t`${formatCount(stats.total_failed)} emails failed to send - Click to view details`
+              : t`${formatCount(stats.total_failed)} emails failed to send`
           }
         >
           <div
             className={tileClass}
             onClick={() => navigate('is_failed')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -265,15 +280,15 @@ export function MessageStatTiles({
                     icon={faCircleXmark}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Failed`}
                 </Space>
               }
               value={stats.total_failed}
               suffix={
                 stats.total_sent > 0 ? (
-                  <span className="text-xs text-gray-400">
-                    {getRate(stats.total_failed, stats.total_sent + stats.total_failed)}
+                  <span className="text-xs text-gray-500">
+                    {formatRate(stats.total_failed, stats.total_sent + stats.total_failed)}
                   </span>
                 ) : undefined
               }
@@ -283,14 +298,14 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             unavailable('bounced')
               ? unavailableTitle('bounced')
               : interactive
-                ? t`${stats.total_bounced} emails bounced back - Click to view details`
-                : t`${stats.total_bounced} emails bounced back`
+                ? t`${formatCount(stats.total_bounced)} emails bounced back - Click to view details`
+                : t`${formatCount(stats.total_bounced)} emails bounced back`
           }
         >
           <div
@@ -302,6 +317,8 @@ export function MessageStatTiles({
                   : ''
             }`}
             onClick={unavailable('bounced') ? undefined : () => navigate('is_bounced')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive || unavailable('bounced') ? 0 : undefined}
           >
             <Statistic
               title={
@@ -310,25 +327,25 @@ export function MessageStatTiles({
                     icon={faTriangleExclamation}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Bounced`}
                 </Space>
               }
-              value={unavailable('bounced') ? '-' : getRate(stats.total_bounced, stats.total_sent)}
+              value={unavailable('bounced') ? NO_DATA : formatRate(stats.total_bounced, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             unavailable('complained')
               ? unavailableTitle('complained')
               : interactive
-                ? t`${stats.total_complained} total complaints - Click to view details`
-                : t`${stats.total_complained} total complaints`
+                ? t`${formatCount(stats.total_complained)} total complaints - Click to view details`
+                : t`${formatCount(stats.total_complained)} total complaints`
           }
         >
           <div
@@ -340,6 +357,8 @@ export function MessageStatTiles({
                   : ''
             }`}
             onClick={unavailable('complained') ? undefined : () => navigate('is_complained')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive || unavailable('complained') ? 0 : undefined}
           >
             <Statistic
               title={
@@ -348,28 +367,30 @@ export function MessageStatTiles({
                     icon={faFaceFrown}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Complaints`}
                 </Space>
               }
-              value={unavailable('complained') ? '-' : getRate(stats.total_complained, stats.total_sent)}
+              value={unavailable('complained') ? NO_DATA : formatRate(stats.total_complained, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             interactive
-              ? t`${stats.total_unsubscribed} total unsubscribes - Click to view details`
-              : t`${stats.total_unsubscribed} total unsubscribes`
+              ? t`${formatCount(stats.total_unsubscribed)} total unsubscribes - Click to view details`
+              : t`${formatCount(stats.total_unsubscribed)} total unsubscribes`
           }
         >
           <div
             className={tileClass}
             onClick={() => navigate('is_unsubscribed')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -378,11 +399,11 @@ export function MessageStatTiles({
                     icon={faBan}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Unsub.`}
                 </Space>
               }
-              value={getRate(stats.total_unsubscribed, stats.total_sent)}
+              value={formatRate(stats.total_unsubscribed, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />

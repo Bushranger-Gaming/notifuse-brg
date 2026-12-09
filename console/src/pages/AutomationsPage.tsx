@@ -1,7 +1,5 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Row,
-  Col,
   Typography,
   Space,
   App,
@@ -12,6 +10,7 @@ import {
   Switch,
   Segmented,
   Collapse,
+  Skeleton,
   Tooltip
 } from 'antd'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -33,9 +32,11 @@ import { workspaceAutomationsRoute } from '../router'
 import { AutomationCard } from '../components/automations/AutomationCard'
 import { AutomationsTable } from '../components/automations/AutomationsTable'
 import { AutomationStatsDrawer } from '../components/automations/AutomationStatsDrawer'
+import { ErrorAlert } from '../components/common/ErrorAlert'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
 import { UpsertAutomationDrawer } from '../components/automations/UpsertAutomationDrawer'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 // The card/table choice is remembered per browser. The URL can still override it, so a
 // link someone shares opens the view they meant to share.
@@ -137,7 +138,9 @@ export function AutomationsPage() {
   const {
     data: automationsData,
     isLoading: isLoadingAutomations,
-    error: automationsError
+    isFetching: isFetchingAutomations,
+    error: automationsError,
+    refetch: refetchAutomations
   } = useQuery({
     queryKey: ['automations', workspaceId, q, statusFilter, categoryFilter, tagsFilter, sort, currentPage, pageSize],
     queryFn: () =>
@@ -151,7 +154,11 @@ export function AutomationsPage() {
         ...(tagsFilter.length > 0 ? { tags: tagsFilter } : {}),
         ...(sort ? { sort } : {})
       }),
-    enabled: !!workspaceId
+    enabled: !!workspaceId,
+    // The key changes on every filter, sort, page and debounced keystroke. Keeping the
+    // previous rows on screen until the answer lands avoids the table blinking out
+    // and back for each change; only the very first load has nothing to show.
+    placeholderData: keepPreviousData
   })
 
   // Fetch lists for reference
@@ -316,7 +323,8 @@ export function AutomationsPage() {
     senders,
     permissions,
     workspaceId,
-    loading: isLoadingAutomations,
+    // The first load shows a skeleton instead; a refetch keeps the rows and spins over them
+    loading: isFetchingAutomations,
     onActivate: handleActivate,
     onPause: handlePause,
     onDelete: handleDelete,
@@ -324,26 +332,25 @@ export function AutomationsPage() {
     onStats: handleStats
   }
 
+  // Puts every filter and the page back to their defaults
+  const clearFilters = () =>
+    setUrlSearch({
+      q: undefined,
+      status: undefined,
+      category: undefined,
+      tags: undefined,
+      page: undefined
+    })
+
   const categorySuggestions = categories.map((c) => c.category).filter((c) => c !== '')
 
-  if (automationsError) {
-    return (
-      <div className="p-6">
-        <Title level={4}>{t`Error loading automations`}</Title>
-        <p className="text-red-500">{String(automationsError)}</p>
-      </div>
-    )
-  }
-
   return (
-    <div>
-      <Row justify="space-between" align="middle" gutter={[8, 8]} className="mb-6">
-        <Col>
-          <Title level={4} style={{ margin: 0, whiteSpace: 'nowrap' }}>
-            {t`Automations`}
-          </Title>
-        </Col>
-        <Col>
+    <div className="p-6">
+      {/* The same header as Lists, Broadcasts, Templates, Transactional, Deliverability and Logs:
+          a 24px title in the page's own padding, the action on the right. */}
+      <div className="flex justify-between items-center mb-6 gap-2">
+        <div className="text-2xl font-medium whitespace-nowrap">{t`Automations`}</div>
+        <div>
           <Space>
             {currentWorkspace && (
               <UpsertAutomationDrawer
@@ -352,6 +359,7 @@ export function AutomationsPage() {
                 segments={segments}
                 templates={templates}
                 categories={categorySuggestions}
+                tagSuggestions={tagOptions}
                 buttonProps={{
                   type: 'primary',
                   icon: <PlusOutlined />,
@@ -361,8 +369,8 @@ export function AutomationsPage() {
               />
             )}
           </Space>
-        </Col>
-      </Row>
+        </div>
+      </div>
 
       {/* Toolbar: search, filters, sort, grouping and the view toggle. Every change is
           a URL change, so the state is shareable and survives a reload. */}
@@ -445,8 +453,17 @@ export function AutomationsPage() {
         />
       </div>
 
-      {isLoadingAutomations ? (
-        <div className="text-center py-12 text-gray-500">{t`Loading automations...`}</div>
+      {automationsError ? (
+        <ErrorAlert
+          title={t`Could not load automations`}
+          error={automationsError}
+          onRetry={() => void refetchAutomations()}
+          retrying={isFetchingAutomations}
+        />
+      ) : isLoadingAutomations ? (
+        <div role="status" aria-label={t`Loading automations...`} className="py-4">
+          <Skeleton active title={false} paragraph={{ rows: 6 }} />
+        </div>
       ) : automations.length === 0 ? (
         totalAutomations === 0 && !q && statusFilter.length === 0 && !categoryFilter && tagsFilter.length === 0 ? (
           <Empty description={t`No automations yet`} className="py-12">
@@ -457,6 +474,7 @@ export function AutomationsPage() {
                 segments={segments}
                 templates={templates}
                 categories={categorySuggestions}
+                tagSuggestions={tagOptions}
                 buttonProps={{
                   type: 'primary',
                   icon: <PlusOutlined />,
@@ -467,7 +485,7 @@ export function AutomationsPage() {
             )}
           </Empty>
         ) : (
-          <Empty description={t`No automations found`} className="py-12" />
+          <FilteredEmpty title={t`No automations match these filters`} onClear={clearFilters} />
         )
       ) : view === 'cards' ? (
         <>
@@ -533,6 +551,7 @@ export function AutomationsPage() {
           segments={segments}
           templates={templates}
           categories={categorySuggestions}
+          tagSuggestions={tagOptions}
           open={!!editingAutomation}
           onOpenChange={(open) => {
             if (!open) handleEditClose()

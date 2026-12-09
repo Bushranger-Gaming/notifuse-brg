@@ -15,8 +15,7 @@ import {
   Descriptions,
   Divider,
   Input,
-  Select,
-  Tag
+  Select
 } from 'antd'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
@@ -35,6 +34,8 @@ import {
 } from '@fortawesome/free-regular-svg-icons'
 import { faTerminal, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import UpsertTransactionalNotificationDrawer from '../components/transactional/UpsertTransactionalNotificationDrawer'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 import { useEffect, useRef, useState } from 'react'
 import dayjs from '../lib/dayjs'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
@@ -113,6 +114,8 @@ const TransactionalNotificationCard: React.FC<{
   onDelete: (n: TransactionalNotification) => void
   onTest: (n: TransactionalNotification) => void
   onShowApi: (n: TransactionalNotification) => void
+  // The workspace's existing tags, offered as suggestions in the editor.
+  tagSuggestions?: string[]
 }> = ({
   notification,
   workspace,
@@ -121,7 +124,8 @@ const TransactionalNotificationCard: React.FC<{
   isLoadingStats,
   onDelete,
   onTest,
-  onShowApi
+  onShowApi,
+  tagSuggestions = []
 }) => {
   const { t } = useLingui()
   const integration = workspace.integrations?.find((i) => i.id === notification.integration_id)
@@ -140,15 +144,7 @@ const TransactionalNotificationCard: React.FC<{
           )}
           <div>
             <div>{notification.name}</div>
-            {(notification.tags || []).length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
-                {(notification.tags || []).map((tag) => (
-                  <Tag key={tag} className="!mr-0">
-                    {tag}
-                  </Tag>
-                ))}
-              </div>
-            )}
+            <ClassificationLine tags={notification.tags} />
           </div>
         </Space>
       }
@@ -173,6 +169,7 @@ const TransactionalNotificationCard: React.FC<{
                 <UpsertTransactionalNotificationDrawer
                   workspace={workspace}
                   notification={notification}
+                  tagSuggestions={tagSuggestions}
                   buttonContent={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
                   buttonProps={{ type: 'text', size: 'small' }}
                 />
@@ -382,6 +379,11 @@ export function TransactionalNotificationsPage() {
     enabled: !!workspaceId
   })
 
+  // Every tag the workspace's notifications carry, which the editor's tags field offers
+  const tagSuggestions = Array.from(
+    new Set((allNotificationsData?.notifications || []).flatMap((n) => n.tags || []))
+  ).sort()
+
   // Get days from period
   const periodDays = statsPeriod === '7D' ? 7 : statsPeriod === '30D' ? 30 : 60
 
@@ -483,6 +485,7 @@ export function TransactionalNotificationsPage() {
               <div>
                 <UpsertTransactionalNotificationDrawer
                   workspace={currentWorkspace}
+                  tagSuggestions={tagSuggestions}
                   buttonContent={t`Create Notification`}
                   buttonProps={{
                     type: 'primary',
@@ -545,20 +548,22 @@ export function TransactionalNotificationsPage() {
               isLoadingStats={isLoadingStats}
               onDelete={handleDeleteNotification}
               onTest={handleTestNotification}
+              tagSuggestions={tagSuggestions}
               onShowApi={handleShowApiModal}
             />
           ))}
         </div>
+      ) : filtersActive ? (
+        <FilteredEmpty
+          title={t`No notifications match these filters`}
+          onClear={() => setUrlSearch({ q: undefined, tags: undefined })}
+        />
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">
-            {filtersActive ? t`No notifications match these filters` : t`No transactional notifications found`}
+            {t`No transactional notifications found`}
           </Title>
-          <Paragraph type="secondary">
-            {filtersActive
-              ? t`Change the search or the tags, or create a new notification`
-              : t`Create your first notification to get started`}
-          </Paragraph>
+          <Paragraph type="secondary">{t`Create your first notification to get started`}</Paragraph>
           <div className="mt-4">
             {currentWorkspace && (
               <Tooltip
@@ -571,6 +576,7 @@ export function TransactionalNotificationsPage() {
                 <div>
                   <UpsertTransactionalNotificationDrawer
                     workspace={currentWorkspace}
+                    tagSuggestions={tagSuggestions}
                     buttonContent={t`Create Notification`}
                     buttonProps={{
                       type: 'primary',

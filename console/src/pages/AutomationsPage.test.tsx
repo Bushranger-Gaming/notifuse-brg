@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, waitFor, fireEvent, screen } from '@testing-library/react'
+import { render, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { i18n } from '@lingui/core'
@@ -46,8 +47,16 @@ vi.mock('../components/automations/AutomationCard', () => ({
   )
 }))
 vi.mock('../components/automations/AutomationsTable', () => ({
-  AutomationsTable: ({ automations }: { automations: { id: string }[] }) => (
-    <div data-testid="automations-table">{automations.map((a) => a.id).join(',')}</div>
+  AutomationsTable: ({
+    automations,
+    loading
+  }: {
+    automations: { id: string }[]
+    loading?: boolean
+  }) => (
+    <div data-testid="automations-table" data-loading={String(Boolean(loading))}>
+      {automations.map((a) => a.id).join(',')}
+    </div>
   )
 }))
 const drawerProps: { current: Record<string, unknown> | undefined } = { current: undefined }
@@ -97,7 +106,7 @@ const makeAutomation = (id: string, overrides: Record<string, unknown> = {}) => 
 
 const renderPage = () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const tree = () => (
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <App>
@@ -106,6 +115,9 @@ const renderPage = () => {
       </I18nProvider>
     </QueryClientProvider>
   )
+  const utils = render(tree())
+  // The URL is read through a mock, so a test that changes it re-renders by hand
+  return { ...utils, rerenderPage: () => utils.rerender(tree()) }
 }
 
 // A navigation's search updater applied to a previous state, so assertions read the
@@ -135,6 +147,16 @@ describe('AutomationsPage', () => {
     drawerProps.current = undefined
   })
   afterEach(() => vi.useRealTimers())
+
+  // Automations was the one page with a 4-level title and no padding of its own
+  it('has the header every other list page has: a 24px title in the page padding', () => {
+    const { container } = renderPage()
+
+    const title = screen.getByText('Automations')
+    expect(title).toHaveClass('text-2xl', 'font-medium')
+    expect(container.firstElementChild?.firstElementChild).toHaveClass('p-6')
+    expect(screen.queryByRole('heading', { name: 'Automations' })).not.toBeInTheDocument()
+  })
 
   it('fetches all email templates (no category filter) so email nodes resolve any selected template', async () => {
     renderPage()
@@ -306,10 +328,101 @@ describe('AutomationsPage', () => {
     await waitFor(() => expect(drawerProps.current?.categories).toEqual(['Cross-sell']))
   })
 
-  it('shows the filtered empty state when nothing matches', async () => {
-    currentSearch = { q: 'nothing-matches' }
+  it('shows the filtered empty state when nothing matches, with a way out', async () => {
+    currentSearch = { q: 'nothing-matches', status: ['live'], category: 'Welcome', tags: ['vip'], page: 2 }
     renderPage()
 
-    await waitFor(() => expect(screen.getByText('No automations found')).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText('No automations match these filters')).toBeInTheDocument()
+    )
+    expect(screen.getByText('Try changing or clearing the filters.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(lastPatch()).toEqual({
+      page: undefined,
+      keep: 'me',
+      q: undefined,
+      status: undefined,
+      category: undefined,
+      tags: undefined
+    })
+  })
+  // The query key changes on every filter, sort, page and debounced keystroke. The old
+  // rows stay on screen while the next answer loads, so the table does not blink out
+  // and back.
+  describe('while the list loads', () => {
+    it('shows a skeleton on the first load only', async () => {
+      let resolveFirst: (value: unknown) => void = () => {}
+      automationList.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      renderPage()
+
+      expect(screen.getByRole('status', { name: 'Loading automations...' })).toBeInTheDocument()
+      expect(screen.queryByTestId('automations-table')).not.toBeInTheDocument()
+
+      resolveFirst({ automations: [makeAutomation('a1')], total: 1, categories: [] })
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a1'))
+      expect(screen.queryByRole('status', { name: 'Loading automations...' })).not.toBeInTheDocument()
+    })
+
+    it('keeps the previous rows, marked as loading, while a new filter loads', async () => {
+      automationList.mockResolvedValueOnce({
+        automations: [makeAutomation('a1')],
+        total: 1,
+        categories: []
+      })
+      const { rerenderPage } = renderPage()
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a1'))
+      expect(screen.getByTestId('automations-table')).toHaveAttribute('data-loading', 'false')
+
+      let resolveNext: (value: unknown) => void = () => {}
+      automationList.mockReturnValueOnce(new Promise((resolve) => (resolveNext = resolve)))
+      currentSearch = { q: 'next' }
+      rerenderPage()
+
+      await waitFor(() =>
+        expect(screen.getByTestId('automations-table')).toHaveAttribute('data-loading', 'true')
+      )
+      // The old rows are still there, and no skeleton replaced them
+      expect(screen.getByTestId('automations-table')).toHaveTextContent('a1')
+      expect(screen.queryByRole('status', { name: 'Loading automations...' })).not.toBeInTheDocument()
+
+      resolveNext({ automations: [makeAutomation('a2')], total: 1, categories: [] })
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a2'))
+      expect(screen.getByTestId('automations-table')).toHaveAttribute('data-loading', 'false')
+    })
+  })
+
+  // A failed load used to replace the whole page, header and toolbar included, with a
+  // title and the raw error in red, and no way to try again.
+  describe('when the list cannot be loaded', () => {
+    it('shows the error with Retry and keeps the header and the toolbar', async () => {
+      automationList.mockRejectedValueOnce(new Error('upstream unavailable'))
+      renderPage()
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Could not load automations')
+      expect(alert).toHaveTextContent('upstream unavailable')
+      expect(screen.getByText('Automations')).toBeInTheDocument()
+      expect(screen.getByTestId('automations-search')).toBeInTheDocument()
+      expect(screen.getByTestId('automations-status-filter')).toBeInTheDocument()
+      expect(screen.queryByTestId('automations-table')).not.toBeInTheDocument()
+      expect(screen.queryByText('No automations yet')).not.toBeInTheDocument()
+    })
+
+    it('loads the list when Retry succeeds', async () => {
+      automationList.mockRejectedValueOnce(new Error('upstream unavailable'))
+      renderPage()
+
+      automationList.mockResolvedValueOnce({
+        automations: [makeAutomation('a1')],
+        total: 1,
+        categories: []
+      })
+      await userEvent.click(await within(await screen.findByRole('alert')).findByRole('button', { name: /retry/i }))
+
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a1'))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(automationList).toHaveBeenCalledTimes(2)
+    })
   })
 })

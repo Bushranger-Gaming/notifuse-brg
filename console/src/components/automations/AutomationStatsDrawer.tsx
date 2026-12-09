@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Drawer, Empty, Table, Tooltip, Typography } from 'antd'
+import { Drawer, Empty, Table, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useLingui } from '@lingui/react/macro'
 import {
@@ -11,6 +11,9 @@ import type { Automation } from '../../services/api/automation'
 import { MessageStatTiles } from '../common/MessageStatTiles'
 import type { FeedbackUnavailable } from '../common/MessageStatTiles'
 import { LinkClicksTable } from '../common/LinkClicksTable'
+import { ErrorAlert } from '../common/ErrorAlert'
+import { Count } from '../common/Count'
+import { NO_DATA, formatPercent } from '../../lib/format'
 import {
   describeVariationRate,
   toVariationMetrics
@@ -76,6 +79,7 @@ function StepLinks({
       linkStats={data?.link_stats ?? []}
       isLoading={isLoading}
       recipients={recipients}
+      subject="step"
       emptyText={t`No link clicks recorded for this step yet`}
     />
   )
@@ -99,7 +103,7 @@ export function AutomationStatsDrawer({
   const automationId = automation?.id || ''
   const enabled = open && !!automationId
 
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ['automation-stats', workspaceId, automationId, range?.from, range?.to],
     queryFn: () => getAutomationStats(workspaceId, automationId, range?.from, range?.to),
     enabled,
@@ -126,7 +130,8 @@ export function AutomationStatsDrawer({
   // the same rule on that step's own messages.
   const hasFeedback = (s: { total_delivered: number; total_bounced: number; total_complained: number }) =>
     s.total_delivered + s.total_bounced + s.total_complained > 0
-  const stepFeedbackAvailable = (step: AutomationStepStats): boolean => hasFeedback(step.stats)
+  const stepFeedbackAvailable = (step: AutomationStepStats): boolean =>
+    step.stats ? hasFeedback(step.stats) : false
   const flowFeedback = hasFeedback(stats)
   const feedbackUnavailable: FeedbackUnavailable = {
     delivered: !flowFeedback,
@@ -134,27 +139,27 @@ export function AutomationStatsDrawer({
     complained: !flowFeedback
   }
 
-  const errorMessage = error instanceof Error ? error.message : error ? String(error) : ''
-
-  // With a period set, a flow that has sent before but not in it is not "yet" empty.
+  // With a period set, an automation that has sent before but not in it is not "yet" empty.
   const noMessagesText = range
-    ? t`No messages sent for this flow in this period`
-    : t`No messages sent for this flow yet`
+    ? t`No messages sent for this automation in this period`
+    : t`This automation has not sent any messages yet`
 
   // An open or click rate cell: the share of the step's tracked emails, with the
   // tracked count spelled out whenever it is not the whole step.
   const rateCell = (step: AutomationStepStats, kind: 'open' | 'click') => {
     const metrics = toVariationMetrics(step.stats)
-    if (!metrics) return <span className="text-gray-400">-</span>
+    if (!metrics) return <span className="text-gray-500">{NO_DATA}</span>
     const described =
       kind === 'open'
         ? describeVariationRate(metrics.open_rate, metrics.recipients, metrics.opens_tracked)
         : describeVariationRate(metrics.click_rate, metrics.recipients, metrics.clicks_tracked)
+    // The same rounding as the tiles above: one rule for a rate on this screen
+    const rate = kind === 'open' ? metrics.open_rate : metrics.click_rate
     return (
       <span className="tabular-nums">
-        {described.text}
+        {described.text === '-' ? NO_DATA : formatPercent(rate * 100)}
         {described.trackedShare !== undefined && (
-          <span className="text-xs text-gray-400 ml-1">{t`of ${described.tracked} tracked`}</span>
+          <span className="text-xs text-gray-500 ml-1">{t`of ${described.tracked} tracked`}</span>
         )}
       </span>
     )
@@ -188,7 +193,7 @@ export function AutomationStatsDrawer({
       key: 'sent',
       width: 70,
       align: 'right',
-      render: (value: number) => <span className="tabular-nums">{value}</span>
+      render: (value: number) => <Count value={value} />
     },
     {
       title: t`Opens`,
@@ -209,14 +214,16 @@ export function AutomationStatsDrawer({
       // automations table's "Failed journeys" column counts.
       title: (
         <Tooltip title={t`Failed message sends, not failed contact journeys`}>
-          <span>{t`Failed`}</span>
+          <span tabIndex={0} className="cursor-help">
+            {t`Failed`}
+          </span>
         </Tooltip>
       ),
       dataIndex: ['stats', 'total_failed'],
       key: 'failed',
       width: 70,
       align: 'right',
-      render: (value: number) => <span className="tabular-nums">{value}</span>
+      render: (value: number) => <Count value={value} />
     },
     {
       title: t`Bounced`,
@@ -226,9 +233,9 @@ export function AutomationStatsDrawer({
       align: 'right',
       render: (value: number, record: AutomationStepStats) =>
         stepFeedbackAvailable(record) ? (
-          <span className="tabular-nums">{value}</span>
+          <Count value={value} />
         ) : (
-          <span className="text-gray-400">-</span>
+          <span className="text-gray-500">{NO_DATA}</span>
         )
     },
     {
@@ -237,13 +244,13 @@ export function AutomationStatsDrawer({
       key: 'unsubscribed',
       width: 70,
       align: 'right',
-      render: (value: number) => <span className="tabular-nums">{value}</span>
+      render: (value: number) => <Count value={value} />
     }
   ]
 
   return (
     <Drawer
-      title={t`Stats — ${automation?.name || ''}`}
+      title={t`Stats for ${automation?.name || ''}`}
       open={open}
       onClose={onClose}
       width={760}
@@ -254,11 +261,11 @@ export function AutomationStatsDrawer({
         {/* A failed load (403, network, server) is an error, not "no messages":
             only a successful empty answer shows the empty state. */}
         {isError ? (
-          <Alert
-            type="error"
-            showIcon
-            title={t`Could not load the stats for this flow`}
-            description={errorMessage || undefined}
+          <ErrorAlert
+            title={t`Could not load the stats for this automation`}
+            error={error}
+            onRetry={() => void refetch()}
+            retrying={isRefetching}
           />
         ) : (
           <>
@@ -266,6 +273,7 @@ export function AutomationStatsDrawer({
               stats={stats}
               isLoading={isLoading}
               feedbackUnavailable={feedbackUnavailable}
+              compact
             />
 
             {!isLoading && steps.length === 0 ? (

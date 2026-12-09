@@ -394,3 +394,58 @@ func TestIsAuditSecretKey_AnchorsKey(t *testing.T) {
 		assert.True(t, IsAuditSecretKey(key), key)
 	}
 }
+
+func TestAuditRecord_Siblings(t *testing.T) {
+	change := func(string) map[string]AuditChange {
+		return map[string]AuditChange{"status": {Old: "bounced", New: "active"}}
+	}
+
+	t.Run("each sibling is a copy of the request's event with its own changes and metadata", func(t *testing.T) {
+		record := NewAuditRecord("203.0.113.9", "curl/8", "req-1")
+		record.SetActor(&User{ID: "u1", Email: "ann@example.com"}, &UserWorkspace{WorkspaceID: "ws1", Role: "member"}, false)
+		record.SetTarget("contact", "player@example.com", "player@example.com")
+		record.AddMetadata("list_id", "list-1")
+		record.AddMetadata("shared", "kept")
+		record.SetChanges(change("list-1"))
+		record.AddSibling(change("list-2"), map[string]any{"list_id": "list-2"})
+		record.AddSibling(change("list-3"), map[string]any{"list_id": "list-3"})
+
+		event, skipped := record.Finalize(200)
+		require.False(t, skipped)
+		siblings := record.SiblingEvents(event)
+		require.Len(t, siblings, 2)
+		for i, listID := range []string{"list-2", "list-3"} {
+			assert.Equal(t, listID, siblings[i].Metadata["list_id"])
+			assert.Equal(t, "kept", siblings[i].Metadata["shared"])
+			assert.Equal(t, "ann@example.com", siblings[i].ActorEmail)
+			assert.Equal(t, "player@example.com", siblings[i].TargetID)
+			assert.Equal(t, "req-1", siblings[i].RequestID)
+			assert.Equal(t, 200, siblings[i].StatusCode)
+			assert.Equal(t, AuditOutcomeSuccess, siblings[i].Outcome)
+			assert.Empty(t, siblings[i].ID)
+		}
+		assert.Equal(t, "list-1", event.Metadata["list_id"], "a sibling never rewrites the request's own row")
+	})
+
+	t.Run("a sibling without changes is not a row", func(t *testing.T) {
+		record := NewAuditRecord("", "", "")
+		record.AddSibling(nil, map[string]any{"list_id": "list-2"})
+		event, _ := record.Finalize(200)
+		assert.Empty(t, record.SiblingEvents(event))
+	})
+
+	t.Run("a sibling added after finalize is ignored, like any late enrichment", func(t *testing.T) {
+		record := NewAuditRecord("", "", "")
+		event, _ := record.Finalize(200)
+		record.AddSibling(change("list-2"), nil)
+		assert.Empty(t, record.SiblingEvents(event))
+	})
+
+	t.Run("is safe on a nil record", func(t *testing.T) {
+		var record *AuditRecord
+		assert.NotPanics(t, func() {
+			record.AddSibling(change("list-2"), nil)
+			assert.Empty(t, record.SiblingEvents(AuditLog{}))
+		})
+	})
+}

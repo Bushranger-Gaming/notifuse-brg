@@ -33,6 +33,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ImportContactsToListButton } from '../components/lists/ImportContactsToListButton'
 import { ListStats } from '../components/lists/ListStats'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 
@@ -347,6 +349,7 @@ export function ListsPage() {
                 <CreateListDrawer
                   workspaceId={workspaceId}
                   categories={categorySuggestions}
+                  tagSuggestions={tagOptions}
                   buttonProps={{
                     disabled: !permissions?.lists?.write
                   }}
@@ -421,16 +424,7 @@ export function ListsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <Text strong>{list.name}</Text>
-                    {(list.category || (list.tags || []).length > 0) && (
-                      <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
-                        {list.category && <span>{list.category}</span>}
-                        {(list.tags || []).map((tag) => (
-                          <Tag key={tag} className="!mr-0">
-                            {tag}
-                          </Tag>
-                        ))}
-                      </div>
-                    )}
+                    <ClassificationLine category={list.category} tags={list.tags} />
                   </div>
                 </div>
               }
@@ -464,6 +458,7 @@ export function ListsPage() {
                         workspaceId={workspaceId}
                         list={list}
                         categories={categorySuggestions}
+                        tagSuggestions={tagOptions}
                         buttonProps={{
                           type: 'text',
                           size: 'small',
@@ -534,11 +529,17 @@ export function ListsPage() {
           ))}
         </Space>
       ) : hasActiveFilter ? (
-        <div className="text-center py-12">
-          <Title level={4} type="secondary">
-            {t`No lists match your filters`}
-          </Title>
-        </div>
+        <FilteredEmpty
+          title={t`No lists match these filters`}
+          onClear={() =>
+            setUrlSearch({
+              q: undefined,
+              category: undefined,
+              tags: undefined,
+              visibility: undefined
+            })
+          }
+        />
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">
@@ -549,6 +550,7 @@ export function ListsPage() {
             <CreateListDrawer
               workspaceId={workspaceId}
               categories={categorySuggestions}
+              tagSuggestions={tagOptions}
               buttonProps={{ size: 'large' }}
             />
           </div>

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import {
-  AutoComplete,
   Button,
   Drawer,
   Form,
@@ -22,6 +21,7 @@ import type { List } from '../../services/api/list'
 import type { Segment } from '../../services/api/segment'
 import { AutomationProvider, useAutomation } from './context'
 import { AutomationFlowEditor } from './AutomationFlowEditor'
+import { CategoryInput, TagsSelect } from '../common/ClassificationFields'
 
 interface UpsertAutomationDrawerProps {
   workspace: Workspace
@@ -34,6 +34,8 @@ interface UpsertAutomationDrawerProps {
   templates?: Template[]
   // The workspace's existing categories, offered as suggestions in the settings.
   categories?: string[]
+  // The workspace's existing tags, offered as suggestions in the settings.
+  tagSuggestions?: string[]
   // Controlled mode props
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -53,6 +55,7 @@ function DrawerContent({ onCloseDrawer }: { onCloseDrawer: () => void }) {
     tags,
     setTags,
     categorySuggestions,
+    tagSuggestions,
     exitOnReply,
     setExitOnReply,
     lists,
@@ -216,28 +219,13 @@ function DrawerContent({ onCloseDrawer }: { onCloseDrawer: () => void }) {
             label={t`Category`}
             style={{ marginBottom: 0, minWidth: 200 }}
           >
-            <AutoComplete
-              placeholder={t`Category`}
-              value={category}
-              onChange={setCategory}
-              allowClear
-              options={categorySuggestions.map((suggestion) => ({
-                value: suggestion
-              }))}
-            />
+            <CategoryInput value={category} onChange={setCategory} suggestions={categorySuggestions} />
           </Form.Item>
           <Form.Item
             label={t`Tags`}
             style={{ marginBottom: 0, minWidth: 250 }}
           >
-            <Select
-              mode="tags"
-              placeholder={t`Tags`}
-              value={tags}
-              onChange={setTags}
-              open={false}
-              tokenSeparators={[',', ' ']}
-            />
+            <TagsSelect value={tags} onChange={setTags} suggestions={tagSuggestions} />
           </Form.Item>
           <Form.Item
             label={
@@ -283,6 +271,7 @@ export function UpsertAutomationDrawer({
   segments = [],
   templates = [],
   categories = [],
+  tagSuggestions = [],
   open: controlledOpen,
   onOpenChange
 }: UpsertAutomationDrawerProps) {
@@ -349,6 +338,7 @@ export function UpsertAutomationDrawer({
             segments={segments}
             templates={templates}
             categories={categories}
+            tagSuggestions={tagSuggestions}
             onSaveSuccess={handleSaveSuccess}
             onClose={handleClose}
           >

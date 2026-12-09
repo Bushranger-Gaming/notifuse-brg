@@ -17,6 +17,8 @@ import type { UserPermissions, Sender } from '../../services/api/workspace'
 import type { List } from '../../services/api/list'
 import type { Segment } from '../../services/api/segment'
 import type { Template } from '../../services/api/types'
+import { Count } from '../common/Count'
+import { ClassificationLine } from '../common/ClassificationLine'
 import type { SenderPool } from '../../services/api/senderPool'
 import { useSenderPoolLabel } from '../../hooks/useSenderPool'
 
@@ -159,7 +161,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
 
   const triggerDisplay = (automation: Automation) => {
     const event = automation.trigger?.event_kind
-    if (!event) return <span className="text-gray-400">{t`No trigger configured`}</span>
+    if (!event) return <span className="text-gray-500">{t`No trigger configured`}</span>
     let filter: string | undefined
     // A list trigger on the automation's own list is already shown in the List column.
     if (
@@ -178,7 +180,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     return (
       <Space size={4} wrap>
         <Tag color="blue">{event}</Tag>
-        {filter && <Tag color="cyan">{filter}</Tag>}
+        {filter && <Tag>{filter}</Tag>}
       </Space>
     )
   }
@@ -210,6 +212,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           <Button
             type="text"
             size="small"
+            aria-label={t`Edit automation`}
             icon={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
             onClick={() => onEdit(automation)}
             disabled={!canWrite}
@@ -242,6 +245,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           <Button
             type="text"
             size="small"
+            aria-label={t`Pause automation`}
             icon={<FontAwesomeIcon icon={faCirclePause} style={{ opacity: 0.7 }} />}
             disabled={!canWrite}
           />
@@ -260,6 +264,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           <Button
             type="text"
             size="small"
+            aria-label={t`Delete automation`}
             icon={<FontAwesomeIcon icon={faTrashCan} style={{ opacity: 0.7 }} />}
             disabled={!canWrite}
           />
@@ -288,16 +293,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
               {record.name}
             </Text>
           </Tooltip>
-          {(record.category || (record.tags || []).length > 0) && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {record.category && <Tag className="m-0">{record.category}</Tag>}
-              {(record.tags || []).map((tag) => (
-                <Tag key={tag} color="geekblue" className="m-0">
-                  {tag}
-                </Tag>
-              ))}
-            </div>
-          )}
+          <ClassificationLine category={record.category} tags={record.tags} className="mt-1" />
         </div>
       )
     },
@@ -342,7 +338,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 80,
       align: 'right',
       responsive: ['sm'],
-      render: (_: unknown, record: Automation) => record.stats?.enrolled ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.enrolled ?? 0} />
     },
     {
       title: t`Active`,
@@ -350,7 +346,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 70,
       align: 'right',
       responsive: ['lg'],
-      render: (_: unknown, record: Automation) => activeJourneys(record.stats)
+      render: (_: unknown, record: Automation) => <Count value={activeJourneys(record.stats)} />
     },
     {
       title: t`Completed`,
@@ -358,21 +354,23 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 100,
       align: 'right',
       responsive: ['xxl'],
-      render: (_: unknown, record: Automation) => record.stats?.completed ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.completed ?? 0} />
     },
     {
       // Contact journeys that failed, not failed message sends (the stats drawer
       // shows those): renamed so the two numbers are not mistaken for each other.
       title: (
         <Tooltip title={t`Contacts whose journey through this flow failed`}>
-          <span>{t`Failed journeys`}</span>
+          <span tabIndex={0} className="cursor-help">
+            {t`Failed journeys`}
+          </span>
         </Tooltip>
       ),
       key: 'failed',
       width: 130,
       align: 'right',
       responsive: ['xxl'],
-      render: (_: unknown, record: Automation) => record.stats?.failed ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.failed ?? 0} />
     },
     {
       title: t`Exited`,
@@ -380,7 +378,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 70,
       align: 'right',
       responsive: ['xxl'],
-      render: (_: unknown, record: Automation) => record.stats?.exited ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.exited ?? 0} />
     },
     {
       title: t`Updated`,

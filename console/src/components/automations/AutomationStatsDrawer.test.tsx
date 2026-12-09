@@ -124,11 +124,56 @@ describe('AutomationStatsDrawer', () => {
     expect(screen.getByText('Day 3 nudge')).toBeInTheDocument()
     expect(screen.getByText('tpl-welcome')).toBeInTheDocument()
 
-    // Step rates are shares of each step's tracked emails: 40/100 = 40.0%, 30/60 = 50.0%.
-    expect(screen.getByText('40.0%')).toBeInTheDocument()
-    expect(screen.getByText('50.0%')).toBeInTheDocument()
+    // Step rates are shares of each step's tracked emails: 40/100 = 40%, 30/60 = 50%, in the
+    // same rounding as the tiles above.
+    expect(screen.getByText('40%')).toBeInTheDocument()
+    expect(screen.getByText('50%')).toBeInTheDocument()
     // The second step is only partially tracked, so its base is spelled out.
     expect(screen.getByText('of 60 tracked')).toBeInTheDocument()
+  })
+
+  // One drawer used to show 13% on the tile and 12.5% on the same flow's table row
+  it('shows a step whose stats did not arrive, instead of crashing the drawer', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 5 }),
+      steps: [{ template_id: 'tpl-lost', template_name: 'Lost stats' }]
+    }
+    renderDrawer()
+
+    expect(await screen.findByText('Lost stats')).toBeInTheDocument()
+    const row = screen.getByText('Lost stats').closest('tr') as HTMLElement
+    expect(within(row).getAllByText('–').length).toBeGreaterThan(0)
+  })
+
+  it('names the drawer after the automation, in the words of the rest of the console', async () => {
+    state.statsResult = { automation_id: 'auto-1', stats: sum({ total_sent: 1 }), steps: [] }
+    renderDrawer()
+
+    expect(await screen.findByText('Stats for Welcome flow')).toBeInTheDocument()
+    expect(screen.queryByText(/Stats —/)).not.toBeInTheDocument()
+  })
+
+  it('rounds a step rate the way the tiles do', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 840, total_delivered: 800, total_opened: 105, total_opens_tracked: 840 }),
+      steps: [
+        {
+          template_id: 'tpl-welcome',
+          template_name: 'Welcome email',
+          stats: sum({ total_sent: 840, total_delivered: 800, total_opened: 105, total_opens_tracked: 840 })
+        }
+      ]
+    }
+    renderDrawer()
+
+    await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
+    // 105 / 840 = 12.5%: the tile and the row both say 13%
+    expect(within(tileStatistic('Opens')).getByText('13%')).toBeInTheDocument()
+    const row = screen.getByText('Welcome email').closest('tr') as HTMLElement
+    expect(within(row).getByText('13%')).toBeInTheDocument()
+    expect(within(row).queryByText('12.5%')).not.toBeInTheDocument()
   })
 
   it('shows the empty state for a flow that has sent nothing', async () => {
@@ -136,7 +181,7 @@ describe('AutomationStatsDrawer', () => {
     renderDrawer()
 
     await waitFor(() =>
-      expect(screen.getByText('No messages sent for this flow yet')).toBeInTheDocument()
+      expect(screen.getByText('This automation has not sent any messages yet')).toBeInTheDocument()
     )
   })
 
@@ -153,11 +198,11 @@ describe('AutomationStatsDrawer', () => {
 
     await waitFor(() => expect(screen.getAllByText('tpl-welcome').length).toBeGreaterThan(0))
     for (const tile of ['Delivered', 'Bounced', 'Complaints']) {
-      expect(within(tileStatistic(tile)).queryByText('-')).not.toBeInTheDocument()
+      expect(within(tileStatistic(tile)).queryByText('–')).not.toBeInTheDocument()
     }
   })
 
-  it("shows '-' for provider-feedback tiles when no message has any feedback", async () => {
+  it("shows the no-data dash for provider-feedback tiles when no message has any feedback", async () => {
     state.statsResult = {
       automation_id: 'auto-1',
       stats: sum({ total_sent: 10 }),
@@ -174,7 +219,7 @@ describe('AutomationStatsDrawer', () => {
         .getAllByText(tile)
         .find((el) => el.closest('.ant-statistic')) as HTMLElement
       const statistic = label.closest('.ant-statistic') as HTMLElement
-      expect(within(statistic).getByText('-')).toBeInTheDocument()
+      expect(within(statistic).getByText('–')).toBeInTheDocument()
     }
   })
 
@@ -183,12 +228,47 @@ describe('AutomationStatsDrawer', () => {
     renderDrawer()
 
     await waitFor(() =>
-      expect(screen.getByText('Could not load the stats for this flow')).toBeInTheDocument()
+      expect(screen.getByText('Could not load the stats for this automation')).toBeInTheDocument()
     )
     expect(screen.getByText('Request failed with status code 403')).toBeInTheDocument()
     // Not a successful empty answer, so no empty state and no zeroed tiles.
-    expect(screen.queryByText('No messages sent for this flow yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('This automation has not sent any messages yet')).not.toBeInTheDocument()
     expect(screen.queryByText('Sent')).not.toBeInTheDocument()
+  })
+
+  it('offers Retry on a failed stats request, and shows the stats when it succeeds', async () => {
+    state.statsError = new Error('Request failed with status code 500')
+    renderDrawer()
+
+    const retry = await screen.findByRole('button', { name: /retry/i })
+    expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status code 500')
+
+    state.statsError = null
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_delivered: 9 }),
+      steps: []
+    }
+    await userEvent.click(retry)
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getAllByText('Sent').length).toBeGreaterThan(0)
+  })
+
+  it('shows the eight tiles as two rows of four in the drawer', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_delivered: 9 }),
+      steps: []
+    }
+    renderDrawer()
+
+    await waitFor(() => expect(screen.getAllByText('Sent').length).toBeGreaterThan(0))
+    const columns = document.querySelectorAll('.ant-statistic')
+    expect(columns).toHaveLength(8)
+    columns.forEach((statistic) => {
+      expect(statistic.closest('.ant-col')).toHaveClass('ant-col-6')
+    })
   })
 
   it('shows feedback numbers the data proves, even when the workspace default is SMTP', async () => {
@@ -215,17 +295,17 @@ describe('AutomationStatsDrawer', () => {
     await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
 
     // Tiles: feedback exists in scope (a bounce), so all three show numbers: Bounced
-    // its rate (2/10), and Delivered / Complaints a real zero, not "-".
+    // its rate (2/10), and Delivered / Complaints a real zero, not the no-data dash.
     expect(within(tileStatistic('Bounced')).getByText('20%')).toBeInTheDocument()
-    expect(within(tileStatistic('Delivered')).queryByText('-')).not.toBeInTheDocument()
-    expect(within(tileStatistic('Complaints')).queryByText('-')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Delivered')).queryByText('–')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Complaints')).queryByText('–')).not.toBeInTheDocument()
 
     // Per step the same rule on that step's own messages: the bounced step shows
-    // its count, the quiet one keeps "-".
+    // its count, the quiet one keeps the no-data dash.
     const bouncedRow = screen.getByText('Welcome email').closest('tr') as HTMLElement
     const quietRow = screen.getByText('Day 3 nudge').closest('tr') as HTMLElement
     expect(within(bouncedRow).getByText('2')).toBeInTheDocument()
-    expect(within(quietRow).getByText('-')).toBeInTheDocument()
+    expect(within(quietRow).getByText('–')).toBeInTheDocument()
   })
 
   it('counts every send and shows no period when opened without a range', async () => {
@@ -233,7 +313,7 @@ describe('AutomationStatsDrawer', () => {
     renderDrawer()
 
     await waitFor(() =>
-      expect(screen.getByText('No messages sent for this flow yet')).toBeInTheDocument()
+      expect(screen.getByText('This automation has not sent any messages yet')).toBeInTheDocument()
     )
     expect(getAutomationStats).toHaveBeenCalledWith('ws-1', 'auto-1', undefined, undefined)
     expect(screen.queryByText(/^Period:/)).not.toBeInTheDocument()
@@ -249,9 +329,9 @@ describe('AutomationStatsDrawer', () => {
     })
 
     await waitFor(() =>
-      expect(screen.getByText('No messages sent for this flow in this period')).toBeInTheDocument()
+      expect(screen.getByText('No messages sent for this automation in this period')).toBeInTheDocument()
     )
-    expect(screen.queryByText('No messages sent for this flow yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('This automation has not sent any messages yet')).not.toBeInTheDocument()
   })
 
   it('counts only the given period, and says which one it is', async () => {

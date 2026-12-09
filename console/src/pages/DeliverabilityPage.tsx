@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { Card, Col, DatePicker, Row, Table, Tabs, Typography } from 'antd'
+import { Card, Col, DatePicker, Row, Table, Tabs, Tag, Typography } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import type { ColumnsType } from 'antd/es/table'
 import type { Dayjs } from 'dayjs'
@@ -16,17 +16,14 @@ import { SuppressedTable } from '../components/deliverability/SuppressedTable'
 import {
   rateStatus,
   useDeliverabilityThresholds,
-  type RateKind
+  type RateKind,
+  type RateStatus
 } from '../components/deliverability/deliverabilityThresholds'
+import { ErrorAlert } from '../components/common/ErrorAlert'
+import { Count } from '../components/common/Count'
+import { formatRate } from '../lib/format'
 
 const { Text } = Typography
-
-// The rate a day's outcome is shown as, or an em dash when it sent nothing:
-// a rate over zero would read as a percentage of an unknown denominator.
-function rate(part: number, whole: number): string {
-  if (whole <= 0) return '—'
-  return ((part / whole) * 100).toFixed(1) + '%'
-}
 
 // The same rate as a number, for the thresholds to read; null for a day that sent nothing.
 function ratePct(part: number, whole: number): number | null {
@@ -41,14 +38,14 @@ function dayRow(day: DeliverabilityDay) {
     date: day.date,
     sent: day.sent,
     delivered: day.delivered,
-    deliveredRate: rate(day.delivered, day.sent),
+    deliveredRate: formatRate(day.delivered, day.sent),
     bounceHard: day.bounce_hard,
-    bounceHardRate: rate(day.bounce_hard, day.sent),
+    bounceHardRate: formatRate(day.bounce_hard, day.sent),
     bounceHardPct: ratePct(day.bounce_hard, day.sent),
     bounceSoft: day.bounce_soft,
-    bounceSoftRate: rate(day.bounce_soft, day.sent),
+    bounceSoftRate: formatRate(day.bounce_soft, day.sent),
     complaint: day.complaint,
-    complaintRate: rate(day.complaint, day.sent),
+    complaintRate: formatRate(day.complaint, day.sent),
     complaintPct: ratePct(day.complaint, day.sent)
   }
 }
@@ -71,56 +68,99 @@ export function DeliverabilityPage() {
   const from = range[0].format('YYYY-MM-DD')
   const to = range[1].format('YYYY-MM-DD')
 
-  const { data: stats, isLoading: statsLoading } = useQuery({
+  const {
+    data: stats,
+    isError: statsError,
+    error: statsFailure,
+    refetch: refetchStats,
+    isRefetching: statsRefetching,
+    isFetching: statsFetching
+  } = useQuery({
     queryKey: ['deliverability-daily', workspaceId, from, to],
     queryFn: () => getDailyStats(workspaceId ?? '', from, to),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
-    refetchOnWindowFocus: false
+    refetchOnWindowFocus: false,
+    // Changing the range keeps the rows on screen, under a small spinner, until the new
+    // ones arrive; only the first load has nothing to show
+    placeholderData: keepPreviousData
   })
 
-  const { data: reasons, isLoading: reasonsLoading } = useQuery({
+  const {
+    data: reasons,
+    isError: reasonsError,
+    error: reasonsFailure,
+    refetch: refetchReasons,
+    isRefetching: reasonsRefetching,
+    isFetching: reasonsFetching
+  } = useQuery({
     queryKey: ['deliverability-reasons', workspaceId, from, to],
     queryFn: () => getTopBounceReasons(workspaceId ?? '', from, to, 10),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
-    refetchOnWindowFocus: false
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData
   })
 
-  // The rate as text, in amber or red when the workspace's thresholds say so.
-  const flaggedRate =
-    (kind: RateKind, pct: (row: DayRow) => number | null) => (text: string, row: DayRow) => {
-      const status = rateStatus(kind, pct(row), thresholds)
-      if (status === 'ok') return text
-      return (
-        <Text strong type={status === 'red' ? 'danger' : 'warning'} data-rate-status={status}>
-          {text}
-        </Text>
-      )
-    }
+  // A count and its share of the emails sent, in one cell: eight columns of
+  // counts and rates forced a sideways scroll at the width this card gets. A rate over
+  // its thresholds is coloured and also carries a word, so the warning never rests on
+  // colour alone.
+  const countWithRate = (count: number, share: string, status: RateStatus = 'ok') => (
+    <span>
+      <Count value={count} />
+      <span className="text-xs tabular-nums">
+        {' · '}
+        {status === 'ok' ? (
+          <span className="text-gray-500">{share}</span>
+        ) : (
+          <Text strong type={status === 'red' ? 'danger' : 'warning'} data-rate-status={status}>
+            {share}
+          </Text>
+        )}
+      </span>
+      {status !== 'ok' && (
+        <Tag className="ml-2 mr-0" color={status === 'red' ? 'red' : 'orange'}>
+          {status === 'red' ? t`High` : t`Elevated`}
+        </Tag>
+      )}
+    </span>
+  )
+
+  const statusOf = (kind: RateKind, pct: number | null) => rateStatus(kind, pct, thresholds)
+  const {
+    complaint_amber_pct: complaintAmber,
+    complaint_red_pct: complaintRed,
+    hard_bounce_amber_pct: hardBounceAmber,
+    hard_bounce_red_pct: hardBounceRed
+  } = thresholds
 
   const dayColumns: ColumnsType<DayRow> = [
     { title: t`Date (UTC)`, dataIndex: 'date', key: 'date' },
     { title: t`Sent`, dataIndex: 'sent', key: 'sent', align: 'right' },
-    { title: t`Delivered`, dataIndex: 'delivered', key: 'delivered', align: 'right' },
-    { title: t`Delivered rate`, dataIndex: 'deliveredRate', key: 'deliveredRate', align: 'right' },
-    { title: t`Hard bounce`, dataIndex: 'bounceHard', key: 'bounceHard', align: 'right' },
     {
-      title: t`Hard bounce rate`,
-      dataIndex: 'bounceHardRate',
-      key: 'bounceHardRate',
+      title: t`Delivered`,
+      key: 'delivered',
       align: 'right',
-      render: flaggedRate('hard_bounce', (row) => row.bounceHardPct)
+      render: (_, row) => countWithRate(row.delivered, row.deliveredRate)
     },
-    { title: t`Soft bounce`, dataIndex: 'bounceSoft', key: 'bounceSoft', align: 'right' },
-    { title: t`Soft bounce rate`, dataIndex: 'bounceSoftRate', key: 'bounceSoftRate', align: 'right' },
-    { title: t`Complaint`, dataIndex: 'complaint', key: 'complaint', align: 'right' },
     {
-      title: t`Complaint rate`,
-      dataIndex: 'complaintRate',
-      key: 'complaintRate',
+      title: t`Hard bounces`,
+      key: 'bounceHard',
       align: 'right',
-      render: flaggedRate('complaint', (row) => row.complaintPct)
+      render: (_, row) => countWithRate(row.bounceHard, row.bounceHardRate, statusOf('hard_bounce', row.bounceHardPct))
+    },
+    {
+      title: t`Soft bounces`,
+      key: 'bounceSoft',
+      align: 'right',
+      render: (_, row) => countWithRate(row.bounceSoft, row.bounceSoftRate)
+    },
+    {
+      title: t`Complaints`,
+      key: 'complaint',
+      align: 'right',
+      render: (_, row) => countWithRate(row.complaint, row.complaintRate, statusOf('complaint', row.complaintPct))
     }
   ]
 
@@ -138,7 +178,7 @@ export function DeliverabilityPage() {
       <div className="mb-6">
         <div className="text-2xl font-medium">{t`Deliverability`}</div>
         <Text type="secondary">
-          {t`Daily delivery outcomes and the contacts suppressed by bounces and complaints`}
+          {t`Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed.`}
         </Text>
       </div>
 
@@ -157,27 +197,58 @@ export function DeliverabilityPage() {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={16}>
           <Card title={t`Daily outcomes`} styles={{ body: { padding: 0 } }}>
-            <Table<DayRow>
-              rowKey="date"
-              columns={dayColumns}
-              dataSource={(stats?.days || []).map(dayRow)}
-              loading={statsLoading}
-              pagination={false}
-              size="small"
-              scroll={{ x: true }}
-            />
+            {/* A failed load is not "nothing bounced": an empty table here would read
+                as good news on the page that exists to catch bad news. */}
+            {statsError ? (
+              <div className="p-4">
+                <ErrorAlert
+                  title={t`Could not load the daily outcomes`}
+                  error={statsFailure}
+                  onRetry={() => void refetchStats()}
+                  retrying={statsRefetching}
+                />
+              </div>
+            ) : (
+              <Table<DayRow>
+                rowKey="date"
+                columns={dayColumns}
+                dataSource={(stats?.days || []).map(dayRow)}
+                loading={statsFetching}
+                pagination={false}
+                size="small"
+                scroll={{ x: true }}
+                locale={{ emptyText: t`No emails were sent in this period` }}
+              />
+            )}
+            {!statsError && (
+              <div className="px-4 py-2 text-xs text-gray-500">
+                {t`Each figure is a count and its share of the emails sent. A rate is marked Elevated from ${complaintAmber}% of complaints or ${hardBounceAmber}% of hard bounces, and High from ${complaintRed}% or ${hardBounceRed}%. These limits are set under Sending rules.`}
+              </div>
+            )}
           </Card>
         </Col>
         <Col xs={24} lg={8}>
           <Card title={t`Top bounce reasons`} styles={{ body: { padding: 0 } }}>
-            <Table<BounceReasonCount>
-              rowKey="reason"
-              columns={reasonColumns}
-              dataSource={reasons?.reasons || []}
-              loading={reasonsLoading}
-              pagination={false}
-              size="small"
-            />
+            {reasonsError ? (
+              <div className="p-4">
+                <ErrorAlert
+                  title={t`Could not load the bounce reasons`}
+                  error={reasonsFailure}
+                  onRetry={() => void refetchReasons()}
+                  retrying={reasonsRefetching}
+                />
+              </div>
+            ) : (
+              <Table<BounceReasonCount>
+                rowKey="reason"
+                columns={reasonColumns}
+                dataSource={reasons?.reasons || []}
+                loading={reasonsFetching}
+                pagination={false}
+                size="small"
+                locale={{ emptyText: t`No bounces in this period` }}
+              />
+            )}
           </Card>
         </Col>
         <Col span={24}>

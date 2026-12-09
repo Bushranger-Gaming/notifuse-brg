@@ -50,6 +50,27 @@ const linkCredential = (
 ): { ut: string; email_hmac?: undefined } | { ut?: undefined; email_hmac: string | undefined } =>
   params.ut ? { ut: params.ut } : { email_hmac: params.email_hmac }
 
+// The mark of a result banner: a check or a cross, drawn rather than typed into every
+// translation, and hidden from readers because the sentence beside it says the same.
+function OutcomeIcon({ success }: { success: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 20 20"
+      className="mt-0.5 h-4 w-4 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      data-testid={success ? 'outcome-success' : 'outcome-failure'}
+    >
+      {success ? <path d="M4 10.5l4 4 8-9" /> : <path d="M5 5l10 10M15 5L5 15" />}
+    </svg>
+  )
+}
+
 function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -262,6 +283,8 @@ function App() {
                 success: false,
                 messageKey: 'unsubscribeFailed'
               })
+              // The confirmation card, with its Unsubscribe button, is the way to try again
+              setPendingUnsubscribeListId(params.lid)
             }
           } catch (err) {
             console.error('Failed to unsubscribe:', err)
@@ -269,6 +292,7 @@ function App() {
               success: false,
               messageKey: 'unsubscribeFailed'
             })
+            setPendingUnsubscribeListId(params.lid)
           }
         }
 
@@ -942,18 +966,21 @@ function App() {
                       : 'bg-red-50 border-red-200 text-red-800'
                   }`}
                 >
-                  <div className="font-medium">
-                    {confirmationResult.success ? t('successHeader') : t('errorHeader')}
-                  </div>
-                  <div className="mt-1 text-sm">
-                    {confirmationResult.messageKey === 'unsubscribeSuccessList'
-                      ? confirmationResult.listName
-                        ? t('unsubscribeSuccessList').replace(
-                            '{list}',
-                            confirmationResult.listName
-                          )
-                        : t('unsubscribeSuccess')
-                      : t(confirmationResult.messageKey)}
+                  {/* The outcome sentence is the heading: a generic "Success!" above it
+                      only said less than the sentence does. The mark is an icon, which
+                      the sentence needs no help from, so it is hidden from readers. */}
+                  <div className="flex items-start gap-2 font-medium">
+                    <OutcomeIcon success={confirmationResult.success} />
+                    <span>
+                      {confirmationResult.messageKey === 'unsubscribeSuccessList'
+                        ? confirmationResult.listName
+                          ? t('unsubscribeSuccessList').replace(
+                              '{list}',
+                              confirmationResult.listName
+                            )
+                          : t('unsubscribeSuccess')
+                        : t(confirmationResult.messageKey)}
+                    </span>
                   </div>
                 </div>
               )}
@@ -969,8 +996,8 @@ function App() {
                   )}
                   <p className="mt-1 text-sm text-gray-700">{t('confirmUnsubscribePrompt')}</p>
                   <Button
-                    variant="outline"
-                    size="sm"
+                    variant="destructive"
+                    size="lg"
                     onClick={() => confirmUnsubscribe(pendingUnsubscribeList.id)}
                     disabled={processingLists[pendingUnsubscribeList.id]}
                     aria-label={
@@ -978,7 +1005,7 @@ function App() {
                         ? `${t('unsubscribe')}: ${pendingUnsubscribeList.name}`
                         : t('unsubscribe')
                     }
-                    className="mt-3 cursor-pointer border-red-500 text-red-500 hover:bg-red-50"
+                    className="mt-4 w-full cursor-pointer sm:w-auto"
                   >
                     {processingLists[pendingUnsubscribeList.id]
                       ? t('processing')
@@ -1007,12 +1034,11 @@ function App() {
                 >
                   <p className="mt-1 text-sm text-gray-700">{t('unsubscribeAllPrompt')}</p>
                   <Button
-                    variant="outline"
-                    size="sm"
+                    variant="destructive"
+                    size="lg"
                     onClick={confirmUnsubscribeAll}
                     disabled={processingAllUnsubscribe}
-                    aria-label={t('unsubscribeAll')}
-                    className="mt-3 cursor-pointer border-red-500 text-red-500 hover:bg-red-50"
+                    className="mt-4 w-full cursor-pointer sm:w-auto"
                   >
                     {processingAllUnsubscribe ? t('processing') : t('unsubscribeAll')}
                   </Button>

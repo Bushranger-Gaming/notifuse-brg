@@ -144,6 +144,14 @@ type AuditRecord struct {
 	skipped       bool
 	forcedOutcome string
 	event         AuditLog
+	siblings      []auditSibling
+}
+
+// auditSibling is what one extra row of the same request adds to the request's
+// own row: its changes and its metadata.
+type auditSibling struct {
+	changes  map[string]AuditChange
+	metadata map[string]any
 }
 
 // NewAuditRecord starts a record with what the middleware knows before the
@@ -280,6 +288,51 @@ func (r *AuditRecord) AddMetadata(key string, value any) {
 		r.event.Metadata = make(map[string]any)
 	}
 	r.event.Metadata[key] = value
+}
+
+// AddSibling asks for one more audit row for this request, identical to the
+// request's own row (actor, workspace, target, outcome, request id) except for
+// its changes and the metadata keys it overrides. A call that changes several
+// things the log should show one by one - a contact re-enabled on three lists -
+// puts the first in the request's row and each further one in a sibling, so no
+// change is folded into another's row.
+func (r *AuditRecord) AddSibling(changes map[string]AuditChange, metadata map[string]any) {
+	if r == nil || len(changes) == 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.finalized {
+		return
+	}
+	r.siblings = append(r.siblings, auditSibling{
+		changes:  maps.Clone(changes),
+		metadata: maps.Clone(metadata),
+	})
+}
+
+// SiblingEvents returns the extra rows AddSibling asked for, each a copy of the
+// request's finalized event with its own changes and metadata. Call it with the
+// event Finalize returned, before that event is recorded.
+func (r *AuditRecord) SiblingEvents(base AuditLog) []AuditLog {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	events := make([]AuditLog, 0, len(r.siblings))
+	for _, sibling := range r.siblings {
+		event := base
+		event.ID = ""
+		event.Changes = maps.Clone(sibling.changes)
+		event.Metadata = maps.Clone(base.Metadata)
+		if event.Metadata == nil {
+			event.Metadata = make(map[string]any, len(sibling.metadata))
+		}
+		maps.Copy(event.Metadata, sibling.metadata)
+		events = append(events, event)
+	}
+	return events
 }
 
 // SetAuthMethod names how the actor authenticated when it is not the session
