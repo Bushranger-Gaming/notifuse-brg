@@ -71,3 +71,39 @@ describe('MessageStatTiles per-metric feedback', () => {
     ).toBeInTheDocument()
   })
 })
+
+// The flow stats drawer is 712px wide: eight tiles across leave about 60px for a label,
+// which "Complaints" does not fit. Compact is two rows of four.
+describe('MessageStatTiles layout', () => {
+  it('shows eight across without wrapping by default (the broadcast view)', () => {
+    const { container } = renderTiles()
+
+    const row = container.querySelector('.ant-row') as HTMLElement
+    expect(row).toHaveClass('flex-nowrap')
+    const columns = container.querySelectorAll('.ant-row > .ant-col')
+    expect(columns).toHaveLength(8)
+    columns.forEach((column) => expect(column).toHaveClass('ant-col-3'))
+  })
+
+  it('shows two rows of four when compact', () => {
+    const { container } = renderTiles({ compact: true })
+
+    const row = container.querySelector('.ant-row') as HTMLElement
+    expect(row).not.toHaveClass('flex-nowrap')
+    const columns = container.querySelectorAll('.ant-row > .ant-col')
+    expect(columns).toHaveLength(8)
+    columns.forEach((column) => expect(column).toHaveClass('ant-col-6'))
+  })
+
+  // Space makes a text node its own item with its own 8px gap, so a stray {' '} between
+  // the icon and the label widened every title by a third item.
+  it('puts only the icon and the label in a tile title', () => {
+    const { container } = renderTiles()
+
+    const titles = container.querySelectorAll('.ant-statistic-title .ant-space')
+    expect(titles).toHaveLength(8)
+    titles.forEach((title) => {
+      expect(title.querySelectorAll(':scope > .ant-space-item')).toHaveLength(2)
+    })
+  })
+})

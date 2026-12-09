@@ -31,6 +31,9 @@ interface MessageStatTilesProps {
   // Drill into the logs filtered by this status. Absent for sources the logs page
   // cannot filter on (flows): the tiles render inert.
   onFilterClick?: (filterType: string) => void
+  // For a narrow container (the flow stats drawer): two rows of four tiles instead of
+  // eight across, so no label has to fit in an eighth of the width.
+  compact?: boolean
 }
 
 /**
@@ -44,7 +47,8 @@ export function MessageStatTiles({
   stats,
   isLoading = false,
   feedbackUnavailable = false,
-  onFilterClick
+  onFilterClick,
+  compact = false
 }: MessageStatTilesProps) {
   const { t } = useLingui()
 
@@ -106,9 +110,14 @@ export function MessageStatTiles({
     return value
   }
 
+  // Eight across by default (the broadcast view). Compact: outcomes on the first row
+  // (Sent, Delivered, Opens, Clicks), problems on the second (Failed, Bounced,
+  // Complaints, Unsub.), each column a quarter of the width.
+  const colSpan = compact ? 6 : 3
+
   return (
-    <Row gutter={[16, 16]} wrap className="flex-nowrap overflow-x-auto">
-      <Col span={3}>
+    <Row gutter={[16, 16]} wrap className={compact ? undefined : 'flex-nowrap overflow-x-auto'}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             interactive
@@ -127,7 +136,7 @@ export function MessageStatTiles({
                     icon={faPaperPlane}
                     style={{ opacity: 0.7 }}
                     className="text-blue-500"
-                  />{' '}
+                  />
                   {t`Sent`}
                 </Space>
               }
@@ -138,7 +147,7 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             unavailable('delivered')
@@ -165,7 +174,7 @@ export function MessageStatTiles({
                     icon={faCircleCheck}
                     style={{ opacity: 0.7 }}
                     className="text-green-500"
-                  />{' '}
+                  />
                   {t`Delivered`}
                 </Space>
               }
@@ -176,7 +185,7 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             <TrackedTooltipTitle
@@ -200,7 +209,7 @@ export function MessageStatTiles({
                     icon={faEye}
                     style={{ opacity: 0.7 }}
                     className="text-purple-500"
-                  />{' '}
+                  />
                   {t`Opens`}
                 </Space>
               }
@@ -211,7 +220,7 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             <TrackedTooltipTitle
@@ -235,7 +244,7 @@ export function MessageStatTiles({
                     icon={faArrowPointer}
                     style={{ opacity: 0.7 }}
                     className="text-cyan-500 mr-1"
-                  />{' '}
+                  />
                   {t`Clicks`}
                 </Space>
               }
@@ -246,7 +255,7 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             interactive
@@ -265,7 +274,7 @@ export function MessageStatTiles({
                     icon={faCircleXmark}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Failed`}
                 </Space>
               }
@@ -283,7 +292,7 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             unavailable('bounced')
@@ -310,7 +319,7 @@ export function MessageStatTiles({
                     icon={faTriangleExclamation}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Bounced`}
                 </Space>
               }
@@ -321,7 +330,7 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             unavailable('complained')
@@ -348,7 +357,7 @@ export function MessageStatTiles({
                     icon={faFaceFrown}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Complaints`}
                 </Space>
               }
@@ -359,7 +368,7 @@ export function MessageStatTiles({
           </div>
         </Tooltip>
       </Col>
-      <Col span={3}>
+      <Col span={colSpan}>
         <Tooltip
           title={
             interactive
@@ -378,7 +387,7 @@ export function MessageStatTiles({
                     icon={faBan}
                     style={{ opacity: 0.7 }}
                     className="text-orange-500"
-                  />{' '}
+                  />
                   {t`Unsub.`}
                 </Space>
               }

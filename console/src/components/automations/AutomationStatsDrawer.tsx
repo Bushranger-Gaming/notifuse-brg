@@ -245,6 +245,7 @@ export function AutomationStatsDrawer({
               stats={stats}
               isLoading={isLoading}
               feedbackUnavailable={feedbackUnavailable}
+              compact
             />
 
             {!isLoading && steps.length === 0 ? (
