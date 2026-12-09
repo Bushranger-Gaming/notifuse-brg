@@ -1267,11 +1267,22 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		return fmt.Errorf("email content not available after language resolution")
 	}
 
-	emailSender, err := emailProvider.ResolveSender(variation.SenderID, emailContent.SenderID)
+	// The test send goes out as the broadcast does: through the integration that owns the
+	// sender it uses, which may be another email integration than the marketing one.
+	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, variation.SenderID, emailContent.SenderID)
 	if err != nil {
 		s.logger.Error("Failed to get sender for broadcast")
 		return fmt.Errorf("failed to get sender for broadcast: %w", err)
 	}
+	if route.Blocked {
+		s.logger.WithFields(map[string]interface{}{
+			"broadcast_id": request.BroadcastID,
+			"workspace_id": request.WorkspaceID,
+			"sender_id":    variation.SenderID,
+		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+	}
+	emailSender := route.Sender
+	emailProvider, integrationID = route.Provider, route.IntegrationID
 
 	messageID := uuid.New().String()
 
