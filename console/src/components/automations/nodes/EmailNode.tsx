@@ -9,7 +9,8 @@ import { useAutomation } from '../context'
 import type { AutomationFlowNode, Structural } from '../utils/flowConverter'
 import type { EmailNodeConfig } from '../../../services/api/automation'
 import type { Workspace } from '../../../services/api/types'
-import { findMarketingSender } from '../../../utils/marketingSenders'
+import { findMarketingSender, pinnedIntegrationId } from '../../../utils/marketingSenders'
+import { useSenderPoolLabel } from '../../../hooks/useSenderPool'
 
 type EmailNodeProps = NodeProps<AutomationFlowNode>
 
@@ -18,9 +19,11 @@ const nodeSenderEmail = (
   integrationId: string | undefined,
   senderId: string
 ): string | undefined => {
-  if (integrationId) {
+  // A node that names the marketing integration sends through it as one that names none does
+  const pinnedId = pinnedIntegrationId(workspace, integrationId)
+  if (pinnedId) {
     return workspace.integrations
-      ?.find((integration) => integration.id === integrationId)
+      ?.find((integration) => integration.id === pinnedId)
       ?.email_provider?.senders?.find((sender) => sender.id === senderId)?.email
   }
   // Without a marketing provider the workspace has nowhere to send through, so there is
@@ -35,6 +38,7 @@ const nodeSenderEmail = (
 export const EmailNode: React.FC<EmailNodeProps> = ({ data, selected }) => {
   const { t } = useLingui()
   const { templates, workspace } = useAutomation()
+  const poolLabel = useSenderPoolLabel()
   const config = data.config as Structural<EmailNodeConfig>
   const hasTemplate = !!config?.template_id
   const templateName = config?.template_id ? templates.find(tmpl => tmpl.id === config.template_id)?.name : undefined
@@ -43,9 +47,12 @@ export const EmailNode: React.FC<EmailNodeProps> = ({ data, selected }) => {
   // look in. A node that names none sends through the marketing provider, and a sender that
   // another integration usable for marketing owns routes the send there: it is looked up across
   // them. A sender no such integration has is shown by its id, because the send fails on it.
-  const senderLabel = config?.sender_id
-    ? (nodeSenderEmail(workspace, config.integration_id, config.sender_id) ?? config.sender_id)
-    : undefined
+  // A sender pool takes precedence over a sender on the node, and is shown as the pool it is.
+  const senderLabel = config?.sender_pool
+    ? poolLabel(config.sender_pool)
+    : config?.sender_id
+      ? (nodeSenderEmail(workspace, config.integration_id, config.sender_id) ?? config.sender_id)
+      : undefined
   const connection = useConnection()
   const isConnecting = connection.inProgress
   const targetHandleSize = isConnecting ? 16 : 10

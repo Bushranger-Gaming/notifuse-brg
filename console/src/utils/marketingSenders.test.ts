@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   TRANSACTIONAL_ONLY_EMAIL_PROVIDERS,
   marketingSenderIntegrations,
-  findMarketingSender
+  findMarketingSender,
+  pinnedIntegrationId
 } from './marketingSenders'
 import type { EmailProviderKind, Workspace } from '../services/api/types'
 
@@ -34,5 +35,32 @@ describe('TRANSACTIONAL_ONLY_EMAIL_PROVIDERS', () => {
       expect(findMarketingSender(workspace, `sender-blocked-${i}`)).toBeUndefined()
     })
     expect(findMarketingSender(workspace, 'sender-marketing')?.integration.id).toBe('int-marketing')
+  })
+})
+
+describe('pinnedIntegrationId', () => {
+  const workspace = {
+    id: 'ws-1',
+    settings: { marketing_email_provider_id: 'int-marketing' },
+    integrations: [integration('int-marketing', 'smtp', 's1'), integration('int-other', 'smtp', 's2')]
+  } as unknown as Workspace
+
+  it('is the integration a node names when it is not the marketing one', () => {
+    expect(pinnedIntegrationId(workspace, 'int-other')).toBe('int-other')
+  })
+
+  it('is nothing for a node that names no integration', () => {
+    expect(pinnedIntegrationId(workspace, undefined)).toBeUndefined()
+    expect(pinnedIntegrationId(workspace, '')).toBeUndefined()
+  })
+
+  it('is nothing for a node that names the marketing integration: the send routes as the default does', () => {
+    expect(pinnedIntegrationId(workspace, 'int-marketing')).toBeUndefined()
+  })
+
+  it('is the integration a node names when the workspace has no marketing provider', () => {
+    const none = { ...workspace, settings: {} } as unknown as Workspace
+    expect(pinnedIntegrationId(none, 'int-other')).toBe('int-other')
+    expect(pinnedIntegrationId(undefined, 'int-other')).toBe('int-other')
   })
 })

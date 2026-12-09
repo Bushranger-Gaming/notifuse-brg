@@ -521,7 +521,9 @@ func (r *broadcastRepository) ListBroadcastsTx(ctx context.Context, tx *sql.Tx, 
 
 	// Sender filter: the sender a variation effectively sends from — its own
 	// override, else the sender of its template's latest version — matching what
-	// the console's From line shows for the variation.
+	// the console's From line shows for the variation. A variation with a sender
+	// pool sends from the pool's senders, any of which matches, and its override,
+	// which the pool replaces, does not.
 	if params.Sender != "" {
 		conditions = append(conditions, fmt.Sprintf(`EXISTS (
 				SELECT 1
@@ -533,8 +535,16 @@ func (r *broadcastRepository) ListBroadcastsTx(ctx context.Context, tx *sql.Tx, 
 					ORDER BY templates.version DESC
 					LIMIT 1
 				) AS t ON TRUE
-				WHERE COALESCE(NULLIF(v ->> 'sender_id', ''), t.sender_id) = $%d
-			)`, broadcastVariationsJSON, argIdx))
+				WHERE CASE
+					WHEN jsonb_typeof(v -> 'sender_pool' -> 'senders') = 'array'
+					THEN EXISTS (
+						SELECT 1
+						FROM jsonb_array_elements(v -> 'sender_pool' -> 'senders') AS pool_sender
+						WHERE pool_sender ->> 'sender_id' = $%d
+					)
+					ELSE COALESCE(NULLIF(v ->> 'sender_id', ''), t.sender_id) = $%d
+				END
+			)`, broadcastVariationsJSON, argIdx, argIdx))
 		args = append(args, params.Sender)
 		argIdx++
 	}

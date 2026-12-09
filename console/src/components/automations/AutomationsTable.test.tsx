@@ -141,6 +141,38 @@ describe('AutomationsTable', () => {
     expect(screen.getByText('Kanga News <news@kanga.example>')).toBeInTheDocument()
   })
 
+  it('shows the sender pool of an email step in the sender column, in place of its sender', () => {
+    renderTable({
+      automations: [
+        makeAutomation({
+          nodes: [
+            {
+              id: 'node-2',
+              automation_id: 'auto-1',
+              type: 'email',
+              config: {
+                template_id: 'tpl-1',
+                sender_id: 'sender-1',
+                sender_pool: {
+                  mode: 'sticky',
+                  senders: [
+                    { sender_id: 'sender-1', weight: 60 },
+                    { sender_id: 'sender-2', weight: 40 }
+                  ]
+                }
+              },
+              position: { x: 0, y: 100 },
+              created_at: '2026-01-01T00:00:00Z'
+            }
+          ]
+        })
+      ]
+    })
+
+    expect(screen.getByText('Pool: 2 senders (sticky)')).toBeInTheDocument()
+    expect(screen.queryByText('Kanga News <news@kanga.example>')).not.toBeInTheDocument()
+  })
+
   it('opens a flow’s stats from a row action, whatever its status and without write permission', async () => {
     const onStats = vi.fn()
     renderTable({
