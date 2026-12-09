@@ -365,6 +365,119 @@ func TestDestinationThrottle_Reserve(t *testing.T) {
 	})
 }
 
+func TestDestinationThrottle_NotBefore(t *testing.T) {
+	const key = "ws-1/intg-1"
+	far := func(clock *fakeClock) time.Time { return clock.Now().Add(24 * time.Hour) }
+
+	t.Run("a place moved later is counted from there: the next one waits a window from it", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 60, false)), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		require.Zero(t, first.Delay)
+
+		moved := th.NotBefore(first, clock.Now().Add(2*time.Second))
+
+		assert.Equal(t, 2*time.Second, moved.Delay, "the delay follows the time")
+		second, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		assert.Equal(t, 62*time.Second, second.Delay)
+	})
+
+	t.Run("a time that is not later changes nothing", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 60, false)), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		clock.Advance(10 * time.Second)
+
+		same := th.NotBefore(first, clock.Now().Add(-10*time.Second))
+		earlier := th.NotBefore(first, clock.Now().Add(-time.Hour))
+
+		assert.Equal(t, first, same)
+		assert.Equal(t, first, earlier)
+		second, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		assert.Equal(t, 50*time.Second, second.Delay, "a window from the place at 0")
+	})
+
+	t.Run("every bucket of the chain moves with it", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		slowdown := domain.DestinationSlowdown{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: clock.Now().Add(anHour)}
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(false, 1, 60, false), slowdown), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		require.Len(t, first.ids, 2, "the total and the group's own")
+
+		th.NotBefore(first, clock.Now().Add(3*time.Second))
+
+		for _, id := range first.ids {
+			require.Len(t, th.buckets[id].slots, 1)
+			assert.Equal(t, clock.Now().Add(3*time.Second), th.buckets[id].slots[0].at, id.key)
+		}
+	})
+
+	t.Run("a spread gap moves with the place", func(t *testing.T) {
+		th, clock := clockedThrottle(0.5)
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 4, 60, true)), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+
+		th.NotBefore(first, clock.Now().Add(4*time.Second))
+
+		second, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		assert.Equal(t, 19*time.Second, second.Delay, "4s for the send and the gap of 15s after it")
+	})
+
+	t.Run("the places stay in time order when one is moved past another", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 3, 60, false)), 60, clock.Now())
+		first, _ := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		second, _ := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		_, _ = th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+
+		th.NotBefore(first, clock.Now().Add(5*time.Second))
+		th.NotBefore(second, clock.Now().Add(2*time.Second))
+
+		id := destBucketID{key, string(domain.DestinationGroupGmail)}
+		var times []time.Time
+		for _, slot := range th.buckets[id].slots {
+			times = append(times, slot.at)
+		}
+		assert.IsNonDecreasing(t, durations(clock.Now(), times))
+		// The window is full: the next place is a window after the earliest of the three.
+		fourth, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		assert.Equal(t, 60*time.Second, fourth.Delay, "from the third place, still at 0, then the others later")
+	})
+
+	t.Run("a cancelled place that was moved is gone, and nothing is left behind", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 60, false)), 60, clock.Now())
+		first, _ := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+
+		moved := th.NotBefore(first, clock.Now().Add(5*time.Second))
+		th.Cancel(moved)
+
+		assert.Empty(t, th.buckets)
+	})
+
+	t.Run("the zero slot is left alone", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		assert.Equal(t, DestinationSlot{}, th.NotBefore(DestinationSlot{}, clock.Now().Add(time.Hour)))
+		assert.Empty(t, th.buckets)
+	})
+}
+
+func durations(from time.Time, times []time.Time) []time.Duration {
+	out := make([]time.Duration, len(times))
+	for i, t := range times {
+		out[i] = t.Sub(from)
+	}
+	return out
+}
+
 func TestDestinationThrottle_Spread(t *testing.T) {
 	const key = "ws-1/intg-1"
 

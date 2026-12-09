@@ -568,6 +568,9 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 			w.destThrottle.Cancel(destSlot)
 			break
 		}
+		// The email goes when its token falls due, which can be later than its place in
+		// the throttle's window did. The window counts from when it goes.
+		destSlot = w.destThrottle.NotBefore(destSlot, w.destThrottle.now().Add(slot.Delay))
 		if !dispatched {
 			roundGeneration = slot.Generation
 			dispatched = true
@@ -602,8 +605,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 				}
 				return
 			}
-			release := func() { w.destThrottle.Cancel(destSlot) }
-			if opened := w.processReservedEntry(workspace, integration, entry, probe, slot.Generation, release); opened != nil {
+			if opened := w.processReservedEntry(workspace, integration, entry, probe, slot.Generation, destSlot); opened != nil {
 				openedMu.Lock()
 				if openedErr == nil {
 					openedErr = opened
@@ -726,19 +728,20 @@ func (w *EmailQueueWorker) SetAutomationRepo(repo domain.AutomationRepository) {
 // reserved in. It returns the classified error when this send's failure opened the
 // circuit, for the lane to act on once its sends are done.
 func (w *EmailQueueWorker) processEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64) *emailerror.ClassifiedError {
-	return w.processReservedEntry(workspace, integration, entry, probe, generation, nil)
+	return w.processReservedEntry(workspace, integration, entry, probe, generation, DestinationSlot{})
 }
 
 // processReservedEntry is processEntry for a row that holds a place in the integration's
-// destination throttle. Given back through release, the place is free again when the row is
-// not sent after all: the circuit opened while it waited, a reply ended the journey, its
-// sender was gone. Without that, an outage that opens the circuit mid-round would use up the
-// window's places on emails that never left.
-func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64, release func()) *emailerror.ClassifiedError {
+// destination throttle. The place is given back when the row is not sent after all: the
+// circuit opened while it waited, a reply ended the journey, its sender was gone. Without
+// that, an outage that opens the circuit mid-round would use up the window's places on
+// emails that never left. A row that is sent moves its place to the moment it is handed to
+// the provider, which is what the window counts. The zero slot holds nothing.
+func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64, place DestinationSlot) *emailerror.ClassifiedError {
 	reachedProvider := false
 	defer func() {
-		if !reachedProvider && release != nil {
-			release()
+		if !reachedProvider {
+			w.destThrottle.Cancel(place)
 		}
 	}()
 
@@ -867,7 +870,10 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		w.upsertMessageHistory(w.sendCtx, workspace.ID, workspace.Settings.SecretKey, entry, "", nil)
 	}
 
-	// Send the email
+	// Send the email. The place in the destination window is dated from here, not from when
+	// it was taken: everything above waits on the database, and a window that counted from
+	// the earlier time would let the next email to the group follow this one too soon.
+	w.destThrottle.NotBefore(place, w.destThrottle.now())
 	reachedProvider = true
 	err := w.emailService.SendEmail(w.sendCtx, *request, true) // isMarketing = true
 	if err != nil {

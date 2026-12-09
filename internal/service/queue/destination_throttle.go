@@ -111,12 +111,24 @@ type destBucketID struct {
 // appended in time order: a send never takes a time before one already reserved.
 type destBucket struct {
 	slots []destSlot
+	// window is the window of the limit the sends were reserved under, so that a bucket
+	// nothing is left in the window of can be told from one that is still counting.
+	window time.Duration
+}
+
+// settle puts the slot at i back in time order after its time was moved later.
+func (b *destBucket) settle(i int) {
+	for i+1 < len(b.slots) && b.slots[i+1].at.Before(b.slots[i].at) {
+		b.slots[i], b.slots[i+1] = b.slots[i+1], b.slots[i]
+		i++
+	}
 }
 
 // DestinationSlot is a send's reservation in the buckets it draws from. Delay is how long
 // to wait for it to fall due. The zero value reserves nothing.
 type DestinationSlot struct {
 	Delay time.Duration
+	at    time.Time
 	seq   uint64
 	ids   []destBucketID
 }
@@ -226,7 +238,7 @@ func (t *DestinationThrottle) Reserve(integrationID string, policy *destinationP
 	}
 
 	t.seq++
-	slot := DestinationSlot{Delay: at.Sub(now), seq: t.seq}
+	slot := DestinationSlot{Delay: at.Sub(now), at: at, seq: t.seq}
 	for _, ref := range chain {
 		id := destBucketID{integrationID, ref.key}
 		bucket := t.buckets[id]
@@ -234,6 +246,7 @@ func (t *DestinationThrottle) Reserve(integrationID string, policy *destinationP
 			bucket = &destBucket{}
 			t.buckets[id] = bucket
 		}
+		bucket.window = ref.spec.window
 		reserved := destSlot{seq: t.seq, at: at}
 		if ref.spec.spread {
 			reserved.nextAt = at.Add(t.spreadGap(ref.spec))
@@ -242,6 +255,48 @@ func (t *DestinationThrottle) Reserve(integrationID string, policy *destinationP
 		slot.ids = append(slot.ids, id)
 	}
 	return slot, true
+}
+
+// NotBefore moves a reservation to at when that is later than the time it holds, and
+// returns it with the delay to match. A window counts the times sends reach the provider,
+// not the times their places were taken, and the two differ when a send waits after its
+// place is taken: for the integration's own rate limit, or for the time its worker needs to
+// get to the provider. The lane moves the place once the send's pace is known, and again as
+// the email is handed over, so that the next place is counted from the send that was made.
+// A time that is not later changes nothing.
+func (t *DestinationThrottle) NotBefore(slot DestinationSlot, at time.Time) DestinationSlot {
+	if len(slot.ids) == 0 || !at.After(slot.at) {
+		return slot
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	shift := at.Sub(slot.at)
+	for _, id := range slot.ids {
+		bucket, ok := t.buckets[id]
+		if !ok {
+			continue
+		}
+		for i := range bucket.slots {
+			if bucket.slots[i].seq != slot.seq {
+				continue
+			}
+			bucket.slots[i].at = at
+			if !bucket.slots[i].nextAt.IsZero() {
+				bucket.slots[i].nextAt = bucket.slots[i].nextAt.Add(shift)
+			}
+			bucket.settle(i)
+			break
+		}
+	}
+
+	slot.at = at
+	slot.Delay = at.Sub(t.now())
+	if slot.Delay < 0 {
+		slot.Delay = 0
+	}
+	return slot
 }
 
 // Cancel gives a reservation back, for a send that was not made: the place is free for

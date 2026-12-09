@@ -22,11 +22,13 @@ type throttleLane struct {
 
 	mu     sync.Mutex
 	sentTo []string
+	// sentAt is when each email reached the provider, on the throttle's clock.
+	sentAt map[string]time.Time
 }
 
 func newThrottleLane(t *testing.T, cfg *EmailQueueWorkerConfig, jitter float64, rows ...*domain.EmailQueueEntry) *throttleLane {
 	t.Helper()
-	l := &throttleLane{laneTest: newLaneTest(t, cfg, rows...), clock: newFakeClock()}
+	l := &throttleLane{laneTest: newLaneTest(t, cfg, rows...), clock: newFakeClock(), sentAt: map[string]time.Time{}}
 	l.w.destThrottle.now = l.clock.Now
 	l.w.destThrottle.jitter = func() float64 { return jitter }
 	l.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
@@ -34,6 +36,7 @@ func newThrottleLane(t *testing.T, cfg *EmailQueueWorkerConfig, jitter float64, 
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			l.sentTo = append(l.sentTo, request.To)
+			l.sentAt[request.To] = l.w.destThrottle.now()
 			return nil
 		}).AnyTimes()
 	return l
@@ -306,6 +309,80 @@ func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
 	})
 }
 
+// driftClock runs with real time from a fixed start, and a test can move it forward by a
+// jump. The sends of a lane wait on real timers, so a window only counts them truly when its
+// clock runs with them.
+type driftClock struct {
+	mu      sync.Mutex
+	base    time.Time
+	started time.Time
+	jump    time.Duration
+}
+
+func newDriftClock() *driftClock {
+	return &driftClock{base: newFakeClock().Now(), started: time.Now()}
+}
+
+func (c *driftClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.base.Add(time.Since(c.started) + c.jump)
+}
+
+func (c *driftClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.jump += d
+}
+
+// A window counts when emails reach the provider. The integration's own rate limit can
+// make a send wait after its place in the window was taken: if the place is dated from when
+// it was taken, the window runs out early and the next email to the group follows closer
+// than the window allows.
+func TestEmailQueueWorker_DestinationWindowCountsWhenAnEmailIsSent(t *testing.T) {
+	const window = 60 * time.Second
+	const slack = 50 * time.Millisecond
+
+	// 200 a minute is a token every 300ms: the Gmail email takes the second token, after the
+	// Outlook one, so it goes 300ms after its place in the window was taken.
+	l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", "o1@outlook.com", "g1@gmail.com", "g2@gmail.com")...)
+	clock := newDriftClock()
+	l.w.destThrottle.now = clock.Now
+	workspace := throttledWorkspace(200, enabledThrottle(true, 1, 60, false))
+
+	l.round(t, workspace)
+	require.Equal(t, []string{"o1@outlook.com", "g1@gmail.com"}, l.sent(), "Gmail's second email waits for its window")
+
+	// Jump to just before the window of the first Gmail email runs out, counted from its send.
+	clock.Advance(window - 500*time.Millisecond)
+	l.round(t, workspace)
+
+	require.Equal(t, []string{"o1@outlook.com", "g1@gmail.com", "g2@gmail.com"}, l.sent())
+	gap := l.sentAt["g2@gmail.com"].Sub(l.sentAt["g1@gmail.com"])
+	assert.GreaterOrEqual(t, gap, window-slack, "two sends to one group are a window apart at least")
+}
+
+// The places of one round are taken before any of its emails is sent, so the gap a spread
+// leaves after an email has to be counted from when that email will go, not from when its
+// place was taken: its token can fall due later, and the next email to the group would
+// otherwise follow it closer than the gap.
+func TestEmailQueueWorker_SpreadGapCountsFromWhenTheEmailGoes(t *testing.T) {
+	const slack = 50 * time.Millisecond
+
+	// A token every 300ms; the group's gap is 500ms (a window of 60s over 60, at the shortest).
+	// The Outlook emails take the first two tokens, so the first Gmail email goes at 600ms and
+	// the second, whose own token falls at 900ms, may not go before 1100ms.
+	l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", "o1@outlook.com", "o2@outlook.com", "g1@gmail.com", "g2@gmail.com")...)
+	l.w.destThrottle.now = newDriftClock().Now
+	workspace := throttledWorkspace(200, enabledThrottle(true, 60, 60, true))
+
+	l.round(t, workspace)
+
+	require.ElementsMatch(t, []string{"o1@outlook.com", "o2@outlook.com", "g1@gmail.com", "g2@gmail.com"}, l.sent())
+	gap := l.sentAt["g2@gmail.com"].Sub(l.sentAt["g1@gmail.com"])
+	assert.GreaterOrEqual(t, gap, 500*time.Millisecond-slack, "the shortest gap of the spread, from the first Gmail email")
+}
+
 func countDomain(emails []string, mailDomain string) int {
 	n := 0
 	for _, email := range emails {
@@ -336,8 +413,7 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 		require.False(t, ok, "the one place is held")
 		openCircuit(t, l.w, "intg-1")
 
-		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"),
-			func() { l.w.destThrottle.Cancel(slot) })
+		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 
 		assert.Nil(t, opened)
 		assert.Empty(t, l.sent())
@@ -351,11 +427,28 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 		slot, ok := reserve(l)
 		require.True(t, ok)
 
-		l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"),
-			func() { l.w.destThrottle.Cancel(slot) })
+		l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 
 		assert.Equal(t, []string{"a@gmail.com"}, l.sent())
 		_, ok = reserve(l)
 		assert.False(t, ok)
+	})
+
+	t.Run("an email that was sent is dated from the moment it was handed to the provider", func(t *testing.T) {
+		rows := mailRows("intg-1", "a@gmail.com")
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+		slot, ok := reserve(l)
+		require.True(t, ok)
+
+		// The place was taken now; the email reaches the provider five seconds later, after
+		// whatever the worker waited on.
+		l.clock.Advance(5 * time.Second)
+		l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+		require.Equal(t, []string{"a@gmail.com"}, l.sent())
+
+		policy := destinationPolicyFor(&integration.EmailProvider, 6000, l.clock.Now())
+		next, ok := l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, l.clock.Now().Add(time.Hour))
+		require.True(t, ok)
+		assert.Equal(t, 300*time.Second, next.Delay, "a window of its own from the send, not 295s from the place")
 	})
 }
