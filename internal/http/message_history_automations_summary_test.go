@@ -198,6 +198,23 @@ func TestMessageHistoryHandler_handleAutomationsSummary(t *testing.T) {
 		}
 	})
 
+	t.Run("accepts the millisecond UTC timestamps the console sends", func(t *testing.T) {
+		f := newAutomationsSummaryFixture(t)
+		// The console sends Date#toISOString() values, URL-encoded: milliseconds and a Z.
+		from := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+		to := time.Date(2026, 12, 15, 23, 59, 59, 999000000, time.UTC)
+		f.auth.EXPECT().
+			AuthenticateUserForWorkspace(gomock.Any(), "ws123").
+			Return(context.Background(), &domain.User{ID: "user123"}, &domain.UserWorkspace{}, nil)
+		f.service.EXPECT().
+			GetAutomationsSummary(gomock.Any(), "ws123", &from, &to).
+			Return([]domain.AutomationMessageSummary{}, nil)
+
+		w := f.serve(http.MethodGet,
+			"/api/messages.automationsSummary?workspace_id=ws123&from=2026-12-02T00%3A00%3A00.000Z&to=2026-12-15T23%3A59%3A59.999Z")
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
 	t.Run("a workspace with no live flow answers an empty array, not null", func(t *testing.T) {
 		f := newAutomationsSummaryFixture(t)
 		f.auth.EXPECT().
