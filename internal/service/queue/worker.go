@@ -935,8 +935,17 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 
 	// Send the email. The place in the destination window is dated from here, not from when
 	// it was taken: everything above waits on the database, and a window that counted from
-	// the earlier time would let the next email to the group follow this one too soon.
-	w.destThrottle.NotBefore(place, w.destThrottle.now())
+	// the earlier time would let the next email to the group follow this one too soon. The
+	// same wait can have let the emails of the places taken after this one go first, and then
+	// this one follows them at the window's pace: it waits for the gap they ask for.
+	if !w.destThrottle.Handoff(w.sendCtx, place) {
+		// Cancelled because the shutdown grace ran out while it waited for its turn: nothing
+		// was sent, and the row stays in processing, as it does for a send cut at that point.
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id": entry.ID,
+		}).Warn("Send aborted at shutdown while waiting for its turn in the destination window; the email will be retried after the restart")
+		return nil
+	}
 	reachedProvider = true
 	err := w.emailService.SendEmail(w.sendCtx, *request, true) // isMarketing = true
 	if err != nil {

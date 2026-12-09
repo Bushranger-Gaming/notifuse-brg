@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"math/rand/v2"
 	"sync"
 	"sync/atomic"
@@ -749,5 +750,180 @@ func TestDestinationThrottle_HistoryOutlivesTheWindowItWasTakenUnder(t *testing.
 
 		require.True(t, ok)
 		assert.Equal(t, 3500*time.Second, next.Delay, "two sends at 0 and one at 90 are three in the hour: the next waits for the first to leave it")
+	})
+}
+
+// The last step before an email goes to the provider holds it to the sends that were really
+// made: places are taken in order, but their emails are not handed over in it.
+func TestDestinationThrottle_Handoff(t *testing.T) {
+	const key = "ws-1/intg-1"
+	far := func(clock *fakeClock) time.Time { return clock.Now().Add(24 * time.Hour) }
+	// waits is what the throttle waited, on a clock that moves by it.
+	handoffThrottle := func(jitter float64) (*DestinationThrottle, *fakeClock, *[]time.Duration) {
+		th, clock := clockedThrottle(jitter)
+		var waits []time.Duration
+		th.sleep = func(ctx context.Context, d time.Duration) bool {
+			waits = append(waits, d)
+			clock.Advance(d)
+			return ctx.Err() == nil
+		}
+		return th, clock, &waits
+	}
+	sendTimes := func(th *DestinationThrottle, id destBucketID) []time.Time {
+		var times []time.Time
+		for _, slot := range th.buckets[id].slots {
+			if slot.sent {
+				times = append(times, slot.at)
+			}
+		}
+		return times
+	}
+	gmailID := destBucketID{key, string(domain.DestinationGroupGmail)}
+
+	t.Run("an earlier place handed over after the next one waits for the gap that follows it", func(t *testing.T) {
+		th, clock, waits := handoffThrottle(0.5)
+		start := clock.Now()
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 4, 60, true)), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		second, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		require.Equal(t, 15*time.Second, second.Delay, "the places are a gap of 15s apart")
+
+		// The second goes at 15s. The first is held up until 20s.
+		clock.Advance(15 * time.Second)
+		require.True(t, th.Handoff(context.Background(), second))
+		clock.Advance(5 * time.Second)
+		require.True(t, th.Handoff(context.Background(), first))
+
+		assert.Equal(t, []time.Duration{10 * time.Second}, *waits, "it waits for the gap after the send at 15s: till 30s")
+		assert.Equal(t, []time.Time{start.Add(15 * time.Second), start.Add(30 * time.Second)}, sendTimes(th, gmailID))
+		next, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		assert.Equal(t, 15*time.Second, next.Delay, "and the next is a gap from the send at 30s")
+	})
+
+	t.Run("a window holds on the sends that were made, not on the places that were taken", func(t *testing.T) {
+		th, clock, waits := handoffThrottle(0)
+		start := clock.Now()
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 2, 60, false)), 60, clock.Now())
+		var places []DestinationSlot
+		for i := 0; i < 4; i++ {
+			place, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+			require.True(t, ok)
+			places = append(places, place)
+		}
+		require.Equal(t, []time.Duration{0, 0, 60 * time.Second, 60 * time.Second},
+			[]time.Duration{places[0].Delay, places[1].Delay, places[2].Delay, places[3].Delay})
+
+		// The second goes at once; the third and fourth at 60s; the first only at 70s.
+		require.True(t, th.Handoff(context.Background(), places[1]))
+		clock.Advance(60 * time.Second)
+		require.True(t, th.Handoff(context.Background(), places[2]))
+		require.True(t, th.Handoff(context.Background(), places[3]))
+		clock.Advance(10 * time.Second)
+		require.True(t, th.Handoff(context.Background(), places[0]))
+
+		times := sendTimes(th, gmailID)
+		require.Len(t, times, 4)
+		for i, at := range times {
+			inWindow := 0
+			for _, other := range times[:i+1] {
+				if other.After(at.Add(-time.Minute)) {
+					inWindow++
+				}
+			}
+			assert.LessOrEqual(t, inWindow, 2, "the window ending at the send made at %s", at.Sub(start))
+		}
+		assert.Equal(t, []time.Duration{50 * time.Second}, *waits, "the first waits for the send at 60s to leave the window: till 120s")
+	})
+
+	t.Run("a send of another group does not hold it back, the shared total does", func(t *testing.T) {
+		th, clock, waits := handoffThrottle(0)
+		slowdown := domain.DestinationSlowdown{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: clock.Now().Add(anHour)}
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(false, 2, 60, false), slowdown), 60, clock.Now())
+		gmailFirst, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		yahooFirst, ok := th.Reserve(key, policy, domain.DestinationGroupYahoo, far(clock))
+		require.True(t, ok)
+		yahooSecond, ok := th.Reserve(key, policy, domain.DestinationGroupYahoo, far(clock))
+		require.True(t, ok)
+		require.Equal(t, 60*time.Second, yahooSecond.Delay, "the total of two is used up by the first two places")
+
+		clock.Advance(60 * time.Second)
+		require.True(t, th.Handoff(context.Background(), yahooFirst))
+		require.True(t, th.Handoff(context.Background(), yahooSecond))
+		require.Empty(t, *waits)
+		// The Gmail email was held up until after both: the total has two sends in its minute.
+		require.True(t, th.Handoff(context.Background(), gmailFirst))
+
+		assert.Equal(t, []time.Duration{60 * time.Second}, *waits, "till the first of the two leaves the total's window")
+	})
+
+	t.Run("a place handed over before its time is dated from its time", func(t *testing.T) {
+		th, clock, waits := handoffThrottle(0)
+		start := clock.Now()
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 60, false)), 60, clock.Now())
+		_, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		second, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+
+		require.True(t, th.Handoff(context.Background(), second))
+
+		assert.Empty(t, *waits)
+		assert.Equal(t, []time.Time{start.Add(60 * time.Second)}, sendTimes(th, gmailID), "never earlier than the place it was given")
+	})
+
+	t.Run("a place handed over late is dated from when it went", func(t *testing.T) {
+		th, clock, _ := handoffThrottle(0)
+		start := clock.Now()
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 60, false)), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		clock.Advance(5 * time.Second)
+
+		require.True(t, th.Handoff(context.Background(), first))
+
+		assert.Equal(t, []time.Time{start.Add(5 * time.Second)}, sendTimes(th, gmailID))
+		next, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		assert.Equal(t, 60*time.Second, next.Delay, "a window from the send, not from the place")
+	})
+
+	t.Run("a wait that is cut short records nothing, and the place can still be given back", func(t *testing.T) {
+		th, clock := clockedThrottle(0.5)
+		th.sleep = func(ctx context.Context, d time.Duration) bool { return false }
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 4, 60, true)), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		second, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		clock.Advance(15 * time.Second)
+		require.True(t, th.Handoff(context.Background(), second))
+
+		assert.False(t, th.Handoff(context.Background(), first), "it has to wait, and the wait was cut short")
+
+		assert.Len(t, sendTimes(th, gmailID), 1, "only the send that was made")
+		th.Cancel(first)
+		assert.Len(t, th.buckets[gmailID].slots, 1)
+	})
+
+	t.Run("the zero place has nothing to wait for", func(t *testing.T) {
+		th, _, waits := handoffThrottle(0)
+		assert.True(t, th.Handoff(context.Background(), DestinationSlot{}))
+		assert.Empty(t, *waits)
+		assert.Empty(t, th.buckets)
+	})
+
+	t.Run("a bucket that was forgotten while the place waited is not an obstacle", func(t *testing.T) {
+		th, clock, waits := handoffThrottle(0)
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 60, false)), 60, clock.Now())
+		first, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far(clock))
+		require.True(t, ok)
+		th.Cancel(first)
+
+		assert.True(t, th.Handoff(context.Background(), first))
+		assert.Empty(t, *waits)
 	})
 }
