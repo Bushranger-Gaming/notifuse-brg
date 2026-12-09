@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Row,
   Col,
@@ -12,6 +12,7 @@ import {
   Switch,
   Segmented,
   Collapse,
+  Skeleton,
   Tooltip
 } from 'antd'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -137,6 +138,7 @@ export function AutomationsPage() {
   const {
     data: automationsData,
     isLoading: isLoadingAutomations,
+    isFetching: isFetchingAutomations,
     error: automationsError
   } = useQuery({
     queryKey: ['automations', workspaceId, q, statusFilter, categoryFilter, tagsFilter, sort, currentPage, pageSize],
@@ -151,7 +153,11 @@ export function AutomationsPage() {
         ...(tagsFilter.length > 0 ? { tags: tagsFilter } : {}),
         ...(sort ? { sort } : {})
       }),
-    enabled: !!workspaceId
+    enabled: !!workspaceId,
+    // The key changes on every filter, sort, page and debounced keystroke. Keeping the
+    // previous rows on screen until the answer lands avoids the table blinking out
+    // and back for each change; only the very first load has nothing to show.
+    placeholderData: keepPreviousData
   })
 
   // Fetch lists for reference
@@ -316,7 +322,8 @@ export function AutomationsPage() {
     senders,
     permissions,
     workspaceId,
-    loading: isLoadingAutomations,
+    // The first load shows a skeleton instead; a refetch keeps the rows and spins over them
+    loading: isFetchingAutomations,
     onActivate: handleActivate,
     onPause: handlePause,
     onDelete: handleDelete,
@@ -446,7 +453,9 @@ export function AutomationsPage() {
       </div>
 
       {isLoadingAutomations ? (
-        <div className="text-center py-12 text-gray-500">{t`Loading automations...`}</div>
+        <div role="status" aria-label={t`Loading automations...`} className="py-4">
+          <Skeleton active title={false} paragraph={{ rows: 6 }} />
+        </div>
       ) : automations.length === 0 ? (
         totalAutomations === 0 && !q && statusFilter.length === 0 && !categoryFilter && tagsFilter.length === 0 ? (
           <Empty description={t`No automations yet`} className="py-12">

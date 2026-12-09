@@ -46,8 +46,16 @@ vi.mock('../components/automations/AutomationCard', () => ({
   )
 }))
 vi.mock('../components/automations/AutomationsTable', () => ({
-  AutomationsTable: ({ automations }: { automations: { id: string }[] }) => (
-    <div data-testid="automations-table">{automations.map((a) => a.id).join(',')}</div>
+  AutomationsTable: ({
+    automations,
+    loading
+  }: {
+    automations: { id: string }[]
+    loading?: boolean
+  }) => (
+    <div data-testid="automations-table" data-loading={String(Boolean(loading))}>
+      {automations.map((a) => a.id).join(',')}
+    </div>
   )
 }))
 const drawerProps: { current: Record<string, unknown> | undefined } = { current: undefined }
@@ -97,7 +105,7 @@ const makeAutomation = (id: string, overrides: Record<string, unknown> = {}) => 
 
 const renderPage = () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  const tree = () => (
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <App>
@@ -106,6 +114,9 @@ const renderPage = () => {
       </I18nProvider>
     </QueryClientProvider>
   )
+  const utils = render(tree())
+  // The URL is read through a mock, so a test that changes it re-renders by hand
+  return { ...utils, rerenderPage: () => utils.rerender(tree()) }
 }
 
 // A navigation's search updater applied to a previous state, so assertions read the
@@ -311,5 +322,49 @@ describe('AutomationsPage', () => {
     renderPage()
 
     await waitFor(() => expect(screen.getByText('No automations found')).toBeInTheDocument())
+  })
+  // The query key changes on every filter, sort, page and debounced keystroke. The old
+  // rows stay on screen while the next answer loads, so the table does not blink out
+  // and back.
+  describe('while the list loads', () => {
+    it('shows a skeleton on the first load only', async () => {
+      let resolveFirst: (value: unknown) => void = () => {}
+      automationList.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+      renderPage()
+
+      expect(screen.getByRole('status', { name: 'Loading automations...' })).toBeInTheDocument()
+      expect(screen.queryByTestId('automations-table')).not.toBeInTheDocument()
+
+      resolveFirst({ automations: [makeAutomation('a1')], total: 1, categories: [] })
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a1'))
+      expect(screen.queryByRole('status', { name: 'Loading automations...' })).not.toBeInTheDocument()
+    })
+
+    it('keeps the previous rows, marked as loading, while a new filter loads', async () => {
+      automationList.mockResolvedValueOnce({
+        automations: [makeAutomation('a1')],
+        total: 1,
+        categories: []
+      })
+      const { rerenderPage } = renderPage()
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a1'))
+      expect(screen.getByTestId('automations-table')).toHaveAttribute('data-loading', 'false')
+
+      let resolveNext: (value: unknown) => void = () => {}
+      automationList.mockReturnValueOnce(new Promise((resolve) => (resolveNext = resolve)))
+      currentSearch = { q: 'next' }
+      rerenderPage()
+
+      await waitFor(() =>
+        expect(screen.getByTestId('automations-table')).toHaveAttribute('data-loading', 'true')
+      )
+      // The old rows are still there, and no skeleton replaced them
+      expect(screen.getByTestId('automations-table')).toHaveTextContent('a1')
+      expect(screen.queryByRole('status', { name: 'Loading automations...' })).not.toBeInTheDocument()
+
+      resolveNext({ automations: [makeAutomation('a2')], total: 1, categories: [] })
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a2'))
+      expect(screen.getByTestId('automations-table')).toHaveAttribute('data-loading', 'false')
+    })
   })
 })
