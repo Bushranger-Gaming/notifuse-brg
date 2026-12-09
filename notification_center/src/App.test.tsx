@@ -1404,6 +1404,51 @@ describe('Unsubscribe page presentation', () => {
     })
   })
 
+  describe('the result banner', () => {
+    beforeEach(() => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...testData.validParams,
+        action: 'unsubscribe',
+      })
+      mockURLSearchParams({ ...testData.validParams, action: 'unsubscribe' })
+    })
+
+    // The outcome sentence is the heading; a generic "Success!" above it only said less
+    it('leads with the outcome sentence, not with the word Success', async () => {
+      render(<App />)
+
+      const banner = (await screen.findByText('You have been unsubscribed from Newsletter.')).closest(
+        '[role="status"]'
+      ) as HTMLElement
+      expect(banner).not.toBeNull()
+      expect(banner).toHaveTextContent(/^You have been unsubscribed from Newsletter\.$/)
+      expect(within(banner).getByText('You have been unsubscribed from Newsletter.').parentElement).toHaveClass(
+        'font-medium'
+      )
+      expect(screen.queryByText(/success!/i)).not.toBeInTheDocument()
+    })
+
+    it('marks success and failure with a drawn icon hidden from readers, not a glyph in the text', async () => {
+      render(<App />)
+      const success = await screen.findByTestId('outcome-success')
+      expect(success).toHaveAttribute('aria-hidden', 'true')
+      expect(success.closest('[role="status"]')).not.toBeNull()
+      expect(document.body.textContent).not.toMatch(/[✓✗]/)
+    })
+
+    it('shows the failure the same way, with the cross', async () => {
+      vi.mocked(notificationCenterApi.unsubscribeOneClick).mockRejectedValue(new Error('boom'))
+      render(<App />)
+
+      const failure = await screen.findByTestId('outcome-failure')
+      expect(failure).toHaveAttribute('aria-hidden', 'true')
+      const banner = failure.closest('[role="alert"]') as HTMLElement
+      expect(banner).toHaveTextContent('We could not unsubscribe you. Please try again.')
+      expect(banner).not.toHaveTextContent(/error/i)
+      expect(document.body.textContent).not.toMatch(/[✓✗]/)
+    })
+  })
+
   describe('the unsubscribe buttons', () => {
     // A page opened from a phone: one clear, full-width primary, red because it ends a subscription
     it('is a large, solid, full-width action on the list confirmation card', async () => {

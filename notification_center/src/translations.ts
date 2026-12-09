@@ -202,32 +202,6 @@ export const translations: TranslationObject = {
     ja: '通知の読み込みに失敗しました',
     pl: 'Nie udało się załadować powiadomień'
   },
-  successHeader: {
-    en: '✓ Success!',
-    fr: '✓ Succès !',
-    es: '✓ ¡Éxito!',
-    de: '✓ Erfolg!',
-    zh: '✓ 成功！',
-    hi: '✓ सफल!',
-    ar: '✓ نجاح!',
-    pt: '✓ Sucesso!',
-    ru: '✓ Успех!',
-    ja: '✓ 成功！',
-    pl: '✓ Sukces!'
-  },
-  errorHeader: {
-    en: '✗ Error',
-    fr: '✗ Erreur',
-    es: '✗ Error',
-    de: '✗ Fehler',
-    zh: '✗ 错误',
-    hi: '✗ त्रुटि',
-    ar: '✗ خطأ',
-    pt: '✗ Erro',
-    ru: '✗ Ошибка',
-    ja: '✗ エラー',
-    pl: '✗ Błąd'
-  },
   confirmSubscriptionSuccess: {
     en: 'Subscription confirmed successfully!',
     fr: 'Abonnement confirmé avec succès !',
