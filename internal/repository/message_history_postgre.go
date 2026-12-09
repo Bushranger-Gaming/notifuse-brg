@@ -1447,8 +1447,8 @@ func (r *MessageHistoryRepository) GetAutomationStats(ctx context.Context, works
 				)
 			END
 		WHERE mh.automation_id = $1
-		  AND ($2::timestamptz IS NULL OR mh.sent_at >= $2)
-		  AND ($3::timestamptz IS NULL OR mh.sent_at <= $3)
+		  AND ($2::timestamptz IS NULL OR mh.created_at >= $2)
+		  AND ($3::timestamptz IS NULL OR mh.created_at < $3)
 		GROUP BY mh.template_id
 		ORDER BY MIN(mh.sent_at) ASC, mh.template_id
 	`
@@ -1504,34 +1504,50 @@ func (r *MessageHistoryRepository) GetAutomationStats(ctx context.Context, works
 	return result, nil
 }
 
-// liveAutomationsSummaryQuery counts, for every live automation of the workspace at once,
-// the same sums GetAutomationStats totals over one automation's rows (automationStepSelect
-// is shared, so the definitions cannot drift apart). The automations table drives the
-// join: a live flow with no message in range still gets its row, with zero sums, and a
-// paused, draft or deleted flow's messages never reach the sums. The join is on
-// message_history.automation_id, so the planner can read it through
-// idx_message_history_automation_id (it does when the live flows hold a small share of the
-// table, e.g. a workspace that mostly sends broadcasts) or in one sequential pass (when
-// most rows belong to live flows); either way it is a single query. The range sits in the
-// join condition, not in WHERE, so it narrows the messages and never drops a flow. The
-// sums read unqualified message_history columns: the automations table has none of those
-// names (the real-database test fails with "ambiguous" if it ever does).
-const liveAutomationsSummaryQuery = `
+// liveAutomationsSummaryQuery builds the statement that counts, for every live automation
+// of the workspace at once, the same sums GetAutomationStats totals over one automation's
+// rows (automationStepSelect is shared, so the definitions cannot drift apart), and the
+// arguments it binds: workspace id and status first, then the range bounds that are set.
+//
+// The automations table drives the join: a live flow with no message in range still gets
+// its row, with zero sums, and a paused, draft or deleted flow's messages never reach the
+// sums. The range is a half-open interval on mh.created_at, the column the dashboard's
+// email metrics chart filters on (so the table and the chart agree) and the one
+// idx_message_history_created_at_id covers; only the bounds that are set are written into
+// the statement, never `$n IS NULL OR` predicates, so the planner sees plain range
+// conditions. They sit in the join condition, not in WHERE, so they narrow the messages
+// and never drop a flow. The sums read unqualified message_history columns: the
+// automations table has none of those names (the real-database test fails with "ambiguous"
+// if it ever does).
+func liveAutomationsSummaryQuery(workspaceID string, from, to *time.Time) (string, []interface{}) {
+	args := []interface{}{workspaceID, string(domain.AutomationStatusLive)}
+	rangeConditions := ""
+	if from != nil {
+		args = append(args, *from)
+		rangeConditions += fmt.Sprintf(" AND mh.created_at >= $%d", len(args))
+	}
+	if to != nil {
+		args = append(args, *to)
+		rangeConditions += fmt.Sprintf(" AND mh.created_at < $%d", len(args))
+	}
+
+	query := `
 	SELECT a.id,` + automationStepSelect + `
 	FROM automations a
-	LEFT JOIN message_history mh ON mh.automation_id = a.id
-		AND ($1::timestamptz IS NULL OR mh.sent_at >= $1)
-		AND ($2::timestamptz IS NULL OR mh.sent_at <= $2)
-	WHERE a.workspace_id = $3
-	  AND a.status = $4
+	LEFT JOIN message_history mh ON mh.automation_id = a.id` + rangeConditions + `
+	WHERE a.workspace_id = $1
+	  AND a.status = $2
 	  AND a.deleted_at IS NULL
 	GROUP BY a.id
 	ORDER BY a.id
 `
+	return query, args
+}
 
 // GetLiveAutomationsSummary retrieves the message totals of every live automation of the
 // workspace in a single GROUP BY automation_id query (never one query per flow). Each
-// entry equals GetAutomationStats(...).Totals for that automation over the same rows.
+// entry equals GetAutomationStats(...).Totals for that automation over the same rows. from
+// is inclusive and to exclusive, both on created_at.
 func (r *MessageHistoryRepository) GetLiveAutomationsSummary(ctx context.Context, workspaceID string, from, to *time.Time) ([]domain.AutomationMessageSummary, error) {
 	// codecov:ignore:start
 	ctx, span := tracing.StartServiceSpan(ctx, "MessageHistoryRepository", "GetLiveAutomationsSummary")
@@ -1547,8 +1563,8 @@ func (r *MessageHistoryRepository) GetLiveAutomationsSummary(ctx context.Context
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
-	rows, err := workspaceDB.QueryContext(ctx, liveAutomationsSummaryQuery,
-		from, to, workspaceID, string(domain.AutomationStatusLive))
+	query, args := liveAutomationsSummaryQuery(workspaceID, from, to)
+	rows, err := workspaceDB.QueryContext(ctx, query, args...)
 	if err != nil {
 		// codecov:ignore:start
 		tracing.MarkSpanError(ctx, err)
@@ -1610,8 +1626,8 @@ func (r *MessageHistoryRepository) GetAutomationLinkStats(ctx context.Context, w
 		CROSS JOIN LATERAL jsonb_each(clicked_links) AS e(key, value)
 		WHERE automation_id = $1
 		  AND ($2 = '' OR template_id = $2)
-		  AND ($3::timestamptz IS NULL OR sent_at >= $3)
-		  AND ($4::timestamptz IS NULL OR sent_at <= $4)
+		  AND ($3::timestamptz IS NULL OR created_at >= $3)
+		  AND ($4::timestamptz IS NULL OR created_at < $4)
 		  AND jsonb_typeof(clicked_links) = 'object'
 		  AND jsonb_typeof(e.value) = 'object'
 		GROUP BY e.key
