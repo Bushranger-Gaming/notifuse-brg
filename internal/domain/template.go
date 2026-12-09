@@ -196,18 +196,14 @@ func validateTranslations(translations map[string]TemplateTranslation, channel s
 }
 
 type Template struct {
-	ID       string         `json:"id"`
-	Name     string         `json:"name"`
-	Version  int64          `json:"version"`
-	Channel  string         `json:"channel"` // email or web
-	Email    *EmailTemplate `json:"email,omitempty"`
-	Web      *WebTemplate   `json:"web,omitempty"`
-	Category string         `json:"category"`
-	// Tags are short lowercase labels, normalised on save (see NormalizeTags).
-	// A nil list on an update means "not part of this edit": the service then
-	// carries the stored tags over to the new version, so an API save that never
-	// mentioned them cannot lose them.
-	Tags            []string                       `json:"tags,omitempty"`
+	ID              string                         `json:"id"`
+	Name            string                         `json:"name"`
+	Version         int64                          `json:"version"`
+	Channel         string                         `json:"channel"` // email or web
+	Email           *EmailTemplate                 `json:"email,omitempty"`
+	Web             *WebTemplate                   `json:"web,omitempty"`
+	Category        string                         `json:"category"`
+	Tags            []string                       `json:"tags,omitempty"` // lowercase labels (see NormalizeTags); nil on an update keeps the stored ones
 	TemplateMacroID *string                        `json:"template_macro_id,omitempty"`
 	IntegrationID   *string                        `json:"integration_id,omitempty"` // Set if template is managed by an integration (e.g., Supabase)
 	TestData        MapOfAny                       `json:"test_data,omitempty"`
@@ -777,16 +773,14 @@ func (r *GetTemplateRequest) FromURLParams(queryParams url.Values) (err error) {
 }
 
 type UpdateTemplateRequest struct {
-	WorkspaceID string         `json:"workspace_id"`
-	ID          string         `json:"id"`
-	Name        string         `json:"name"`
-	Channel     string         `json:"channel"`
-	Email       *EmailTemplate `json:"email,omitempty"`
-	Web         *WebTemplate   `json:"web,omitempty"`
-	Category    string         `json:"category"`
-	// Tags is nil for a body that named no tags (absent or null): the service then
-	// keeps the stored ones on the new version. An explicit empty array clears.
-	Tags            []string                       `json:"tags,omitempty"`
+	WorkspaceID     string                         `json:"workspace_id"`
+	ID              string                         `json:"id"`
+	Name            string                         `json:"name"`
+	Channel         string                         `json:"channel"`
+	Email           *EmailTemplate                 `json:"email,omitempty"`
+	Web             *WebTemplate                   `json:"web,omitempty"`
+	Category        string                         `json:"category"`
+	Tags            []string                       `json:"tags,omitempty"` // nil (absent or null): keep the stored tags; an empty array clears them
 	TemplateMacroID *string                        `json:"template_macro_id,omitempty"`
 	TestData        MapOfAny                       `json:"test_data,omitempty"`
 	Settings        MapOfAny                       `json:"settings,omitempty"`

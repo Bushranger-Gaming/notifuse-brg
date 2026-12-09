@@ -312,15 +312,13 @@ func (s *ScheduleSettings) SetScheduledDateTime(t time.Time, timezone string) er
 
 // Broadcast represents a broadcast message campaign
 type Broadcast struct {
-	ID          string          `json:"id"`
-	WorkspaceID string          `json:"workspace_id"`
-	Name        string          `json:"name"`
-	ChannelType string          `json:"channel_type"` // email, sms, push, etc.
-	Status      BroadcastStatus `json:"status"`       // pending, sending, completed, failed
-	// Category groups the broadcast on the list page. Empty means none.
-	Category string `json:"category"`
-	// Tags are short lowercase labels, normalised on save (see NormalizeTags).
-	Tags                      []string              `json:"tags"`
+	ID                        string                `json:"id"`
+	WorkspaceID               string                `json:"workspace_id"`
+	Name                      string                `json:"name"`
+	ChannelType               string                `json:"channel_type"` // email, sms, push, etc.
+	Status                    BroadcastStatus       `json:"status"`       // pending, sending, completed, failed
+	Category                  string                `json:"category"`     // free-form grouping on the list page; empty means none
+	Tags                      []string              `json:"tags"`         // short lowercase labels, normalised on save (see NormalizeTags)
 	Audience                  AudienceSettings      `json:"audience"`
 	Schedule                  ScheduleSettings      `json:"schedule"`
 	TestSettings              BroadcastTestSettings `json:"test_settings"`
@@ -997,7 +995,10 @@ type ListBroadcastsParams struct {
 	Statuses []BroadcastStatus
 	// Search is a case-insensitive substring match on the broadcast name and on
 	// the subjects of the templates its variations send.
-	Search string
+	Search        string
+	Limit         int
+	Offset        int
+	WithTemplates bool // Whether to fetch and include template details for each variation
 	// Category filters by exact category. The literal NoCategory ("__none__")
 	// selects broadcasts with no category at all.
 	Category string
@@ -1005,10 +1006,7 @@ type ListBroadcastsParams struct {
 	Tags []string
 	// Sender filters by the sender a variation effectively sends from: its own
 	// override, else the sender of its template's latest version.
-	Sender        string
-	Limit         int
-	Offset        int
-	WithTemplates bool // Whether to fetch and include template details for each variation
+	Sender string
 }
 
 // BroadcastCategoryCount is one row of the list answer's categories: the distinct
@@ -1071,16 +1069,16 @@ type GetBroadcastsRequest struct {
 	Statuses []string `json:"statuses,omitempty"`
 	// Search is a case-insensitive substring match on the broadcast name and
 	// variation template subjects.
-	Search string `json:"search,omitempty"`
+	Search        string `json:"search,omitempty"`
+	Limit         int    `json:"limit,omitempty"`
+	Offset        int    `json:"offset,omitempty"`
+	WithTemplates bool   `json:"with_templates,omitempty"`
 	// Category filters by exact category; "__none__" selects no category.
 	Category string `json:"category,omitempty"`
 	// Tags matches broadcasts carrying ANY of these tags.
 	Tags []string `json:"tags,omitempty"`
 	// Sender filters by the sender a variation effectively sends from.
-	Sender        string `json:"sender,omitempty"`
-	Limit         int    `json:"limit,omitempty"`
-	Offset        int    `json:"offset,omitempty"`
-	WithTemplates bool   `json:"with_templates,omitempty"`
+	Sender string `json:"sender,omitempty"`
 }
 
 // FromURLParams parses URL query parameters into the request

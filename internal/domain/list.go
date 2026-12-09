@@ -24,13 +24,11 @@ type List struct {
 	IsPublic            bool               `json:"is_public" db:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
-	// Category groups the list on the list page. Empty means none.
-	Category string `json:"category"`
-	// Tags are short lowercase labels, normalised on save (see NormalizeTags).
-	Tags      []string   `json:"tags"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	DeletedAt *time.Time `json:"-" db:"deleted_at"`
+	Category            string             `json:"category"` // free-form grouping on the list page; empty means none
+	Tags                []string           `json:"tags"`     // lowercase labels, normalised on save (see NormalizeTags)
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+	DeletedAt           *time.Time         `json:"-" db:"deleted_at"`
 }
 
 // Validate performs validation on the list fields

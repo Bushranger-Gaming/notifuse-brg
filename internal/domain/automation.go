@@ -249,13 +249,13 @@ type AutomationNodeStats struct {
 
 // Automation represents an email marketing automation workflow
 type Automation struct {
-	ID          string           `json:"id"`
-	WorkspaceID string           `json:"workspace_id"`
-	Name        string           `json:"name"`
-	Status      AutomationStatus `json:"status"`
-	ListID      string           `json:"list_id"`
+	ID          string                 `json:"id"`
+	WorkspaceID string                 `json:"workspace_id"`
+	Name        string                 `json:"name"`
+	Status      AutomationStatus       `json:"status"`
+	ListID      string                 `json:"list_id"`
 	// Category groups the automation on the list page. Empty means none.
-	Category string `json:"category"`
+	Category    string                 `json:"category"`
 	// Tags are short lowercase labels, normalised on save (see NormalizeAutomationTags).
 	Tags        []string               `json:"tags"`
 	ExitOnReply bool                   `json:"exit_on_reply"` // Stop the journey when the contact replies (see inbound reply detection)
@@ -1010,10 +1010,10 @@ type AutomationFilter struct {
 	Tags []string
 	// Sort names a whitelisted column with an optional ":asc"/":desc" suffix; empty keeps
 	// the default order (created_at DESC).
-	Sort           string
-	IncludeDeleted bool // When true, includes soft-deleted automations in results
-	Limit          int
-	Offset         int
+	Sort            string
+	IncludeDeleted  bool // When true, includes soft-deleted automations in results
+	Limit           int
+	Offset          int
 }
 
 // AutomationNoCategory is the filter value that selects automations without a category.
