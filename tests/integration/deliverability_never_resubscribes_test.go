@@ -431,4 +431,3 @@ func TestV47GuardsTheStatusFunctionsOfAnOlderWorkspace(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(bg, `SELECT COUNT(*) FROM pg_proc WHERE proname = 'update_contact_lists_on_status_change'`).Scan(&n))
 	assert.Zero(t, n, "the migration does not create the pre-42 function where it never existed")
 }
-
