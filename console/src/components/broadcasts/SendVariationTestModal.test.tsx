@@ -274,6 +274,35 @@ describe('SendVariationTestModal', () => {
       expect(testTemplate.mock.calls).toEqual(calledWith(senderId, integrationId))
     })
 
+    // A variation with a pool of senders tests from the first sender of the pool, and says so
+    it('sends the test from the first sender of the pool of the variation, through its integration, and says so', async () => {
+      const variation = {
+        ...variationOf({ senderId: 'sender-support' }),
+        sender_pool: {
+          mode: 'sticky',
+          senders: [
+            { sender_id: 'sender-second', weight: 40 },
+            { sender_id: 'sender-template', weight: 60 }
+          ]
+        }
+      } as unknown as BroadcastVariation
+      const { onClose } = renderModal(variation)
+
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByText('Second <second@example.com>')).toBeInTheDocument()
+      expect(
+        within(dialog).getByText(
+          'This variation sends from a pool of senders, so the test is sent from the first sender in the pool'
+        )
+      ).toBeInTheDocument()
+
+      typeRecipient(dialog, 'to@example.com')
+      fireEvent.click(sendButton(dialog))
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+      expect(testTemplate.mock.calls).toEqual(calledWith('sender-second', 'int-second'))
+    })
+
     // The backend falls back to the sender flagged as default only, and fails when none is flagged:
     // a test sent from the first sender would succeed where the broadcast would not
     it('refuses to send from the first sender when neither names one and the marketing provider flags none as default', async () => {

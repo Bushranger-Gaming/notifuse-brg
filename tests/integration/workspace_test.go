@@ -1259,6 +1259,79 @@ func TestWorkspaceFeaturesSuite(t *testing.T) {
 			assert.Equal(t, "email", integration["type"])
 		})
 
+		t.Run("sender route and purpose survive create, update and read", func(t *testing.T) {
+			// A workspace of its own: the other subtests count the integrations of theirs.
+			notesWorkspaceID := createTestWorkspaceWithToken(t, client, ownerToken, "Sender Notes Workspace")
+
+			provider := func(promoRoute, promoPurpose string) domain.EmailProvider {
+				return domain.EmailProvider{
+					Kind: domain.EmailProviderKindMailgun,
+					Mailgun: &domain.MailgunSettings{
+						Domain: "test.example.com",
+						APIKey: "test-api-key",
+					},
+					Senders: []domain.EmailSender{
+						{
+							ID:        uuid.New().String(),
+							Email:     "promo@example.com",
+							Name:      "Promo",
+							IsDefault: true,
+							Route:     promoRoute,
+							Purpose:   promoPurpose,
+						},
+						{ID: uuid.New().String(), Email: "old@example.com", Name: "Old"},
+					},
+					RateLimitPerMinute: 25,
+				}
+			}
+			storedSenders := func() []interface{} {
+				getResp, err := client.Get("/api/workspaces.get", map[string]string{"id": notesWorkspaceID})
+				require.NoError(t, err)
+				defer getResp.Body.Close()
+				var getResponse map[string]interface{}
+				require.NoError(t, json.NewDecoder(getResp.Body).Decode(&getResponse))
+				integrations := getResponse["workspace"].(map[string]interface{})["integrations"].([]interface{})
+				require.Len(t, integrations, 1)
+				return integrations[0].(map[string]interface{})["email_provider"].(map[string]interface{})["senders"].([]interface{})
+			}
+
+			resp, err := client.Post("/api/workspaces.createIntegration", domain.CreateIntegrationRequest{
+				WorkspaceID: notesWorkspaceID,
+				Name:        "Notes Provider",
+				Type:        domain.IntegrationTypeEmail,
+				Provider:    provider("  UniOne EU1 ", "Official domain"),
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusCreated, resp.StatusCode)
+			var created map[string]interface{}
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
+			integrationID := created["integration_id"].(string)
+
+			senders := storedSenders()
+			require.Len(t, senders, 2)
+			promo := senders[0].(map[string]interface{})
+			assert.Equal(t, "UniOne EU1", promo["route"], "stored trimmed")
+			assert.Equal(t, "Official domain", promo["purpose"])
+			old := senders[1].(map[string]interface{})
+			assert.NotContains(t, old, "route", "a sender without notes is stored without the keys")
+			assert.NotContains(t, old, "purpose")
+
+			updateResp, err := client.Post("/api/workspaces.updateIntegration", domain.UpdateIntegrationRequest{
+				WorkspaceID:   notesWorkspaceID,
+				IntegrationID: integrationID,
+				Name:          "Notes Provider",
+				Provider:      provider("Postal, mail-dispatch.org", ""),
+			})
+			require.NoError(t, err)
+			defer updateResp.Body.Close()
+			require.Equal(t, http.StatusOK, updateResp.StatusCode)
+
+			promo = storedSenders()[0].(map[string]interface{})
+			assert.Equal(t, "Postal, mail-dispatch.org", promo["route"])
+			assert.NotContains(t, promo, "purpose", "a note sent empty is cleared")
+		})
+
 		t.Run("invalid integration data", func(t *testing.T) {
 			createReq := domain.CreateIntegrationRequest{
 				WorkspaceID: workspaceID,

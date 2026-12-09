@@ -20,6 +20,19 @@ export const marketingSenderIntegrations = (workspace: Workspace | undefined): I
   return usable.sort((a, b) => (a.id === marketingId ? -1 : b.id === marketingId ? 1 : 0))
 }
 
+// The integration an automation node pins its send to, or undefined when the send goes
+// through the marketing integration and routes to the integration that owns the sender.
+// A node that names the marketing integration itself is not pinned: the back end routes
+// its senders across integrations exactly as it does for a node that names none, so the
+// senders offered and the senders kept are those of every marketing-usable integration.
+export const pinnedIntegrationId = (
+  workspace: Workspace | undefined,
+  integrationId: string | undefined
+): string | undefined =>
+  integrationId && integrationId !== workspace?.settings.marketing_email_provider_id
+    ? integrationId
+    : undefined
+
 // The integration that owns a sender id, and the sender itself: a send with this
 // sender goes out through that integration. Undefined when no marketing-usable
 // integration of the workspace has the sender.

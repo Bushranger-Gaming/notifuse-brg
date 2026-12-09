@@ -556,6 +556,17 @@ func TestInitializeWorkspaceDatabase_WebhookSubscriptionColumns(t *testing.T) {
 	assert.Contains(t, subscriptions, "disabled_reason TEXT")
 }
 
+func TestInitializeWorkspaceDatabase_SenderPoolCursorsTable(t *testing.T) {
+	cursors := recordWorkspaceSchema(t).statementContaining(t, "CREATE TABLE IF NOT EXISTS sender_pool_cursors")
+
+	// The v48 migration creates the same table in existing workspaces. The scope is TEXT, not a
+	// VARCHAR(255): it is made of a broadcast, automation or node id, and those can be long.
+	assert.Contains(t, cursors, "scope TEXT PRIMARY KEY")
+	assert.NotContains(t, cursors, "VARCHAR")
+	assert.Contains(t, cursors, "position BIGINT NOT NULL DEFAULT 0")
+	assert.Contains(t, cursors, "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
+}
+
 func TestInitializeWorkspaceDatabase_WebhookDeliveryClaimSchema(t *testing.T) {
 	rec := recordWorkspaceSchema(t)
 	deliveries := rec.statementContaining(t, "CREATE TABLE IF NOT EXISTS webhook_deliveries")

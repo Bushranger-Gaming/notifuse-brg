@@ -53,6 +53,8 @@ export interface WorkspaceSettings {
   blog_settings?: BlogSettings
   web_analytics?: import('./web_analytics').WebAnalyticsSettings
   audit_logs?: import('./audit_log').AuditLogSettings
+  /** Absent until the owners save them; read the rules in force through getSendingRules. */
+  sending_rules?: SendingRules
   default_language: string
   languages: string[]
 }
@@ -89,6 +91,10 @@ export interface Sender {
   email: string
   name: string
   is_default: boolean
+  /** Free text, at most 200 characters: what mail from this sender leaves through ("Leaves through"). Absent when empty. */
+  route?: string
+  /** Free text, at most 200 characters: what this sender is for ("Used for"). Absent when empty. */
+  purpose?: string
 }
 
 /** The receiving providers a destination is grouped into; `other` is every address not listed. */
@@ -450,6 +456,88 @@ export interface DeleteIntegrationResponse {
 }
 
 /**
+ * Rates, in percent of the emails sent, at which the Deliverability page turns a day's complaint
+ * rate and hard bounce rate amber and red. For each pair: 0 < amber < red <= 100.
+ */
+export interface DeliverabilityThresholds {
+  complaint_amber_pct: number
+  complaint_red_pct: number
+  hard_bounce_amber_pct: number
+  hard_bounce_red_pct: number
+}
+
+/** The daily bounce-rate alert, raised once at least `min_sent` emails were sent that day. */
+export interface BounceAlertRule {
+  enabled: boolean
+  rate_pct: number
+  min_sent: number
+}
+
+/** Treats a contact as bounced after `count` soft bounces within `window_days` days. */
+export interface SoftBounceRule {
+  enabled: boolean
+  count: number
+  window_days: number
+}
+
+export interface SignupAlertRule {
+  enabled: boolean
+}
+
+/**
+ * Slows a destination group down when `trigger_421_pct` of its sends of the last 15 minutes were
+ * refused for the pace: its limit drops to `factor` of what it is, for `duration_minutes`.
+ */
+export interface AutoSlowdownRule {
+  enabled: boolean
+  trigger_421_pct: number
+  factor: number
+  duration_minutes: number
+}
+
+/** The pace a new email integration starts with, and what "apply to all" writes. */
+export interface DefaultIntegrationThrottle {
+  rate_limit_per_minute: number
+  throttle: ThrottleSettings
+}
+
+/** How the workspace sends and what watches it. The server fills in the default of every absent field. */
+export interface SendingRules {
+  deliverability_thresholds: DeliverabilityThresholds
+  bounce_alert: BounceAlertRule
+  soft_bounce_rule: SoftBounceRule
+  signup_alert: SignupAlertRule
+  auto_slowdown: AutoSlowdownRule
+  default_integration_throttle: DefaultIntegrationThrottle
+}
+
+export interface GetSendingRulesResponse {
+  /** The rules in force: what the owners saved, defaults for the rest. */
+  sending_rules: SendingRules
+  /** What a workspace runs on until its owners change them. */
+  defaults: SendingRules
+}
+
+export interface UpdateSendingRulesRequest {
+  workspace_id: string
+  sending_rules: SendingRules
+}
+
+export interface UpdateSendingRulesResponse {
+  status: string
+  sending_rules: SendingRules
+}
+
+export interface ApplyDefaultThrottleResponse {
+  status: string
+  /** Configured email integrations the workspace has. */
+  email_integrations: number
+  /** How many of them changed; the others already had the default pace. */
+  updated: number
+  integration_ids: string[]
+}
+
+/**
  * Connecting Zapier mints an API key and records it as an integration, in one call.
  *
  * The label is all the caller chooses. It names the card and seeds the address of the key, which
@@ -668,6 +756,21 @@ export const workspaceService = {
     api.post<ConnectZapierResponse>('/api/workspaces.connectZapier', {
       ...data,
       label: data.label.trim()
+    }),
+
+  // Sending rules: any member who can read the workspace reads them; owners change them.
+  getSendingRules: (workspaceId: string) =>
+    api.get<GetSendingRulesResponse>(
+      `/api/workspaces.getSendingRules?workspace_id=${encodeURIComponent(workspaceId)}`
+    ),
+
+  updateSendingRules: (data: UpdateSendingRulesRequest) =>
+    api.post<UpdateSendingRulesResponse>('/api/workspaces.updateSendingRules', data),
+
+  // Writes the saved default throttle to every email integration. Owners only.
+  applyDefaultThrottle: (workspaceId: string) =>
+    api.post<ApplyDefaultThrottleResponse>('/api/workspaces.applyDefaultThrottle', {
+      workspace_id: workspaceId
     }),
 
   // Invitation endpoints

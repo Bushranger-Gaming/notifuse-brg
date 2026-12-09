@@ -1,0 +1,230 @@
+DeliverabilityThresholds:
+  type: object
+  description: |
+    The rates, in percent of the emails sent, at which the console's Deliverability page colours a day's complaint rate and hard bounce rate
+    amber and red. A rate at or above the amber number is amber, at or above the red number is red. For each pair: 0 < amber < red <= 100.
+  properties:
+    complaint_amber_pct:
+      type: number
+      format: double
+      exclusiveMinimum: true
+      minimum: 0
+      description: Complaint rate at which the page turns amber.
+      default: 0.1
+    complaint_red_pct:
+      type: number
+      format: double
+      maximum: 100
+      description: Complaint rate at which the page turns red. Greater than `complaint_amber_pct`.
+      default: 0.3
+    hard_bounce_amber_pct:
+      type: number
+      format: double
+      exclusiveMinimum: true
+      minimum: 0
+      description: Hard bounce rate at which the page turns amber.
+      default: 2
+    hard_bounce_red_pct:
+      type: number
+      format: double
+      maximum: 100
+      description: Hard bounce rate at which the page turns red. Greater than `hard_bounce_amber_pct`.
+      default: 5
+
+BounceAlertRule:
+  type: object
+  description: The daily alert on the share of a day's emails that bounced. Read by the CRM sync on every run.
+  properties:
+    enabled:
+      type: boolean
+      default: true
+    rate_pct:
+      type: number
+      format: double
+      exclusiveMinimum: true
+      minimum: 0
+      maximum: 100
+      description: The bounce rate, in percent, at which the alert is sent.
+      default: 3
+    min_sent:
+      type: integer
+      minimum: 1
+      maximum: 10000000
+      description: The alert is only sent once at least this many emails were sent that day, so a handful of sends cannot trip it.
+      default: 200
+
+SoftBounceRule:
+  type: object
+  description: Treats a contact as bounced after repeated soft bounces. Read by the CRM sync on every run.
+  properties:
+    enabled:
+      type: boolean
+      default: true
+    count:
+      type: integer
+      minimum: 1
+      maximum: 100
+      description: The number of soft bounces that takes a contact out of the audience.
+      default: 3
+    window_days:
+      type: integer
+      minimum: 1
+      maximum: 365
+      description: The soft bounces are counted over this many days.
+      default: 30
+
+SignupAlertRule:
+  type: object
+  description: The alert on a sign-up that arrives with a problem. Read by the CRM sync on every run.
+  properties:
+    enabled:
+      type: boolean
+      default: true
+
+AutoSlowdownRule:
+  type: object
+  description: |
+    Slows a destination group of an email integration down when its servers start refusing mail. When the share of the group's sends of
+    the last 15 minutes that were refused with a 421 or another rate-limit soft bounce reaches `trigger_421_pct`, the CRM sync sets a
+    slowdown through `integrations.setDestinationSlowdown`: the group's limit drops to `factor` of what it is, for `duration_minutes`.
+  properties:
+    enabled:
+      type: boolean
+      default: true
+    trigger_421_pct:
+      type: number
+      format: double
+      exclusiveMinimum: true
+      minimum: 0
+      maximum: 100
+      description: The share, in percent, of a group's sends in the last 15 minutes that were refused for the pace.
+      default: 3
+    factor:
+      type: number
+      format: double
+      minimum: 0.05
+      maximum: 1
+      description: The share of the group's limit that stays in force during the slowdown. The range the slowdown API accepts.
+      default: 0.25
+    duration_minutes:
+      type: integer
+      minimum: 1
+      maximum: 1440
+      description: How long the slowdown lasts, at most the 24 hours the slowdown API accepts.
+      default: 60
+
+DefaultIntegrationThrottle:
+  type: object
+  description: |
+    The pace a new email integration starts with. `workspaces.createIntegration` fills in both `rate_limit_per_minute` and `throttle`
+    of an email integration when the request names neither of them (no rate limit, or zero, and no `throttle`). A request that names a
+    rate limit keeps what it named and nothing is filled in around it: a rate limit with no `throttle` block means no throttle, as it
+    always did. A `throttle` block with no rate limit is refused. `workspaces.applyDefaultThrottle` writes both to every existing
+    email integration.
+
+    The numbers are checked whether or not `throttle.enabled` is on: `max_per_window` at least 1 and `window_seconds` one of 60, 300,
+    900 or 3600. `throttle.group_limits` is always written, as an empty object when no group has a limit of its own. An empty object
+    means every group takes `max_per_window` and stays that way; a document without the key reads as the default limits.
+  properties:
+    rate_limit_per_minute:
+      type: integer
+      minimum: 1
+      default: 6
+    throttle:
+      $ref: './integration.yaml#/ThrottleSettings'
+
+SendingRules:
+  type: object
+  description: |
+    How the workspace sends and what watches it, kept in the workspace settings under `sending_rules`. A workspace that never saved
+    them runs on the defaults shown here, and so does any field a saved document lacks. A document sent to
+    `workspaces.updateSendingRules` is read the same way: a field it leaves out is that field's default, not what is saved now.
+    `default_integration_throttle.throttle.group_limits`, when sent, replaces the default limits whole.
+  properties:
+    deliverability_thresholds:
+      $ref: '#/DeliverabilityThresholds'
+    bounce_alert:
+      $ref: '#/BounceAlertRule'
+    soft_bounce_rule:
+      $ref: '#/SoftBounceRule'
+    signup_alert:
+      $ref: '#/SignupAlertRule'
+    auto_slowdown:
+      $ref: '#/AutoSlowdownRule'
+    default_integration_throttle:
+      $ref: '#/DefaultIntegrationThrottle'
+
+GetSendingRulesResponse:
+  type: object
+  required:
+    - sending_rules
+    - defaults
+  properties:
+    sending_rules:
+      $ref: '#/SendingRules'
+    defaults:
+      allOf:
+        - $ref: '#/SendingRules'
+      description: The rules a workspace runs on until its owners change them.
+
+UpdateSendingRulesRequest:
+  type: object
+  required:
+    - workspace_id
+    - sending_rules
+  properties:
+    workspace_id:
+      type: string
+      description: The ID of the workspace
+      example: ws_1234567890
+    sending_rules:
+      $ref: '#/SendingRules'
+
+UpdateSendingRulesResponse:
+  type: object
+  required:
+    - status
+    - sending_rules
+  properties:
+    status:
+      type: string
+      example: success
+    sending_rules:
+      allOf:
+        - $ref: '#/SendingRules'
+      description: The rules now in force.
+
+ApplyDefaultThrottleRequest:
+  type: object
+  required:
+    - workspace_id
+  properties:
+    workspace_id:
+      type: string
+      description: The ID of the workspace
+      example: ws_1234567890
+
+ApplyDefaultThrottleResponse:
+  type: object
+  required:
+    - status
+    - email_integrations
+    - updated
+    - integration_ids
+  properties:
+    status:
+      type: string
+      example: success
+    email_integrations:
+      type: integer
+      description: How many configured email integrations the workspace has.
+      example: 3
+    updated:
+      type: integer
+      description: How many of them changed. The others already had the default pace.
+      example: 2
+    integration_ids:
+      type: array
+      description: The integrations that changed.
+      items:
+        type: string

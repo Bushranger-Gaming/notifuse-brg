@@ -55,4 +55,20 @@ describe('SettingsSidebar', () => {
     fireEvent.click(screen.getByText('Audit logs'))
     expect(onSectionChange).toHaveBeenCalledWith('audit-logs')
   })
+
+  // The rules of how the workspace sends are read by every member and changed by owners, so the
+  // entry is everyone's, straight after Integrations.
+  it('offers Sending rules to everyone, right after Integrations', () => {
+    const onSectionChange = vi.fn<(section: SettingsSection) => void>()
+    render(
+      <SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={false} isRoot={false} />
+    )
+
+    const labels = screen.getAllByRole('menuitem').map((entry) => entry.textContent)
+    expect(labels.indexOf('Sending rules')).toBe(labels.indexOf('Integrations') + 1)
+
+    fireEvent.click(screen.getByText('Sending rules'))
+    expect(onSectionChange).toHaveBeenCalledWith('sending-rules')
+    expect(SETTINGS_SECTIONS).toContain('sending-rules')
+  })
 })

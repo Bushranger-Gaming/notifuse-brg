@@ -139,6 +139,11 @@ export function SendVariationTestModal({
         {target.status === 'ready' && (
           <Form.Item label={t`From`}>
             <Text>{`${target.sender.name} <${target.sender.email}>`}</Text>
+            {target.source === 'pool' && (
+              <Text type="secondary" className="block text-xs mt-1">
+                {t`This variation sends from a pool of senders, so the test is sent from the first sender in the pool`}
+              </Text>
+            )}
             {target.source === 'default' && (
               <Text type="secondary" className="block text-xs mt-1">
                 {t`This variation names no sender on the marketing email provider, so the test is sent from the default sender`}
