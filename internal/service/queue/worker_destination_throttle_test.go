@@ -610,3 +610,64 @@ func TestEmailQueueWorker_SpreadGapHoldsWhenAnEarlierPlaceIsHandedOverLate(t *te
 	gap := l.sentAt["a@gmail.com"].Sub(l.sentAt["b@gmail.com"])
 	assert.GreaterOrEqual(t, gap, 500*time.Millisecond-slack, "the gap after a send holds for the send that follows it, whatever place it had")
 }
+
+// One integration, a limit of its own for each group: Gmail is held to its few while the
+// mail to other domains goes at its higher one.
+func TestEmailQueueWorker_LimitsOfTheirOwnPerGroup(t *testing.T) {
+	emails := append(append(append(numbered("g%d@gmail.com", 5), numbered("o%d@example.com", 8)...),
+		numbered("y%d@yahoo.com", 3)...), numbered("m%d@outlook.com", 4)...)
+	throttle := func(t *testing.T) *domain.ThrottleSettings {
+		return throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 1, "window_seconds": 300,
+			"group_limits": {"gmail": 2, "other": 6}}`)
+	}
+
+	t.Run("each group sends up to its own limit in a window, and the rest wait", func(t *testing.T) {
+		l := newThrottleLane(t, batchOf(30), 0, mailRows("intg-1", emails...)...)
+
+		l.round(t, throttledWorkspace(6000, throttle(t)))
+
+		sent := l.sent()
+		assert.Equal(t, 2, countDomain(sent, "gmail.com"), "Gmail's own limit")
+		assert.Equal(t, 6, countDomain(sent, "example.com"), "Other's higher one")
+		assert.Equal(t, 1, countDomain(sent, "yahoo.com"), "no limit of its own: max_per_window")
+		assert.Equal(t, 1, countDomain(sent, "outlook.com"))
+		assert.Equal(t, 10, len(sent))
+		assert.Equal(t, 0, l.queue.failedCount("intg-1"), "what waits is neither failed nor dropped")
+	})
+
+	t.Run("a slowdown lowers the group's own limit, not max_per_window", func(t *testing.T) {
+		l := newThrottleLane(t, batchOf(30), 0, mailRows("intg-1", emails...)...)
+		slowdown := domain.DestinationSlowdown{Group: domain.DestinationGroupOther, Factor: 0.5, Until: l.clock.Now().Add(time.Hour), Reason: "421 4.7.28"}
+
+		l.round(t, throttledWorkspace(6000, throttle(t), slowdown))
+
+		sent := l.sent()
+		assert.Equal(t, 3, countDomain(sent, "example.com"), "ceil(6 * 0.5)")
+		assert.Equal(t, 2, countDomain(sent, "gmail.com"), "the others are not touched")
+	})
+
+	t.Run("the next window sends the next of each", func(t *testing.T) {
+		l := newThrottleLane(t, batchOf(30), 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(6000, throttle(t))
+
+		l.round(t, workspace)
+		l.clock.Advance(301 * time.Second)
+		l.round(t, workspace)
+
+		sent := l.sent()
+		assert.Equal(t, 4, countDomain(sent, "gmail.com"))
+		assert.Equal(t, 8, countDomain(sent, "example.com"), "all eight: six, then the two that were left")
+		assert.Equal(t, 2, countDomain(sent, "yahoo.com"))
+	})
+
+	t.Run("an integration with group limits only for some groups sends the others as before", func(t *testing.T) {
+		l := newThrottleLane(t, batchOf(30), 0, mailRows("intg-1", emails...)...)
+		plain := enabledThrottle(true, 1, 300, false)
+
+		l.round(t, throttledWorkspace(6000, plain))
+
+		sent := l.sent()
+		assert.Equal(t, 1, countDomain(sent, "gmail.com"))
+		assert.Equal(t, 1, countDomain(sent, "example.com"))
+	})
+}

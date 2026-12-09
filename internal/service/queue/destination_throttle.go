@@ -58,11 +58,13 @@ type destinationPolicy struct {
 // touch the throttle at all.
 //
 // An enabled throttle gives every group its own bucket (per destination) or one shared
-// bucket (total). A slowdown lowers the limit of its group to ceil(limit * factor): in
-// per-destination mode that is the group's own bucket; in total mode the slowed group gets
-// a bucket of its own on top of the shared one, so the slowdown only ever holds sends back.
-// With no throttle enabled, a slowdown scales the integration's rate per minute and
-// limits the group to that per minute.
+// bucket (total). A group's own bucket has the limit the throttle gives that group, which is
+// max_per_window unless group_limits names a limit for it; with the throttle not per
+// destination, group_limits are not read. A slowdown lowers the limit of its group to
+// ceil(limit * factor): in per-destination mode that is the group's own limit; in total mode
+// the slowed group gets a bucket of its own on top of the shared one, so the slowdown only
+// ever holds sends back. With no throttle enabled, a slowdown scales the integration's rate
+// per minute and limits the group to that per minute.
 //
 // A throttle that fails validation is ignored rather than guessed at: it cannot be saved
 // that way, so one stored like that has been edited around the API.
@@ -79,15 +81,18 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, now
 		base := bucketSpec{limit: throttle.MaxPerWindow, window: throttle.Window(), spread: throttle.SpreadRandomly}
 		if throttle.PerDestination {
 			for _, group := range domain.DestinationGroups {
-				policy.groups[group] = base
+				spec := base
+				spec.limit = throttle.LimitFor(group)
+				policy.groups[group] = spec
 			}
 		} else {
 			total := base
 			policy.total = &total
 		}
 		for _, slowdown := range slowdowns {
+			// The slowdown scales what the group is held to without it.
 			spec := base
-			spec.limit = slowdown.ScaledLimit(base.limit)
+			spec.limit = slowdown.ScaledLimit(throttle.LimitFor(slowdown.Group))
 			policy.groups[slowdown.Group] = spec
 		}
 		return policy

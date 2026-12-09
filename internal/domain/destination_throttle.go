@@ -132,6 +132,24 @@ type ThrottleSettings struct {
 	// SpreadRandomly spaces the sends of a window with random jitter instead of sending
 	// the window's quota at once.
 	SpreadRandomly bool `json:"spread_randomly"`
+	// GroupLimits gives a destination group a limit of its own per window, in place of
+	// MaxPerWindow, because the receiving providers refuse mail at different paces. A group
+	// it does not name takes MaxPerWindow. It is read only when PerDestination is on: with
+	// the limit shared by every recipient there is no group to give one to, and the entries
+	// are kept, so that switching per destination off and on again loses no number.
+	GroupLimits map[DestinationGroup]int `json:"group_limits,omitempty"`
+}
+
+// LimitFor is the most emails the group may be sent in a window: its own limit when the
+// throttle is per destination and gives it one, and MaxPerWindow otherwise. A slowdown of
+// the group lowers this number, not MaxPerWindow.
+func (t *ThrottleSettings) LimitFor(group DestinationGroup) int {
+	if t.PerDestination {
+		if limit, ok := t.GroupLimits[group]; ok {
+			return limit
+		}
+	}
+	return t.MaxPerWindow
 }
 
 // Window is the throttle window as a duration.
@@ -148,12 +166,41 @@ func (t *ThrottleSettings) Validate() error {
 	if t.MaxPerWindow < 1 {
 		return fmt.Errorf("throttle: max_per_window must be at least 1")
 	}
+	known := false
 	for _, seconds := range ThrottleWindowSeconds {
 		if t.WindowSeconds == seconds {
-			return nil
+			known = true
+			break
 		}
 	}
-	return fmt.Errorf("throttle: window_seconds must be one of %s", joinInts(ThrottleWindowSeconds))
+	if !known {
+		return fmt.Errorf("throttle: window_seconds must be one of %s", joinInts(ThrottleWindowSeconds))
+	}
+	return t.validateGroupLimits()
+}
+
+// validateGroupLimits checks the limits of the groups, whether or not the throttle reads them
+// (it is per destination): a number that is kept has to be one that can be switched on. The
+// groups are checked in their order, so the same input always gets the same message.
+func (t *ThrottleSettings) validateGroupLimits() error {
+	named := make(map[DestinationGroup]bool, len(t.GroupLimits))
+	for _, group := range DestinationGroups {
+		named[group] = true
+		if limit, ok := t.GroupLimits[group]; ok && limit < 1 {
+			return fmt.Errorf("throttle: group_limits for %s must be at least 1", group)
+		}
+	}
+	unknown := make([]string, 0)
+	for group := range t.GroupLimits {
+		if !named[group] {
+			unknown = append(unknown, string(group))
+		}
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return fmt.Errorf("throttle: group_limits names an unknown group %q: use gmail, microsoft, yahoo, apple or other", unknown[0])
+	}
+	return nil
 }
 
 func joinInts(values []int) string {

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"regexp"
 	"strings"
@@ -166,6 +167,110 @@ func TestThrottleSettings_Validate(t *testing.T) {
 
 	t.Run("the window as a duration", func(t *testing.T) {
 		assert.Equal(t, 15*time.Minute, (&ThrottleSettings{WindowSeconds: 900}).Window())
+	})
+}
+
+// throttleFromJSON reads a throttle block the way a stored integration or a request body does.
+func throttleFromJSON(t *testing.T, raw string) *ThrottleSettings {
+	t.Helper()
+	var throttle ThrottleSettings
+	require.NoError(t, json.Unmarshal([]byte(raw), &throttle))
+	return &throttle
+}
+
+func TestThrottleSettings_GroupLimits(t *testing.T) {
+	const researched = `{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300, "spread_randomly": false,
+		"group_limits": {"gmail": 15, "microsoft": 20, "yahoo": 10, "apple": 20, "other": 50}}`
+
+	t.Run("a limit for each of the five groups is valid", func(t *testing.T) {
+		assert.NoError(t, throttleFromJSON(t, researched).Validate())
+	})
+
+	t.Run("a limit for some of the groups is valid", func(t *testing.T) {
+		assert.NoError(t, throttleFromJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300,
+			"group_limits": {"gmail": 15}}`).Validate())
+	})
+
+	t.Run("an empty map is the same as none", func(t *testing.T) {
+		assert.NoError(t, throttleFromJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300,
+			"group_limits": {}}`).Validate())
+	})
+
+	t.Run("a group nobody knows is refused, by name", func(t *testing.T) {
+		for _, key := range []string{"gmal", "Gmail", "outlook", "", "*"} {
+			err := throttleFromJSON(t, fmt.Sprintf(`{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300,
+				"group_limits": {%q: 5}}`, key)).Validate()
+			require.Error(t, err, key)
+			assert.Equal(t, fmt.Sprintf("throttle: group_limits names an unknown group %q: use gmail, microsoft, yahoo, apple or other", key), err.Error())
+		}
+	})
+
+	t.Run("a limit below one is refused, by group", func(t *testing.T) {
+		for _, limit := range []int{0, -1, -50} {
+			err := throttleFromJSON(t, fmt.Sprintf(`{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300,
+				"group_limits": {"gmail": 15, "yahoo": %d}}`, limit)).Validate()
+			require.Error(t, err, limit)
+			assert.Equal(t, "throttle: group_limits for yahoo must be at least 1", err.Error())
+		}
+	})
+
+	t.Run("a non-integer limit does not decode", func(t *testing.T) {
+		var throttle ThrottleSettings
+		assert.Error(t, json.Unmarshal([]byte(`{"enabled": true, "max_per_window": 30, "window_seconds": 300, "group_limits": {"gmail": 1.5}}`), &throttle))
+		assert.Error(t, json.Unmarshal([]byte(`{"enabled": true, "max_per_window": 30, "window_seconds": 300, "group_limits": {"gmail": "15"}}`), &throttle))
+	})
+
+	t.Run("the other rules still come first", func(t *testing.T) {
+		err := throttleFromJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 0, "window_seconds": 300,
+			"group_limits": {"gmal": 5}}`).Validate()
+		assert.EqualError(t, err, "throttle: max_per_window must be at least 1")
+		err = throttleFromJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 45,
+			"group_limits": {"gmal": 5}}`).Validate()
+		assert.EqualError(t, err, "throttle: window_seconds must be one of 60, 300, 900, 3600")
+	})
+
+	t.Run("a disabled throttle is not checked", func(t *testing.T) {
+		assert.NoError(t, throttleFromJSON(t, `{"enabled": false, "per_destination": true, "max_per_window": 30, "window_seconds": 300,
+			"group_limits": {"gmal": 0}}`).Validate())
+	})
+
+	t.Run("group limits of a throttle that is not per destination are kept and read by nobody", func(t *testing.T) {
+		throttle := throttleFromJSON(t, `{"enabled": true, "per_destination": false, "max_per_window": 30, "window_seconds": 300,
+			"group_limits": {"gmail": 15}}`)
+
+		assert.NoError(t, throttle.Validate(), "so that switching per destination off and on again loses no number")
+		assert.Equal(t, 30, throttle.LimitFor(DestinationGroupGmail), "the shared limit is the only one")
+	})
+
+	t.Run("the limit of a group", func(t *testing.T) {
+		throttle := throttleFromJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300,
+			"group_limits": {"gmail": 15, "other": 50}}`)
+
+		assert.Equal(t, 15, throttle.LimitFor(DestinationGroupGmail))
+		assert.Equal(t, 50, throttle.LimitFor(DestinationGroupOther))
+		assert.Equal(t, 30, throttle.LimitFor(DestinationGroupYahoo), "a group without its own takes max_per_window")
+		assert.Equal(t, 30, throttle.LimitFor(DestinationGroupMicrosoft))
+		assert.Equal(t, 30, throttle.LimitFor(DestinationGroup("nobody")))
+	})
+
+	t.Run("a throttle without any behaves as before", func(t *testing.T) {
+		throttle := throttleFromJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300}`)
+
+		assert.NoError(t, throttle.Validate())
+		for _, group := range DestinationGroups {
+			assert.Equal(t, 30, throttle.LimitFor(group), group)
+		}
+	})
+
+	t.Run("on the wire", func(t *testing.T) {
+		throttle := throttleFromJSON(t, researched)
+		encoded, err := json.Marshal(throttle)
+		require.NoError(t, err)
+		assert.JSONEq(t, researched, string(encoded), "the keys of the contract are the group names")
+
+		bare, err := json.Marshal(throttleFromJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300, "spread_randomly": false}`))
+		require.NoError(t, err)
+		assert.NotContains(t, string(bare), "group_limits", "absent stays absent")
 	})
 }
 

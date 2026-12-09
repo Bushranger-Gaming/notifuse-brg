@@ -137,6 +137,37 @@ func TestWorkspaceService_UpdateIntegration_LeavesTheDestinationSlowdownsToTheRe
 
 		assert.EqualError(t, err, "invalid provider configuration: throttle: max_per_window must be at least 1")
 	})
+
+	t.Run("the limits of the groups are saved as sent", func(t *testing.T) {
+		f, ctx, _ := setup(t)
+		provider := mailgunProvider()
+		provider.Throttle = &domain.ThrottleSettings{
+			Enabled: true, PerDestination: true, MaxPerWindow: 30, WindowSeconds: 300,
+			GroupLimits: map[domain.DestinationGroup]int{domain.DestinationGroupGmail: 15, domain.DestinationGroupOther: 50},
+		}
+
+		saved := update(t, f, ctx, domain.UpdateIntegrationRequest{Provider: provider})
+
+		assert.Equal(t, provider.Throttle, saved.EmailProvider.Throttle)
+	})
+
+	t.Run("a limit for a group nobody knows, or below one, is refused", func(t *testing.T) {
+		for limits, want := range map[string]string{
+			`{"gmal": 5}`:  `invalid provider configuration: throttle: group_limits names an unknown group "gmal": use gmail, microsoft, yahoo, apple or other`,
+			`{"gmail": 0}`: "invalid provider configuration: throttle: group_limits for gmail must be at least 1",
+		} {
+			f, ctx, _ := setup(t)
+			provider := mailgunProvider()
+			require.NoError(t, json.Unmarshal([]byte(`{"enabled": true, "per_destination": true, "max_per_window": 30, "window_seconds": 300, "group_limits": `+limits+`}`),
+				&provider.Throttle))
+
+			err := f.service.UpdateIntegration(ctx, domain.UpdateIntegrationRequest{
+				WorkspaceID: workspaceID, IntegrationID: integrationID, Name: "Mailgun", Provider: provider,
+			})
+
+			assert.EqualError(t, err, want, limits)
+		}
+	})
 }
 
 func TestWorkspaceService_CreateIntegration_StartsWithoutSlowdowns(t *testing.T) {
