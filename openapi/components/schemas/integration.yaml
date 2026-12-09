@@ -11,6 +11,49 @@ DestinationGroup:
     `gmail`: gmail.com, googlemail.com. `microsoft`: outlook.*, hotmail.*, live.* (country variants such as hotmail.co.uk or live.com.au included) and msn.com.
     `yahoo`: yahoo.*, ymail.com, rocketmail.com. `apple`: icloud.com, me.com, mac.com. `other`: every other domain.
 
+EmailSender:
+  type: object
+  description: |
+    One sender of an email integration (an entry of `email_provider.senders`). An update of the integration replaces the whole list,
+    so a sender sent without `route` or `purpose` has them cleared.
+  required:
+    - id
+    - email
+    - name
+    - is_default
+  properties:
+    id:
+      type: string
+      description: The ID of the sender. Templates, broadcasts and automations name a sender by it.
+      example: 7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11
+    email:
+      type: string
+      format: email
+      description: The address mail from this sender goes out from.
+      example: promo@kangapokies1.com
+    name:
+      type: string
+      description: The name shown beside the address.
+      example: Kanga Pokies
+    is_default:
+      type: boolean
+      description: Whether this sender is the one used when a template names none.
+    route:
+      type: string
+      maxLength: 200
+      description: |
+        Free text on what the mail of this sender leaves through (for example `Postal, mail-dispatch.org`). The console shows it as
+        "Leaves through" and groups senders that share it; nothing reads it to send. Trimmed, at most 200 characters, and left out of the
+        response when empty.
+      example: UniOne EU1
+    purpose:
+      type: string
+      maxLength: 200
+      description: |
+        Free text on what this sender is for. The console shows it as "Used for" and groups senders that share it; nothing reads it to
+        send. Trimmed, at most 200 characters, and left out of the response when empty.
+      example: Official domain of the brand
+
 ThrottleSettings:
   type: object
   description: |

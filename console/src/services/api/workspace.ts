@@ -91,6 +91,10 @@ export interface Sender {
   email: string
   name: string
   is_default: boolean
+  /** Free text, at most 200 characters: what mail from this sender leaves through ("Leaves through"). Absent when empty. */
+  route?: string
+  /** Free text, at most 200 characters: what this sender is for ("Used for"). Absent when empty. */
+  purpose?: string
 }
 
 /** The receiving providers a destination is grouped into; `other` is every address not listed. */
