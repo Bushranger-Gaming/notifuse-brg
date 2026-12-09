@@ -95,9 +95,10 @@ func TestApplyMessageStatusToContactListsFunction_RecordsARowForAContactWithNone
 		// never an unsubscribed row
 		{"complaint", "complained", "p_complained_at", "status NOT IN ('complained', 'unsubscribed')",
 			"contact_lists.status NOT IN ('complained', 'unsubscribed')"},
-		// It turns an active row into bounced and nothing else: not an opt-out, not an
-		// unconfirmed double opt-in, not a complaint
-		{"hard bounce", "bounced", "p_bounced_at", "status = 'active'", "contact_lists.status = 'active'"},
+		// It turns an active or a pending row into bounced (a dead address stops being mailed,
+		// whether or not the double opt-in was confirmed) and nothing else: not an opt-out, not
+		// a complaint
+		{"hard bounce", "bounced", "p_bounced_at", "status IN ('active', 'pending')", "contact_lists.status IN ('active', 'pending')"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -113,16 +114,17 @@ func TestApplyMessageStatusToContactListsFunction_RecordsARowForAContactWithNone
 }
 
 // A hard bounce or a complaint must never erase what a contact asked for. A bounce turns
-// only an active row into bounced; a complaint replaces anything but an unsubscribed row.
-// Until 47 both guards were wider ("everything but complained/bounced" and "everything but
-// complained"): an unsubscribed or never-confirmed (pending) row became bounced, and the
-// Deliverability page's re-enable then made it active. TestDeliverabilityNeverResubscribes
-// (tests/integration) runs the same cases on PostgreSQL.
+// an active or a pending row into bounced; a complaint replaces anything but an unsubscribed
+// row. Until 47 both guards were wider ("everything but complained/bounced" and "everything
+// but complained"): an unsubscribed row became bounced, and the Deliverability page's
+// re-enable then made it active. TestDeliverabilityNeverResubscribes (tests/integration) runs
+// the same cases on PostgreSQL.
 func TestApplyMessageStatusToContactListsFunction_NeverOverwritesAnOptOut(t *testing.T) {
 	body := normalizeIndent(ApplyMessageStatusToContactListsFunction())
 
-	assert.Equal(t, 2, strings.Count(body, "status = 'active'"), "the bounce's update and its conflict clause take only an active row")
-	assert.NotContains(t, body, "status NOT IN ('complained', 'bounced')", "that guard let a bounce overwrite an unsubscribed or pending row")
+	assert.Equal(t, 2, strings.Count(body, "status IN ('active', 'pending')"), "the bounce's update and its conflict clause take only an active or pending row")
+	assert.NotContains(t, body, "status = 'active'", "active alone would leave a never-confirmed row mailable after a hard bounce")
+	assert.NotContains(t, body, "status NOT IN ('complained', 'bounced')", "that guard let a bounce overwrite an unsubscribed row")
 	assert.NotContains(t, body, "status != 'complained'", "that guard let a complaint overwrite an unsubscribed row")
 	assert.NotContains(t, body, "status <> 'complained'")
 	assert.Equal(t, 2, strings.Count(body, "status NOT IN ('complained', 'unsubscribed')"),

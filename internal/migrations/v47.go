@@ -14,19 +14,21 @@ import (
 //
 // Until 47 the message_history trigger functions set contact_lists.status = 'bounced' on
 // every row that was not already complained or bounced, and 'complained' on every row that
-// was not already complained. An 'unsubscribed' row, and a 'pending' row (a double opt-in
-// never confirmed), became 'bounced' and lost what it said; re-enabling the bounce on the
-// Deliverability page then made the contact 'active' again. From 47 a hard bounce turns only
-// an 'active' row into 'bounced', and a complaint turns anything but an 'unsubscribed' row
-// into 'complained'.
+// was not already complained. An 'unsubscribed' row became 'bounced' and lost what it said;
+// re-enabling the bounce on the Deliverability page then made the contact 'active' again, and
+// the same happened to a 'pending' row (a double opt-in never confirmed). From 47 a hard
+// bounce turns an 'active' or a 'pending' row into 'bounced' (the dead address must stop
+// being mailed; re-enable returns a pending row to pending, from its timeline) and never an
+// 'unsubscribed' one, and a complaint turns anything but an 'unsubscribed' row into
+// 'complained'.
 //
 //  1. apply_message_status_to_contact_lists(), which track_message_history_changes() calls
 //     and which a workspace created at 42 or later has as its only status writer, is
 //     reinstalled with the guards.
 //  2. A workspace that existed before 42 keeps message_history_status_trigger and
 //     its function update_contact_lists_on_status_change(), which fires after the first and
-//     whose body (v17's) has the old guards: left alone it would bounce the 'unsubscribed' or
-//     'pending' row the first function declined to touch. Its body is replaced by the same
+//     whose body (v17's) has the old guards: left alone it would bounce the 'unsubscribed'
+//     row the first function declined to touch. Its body is replaced by the same
 //     rule. The trigger is neither dropped nor created, since that would hold ACCESS
 //     EXCLUSIVE on message_history until the migration commits; replacing a function body
 //     takes no table lock. A workspace without that function (created at 42 or later) is left
@@ -71,8 +73,8 @@ const v47LegacyStatusFunction = `
 				END IF;
 			END IF;
 
-			-- Hard bounce (the application sets bounced_at only for those): turns an active
-			-- row into bounced and nothing else
+			-- Hard bounce (the application sets bounced_at only for those): turns an active or
+			-- pending row into bounced and nothing else
 			IF NEW.bounced_at IS NOT NULL AND OLD.bounced_at IS NULL THEN
 				IF NEW.list_id IS NOT NULL THEN
 					UPDATE contact_lists
@@ -80,7 +82,7 @@ const v47LegacyStatusFunction = `
 						updated_at = NEW.bounced_at
 					WHERE email = NEW.contact_email
 					AND list_id = NEW.list_id
-					AND status = 'active';
+					AND status IN ('active', 'pending');
 				END IF;
 			END IF;
 

@@ -290,8 +290,9 @@ func (r *deliverabilityRepository) ListSuppressed(ctx context.Context, workspace
 //
 // The prior status is read from the contact's timeline: the newest list.bounced entry of
 // the membership records the status the row left ({"status": {"old": ..., "new": "bounced"}}).
-// Until 47 a bounce also overwrote 'unsubscribed' and 'pending' rows, so a bounced row says
-// nothing by itself about whether the contact ever wanted the mail. A membership whose
+// A bounced row says nothing by itself about whether the contact ever wanted the mail: a
+// bounce turns an active or a pending row into bounced, and until 47 it turned an
+// unsubscribed one too. A membership whose
 // timeline has no such entry, an entry without an old status (the row was created already
 // bounced, or re-added bounced), or an old status other than active or pending, is
 // refused rather than guessed at.

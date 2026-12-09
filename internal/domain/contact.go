@@ -853,13 +853,13 @@ type ContactRepository interface {
 	GetBatchForSegment(ctx context.Context, workspaceID string, offset int64, limit int) ([]string, error)
 
 	// MarkEmailsAsBounced flips contact_lists.status to 'bounced' on every row
-	// each given email has that is 'active', and on no other: 'unsubscribed' and
-	// 'pending' rows keep their status (a bounce never overwrites an opt-out or an
-	// unconfirmed double opt-in), and 'complained' and 'bounced' rows are already
-	// terminal. The row of a contact removed from a list takes the bounce too
-	// (when it was active) and stays removed. The track_contact_list_changes
-	// trigger emits list.bounced for a row still on the list; a removed row's
-	// bounce records nothing.
+	// each given email has that is 'active' or 'pending', and on no other: an
+	// 'unsubscribed' row keeps its status (a bounce never overwrites an opt-out),
+	// and 'complained' and 'bounced' rows are already terminal. The row of a
+	// contact removed from a list takes the bounce too (when it was active or
+	// pending) and stays removed. The track_contact_list_changes trigger emits
+	// list.bounced for a row still on the list; a removed row's bounce records
+	// nothing.
 	MarkEmailsAsBounced(ctx context.Context, workspaceID string, emails []string, at time.Time) error
 }
 

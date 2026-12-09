@@ -1284,16 +1284,18 @@ func (r *contactRepository) GetBatchForSegment(ctx context.Context, workspaceID 
 	return emails, nil
 }
 
-// MarkEmailsAsBounced flips contact_lists.status='bounced' on every ACTIVE row each
-// given email has, and on no other: an 'unsubscribed' row keeps the contact's opt-out,
-// a 'pending' row (a double opt-in never confirmed) keeps that, and 'complained' and
-// 'bounced' rows are already terminal. A bounce says the address does not work; it is
-// never a reason to forget that the contact did not want the mail, since a later
-// re-enable would turn the row back into 'active'. A row whose contact was removed from
-// the list takes the bounce too (when it was active) and stays removed: a removal doesn't
-// end a bounce, and the automation email gate reads a removed row's status. The
-// track_contact_list_changes trigger emits list.bounced for a row still on the list; a
-// removed row's bounce records nothing.
+// MarkEmailsAsBounced flips contact_lists.status='bounced' on every ACTIVE or PENDING row
+// each given email has, and on no other: a bounce says the address does not work, so a
+// double opt-in that was never confirmed stops being mailed like a subscription does (the
+// timeline entry the trigger writes records the status the row left, which is how a
+// re-enable returns it to pending). An 'unsubscribed' row keeps the contact's opt-out: a
+// bounce is never a reason to forget that the contact did not want the mail, since a later
+// re-enable would turn the row back into 'active'. 'complained' and 'bounced' rows are
+// already terminal. A row whose contact was removed from the list takes the bounce too
+// (when it was active or pending) and stays removed: a removal doesn't end a bounce, and
+// the automation email gate reads a removed row's status. The track_contact_list_changes
+// trigger emits list.bounced for a row still on the list; a removed row's bounce records
+// nothing.
 func (r *contactRepository) MarkEmailsAsBounced(ctx context.Context, workspaceID string, emails []string, at time.Time) error {
 	if len(emails) == 0 {
 		return nil
@@ -1309,7 +1311,7 @@ UPDATE contact_lists
    SET status = 'bounced',
        updated_at = $2
  WHERE email = ANY($1)
-   AND status = 'active'`
+   AND status IN ('active', 'pending')`
 
 	if _, err := workspaceDB.ExecContext(ctx, query, pq.Array(emails), at); err != nil {
 		return fmt.Errorf("failed to mark emails as bounced: %w", err)

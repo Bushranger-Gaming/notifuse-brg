@@ -102,12 +102,12 @@ func TestV47Migration_NamesTheWorkspaceOnError(t *testing.T) {
 }
 
 // The old function keeps v17's shape (it only updates an existing row, on the message's
-// list) and takes the 47 rule: a bounce turns only an active row into bounced, a complaint
-// leaves an unsubscribed row alone. A trigger is neither dropped nor created.
+// list) and takes the 47 rule: a bounce turns an active or a pending row into bounced, a
+// complaint leaves an unsubscribed row alone. A trigger is neither dropped nor created.
 func TestV47Migration_OldFunctionFollowsTheNewRule(t *testing.T) {
 	body := strings.Join(strings.Fields(v47LegacyStatusFunction), " ")
 
-	assert.Contains(t, body, "SET status = 'bounced', updated_at = NEW.bounced_at WHERE email = NEW.contact_email AND list_id = NEW.list_id AND status = 'active';")
+	assert.Contains(t, body, "SET status = 'bounced', updated_at = NEW.bounced_at WHERE email = NEW.contact_email AND list_id = NEW.list_id AND status IN ('active', 'pending');")
 	assert.Contains(t, body, "SET status = 'complained', updated_at = NEW.complained_at WHERE email = NEW.contact_email AND list_id = NEW.list_id AND status NOT IN ('complained', 'unsubscribed');")
 	assert.NotContains(t, body, "status NOT IN ('complained', 'bounced')", "the v17 guard let a bounce overwrite an opt-out")
 	assert.NotContains(t, body, "INSERT", "the old function only updates an existing row")

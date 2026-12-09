@@ -28,16 +28,18 @@ import (
 // that a delivery outcome never erases what a contact asked for.
 //
 // Before 47 a hard bounce set contact_lists.status = 'bounced' on every row that was not
-// already complained or bounced, so an 'unsubscribed' row, and a 'pending' row (a double
-// opt-in never confirmed), became 'bounced'. The Deliverability page's re-enable then moved
-// 'bounced' to 'active': one click subscribed someone who had opted out. A complaint also
-// replaced an unsubscribed row.
+// already complained or bounced, so an 'unsubscribed' row became 'bounced' and lost its
+// opt-out. The Deliverability page's re-enable then moved 'bounced' to 'active': one click
+// subscribed someone who had opted out. A complaint also replaced an unsubscribed row. The
+// same happened to a 'pending' row (a double opt-in never confirmed), which re-enable made
+// active without the contact ever confirming.
 //
-// The rules now: a hard bounce turns only an active row into bounced; a complaint turns an
-// active, pending or bounced row into complained and leaves an unsubscribed row as it is;
-// re-enable moves a bounced row back to the status it had before the bounce (active or
-// pending) and refuses, with a 409 and a reason, a row whose prior status the contact's
-// timeline does not show. Bounces and complaints reach the statuses through every path:
+// The rules now: a hard bounce turns an active or a pending row into bounced (a dead address
+// stops being mailed) and never an unsubscribed one; a complaint turns an active, pending or
+// bounced row into complained and leaves an unsubscribed row as it is; re-enable moves a
+// bounced row back to the status it had before the bounce (active, or pending for a row that
+// never confirmed) and refuses, with a 409 and a reason, a row whose prior status the
+// contact's timeline does not show. Bounces and complaints reach the statuses through every path:
 // messages.ingestDeliveryEvents (which shares its code with the built-in provider webhooks:
 // MarkEmailsAsBounced and the message_history trigger) and a direct message_history update
 // (what the trigger sees from any writer).
@@ -154,13 +156,12 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	t.Run("a hard bounce never overwrites an opt-out or an unconfirmed double opt-in", func(t *testing.T) {
+	t.Run("a hard bounce never overwrites an opt-out or a complaint", func(t *testing.T) {
 		for _, tc := range []struct {
 			name   string
 			status domain.ContactListStatus
 		}{
 			{"unsubscribed", domain.ContactListStatusUnsubscribed},
-			{"pending", domain.ContactListStatusPending},
 			{"complained", domain.ContactListStatusComplained},
 		} {
 			t.Run(tc.name+" through the ingest route", func(t *testing.T) {
@@ -176,21 +177,26 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		}
 	})
 
-	t.Run("a hard bounce turns an active row into bounced, and re-enable gives it back", func(t *testing.T) {
+	// A dead address stops being mailed whether or not its double opt-in was confirmed, and the
+	// re-enable gives the row back as it was: an active row active, a pending one pending (the
+	// contact still has to confirm).
+	t.Run("a hard bounce turns an active or a pending row into bounced, and re-enable gives it back as it was", func(t *testing.T) {
 		for name, bounce := range map[string]func(*testing.T, member){
 			"ingest route": func(t *testing.T, m member) { ingest(t, m, domain.DeliveryEventBounceHard) },
 			"trigger":      func(t *testing.T, m member) { markMessage(t, m, "bounced_at") },
 		} {
-			t.Run(name, func(t *testing.T) {
-				m := newMember(t, domain.ContactListStatusActive)
-				bounce(t, m)
-				require.Equal(t, domain.ContactListStatusBounced, statusOf(t, m))
+			for _, before := range []domain.ContactListStatus{domain.ContactListStatusActive, domain.ContactListStatusPending} {
+				t.Run(string(before)+" through the "+name, func(t *testing.T) {
+					m := newMember(t, before)
+					bounce(t, m)
+					require.Equal(t, domain.ContactListStatusBounced, statusOf(t, m))
 
-				status, body := reenable(t, m)
-				require.Equal(t, http.StatusOK, status, "%v", body)
-				assert.Equal(t, "active", body["status"])
-				assert.Equal(t, domain.ContactListStatusActive, statusOf(t, m))
-			})
+					status, body := reenable(t, m)
+					require.Equal(t, http.StatusOK, status, "%v", body)
+					assert.Equal(t, string(before), body["status"])
+					assert.Equal(t, before, statusOf(t, m))
+				})
+			}
 		}
 	})
 
@@ -293,22 +299,26 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		assert.Equal(t, domain.ContactListStatusUnsubscribed, statusOf(t, m), "the re-enable cannot reach it")
 	})
 
-	t.Run("ingest then re-enable keeps a double opt-in pending", func(t *testing.T) {
+	// A double opt-in that was never confirmed: the bounce suppresses the address, and the
+	// re-enable must not make it active
+	t.Run("ingest then re-enable returns a double opt-in to pending, never to active", func(t *testing.T) {
 		m := newMember(t, domain.ContactListStatusPending)
 
 		ingest(t, m, domain.DeliveryEventBounceHard)
-		require.Equal(t, domain.ContactListStatusPending, statusOf(t, m))
+		require.Equal(t, domain.ContactListStatusBounced, statusOf(t, m), "the dead address is suppressed")
 
-		status, _ := reenable(t, m)
-		assert.Equal(t, http.StatusConflict, status)
-		assert.Equal(t, domain.ContactListStatusPending, statusOf(t, m))
+		status, body := reenable(t, m)
+		require.Equal(t, http.StatusOK, status, "%v", body)
+		assert.Equal(t, "pending", body["status"])
+		assert.Equal(t, domain.ContactListStatusPending, statusOf(t, m), "and the contact still has to confirm")
 	})
 }
 
 // TestV47GuardsTheStatusFunctionsOfAnOlderWorkspace runs the v47 migration on a workspace
 // put back in the state of one that existed before 42: the status function with the old
 // guards, and the pre-42 trigger function that fires after it. The old state bounces an
-// unsubscribed row (the defect); the migration removes it through both functions.
+// unsubscribed row (the defect); the migration removes it through both functions, and
+// leaves an active or a pending row bouncing, as a dead address has to.
 func TestV47GuardsTheStatusFunctionsOfAnOlderWorkspace(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
@@ -401,8 +411,8 @@ func TestV47GuardsTheStatusFunctionsOfAnOlderWorkspace(t *testing.T) {
 		return got
 	}
 
-	// The defect, reproduced: the old guards bounce an unsubscribed and a pending row, and a
-	// complaint replaces an unsubscribe.
+	// The defect, reproduced: the old guards bounce an unsubscribed row, and a complaint
+	// replaces an unsubscribe.
 	require.Equal(t, domain.ContactListStatusBounced, statusAfter(t, "bounced_at", domain.ContactListStatusUnsubscribed))
 	require.Equal(t, domain.ContactListStatusBounced, statusAfter(t, "bounced_at", domain.ContactListStatusPending))
 	require.Equal(t, domain.ContactListStatusComplained, statusAfter(t, "complained_at", domain.ContactListStatusUnsubscribed))
@@ -412,7 +422,7 @@ func TestV47GuardsTheStatusFunctionsOfAnOlderWorkspace(t *testing.T) {
 	require.NoError(t, migration.UpdateWorkspace(bg, &config.Config{}, &domain.Workspace{ID: workspace.ID}, db))
 
 	assert.Equal(t, domain.ContactListStatusUnsubscribed, statusAfter(t, "bounced_at", domain.ContactListStatusUnsubscribed), "an unsubscribe survives a bounce")
-	assert.Equal(t, domain.ContactListStatusPending, statusAfter(t, "bounced_at", domain.ContactListStatusPending), "a pending row survives a bounce")
+	assert.Equal(t, domain.ContactListStatusBounced, statusAfter(t, "bounced_at", domain.ContactListStatusPending), "a pending row is bounced: the address is dead")
 	assert.Equal(t, domain.ContactListStatusBounced, statusAfter(t, "bounced_at", domain.ContactListStatusActive), "an active row still bounces")
 	assert.Equal(t, domain.ContactListStatusUnsubscribed, statusAfter(t, "complained_at", domain.ContactListStatusUnsubscribed), "an unsubscribe survives a complaint")
 	assert.Equal(t, domain.ContactListStatusComplained, statusAfter(t, "complained_at", domain.ContactListStatusPending), "a complaint still replaces a pending row")
