@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
@@ -159,7 +158,9 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 	t.Run("saves the rules, keeps every other setting, and answers the rules in force", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		ctx, _ := auditContext()
-		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) { return rulesOwner(ctx) })
+		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+			return rulesOwner(ctx)
+		})
 		stored := &domain.Workspace{ID: sendingRulesWorkspaceID, Name: "Acme", Settings: domain.WorkspaceSettings{
 			Timezone: "Europe/Paris", WebsiteURL: "https://example.com", EmailTrackingEnabled: true,
 		}}
@@ -204,7 +205,9 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 	t.Run("records who changed what, against the workspace", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		ctx, record := auditContext()
-		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) { return rulesOwner(ctx) })
+		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+			return rulesOwner(ctx)
+		})
 		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).
 			Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Name: "Acme"}, nil)
 		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
@@ -252,13 +255,13 @@ func emailIntegrationForRules(id string, rate int, throttle *domain.ThrottleSett
 	}
 }
 
+// Applying the default throttle goes through the repository's own locked patch of the rate limit
+// and the throttle of the email integrations. The service never loads the workspace (the mock
+// repository expects no GetByID and no Update, so gomock fails a call to either), which is what
+// keeps it from rewriting the name, the settings or another integration from a snapshot, and
+// from refusing a workspace over a credential it never touches.
 func TestWorkspaceService_ApplyDefaultThrottle(t *testing.T) {
-	defaults := domain.DefaultSendingRules().DefaultIntegrationThrottle
-	running := domain.DestinationSlowdown{
-		Group: domain.DestinationGroupGmail, Factor: 0.5, Until: time.Now().Add(time.Hour), Reason: "421 4.7.28",
-	}
-
-	t.Run("a member is refused and nothing is loaded or written", func(t *testing.T) {
+	t.Run("a member is refused and the repository is not asked", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		rulesAuthenticateAs(f, rulesMemberWith(domain.NewFullPermissions()))
 
@@ -269,95 +272,45 @@ func TestWorkspaceService_ApplyDefaultThrottle(t *testing.T) {
 		assert.ErrorAs(t, err, &unauthorized)
 	})
 
-	t.Run("writes the default pace to every email integration and keeps their slowdowns", func(t *testing.T) {
+	t.Run("a caller who is not in the workspace is refused and the repository is not asked", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
-		ctx, _ := auditContext()
-		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) { return rulesOwner(ctx) })
-		llm := domain.Integration{ID: "llm", Name: "LLM", Type: domain.IntegrationTypeLLM}
-		workspace := &domain.Workspace{ID: sendingRulesWorkspaceID, Name: "Acme", Integrations: domain.Integrations{
-			emailIntegrationForRules("a", 25, nil, running),
-			emailIntegrationForRules("b", 100, &domain.ThrottleSettings{Enabled: true, MaxPerWindow: 3, WindowSeconds: 60}),
-			llm,
-		}}
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(workspace, nil)
-		var saved *domain.Workspace
-		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
-			saved = ws
-			return nil
-		}).Times(1)
+		f.auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), sendingRulesWorkspaceID).
+			Return(context.Background(), nil, nil, domain.ErrUserNotInWorkspace)
 
-		result, err := f.service.ApplyDefaultThrottle(ctx, sendingRulesWorkspaceID)
+		result, err := f.service.ApplyDefaultThrottle(context.Background(), sendingRulesWorkspaceID)
 
-		require.NoError(t, err)
-		assert.Equal(t, &domain.ApplyDefaultThrottleResult{EmailIntegrations: 2, Updated: 2, IntegrationIDs: []string{"a", "b"}}, result)
-		require.NotNil(t, saved)
-		for _, id := range []string{"a", "b"} {
-			provider := saved.GetIntegrationByID(id).EmailProvider
-			assert.Equal(t, 6, provider.RateLimitPerMinute, id)
-			require.NotNil(t, provider.Throttle, id)
-			assert.Equal(t, defaults.Throttle, *provider.Throttle, id)
-			assert.Equal(t, "smtp.example.com", provider.SMTP.Host, id)
-			assert.Equal(t, "s-"+id, provider.Senders[0].ID, id)
-		}
-		assert.Equal(t, []domain.DestinationSlowdown{running}, saved.GetIntegrationByID("a").EmailProvider.DestinationSlowdowns,
-			"the slowdown is handed to the repository untouched; its locked Update keeps whatever is stored")
-		assert.Equal(t, llm, *saved.GetIntegrationByID("llm"))
+		assert.Nil(t, result)
+		assert.ErrorIs(t, err, domain.ErrUserNotInWorkspace)
 	})
 
-	t.Run("uses the rules the owners saved, not the built-in defaults", func(t *testing.T) {
+	t.Run("hands the whole job to the repository, and loads and rewrites nothing itself", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		rulesAuthenticateAs(f, rulesOwner)
-		saved := domain.DefaultSendingRules()
-		saved.DefaultIntegrationThrottle.RateLimitPerMinute = 12
-		saved.DefaultIntegrationThrottle.Throttle.MaxPerWindow = 80
-		workspace := &domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &saved},
-			Integrations: domain.Integrations{emailIntegrationForRules("a", 25, nil)}}
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(workspace, nil)
-		var written *domain.Workspace
-		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
-			written = ws
-			return nil
-		})
-
-		_, err := f.service.ApplyDefaultThrottle(context.Background(), sendingRulesWorkspaceID)
-
-		require.NoError(t, err)
-		provider := written.GetIntegrationByID("a").EmailProvider
-		assert.Equal(t, 12, provider.RateLimitPerMinute)
-		assert.Equal(t, 80, provider.Throttle.MaxPerWindow)
-	})
-
-	t.Run("integrations that already have the default pace are not rewritten, and a workspace of them is not written at all", func(t *testing.T) {
-		f := newWorkspaceAuditFixture(t)
-		rulesAuthenticateAs(f, rulesOwner)
-		own := defaults.Throttle
-		own.GroupLimits = map[domain.DestinationGroup]int{}
-		for group, limit := range defaults.Throttle.GroupLimits {
-			own.GroupLimits[group] = limit
-		}
-		workspace := &domain.Workspace{ID: sendingRulesWorkspaceID, Integrations: domain.Integrations{emailIntegrationForRules("a", 6, &own)}}
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(workspace, nil)
-		// No Update expectation: gomock fails the test if one is made.
+		answer := &domain.ApplyDefaultThrottleResult{EmailIntegrations: 3, Updated: 2, IntegrationIDs: []string{"a", "b"}}
+		f.repo.EXPECT().ApplyDefaultIntegrationThrottle(gomock.Any(), sendingRulesWorkspaceID).Return(answer, nil).Times(1)
 
 		result, err := f.service.ApplyDefaultThrottle(context.Background(), sendingRulesWorkspaceID)
 
 		require.NoError(t, err)
-		assert.Equal(t, 1, result.EmailIntegrations)
-		assert.Zero(t, result.Updated)
-		assert.NotNil(t, result.IntegrationIDs)
-		assert.Empty(t, result.IntegrationIDs)
+		assert.Same(t, answer, result)
 	})
 
 	t.Run("records the integrations it changed, before and after", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		ctx, record := auditContext()
-		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) { return rulesOwner(ctx) })
-		workspace := &domain.Workspace{ID: sendingRulesWorkspaceID, Name: "Acme", Integrations: domain.Integrations{
-			emailIntegrationForRules("a", 25, nil),
-			emailIntegrationForRules("b", 6, nil),
-		}}
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(workspace, nil)
-		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+			return rulesOwner(ctx)
+		})
+		defaults := domain.DefaultSendingRules().DefaultIntegrationThrottle
+		throttle := defaults.NewThrottle()
+		f.repo.EXPECT().ApplyDefaultIntegrationThrottle(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.ApplyDefaultThrottleResult{
+			EmailIntegrations: 2, Updated: 1, IntegrationIDs: []string{"a"},
+			Changes: []domain.IntegrationPaceChange{{
+				IntegrationID: "a", Name: "Mail a",
+				Before: domain.IntegrationPace{RateLimitPerMinute: 25},
+				After:  domain.IntegrationPace{RateLimitPerMinute: 6, Throttle: &throttle},
+			}},
+		}, nil)
 
 		_, err := f.service.ApplyDefaultThrottle(ctx, sendingRulesWorkspaceID)
 		require.NoError(t, err)
@@ -367,28 +320,56 @@ func TestWorkspaceService_ApplyDefaultThrottle(t *testing.T) {
 		assert.Equal(t, domain.AuditTargetWorkspace, event.TargetType)
 		assert.Equal(t, sendingRulesWorkspaceID, event.TargetID)
 		assert.EqualValues(t, 2, event.Metadata["email_integrations"])
-		assert.EqualValues(t, 2, event.Metadata["updated"])
+		assert.EqualValues(t, 1, event.Metadata["updated"])
 		change, ok := event.Changes["integrations.a"]
 		require.True(t, ok)
 		before := change.Old.(map[string]any)
 		after := change.New.(map[string]any)
+		assert.Equal(t, "Mail a", before["name"])
 		assert.EqualValues(t, 25, before["rate_limit_per_minute"])
 		assert.Nil(t, before["throttle"])
 		assert.EqualValues(t, 6, after["rate_limit_per_minute"])
 		assert.NotNil(t, after["throttle"])
 	})
 
+	t.Run("a run that changed nothing records no change", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		ctx, record := auditContext()
+		rulesAuthenticateAs(f, func(c context.Context) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+			return rulesOwner(ctx)
+		})
+		f.repo.EXPECT().ApplyDefaultIntegrationThrottle(gomock.Any(), sendingRulesWorkspaceID).
+			Return(&domain.ApplyDefaultThrottleResult{EmailIntegrations: 1, IntegrationIDs: []string{}}, nil)
+
+		_, err := f.service.ApplyDefaultThrottle(ctx, sendingRulesWorkspaceID)
+		require.NoError(t, err)
+
+		event, _ := record.Finalize(200)
+		assert.Empty(t, event.Changes)
+		assert.EqualValues(t, 0, event.Metadata["updated"])
+	})
+
 	t.Run("a write that fails is an error", func(t *testing.T) {
 		f := newWorkspaceAuditFixture(t)
 		rulesAuthenticateAs(f, rulesOwner)
-		workspace := &domain.Workspace{ID: sendingRulesWorkspaceID, Integrations: domain.Integrations{emailIntegrationForRules("a", 25, nil)}}
-		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(workspace, nil)
-		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(domain.ErrStaleCredential)
+		f.repo.EXPECT().ApplyDefaultIntegrationThrottle(gomock.Any(), sendingRulesWorkspaceID).Return(nil, errors.New("database is down"))
 
 		result, err := f.service.ApplyDefaultThrottle(context.Background(), sendingRulesWorkspaceID)
 
 		assert.Nil(t, result)
-		assert.ErrorIs(t, err, domain.ErrStaleCredential)
+		assert.EqualError(t, err, "database is down")
+	})
+
+	t.Run("a workspace that does not exist is the repository's not-found error", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		f.repo.EXPECT().ApplyDefaultIntegrationThrottle(gomock.Any(), sendingRulesWorkspaceID).
+			Return(nil, &domain.ErrWorkspaceNotFound{WorkspaceID: sendingRulesWorkspaceID})
+
+		_, err := f.service.ApplyDefaultThrottle(context.Background(), sendingRulesWorkspaceID)
+
+		var notFound *domain.ErrWorkspaceNotFound
+		assert.ErrorAs(t, err, &notFound)
 	})
 }
 
@@ -454,13 +435,27 @@ func TestWorkspaceService_CreateIntegration_StartsFromTheSendingRules(t *testing
 		assert.False(t, created.EmailProvider.Throttle.Enabled, "a throttle sent as off is not switched on behind the owner's back")
 	})
 
-	t.Run("a rate named without a throttle keeps the rate and takes the throttle", func(t *testing.T) {
+	t.Run("a rate named without a throttle keeps throttling off, as it did before the rules existed", func(t *testing.T) {
 		_, create := setup(t, domain.WorkspaceSettings{})
 
-		created := create(provider(40, nil))
+		created := create(provider(60, nil))
 
-		assert.Equal(t, 40, created.EmailProvider.RateLimitPerMinute)
-		require.NotNil(t, created.EmailProvider.Throttle)
-		assert.True(t, created.EmailProvider.Throttle.Enabled)
+		assert.Equal(t, 60, created.EmailProvider.RateLimitPerMinute)
+		assert.Nil(t, created.EmailProvider.Throttle, "an API client that sends a rate and no block means no throttle")
+	})
+
+	t.Run("a throttle named without a rate is refused, and nothing is saved", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil)
+		// No Update expectation: gomock fails the test if one is made.
+
+		_, err := f.service.CreateIntegration(context.Background(), domain.CreateIntegrationRequest{
+			WorkspaceID: sendingRulesWorkspaceID, Name: "SMTP", Type: domain.IntegrationTypeEmail,
+			Provider: provider(0, &domain.ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: 10, WindowSeconds: 300}),
+		})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "rate limit per minute")
 	})
 }

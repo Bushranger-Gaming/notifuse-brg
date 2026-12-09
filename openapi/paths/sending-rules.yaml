@@ -55,7 +55,7 @@
       Owners only. The document replaces the saved rules whole; a field it leaves out takes its default. Every number is checked, whether
       or not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the
       automatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the
-      default throttle follows the rules of an integration's throttle block. Recorded in the audit log.
+      default throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled. Recorded in the audit log.
     operationId: updateSendingRules
     tags: [Sending rules]
     security:
@@ -104,9 +104,11 @@
     summary: Apply the default throttle to every email integration
     description: |
       Owners only. Writes the `default_integration_throttle` of the saved sending rules (the rate limit per minute and the throttle block) to
-      every configured email integration of the workspace. Nothing else of an integration changes: its senders, credentials and
-      destination slowdowns are kept, and a slowdown set while this runs is not lost. Integrations that already have the default pace are
-      left as they are and are not counted as updated. Recorded in the audit log with the integrations that changed.
+      every configured email integration of the workspace. Only the `rate_limit_per_minute` and `throttle` keys of those integrations are
+      written, in one patch taken under the lock of the workspace row: the name, the settings, the senders, the credentials and the
+      destination slowdowns are never rewritten, and a change committed while this waits for the row is kept. The credentials are not
+      read, so one that cannot be decrypted does not stop it. Integrations that already have the default pace are left as they are and
+      are not counted as updated. Recorded in the audit log with the integrations that changed.
     operationId: applyDefaultThrottle
     tags: [Sending rules]
     security:

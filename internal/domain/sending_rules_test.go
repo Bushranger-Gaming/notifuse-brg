@@ -3,7 +3,6 @@ package domain
 import (
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -202,11 +201,29 @@ func TestSendingRules_Validate(t *testing.T) {
 		{"default throttle unknown group", mutate(func(r *SendingRules) {
 			r.DefaultIntegrationThrottle.Throttle.GroupLimits["aol"] = 5
 		}), `default_integration_throttle: throttle: group_limits names an unknown group "aol": use gmail, microsoft, yahoo, apple or other`},
-		{"default throttle off needs no numbers", mutate(func(r *SendingRules) {
+		{"default throttle off is still checked: max zero", mutate(func(r *SendingRules) {
 			r.DefaultIntegrationThrottle.Throttle.Enabled = false
 			r.DefaultIntegrationThrottle.Throttle.MaxPerWindow = 0
+		}), "default_integration_throttle: throttle: max_per_window must be at least 1"},
+		{"default throttle off is still checked: max negative", mutate(func(r *SendingRules) {
+			r.DefaultIntegrationThrottle.Throttle.Enabled = false
+			r.DefaultIntegrationThrottle.Throttle.MaxPerWindow = -5
+		}), "default_integration_throttle: throttle: max_per_window must be at least 1"},
+		{"default throttle off is still checked: window zero", mutate(func(r *SendingRules) {
+			r.DefaultIntegrationThrottle.Throttle.Enabled = false
 			r.DefaultIntegrationThrottle.Throttle.WindowSeconds = 0
+		}), "default_integration_throttle: throttle: window_seconds must be one of 60, 300, 900, 3600"},
+		{"default throttle off is still checked: window not offered", mutate(func(r *SendingRules) {
+			r.DefaultIntegrationThrottle.Throttle.Enabled = false
+			r.DefaultIntegrationThrottle.Throttle.WindowSeconds = 999
+		}), "default_integration_throttle: throttle: window_seconds must be one of 60, 300, 900, 3600"},
+		{"default throttle off with good numbers", mutate(func(r *SendingRules) {
+			r.DefaultIntegrationThrottle.Throttle.Enabled = false
 		}), ""},
+		{"default throttle not per destination still checks the limits it keeps", mutate(func(r *SendingRules) {
+			r.DefaultIntegrationThrottle.Throttle.PerDestination = false
+			r.DefaultIntegrationThrottle.Throttle.GroupLimits[DestinationGroupOther] = 0
+		}), "default_integration_throttle: throttle: group_limits for other must be at least 1"},
 		{"default throttle off still refuses a bad group limit", mutate(func(r *SendingRules) {
 			r.DefaultIntegrationThrottle.Throttle.Enabled = false
 			r.DefaultIntegrationThrottle.Throttle.GroupLimits[DestinationGroupGmail] = -3
@@ -331,13 +348,30 @@ func TestApplyDefaultThrottleRequest_Validate(t *testing.T) {
 func TestEmailProvider_InheritSendingDefaults(t *testing.T) {
 	defaults := DefaultSendingRules().DefaultIntegrationThrottle
 
-	t.Run("a provider that left both out takes both", func(t *testing.T) {
+	t.Run("a provider that names no pace at all takes the default one", func(t *testing.T) {
 		provider := EmailProvider{Kind: EmailProviderKindSMTP}
 		provider.InheritSendingDefaults(defaults)
 
 		assert.Equal(t, 6, provider.RateLimitPerMinute)
 		require.NotNil(t, provider.Throttle)
 		assert.Equal(t, defaults.Throttle, *provider.Throttle)
+	})
+
+	t.Run("a rate limit with no throttle block keeps throttling off, as it did before the rules existed", func(t *testing.T) {
+		provider := EmailProvider{Kind: EmailProviderKindSMTP, RateLimitPerMinute: 60}
+		provider.InheritSendingDefaults(defaults)
+
+		assert.Equal(t, 60, provider.RateLimitPerMinute)
+		assert.Nil(t, provider.Throttle, "an API client that sends a rate and no block means no throttle")
+	})
+
+	t.Run("a throttle block with no rate limit is left as sent, so it stays refused", func(t *testing.T) {
+		own := &ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: 7, WindowSeconds: 60}
+		provider := EmailProvider{Kind: EmailProviderKindSMTP, Throttle: own}
+		provider.InheritSendingDefaults(defaults)
+
+		assert.Zero(t, provider.RateLimitPerMinute, "a rate is not made up around a throttle the request named")
+		assert.Same(t, own, provider.Throttle)
 	})
 
 	t.Run("what the request named stays", func(t *testing.T) {
@@ -355,15 +389,6 @@ func TestEmailProvider_InheritSendingDefaults(t *testing.T) {
 		provider.InheritSendingDefaults(defaults)
 
 		assert.False(t, provider.Throttle.Enabled)
-	})
-
-	t.Run("a rate named but no throttle takes the throttle only", func(t *testing.T) {
-		provider := EmailProvider{Kind: EmailProviderKindSMTP, RateLimitPerMinute: 25}
-		provider.InheritSendingDefaults(defaults)
-
-		assert.Equal(t, 25, provider.RateLimitPerMinute)
-		require.NotNil(t, provider.Throttle)
-		assert.True(t, provider.Throttle.Enabled)
 	})
 
 	t.Run("an integration with no provider kind is not configured and stays empty", func(t *testing.T) {
@@ -389,141 +414,141 @@ func TestEmailProvider_InheritSendingDefaults(t *testing.T) {
 	})
 }
 
-func TestCreateIntegrationRequest_Validate_RateLimitLeftOut(t *testing.T) {
-	provider := func(rate int) EmailProvider {
+func TestCreateIntegrationRequest_Validate_NoPaceNamed(t *testing.T) {
+	provider := func(rate int, throttle *ThrottleSettings) EmailProvider {
 		return EmailProvider{
 			Kind:               EmailProviderKindSMTP,
 			RateLimitPerMinute: rate,
+			Throttle:           throttle,
 			SMTP:               &SMTPSettings{Host: "smtp.example.com", Port: 587, Username: "u", Password: "p", UseTLS: true},
 			Senders:            []EmailSender{NewEmailSender("from@example.com", "Sender")},
 		}
 	}
-	request := func(rate int) *CreateIntegrationRequest {
-		return &CreateIntegrationRequest{WorkspaceID: "ws1", Name: "SMTP", Type: IntegrationTypeEmail, Provider: provider(rate)}
+	request := func(rate int, throttle *ThrottleSettings) *CreateIntegrationRequest {
+		return &CreateIntegrationRequest{WorkspaceID: "ws1", Name: "SMTP", Type: IntegrationTypeEmail, Provider: provider(rate, throttle)}
 	}
+	good := &ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: 10, WindowSeconds: 300}
 
-	assert.NoError(t, request(0).Validate("passphrase"), "no rate limit means the workspace default")
-	assert.NoError(t, request(25).Validate("passphrase"))
+	assert.NoError(t, request(0, nil).Validate("passphrase"), "no rate and no throttle means the workspace default")
+	assert.NoError(t, request(25, nil).Validate("passphrase"))
+	assert.NoError(t, request(25, good).Validate("passphrase"))
 
-	err := request(-5).Validate("passphrase")
+	err := request(0, good).Validate("passphrase")
+	require.Error(t, err, "a throttle without a rate limit is refused as it always was")
+	assert.Contains(t, err.Error(), "rate limit per minute")
+
+	err = request(-5, nil).Validate("passphrase")
 	require.Error(t, err, "a rate that was named and cannot work is still refused")
 	assert.Contains(t, err.Error(), "rate limit per minute")
 
-	// Everything else about the provider is still checked when the rate is left out.
-	missingSender := request(0)
+	// Everything else about the provider is still checked when no pace is named.
+	missingSender := request(0, nil)
 	missingSender.Provider.Senders = nil
 	err = missingSender.Validate("passphrase")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "at least one sender")
 
-	badThrottle := request(0)
-	badThrottle.Provider.Throttle = &ThrottleSettings{Enabled: true, MaxPerWindow: 0, WindowSeconds: 300}
-	err = badThrottle.Validate("passphrase")
+	err = request(25, &ThrottleSettings{Enabled: true, MaxPerWindow: 0, WindowSeconds: 300}).Validate("passphrase")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "max_per_window")
 }
 
-func TestWorkspace_ApplyDefaultIntegrationThrottle(t *testing.T) {
-	defaults := DefaultSendingRules().DefaultIntegrationThrottle
-	future := time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)
-	slowdown := DestinationSlowdown{Group: DestinationGroupGmail, Factor: 0.5, Until: future, Reason: "421"}
-
-	email := func(id string, rate int, throttle *ThrottleSettings, slowdowns ...DestinationSlowdown) Integration {
-		return Integration{
-			ID: id, Name: id, Type: IntegrationTypeEmail,
-			EmailProvider: EmailProvider{
-				Kind:                 EmailProviderKindSMTP,
-				SMTP:                 &SMTPSettings{Host: "smtp.example.com", Port: 587},
-				Senders:              []EmailSender{{ID: "s-" + id, Email: id + "@example.com", Name: id, IsDefault: true}},
-				RateLimitPerMinute:   rate,
-				Throttle:             throttle,
-				DestinationSlowdowns: slowdowns,
-			},
-		}
+// The default throttle is saved inside the workspace settings, which are marshalled with the
+// group_limits key left out when no group has a limit. For an integration that is right. For the
+// rules it would not be: a document with no key reads as "the default limits", so an owner who
+// cleared the limits would get the defaults' five back on the next read.
+func TestDefaultIntegrationThrottle_EmptyGroupLimitsSurviveTheStoredJSON(t *testing.T) {
+	reload := func(t *testing.T, rules SendingRules) SendingRules {
+		t.Helper()
+		stored, err := json.Marshal(WorkspaceSettings{Timezone: "UTC", SendingRules: &rules})
+		require.NoError(t, err)
+		var loaded WorkspaceSettings
+		require.NoError(t, json.Unmarshal(stored, &loaded))
+		return loaded.EffectiveSendingRules()
 	}
 
-	t.Run("every email integration takes the default pace and nothing else of it changes", func(t *testing.T) {
-		workspace := &Workspace{Integrations: Integrations{
-			email("a", 25, nil, slowdown),
-			email("b", 100, &ThrottleSettings{Enabled: true, MaxPerWindow: 3, WindowSeconds: 60}),
-		}}
+	for name, limits := range map[string]map[DestinationGroup]int{
+		"an empty map": {},
+		"no map":       nil,
+	} {
+		t.Run(name+" is still empty after a save and a reload", func(t *testing.T) {
+			rules := DefaultSendingRules()
+			rules.DefaultIntegrationThrottle.Throttle.MaxPerWindow = 100
+			rules.DefaultIntegrationThrottle.Throttle.GroupLimits = limits
 
-		changed := workspace.ApplyDefaultIntegrationThrottle(defaults)
+			loaded := reload(t, rules)
 
-		assert.Equal(t, []string{"a", "b"}, changed)
-		for _, integration := range workspace.Integrations {
-			assert.Equal(t, 6, integration.EmailProvider.RateLimitPerMinute, integration.ID)
-			require.NotNil(t, integration.EmailProvider.Throttle, integration.ID)
-			assert.Equal(t, defaults.Throttle, *integration.EmailProvider.Throttle, integration.ID)
-			assert.Equal(t, EmailProviderKindSMTP, integration.EmailProvider.Kind)
-			assert.Equal(t, "smtp.example.com", integration.EmailProvider.SMTP.Host)
-			require.Len(t, integration.EmailProvider.Senders, 1)
-			assert.Equal(t, "s-"+integration.ID, integration.EmailProvider.Senders[0].ID)
-		}
-		assert.Equal(t, []DestinationSlowdown{slowdown}, workspace.Integrations[0].EmailProvider.DestinationSlowdowns,
-			"the slowdowns of an integration are not this action's to touch")
+			assert.Empty(t, loaded.DefaultIntegrationThrottle.Throttle.GroupLimits,
+				"the five default limits must not come back")
+			assert.Equal(t, 100, loaded.DefaultIntegrationThrottle.Throttle.MaxPerWindow)
+			assert.NoError(t, loaded.Validate())
+		})
+	}
+
+	t.Run("the key is written whatever the map holds", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		rules.DefaultIntegrationThrottle.Throttle.GroupLimits = nil
+		stored, err := json.Marshal(rules)
+		require.NoError(t, err)
+		assert.Contains(t, string(stored), `"group_limits":{}`)
 	})
 
-	t.Run("integrations that are not email are left alone", func(t *testing.T) {
-		llm := Integration{ID: "llm", Name: "LLM", Type: IntegrationTypeLLM}
-		workspace := &Workspace{Integrations: Integrations{llm, email("a", 25, nil)}}
+	t.Run("applying the reloaded rules gives an integration no limit per group", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		rules.DefaultIntegrationThrottle.Throttle.GroupLimits = map[DestinationGroup]int{}
+		loaded := reload(t, rules)
 
-		changed := workspace.ApplyDefaultIntegrationThrottle(defaults)
+		throttle := loaded.DefaultIntegrationThrottle.NewThrottle()
+		written, err := json.Marshal(throttle)
+		require.NoError(t, err)
 
-		assert.Equal(t, []string{"a"}, changed)
-		assert.Equal(t, llm, workspace.Integrations[0])
-		assert.Equal(t, 1, workspace.CountEmailIntegrations())
+		assert.NotContains(t, string(written), "group_limits")
+		assert.Equal(t, 50, throttle.LimitFor(DestinationGroupGmail), "every group takes max_per_window")
 	})
 
-	t.Run("an email integration that is not configured is left alone", func(t *testing.T) {
-		blank := Integration{ID: "blank", Name: "blank", Type: IntegrationTypeEmail}
-		workspace := &Workspace{Integrations: Integrations{blank}}
+	t.Run("limits that were saved still come back as saved", func(t *testing.T) {
+		rules := DefaultSendingRules()
+		rules.DefaultIntegrationThrottle.Throttle.GroupLimits = map[DestinationGroup]int{DestinationGroupGmail: 7}
 
-		assert.Empty(t, workspace.ApplyDefaultIntegrationThrottle(defaults))
-		assert.Zero(t, workspace.Integrations[0].EmailProvider.RateLimitPerMinute)
-		assert.Zero(t, workspace.CountEmailIntegrations())
+		loaded := reload(t, rules)
+
+		assert.Equal(t, map[DestinationGroup]int{DestinationGroupGmail: 7}, loaded.DefaultIntegrationThrottle.Throttle.GroupLimits)
 	})
 
-	t.Run("an integration that already has the default pace is not reported as changed", func(t *testing.T) {
-		own := cloneThrottle(defaults.Throttle)
-		workspace := &Workspace{Integrations: Integrations{email("same", 6, &own), email("other", 25, nil)}}
-
-		changed := workspace.ApplyDefaultIntegrationThrottle(defaults)
-
-		assert.Equal(t, []string{"other"}, changed)
-		assert.Equal(t, 2, workspace.CountEmailIntegrations())
+	t.Run("an integration's own throttle block is not touched: it still drops an empty map", func(t *testing.T) {
+		stored, err := json.Marshal(ThrottleSettings{Enabled: true, MaxPerWindow: 5, WindowSeconds: 60, GroupLimits: map[DestinationGroup]int{}})
+		require.NoError(t, err)
+		assert.NotContains(t, string(stored), "group_limits")
 	})
+}
 
-	t.Run("applying twice changes nothing the second time", func(t *testing.T) {
-		workspace := &Workspace{Integrations: Integrations{email("a", 25, nil)}}
-		require.Equal(t, []string{"a"}, workspace.ApplyDefaultIntegrationThrottle(defaults))
-		assert.Empty(t, workspace.ApplyDefaultIntegrationThrottle(defaults))
-	})
+func TestDefaultIntegrationThrottle_Matches(t *testing.T) {
+	defaults := DefaultSendingRules().DefaultIntegrationThrottle
+	same := defaults.NewThrottle()
 
-	t.Run("a workspace with no integrations changes nothing", func(t *testing.T) {
-		workspace := &Workspace{}
-		changed := workspace.ApplyDefaultIntegrationThrottle(defaults)
-		assert.NotNil(t, changed, "an empty list, so it encodes as [] and not null")
-		assert.Empty(t, changed)
-	})
+	assert.True(t, defaults.Matches(6, &same))
+	assert.False(t, defaults.Matches(7, &same), "another rate")
+	assert.False(t, defaults.Matches(6, nil), "an absent block reads as off")
 
-	t.Run("each integration gets a block of its own", func(t *testing.T) {
-		workspace := &Workspace{Integrations: Integrations{email("a", 25, nil), email("b", 25, nil)}}
-		workspace.ApplyDefaultIntegrationThrottle(defaults)
+	other := defaults.NewThrottle()
+	other.MaxPerWindow++
+	assert.False(t, defaults.Matches(6, &other))
 
-		workspace.Integrations[0].EmailProvider.Throttle.GroupLimits[DestinationGroupGmail] = 1
+	// An empty group limit map and an absent one are the same block: both are stored as no key.
+	bare := defaults
+	bare.Throttle.GroupLimits = nil
+	empty := bare.NewThrottle()
+	empty.GroupLimits = map[DestinationGroup]int{}
+	assert.True(t, bare.Matches(6, &empty))
+}
 
-		assert.Equal(t, 15, workspace.Integrations[1].EmailProvider.Throttle.GroupLimits[DestinationGroupGmail])
-		assert.Equal(t, 15, defaults.Throttle.GroupLimits[DestinationGroupGmail])
-	})
+func TestDefaultIntegrationThrottle_NewThrottleSharesNothing(t *testing.T) {
+	defaults := DefaultSendingRules().DefaultIntegrationThrottle
+	first := defaults.NewThrottle()
+	first.GroupLimits[DestinationGroupGmail] = 1
+	first.MaxPerWindow = 2
 
-	t.Run("an empty and an absent group limit map are the same block", func(t *testing.T) {
-		bare := defaults
-		bare.Throttle.GroupLimits = nil
-		stored := cloneThrottle(bare.Throttle)
-		stored.GroupLimits = map[DestinationGroup]int{}
-		workspace := &Workspace{Integrations: Integrations{email("a", 6, &stored)}}
-
-		assert.Empty(t, workspace.ApplyDefaultIntegrationThrottle(bare))
-	})
+	assert.Equal(t, 15, defaults.Throttle.GroupLimits[DestinationGroupGmail])
+	assert.Equal(t, 50, defaults.Throttle.MaxPerWindow)
+	assert.Equal(t, 15, defaults.NewThrottle().GroupLimits[DestinationGroupGmail])
 }

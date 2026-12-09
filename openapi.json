@@ -7154,7 +7154,7 @@
     "/api/workspaces.updateSendingRules": {
       "post": {
         "summary": "Replace the sending rules of a workspace",
-        "description": "Owners only. The document replaces the saved rules whole; a field it leaves out takes its default. Every number is checked, whether\nor not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the\nautomatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the\ndefault throttle follows the rules of an integration's throttle block. Recorded in the audit log.\n",
+        "description": "Owners only. The document replaces the saved rules whole; a field it leaves out takes its default. Every number is checked, whether\nor not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the\nautomatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the\ndefault throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled. Recorded in the audit log.\n",
         "operationId": "updateSendingRules",
         "tags": [
           "Sending rules"
@@ -7233,7 +7233,7 @@
     "/api/workspaces.applyDefaultThrottle": {
       "post": {
         "summary": "Apply the default throttle to every email integration",
-        "description": "Owners only. Writes the `default_integration_throttle` of the saved sending rules (the rate limit per minute and the throttle block) to\nevery configured email integration of the workspace. Nothing else of an integration changes: its senders, credentials and\ndestination slowdowns are kept, and a slowdown set while this runs is not lost. Integrations that already have the default pace are\nleft as they are and are not counted as updated. Recorded in the audit log with the integrations that changed.\n",
+        "description": "Owners only. Writes the `default_integration_throttle` of the saved sending rules (the rate limit per minute and the throttle block) to\nevery configured email integration of the workspace. Only the `rate_limit_per_minute` and `throttle` keys of those integrations are\nwritten, in one patch taken under the lock of the workspace row: the name, the settings, the senders, the credentials and the\ndestination slowdowns are never rewritten, and a change committed while this waits for the row is kept. The credentials are not\nread, so one that cannot be decrypted does not stop it. Integrations that already have the default pace are left as they are and\nare not counted as updated. Recorded in the audit log with the integrations that changed.\n",
         "operationId": "applyDefaultThrottle",
         "tags": [
           "Sending rules"
@@ -13784,7 +13784,7 @@
       },
       "DefaultIntegrationThrottle": {
         "type": "object",
-        "description": "The pace a new email integration starts with. `workspaces.createIntegration` fills in the `rate_limit_per_minute` of an email\nintegration when the request leaves it out (zero), and its `throttle` block when the request has none; what the request names\nstays as it is, so a throttle sent as disabled is not switched on. `workspaces.applyDefaultThrottle` writes both to every\nexisting email integration.\n",
+        "description": "The pace a new email integration starts with. `workspaces.createIntegration` fills in both `rate_limit_per_minute` and `throttle`\nof an email integration when the request names neither of them (no rate limit, or zero, and no `throttle`). A request that names a\nrate limit keeps what it named and nothing is filled in around it: a rate limit with no `throttle` block means no throttle, as it\nalways did. A `throttle` block with no rate limit is refused. `workspaces.applyDefaultThrottle` writes both to every existing\nemail integration.\n\nThe numbers are checked whether or not `throttle.enabled` is on: `max_per_window` at least 1 and `window_seconds` one of 60, 300,\n900 or 3600. `throttle.group_limits` is always written, as an empty object when no group has a limit of its own. An empty object\nmeans every group takes `max_per_window` and stays that way; a document without the key reads as the default limits.\n",
         "properties": {
           "rate_limit_per_minute": {
             "type": "integer",

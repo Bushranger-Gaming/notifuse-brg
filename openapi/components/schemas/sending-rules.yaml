@@ -116,10 +116,15 @@ AutoSlowdownRule:
 DefaultIntegrationThrottle:
   type: object
   description: |
-    The pace a new email integration starts with. `workspaces.createIntegration` fills in the `rate_limit_per_minute` of an email
-    integration when the request leaves it out (zero), and its `throttle` block when the request has none; what the request names
-    stays as it is, so a throttle sent as disabled is not switched on. `workspaces.applyDefaultThrottle` writes both to every
-    existing email integration.
+    The pace a new email integration starts with. `workspaces.createIntegration` fills in both `rate_limit_per_minute` and `throttle`
+    of an email integration when the request names neither of them (no rate limit, or zero, and no `throttle`). A request that names a
+    rate limit keeps what it named and nothing is filled in around it: a rate limit with no `throttle` block means no throttle, as it
+    always did. A `throttle` block with no rate limit is refused. `workspaces.applyDefaultThrottle` writes both to every existing
+    email integration.
+
+    The numbers are checked whether or not `throttle.enabled` is on: `max_per_window` at least 1 and `window_seconds` one of 60, 300,
+    900 or 3600. `throttle.group_limits` is always written, as an empty object when no group has a limit of its own. An empty object
+    means every group takes `max_per_window` and stays that way; a document without the key reads as the default limits.
   properties:
     rate_limit_per_minute:
       type: integer

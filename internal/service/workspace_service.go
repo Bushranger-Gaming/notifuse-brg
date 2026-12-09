@@ -1401,10 +1401,11 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 
 // ApplyDefaultThrottle writes the default integration throttle of the sending rules, the rate
 // limit per minute and the throttle block, to every email integration of the workspace. Owners
-// only. Nothing else of an integration changes, and its destination slowdowns are kept: the
-// write goes through WorkspaceRepository.Update, which reads the slowdowns stored for each
-// integration under the lock of the workspace row and keeps them, so a slowdown the CRM sync
-// sets while this runs is not lost.
+// only. Nothing else of an integration changes, and nothing else of the workspace: the
+// repository reads the saved rules and the integrations under the lock of the workspace row and
+// patches those two keys of the integrations that differ (WorkspaceRepository.
+// ApplyDefaultIntegrationThrottle), so a credential, a sender, a setting or a slowdown written
+// while this runs is not lost, and the workspace is not loaded or decrypted here at all.
 func (s *WorkspaceService) ApplyDefaultThrottle(ctx context.Context, workspaceID string) (*domain.ApplyDefaultThrottleResult, error) {
 	var userWorkspace *domain.UserWorkspace
 	var err error
@@ -1416,57 +1417,28 @@ func (s *WorkspaceService) ApplyDefaultThrottle(ctx context.Context, workspaceID
 		return nil, &domain.ErrUnauthorized{Message: "Only workspace owners can apply the default throttle to the email integrations"}
 	}
 
-	workspace, err := s.repo.GetByID(ctx, workspaceID)
+	result, err := s.repo.ApplyDefaultIntegrationThrottle(ctx, workspaceID)
 	if err != nil {
-		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to get workspace")
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to apply the default throttle")
 		return nil, err
-	}
-
-	rules := workspace.Settings.EffectiveSendingRules()
-	if err := rules.Validate(); err != nil {
-		return nil, err
-	}
-
-	// The integrations as they are, for the audit row: they are changed in place below.
-	before := make(map[string]domain.Integration, len(workspace.Integrations))
-	for _, integration := range workspace.Integrations {
-		if integration.Type == domain.IntegrationTypeEmail {
-			before[integration.ID] = integration
-		}
-	}
-	changed := workspace.ApplyDefaultIntegrationThrottle(rules.DefaultIntegrationThrottle)
-	result := &domain.ApplyDefaultThrottleResult{
-		EmailIntegrations: workspace.CountEmailIntegrations(),
-		Updated:           len(changed),
-		IntegrationIDs:    changed,
-	}
-
-	if len(changed) > 0 {
-		workspace.UpdatedAt = time.Now().UTC()
-		if err := s.repo.Update(ctx, workspace); err != nil {
-			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to apply the default throttle")
-			return nil, err
-		}
 	}
 
 	if audit := domain.AuditFromContext(ctx); audit != nil {
-		audit.SetTarget(domain.AuditTargetWorkspace, workspaceID, workspace.Name)
+		audit.SetTarget(domain.AuditTargetWorkspace, workspaceID, "")
 		audit.AddMetadata("email_integrations", result.EmailIntegrations)
 		audit.AddMetadata("updated", result.Updated)
-		changes := make(map[string]domain.AuditChange, len(changed))
-		for _, id := range changed {
-			previous := before[id]
-			current := workspace.GetIntegrationByID(id)
-			changes["integrations."+id] = domain.AuditChange{
+		changes := make(map[string]domain.AuditChange, len(result.Changes))
+		for _, change := range result.Changes {
+			changes["integrations."+change.IntegrationID] = domain.AuditChange{
 				Old: map[string]any{
-					"name":                  previous.Name,
-					"rate_limit_per_minute": previous.EmailProvider.RateLimitPerMinute,
-					"throttle":              previous.EmailProvider.Throttle,
+					"name":                  change.Name,
+					"rate_limit_per_minute": change.Before.RateLimitPerMinute,
+					"throttle":              change.Before.Throttle,
 				},
 				New: map[string]any{
-					"name":                  current.Name,
-					"rate_limit_per_minute": current.EmailProvider.RateLimitPerMinute,
-					"throttle":              current.EmailProvider.Throttle,
+					"name":                  change.Name,
+					"rate_limit_per_minute": change.After.RateLimitPerMinute,
+					"throttle":              change.After.Throttle,
 				},
 			}
 		}

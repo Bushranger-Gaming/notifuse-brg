@@ -184,6 +184,34 @@ func (d *DefaultIntegrationThrottle) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// MarshalJSON always writes throttle.group_limits, an empty object when no group has a limit of
+// its own. ThrottleSettings drops the key when the map is empty, which is right for an
+// integration, where no key reads as "every group takes max_per_window". Here it would be wrong:
+// a stored document that lacks the key reads as "the default limits", because every decode of
+// the rules starts from the defaults, so an owner who cleared the limits would get the defaults'
+// five back the next time the rules were read.
+func (d DefaultIntegrationThrottle) MarshalJSON() ([]byte, error) {
+	encoded, err := json.Marshal(d.Throttle)
+	if err != nil {
+		return nil, err
+	}
+	var throttle map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &throttle); err != nil {
+		return nil, err
+	}
+	limits := d.Throttle.GroupLimits
+	if limits == nil {
+		limits = map[DestinationGroup]int{}
+	}
+	if throttle["group_limits"], err = json.Marshal(limits); err != nil {
+		return nil, err
+	}
+	return json.Marshal(struct {
+		RateLimitPerMinute int                        `json:"rate_limit_per_minute"`
+		Throttle           map[string]json.RawMessage `json:"throttle"`
+	}{d.RateLimitPerMinute, throttle})
+}
+
 // Validate checks every rule and names the first number that cannot work, as
 // "section: field must ...". The numbers are checked whether or not the rule is switched on:
 // a rule that is kept has to be one that can be switched on.
@@ -259,13 +287,13 @@ func (d DefaultIntegrationThrottle) validate() error {
 	if d.RateLimitPerMinute < 1 {
 		return fmt.Errorf("rate_limit_per_minute must be at least 1")
 	}
-	if err := d.Throttle.Validate(); err != nil {
-		return err
-	}
-	// The limits of the groups are checked whether or not the throttle is on and per
-	// destination: ThrottleSettings.Validate leaves them alone while it is off, but these
-	// are copied into integrations, and a number that is kept has to be one that works.
-	return d.Throttle.validateGroupLimits()
+	// The numbers of the block are checked whether or not the throttle is on, and whether or not it
+	// is per destination, like every other rule here: ThrottleSettings.Validate leaves a disabled
+	// block alone, but these are copied into integrations and the console switches the throttle on
+	// over what is saved, so a number that is kept has to be one that works. Checked as if enabled.
+	enabled := d.Throttle
+	enabled.Enabled = true
+	return enabled.Validate()
 }
 
 // validatePct holds a rate to 0 < value <= 100.
@@ -292,56 +320,43 @@ func (ws *WorkspaceSettings) EffectiveSendingRules() SendingRules {
 	return ws.SendingRules.Clone()
 }
 
-// InheritSendingDefaults fills in what a new email integration left out: the rate limit when
-// it is zero, and the throttle block when there is none. What the request did name stays as
-// it is, so an integration created with throttling explicitly off is not throttled behind
-// the owner's back. An integration with no provider kind is not configured and is left alone.
+// InheritSendingDefaults gives a new email integration the pace the owners set, when its
+// request names no pace at all: no rate limit (zero) and no throttle block. A request that names
+// either one keeps what it named and nothing is filled in around it. An API client that has
+// always sent a rate limit and no throttle block means "no throttle", and keeps getting it.
+// An integration with no provider kind is not configured and is left alone.
 func (e *EmailProvider) InheritSendingDefaults(defaults DefaultIntegrationThrottle) {
-	if e.Kind == "" {
+	if e.Kind == "" || e.RateLimitPerMinute != 0 || e.Throttle != nil {
 		return
 	}
-	if e.RateLimitPerMinute == 0 {
-		e.RateLimitPerMinute = defaults.RateLimitPerMinute
-	}
-	if e.Throttle == nil {
-		throttle := cloneThrottle(defaults.Throttle)
-		e.Throttle = &throttle
-	}
+	throttle := defaults.NewThrottle()
+	e.RateLimitPerMinute = defaults.RateLimitPerMinute
+	e.Throttle = &throttle
 }
 
-// ApplyDefaultIntegrationThrottle writes the rate limit and the throttle block of defaults to
-// every email integration of the workspace that is configured and does not already have
-// them, and returns the ids of the ones it changed. Nothing else of an integration is
-// touched: its senders, credentials and destination slowdowns stay as they are.
-func (w *Workspace) ApplyDefaultIntegrationThrottle(defaults DefaultIntegrationThrottle) []string {
-	changed := []string{}
-	for i := range w.Integrations {
-		integration := &w.Integrations[i]
-		if integration.Type != IntegrationTypeEmail || integration.EmailProvider.Kind == "" {
-			continue
-		}
-		provider := &integration.EmailProvider
-		if provider.RateLimitPerMinute == defaults.RateLimitPerMinute && sameThrottle(provider.Throttle, defaults.Throttle) {
-			continue
-		}
-		throttle := cloneThrottle(defaults.Throttle)
-		provider.RateLimitPerMinute = defaults.RateLimitPerMinute
-		provider.Throttle = &throttle
-		changed = append(changed, integration.ID)
-	}
-	return changed
+// NewThrottle is a throttle block of the default pace that shares nothing with the defaults.
+func (d DefaultIntegrationThrottle) NewThrottle() ThrottleSettings {
+	return cloneThrottle(d.Throttle)
 }
 
-// CountEmailIntegrations is how many email integrations the workspace has that
-// ApplyDefaultIntegrationThrottle can reach.
-func (w *Workspace) CountEmailIntegrations() int {
-	count := 0
-	for _, integration := range w.Integrations {
-		if integration.Type == IntegrationTypeEmail && integration.EmailProvider.Kind != "" {
-			count++
-		}
-	}
-	return count
+// Matches reports whether an email integration already has the default pace: the rate limit
+// and the throttle block. An absent block does not, since it reads as off.
+func (d DefaultIntegrationThrottle) Matches(rateLimitPerMinute int, throttle *ThrottleSettings) bool {
+	return rateLimitPerMinute == d.RateLimitPerMinute && sameThrottle(throttle, d.Throttle)
+}
+
+// IntegrationPace is the part of an email integration the default throttle writes.
+type IntegrationPace struct {
+	RateLimitPerMinute int               `json:"rate_limit_per_minute"`
+	Throttle           *ThrottleSettings `json:"throttle,omitempty"`
+}
+
+// IntegrationPaceChange is one integration whose pace the default throttle changed.
+type IntegrationPaceChange struct {
+	IntegrationID string
+	Name          string
+	Before        IntegrationPace
+	After         IntegrationPace
 }
 
 // sameThrottle reports whether a stored throttle block is the one of the defaults. An absent
@@ -401,4 +416,6 @@ type ApplyDefaultThrottleResult struct {
 	Updated int `json:"updated"`
 	// IntegrationIDs are the integrations that changed.
 	IntegrationIDs []string `json:"integration_ids"`
+	// Changes says how each of them changed, for the audit record. It is not part of the answer.
+	Changes []IntegrationPaceChange `json:"-"`
 }

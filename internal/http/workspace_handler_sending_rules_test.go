@@ -248,14 +248,14 @@ func TestWorkspaceHandler_ApplyDefaultThrottle(t *testing.T) {
 		assert.JSONEq(t, `{"status": "success", "email_integrations": 0, "updated": 0, "integration_ids": []}`, rec.Body.String())
 	})
 
-	t.Run("a non-owner is a 403, a stale credential a 400 and a failure a 500", func(t *testing.T) {
+	t.Run("a non-owner is a 403, a missing workspace a 404 and a failure a 500", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
 		cases := []struct {
 			err    error
 			status int
 		}{
 			{&domain.ErrUnauthorized{Message: "Only workspace owners can apply the default throttle to the email integrations"}, http.StatusForbidden},
-			{domain.ErrStaleCredential, http.StatusBadRequest},
+			{&domain.ErrWorkspaceNotFound{WorkspaceID: "ws1"}, http.StatusNotFound},
 			{errors.New("db"), http.StatusInternalServerError},
 		}
 		for _, tc := range cases {

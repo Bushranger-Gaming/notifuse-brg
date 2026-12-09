@@ -652,9 +652,6 @@ func (h *WorkspaceHandler) handleApplyDefaultThrottle(w http.ResponseWriter, r *
 
 	result, err := h.workspaceService.ApplyDefaultThrottle(r.Context(), req.WorkspaceID)
 	if err != nil {
-		if writeStaleCredential(w, err) {
-			return
-		}
 		if writeServiceError(w, err, "Failed to apply the default throttle") {
 			return
 		}
