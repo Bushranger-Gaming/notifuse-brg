@@ -44,6 +44,11 @@ export interface SenderOptionGroup {
   options: SenderOption[]
 }
 
+// What a sender Select takes: sender options, or option groups once the senders come
+// from several integrations. One element type for both, so a Select infers a single
+// option type whichever the picker holds.
+export type SenderSelectOption = SenderOption | SenderOptionGroup
+
 // Sender options of every marketing-usable integration, grouped by integration
 // name, so a picker shows which integration each sender sends through. A single
 // integration's senders are offered as a flat list, as they always were. A
@@ -52,7 +57,7 @@ export interface SenderOptionGroup {
 export const marketingSenderOptionGroups = (
   workspace: Workspace | undefined,
   format: (sender: Sender) => string
-): SenderOptionGroup[] | SenderOption[] => {
+): SenderSelectOption[] => {
   const marketingId = workspace?.settings.marketing_email_provider_id
   const marketing = workspace?.integrations?.find((integration) => integration.id === marketingId)
   if (marketing?.type !== 'email' || !marketing.email_provider?.kind) return []

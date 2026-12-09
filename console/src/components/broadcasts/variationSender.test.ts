@@ -359,7 +359,10 @@ describe('resolveVariationTestSender', () => {
 
   // Whatever the variation names, a test has nowhere to go without the marketing provider
   const noProviderWorkspaces: [string, Workspace | undefined][] = [
-    ...incompleteWorkspaces,
+    ...incompleteWorkspaces.map(([description, workspace]): [string, Workspace | undefined] => [
+      description,
+      workspace
+    ]),
     ['is not known', undefined]
   ]
   it.each(noProviderWorkspaces)('reports no provider for a workspace that %s', (_, workspace) => {

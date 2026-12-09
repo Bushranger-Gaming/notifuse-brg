@@ -35,7 +35,11 @@ import { faQuestion } from '@fortawesome/free-solid-svg-icons'
 import { Tour } from 'antd'
 import { ImportExportButton } from './ImportExportButton'
 import { useAuth } from '../../contexts/AuthContext'
-import { findMarketingSender, marketingSenderOptionGroups } from '../../utils/marketingSenders'
+import {
+  findMarketingSender,
+  marketingSenderOptionGroups,
+  type SenderSelectOption
+} from '../../utils/marketingSenders'
 import { EmailAIAssistant } from '../email_builder/EmailAIAssistant'
 import { EmailBlockClass } from '../email_builder/EmailBlockClass'
 import type { MJMLComponentType } from '../email_builder/types'
@@ -292,6 +296,17 @@ export function CreateTemplateDrawer({
     }
     return null
   }, [categoryValue, emailProvider, senderID, workspace])
+
+  // The custom sender picker: a marketing template draws from every integration a marketing
+  // send can use (grouped when there are several), a transactional one from the
+  // transactional provider alone.
+  const senderOptions: SenderSelectOption[] =
+    categoryValue === 'marketing'
+      ? marketingSenderOptionGroups(workspace, (sender) => `${sender.name} <${sender.email}>`)
+      : (emailProvider?.email_provider?.senders ?? []).map((sender) => ({
+          value: sender.id,
+          label: `${sender.name} <${sender.email}>`
+        }))
 
   const createTemplateMutation = useMutation({
     mutationFn: (values: Record<string, unknown>) => {
@@ -1008,17 +1023,7 @@ export function CreateTemplateDrawer({
                             label={categoryValue === 'marketing' ? t`Custom sender (marketing email providers)` : t`Custom sender (transactional email provider)`}
                             rules={[{ required: false, type: 'string' }]}
                           >
-                            <Select
-                              options={
-                                categoryValue === 'marketing'
-                                  ? marketingSenderOptionGroups(workspace, (sender) => `${sender.name} <${sender.email}>`)
-                                  : emailProvider?.email_provider?.senders.map((sender) => ({
-                                      value: sender.id,
-                                      label: `${sender.name} <${sender.email}>`
-                                    }))
-                              }
-                              allowClear={true}
-                            />
+                            <Select options={senderOptions} allowClear={true} />
                           </Form.Item>
                         </Col>
                       </Row>
