@@ -1001,40 +1001,62 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 	return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID}, nil
 }
 
-// RequeueRebinding says which integration the abandoned rows of a marketing send
-// are requeued on, given the marketing integration the send resolves to now
-// (provider, integrationID, from GetEmailProviderWithIntegrationID). A row stays on
-// the integration it was queued on while that integration still exists and can serve
-// marketing sends: it owns the row's sender. A row whose integration is gone, or can
-// no longer serve marketing, goes where a fresh send of its sender would go
-// (ResolveSenderRoute, so the same owner wins), and a row with no sender to route
-// on the marketing integration, as a send without a chosen sender does.
-func (w *Workspace) RequeueRebinding(provider *EmailProvider, integrationID string) EmailQueueRebinding {
-	rebinding := EmailQueueRebinding{
-		Keep:     []string{integrationID},
-		BySender: map[string]string{},
-		Fallback: integrationID,
+// RetryIntegration decides where a group of abandoned broadcast rows goes back to on a retry,
+// or that it stays failed. provider and marketingID are the marketing integration the workspace
+// resolves to now. templateSenderIDs lists the senders the group's template names today; it is
+// asked for only when the rows themselves do not say which sender they were queued with.
+//
+// A row carries the From of the sender it was queued with, and only the integration that owns
+// that address may send as it: a row sent through any other would go out as an address its
+// connection never owned. So every answer here is an integration that has the row's From as a
+// sender, and a group nothing owns stays failed instead of being sent somewhere.
+//
+//  1. The integration the rows were queued on keeps them while it still exists, can serve
+//     marketing sends and has the From.
+//  2. Otherwise the sender the rows were queued with (the recorded one, the one a variation or
+//     step chose, else the template's sender today) goes where a fresh send of it would
+//     (ResolveSenderRoute, so the marketing integration wins a shared id), provided that
+//     sender has the From.
+//  3. Otherwise the marketing integration, when it has the From.
+func (w *Workspace) RetryIntegration(provider *EmailProvider, marketingID string, route EmailQueueRetryRoute, templateSenderIDs func() []string) (string, bool) {
+	if own := w.GetIntegrationByID(route.IntegrationID); own != nil &&
+		own.Type == IntegrationTypeEmail && !own.EmailProvider.Kind.IsTransactionalOnly() &&
+		(route.FromAddress == "" || own.EmailProvider.HasSenderEmail(route.FromAddress)) {
+		return own.ID, true
 	}
-	for i := range w.Integrations {
-		integration := &w.Integrations[i]
-		if integration.Type != IntegrationTypeEmail || integration.EmailProvider.Kind.IsTransactionalOnly() {
-			continue
+	if route.FromAddress == "" || provider == nil {
+		return "", false
+	}
+
+	tried := map[string]bool{"": true}
+	routeOf := func(senderID string) (string, bool) {
+		if tried[senderID] {
+			return "", false
 		}
-		if integration.ID != integrationID {
-			rebinding.Keep = append(rebinding.Keep, integration.ID)
+		tried[senderID] = true
+		sender, err := w.ResolveSenderRoute(provider, marketingID, senderID, "")
+		if err != nil || sender.Blocked || !strings.EqualFold(sender.Sender.Email, route.FromAddress) {
+			return "", false
 		}
-		for _, sender := range integration.EmailProvider.Senders {
-			if _, routed := rebinding.BySender[sender.ID]; routed {
-				continue
-			}
-			route, err := w.ResolveSenderRoute(provider, integrationID, sender.ID, "")
-			if err != nil || route.Blocked {
-				continue
-			}
-			rebinding.BySender[sender.ID] = route.IntegrationID
+		return sender.IntegrationID, true
+	}
+	for _, senderID := range []string{route.ResolvedSenderID, route.SenderID} {
+		if id, ok := routeOf(senderID); ok {
+			return id, true
 		}
 	}
-	return rebinding
+	// Rows queued before the sender was recorded: the template says who owns the From today
+	if route.ResolvedSenderID == "" && route.SenderID == "" && templateSenderIDs != nil {
+		for _, senderID := range templateSenderIDs() {
+			if id, ok := routeOf(senderID); ok {
+				return id, true
+			}
+		}
+	}
+	if provider.HasSenderEmail(route.FromAddress) {
+		return marketingID, true
+	}
+	return "", false
 }
 
 func (w *Workspace) MarshalJSON() ([]byte, error) {

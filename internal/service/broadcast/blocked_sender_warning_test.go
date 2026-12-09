@@ -246,3 +246,73 @@ func TestBlockedSenderWarning_DirectSender(t *testing.T) {
 		assert.NotContains(t, value, "@example.com", "a recipient's address never goes in the warning")
 	}
 }
+
+// Every queue row records the sender it was queued with, so a retry knows who owned its From even
+// when no variation chose a sender and the row carries the template's. The worker still holds only
+// an override to the sender check: SenderID is unchanged.
+func TestQueueMessageSender_RecordsTheSenderTheRowWasQueuedWith(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	qms := NewQueueMessageSender(
+		mocks.NewMockEmailQueueRepository(ctrl),
+		mocks.NewMockBroadcastRepository(ctrl),
+		mocks.NewMockMessageHistoryRepository(ctrl),
+		mocks.NewMockTemplateRepository(ctrl),
+		nil, newWarningRecorder(), nil, "https://api.example.com",
+	).(*queueMessageSender)
+
+	emailProvider, templates := newVariationSenderFixture()
+	workspace := blockedSenderWorkspace(emailProvider)
+	workspace.Integrations = append(workspace.Integrations, domain.Integration{
+		ID: "integration-2", Type: domain.IntegrationTypeEmail,
+		EmailProvider: domain.EmailProvider{
+			Kind:    domain.EmailProviderKindSMTP,
+			Senders: []domain.EmailSender{{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true}},
+		},
+	})
+	secondTemplate := *templates["tpl-a"]
+	secondTemplateEmail := *templates["tpl-a"].Email
+	secondTemplateEmail.SenderID = "sender-second"
+	secondTemplate.Email = &secondTemplateEmail
+	noSenderTemplate := *templates["tpl-a"]
+	noSenderTemplateEmail := *templates["tpl-a"].Email
+	noSenderTemplateEmail.SenderID = ""
+	noSenderTemplate.Email = &noSenderTemplateEmail
+
+	build := func(template *domain.Template, overrideSenderID string) *domain.EmailQueueEntry {
+		t.Helper()
+		broadcast := &domain.Broadcast{ID: "broadcast-1", WorkspaceID: "workspace-1", UTMParameters: &domain.UTMParameters{}}
+		entry, err := qms.buildQueueEntry(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
+			testTrackingDecision(true), nil, broadcast, "msg-1", "user@example.com", template,
+			map[string]interface{}{}, emailProvider, "", "", overrideSenderID, workspace)
+		require.NoError(t, err)
+		return entry
+	}
+
+	tests := []struct {
+		name         string
+		template     *domain.Template
+		override     string
+		wantResolved string
+		wantOverride string
+		wantFrom     string
+		wantIntegr   string
+	}{
+		{"a variation's sender", templates["tpl-a"], "sender-two", "sender-two", "sender-two", "two@example.com", "integration-1"},
+		{"the template's sender, with no override", templates["tpl-a"], "", "sender-default", "", "default@example.com", "integration-1"},
+		{"the template's sender of a second integration, with no override", &secondTemplate, "", "sender-second", "", "second@example.com", "integration-2"},
+		{"the default sender of the provider, when nothing names one", &noSenderTemplate, "", "sender-default", "", "default@example.com", "integration-1"},
+		{"the default sender a blocked override fell back to", templates["tpl-a"], "sender-mailjet", "sender-default", "", "default@example.com", "integration-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entry := build(tt.template, tt.override)
+
+			assert.Equal(t, tt.wantResolved, entry.Payload.ResolvedSenderID)
+			assert.Equal(t, tt.wantOverride, entry.Payload.SenderID)
+			assert.Equal(t, tt.wantFrom, entry.Payload.FromAddress)
+			assert.Equal(t, tt.wantIntegr, entry.IntegrationID)
+		})
+	}
+}

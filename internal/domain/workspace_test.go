@@ -6508,62 +6508,222 @@ func TestCheckStoredWorkspace(t *testing.T) {
 	})
 }
 
-// TestWorkspace_RequeueRebinding pins where the abandoned rows of a broadcast go back
-// to on a retry: a row stays on the integration it was queued on while that
-// integration can still send it, and only a row whose integration is gone is
-// routed again, to the integration that owns its sender.
-func TestWorkspace_RequeueRebinding(t *testing.T) {
-	provider := func(w *Workspace) *EmailProvider {
+// TestWorkspace_RetryIntegration pins where a group of abandoned broadcast rows goes back to on a
+// retry. A row carries the From of the sender it was queued with, and only an integration that
+// has that address as a sender may send it: every answer is such an integration, and a group
+// nothing owns is not answered at all, so it stays failed instead of being sent as an address
+// no connection of the workspace owns.
+func TestWorkspace_RetryIntegration(t *testing.T) {
+	// routeFixture: "mkt" (marketing; sender-mkt-default default@, sender-mkt-2 two@), "second"
+	// (sender-second second@), "mailjet" (transactional-only; sender-mailjet mailjet@)
+	newWorkspace := func(mutate func(w *Workspace)) (*Workspace, *EmailProvider) {
+		w := routeFixture()
+		if mutate != nil {
+			mutate(w)
+		}
 		integration := w.GetIntegrationByID("mkt")
 		require.NotNil(t, integration)
-		return &integration.EmailProvider
+		return w, &integration.EmailProvider
+	}
+	removeIntegration := func(id string) func(w *Workspace) {
+		return func(w *Workspace) {
+			kept := w.Integrations[:0:0]
+			for _, integration := range w.Integrations {
+				if integration.ID != id {
+					kept = append(kept, integration)
+				}
+			}
+			w.Integrations = kept
+		}
+	}
+	// moveSecondSender moves the sender of "second" to a new integration "third", as an
+	// operator does when it splits a sender off to a rate limit of its own
+	moveSecondSender := func(w *Workspace) {
+		removeIntegration("second")(w)
+		w.Integrations = append(w.Integrations, Integration{
+			ID:   "third",
+			Type: IntegrationTypeEmail,
+			EmailProvider: EmailProvider{
+				Kind:    EmailProviderKindSMTP,
+				Senders: []EmailSender{{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true}},
+			},
+		})
+	}
+	noTemplate := func() []string { return nil }
+
+	tests := []struct {
+		name      string
+		mutate    func(w *Workspace)
+		route     EmailQueueRetryRoute
+		templates func() []string
+		want      string // empty: the group stays failed
+	}{
+		{
+			name:  "a marketing row stays on the marketing integration",
+			route: EmailQueueRetryRoute{IntegrationID: "mkt", ResolvedSenderID: "sender-mkt-2", FromAddress: "two@example.com"},
+			want:  "mkt",
+		},
+		{
+			name:  "a row of a second integration stays on it, where its sender lives",
+			route: EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", SenderID: "sender-second", FromAddress: "second@example.com"},
+			want:  "second",
+		},
+		{
+			name:  "the From is compared whatever its case",
+			route: EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", FromAddress: "Second@Example.COM"},
+			want:  "second",
+		},
+		{
+			name:   "a row whose integration is gone goes to the integration that owns its recorded sender now",
+			mutate: moveSecondSender,
+			route:  EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", FromAddress: "second@example.com"},
+			want:   "third",
+		},
+		{
+			// The recorded sender is what makes this routable: a template sender has no override
+			name:   "a template sender row routes by the sender recorded on it, not by its empty override",
+			mutate: moveSecondSender,
+			route:  EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", SenderID: "", FromAddress: "second@example.com"},
+			want:   "third",
+		},
+		{
+			name:   "a row whose integration still exists but lost its From, and nobody else has the sender, stays failed",
+			mutate: func(w *Workspace) { w.GetIntegrationByID("second").EmailProvider.Senders = nil },
+			route:  EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", FromAddress: "second@example.com"},
+			want:   "",
+		},
+		{
+			name: "a row whose integration lost its From to another integration follows the sender there",
+			mutate: func(w *Workspace) {
+				moveSecondSender(w)
+				w.Integrations = append(w.Integrations, Integration{ID: "second", Type: IntegrationTypeEmail, EmailProvider: EmailProvider{Kind: EmailProviderKindSMTP, Senders: []EmailSender{{ID: "sender-unrelated", Email: "unrelated@example.com", Name: "Unrelated", IsDefault: true}}}})
+			},
+			route: EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", FromAddress: "second@example.com"},
+			want:  "third",
+		},
+		{
+			name: "a row whose sender has another address now stays failed: the old From is nobody's",
+			mutate: func(w *Workspace) {
+				removeIntegration("second")(w)
+				w.GetIntegrationByID("mkt").EmailProvider.Senders[1] = EmailSender{ID: "sender-second", Email: "renamed@example.com", Name: "Renamed"}
+			},
+			route: EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", FromAddress: "second@example.com"},
+			want:  "",
+		},
+		{
+			name:   "an override row follows the override when no sender was recorded",
+			mutate: moveSecondSender,
+			route:  EmailQueueRetryRoute{IntegrationID: "second", SenderID: "sender-second", FromAddress: "second@example.com"},
+			want:   "third",
+		},
+		{
+			name:      "a row queued before the sender was recorded follows the sender its template names now",
+			mutate:    moveSecondSender,
+			route:     EmailQueueRetryRoute{IntegrationID: "second", TemplateID: "tpl", FromAddress: "second@example.com"},
+			templates: func() []string { return []string{"sender-second"} },
+			want:      "third",
+		},
+		{
+			name:      "a row queued before the sender was recorded stays failed when its template names a sender with another From",
+			mutate:    moveSecondSender,
+			route:     EmailQueueRetryRoute{IntegrationID: "second", TemplateID: "tpl", FromAddress: "second@example.com"},
+			templates: func() []string { return []string{"sender-mkt-2"} },
+			want:      "",
+		},
+		{
+			name:      "a row queued before the sender was recorded goes to the marketing integration when that has its From",
+			mutate:    removeIntegration("second"),
+			route:     EmailQueueRetryRoute{IntegrationID: "second", TemplateID: "tpl", FromAddress: "two@example.com"},
+			templates: noTemplate,
+			want:      "mkt",
+		},
+		{
+			name:   "a row whose From nothing owns stays failed instead of going to the marketing integration",
+			mutate: removeIntegration("second"),
+			route:  EmailQueueRetryRoute{IntegrationID: "second", TemplateID: "tpl", FromAddress: "second@example.com"},
+			want:   "",
+		},
+		{
+			name:   "a row whose recorded sender is gone everywhere stays failed",
+			mutate: removeIntegration("second"),
+			route:  EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", SenderID: "sender-second", FromAddress: "second@example.com"},
+			want:   "",
+		},
+		{
+			name:   "an integration that can no longer serve marketing keeps no rows",
+			mutate: func(w *Workspace) { w.GetIntegrationByID("second").EmailProvider.Kind = EmailProviderKindMailjet },
+			route:  EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", FromAddress: "second@example.com"},
+			want:   "",
+		},
+		{
+			name:  "a row queued on a transactional-only integration stays failed even though the sender is there",
+			route: EmailQueueRetryRoute{IntegrationID: "mailjet", ResolvedSenderID: "sender-mailjet", FromAddress: "mailjet@example.com"},
+			want:  "",
+		},
+		{
+			name:  "a row on an integration that is not an email provider goes to the owner of its sender",
+			route: EmailQueueRetryRoute{IntegrationID: "supabase", ResolvedSenderID: "sender-mkt-2", FromAddress: "two@example.com"},
+			want:  "mkt",
+		},
+		{
+			name:  "a row with no From stays on its integration, which the provider's own sender serves",
+			route: EmailQueueRetryRoute{IntegrationID: "second"},
+			want:  "second",
+		},
 	}
 
-	t.Run("keeps every email integration that can serve marketing and routes each sender to its owner", func(t *testing.T) {
-		w := routeFixture()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, provider := newWorkspace(tt.mutate)
+			templates := tt.templates
+			if templates == nil {
+				templates = noTemplate
+			}
 
-		got := w.RequeueRebinding(provider(w), "mkt")
+			got, ok := w.RetryIntegration(provider, "mkt", tt.route, templates)
 
-		// The marketing integration first, the transactional-only and non-email ones never.
-		assert.Equal(t, []string{"mkt", "second"}, got.Keep)
-		assert.Equal(t, "mkt", got.Fallback)
-		assert.Equal(t, map[string]string{
-			"sender-mkt-default": "mkt",
-			"sender-mkt-2":       "mkt",
-			"sender-second":      "second",
-		}, got.BySender)
+			assert.Equal(t, tt.want != "", ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	t.Run("the template is read only for rows that do not say which sender they were queued with", func(t *testing.T) {
+		w, provider := newWorkspace(removeIntegration("second"))
+		asked := 0
+		templates := func() []string { asked++; return []string{"sender-mkt-2"} }
+
+		w.RetryIntegration(provider, "mkt", EmailQueueRetryRoute{IntegrationID: "second", ResolvedSenderID: "sender-second", FromAddress: "two@example.com"}, templates)
+		w.RetryIntegration(provider, "mkt", EmailQueueRetryRoute{IntegrationID: "mkt", FromAddress: "two@example.com"}, templates)
+		assert.Equal(t, 0, asked)
+
+		w.RetryIntegration(provider, "mkt", EmailQueueRetryRoute{IntegrationID: "second", FromAddress: "two@example.com"}, templates)
+		assert.Equal(t, 1, asked)
 	})
+}
 
-	t.Run("a sender that only a transactional-only integration owns is routed nowhere", func(t *testing.T) {
-		w := routeFixture()
+// A template names a sender on its default email and one on each translation: a row compiled from
+// it carries the From of any of them.
+func TestTemplate_EmailSenderIDs(t *testing.T) {
+	template := &Template{
+		Email: &EmailTemplate{SenderID: "sender-default"},
+		Translations: map[string]TemplateTranslation{
+			"fr": {Email: &EmailTemplate{SenderID: "sender-fr"}},
+			"de": {Email: &EmailTemplate{SenderID: "sender-default"}},
+			"es": {Email: &EmailTemplate{}},
+			"it": {},
+		},
+	}
 
-		got := w.RequeueRebinding(provider(w), "mkt")
+	assert.Equal(t, []string{"sender-default", "sender-fr"}, template.EmailSenderIDs())
+	assert.Empty(t, (&Template{}).EmailSenderIDs())
+}
 
-		assert.NotContains(t, got.Keep, "mailjet")
-		assert.NotContains(t, got.BySender, "sender-mailjet")
-	})
+func TestEmailProvider_HasSenderEmail(t *testing.T) {
+	provider := &EmailProvider{Senders: []EmailSender{{ID: "a", Email: "News@Example.com"}, {ID: "b", Email: "two@example.com"}}}
 
-	t.Run("the marketing integration wins a sender id two integrations share", func(t *testing.T) {
-		w := routeFixture()
-		second := w.GetIntegrationByID("second")
-		require.NotNil(t, second)
-		second.EmailProvider.Senders = append(second.EmailProvider.Senders,
-			EmailSender{ID: "sender-mkt-2", Email: "dup@example.com", Name: "Duplicate"})
-
-		got := w.RequeueRebinding(provider(w), "mkt")
-
-		assert.Equal(t, "mkt", got.BySender["sender-mkt-2"])
-		assert.Equal(t, "second", got.BySender["sender-second"])
-	})
-
-	t.Run("a workspace with only the marketing integration keeps it and falls back to it", func(t *testing.T) {
-		w := routeFixture()
-		w.Integrations = w.Integrations[:1]
-
-		got := w.RequeueRebinding(provider(w), "mkt")
-
-		assert.Equal(t, []string{"mkt"}, got.Keep)
-		assert.Equal(t, "mkt", got.Fallback)
-		assert.Equal(t, map[string]string{"sender-mkt-default": "mkt", "sender-mkt-2": "mkt"}, got.BySender)
-	})
+	assert.True(t, provider.HasSenderEmail("news@example.com"))
+	assert.True(t, provider.HasSenderEmail("TWO@EXAMPLE.COM"))
+	assert.False(t, provider.HasSenderEmail("three@example.com"))
+	assert.False(t, provider.HasSenderEmail(""), "an empty address is nobody's")
+	assert.False(t, (&EmailProvider{}).HasSenderEmail("news@example.com"))
 }

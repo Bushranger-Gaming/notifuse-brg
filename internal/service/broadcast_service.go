@@ -1140,18 +1140,43 @@ func (s *BroadcastService) RetryFailedRecipients(ctx context.Context, request *d
 		}
 	}
 
-	// A row carries the integration it was enqueued with, and that is the one that owns
-	// its sender: a row queued on another integration than the marketing one has that
-	// integration's From, and a variation's chosen sender is only on that integration.
-	// It stays there while the integration still exists and can serve marketing sends.
-	// The reason a retry is being asked for is often that the old provider is the thing
-	// that broke — swapping it out is the fix, and without rebinding the rows whose
-	// integration is gone the retry would go straight back to an integration that no
-	// longer exists, spend all three fresh attempts on "integration not found" and
-	// abandon the recipients a second time. Those rows are routed as a fresh send of
-	// their sender would be, onto the marketing provider as it stands now when no
-	// integration owns the sender.
-	requeued, err := s.emailQueueRepo.ResetTerminallyFailedBySource(ctx, request.WorkspaceID, domain.EmailQueueSourceBroadcast, request.ID, workspace.RequeueRebinding(emailProvider, integrationID))
+	// A row carries the integration it was enqueued with and the From of the sender it was
+	// queued with, and only the integration that owns that address may send as it. A row
+	// stays where it is while that integration still exists, can serve marketing sends and
+	// has the From. The reason a retry is being asked for is often that the old provider is
+	// the thing that broke — swapping it out is the fix, and a row whose integration is
+	// gone would otherwise go straight back to it, spend all three fresh attempts on
+	// "integration not found" and abandon the recipient a second time. Such a row goes to the
+	// integration that owns its sender now, or to the marketing integration when that has
+	// the From; a row nothing owns stays failed instead of going out as an address no
+	// connection of the workspace owns.
+	routes, err := s.emailQueueRepo.ListTerminallyFailedRoutes(ctx, request.WorkspaceID, domain.EmailQueueSourceBroadcast, request.ID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read failed recipients: %w", err)
+	}
+	templateSenders := map[string][]string{}
+	var leftFailed int64
+	for i := range routes {
+		route := routes[i]
+		target, ok := workspace.RetryIntegration(emailProvider, integrationID, route, func() []string {
+			if senders, read := templateSenders[route.TemplateID]; read {
+				return senders
+			}
+			var senders []string
+			if template, tplErr := s.templateSvc.GetTemplateByID(ctx, request.WorkspaceID, route.TemplateID, 0); tplErr == nil && template != nil {
+				senders = template.EmailSenderIDs()
+			}
+			templateSenders[route.TemplateID] = senders
+			return senders
+		})
+		if !ok {
+			leftFailed += route.Count
+			continue
+		}
+		routes[i].TargetIntegrationID = target
+	}
+
+	requeued, err := s.emailQueueRepo.ResetTerminallyFailedBySource(ctx, request.WorkspaceID, domain.EmailQueueSourceBroadcast, request.ID, routes)
 	if err != nil {
 		return 0, fmt.Errorf("failed to requeue failed recipients: %w", err)
 	}
@@ -1160,6 +1185,7 @@ func (s *BroadcastService) RetryFailedRecipients(ctx context.Context, request *d
 		"broadcast_id": request.ID,
 		"workspace_id": request.WorkspaceID,
 		"requeued":     requeued,
+		"left_failed":  leftFailed,
 	}).Info("Requeued failed broadcast recipients")
 
 	return requeued, nil

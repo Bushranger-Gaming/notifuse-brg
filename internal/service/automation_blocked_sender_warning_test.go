@@ -309,3 +309,69 @@ func TestEmailNodeExecutor_NodeNamesAnIntegrationThatCannotSendMarketing(t *test
 		assert.Empty(t, *warnings)
 	})
 }
+
+// Every queue row records the sender it was queued with, so a retry-style decision knows who owned
+// its From even when the step chose no sender and the row carries the template's. SenderID, the
+// override the worker holds the row to, is unchanged.
+func TestEmailNodeExecutor_RecordsTheSenderTheRowWasQueuedWith(t *testing.T) {
+	tests := []struct {
+		name         string
+		templateSend string
+		config       map[string]interface{}
+		wantResolved string
+		wantOverride string
+		wantFrom     string
+		wantIntegr   string
+	}{
+		{"a step's sender", "sender1", map[string]interface{}{"template_id": "tpl123", "sender_id": "sender-second"}, "sender-second", "sender-second", "second@example.com", "second-integration"},
+		{"the template's sender, with no override", "sender-second", map[string]interface{}{"template_id": "tpl123"}, "sender-second", "", "second@example.com", "second-integration"},
+		{"the template's sender of the marketing integration", "sender1", map[string]interface{}{"template_id": "tpl123"}, "sender1", "", "sender@example.com", "integration123"},
+		{"the default sender, when the template names none", "", map[string]interface{}{"template_id": "tpl123"}, "sender1", "", "sender@example.com", "integration123"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			workspace := createTestWorkspaceWithEmailProvider()
+			workspace.Integrations = append(workspace.Integrations, domain.Integration{
+				ID: "second-integration", Name: "Second", Type: domain.IntegrationTypeEmail,
+				EmailProvider: domain.EmailProvider{
+					Kind:    domain.EmailProviderKindSMTP,
+					Senders: []domain.EmailSender{{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true}},
+				},
+			})
+			template := createTestTemplate()
+			template.Email.SenderID = tt.templateSend
+
+			mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+			mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(workspace, nil)
+			mockTemplateRepo := mocks.NewMockTemplateRepository(ctrl)
+			mockTemplateRepo.EXPECT().GetTemplateByID(gomock.Any(), "ws1", "tpl123", int64(0)).Return(template, nil)
+			mockListRepo := mocks.NewMockListRepository(ctrl)
+			mockListRepo.EXPECT().GetListByID(gomock.Any(), "ws1", "list1").Return(&domain.List{ID: "list1", Name: "Test List"}, nil)
+			mockEmailQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+			mockEmailQueueRepo.EXPECT().Enqueue(gomock.Any(), "ws1", gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry) error {
+					require.Len(t, entries, 1)
+					assert.Equal(t, tt.wantResolved, entries[0].Payload.ResolvedSenderID)
+					assert.Equal(t, tt.wantOverride, entries[0].Payload.SenderID)
+					assert.Equal(t, tt.wantFrom, entries[0].Payload.FromAddress)
+					assert.Equal(t, tt.wantIntegr, entries[0].IntegrationID)
+					return nil
+				})
+
+			executor := NewEmailNodeExecutor(mockEmailQueueRepo, mockTemplateRepo, mockWorkspaceRepo, mockListRepo,
+				mocks.NewMockContactListRepository(ctrl), "https://api.example.com", setupMockLoggerForNodeExecutor(ctrl))
+
+			_, err := executor.Execute(context.Background(), NodeExecutionParams{
+				WorkspaceID: "ws1",
+				Node:        &domain.AutomationNode{ID: "email_node1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: tt.config},
+				Contact:     &domain.ContactAutomation{ID: "ca1", ContactEmail: "recipient@example.com"},
+				ContactData: &domain.Contact{Email: "recipient@example.com"},
+				Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+			})
+			require.NoError(t, err)
+		})
+	}
+}

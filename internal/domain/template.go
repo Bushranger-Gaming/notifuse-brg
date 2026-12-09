@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -211,6 +212,30 @@ type Template struct {
 	CreatedAt       time.Time                      `json:"created_at"`
 	UpdatedAt       time.Time                      `json:"updated_at"`
 	DeletedAt       *time.Time                     `json:"deleted_at,omitempty"`
+}
+
+// EmailSenderIDs lists the senders the template names today, the default email's first and then
+// those of its translations, each once. A send resolves one of them with the language of its
+// recipient, so a row compiled from the template carries the From of any of them.
+func (t *Template) EmailSenderIDs() []string {
+	var ids []string
+	seen := map[string]bool{"": true}
+	add := func(content *EmailTemplate) {
+		if content != nil && !seen[content.SenderID] {
+			seen[content.SenderID] = true
+			ids = append(ids, content.SenderID)
+		}
+	}
+	add(t.Email)
+	languages := make([]string, 0, len(t.Translations))
+	for language := range t.Translations {
+		languages = append(languages, language)
+	}
+	sort.Strings(languages)
+	for _, language := range languages {
+		add(t.Translations[language].Email)
+	}
+	return ids
 }
 
 // ResolveEmailContent returns the EmailTemplate for the given contact language.

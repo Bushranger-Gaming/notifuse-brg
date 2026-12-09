@@ -457,6 +457,7 @@ func (s *queueMessageSender) buildQueueEntry(
 			FromAddress:        sender.Email,
 			FromName:           sender.Name,
 			SenderID:           senderID,
+			ResolvedSenderID:   sender.ID,
 			Subject:            subject,
 			HTMLContent:        htmlContent,
 			RateLimitPerMinute: emailProvider.RateLimitPerMinute,

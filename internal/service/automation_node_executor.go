@@ -482,6 +482,7 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 			FromAddress:         sender.Email,
 			FromName:            sender.Name,
 			SenderID:            nodeSenderID,
+			ResolvedSenderID:    sender.ID,
 			Subject:             subject,
 			HTMLContent:         htmlContent,
 			RateLimitPerMinute:  emailProvider.RateLimitPerMinute,
