@@ -149,6 +149,12 @@ func TestWorkspaceService_UpdateIntegration_StoresSenderRouteAndPurpose(t *testi
 			got := saved.GetIntegrationByID(integrationID)
 			require.NotNil(t, got)
 			assert.Equal(t, tc.want, got.EmailProvider.Senders)
+			// Saving the senders' notes must not cost the integration its credential or its rate: the
+			// incoming provider carried no password, so the stored one has to be kept.
+			require.NotNil(t, got.EmailProvider.SMTP)
+			assert.Equal(t, "STORED", got.EmailProvider.SMTP.EncryptedPassword)
+			assert.Equal(t, "smtp.example.com", got.EmailProvider.SMTP.Host)
+			assert.Equal(t, 25, got.EmailProvider.RateLimitPerMinute)
 		})
 	}
 }
