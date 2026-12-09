@@ -21,6 +21,7 @@ import { TemplatesPage } from "./pages/TemplatesPage";
 import { BroadcastsPage } from "./pages/BroadcastsPage";
 import { AutomationsPage } from "./pages/AutomationsPage";
 import { TransactionalNotificationsPage } from "./pages/TransactionalNotificationsPage";
+import { listPageText, listPageTags } from "./utils/listPageSearch";
 import { LogsPage } from "./pages/LogsPage";
 import { DeliverabilityPage } from "./pages/DeliverabilityPage";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
@@ -113,30 +114,6 @@ export interface TransactionalSearch {
   q?: string;
   tags?: string[];
 }
-
-// Coerce a query param to a clean string or undefined so a hand-written or
-// shared URL can never feed a non-string into a page. Shared by the four list
-// pages' search schemas.
-const listPageText = (value: unknown): string | undefined => {
-  const single = Array.isArray(value) ? value[0] : value;
-  if (typeof single !== "string") return undefined;
-  const trimmed = single.trim();
-  return trimmed === "" ? undefined : trimmed;
-};
-
-// Coerce a query param to a clean tag list: repeated values or a single value,
-// trimmed, empties dropped, undefined when nothing is left.
-const listPageTags = (value: unknown): string[] | undefined => {
-  const values = Array.isArray(value)
-    ? value
-    : value === undefined || value === null
-      ? []
-      : [value];
-  const cleaned = values
-    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
-    .map((v) => v.trim());
-  return cleaned.length > 0 ? cleaned : undefined;
-};
 
 // The automations page's list state, so a filtered view can be shared as a link.
 export interface AutomationsSearch {

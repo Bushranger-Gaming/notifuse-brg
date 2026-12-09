@@ -35,7 +35,15 @@ vi.mock('@fortawesome/react-fontawesome', () => ({
 }))
 
 // Keep the page render shallow: these children play no part in deleting a list.
-vi.mock('../components/lists/ListDrawer', () => ({ CreateListDrawer: () => null }))
+// The drawer is rendered for the create button and for every list; it records the
+// category suggestions each one is offered.
+const drawerCategories = vi.hoisted(() => [] as string[][])
+vi.mock('../components/lists/ListDrawer', () => ({
+  CreateListDrawer: ({ categories }: { categories?: string[] }) => {
+    drawerCategories.push(categories ?? [])
+    return null
+  }
+}))
 vi.mock('../components/lists/ImportContactsToListButton', () => ({
   ImportContactsToListButton: () => null
 }))
@@ -240,6 +248,29 @@ describe('ListsPage filters', () => {
       expect(
         screen.getByText(id === 'newsletter' ? 'Newsletter' : 'Internal alerts')
       ).toBeInTheDocument()
+    }
+  })
+
+  // Two lists filed under the same category must offer it once.
+  it('offers each existing category once to the drawers', async () => {
+    drawerCategories.length = 0
+    vi.mocked(listsApi.list).mockResolvedValue({
+      lists: ['a', 'b', 'c'].map((id, index) => ({
+        id,
+        name: `List ${id}`,
+        is_double_optin: false,
+        is_public: true,
+        category: index < 2 ? 'promo' : 'alerts',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z'
+      }))
+    })
+    renderPage()
+
+    await screen.findByText('List a')
+    expect(drawerCategories.length).toBeGreaterThan(0)
+    for (const categories of drawerCategories.filter((c) => c.length > 0)) {
+      expect(categories).toEqual(['alerts', 'promo'])
     }
   })
 

@@ -314,9 +314,10 @@ export function ListsPage() {
     })
   }, [data?.lists, q, categoryFilter, tagsFilter, visibilityFilter])
 
-  const categorySuggestions = (data?.lists || [])
-    .map((list) => list.category || '')
-    .filter((category) => category !== '')
+  // Each existing category once, whatever number of lists share it.
+  const categorySuggestions = Array.from(
+    new Set((data?.lists || []).map((list) => list.category || '').filter((category) => category !== ''))
+  ).sort()
 
   if (!workspace) {
     return <div>{t`Loading...`}</div>
