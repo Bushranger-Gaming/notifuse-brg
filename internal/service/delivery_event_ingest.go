@@ -22,8 +22,9 @@ import (
 // to be matched by recipient address.
 const deliveryEventWindow = 72 * time.Hour
 
-// deliveryEventCandidates caps how many messages of one address's window are read.
-// More than this to one address inside three days is a loop, not a mailbox.
+// deliveryEventCandidates caps how many messages of one address's window from the
+// event's sender are read: the query filters by sender before it caps. More than
+// this from one sender to one address inside three days is a loop, not a mailbox.
 const deliveryEventCandidates = 50
 
 // deliveryEventIntegrationID names the not-integration the ingested events arrive
@@ -276,7 +277,11 @@ func (s *InboundWebhookEventService) matchDeliveryEvents(ctx context.Context, wo
 		if p.reported.SentFrom == "" {
 			continue
 		}
-		lookups = append(lookups, domain.MessageWindowLookup{Email: p.reported.ContactEmail, NotAfter: p.reported.EventTime})
+		// The sender goes down to the query: its cap of candidates per address
+		// must count this sender's messages only, not every sender's.
+		lookups = append(lookups, domain.MessageWindowLookup{
+			Email: p.reported.ContactEmail, NotAfter: p.reported.EventTime, SentFrom: p.reported.SentFrom,
+		})
 		lookupIndexes = append(lookupIndexes, i)
 	}
 	candidates := make([][]*domain.MessageHistory, len(byAddress))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -201,7 +202,7 @@ func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
 		}
 		f.messageHistory.EXPECT().
 			FindRecentMessagesSentToBatch(gomock.Any(), ingestWorkspaceID,
-				[]domain.MessageWindowLookup{{Email: "player@example.com", NotAfter: f.now}}, 72*time.Hour, 50).
+				[]domain.MessageWindowLookup{{Email: "player@example.com", NotAfter: f.now, SentFrom: "news@kangapokies1.com"}}, 72*time.Hour, 50).
 			Return([][]*domain.MessageHistory{{fromOther, fromOurs}}, nil)
 		f.storeEventsReturning(nil)
 		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
@@ -214,6 +215,58 @@ func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
 
 		e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
 		e.SentFrom = "news@kangapokies1.com"
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+		require.NoError(t, err)
+		assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+	})
+
+	t.Run("a sender's message past the first 50 of the window is still found", func(t *testing.T) {
+		// The repository's cap of 50 messages per address must count only the
+		// sender's own messages: 50 newer sends from another sender must not push
+		// this one out of the window the event is matched in. The stand-in below
+		// keeps the repository's contract (filter by SentFrom, then cap, newest
+		// first), so the service has to hand the sender down to get the match.
+		f := newIngestFixture(t, ingestMember())
+		f.noStoredEvents()
+		var window []*domain.MessageHistory
+		for i := 0; i < 50; i++ {
+			window = append(window, &domain.MessageHistory{
+				ID: fmt.Sprintf("msg-b-%02d", i), ContactEmail: "player@example.com",
+				SentAt:         sentAgo(time.Duration(i+1) * time.Minute),
+				ChannelOptions: &domain.ChannelOptions{FromAddress: "b@other.example"},
+			})
+		}
+		window = append(window, &domain.MessageHistory{
+			ID: "msg-a", ContactEmail: "player@example.com", SentAt: sentAgo(2 * time.Hour),
+			ChannelOptions: &domain.ChannelOptions{FromAddress: "A@Example.com"},
+		})
+		f.messageHistory.EXPECT().
+			FindRecentMessagesSentToBatch(gomock.Any(), ingestWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, lookups []domain.MessageWindowLookup, _ time.Duration, limit int) ([][]*domain.MessageHistory, error) {
+				out := make([][]*domain.MessageHistory, len(lookups))
+				for i, lookup := range lookups {
+					for _, m := range window {
+						if lookup.SentFrom != "" && !strings.EqualFold(m.ChannelOptions.FromAddress, lookup.SentFrom) {
+							continue
+						}
+						if len(out[i]) < limit {
+							out[i] = append(out[i], m)
+						}
+					}
+				}
+				return out, nil
+			})
+		f.storeEventsReturning(nil)
+		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+				require.Len(t, updates, 1)
+				assert.Equal(t, "msg-a", updates[0].ID)
+				return nil
+			})
+		f.markEffectsApplied()
+
+		e := event(domain.DeliveryEventDelivered, "player@example.com", f.now)
+		e.SentFrom = "a@example.com"
 		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 		require.NoError(t, err)
 		assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
@@ -259,8 +312,8 @@ func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
 
 		f.messageHistory.EXPECT().FindRecentMessagesSentToBatch(gomock.Any(), ingestWorkspaceID,
 			[]domain.MessageWindowLookup{
-				{Email: "one@example.com", NotAfter: one.EventTime},
-				{Email: "two@example.com", NotAfter: two.EventTime},
+				{Email: "one@example.com", NotAfter: one.EventTime, SentFrom: "one@sender.example"},
+				{Email: "two@example.com", NotAfter: two.EventTime, SentFrom: "two@sender.example"},
 			}, deliveryEventWindow, deliveryEventCandidates).
 			Return([][]*domain.MessageHistory{
 				{{ID: "msg-one", ContactEmail: one.ContactEmail, ChannelOptions: &domain.ChannelOptions{FromAddress: one.SentFrom}}},

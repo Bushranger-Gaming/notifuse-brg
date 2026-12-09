@@ -167,9 +167,12 @@ type LinkClickStats struct {
 
 // MessageWindowLookup pairs the address a delivery event reports with the
 // moment it happened: the window of the messages that may match it ends there.
+// SentFrom, when set, restricts the window to messages sent from that address
+// (compared case-insensitively); empty reads every sender's messages.
 type MessageWindowLookup struct {
 	Email    string
 	NotAfter time.Time
+	SentFrom string
 }
 
 // MessageHistoryRepository defines methods for message history persistence

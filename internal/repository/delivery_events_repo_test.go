@@ -32,12 +32,18 @@ func TestMessageHistoryRepository_FindRecentMessagesSentToBatch(t *testing.T) {
 			AddRow(1, "msg-new", "player@example.com", notAfter.Add(-time.Hour), "News@Example.com").
 			AddRow(1, "msg-old", "player@example.com", notAfter.Add(-30*time.Hour), nil).
 			AddRow(2, "msg-two", "second@example.com", notAfter.Add(-2*time.Hour), "other@example.net")
-		mock.ExpectQuery(`FROM unnest\(\$1::text\[\], \$2::timestamptz\[\]\) WITH ORDINALITY`).
-			WithArgs(`{"player@example.com","second@example.com"}`, sqlmock.AnyArg(), "DELETED_EMAIL", float64(72*60*60), 50).
+		// The sender filter sits inside the per-address subquery, before its ORDER
+		// BY and LIMIT: a cap applied first would count other senders' messages.
+		mock.ExpectQuery(`FROM unnest\(\$1::text\[\], \$2::timestamptz\[\], \$3::text\[\]\) WITH ORDINALITY`+
+			`.*WHERE contact_email = w\.email`+
+			`.*lower\(btrim\(channel_options->>'from_address'\)\) = lower\(btrim\(w\.sent_from\)\)`+
+			`.*ORDER BY sent_at DESC, id DESC LIMIT \$6 \) mh ON true`).
+			WithArgs(`{"player@example.com","second@example.com"}`, sqlmock.AnyArg(), `{"News@Example.com",""}`,
+				"DELETED_EMAIL", float64(72*60*60), 50).
 			WillReturnRows(rows)
 
 		messages, err := repo.FindRecentMessagesSentToBatch(ctx, ws, []domain.MessageWindowLookup{
-			{Email: "Player@Example.com", NotAfter: notAfter},
+			{Email: "Player@Example.com", NotAfter: notAfter, SentFrom: " News@Example.com "},
 			{Email: "second@example.com", NotAfter: notAfter},
 		}, 72*time.Hour, 50)
 		require.NoError(t, err)
