@@ -788,6 +788,21 @@ describe('UpsertBroadcastDrawer classification', () => {
     expect(updatePayload().tags).toEqual(['q4', 'vip'])
   })
 
+  // The server keeps the stored category when an update names none, so clearing the
+  // field has to say so: an undefined value is dropped from the JSON and the category
+  // the operator just cleared would come back.
+  it('sends an empty category when the operator clears it on an edit', async () => {
+    await openEditDrawer(makeBroadcast({ category: 'promo', tags: ['q4'] }))
+
+    // The clear icon makes the field undefined (typing the text away makes it '').
+    await userEvent.click(document.querySelector('.ant-select-clear') as HTMLElement)
+    await save()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(updatePayload().category).toBe('')
+    expect(updatePayload().tags).toEqual(['q4'])
+  })
+
   it('creates a broadcast without a classification', async () => {
     renderDrawer(<UpsertBroadcastDrawer workspace={workspace} lists={lists} />)
     await userEvent.click(screen.getByRole('button', { name: /Create Broadcast/i }))

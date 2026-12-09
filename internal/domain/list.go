@@ -24,8 +24,8 @@ type List struct {
 	IsPublic            bool               `json:"is_public" db:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
-	Category            string             `json:"category"` // free-form grouping on the list page; empty means none
-	Tags                []string           `json:"tags"`     // lowercase labels, normalised on save (see NormalizeTags)
+	Category            string             `json:"category,omitempty"` // free-form grouping on the list page; empty means none
+	Tags                []string           `json:"tags,omitempty"`     // lowercase labels, normalised on save (see NormalizeTags)
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 	DeletedAt           *time.Time         `json:"-" db:"deleted_at"`
@@ -48,6 +48,17 @@ func (l *List) CategorySpecified() bool {
 // specified (it clears the tags).
 func (l *List) TagsSpecified() bool {
 	return !l.tagsOmitted
+}
+
+// PublicView returns a copy of the list for a player-facing response. The category
+// and tags are the operator's own filing ("churn-risk", "vip-whales") and are left
+// out, so the keys are not on the wire at all (they are omitted when empty). The
+// receiver is not modified: the stored row is shared with the repository's callers.
+func (l *List) PublicView() *List {
+	view := *l
+	view.Category = ""
+	view.Tags = nil
+	return &view
 }
 
 // Validate performs validation on the list fields

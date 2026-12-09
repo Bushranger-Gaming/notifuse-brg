@@ -76,7 +76,8 @@ describe('CreateListDrawer category and tags', () => {
     renderDrawer(makeList({ category: 'promo', tags: ['vip'] }))
     await userEvent.click(screen.getByRole('button', { name: /Edit List/i }))
 
-    await userEvent.clear(screen.getByRole('combobox', { name: 'Category' }))
+    // The clear icon makes the field undefined (typing the text away makes it '').
+    await userEvent.click(document.querySelector('.ant-select-clear') as HTMLElement)
     // The tag is removed through its own remove control.
     const remove = document.querySelector('.ant-select-selection-item-remove') as HTMLElement
     await userEvent.click(remove)
