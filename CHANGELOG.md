@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [48.6] - 2026-12-09
+
+- **Fix**: A queued email's message history now records as its `created_at` and `sent_at` the moment it is handed to the provider (its first attempt), not the moment it was queued, so the Logs page and the flow stats show a send when it happens instead of hours in the past with a long queue.
+
 ## [48.5] - 2026-12-09
 
 - **Feature**: A SendGrid email integration can send through a SendGrid-compatible API of its own: its settings take an `api_domain` (`sg.example.com`), and its mail then goes to `https://` plus that domain with the same SendGrid path (`/v3/mail/send`) and the same `Authorization: Bearer` key. Webhooks are never registered, read or removed on such a domain (its owner reports events another way): registering answers "not registered" without calling it. When the API refuses a call, the error now carries its answer (up to 300 bytes on one line) after the status code, so a refused send says why, for example an unauthorised from address. An integration without a domain sends to `api.sendgrid.com` exactly as before. Only the domain is set: the scheme is always https, and a domain pasted as `https://sg.example.com/` — with scheme, upper case or trailing slashes — is normalized to `sg.example.com` when saved. A domain that is not a hostname (a single label without a dot, an `http://` scheme, a path, a query, user info, a space) is refused with a 400 naming the value; a port may follow (`sg.example.com:8443`). The domain lives in the integration's settings document, so no migration is needed, and the console's integration form shows it as an optional field beside the API key. Integrations saved before the field existed load and send unchanged.

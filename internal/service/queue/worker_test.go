@@ -1136,6 +1136,73 @@ func TestEmailQueueWorker_ProcessEntry_StoresTemplateDataInMessageHistory(t *tes
 	processOne(worker, workspace, entry)
 }
 
+// The history row is dated when the email is handed to the provider, not when it was
+// queued: with a long queue, the queue time is hours in the past and the Logs page would
+// show every send far below the newer rows, as if nothing was going out.
+func TestEmailQueueWorker_ProcessEntry_MessageHistoryDatedAtSendTime(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	mockEmailService := mocks.NewMockEmailServiceInterface(ctrl)
+	mockMessageHistoryRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+	mockLogger.EXPECT().WithFields(gomock.Any()).Return(mockLogger).AnyTimes()
+	mockLogger.EXPECT().Debug(gomock.Any()).AnyTimes()
+
+	workspaceID, integrationID, entryID := "ws-1", "int-1", "entry-1"
+	workspace := &domain.Workspace{
+		ID:       workspaceID,
+		Settings: domain.WorkspaceSettings{SecretKey: "secret"},
+		Integrations: []domain.Integration{{
+			ID:            integrationID,
+			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 100, Senders: fixtureSenders},
+		}},
+	}
+	queuedTwoHoursAgo := time.Now().UTC().Add(-2 * time.Hour)
+	entry := &domain.EmailQueueEntry{
+		ID: entryID, Status: domain.EmailQueueStatusPending,
+		SourceType: domain.EmailQueueSourceBroadcast, SourceID: "broadcast-1",
+		IntegrationID: integrationID, ProviderKind: domain.EmailProviderKindSMTP,
+		ContactEmail: "test@example.com", MessageID: "msg-1", TemplateID: "tpl-1",
+		CreatedAt: queuedTwoHoursAgo,
+		Payload: domain.EmailQueuePayload{
+			FromAddress: "hello@example.com", FromName: "Hello", Subject: "Hi",
+			HTMLContent: "<p>Hi</p>", RateLimitPerMinute: 100, TemplateVersion: 1,
+		},
+		MaxAttempts: 3,
+	}
+
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
+	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
+
+	before := time.Now().UTC()
+	var stored *domain.MessageHistory
+	mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _, _ string, msg *domain.MessageHistory) error {
+			stored = msg
+			return nil
+		}).AnyTimes()
+	mockQueueRepo.EXPECT().MarkAsSent(gomock.Any(), workspaceID, entryID).Return(nil)
+
+	worker := NewEmailQueueWorker(mockQueueRepo, mockWorkspaceRepo, mockEmailService, mockMessageHistoryRepo, DefaultWorkerConfig(), mockLogger)
+	worker.initContexts(context.Background())
+	processOne(worker, workspace, entry)
+
+	if assert.NotNil(t, stored, "a sent email must upsert a message history row") {
+		for name, got := range map[string]time.Time{
+			"SentAt":    stored.SentAt,
+			"CreatedAt": stored.CreatedAt,
+		} {
+			assert.WithinDuration(t, time.Now().UTC(), got, 5*time.Second,
+				"%s must be the moment of the send (within a few seconds of %s..now), not the queue time", name, before.Format(time.RFC3339))
+			assert.NotEqual(t, queuedTwoHoursAgo, got, "%s must not be the queue entry's CreatedAt", name)
+			assert.True(t, got.After(before.Add(-time.Second)), "%s must be close to now, got %s (queued %s)", name, got, queuedTwoHoursAgo)
+		}
+	}
+}
+
 // An automation email is sent for the automation's list. Its message_history row must
 // record that list, because the complaint/bounce trigger acts only when list_id is set.
 func TestEmailQueueWorker_ProcessEntry_AutomationListIDInMessageHistory(t *testing.T) {

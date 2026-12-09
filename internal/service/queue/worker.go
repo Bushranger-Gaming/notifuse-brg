@@ -1371,9 +1371,13 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 		TemplateVersion: int64(entry.Payload.TemplateVersion),
 		Channel:         "email",
 		MessageData:     domain.MessageData{Data: entry.Payload.TemplateData}, // Include template data for logging
-		SentAt:          entry.CreatedAt,                                      // Use queue entry creation time (stable across retries)
-		CreatedAt:       entry.CreatedAt,
-		UpdatedAt:       now,
+		// The moment the email is handed to the provider, not the moment it was queued:
+		// the first write (the pre-send upsert just before the provider call) fixes the
+		// time, and the repository's ON CONFLICT clause does not update sent_at or
+		// created_at, so retries keep the first attempt's time.
+		SentAt:    now,
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 	message.ChannelOptions = entry.Payload.EmailOptions.ToChannelOptions()
 	if message.ChannelOptions == nil {
