@@ -271,6 +271,15 @@ type InboundWebhookEventServiceInterface interface {
 
 	// ListEvents retrieves all inbound webhook events for a workspace
 	ListEvents(ctx context.Context, workspaceID string, params InboundWebhookEventListParams) (*InboundWebhookEventListResult, error)
+
+	// IngestDeliveryEvents applies a batch of provider delivery events reported
+	// by the external sync job (see DeliveryEventIngest): each event is matched
+	// to a sent message, stored in inbound_webhook_events idempotently on its
+	// provider_event_id, and takes the same effects a built-in provider webhook
+	// of that event type takes. Unmatched events are counted, never guessed.
+	// The caller needs lists write and contacts write: the effects are writes
+	// to contacts and their list subscriptions.
+	IngestDeliveryEvents(ctx context.Context, workspaceID string, events []DeliveryEventIngest) (*DeliveryEventCounts, error)
 }
 
 // InboundWebhookEventRepository is the interface for inbound webhook event operations
@@ -292,6 +301,23 @@ type InboundWebhookEventRepository interface {
 	// facts about deliverability, not contact data, so the address and the raw
 	// payload are cleared and the rows stay.
 	DeleteForEmail(ctx context.Context, workspaceID, email string) error
+
+	// StoreEventsReturningInserted stores events like StoreEvents and reports
+	// which of their ids were newly inserted. An event that conflicts — a
+	// replayed ingest event on the primary key, a retried reply on the dedup
+	// index — returns no row and is reported absent, so exactly one of two
+	// concurrent callers of a batch learns it won and applies the effects.
+	StoreEventsReturningInserted(ctx context.Context, workspaceID string, events []*InboundWebhookEvent) (map[string]bool, error)
+
+	// GetEventsByIDs returns the stored events named by ids that exist, so an
+	// ingest can tell a replayed provider event from a new one and read back
+	// whether the replayed one's effects were applied.
+	GetEventsByIDs(ctx context.Context, workspaceID string, ids []string) (map[string]*InboundWebhookEvent, error)
+
+	// MarkDeliveryEventEffectsApplied sets the effects_applied marker in the
+	// stored payload of the named ingested delivery events, so a replay knows
+	// their effects landed and must not apply them again.
+	MarkDeliveryEventEffectsApplied(ctx context.Context, workspaceID string, ids []string) error
 
 	// CountConsecutiveSoftBounces returns, for each given recipient email, the
 	// number of countable soft-bounce events recorded since that email's last

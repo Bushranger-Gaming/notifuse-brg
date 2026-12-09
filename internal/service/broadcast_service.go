@@ -143,21 +143,26 @@ func (s *BroadcastService) CreateBroadcast(ctx context.Context, request *domain.
 }
 
 // validateVariationSenders checks that the sender a variation overrides its template's with
-// exists on the workspace's marketing email provider. The workspace is read only when a
-// variation carries a sender, so broadcasts that never choose one cost no extra lookup.
+// is usable: it exists on the workspace's marketing email provider, or on another email
+// integration of the workspace, which the send is then routed through. The workspace is
+// read only when a variation carries a sender, so broadcasts that never choose one cost no
+// extra lookup.
 func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspaceID string, variations []domain.BroadcastVariation) error {
+	var workspace *domain.Workspace
 	var emailProvider *domain.EmailProvider
+	var integrationID string
 	for i, variation := range variations {
 		if variation.SenderID == "" {
 			continue
 		}
 
-		if emailProvider == nil {
-			workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+		if workspace == nil {
+			var err error
+			workspace, err = s.workspaceRepo.GetByID(ctx, workspaceID)
 			if err != nil {
 				return fmt.Errorf("failed to get workspace: %w", err)
 			}
-			emailProvider, err = workspace.GetEmailProvider(true)
+			emailProvider, integrationID, err = workspace.GetEmailProviderWithIntegrationID(true)
 			if err != nil {
 				return domain.NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))
 			}
@@ -166,8 +171,14 @@ func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspa
 			}
 		}
 
-		if _, err := emailProvider.ResolveSender(variation.SenderID, ""); err != nil {
+		// The send goes out through the integration that owns the sender, which may be
+		// another email integration of the workspace than the marketing one.
+		route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, variation.SenderID, "")
+		if err != nil {
 			return domain.NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))
+		}
+		if route.Blocked {
+			return domain.NewValidationError(fmt.Sprintf("variation %d: sender %s is on an integration that cannot send marketing email", i+1, variation.SenderID))
 		}
 	}
 	return nil
@@ -1129,13 +1140,43 @@ func (s *BroadcastService) RetryFailedRecipients(ctx context.Context, request *d
 		}
 	}
 
-	// Rebind the requeued rows to the marketing provider as it stands now. They carry
-	// the integration they were enqueued with, and the reason a retry is being asked
-	// for is often that the old provider is the thing that broke — swapping it out is
-	// the fix, and without this the retry would go straight back to an integration
-	// that may no longer exist, spend all three fresh attempts on
-	// "integration not found" and abandon the recipients a second time.
-	requeued, err := s.emailQueueRepo.ResetTerminallyFailedBySource(ctx, request.WorkspaceID, domain.EmailQueueSourceBroadcast, request.ID, integrationID)
+	// A row carries the integration it was enqueued with and the From of the sender it was
+	// queued with, and only the integration that owns that address may send as it. A row
+	// stays where it is while that integration still exists, can serve marketing sends and
+	// has the From. The reason a retry is being asked for is often that the old provider is
+	// the thing that broke — swapping it out is the fix, and a row whose integration is
+	// gone would otherwise go straight back to it, spend all three fresh attempts on
+	// "integration not found" and abandon the recipient a second time. Such a row goes to the
+	// integration that owns its sender now, or to the marketing integration when that has
+	// the From; a row nothing owns stays failed instead of going out as an address no
+	// connection of the workspace owns.
+	routes, err := s.emailQueueRepo.ListTerminallyFailedRoutes(ctx, request.WorkspaceID, domain.EmailQueueSourceBroadcast, request.ID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to read failed recipients: %w", err)
+	}
+	templateSenders := map[string][]string{}
+	var leftFailed int64
+	for i := range routes {
+		route := routes[i]
+		target, ok := workspace.RetryIntegration(emailProvider, integrationID, route, func() []string {
+			if senders, read := templateSenders[route.TemplateID]; read {
+				return senders
+			}
+			var senders []string
+			if template, tplErr := s.templateSvc.GetTemplateByID(ctx, request.WorkspaceID, route.TemplateID, 0); tplErr == nil && template != nil {
+				senders = template.EmailSenderIDs()
+			}
+			templateSenders[route.TemplateID] = senders
+			return senders
+		})
+		if !ok {
+			leftFailed += route.Count
+			continue
+		}
+		routes[i].TargetIntegrationID = target
+	}
+
+	requeued, err := s.emailQueueRepo.ResetTerminallyFailedBySource(ctx, request.WorkspaceID, domain.EmailQueueSourceBroadcast, request.ID, routes)
 	if err != nil {
 		return 0, fmt.Errorf("failed to requeue failed recipients: %w", err)
 	}
@@ -1144,6 +1185,7 @@ func (s *BroadcastService) RetryFailedRecipients(ctx context.Context, request *d
 		"broadcast_id": request.ID,
 		"workspace_id": request.WorkspaceID,
 		"requeued":     requeued,
+		"left_failed":  leftFailed,
 	}).Info("Requeued failed broadcast recipients")
 
 	return requeued, nil
@@ -1251,11 +1293,28 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		return fmt.Errorf("email content not available after language resolution")
 	}
 
-	emailSender, err := emailProvider.ResolveSender(variation.SenderID, emailContent.SenderID)
+	// The test send goes out as the broadcast does: through the integration that owns the
+	// sender it uses, which may be another email integration than the marketing one.
+	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, variation.SenderID, emailContent.SenderID)
 	if err != nil {
 		s.logger.Error("Failed to get sender for broadcast")
 		return fmt.Errorf("failed to get sender for broadcast: %w", err)
 	}
+	if route.Blocked {
+		// One operator action, so it is logged as it happens; the sender it names is the
+		// one the variation chose, or the template's own when the variation chose none
+		blockedSenderID := variation.SenderID
+		if blockedSenderID == "" {
+			blockedSenderID = emailContent.SenderID
+		}
+		s.logger.WithFields(map[string]interface{}{
+			"broadcast_id": request.BroadcastID,
+			"workspace_id": request.WorkspaceID,
+			"sender_id":    blockedSenderID,
+		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+	}
+	emailSender := route.Sender
+	emailProvider, integrationID = route.Provider, route.IntegrationID
 
 	messageID := uuid.New().String()
 
@@ -1398,6 +1457,7 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+	message.ChannelOptions = &domain.ChannelOptions{FromAddress: emailSender.Email}
 	message.OpensTracked, message.ClicksTracked = decision.TrackedFlags()
 
 	// Record message in history

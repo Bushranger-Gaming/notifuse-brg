@@ -1335,6 +1335,8 @@ func (o *BroadcastOrchestrator) Process(ctx context.Context, task *domain.Task, 
 			emailProvider,
 			processTimeoutAt,
 			workspace.Settings.DefaultLanguage,
+			// The queue rows are routed to the integration that owns each send's sender
+			workspace,
 		)
 
 		// Handle errors during sending

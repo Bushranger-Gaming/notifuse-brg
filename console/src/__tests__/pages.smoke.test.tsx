@@ -302,6 +302,7 @@ import { TemplatesPage } from '../pages/TemplatesPage'
 import { AutomationsPage } from '../pages/AutomationsPage'
 import { TransactionalNotificationsPage } from '../pages/TransactionalNotificationsPage'
 import { LogsPage } from '../pages/LogsPage'
+import { DeliverabilityPage } from '../pages/DeliverabilityPage'
 import { WorkspaceSettingsPage } from '../pages/WorkspaceSettingsPage'
 import { FileManagerPage } from '../pages/FileManagerPage'
 import { BlogPage } from '../pages/BlogPage'
@@ -451,6 +452,14 @@ describe('Page Smoke Tests', () => {
     it('LogsPage renders without error', async () => {
       const Wrapper = createWrapper()
       expect(() => render(<LogsPage />, { wrapper: Wrapper })).not.toThrow()
+      await waitFor(() => {
+        expect(document.body).toBeTruthy()
+      })
+    })
+
+    it('DeliverabilityPage renders without error', async () => {
+      const Wrapper = createWrapper()
+      expect(() => render(<DeliverabilityPage />, { wrapper: Wrapper })).not.toThrow()
       await waitFor(() => {
         expect(document.body).toBeTruthy()
       })

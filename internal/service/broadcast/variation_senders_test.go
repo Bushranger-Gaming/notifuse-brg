@@ -108,6 +108,56 @@ func TestCheckVariationSenders(t *testing.T) {
 		},
 	}
 
+	// A sender another email integration owns does not pause the broadcast — the send
+	// is routed to that integration — and neither does one only an integration too
+	// transactional for marketing owns: the send falls back to the default sender.
+	routingWorkspace := &domain.Workspace{
+		Settings:     domain.WorkspaceSettings{MarketingEmailProviderID: "integration-1"},
+		Integrations: domain.Integrations{
+			{ID: "integration-1", Type: domain.IntegrationTypeEmail, EmailProvider: *emailProvider},
+			{ID: "second", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+				Kind:    domain.EmailProviderKindSMTP,
+				Senders: []domain.EmailSender{{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true}},
+			}},
+			{ID: "mailjet", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+				Kind:    domain.EmailProviderKindMailjet,
+				Senders: []domain.EmailSender{{ID: "sender-mailjet", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true}},
+			}},
+		},
+	}
+	for _, tt := range []struct {
+		name       string
+		senderID   string
+		wantErr    bool
+		wantInMsg  string
+	}{
+		{name: "a sender of another integration does not pause", senderID: "sender-second"},
+		{name: "a sender only a transactional-only integration owns does not pause", senderID: "sender-mailjet"},
+		{
+			name:      "a sender no integration owns pauses",
+			senderID:  "sender-gone",
+			wantErr:   true,
+			wantInMsg: "sender-gone",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			broadcast := &domain.Broadcast{
+				ID:           "broadcast-1",
+				TestSettings: domain.BroadcastTestSettings{Variations: []domain.BroadcastVariation{{VariationName: "A", TemplateID: "tpl-a", SenderID: tt.senderID}}},
+			}
+
+			err := checkVariationSenders(broadcast, emailProvider, "integration-1", routingWorkspace)
+
+			if !tt.wantErr {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.ErrorIs(t, err, ErrBroadcastShouldPause)
+			assert.Contains(t, err.Error(), tt.wantInMsg)
+		})
+	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			broadcast := &domain.Broadcast{
@@ -116,7 +166,7 @@ func TestCheckVariationSenders(t *testing.T) {
 				WinningTemplate: tt.winningTemplate,
 			}
 
-			err := checkVariationSenders(broadcast, tt.provider)
+			err := checkVariationSenders(broadcast, tt.provider, "integration-1", &domain.Workspace{})
 
 			if tt.wantMissing == "" {
 				assert.NoError(t, err)

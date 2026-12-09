@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -211,6 +212,30 @@ type Template struct {
 	CreatedAt       time.Time                      `json:"created_at"`
 	UpdatedAt       time.Time                      `json:"updated_at"`
 	DeletedAt       *time.Time                     `json:"deleted_at,omitempty"`
+}
+
+// EmailSenderIDs lists the senders the template names today, the default email's first and then
+// those of its translations, each once. A send resolves one of them with the language of its
+// recipient, so a row compiled from the template carries the From of any of them.
+func (t *Template) EmailSenderIDs() []string {
+	var ids []string
+	seen := map[string]bool{"": true}
+	add := func(content *EmailTemplate) {
+		if content != nil && !seen[content.SenderID] {
+			seen[content.SenderID] = true
+			ids = append(ids, content.SenderID)
+		}
+	}
+	add(t.Email)
+	languages := make([]string, 0, len(t.Translations))
+	for language := range t.Translations {
+		languages = append(languages, language)
+	}
+	sort.Strings(languages)
+	for _, language := range languages {
+		add(t.Translations[language].Email)
+	}
+	return ids
 }
 
 // ResolveEmailContent returns the EmailTemplate for the given contact language.
@@ -1083,8 +1108,10 @@ func BuildTemplateData(req TemplateDataRequest) (MapOfAny, error) {
 			"name": req.ContactWithList.ListName,
 		}
 
-		// Create unsubscribe link
-		// Build unsubscribe URL query params
+		// Create unsubscribe link. It carries the list-scoped unsubscribe token
+		// (ut), never the email HMAC: the token authorizes this one list only, so
+		// the email contains no credential that opens the full preferences page or
+		// changes another list.
 		unsubscribeParams := url.Values{}
 		unsubscribeParams.Set("action", "unsubscribe")
 		unsubscribeParams.Set("lid", req.ContactWithList.ListID)
@@ -1092,19 +1119,21 @@ func BuildTemplateData(req TemplateDataRequest) (MapOfAny, error) {
 		unsubscribeParams.Set("wid", req.WorkspaceID)
 		unsubscribeParams.Set("mid", req.MessageID)
 		unsubscribeParams.Set("email", req.ContactWithList.Contact.Email)
-		unsubscribeParams.Set("email_hmac", emailHMAC)
+		unsubscribeParams.Set("ut", UnsubscribeToken(req.WorkspaceSecretKey, req.ContactWithList.Contact.Email, req.ContactWithList.ListID))
 
 		unsubscribeURL := fmt.Sprintf("%s/notification-center?%s",
 			req.TrackingSettings.Endpoint, unsubscribeParams.Encode())
 		templateData["unsubscribe_url"] = unsubscribeURL
 
-		// Build oneclick unsubscribe URL query params.
-		// email_hmac is required: the public /unsubscribe-oneclick endpoint has no
-		// bearer token, so ListService.UnsubscribeFromLists authenticates the request
-		// by verifying this HMAC against the workspace secret key (RFC 8058 one-click).
+		// Build oneclick unsubscribe URL query params. Like the in-body link it
+		// carries the list-scoped unsubscribe token (ut) instead of the email
+		// HMAC: the public /unsubscribe-oneclick endpoint has no bearer token, so
+		// ListService.UnsubscribeFromLists authenticates the request by verifying
+		// this token against the workspace secret key (RFC 8058 one-click), and it
+		// authorizes exactly this list.
 		oneclickParams := url.Values{}
 		oneclickParams.Set("email", req.ContactWithList.Contact.Email)
-		oneclickParams.Set("email_hmac", emailHMAC)
+		oneclickParams.Set("ut", UnsubscribeToken(req.WorkspaceSecretKey, req.ContactWithList.Contact.Email, req.ContactWithList.ListID))
 		oneclickParams.Set("lids", req.ContactWithList.ListID)
 		oneclickParams.Set("wid", req.WorkspaceID)
 		oneclickParams.Set("mid", req.MessageID)

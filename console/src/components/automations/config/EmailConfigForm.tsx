@@ -3,6 +3,7 @@ import { Form, Select } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import TemplateSelectorInput from '../../templates/TemplateSelectorInput'
 import { emailProviders } from '../../integrations/EmailProviders'
+import { findMarketingSender, marketingSenderOptionGroups } from '../../../utils/marketingSenders'
 import type { EmailNodeConfig } from '../../../services/api/automation'
 import type { Workspace } from '../../../services/api/types'
 
@@ -38,8 +39,14 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
   }
 
   const handleIntegrationChange = (value: string) => {
-    // A sender belongs to one provider: it only stays while the new integration lists it
-    const senderStays = getSenders(value).some((sender) => sender.id === config.sender_id)
+    // A sender belongs to one integration: when one is chosen on the node, the sender
+    // only stays while that integration lists it. Back on the workspace default, the
+    // send is routed to whatever integration owns the sender, so any sender the
+    // workspace can use stays.
+    const senderStays =
+      value === ''
+        ? findMarketingSender(workspace, config.sender_id) !== undefined
+        : getSenders(value).some((sender) => sender.id === config.sender_id)
     const { integration_id, sender_id, ...rest } = config
     void integration_id
     const next = senderStays ? { ...rest, sender_id } : rest
@@ -70,13 +77,22 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
     [workspace.integrations]
   )
 
-  const senderOptions = [
-    { value: '', label: t`Template sender` },
-    ...getSenders(config.integration_id).map((sender) => ({
-      value: sender.id,
-      label: `${sender.name} <${sender.email}>`
-    }))
-  ]
+  // A node that names no integration sends through the marketing one, and a sender
+  // of any other marketing-usable integration routes the send there — so their
+  // senders are offered too, grouped by integration. A node that names an
+  // integration sends through it: its own senders are the ones to pick from.
+  const senderOptions = (() => {
+    const templateSenderOption = { value: '', label: t`Template sender` }
+    if (config.integration_id) {
+      const senders = getSenders(config.integration_id).map((sender) => ({
+        value: sender.id,
+        label: `${sender.name} <${sender.email}>`
+      }))
+      return [templateSenderOption, ...senders]
+    }
+    const groups = marketingSenderOptionGroups(workspace, (sender) => `${sender.name} <${sender.email}>`)
+    return [templateSenderOption, ...groups]
+  })()
 
   const renderIntegrationOption = (integration: (typeof emailIntegrations)[number]) => {
     const providerKind = integration.email_provider?.kind

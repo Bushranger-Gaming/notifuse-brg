@@ -52,8 +52,9 @@ const templateSender = {
   is_default: false
 }
 
-// The transactional provider holds a sender the marketing one lacks, and the marketing one is the
-// provider every broadcast goes through
+// The transactional provider is one no marketing send may use (its kind is transactional-only)
+// and holds a sender the marketing one lacks; "Second" is another marketing-usable integration
+// with a sender of its own, which a send is routed through
 const workspaceWith = (
   marketingSenders: object[] = [defaultSender, supportSender, templateSender],
   patch: Record<string, unknown> = {}
@@ -70,7 +71,7 @@ const workspaceWith = (
         name: 'Transactional',
         type: 'email',
         email_provider: {
-          kind: 'ses',
+          kind: 'mailjet',
           senders: [
             {
               id: 'sender-transactional',
@@ -86,6 +87,22 @@ const workspaceWith = (
         name: 'Marketing',
         type: 'email',
         email_provider: { kind: 'ses', senders: marketingSenders }
+      },
+      {
+        id: 'int-second',
+        name: 'Second',
+        type: 'email',
+        email_provider: {
+          kind: 'ses',
+          senders: [
+            {
+              id: 'sender-second',
+              name: 'Second',
+              email: 'second@example.com',
+              is_default: true
+            }
+          ]
+        }
       }
     ],
     ...patch
@@ -156,10 +173,10 @@ const sendButton = (dialog: HTMLElement) =>
 
 const errorAlert = (dialog: HTMLElement) => dialog.querySelector<HTMLElement>('.ant-alert-error')
 
-// What a send is called with: the workspace, the template of the variation, the marketing
-// integration, the sender and the address
-const calledWith = (senderId: string) => [
-  ['ws-1', 'tmpl-2', 'int-marketing', senderId, 'to@example.com']
+// What a send is called with: the workspace, the template of the variation, the integration
+// that owns the sender, the sender and the address
+const calledWith = (senderId: string, integrationId = 'int-marketing') => [
+  ['ws-1', 'tmpl-2', integrationId, senderId, 'to@example.com']
 ]
 
 const defaultSenderNote =
@@ -220,11 +237,21 @@ describe('SendVariationTestModal', () => {
         from: 'Default <default@example.com>',
         senderId: 'sender-default',
         defaultNote: true
+      },
+      // A sender another marketing-usable integration owns routes the send through it
+      {
+        description: 'the override of another integration, through that integration',
+        variation: variationOf({ senderId: 'sender-second', templateSenderId: 'sender-template' }),
+        from: 'Second <second@example.com>',
+        senderId: 'sender-second',
+        integrationId: 'int-second',
+        defaultNote: false
       }
-    ])('sends the test from $description, through the marketing provider, and shows that From', async ({
+    ])('sends the test from $description, through the integration that owns the sender, and shows that From', async ({
       variation,
       from,
       senderId,
+      integrationId,
       defaultNote
     }) => {
       const { onClose } = renderModal(variation)
@@ -244,7 +271,7 @@ describe('SendVariationTestModal', () => {
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
       // The sender shown is the one sent, and the template path renders the subject itself: it is
       // handed the template, never a broadcast, so nothing is recorded in a broadcast's history
-      expect(testTemplate.mock.calls).toEqual(calledWith(senderId))
+      expect(testTemplate.mock.calls).toEqual(calledWith(senderId, integrationId))
     })
 
     // The backend falls back to the sender flagged as default only, and fails when none is flagged:

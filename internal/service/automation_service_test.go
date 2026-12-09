@@ -795,6 +795,10 @@ func TestAutomationService_EmailNodeSenders(t *testing.T) {
 					Kind:    domain.EmailProviderKindSMTP,
 					Senders: []domain.EmailSender{{ID: "sender-other", Email: "other@example.com", Name: "Other", IsDefault: true}},
 				}},
+				{ID: "mailjet", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+					Kind:    domain.EmailProviderKindMailjet,
+					Senders: []domain.EmailSender{{ID: "sender-mailjet", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true}},
+				}},
 				{ID: "supabase", Type: domain.IntegrationTypeSupabase},
 			},
 		}
@@ -836,6 +840,8 @@ func TestAutomationService_EmailNodeSenders(t *testing.T) {
 		}{
 			{"a sender of the marketing provider", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "sender_id": "sender-marketing"}},
 			{"a sender of the integration the node names", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "integration_id": "other", "sender_id": "sender-other"}},
+			// A sender another email integration owns is usable: the send is routed there
+			{"a sender of another integration on the marketing provider", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "sender_id": "sender-other"}},
 			{"an empty integration as the marketing provider", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "integration_id": "", "sender_id": "sender-marketing"}},
 			{"a node without a sender, with no workspace read", nil, map[string]interface{}{"template_id": "tpl-1"}},
 			{"a node with an empty sender, with no workspace read", nil, map[string]interface{}{"template_id": "tpl-1", "sender_id": ""}},
@@ -865,9 +871,17 @@ func TestAutomationService_EmailNodeSenders(t *testing.T) {
 			wantInMsg []string
 		}{
 			{"a sender the marketing provider does not have", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "sender_id": "sender-gone"}, []string{"node-email", "sender-gone"}},
+			// The send would fall back to the default sender at run time; a save says so instead
+			{"a sender owned only by a transactional-only integration", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "sender_id": "sender-mailjet"}, []string{"node-email", "sender-mailjet", "cannot send marketing email"}},
+			// The routing to the owning integration starts from the marketing one alone: a
+			// node that names an integration keeps resolving on it
 			{"a sender of the marketing provider on another integration", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "integration_id": "other", "sender_id": "sender-marketing"}, []string{"node-email", "sender-marketing"}},
-			{"a sender of another integration on the marketing provider", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "sender_id": "sender-other"}, []string{"node-email", "sender-other"}},
 			{"an integration the workspace does not have", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "integration_id": "missing", "sender_id": "sender-other"}, []string{"node-email", "missing"}},
+			// A node that names an integration sends through it, so a kind that cannot serve
+			// marketing sends is refused whether or not the node chooses a sender: the send
+			// would otherwise go out through it, past the rule GetEmailProviderWithIntegrationID enforces
+			{"an integration that cannot send marketing email, with a sender of it", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "integration_id": "mailjet", "sender_id": "sender-mailjet"}, []string{"node-email", "mailjet", "cannot send marketing email"}},
+			{"an integration that cannot send marketing email, with no sender", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "integration_id": "mailjet"}, []string{"node-email", "mailjet", "cannot send marketing email"}},
 			{"an integration that is not an email provider", newWorkspace("mkt"), map[string]interface{}{"template_id": "tpl-1", "integration_id": "supabase", "sender_id": "sender-other"}, []string{"node-email", "supabase"}},
 			{"a sender when no marketing provider is configured", newWorkspace(""), map[string]interface{}{"template_id": "tpl-1", "sender_id": "sender-marketing"}, []string{"node-email", "sender-marketing", "no marketing email provider"}},
 			// A value that is not a string would pass this check unread and then fail every

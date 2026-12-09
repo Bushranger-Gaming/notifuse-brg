@@ -158,7 +158,7 @@ describe('Integrations — marketing rate limit', () => {
     const item = field.closest('.ant-form-item') as HTMLElement
     expect(
       within(item).getByText(
-        "Broadcasts and automation emails are sent at up to this rate. Keep it at or below your provider's sending limit, minus your transactional traffic."
+        "Applies to the senders of this integration: broadcasts and automation emails sent from one of them go at up to this rate, each integration at its own. Keep it at or below your provider's sending limit, minus your transactional traffic."
       )
     ).toBeInTheDocument()
   })

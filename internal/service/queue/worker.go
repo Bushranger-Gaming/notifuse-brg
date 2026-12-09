@@ -924,6 +924,25 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		}
 	}
 
+	// The From of this row is the address of the sender it was queued with, and that sender
+	// belongs to the integration that owned it then. A row bound to an integration that does
+	// not have the address as a sender (a retry rebound it, the sender moved to another
+	// integration or was deleted, the integration was swapped) would still go out as the stored
+	// address, through a connection that never owned it, and look like a send from the owner.
+	// It is refused for good, as a row whose chosen sender is gone is: a retry cannot bring
+	// the sender back. A row with no From lets the provider use its own default sender, which
+	// it owns.
+	if entry.Payload.FromAddress != "" && !integration.EmailProvider.HasSenderEmail(entry.Payload.FromAddress) {
+		err := fmt.Errorf("from address %s is not a sender of integration %s: refusing to send as an address the integration does not own", entry.Payload.FromAddress, integration.ID)
+		w.handleError(workspace, entry, err, &emailerror.ClassifiedError{
+			Original:  err,
+			Type:      emailerror.ErrorTypeUnknown,
+			Provider:  string(integration.EmailProvider.Kind),
+			Retryable: false,
+		})
+		return nil
+	}
+
 	// Stop-on-reply: persist the matchable message_history row (carrying smtp_message_id)
 	// BEFORE the email physically leaves the provider, so a fast inbound reply (e.g. an
 	// auto-responder) can always resolve via GetBySMTPMessageID even if it arrives in the
@@ -1179,6 +1198,11 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 		CreatedAt:       entry.CreatedAt,
 		UpdatedAt:       now,
 	}
+	message.ChannelOptions = entry.Payload.EmailOptions.ToChannelOptions()
+	if message.ChannelOptions == nil {
+		message.ChannelOptions = &domain.ChannelOptions{}
+	}
+	message.ChannelOptions.FromAddress = entry.Payload.FromAddress
 	// What the compiled HTML carries, decided when the entry was built. An entry
 	// queued before the flags existed has neither and records NULL.
 	message.OpensTracked = entry.Payload.OpensTracked

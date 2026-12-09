@@ -49,20 +49,10 @@ func (r *inboundWebhookEventRepository) StoreEvents(ctx context.Context, workspa
 	}
 
 	// Use multi-value INSERT for maximum batch efficiency
-	baseSQL := `
-		INSERT INTO inbound_webhook_events (
-			id, type, source, integration_id, recipient_email, 
-			message_id, timestamp, raw_payload,
-			bounce_type, bounce_category, bounce_diagnostic, complaint_feedback_type,
-			created_at
-		) VALUES `
-
-	// Generate placeholders for all events
-	placeholders := make([]string, len(events))
-	now := time.Now().UTC()
-
 	// Batch size limit to avoid hitting Postgres parameter limits (max 65535 parameters)
 	const batchSize = 1000 // Each event uses 13 parameters, so ~5000 events would hit the limit
+
+	now := time.Now().UTC()
 
 	// Process in batches
 	for i := 0; i < len(events); i += batchSize {
@@ -71,38 +61,8 @@ func (r *inboundWebhookEventRepository) StoreEvents(ctx context.Context, workspa
 			end = len(events)
 		}
 
-		currentBatch := events[i:end]
-		args := make([]interface{}, 0, len(currentBatch)*13)
+		batchSQL, args := buildEventInsert(events[i:end], now, "")
 
-		// Generate placeholders and collect args for this batch
-		for j, event := range currentBatch {
-			paramOffset := j * 13
-			placeholders[j] = fmt.Sprintf("($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
-				paramOffset+1, paramOffset+2, paramOffset+3, paramOffset+4, paramOffset+5,
-				paramOffset+6, paramOffset+7, paramOffset+8, paramOffset+9, paramOffset+10,
-				paramOffset+11, paramOffset+12, paramOffset+13)
-
-			args = append(args,
-				event.ID,
-				event.Type,
-				event.Source,
-				event.IntegrationID,
-				event.RecipientEmail,
-				event.MessageID,
-				event.Timestamp,
-				event.RawPayload,
-				event.BounceType,
-				event.BounceCategory,
-				event.BounceDiagnostic,
-				event.ComplaintFeedbackType,
-				now,
-			)
-		}
-
-		// Build and execute the SQL for this batch
-		// Target-less ON CONFLICT so any unique violation is a no-op: the PK (id)
-		// AND the reply dedup index (integration_id, message_id) for replayed replies.
-		batchSQL := baseSQL + strings.Join(placeholders[:len(currentBatch)], ",") + " ON CONFLICT DO NOTHING"
 		_, err = workspaceDB.ExecContext(ctx, batchSQL, args...)
 
 		if err != nil {
@@ -114,6 +74,96 @@ func (r *inboundWebhookEventRepository) StoreEvents(ctx context.Context, workspa
 	}
 
 	return nil
+}
+
+// buildEventInsert builds one multi-value INSERT for the batch with ON CONFLICT
+// DO NOTHING, plus a trailing clause when the caller needs one (RETURNING id).
+// Target-less ON CONFLICT so any unique violation is a no-op: the PK (id) AND
+// the reply dedup index (integration_id, message_id) for replayed replies.
+func buildEventInsert(events []*domain.InboundWebhookEvent, now time.Time, suffix string) (string, []interface{}) {
+	baseSQL := `
+		INSERT INTO inbound_webhook_events (
+			id, type, source, integration_id, recipient_email,
+			message_id, timestamp, raw_payload,
+			bounce_type, bounce_category, bounce_diagnostic, complaint_feedback_type,
+			created_at
+		) VALUES `
+
+	placeholders := make([]string, len(events))
+	args := make([]interface{}, 0, len(events)*13)
+
+	for j, event := range events {
+		paramOffset := j * 13
+		placeholders[j] = fmt.Sprintf("($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)",
+			paramOffset+1, paramOffset+2, paramOffset+3, paramOffset+4, paramOffset+5,
+			paramOffset+6, paramOffset+7, paramOffset+8, paramOffset+9, paramOffset+10,
+			paramOffset+11, paramOffset+12, paramOffset+13)
+
+		args = append(args,
+			event.ID,
+			event.Type,
+			event.Source,
+			event.IntegrationID,
+			event.RecipientEmail,
+			event.MessageID,
+			event.Timestamp,
+			event.RawPayload,
+			event.BounceType,
+			event.BounceCategory,
+			event.BounceDiagnostic,
+			event.ComplaintFeedbackType,
+			now,
+		)
+	}
+
+	return baseSQL + strings.Join(placeholders, ",") + " ON CONFLICT DO NOTHING" + suffix, args
+}
+
+// StoreEventsReturningInserted stores a batch like StoreEvents and reports which
+// of the events' ids were newly inserted: a RETURNING row comes back only for a
+// row that did not conflict, so a replayed ingest event (its id is derived from
+// the provider's own event id) or a retried reply reports absent.
+func (r *inboundWebhookEventRepository) StoreEventsReturningInserted(ctx context.Context, workspaceID string, events []*domain.InboundWebhookEvent) (map[string]bool, error) {
+	if len(events) == 0 {
+		return map[string]bool{}, nil
+	}
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	const batchSize = 1000
+	now := time.Now().UTC()
+	inserted := map[string]bool{}
+
+	for i := 0; i < len(events); i += batchSize {
+		end := i + batchSize
+		if end > len(events) {
+			end = len(events)
+		}
+
+		batchSQL, args := buildEventInsert(events[i:end], now, " RETURNING id")
+		rows, err := workspaceDB.QueryContext(ctx, batchSQL, args...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to store delivery events batch: %w", err)
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("failed to scan an inserted delivery event id: %w", err)
+			}
+			inserted[id] = true
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("failed to read inserted delivery event ids: %w", err)
+		}
+		_ = rows.Close()
+	}
+
+	return inserted, nil
 }
 
 // StoreEvent stores a single inbound webhook event in the database
@@ -356,6 +406,90 @@ func (r *inboundWebhookEventRepository) ListEvents(ctx context.Context, workspac
 		NextCursor: nextCursor,
 		HasMore:    hasMore,
 	}, nil
+}
+
+// GetEventsByIDs returns the stored events named by ids that exist. An ingest
+// derives every event's id deterministically from its provider_event_id, so an
+// id that is already there means the provider replayed the event — and the
+// stored row's payload says whether its effects were applied.
+func (r *inboundWebhookEventRepository) GetEventsByIDs(ctx context.Context, workspaceID string, ids []string) (map[string]*domain.InboundWebhookEvent, error) {
+	existing := map[string]*domain.InboundWebhookEvent{}
+	if len(ids) == 0 {
+		return existing, nil
+	}
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := workspaceDB.QueryContext(ctx,
+		`SELECT id, type, source, integration_id, recipient_email, message_id, timestamp,
+			raw_payload, bounce_type, bounce_category, bounce_diagnostic, complaint_feedback_type
+		FROM inbound_webhook_events WHERE id = ANY($1)`,
+		pq.Array(ids))
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up existing webhook events: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		event := &domain.InboundWebhookEvent{}
+		var messageID, bounceType, bounceCategory, bounceDiagnostic, complaintFeedbackType sql.NullString
+		if err := rows.Scan(
+			&event.ID, &event.Type, &event.Source, &event.IntegrationID, &event.RecipientEmail,
+			&messageID, &event.Timestamp, &event.RawPayload,
+			&bounceType, &bounceCategory, &bounceDiagnostic, &complaintFeedbackType,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan an existing webhook event: %w", err)
+		}
+		if messageID.Valid {
+			event.MessageID = &messageID.String
+		}
+		if bounceType.Valid {
+			event.BounceType = bounceType.String
+		}
+		if bounceCategory.Valid {
+			event.BounceCategory = bounceCategory.String
+		}
+		if bounceDiagnostic.Valid {
+			event.BounceDiagnostic = bounceDiagnostic.String
+		}
+		if complaintFeedbackType.Valid {
+			event.ComplaintFeedbackType = complaintFeedbackType.String
+		}
+		existing[event.ID] = event
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read existing webhook events: %w", err)
+	}
+	return existing, nil
+}
+
+// MarkDeliveryEventEffectsApplied sets the effects_applied marker inside the
+// stored payload of the named events. The marker lives in the payload rather
+// than a column because no migration may ship with the ingest: a replay reads
+// it back through GetEventsByIDs and knows the effects landed.
+func (r *inboundWebhookEventRepository) MarkDeliveryEventEffectsApplied(ctx context.Context, workspaceID string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	// The payload of an ingested event is the compact JSON the ingest itself
+	// wrote, so the cast cannot fail on the ids this is called with.
+	query := `UPDATE inbound_webhook_events
+		SET raw_payload = jsonb_set(raw_payload::jsonb, '{effects_applied}', 'true'::jsonb, true)::text
+		WHERE id = ANY($1)`
+
+	if _, err := workspaceDB.ExecContext(ctx, query, pq.Array(ids)); err != nil {
+		return fmt.Errorf("failed to mark delivery events applied: %w", err)
+	}
+	return nil
 }
 
 // countConsecutiveSoftBouncesSQL counts bounce events that count toward the

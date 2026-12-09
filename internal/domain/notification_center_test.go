@@ -2,6 +2,9 @@ package domain
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"testing"
 	"time"
@@ -52,6 +55,28 @@ func TestNotificationCenterRequest_Validate(t *testing.T) {
 		{
 			name:    "empty request",
 			request: NotificationCenterRequest{},
+			wantErr: true,
+		},
+		// The list-scoped token replaces the email HMAC, and names one list: a
+		// request carrying it must name that list too, or there is nothing for the
+		// verification to scope.
+		{
+			name: "token instead of email_hmac, with the list it signs",
+			request: NotificationCenterRequest{
+				Email:            "test@example.com",
+				WorkspaceID:      "workspace_123",
+				ListID:           "list_456",
+				UnsubscribeToken: "token_value",
+			},
+			wantErr: false,
+		},
+		{
+			name: "token without a list is refused",
+			request: NotificationCenterRequest{
+				Email:            "test@example.com",
+				WorkspaceID:      "workspace_123",
+				UnsubscribeToken: "token_value",
+			},
 			wantErr: true,
 		},
 	}
@@ -137,6 +162,33 @@ func TestNotificationCenterRequest_FromURLValues(t *testing.T) {
 			name:      "empty url values",
 			urlValues: url.Values{},
 			wantErr:   true,
+		},
+		// The token rides the ut parameter, as BuildTemplateData writes it into new
+		// unsubscribe links.
+		{
+			name: "token from the ut parameter",
+			urlValues: url.Values{
+				"email":        []string{"test@example.com"},
+				"ut":           []string{"token_value"},
+				"workspace_id": []string{"workspace_123"},
+				"lid":          []string{"list_456"},
+			},
+			wantErr: false,
+			expected: NotificationCenterRequest{
+				Email:            "test@example.com",
+				WorkspaceID:      "workspace_123",
+				ListID:           "list_456",
+				UnsubscribeToken: "token_value",
+			},
+		},
+		{
+			name: "token without the list it signs is refused",
+			urlValues: url.Values{
+				"email":        []string{"test@example.com"},
+				"ut":           []string{"token_value"},
+				"workspace_id": []string{"workspace_123"},
+			},
+			wantErr: true,
 		},
 	}
 
@@ -499,6 +551,60 @@ func (m *mockNotificationCenter) GetContactPreferences(_ context.Context, _ stri
 	return nil, nil
 }
 
+func (m *mockNotificationCenter) GetContactPreferencesForUnsubscribeToken(_ context.Context, _ string, _ string, _ string, _ string) (*ContactPreferencesResponse, error) {
+	return nil, nil
+}
+
 func (m *mockNotificationCenter) UpdateContactPreferences(_ context.Context, _ *UpdateContactPreferencesRequest) error {
 	return nil
+}
+
+// TestUnsubscribeToken pins the format of the list-scoped credential new
+// unsubscribe links carry: hex(HMAC-SHA256(secret, "unsub:v1|" + lower(email) +
+// "|" + listID)). The known-answer digest is computed here with the standard
+// library directly, so a change to the signed string or its encoding fails this
+// test rather than silently invalidating every link already in an inbox.
+func TestUnsubscribeToken(t *testing.T) {
+	const secret = "test-secret-key"
+	const email = "Player@Example.com"
+	const listID = "kanga_news"
+
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("unsub:v1|" + "player@example.com" + "|" + listID))
+	want := hex.EncodeToString(mac.Sum(nil))
+
+	assert.Equal(t, want, UnsubscribeToken(secret, email, listID),
+		"the email is lowercased and the parts are joined with |")
+
+	// One secret, one address, one list: changing any of the three must change
+	// the token, and the email's case must not.
+	assert.Equal(t, UnsubscribeToken(secret, email, listID), UnsubscribeToken(secret, "player@example.com", listID))
+	assert.NotEqual(t, UnsubscribeToken(secret, email, listID), UnsubscribeToken(secret, email, "other_list"))
+	assert.NotEqual(t, UnsubscribeToken(secret, email, listID), UnsubscribeToken("other-secret", email, listID))
+	assert.NotEqual(t, UnsubscribeToken(secret, "other@example.com", listID), UnsubscribeToken(secret, email, listID))
+
+	// The token is not a valid email HMAC over anything, and vice versa: a
+	// credential for one surface must never satisfy the other.
+	assert.NotEqual(t, ComputeEmailHMAC(email, secret), UnsubscribeToken(secret, email, listID))
+}
+
+func TestVerifyUnsubscribeToken(t *testing.T) {
+	const secret = "test-secret-key"
+	const email = "player@example.com"
+	const listID = "kanga_news"
+	token := UnsubscribeToken(secret, email, listID)
+
+	assert.True(t, VerifyUnsubscribeToken(secret, email, listID, token))
+	// The email's case does not matter - it is lowercased into the signature
+	assert.True(t, VerifyUnsubscribeToken(secret, "Player@Example.com", listID, token))
+
+	// Every other combination refuses: another email, another list, another
+	// secret, a tampered or truncated token, an email HMAC offered as a token.
+	assert.False(t, VerifyUnsubscribeToken(secret, "other@example.com", listID, token))
+	assert.False(t, VerifyUnsubscribeToken(secret, email, "other_list", token))
+	assert.False(t, VerifyUnsubscribeToken("other-secret", email, listID, token))
+	assert.False(t, VerifyUnsubscribeToken(secret, email, listID, token+"00"))
+	assert.False(t, VerifyUnsubscribeToken(secret, email, listID, token[:len(token)-1]))
+	assert.False(t, VerifyUnsubscribeToken(secret, email, listID, ComputeEmailHMAC(email, secret)))
+	assert.False(t, VerifyUnsubscribeToken(secret, email, listID, ""))
 }

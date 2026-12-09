@@ -259,6 +259,21 @@ func (mr *MockEmailQueueRepositoryMockRecorder) ListActiveSourcesByIntegration(a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListActiveSourcesByIntegration", reflect.TypeOf((*MockEmailQueueRepository)(nil).ListActiveSourcesByIntegration), arg0, arg1, arg2, arg3)
 }
 
+// ListTerminallyFailedRoutes mocks base method.
+func (m *MockEmailQueueRepository) ListTerminallyFailedRoutes(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string) ([]domain.EmailQueueRetryRoute, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListTerminallyFailedRoutes", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]domain.EmailQueueRetryRoute)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListTerminallyFailedRoutes indicates an expected call of ListTerminallyFailedRoutes.
+func (mr *MockEmailQueueRepositoryMockRecorder) ListTerminallyFailedRoutes(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListTerminallyFailedRoutes", reflect.TypeOf((*MockEmailQueueRepository)(nil).ListTerminallyFailedRoutes), arg0, arg1, arg2, arg3)
+}
+
 // MarkAsFailed mocks base method.
 func (m *MockEmailQueueRepository) MarkAsFailed(arg0 context.Context, arg1, arg2, arg3 string, arg4 *time.Time) error {
 	m.ctrl.T.Helper()
@@ -360,7 +375,7 @@ func (mr *MockEmailQueueRepositoryMockRecorder) ReleaseThrottled(arg0, arg1, arg
 }
 
 // ResetTerminallyFailedBySource mocks base method.
-func (m *MockEmailQueueRepository) ResetTerminallyFailedBySource(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3, arg4 string) (int64, error) {
+func (m *MockEmailQueueRepository) ResetTerminallyFailedBySource(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string, arg4 []domain.EmailQueueRetryRoute) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResetTerminallyFailedBySource", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(int64)

@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -1001,6 +1003,54 @@ func TestSMTPService_SendEmail_WithListUnsubscribe(t *testing.T) {
 	// Verify List-Unsubscribe headers are in the message
 	assert.Contains(t, string(messages[0].data), "List-Unsubscribe:")
 	assert.Contains(t, string(messages[0].data), "List-Unsubscribe-Post:")
+}
+
+func TestSMTPService_SendEmail_MessageIDHeaders(t *testing.T) {
+	server := newMockSMTPServer(t, true)
+	defer server.Close()
+
+	log := &noopLogger{}
+	service := NewSMTPService(log)
+
+	provider := &domain.EmailProvider{
+		Kind: domain.EmailProviderKindSMTP,
+		SMTP: &domain.SMTPSettings{
+			Host:     "127.0.0.1",
+			Port:     server.Port(),
+			Username: "",
+			Password: "",
+			UseTLS:   false,
+		},
+	}
+
+	request := domain.SendEmailProviderRequest{
+		WorkspaceID:   "workspace-123",
+		IntegrationID: "integration-123",
+		MessageID:     "message-123",
+		FromAddress:   "sender@example.com",
+		FromName:      "Test Sender",
+		To:            "recipient@example.com",
+		Subject:       "Test Subject",
+		Content:       "<h1>Hello</h1>",
+		Provider:      provider,
+	}
+
+	err := service.SendEmail(context.Background(), request)
+	require.NoError(t, err)
+
+	messages := server.GetMessages()
+	require.Len(t, messages, 1)
+	raw := string(messages[0].data)
+	// The plain id stays on X-Message-ID, and the same id travels as one line of
+	// JSON on X-Metadata for providers (UniOne) that copy it into their events.
+	assert.Contains(t, raw, "X-Message-ID: message-123")
+	headerLine := regexp.MustCompile(`X-Metadata: (.*)`).FindString(raw)
+	require.NotEmpty(t, headerLine, "the X-Metadata header must be present")
+	payload := strings.TrimSpace(strings.TrimPrefix(headerLine, "X-Metadata: "))
+	assert.NotContains(t, payload, "\n", "the metadata must be one line")
+	var metadata map[string]string
+	require.NoError(t, json.Unmarshal([]byte(payload), &metadata))
+	assert.Equal(t, map[string]string{"notifuse_message_id": "message-123"}, metadata)
 }
 
 func TestSMTPService_SendEmail_InlineAttachment(t *testing.T) {

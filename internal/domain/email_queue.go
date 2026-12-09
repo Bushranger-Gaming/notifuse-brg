@@ -76,6 +76,13 @@ type EmailQueuePayload struct {
 	// when there is no override, and on entries queued before it existed.
 	SenderID string `json:"sender_id,omitempty"`
 
+	// ResolvedSenderID is the sender FromAddress and FromName were actually resolved from,
+	// whether a variation or step chose it or the template or the provider's default did.
+	// It tells a retry who owned the From, which SenderID cannot for a row that went out with
+	// its template's sender. The worker does not check it: SenderID alone is what it holds an
+	// override to. Absent on entries queued before it existed.
+	ResolvedSenderID string `json:"resolved_sender_id,omitempty"`
+
 	// Options
 	EmailOptions EmailOptions `json:"email_options"`
 
@@ -145,6 +152,30 @@ func (c *EmailQueueSourceCounts) InFlight() int64 {
 	return c.Pending + c.Processing + c.Paused + c.FailedRetrying
 }
 
+// EmailQueueRetryRoute is one group of the abandoned rows of a source that were queued the
+// same way: on the same integration, with the same sender and From, for the same template. A
+// retry decides where each group goes back to, because what a row may be sent through depends
+// on who owns its From, which only the workspace knows.
+type EmailQueueRetryRoute struct {
+	// IntegrationID is the integration the rows were queued on.
+	IntegrationID string `json:"integration_id"`
+	// ResolvedSenderID is the sender the rows were queued with, recorded on every row since
+	// it was added. Empty on rows queued before.
+	ResolvedSenderID string `json:"resolved_sender_id"`
+	// SenderID is the sender a broadcast variation or an automation step chose in place of
+	// its template's. Empty when none was chosen.
+	SenderID string `json:"sender_id"`
+	// TemplateID is the template the rows were compiled from.
+	TemplateID string `json:"template_id"`
+	// FromAddress is the From the rows carry.
+	FromAddress string `json:"from_address"`
+	// Count is how many rows the group has. Set when the groups are listed.
+	Count int64 `json:"count"`
+	// TargetIntegrationID is where the caller sends the group back to. Empty leaves the
+	// group failed. Set by the caller before the groups are handed back to be requeued.
+	TargetIntegrationID string `json:"target_integration_id"`
+}
+
 // EmailQueueStats provides queue statistics for a workspace
 type EmailQueueStats struct {
 	Pending    int64 `json:"pending"`
@@ -203,16 +234,21 @@ type EmailQueueRepository interface {
 	// the only record of who was not reached and the only thing a retry can revive.
 	MarkAsPermanentlyFailed(ctx context.Context, workspaceID string, entryID string, errorMsg string) error
 
-	// ResetTerminallyFailedBySource puts every abandoned entry for a source back in
-	// the queue with a fresh attempt budget, rebound to integrationID. Returns how
-	// many were requeued.
+	// ListTerminallyFailedRoutes returns the abandoned entries of a source grouped by how
+	// they were queued, so that a retry can decide for each group which integration it may
+	// go back to.
+	ListTerminallyFailedRoutes(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string) ([]EmailQueueRetryRoute, error)
+
+	// ResetTerminallyFailedBySource puts the abandoned entries of the groups that have a
+	// target back in the queue with a fresh attempt budget, on the integration their group's
+	// target names. Entries of a group with no target stay failed. Returns how many were
+	// requeued.
 	//
 	// Deliberately narrow: an entry still retrying is on its way back by itself, and
 	// resetting its counter mid-flight would give it more tries than the policy allows.
-	// The rebinding matters because an entry carries the integration it was enqueued
-	// with, and swapping the provider out is often the very fix that makes a retry
-	// worth attempting.
-	ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string, integrationID string) (int64, error)
+	// The target is the caller's to choose because an entry carries the From of the sender it
+	// was queued with, which only the integration that owns the sender may send as.
+	ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string, routes []EmailQueueRetryRoute) (int64, error)
 
 	// DeleteTerminallyFailedOlderThan sweeps abandoned entries past the retention
 	// window. They hold one recipient's compiled email, so they cannot be kept
