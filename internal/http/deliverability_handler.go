@@ -182,7 +182,8 @@ func (h *DeliverabilityHandler) handleReenable(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if err := h.service.ReenableBounced(r.Context(), req.WorkspaceID, req.Email, req.ListID); err != nil {
+	restored, err := h.service.ReenableBounced(r.Context(), req.WorkspaceID, req.Email, req.ListID)
+	if err != nil {
 		if writeServiceError(w, err, "You do not have permission to re-enable contacts") {
 			return
 		}
@@ -201,5 +202,5 @@ func (h *DeliverabilityHandler) handleReenable(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "status": restored})
 }

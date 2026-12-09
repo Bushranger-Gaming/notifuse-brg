@@ -577,7 +577,9 @@ func TestRemovedContactListMembership(t *testing.T) {
 	// It stays as an end-to-end guard: fetchContact now leaves those rows out itself, and
 	// the page must still show only the lists the contact is on.
 	t.Run("the notification center still hides lists the contact was removed from", func(t *testing.T) {
-		template, err := factory.CreateTemplate(workspace.ID)
+		// The email carries the preferences link (the email HMAC that opens the whole page)
+		// next to the unsubscribe link (the token for list Y alone)
+		template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateEmailContent(linksTemplateContent))
 		require.NoError(t, err)
 		broadcast, err := factory.CreateBroadcast(workspace.ID,
 			testutil.WithBroadcastTemplateID(template.ID),
@@ -597,11 +599,14 @@ func TestRemovedContactListMembership(t *testing.T) {
 		delivered, err := waitForEmailAndGetMessage(t, apiRemoved, 30*time.Second)
 		require.NoError(t, err, "the broadcast to Y should reach Mailpit")
 		signed := listUnsubscribeURL(t, delivered).Query()
+		require.NotEmpty(t, signed.Get("ut"), "the unsubscribe link holds the list's token")
+		require.Empty(t, signed.Get("email_hmac"), "and no credential for the other lists")
+		page := openDeliveredLink(t, delivered, "Manage preferences")
 
 		query := url.Values{
-			"workspace_id": {signed.Get("wid")},
-			"email":        {signed.Get("email")},
-			"email_hmac":   {signed.Get("email_hmac")},
+			"workspace_id": {page.Get("wid")},
+			"email":        {page.Get("email")},
+			"email_hmac":   {page.Get("email_hmac")},
 		}
 		resp, err = (&http.Client{Timeout: 10 * time.Second}).Get(serverURL + "/preferences?" + query.Encode())
 		require.NoError(t, err)
@@ -629,6 +634,28 @@ func TestRemovedContactListMembership(t *testing.T) {
 		}
 		assert.Equal(t, []string{listY.ID}, top)
 		assert.Equal(t, []string{listY.ID}, inContact)
+
+		// The unsubscribe link's token opens the same page cut to its one list
+		scoped := url.Values{
+			"workspace_id": {signed.Get("wid")},
+			"email":        {signed.Get("email")},
+			"ut":           {signed.Get("ut")},
+			"lid":          {listY.ID},
+			"action":       {"unsubscribe"},
+		}
+		resp, err = (&http.Client{Timeout: 10 * time.Second}).Get(serverURL + "/preferences?" + scoped.Encode())
+		require.NoError(t, err)
+		body, _ = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, "preferences with the token: %s", body)
+		var scopedPreferences struct {
+			ContactLists []struct {
+				ListID string `json:"list_id"`
+			} `json:"contact_lists"`
+		}
+		require.NoError(t, json.Unmarshal(body, &scopedPreferences))
+		require.Len(t, scopedPreferences.ContactLists, 1)
+		assert.Equal(t, listY.ID, scopedPreferences.ContactLists[0].ListID)
 	})
 
 	// --- 8. API and Liquid -----------------------------------------------------------

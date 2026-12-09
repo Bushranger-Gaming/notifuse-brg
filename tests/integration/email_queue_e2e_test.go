@@ -121,7 +121,7 @@ func testRepositoryOperations(t *testing.T, queueRepo domain.EmailQueueRepositor
 		testEntryID := testEntry.ID
 
 		// Transition: pending -> processing
-		err = queueRepo.MarkAsProcessing(ctx, workspaceID, testEntry.ID)
+		err = queueRepo.MarkAsProcessing(ctx, workspaceID, testEntry.ID, testEntry.IntegrationID)
 		require.NoError(t, err)
 
 		// Transition: processing -> sent (entry is deleted immediately)
@@ -150,7 +150,7 @@ func testRepositoryOperations(t *testing.T, queueRepo domain.EmailQueueRepositor
 		testEntry := entries[0]
 
 		// Transition: pending -> processing
-		err = queueRepo.MarkAsProcessing(ctx, workspaceID, testEntry.ID)
+		err = queueRepo.MarkAsProcessing(ctx, workspaceID, testEntry.ID, testEntry.IntegrationID)
 		require.NoError(t, err)
 
 		// Transition: processing -> failed (with retry)
@@ -223,7 +223,7 @@ func testRepositoryOperations(t *testing.T, queueRepo domain.EmailQueueRepositor
 		for _, e := range entries {
 			if e.ContactEmail == "delete-test@example.com" {
 				deletedID = e.ID
-				_ = queueRepo.MarkAsProcessing(ctx, workspaceID, e.ID)
+				_ = queueRepo.MarkAsProcessing(ctx, workspaceID, e.ID, e.IntegrationID)
 				_ = queueRepo.MarkAsSent(ctx, workspaceID, e.ID)
 			}
 		}
@@ -474,7 +474,7 @@ func TestEmailQueueStuckProcessingRecovery(t *testing.T) {
 		require.NotNil(t, testEntry, "Should find test entry")
 
 		// Mark as processing
-		err = queueRepo.MarkAsProcessing(ctx, workspace.ID, testEntry.ID)
+		err = queueRepo.MarkAsProcessing(ctx, workspace.ID, testEntry.ID, testEntry.IntegrationID)
 		require.NoError(t, err)
 
 		// Immediately after marking as processing, entry should NOT be fetchable
@@ -525,7 +525,7 @@ func TestEmailQueueStuckProcessingRecovery(t *testing.T) {
 		require.NotNil(t, testEntry, "Should find test entry")
 
 		// Normal transition: pending -> processing should still work
-		err = queueRepo.MarkAsProcessing(ctx, workspace.ID, testEntry.ID)
+		err = queueRepo.MarkAsProcessing(ctx, workspace.ID, testEntry.ID, testEntry.IntegrationID)
 		require.NoError(t, err, "MarkAsProcessing should work for pending entries")
 
 		// Clean up
@@ -755,7 +755,7 @@ func TestEmailQueueFetchEligibility(t *testing.T) {
 			"paused":                    paused,
 		} {
 			before := attempts(id)
-			assert.Error(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id), name)
+			assert.Error(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id, integration.ID), name)
 			assert.Equal(t, before, attempts(id), name)
 		}
 
@@ -763,7 +763,7 @@ func TestEmailQueueFetchEligibility(t *testing.T) {
 		lastAttemptStuck := row(t, integration.ID, "processing-stuck-last-attempt", 5,
 			`status = 'processing', attempts = max_attempts, updated_at = NOW() - INTERVAL '3 minutes'`)
 		for _, id := range []string{pendingDue, failedDue, processingStuck, lastAttemptStuck} {
-			assert.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id), id)
+			assert.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id, integration.ID), id)
 		}
 	})
 }
@@ -836,7 +836,7 @@ func TestEmailQueueReleaseThrottled(t *testing.T) {
 
 	t.Run("a claimed row goes back to pending with its attempt", func(t *testing.T) {
 		id := row(t, "claimed", "")
-		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id))
+		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id, integration.ID))
 		require.Equal(t, 1, read(t, id).attempts)
 
 		require.NoError(t, queueRepo.ReleaseThrottled(ctx, workspace.ID, id, refusal))
@@ -847,12 +847,12 @@ func TestEmailQueueReleaseThrottled(t *testing.T) {
 		assert.False(t, got.retryPlanned)
 		assert.Equal(t, refusal, got.lastError)
 		assert.True(t, fetched(t, id), "sent again without waiting for a retry date")
-		assert.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id))
+		assert.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id, integration.ID))
 	})
 
 	t.Run("a retry claimed after a failure goes back to pending without its retry date", func(t *testing.T) {
 		id := row(t, "retried", `status = 'failed', attempts = 1, next_retry_at = NOW() - INTERVAL '1 minute'`)
-		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id))
+		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id, integration.ID))
 
 		require.NoError(t, queueRepo.ReleaseThrottled(ctx, workspace.ID, id, refusal))
 
@@ -866,7 +866,7 @@ func TestEmailQueueReleaseThrottled(t *testing.T) {
 	t.Run("a stuck row recovered on its last attempt stays sendable", func(t *testing.T) {
 		id := row(t, "stuck-last-attempt",
 			`status = 'processing', attempts = max_attempts, updated_at = NOW() - INTERVAL '3 minutes'`)
-		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id))
+		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, id, integration.ID))
 
 		require.NoError(t, queueRepo.ReleaseThrottled(ctx, workspace.ID, id, refusal))
 

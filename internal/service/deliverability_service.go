@@ -106,20 +106,20 @@ func (s *DeliverabilityService) ListSuppressed(ctx context.Context, workspaceID 
 	return result, nil
 }
 
-func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID, email, listID string) error {
+func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID, email, listID string) (domain.ContactListStatus, error) {
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
-		return fmt.Errorf("failed to authenticate user: %w", err)
+		return "", fmt.Errorf("failed to authenticate user: %w", err)
 	}
 	if userWorkspace == nil || !userWorkspace.HasPermission(domain.PermissionResourceLists, domain.PermissionTypeWrite) {
-		return domain.NewPermissionError(
+		return "", domain.NewPermissionError(
 			domain.PermissionResourceLists,
 			domain.PermissionTypeWrite,
 			"Insufficient permissions: write access to lists required",
 		)
 	}
 	if !userWorkspace.HasPermission(domain.PermissionResourceContacts, domain.PermissionTypeWrite) {
-		return domain.NewPermissionError(
+		return "", domain.NewPermissionError(
 			domain.PermissionResourceContacts,
 			domain.PermissionTypeWrite,
 			"Insufficient permissions: write access to contacts required",
@@ -132,13 +132,14 @@ func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID
 	audit.SetTarget(domain.AuditTargetContact, email, email)
 	audit.AddMetadata("list_id", listID)
 
-	if err := s.repo.ReenableBounced(ctx, workspaceID, email, listID); err != nil {
-		return err
+	restored, err := s.repo.ReenableBounced(ctx, workspaceID, email, listID)
+	if err != nil {
+		return "", err
 	}
 	audit.SetChanges(map[string]domain.AuditChange{
-		"status": {Old: domain.ContactListStatusBounced, New: domain.ContactListStatusActive},
+		"status": {Old: domain.ContactListStatusBounced, New: restored},
 	})
-	return nil
+	return restored, nil
 }
 
 var _ domain.DeliverabilityServiceInterface = (*DeliverabilityService)(nil)

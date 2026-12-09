@@ -53,7 +53,7 @@ func TestEmailQueueWorker_ProcessEntry_RecordsTheTrackedFlags(t *testing.T) {
 				MaxAttempts: 3,
 			}
 
-			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1").Return(nil)
+			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1", gomock.Any()).Return(nil)
 			mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 			mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), "workspace-1", gomock.Any(), gomock.Any()).
 				DoAndReturn(func(_ context.Context, _, _ string, msg *domain.MessageHistory) error {
