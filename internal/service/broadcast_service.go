@@ -1539,6 +1539,14 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 	message.ChannelOptions = &domain.ChannelOptions{FromAddress: emailSender.Email}
 	message.OpensTracked, message.ClicksTracked = decision.TrackedFlags()
 
+	// The Message-ID the SMTP provider stamped on the send this row records, stored in
+	// the same Create (Postal's bounce webhooks report the header). Other providers
+	// are unchanged.
+	if domain.ProviderRecordsMessageIDOnEverySend(emailProvider.Kind) {
+		smtpMessageID := domain.RFCMessageIDValue(messageID, emailSender.Email)
+		message.SMTPMessageID = &smtpMessageID
+	}
+
 	// Record message in history
 	return s.messageHistoryRepo.Create(ctx, request.WorkspaceID, workspace.Settings.SecretKey, message)
 }

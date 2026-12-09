@@ -123,6 +123,7 @@ func scanMessage(scanner interface {
 		&message.UnsubscribedAt,
 		&message.CreatedAt,
 		&message.UpdatedAt,
+		&message.SMTPMessageID,
 		&message.OpensTracked,
 		&message.ClicksTracked,
 	)
@@ -146,7 +147,7 @@ func messageHistorySelectFields() string {
 	return `id, external_id, contact_email, broadcast_id, automation_id, transactional_notification_id, list_id, template_id, template_version,
 			channel, status_info, message_data, channel_options, attachments, sent_at, delivered_at,
 			failed_at, opened_at, clicked_at, bounced_at, complained_at,
-			unsubscribed_at, created_at, updated_at, opens_tracked, clicks_tracked`
+			unsubscribed_at, created_at, updated_at, smtp_message_id, opens_tracked, clicks_tracked`
 }
 
 // An open or a click is recorded only when the email carried the pixel or the
@@ -773,7 +774,7 @@ func (r *MessageHistoryRepository) ListMessages(ctx context.Context, workspaceID
 		"id", "external_id", "contact_email", "broadcast_id", "automation_id", "transactional_notification_id", "list_id", "template_id", "template_version",
 		"channel", "status_info", "message_data", "channel_options", "attachments", "sent_at", "delivered_at",
 		"failed_at", "opened_at", "clicked_at", "bounced_at", "complained_at",
-		"unsubscribed_at", "created_at", "updated_at", "opens_tracked", "clicks_tracked",
+		"unsubscribed_at", "created_at", "updated_at", "smtp_message_id", "opens_tracked", "clicks_tracked",
 	).From("message_history")
 
 	// Apply filters using squirrel
@@ -973,7 +974,7 @@ func (r *MessageHistoryRepository) ListMessages(ctx context.Context, workspaceID
 			&message.Channel, &statusInfo, &message.MessageData, &message.ChannelOptions, &attachmentsJSON,
 			&message.SentAt, &deliveredAt, &failedAt, &openedAt,
 			&clickedAt, &bouncedAt, &complainedAt, &unsubscribedAt,
-			&message.CreatedAt, &message.UpdatedAt,
+			&message.CreatedAt, &message.UpdatedAt, &message.SMTPMessageID,
 			&message.OpensTracked, &message.ClicksTracked,
 		)
 

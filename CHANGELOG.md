@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [48.5] - 2026-12-09
+
+- **Feature**: Every email Notifuse sends through the SMTP provider carries an RFC 5322 `Message-ID` that Notifuse itself chose — `<message id>@<From domain>`, the message's own `message_history` id with anything a msg-id local part may not hold turned into a dot — and the same value, without the angle brackets, is stored on the message as `message_history.smtp_message_id` in the same write that records the send, with no extra query: queued marketing broadcasts and automation emails, transactional sends, test sends and the double opt-in. Postal's bounce webhooks report the Message-ID header of each message, so a bounce now matches the exact Notifuse email that bounced. A `Message-ID` a template or custom header already set is kept and is the one the send goes out with. The column existed and was until now written only for Mailgun automation sends; that Mailgun behaviour is unchanged, and so is every other provider (SES keeps capturing the id it returns, SendGrid, SparkPost, Postmark and Mailjet send exactly as before). No migration is needed.
+
 ## [48.4] - 2026-12-09
 
 - **Feature**: `deliverability.suppressedList` takes `group=email` and then answers one entry per address (`addresses`, each with its `status`, which is `mixed` when its lists differ, its `list_count`, the most recent `reason` and `date`, and its `lists`), paged by address so an address on many lists is never split across two pages. A bounced list carries `restore_status`, the status re-enabling it would restore (`active`, or `pending` for a double opt-in never confirmed), and none when its history does not show it was subscribed before the bounce. A cursor that does not belong to the kind of page asked for, or is not a cursor at all, is now a 400 instead of a 500 or a silently wrong page. Without `group` the endpoint answers as before.

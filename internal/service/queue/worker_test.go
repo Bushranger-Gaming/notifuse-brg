@@ -1205,7 +1205,7 @@ func TestEmailQueueWorker_ProcessEntry_AutomationListIDInMessageHistory(t *testi
 					assert.Nil(t, msg.BroadcastID)
 					assert.Equal(t, tc.want, msg.ListID)
 					return nil
-				})
+				}).AnyTimes()
 			mockQueueRepo.EXPECT().MarkAsSent(gomock.Any(), "workspace-1", "entry-1").Return(nil)
 
 			worker := NewEmailQueueWorker(mockQueueRepo, mockWorkspaceRepo, mockEmailService,
@@ -1218,17 +1218,25 @@ func TestEmailQueueWorker_ProcessEntry_AutomationListIDInMessageHistory(t *testi
 
 func TestEmailQueueWorker_ProcessEntry_SMTPMessageIDForReplyMatching(t *testing.T) {
 	cases := []struct {
-		name         string
-		providerKind domain.EmailProviderKind
-		sourceType   domain.EmailQueueSourceType
-		wantSet      bool
-		wantValue    string
+		name string
+		// wantPreSendRow: the matchable row is persisted BEFORE SendEmail. True only
+		// for automation sends (the reply-matching race); an SMTP broadcast stores the
+		// message-id post-send only — a Postal bounce takes seconds, not microseconds.
+		wantPreSendRow bool
+		providerKind   domain.EmailProviderKind
+		sourceType     domain.EmailQueueSourceType
+		wantSet        bool
+		wantValue      string
 	}{
 		// All automation sends on a set_own provider record the message-id (so a
 		// reply to ANY automation is precisely attributable, not just exit_on_reply ones).
-		{"mailgun automation records message-id", domain.EmailProviderKindMailgun, domain.EmailQueueSourceAutomation, true, "msg-1@example.com"},
-		{"sendgrid automation leaves it nil (sender-match)", domain.EmailProviderKindSendGrid, domain.EmailQueueSourceAutomation, false, ""},
-		{"mailgun broadcast leaves it nil (not an automation)", domain.EmailProviderKindMailgun, domain.EmailQueueSourceBroadcast, false, ""},
+		{"mailgun automation records message-id", true, domain.EmailProviderKindMailgun, domain.EmailQueueSourceAutomation, true, "msg-1@example.com"},
+		{"sendgrid automation leaves it nil (sender-match)", false, domain.EmailProviderKindSendGrid, domain.EmailQueueSourceAutomation, false, ""},
+		{"mailgun broadcast leaves it nil (not an automation)", false, domain.EmailProviderKindMailgun, domain.EmailQueueSourceBroadcast, false, ""},
+		// SMTP records the message-id for EVERY source: the Message-ID header is what
+		// Postal's bounce webhooks report, so each queued send must carry it stored.
+		{"smtp broadcast records message-id", false, domain.EmailProviderKindSMTP, domain.EmailQueueSourceBroadcast, true, "msg-1@example.com"},
+		{"smtp automation records message-id", true, domain.EmailProviderKindSMTP, domain.EmailQueueSourceAutomation, true, "msg-1@example.com"},
 	}
 
 	for _, tc := range cases {
@@ -1281,7 +1289,7 @@ func TestEmailQueueWorker_ProcessEntry_SMTPMessageIDForReplyMatching(t *testing.
 			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 			mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
 				DoAndReturn(func(_ context.Context, _ domain.SendEmailProviderRequest, _ bool) error {
-					if tc.wantSet {
+					if tc.wantPreSendRow {
 						assert.True(t, matchableRowWritten, "matchable smtp_message_id row must be persisted BEFORE SendEmail")
 					}
 					return nil

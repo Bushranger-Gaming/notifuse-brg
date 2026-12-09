@@ -498,6 +498,12 @@ func TestSendBatch(t *testing.T) {
 		assert.Equal(t, "list-1", *msg.ListID)
 		require.NotNil(t, msg.ChannelOptions)
 		assert.Equal(t, "sender@example.com", msg.ChannelOptions.FromAddress)
+		// An SMTP send records the Message-ID the provider stamps (<id@from-domain>),
+		// bracket-free, in the same Create that stores the row: a bounce webhook
+		// that reports the Message-ID header (Postal's does) matches the exact send.
+		require.NotNil(t, msg.SMTPMessageID, "an SMTP broadcast send must record smtp_message_id")
+		assert.Equal(t, msg.ID+"@example.com", *msg.SMTPMessageID)
+		assert.Equal(t, domain.RFCMessageIDValue(msg.ID, "sender@example.com"), *msg.SMTPMessageID)
 	}).Return(nil).Times(2)
 
 	// Create message sender
