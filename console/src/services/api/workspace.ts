@@ -231,6 +231,8 @@ export interface MailjetSettings {
 export interface SendGridSettings {
   api_key?: string
   encrypted_api_key?: string
+  /** Domain of a SendGrid-compatible API, e.g. sg.example.com; empty means api.sendgrid.com. */
+  api_domain?: string
 }
 
 export type IntegrationType =

@@ -7,13 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/logger"
-)
-
-const (
-	sendgridAPIBaseURL = "https://api.sendgrid.com"
 )
 
 // SendGridService implements the domain.SendGridServiceInterface
@@ -34,7 +31,7 @@ func NewSendGridService(httpClient domain.HTTPClient, authService domain.AuthSer
 
 // GetWebhookSettings retrieves the current webhook configuration from SendGrid
 func (s *SendGridService) GetWebhookSettings(ctx context.Context, config domain.SendGridSettings) (*domain.SendGridWebhookSettings, error) {
-	apiURL := fmt.Sprintf("%s/v3/user/webhooks/event/settings", sendgridAPIBaseURL)
+	apiURL := fmt.Sprintf("%s/v3/user/webhooks/event/settings", config.BaseURL())
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
@@ -55,7 +52,7 @@ func (s *SendGridService) GetWebhookSettings(ctx context.Context, config domain.
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
 		s.logger.Error(fmt.Sprintf("SendGrid API returned non-OK status code %d: %s", resp.StatusCode, string(body)))
-		return nil, fmt.Errorf("API returned non-OK status code %d", resp.StatusCode)
+		return nil, fmt.Errorf("API returned non-OK status code %d: %s", resp.StatusCode, sendgridErrorDetail(body))
 	}
 
 	var settings domain.SendGridWebhookSettings
@@ -69,7 +66,7 @@ func (s *SendGridService) GetWebhookSettings(ctx context.Context, config domain.
 
 // UpdateWebhookSettings updates the webhook configuration in SendGrid
 func (s *SendGridService) UpdateWebhookSettings(ctx context.Context, config domain.SendGridSettings, settings domain.SendGridWebhookSettings) error {
-	apiURL := fmt.Sprintf("%s/v3/user/webhooks/event/settings", sendgridAPIBaseURL)
+	apiURL := fmt.Sprintf("%s/v3/user/webhooks/event/settings", config.BaseURL())
 
 	requestBody, err := json.Marshal(settings)
 	if err != nil {
@@ -95,12 +92,28 @@ func (s *SendGridService) UpdateWebhookSettings(ctx context.Context, config doma
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		s.logger.Error(fmt.Sprintf("SendGrid API returned non-OK status code %d: %s", resp.StatusCode, string(body)))
-		return fmt.Errorf("API returned non-OK status code %d", resp.StatusCode)
+		return fmt.Errorf("API returned non-OK status code %d: %s", resp.StatusCode, sendgridErrorDetail(body))
 	}
 
 	return nil
+}
+
+// customAPIWebhookStatus is the webhook status of an integration that sends to a
+// SendGrid-compatible API of its own: not registered, and no call is made to that API.
+func customAPIWebhookStatus(workspaceID, integrationID string, cfg *domain.SendGridSettings) *domain.WebhookRegistrationStatus {
+	return &domain.WebhookRegistrationStatus{
+		EmailProviderKind: domain.EmailProviderKindSendGrid,
+		IsRegistered:      false,
+		Endpoints:         []domain.WebhookEndpointStatus{},
+		ProviderDetails: map[string]interface{}{
+			"integration_id": integrationID,
+			"workspace_id":   workspaceID,
+			"api_domain":     cfg.APIDomain,
+			"note":           "webhooks are not registered on a custom SendGrid-compatible API domain",
+		},
+	}
 }
 
 // RegisterWebhooks implements the domain.WebhookProvider interface for SendGrid
@@ -115,6 +128,11 @@ func (s *SendGridService) RegisterWebhooks(
 	// Validate the provider configuration
 	if providerConfig == nil || providerConfig.SendGrid == nil || providerConfig.SendGrid.APIKey == "" {
 		return nil, fmt.Errorf("SendGrid configuration is missing or invalid")
+	}
+
+	// A SendGrid-compatible API of our own takes no webhook registration.
+	if providerConfig.SendGrid.UsesCustomAPI() {
+		return customAPIWebhookStatus(workspaceID, integrationID, providerConfig.SendGrid), nil
 	}
 
 	// Generate webhook URL that includes workspace_id and integration_id
@@ -182,6 +200,10 @@ func (s *SendGridService) GetWebhookStatus(
 		return nil, fmt.Errorf("SendGrid configuration is missing or invalid")
 	}
 
+	if providerConfig.SendGrid.UsesCustomAPI() {
+		return customAPIWebhookStatus(workspaceID, integrationID, providerConfig.SendGrid), nil
+	}
+
 	// Get current webhook settings from SendGrid
 	settings, err := s.GetWebhookSettings(ctx, *providerConfig.SendGrid)
 	if err != nil {
@@ -238,6 +260,11 @@ func (s *SendGridService) UnregisterWebhooks(
 	// Validate the provider configuration
 	if providerConfig == nil || providerConfig.SendGrid == nil || providerConfig.SendGrid.APIKey == "" {
 		return fmt.Errorf("SendGrid configuration is missing or invalid")
+	}
+
+	// Nothing was registered on a SendGrid-compatible API of our own.
+	if providerConfig.SendGrid.UsesCustomAPI() {
+		return nil
 	}
 
 	// Disable webhooks by setting enabled to false
@@ -398,7 +425,7 @@ func (s *SendGridService) SendEmail(ctx context.Context, request domain.SendEmai
 	}
 
 	// Create HTTP request
-	apiURL := fmt.Sprintf("%s/v3/mail/send", sendgridAPIBaseURL)
+	apiURL := fmt.Sprintf("%s/v3/mail/send", request.Provider.SendGrid.BaseURL())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewBuffer(jsonData))
 	if err != nil {
 		s.logger.Error(fmt.Sprintf("Failed to create request for sending SendGrid email: %v", err))
@@ -421,8 +448,19 @@ func (s *SendGridService) SendEmail(ctx context.Context, request domain.SendEmai
 	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
 		s.logger.Error(fmt.Sprintf("SendGrid API returned non-OK status code %d: %s", resp.StatusCode, string(body)))
-		return fmt.Errorf("API returned non-OK status code %d", resp.StatusCode)
+		return fmt.Errorf("API returned non-OK status code %d: %s", resp.StatusCode, sendgridErrorDetail(body))
 	}
 
 	return nil
+}
+
+// sendgridErrorDetail is the API's answer to a refused send as one trimmed line of
+// at most 300 bytes, so the reason (an unauthorised from address, a bad key) reaches
+// the message's error and the error classifier.
+func sendgridErrorDetail(body []byte) string {
+	detail := strings.Join(strings.Fields(string(body)), " ")
+	if len(detail) > 300 {
+		detail = strings.ToValidUTF8(detail[:300], "")
+	}
+	return detail
 }

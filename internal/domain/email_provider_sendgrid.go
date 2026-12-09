@@ -3,11 +3,20 @@ package domain
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/Notifuse/notifuse/pkg/crypto"
 )
 
 //go:generate mockgen -destination mocks/mock_sendgrid_service.go -package mocks github.com/Notifuse/notifuse/internal/domain SendGridServiceInterface
+
+// sendgridDefaultBaseURL is the public SendGrid API, used when no API domain is set.
+const sendgridDefaultBaseURL = "https://api.sendgrid.com"
+
+// sendgridAPIDomainPattern matches a hostname of dot-separated labels (letters,
+// digits, hyphens; at least one dot) with an optional :port.
+var sendgridAPIDomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$`)
 
 // SendGridSettings contains configuration for SendGrid email provider
 type SendGridSettings struct {
@@ -15,6 +24,36 @@ type SendGridSettings struct {
 
 	// decoded API key, not stored in the database
 	APIKey string `json:"api_key,omitempty"`
+
+	// APIDomain is the domain of a SendGrid-compatible API (e.g. sg.example.com).
+	// Empty means the public SendGrid API at api.sendgrid.com.
+	APIDomain string `json:"api_domain,omitempty"`
+}
+
+// normalizeSendGridAPIDomain trims spaces, lower-cases, strips a leading https://
+// and any trailing slashes, so a domain pasted as "https://sg.example.com/" still works.
+func normalizeSendGridAPIDomain(domain string) string {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	domain = strings.TrimPrefix(domain, "https://")
+	return strings.TrimRight(domain, "/")
+}
+
+// BaseURL returns the base URL the provider talks to: https:// plus the normalized
+// API domain, or the public SendGrid API when no domain is set.
+func (s *SendGridSettings) BaseURL() string {
+	domain := normalizeSendGridAPIDomain(s.APIDomain)
+	if domain == "" {
+		return sendgridDefaultBaseURL
+	}
+	return "https://" + domain
+}
+
+// UsesCustomAPI reports whether the integration sends to a SendGrid-compatible API
+// of its own rather than the public SendGrid API. Webhooks are never registered on
+// such an API: its owner reports events another way.
+func (s *SendGridSettings) UsesCustomAPI() bool {
+	domain := normalizeSendGridAPIDomain(s.APIDomain)
+	return domain != "" && domain != "api.sendgrid.com"
 }
 
 func (s *SendGridSettings) DecryptAPIKey(passphrase string) error {
@@ -36,6 +75,12 @@ func (s *SendGridSettings) EncryptAPIKey(passphrase string) error {
 }
 
 func (s *SendGridSettings) Validate(passphrase string) error {
+	if s.APIDomain != "" {
+		if err := s.validateAPIDomain(); err != nil {
+			return err
+		}
+	}
+
 	// Encrypt API key if it's not empty
 	if s.APIKey != "" {
 		if err := s.EncryptAPIKey(passphrase); err != nil {
@@ -43,6 +88,18 @@ func (s *SendGridSettings) Validate(passphrase string) error {
 		}
 	}
 
+	return nil
+}
+
+// validateAPIDomain checks the API domain and stores it normalized. Only https://
+// is stripped by the normalization, so an http:// or other scheme, a path, a
+// query, user info, spaces or a single-label host are all refused.
+func (s *SendGridSettings) validateAPIDomain() error {
+	domain := normalizeSendGridAPIDomain(s.APIDomain)
+	if domain == "" || !sendgridAPIDomainPattern.MatchString(domain) {
+		return fmt.Errorf("SendGrid API domain %q is invalid: it must be a hostname such as sg.example.com, with an optional :port; only the https:// prefix and trailing slashes are stripped", s.APIDomain)
+	}
+	s.APIDomain = domain
 	return nil
 }
 

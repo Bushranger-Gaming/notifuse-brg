@@ -451,6 +451,39 @@ const savedProvider = async (): Promise<EmailProvider> => {
   return request.provider as EmailProvider
 }
 
+describe('Integrations — SendGrid API domain', () => {
+  // The form item of the API domain field, inside the open drawer.
+  const apiDomainItem = () =>
+    screen.getByText('API Domain', { selector: 'label' }).closest('.ant-form-item') as HTMLElement
+
+  it('saves the typed API domain with the integration', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration())
+
+    await user.type(within(apiDomainItem()).getByRole('textbox'), 'sg.powerboxes.app')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).sendgrid?.api_domain).toBe('sg.powerboxes.app')
+  })
+
+  it('shows the saved API domain in the edit drawer', async () => {
+    await openEditDrawer(sendgridIntegration({ sendgrid: { api_domain: 'sg.example.com' } }))
+
+    expect(within(apiDomainItem()).getByRole('textbox')).toHaveValue('sg.example.com')
+  })
+
+  it('sends no api_domain when none was set and nothing was typed', async () => {
+    // The untouched field is undefined, which the request drops, so the server keeps
+    // whatever it has — the drawer itself always echoes a stored domain back.
+    const { user } = await openEditDrawer(sendgridIntegration())
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const sendgrid = (await savedProvider()).sendgrid
+    expect(sendgrid).toBeDefined()
+    expect(sendgrid?.api_domain).toBeUndefined()
+  })
+})
+
 describe('Integrations — throttle settings', () => {
   // The window size is the unit of the maximum, and the limits per destination belong to the
   // per-destination switch: values that belong together sit together.

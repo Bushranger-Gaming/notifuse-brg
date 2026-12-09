@@ -2327,9 +2327,18 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         )}
 
         {providerType === 'sendgrid' && (
-          <Form.Item name={['sendgrid', 'api_key']} label={t`API Key`} rules={[{ required: !editingIntegrationId }]}>
-            <Input.Password placeholder={secretPlaceholder('sendgrid.api_key', t`API Key (starts with SG.)`)} disabled={!isOwner} />
-          </Form.Item>
+          <>
+            <Form.Item name={['sendgrid', 'api_key']} label={t`API Key`} rules={[{ required: !editingIntegrationId }]}>
+              <Input.Password placeholder={secretPlaceholder('sendgrid.api_key', t`API Key (starts with SG.)`)} disabled={!isOwner} />
+            </Form.Item>
+            <Form.Item
+              name={['sendgrid', 'api_domain']}
+              label={t`API Domain`}
+              extra={t`Domain of a SendGrid-compatible API, e.g. sg.example.com. Leave empty to use api.sendgrid.com.`}
+            >
+              <Input placeholder="sg.example.com" disabled={!isOwner} />
+            </Form.Item>
+          </>
         )}
 
         <Form.Item
