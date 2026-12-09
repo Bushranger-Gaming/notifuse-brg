@@ -35,6 +35,11 @@ const dayExpression = `to_char((sent_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD')
 const (
 	dayRangeStart = `($1::date)::timestamp AT TIME ZONE 'UTC'`
 	dayRangeEnd   = `($2::date + 1)::timestamp AT TIME ZONE 'UTC'`
+
+	// The last instant an event can be reported for a message sent inside the
+	// range: the 72-hour window delivery events are matched in, past the range's
+	// end. Later events are not read.
+	eventRangeEnd = `(` + dayRangeEnd + `) + interval '72 hours'`
 )
 
 func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID string) (*sql.DB, error) {
@@ -54,8 +59,9 @@ func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID s
 // sent_at (only on created_at, contact_email and the campaign ids), so the day
 // range is a filtered scan of the table until one is added; the bounds are plain
 // timestamp comparisons so that index, once it exists, applies. The soft-bounce
-// join reads only events from the range start on, as an event cannot precede the
-// send it reports on; it has no upper bound, so a bounce reported after the range
+// join reads only events from the range start up to 72 hours past its end, as an
+// event cannot precede the send it reports on and none is reported later than the
+// window events are matched in; within that, a bounce reported after the range
 // ended still counts on the day its message was sent.
 func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
 	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "DailyStats")
@@ -84,6 +90,7 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 			JOIN message_history mh ON mh.id = e.message_id
 			WHERE e.type = 'bounce'
 				AND e.timestamp >= ` + dayRangeStart + `
+				AND e.timestamp < ` + eventRangeEnd + `
 				AND mh.bounced_at IS NULL
 				AND mh.sent_at >= ` + dayRangeStart + `
 				AND mh.sent_at < ` + dayRangeEnd + `

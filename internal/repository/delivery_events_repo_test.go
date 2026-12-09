@@ -247,6 +247,14 @@ func TestDeliverabilityRepository_DailyStatsQueryShape(t *testing.T) {
 	t.Run("does not join every bounce event ever stored", func(t *testing.T) {
 		assert.Contains(t, query, "e.timestamp >= ($1::date)::timestamp AT TIME ZONE 'UTC'")
 	})
+
+	t.Run("reads no event later than 72 hours after the range ends", func(t *testing.T) {
+		// A bounce is reported within 72 hours of its send (the window delivery
+		// events are matched in), so what a later event could add is nothing;
+		// without this bound the scan reaches every bounce stored after the range.
+		assert.Equal(t, 1, strings.Count(query,
+			"e.timestamp < (($2::date + 1)::timestamp AT TIME ZONE 'UTC') + interval '72 hours'"))
+	})
 }
 
 func TestDeliverabilityRepository_TopBounceReasons(t *testing.T) {
