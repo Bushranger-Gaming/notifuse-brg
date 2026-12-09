@@ -9,6 +9,7 @@ import {
   reenableSuppressed,
   type SuppressedContact
 } from '../../services/api/deliverability'
+import { ErrorAlert } from '../common/ErrorAlert'
 
 // The tabs the backend's status filter selects: the suppressed rows are the
 // bounces and the complaints together, the unsubscribed ones their own tab.
@@ -40,7 +41,17 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
   // The cursor lives inside the infinite query, whose key holds the tab and the
   // search: a new tab or search is a different query that starts at its first
   // page, so no request can go out carrying the cursor of the one before it.
-  const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefetching,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage
+  } = useInfiniteQuery({
     queryKey: ['suppressed-contacts', workspaceId, status, enteredSearch],
     queryFn: ({ pageParam }) =>
       listSuppressed(workspaceId, {
@@ -173,14 +184,27 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
           style={{ width: 300 }}
         />
       </Space>
-      <Table<SuppressedContact>
-        rowKey={(record) => record.email + ':' + record.list_id}
-        columns={columns}
-        dataSource={allContacts}
-        loading={isLoading}
-        pagination={false}
-        size="small"
-      />
+      {/* A failed load is not "no one is suppressed": say so, and let the rows that
+          did load stay (a later page can fail after the first one arrived). */}
+      {isError && (
+        <ErrorAlert
+          className="mb-3"
+          title={t`Could not load the contacts`}
+          error={error}
+          onRetry={() => void refetch()}
+          retrying={isRefetching}
+        />
+      )}
+      {(!isError || allContacts.length > 0) && (
+        <Table<SuppressedContact>
+          rowKey={(record) => record.email + ':' + record.list_id}
+          columns={columns}
+          dataSource={allContacts}
+          loading={isLoading}
+          pagination={false}
+          size="small"
+        />
+      )}
       {hasNextPage && (
         <Button
           style={{ marginTop: 12 }}

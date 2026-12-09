@@ -114,6 +114,32 @@ describe('SuppressedTable', () => {
     )
   })
 
+  // A failed fetch must not render as an empty table: on this page an empty list
+  // reads as "no one bounced".
+  describe('when the list cannot be loaded', () => {
+    it('says so with the cause and offers Retry, instead of an empty table', async () => {
+      state.listSuppressed.mockRejectedValue(new Error('upstream unavailable'))
+      renderTable()
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Could not load the contacts')
+      expect(alert).toHaveTextContent('upstream unavailable')
+      expect(screen.queryByText(/no data/i)).not.toBeInTheDocument()
+      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    })
+
+    it('loads the rows when Retry succeeds', async () => {
+      state.listSuppressed.mockRejectedValueOnce(new Error('upstream unavailable'))
+      renderTable()
+
+      await userEvent.click(await screen.findByRole('button', { name: /retry/i }))
+
+      await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(state.listSuppressed).toHaveBeenCalledTimes(2)
+    })
+  })
+
   // The endpoint behind the button answers 403 unless the caller holds lists write
   // and contacts write, so a user without both must not be offered it.
   describe('who is offered Re-enable', () => {

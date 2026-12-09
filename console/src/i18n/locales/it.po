@@ -744,7 +744,7 @@ msgstr "Azione"
 #: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:128
+#: src/components/deliverability/SuppressedTable.tsx:139
 #: src/pages/BroadcastsPage.tsx:1063
 msgid "Actions"
 msgstr "Azioni"
@@ -2166,7 +2166,7 @@ msgstr "Frequenza di rimbalzo (variazione %)"
 msgid "Bounce Rate (previous)"
 msgstr "Frequenza di rimbalzo (precedente)"
 
-#: src/pages/DeliverabilityPage.tsx:93
+#: src/pages/DeliverabilityPage.tsx:108
 msgid "Bounce reason"
 msgstr "Motivo del bounce"
 
@@ -2189,7 +2189,7 @@ msgstr "Tipo di bounce"
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:314
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:99
+#: src/components/deliverability/SuppressedTable.tsx:110
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2199,7 +2199,7 @@ msgstr "Tipo di bounce"
 msgid "Bounced"
 msgstr "Respinte"
 
-#: src/pages/DeliverabilityPage.tsx:150
+#: src/pages/DeliverabilityPage.tsx:189
 msgid "Bounced and complained"
 msgstr "Bounce e reclami"
 
@@ -2473,7 +2473,7 @@ msgstr "Campagne"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:141
+#: src/components/deliverability/SuppressedTable.tsx:152
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -3068,7 +3068,7 @@ msgstr "Email di reclamo"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:101
+#: src/components/deliverability/SuppressedTable.tsx:112
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3082,11 +3082,11 @@ msgstr "reclamo"
 
 #: src/components/timeline/ContactTimeline.tsx:716
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:77
-#: src/pages/DeliverabilityPage.tsx:84
+#: src/pages/DeliverabilityPage.tsx:99
 msgid "Complaint"
 msgstr "Reclamo"
 
-#: src/pages/DeliverabilityPage.tsx:85
+#: src/pages/DeliverabilityPage.tsx:100
 msgid "Complaint rate"
 msgstr "Tasso di reclami"
 
@@ -3356,7 +3356,7 @@ msgstr "Il contatto non è iscritto a questa lista"
 msgid "Contact property"
 msgstr "Proprietà contatto"
 
-#: src/components/deliverability/SuppressedTable.tsx:68
+#: src/components/deliverability/SuppressedTable.tsx:79
 msgid "Contact re-enabled"
 msgstr "Contatto riabilitato"
 
@@ -3534,6 +3534,18 @@ msgstr "Impossibile copiare il link"
 msgid "Could not load the annotations"
 msgstr "Impossibile caricare le annotazioni"
 
+#: src/pages/DeliverabilityPage.tsx:165
+msgid "Could not load the bounce reasons"
+msgstr "Impossibile caricare i motivi di bounce"
+
+#: src/components/deliverability/SuppressedTable.tsx:192
+msgid "Could not load the contacts"
+msgstr "Impossibile caricare i contatti"
+
+#: src/pages/DeliverabilityPage.tsx:141
+msgid "Could not load the daily outcomes"
+msgstr "Impossibile caricare i risultati giornalieri"
+
 #: src/components/web_analytics/tabs/DashboardTab.tsx:103
 msgid "Could not load the dashboard"
 msgstr "Impossibile caricare la dashboard"
@@ -3571,7 +3583,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:94
+#: src/pages/DeliverabilityPage.tsx:109
 msgid "Count"
 msgstr "Conteggio"
 
@@ -4264,11 +4276,11 @@ msgstr "Campi stringa personalizzati"
 msgid "Daily"
 msgstr "Giornaliero"
 
-#: src/pages/DeliverabilityPage.tsx:102
+#: src/pages/DeliverabilityPage.tsx:117
 msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 msgstr "Esiti giornalieri della consegna e i contatti sospesi per bounce e reclami"
 
-#: src/pages/DeliverabilityPage.tsx:120
+#: src/pages/DeliverabilityPage.tsx:135
 msgid "Daily outcomes"
 msgstr "Esiti giornalieri"
 
@@ -4292,13 +4304,13 @@ msgstr "Tratteggiato"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:120
+#: src/components/deliverability/SuppressedTable.tsx:131
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
 msgstr "Data"
 
-#: src/pages/DeliverabilityPage.tsx:76
+#: src/pages/DeliverabilityPage.tsx:91
 msgid "Date (UTC)"
 msgstr "Data (UTC)"
 
@@ -4671,7 +4683,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Eliminando questo webhook, lo Zap che lo ha creato smette di funzionare. Lo Zap resta attivo in Zapier e non segnala alcun errore: semplicemente smette di ricevere eventi."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:100
+#: src/pages/DeliverabilityPage.tsx:115
 msgid "Deliverability"
 msgstr "Recapitabilità"
 
@@ -4691,12 +4703,12 @@ msgstr "consegnato"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:78
+#: src/pages/DeliverabilityPage.tsx:93
 #: src/pages/TransactionalNotificationsPage.tsx:231
 msgid "Delivered"
 msgstr "Consegnato"
 
-#: src/pages/DeliverabilityPage.tsx:79
+#: src/pages/DeliverabilityPage.tsx:94
 msgid "Delivered rate"
 msgstr "Tasso di consegna"
 
@@ -5331,7 +5343,7 @@ msgstr "email"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:79
+#: src/components/deliverability/SuppressedTable.tsx:90
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6432,7 +6444,7 @@ msgstr "Impossibile pubblicare il post"
 msgid "Failed to publish theme"
 msgstr "Impossibile pubblicare il tema"
 
-#: src/components/deliverability/SuppressedTable.tsx:71
+#: src/components/deliverability/SuppressedTable.tsx:82
 msgid "Failed to re-enable the contact"
 msgstr "Impossibile riabilitare il contatto"
 
@@ -7246,11 +7258,11 @@ msgstr "Raggruppa per categoria"
 msgid "happened"
 msgstr "accaduto"
 
-#: src/pages/DeliverabilityPage.tsx:80
+#: src/pages/DeliverabilityPage.tsx:95
 msgid "Hard bounce"
 msgstr "Bounce permanente"
 
-#: src/pages/DeliverabilityPage.tsx:81
+#: src/pages/DeliverabilityPage.tsx:96
 msgid "Hard bounce rate"
 msgstr "Tasso di bounce permanente"
 
@@ -8361,7 +8373,7 @@ msgstr "Blocco Liquid - Clicca per aggiungere contenuto MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:85
+#: src/components/deliverability/SuppressedTable.tsx:96
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8544,7 +8556,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integrazione LLM salvata con successo"
 
-#: src/components/deliverability/SuppressedTable.tsx:191
+#: src/components/deliverability/SuppressedTable.tsx:215
 msgid "Load more"
 msgstr "Carica altri"
 
@@ -8618,7 +8630,7 @@ msgstr "Caricamento dei workflow..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:89
+#: src/pages/DeliverabilityPage.tsx:104
 #: src/pages/ListsPage.tsx:323
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:251
@@ -10042,7 +10054,7 @@ msgstr "Iscrivi solo i contatti che corrispondono a queste condizioni."
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:157
+#: src/components/deliverability/SuppressedTable.tsx:168
 msgid "Only hard bounces can be re-enabled"
 msgstr "Solo i bounce permanenti possono essere riabilitati"
 
@@ -11237,16 +11249,16 @@ msgstr "JSON Grezzo"
 msgid "Raw Payload:"
 msgstr "Payload Grezzo:"
 
-#: src/components/deliverability/SuppressedTable.tsx:140
-#: src/components/deliverability/SuppressedTable.tsx:149
+#: src/components/deliverability/SuppressedTable.tsx:151
+#: src/components/deliverability/SuppressedTable.tsx:160
 msgid "Re-enable"
 msgstr "Riabilita"
 
-#: src/components/deliverability/SuppressedTable.tsx:138
+#: src/components/deliverability/SuppressedTable.tsx:149
 msgid "Re-enable this contact?"
 msgstr "Riabilitare questo contatto?"
 
-#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:167
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Per riabilitare serve l'accesso in scrittura a liste e contatti"
 
@@ -11416,7 +11428,7 @@ msgstr "Pronto per l'invio"
 msgid "Ready to use"
 msgstr "Pronto all'uso"
 
-#: src/components/deliverability/SuppressedTable.tsx:113
+#: src/components/deliverability/SuppressedTable.tsx:124
 msgid "Reason"
 msgstr "Motivo"
 
@@ -11960,6 +11972,10 @@ msgstr "Conservazione"
 #~ msgid "Retention (months)"
 #~ msgstr ""
 
+#: src/components/common/ErrorAlert.tsx:41
+msgid "Retry"
+msgstr "Riprova"
+
 #: src/pages/BroadcastsPage.tsx:730
 msgid "Retry the failed recipients?"
 msgstr "Riprovare i destinatari non riusciti?"
@@ -12280,7 +12296,7 @@ msgstr "Cerca"
 msgid "Search automations"
 msgstr "Cerca automazioni"
 
-#: src/components/deliverability/SuppressedTable.tsx:170
+#: src/components/deliverability/SuppressedTable.tsx:181
 msgid "Search by email"
 msgstr "Cerca per email"
 
@@ -12928,7 +12944,7 @@ msgstr "inviato"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1759
-#: src/pages/DeliverabilityPage.tsx:77
+#: src/pages/DeliverabilityPage.tsx:92
 #: src/pages/TransactionalNotificationsPage.tsx:214
 msgid "Sent"
 msgstr "Inviato"
@@ -13467,11 +13483,11 @@ msgstr "URL immagine condivisione social"
 msgid "Social Share Title"
 msgstr "Titolo condivisione social"
 
-#: src/pages/DeliverabilityPage.tsx:82
+#: src/pages/DeliverabilityPage.tsx:97
 msgid "Soft bounce"
 msgstr "Bounce temporaneo"
 
-#: src/pages/DeliverabilityPage.tsx:83
+#: src/pages/DeliverabilityPage.tsx:98
 msgid "Soft bounce rate"
 msgstr "Tasso di bounce temporaneo"
 
@@ -13628,7 +13644,7 @@ msgstr "Statistiche — {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:92
+#: src/components/deliverability/SuppressedTable.tsx:103
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13862,7 +13878,7 @@ msgstr "Lingue supportate"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Supporta reply_to, cc, bcc e allegati"
 
-#: src/pages/DeliverabilityPage.tsx:145
+#: src/pages/DeliverabilityPage.tsx:184
 msgid "Suppressed contacts"
 msgstr "Contatti sospesi"
 
@@ -14566,7 +14582,7 @@ msgstr "Questi parametri vengono aggiunti automaticamente all'URL del broadcast.
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "Verrà inviata loro di nuovo la stessa email. Correggi prima ciò che il provider ha contestato, altrimenti fallirà una seconda volta."
 
-#: src/components/deliverability/SuppressedTable.tsx:139
+#: src/components/deliverability/SuppressedTable.tsx:150
 msgid "They will receive emails on this list again."
 msgstr "Riceveranno di nuovo email da questa lista."
 
@@ -15134,7 +15150,7 @@ msgstr "Testo tooltip"
 msgid "Top"
 msgstr "Alto"
 
-#: src/pages/DeliverabilityPage.tsx:133
+#: src/pages/DeliverabilityPage.tsx:161
 msgid "Top bounce reasons"
 msgstr "Principali motivi di bounce"
 
@@ -15542,14 +15558,14 @@ msgstr "Disiscriviti dalla lista"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:103
+#: src/components/deliverability/SuppressedTable.tsx:114
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:155
+#: src/pages/DeliverabilityPage.tsx:194
 msgid "Unsubscribed"
 msgstr "Disiscritto"
 

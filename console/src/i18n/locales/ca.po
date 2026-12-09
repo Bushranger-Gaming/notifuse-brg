@@ -744,7 +744,7 @@ msgstr "Acció"
 #: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:128
+#: src/components/deliverability/SuppressedTable.tsx:139
 #: src/pages/BroadcastsPage.tsx:1063
 msgid "Actions"
 msgstr "Accions"
@@ -2166,7 +2166,7 @@ msgstr "Taxa de rebot (canvi %)"
 msgid "Bounce Rate (previous)"
 msgstr "Taxa de rebot (anterior)"
 
-#: src/pages/DeliverabilityPage.tsx:93
+#: src/pages/DeliverabilityPage.tsx:108
 msgid "Bounce reason"
 msgstr "Motiu del rebuig"
 
@@ -2189,7 +2189,7 @@ msgstr "Tipus de rebot"
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:314
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:99
+#: src/components/deliverability/SuppressedTable.tsx:110
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2199,7 +2199,7 @@ msgstr "Tipus de rebot"
 msgid "Bounced"
 msgstr "Rebotat"
 
-#: src/pages/DeliverabilityPage.tsx:150
+#: src/pages/DeliverabilityPage.tsx:189
 msgid "Bounced and complained"
 msgstr "Rebuigs i queixes"
 
@@ -2473,7 +2473,7 @@ msgstr "Campanyes"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:141
+#: src/components/deliverability/SuppressedTable.tsx:152
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -3068,7 +3068,7 @@ msgstr "Correu de queixa"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:101
+#: src/components/deliverability/SuppressedTable.tsx:112
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3082,11 +3082,11 @@ msgstr "Queixa"
 
 #: src/components/timeline/ContactTimeline.tsx:716
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:77
-#: src/pages/DeliverabilityPage.tsx:84
+#: src/pages/DeliverabilityPage.tsx:99
 msgid "Complaint"
 msgstr "Queixa"
 
-#: src/pages/DeliverabilityPage.tsx:85
+#: src/pages/DeliverabilityPage.tsx:100
 msgid "Complaint rate"
 msgstr "Taxa de queixes"
 
@@ -3356,7 +3356,7 @@ msgstr "El contacte no està subscrit a aquesta llista"
 msgid "Contact property"
 msgstr "Propietat del contacte"
 
-#: src/components/deliverability/SuppressedTable.tsx:68
+#: src/components/deliverability/SuppressedTable.tsx:79
 msgid "Contact re-enabled"
 msgstr "Contacte reactivat"
 
@@ -3534,6 +3534,18 @@ msgstr "No s'ha pogut copiar l'enllaç"
 msgid "Could not load the annotations"
 msgstr "No s'han pogut carregar les anotacions"
 
+#: src/pages/DeliverabilityPage.tsx:165
+msgid "Could not load the bounce reasons"
+msgstr "No s'han pogut carregar els motius de rebuig"
+
+#: src/components/deliverability/SuppressedTable.tsx:192
+msgid "Could not load the contacts"
+msgstr "No s'han pogut carregar els contactes"
+
+#: src/pages/DeliverabilityPage.tsx:141
+msgid "Could not load the daily outcomes"
+msgstr "No s'han pogut carregar els resultats diaris"
+
 #: src/components/web_analytics/tabs/DashboardTab.tsx:103
 msgid "Could not load the dashboard"
 msgstr "No s'ha pogut carregar el tauler"
@@ -3571,7 +3583,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:94
+#: src/pages/DeliverabilityPage.tsx:109
 msgid "Count"
 msgstr "Recompte"
 
@@ -4264,11 +4276,11 @@ msgstr "Camps de cadena personalitzats"
 msgid "Daily"
 msgstr "Diari"
 
-#: src/pages/DeliverabilityPage.tsx:102
+#: src/pages/DeliverabilityPage.tsx:117
 msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 msgstr "Resultats diaris de lliurament i els contactes suprimits per rebuigs i queixes"
 
-#: src/pages/DeliverabilityPage.tsx:120
+#: src/pages/DeliverabilityPage.tsx:135
 msgid "Daily outcomes"
 msgstr "Resultats diaris"
 
@@ -4292,13 +4304,13 @@ msgstr "Discontinu"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:120
+#: src/components/deliverability/SuppressedTable.tsx:131
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
 msgstr "Data"
 
-#: src/pages/DeliverabilityPage.tsx:76
+#: src/pages/DeliverabilityPage.tsx:91
 msgid "Date (UTC)"
 msgstr "Data (UTC)"
 
@@ -4671,7 +4683,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Si elimineu aquest webhook, el Zap que l'ha creat deixarà de funcionar. El Zap continuarà activat a Zapier i no informarà de cap error: simplement deixarà de rebre esdeveniments."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:100
+#: src/pages/DeliverabilityPage.tsx:115
 msgid "Deliverability"
 msgstr "Lliurabilitat"
 
@@ -4691,12 +4703,12 @@ msgstr "Lliurat"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:78
+#: src/pages/DeliverabilityPage.tsx:93
 #: src/pages/TransactionalNotificationsPage.tsx:231
 msgid "Delivered"
 msgstr "Lliurat"
 
-#: src/pages/DeliverabilityPage.tsx:79
+#: src/pages/DeliverabilityPage.tsx:94
 msgid "Delivered rate"
 msgstr "Taxa de lliurament"
 
@@ -5331,7 +5343,7 @@ msgstr "Correu electrònic"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:79
+#: src/components/deliverability/SuppressedTable.tsx:90
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6432,7 +6444,7 @@ msgstr "No s'ha pogut publicar la publicació"
 msgid "Failed to publish theme"
 msgstr "No s'ha pogut publicar el tema"
 
-#: src/components/deliverability/SuppressedTable.tsx:71
+#: src/components/deliverability/SuppressedTable.tsx:82
 msgid "Failed to re-enable the contact"
 msgstr "No s'ha pogut reactivar el contacte"
 
@@ -7246,11 +7258,11 @@ msgstr "Agrupa per categoria"
 msgid "happened"
 msgstr "ha passat"
 
-#: src/pages/DeliverabilityPage.tsx:80
+#: src/pages/DeliverabilityPage.tsx:95
 msgid "Hard bounce"
 msgstr "Rebuig permanent"
 
-#: src/pages/DeliverabilityPage.tsx:81
+#: src/pages/DeliverabilityPage.tsx:96
 msgid "Hard bounce rate"
 msgstr "Taxa de rebuig permanent"
 
@@ -8361,7 +8373,7 @@ msgstr "Bloc Liquid - Feu clic per afegir contingut MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:85
+#: src/components/deliverability/SuppressedTable.tsx:96
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8544,7 +8556,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integració LLM desada correctament"
 
-#: src/components/deliverability/SuppressedTable.tsx:191
+#: src/components/deliverability/SuppressedTable.tsx:215
 msgid "Load more"
 msgstr "Carrega'n més"
 
@@ -8618,7 +8630,7 @@ msgstr "Carregant workflows..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:89
+#: src/pages/DeliverabilityPage.tsx:104
 #: src/pages/ListsPage.tsx:323
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:251
@@ -10042,7 +10054,7 @@ msgstr "Inscriure només els contactes que coincideixin amb aquestes condicions.
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:157
+#: src/components/deliverability/SuppressedTable.tsx:168
 msgid "Only hard bounces can be re-enabled"
 msgstr "Només els rebuigs permanents es poden reactivar"
 
@@ -11237,16 +11249,16 @@ msgstr "JSON en brut"
 msgid "Raw Payload:"
 msgstr "Càrrega útil en brut:"
 
-#: src/components/deliverability/SuppressedTable.tsx:140
-#: src/components/deliverability/SuppressedTable.tsx:149
+#: src/components/deliverability/SuppressedTable.tsx:151
+#: src/components/deliverability/SuppressedTable.tsx:160
 msgid "Re-enable"
 msgstr "Reactiva"
 
-#: src/components/deliverability/SuppressedTable.tsx:138
+#: src/components/deliverability/SuppressedTable.tsx:149
 msgid "Re-enable this contact?"
 msgstr "Reactivar aquest contacte?"
 
-#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:167
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Per reactivar cal accés d'escriptura a les llistes i als contactes"
 
@@ -11416,7 +11428,7 @@ msgstr "Llest per enviar"
 msgid "Ready to use"
 msgstr "Llest per utilitzar"
 
-#: src/components/deliverability/SuppressedTable.tsx:113
+#: src/components/deliverability/SuppressedTable.tsx:124
 msgid "Reason"
 msgstr "Motiu"
 
@@ -11960,6 +11972,10 @@ msgstr "Retenció"
 #~ msgid "Retention (months)"
 #~ msgstr ""
 
+#: src/components/common/ErrorAlert.tsx:41
+msgid "Retry"
+msgstr "Torna-ho a provar"
+
 #: src/pages/BroadcastsPage.tsx:730
 msgid "Retry the failed recipients?"
 msgstr "Voleu reintentar els destinataris amb error?"
@@ -12280,7 +12296,7 @@ msgstr "Cercar"
 msgid "Search automations"
 msgstr "Cerca automatitzacions"
 
-#: src/components/deliverability/SuppressedTable.tsx:170
+#: src/components/deliverability/SuppressedTable.tsx:181
 msgid "Search by email"
 msgstr "Cerca per correu electrònic"
 
@@ -12928,7 +12944,7 @@ msgstr "Enviat"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1759
-#: src/pages/DeliverabilityPage.tsx:77
+#: src/pages/DeliverabilityPage.tsx:92
 #: src/pages/TransactionalNotificationsPage.tsx:214
 msgid "Sent"
 msgstr "Enviat"
@@ -13467,11 +13483,11 @@ msgstr "URL de la imatge per compartir a xarxes socials"
 msgid "Social Share Title"
 msgstr "Títol per compartir a xarxes socials"
 
-#: src/pages/DeliverabilityPage.tsx:82
+#: src/pages/DeliverabilityPage.tsx:97
 msgid "Soft bounce"
 msgstr "Rebuig temporal"
 
-#: src/pages/DeliverabilityPage.tsx:83
+#: src/pages/DeliverabilityPage.tsx:98
 msgid "Soft bounce rate"
 msgstr "Taxa de rebuig temporal"
 
@@ -13628,7 +13644,7 @@ msgstr "Estadístiques — {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:92
+#: src/components/deliverability/SuppressedTable.tsx:103
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13862,7 +13878,7 @@ msgstr "Idiomes admesos"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Suporta reply_to, cc, bcc i fitxers adjunts"
 
-#: src/pages/DeliverabilityPage.tsx:145
+#: src/pages/DeliverabilityPage.tsx:184
 msgid "Suppressed contacts"
 msgstr "Contactes suprimits"
 
@@ -14566,7 +14582,7 @@ msgstr "Aquests paràmetres s'afegeixen automàticament a l'URL de la difusió. 
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "Se'ls tornarà a enviar el mateix correu. Corregiu primer allò que el proveïdor ha rebutjat o tornarà a fallar."
 
-#: src/components/deliverability/SuppressedTable.tsx:139
+#: src/components/deliverability/SuppressedTable.tsx:150
 msgid "They will receive emails on this list again."
 msgstr "Rebran correus electrònics d'aquesta llista de nou."
 
@@ -15134,7 +15150,7 @@ msgstr "Text de l'indicador"
 msgid "Top"
 msgstr "Superior"
 
-#: src/pages/DeliverabilityPage.tsx:133
+#: src/pages/DeliverabilityPage.tsx:161
 msgid "Top bounce reasons"
 msgstr "Principals motius de rebuig"
 
@@ -15542,14 +15558,14 @@ msgstr "Donar de baixa de la llista"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:103
+#: src/components/deliverability/SuppressedTable.tsx:114
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:155
+#: src/pages/DeliverabilityPage.tsx:194
 msgid "Unsubscribed"
 msgstr "Donat de baixa"
 

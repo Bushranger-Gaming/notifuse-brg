@@ -13,6 +13,7 @@ import {
   type DeliverabilityDay
 } from '../services/api/deliverability'
 import { SuppressedTable } from '../components/deliverability/SuppressedTable'
+import { ErrorAlert } from '../components/common/ErrorAlert'
 
 const { Text } = Typography
 
@@ -56,7 +57,14 @@ export function DeliverabilityPage() {
   const from = range[0].format('YYYY-MM-DD')
   const to = range[1].format('YYYY-MM-DD')
 
-  const { data: stats, isLoading: statsLoading } = useQuery({
+  const {
+    data: stats,
+    isLoading: statsLoading,
+    isError: statsError,
+    error: statsFailure,
+    refetch: refetchStats,
+    isRefetching: statsRefetching
+  } = useQuery({
     queryKey: ['deliverability-daily', workspaceId, from, to],
     queryFn: () => getDailyStats(workspaceId ?? '', from, to),
     enabled: Boolean(workspaceId),
@@ -64,7 +72,14 @@ export function DeliverabilityPage() {
     refetchOnWindowFocus: false
   })
 
-  const { data: reasons, isLoading: reasonsLoading } = useQuery({
+  const {
+    data: reasons,
+    isLoading: reasonsLoading,
+    isError: reasonsError,
+    error: reasonsFailure,
+    refetch: refetchReasons,
+    isRefetching: reasonsRefetching
+  } = useQuery({
     queryKey: ['deliverability-reasons', workspaceId, from, to],
     queryFn: () => getTopBounceReasons(workspaceId ?? '', from, to, 10),
     enabled: Boolean(workspaceId),
@@ -118,27 +133,51 @@ export function DeliverabilityPage() {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={16}>
           <Card title={t`Daily outcomes`} styles={{ body: { padding: 0 } }}>
-            <Table<DayRow>
-              rowKey="date"
-              columns={dayColumns}
-              dataSource={(stats?.days || []).map(dayRow)}
-              loading={statsLoading}
-              pagination={false}
-              size="small"
-              scroll={{ x: true }}
-            />
+            {/* A failed load is not "nothing bounced": an empty table here would read
+                as good news on the page that exists to catch bad news. */}
+            {statsError ? (
+              <div className="p-4">
+                <ErrorAlert
+                  title={t`Could not load the daily outcomes`}
+                  error={statsFailure}
+                  onRetry={() => void refetchStats()}
+                  retrying={statsRefetching}
+                />
+              </div>
+            ) : (
+              <Table<DayRow>
+                rowKey="date"
+                columns={dayColumns}
+                dataSource={(stats?.days || []).map(dayRow)}
+                loading={statsLoading}
+                pagination={false}
+                size="small"
+                scroll={{ x: true }}
+              />
+            )}
           </Card>
         </Col>
         <Col xs={24} lg={8}>
           <Card title={t`Top bounce reasons`} styles={{ body: { padding: 0 } }}>
-            <Table<BounceReasonCount>
-              rowKey="reason"
-              columns={reasonColumns}
-              dataSource={reasons?.reasons || []}
-              loading={reasonsLoading}
-              pagination={false}
-              size="small"
-            />
+            {reasonsError ? (
+              <div className="p-4">
+                <ErrorAlert
+                  title={t`Could not load the bounce reasons`}
+                  error={reasonsFailure}
+                  onRetry={() => void refetchReasons()}
+                  retrying={reasonsRefetching}
+                />
+              </div>
+            ) : (
+              <Table<BounceReasonCount>
+                rowKey="reason"
+                columns={reasonColumns}
+                dataSource={reasons?.reasons || []}
+                loading={reasonsLoading}
+                pagination={false}
+                size="small"
+              />
+            )}
           </Card>
         </Col>
         <Col span={24}>
