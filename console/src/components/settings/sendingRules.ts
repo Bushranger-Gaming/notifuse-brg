@@ -1,6 +1,6 @@
 import {
-  DEFAULT_THROTTLE_WINDOW_SECONDS,
   DESTINATION_GROUPS,
+  THROTTLE_WINDOW_SECONDS,
   type GroupLimitFormValues
 } from './destinationThrottle'
 import type {
@@ -38,6 +38,10 @@ export type SendingRulesFormValues = Omit<SendingRules, 'default_integration_thr
 const isWholeAtLeastOne = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1
 
+/** Whether a window is one the server takes (60, 300, 900 or 3600 seconds). */
+export const isOfferedWindow = (value: unknown): value is ThrottleWindowSeconds =>
+  THROTTLE_WINDOW_SECONDS.some((seconds) => seconds === value)
+
 /**
  * The form values for rules read from the server. Every destination group is named, with null
  * for one that has no limit of its own, so that loading other rules into the form replaces the
@@ -61,9 +65,9 @@ export const formValuesFromSendingRules = (rules: SendingRules): SendingRulesFor
 
 /**
  * The document to save, from what the form holds. Groups left empty are left out, which the server
- * reads as "use the maximum". A maximum or window the form lets stay empty while the throttle is
- * off falls back to the default's: the server reads nothing from a disabled block, but it never
- * stores a number it cannot read back.
+ * reads as "use the maximum". The server checks the numbers of the default throttle whether or not
+ * it is switched on, so a maximum the form lets stay empty while it is off goes as the default's,
+ * and so would a window the select does not offer.
  */
 export const sendingRulesFromFormValues = (
   values: SendingRulesFormValues,
@@ -72,10 +76,16 @@ export const sendingRulesFromFormValues = (
   const defaultThrottle = defaults.default_integration_throttle.throttle
   const throttle = values.default_integration_throttle.throttle
 
+  // While the throttle is per destination the form has checked every limit. While it is not, the
+  // limits are hidden, nobody can correct one, and only the usable ones are kept: the server
+  // refuses a limit below 1 whether or not it is read.
+  const perDestination = throttle.per_destination === true
   const groupLimits: Partial<Record<DestinationGroup, number>> = {}
   for (const group of DESTINATION_GROUPS) {
     const limit = throttle.group_limits?.[group]
-    if (typeof limit === 'number') groupLimits[group] = limit
+    if (typeof limit === 'number' && (perDestination || isWholeAtLeastOne(limit))) {
+      groupLimits[group] = limit
+    }
   }
 
   return {
@@ -84,12 +94,17 @@ export const sendingRulesFromFormValues = (
       rate_limit_per_minute: values.default_integration_throttle.rate_limit_per_minute,
       throttle: {
         enabled: throttle.enabled === true,
-        per_destination: throttle.per_destination === true,
+        per_destination: perDestination,
+        // The server holds the maximum to 1 or more whether or not the throttle is on, so an empty
+        // one, which the form allows while it is off, goes as the default's.
         max_per_window: isWholeAtLeastOne(throttle.max_per_window)
           ? throttle.max_per_window
           : defaultThrottle.max_per_window,
-        window_seconds: (throttle.window_seconds ??
-          DEFAULT_THROTTLE_WINDOW_SECONDS) as ThrottleWindowSeconds,
+        // The select only offers the windows the server takes, and the form asks for one. A value
+        // outside them (a saved 0, say) is never sent on: the default's window stands in.
+        window_seconds: isOfferedWindow(throttle.window_seconds)
+          ? throttle.window_seconds
+          : defaultThrottle.window_seconds,
         spread_randomly: throttle.spread_randomly === true,
         group_limits: groupLimits
       }

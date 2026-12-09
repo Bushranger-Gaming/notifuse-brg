@@ -59,8 +59,10 @@ const emailIntegration = (id: string) => ({
   email_provider: { kind: 'smtp', senders: [], rate_limit_per_minute: 25 }
 })
 
-const makeWorkspace = (integrations: unknown[] = [emailIntegration('a'), emailIntegration('b')]) =>
-  ({ id: 'ws1', name: 'Acme', settings: {}, integrations }) as unknown as Workspace
+const makeWorkspace = (
+  integrations: unknown[] = [emailIntegration('a'), emailIntegration('b')],
+  id = 'ws1'
+) => ({ id, name: 'Acme', settings: {}, integrations }) as unknown as Workspace
 
 const Wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -447,5 +449,151 @@ describe('SendingRulesSettings — apply to all email integrations', () => {
 
     expect(await screen.findByText('Only workspace owners can apply the default throttle')).toBeInTheDocument()
     expect(onWorkspaceUpdate).not.toHaveBeenCalled()
+  })
+})
+
+// Edits belong to the workspace they were made in. The settings page can be moved to another
+// workspace with the form dirty, and the form must then show that workspace's rules and write
+// to it only what was loaded for it.
+describe('SendingRulesSettings — another workspace', () => {
+  const secondRules = (): SendingRules => {
+    const rules = savedRules()
+    rules.bounce_alert.rate_pct = 8
+    return rules
+  }
+
+  const renderTwoWorkspaces = async () => {
+    vi.mocked(workspaceService.getSendingRules).mockImplementation(async (id: string) =>
+      response(id === 'ws2' ? secondRules() : savedRules())
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <App>{children}</App>
+      </QueryClientProvider>
+    )
+    const user = userEvent.setup()
+    const view = (workspaceId: string) => (
+      <SendingRulesSettings workspace={makeWorkspace(undefined, workspaceId)} isOwner onWorkspaceUpdate={vi.fn()} />
+    )
+    const { rerender } = render(view('ws1'), { wrapper })
+    await waitFor(() => expect(field('Alert at a bounce rate of')).toHaveValue('4'))
+    return { user, switchTo: (id: string) => rerender(view(id)) }
+  }
+
+  it('shows the new workspace\'s rules and drops the edits made in the first', async () => {
+    const { user, switchTo } = await renderTwoWorkspaces()
+    await typeInto(user, 'Alert at a bounce rate of', '9')
+
+    switchTo('ws2')
+
+    await waitFor(() => expect(field('Alert at a bounce rate of')).toHaveValue('8'))
+    expect(workspaceService.getSendingRules).toHaveBeenCalledWith('ws2')
+    expect(screen.getByRole('button', { name: 'Apply to all email integrations' })).toBeEnabled()
+  })
+
+  it('writes to the workspace on screen what was loaded for it, never the first one\'s edits', async () => {
+    const { user, switchTo } = await renderTwoWorkspaces()
+    await typeInto(user, 'Alert at a bounce rate of', '9')
+    switchTo('ws2')
+    await waitFor(() => expect(field('Alert at a bounce rate of')).toHaveValue('8'))
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const request = vi.mocked(workspaceService.updateSendingRules).mock.calls[0][0]
+    expect(request.workspace_id).toBe('ws2')
+    expect(request.sending_rules.bounce_alert.rate_pct).toBe(8)
+  })
+
+  it('does not put a save that finishes late into the form of the workspace moved to', async () => {
+    const { user, switchTo } = await renderTwoWorkspaces()
+    let finish: (value: { status: string; sending_rules: SendingRules }) => void = () => {}
+    vi.mocked(workspaceService.updateSendingRules).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    await typeInto(user, 'Alert at a bounce rate of', '9')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(workspaceService.updateSendingRules).toHaveBeenCalledTimes(1))
+
+    switchTo('ws2')
+    await waitFor(() => expect(field('Alert at a bounce rate of')).toHaveValue('8'))
+    const saved = savedRules()
+    saved.bounce_alert.rate_pct = 9
+    finish({ status: 'success', sending_rules: saved })
+    await screen.findByText('Sending rules saved')
+
+    expect(field('Alert at a bounce rate of')).toHaveValue('8')
+  })
+})
+
+describe('SendingRulesSettings — what the server will refuse', () => {
+  const windowSelect = () => within(item('Window size')).getByRole('combobox')
+
+  it('asks for a window size while the throttle is on and the saved one is not one it offers, and sends the one chosen', async () => {
+    const rules = savedRules()
+    rules.default_integration_throttle.throttle.window_seconds = 0 as never
+    const { user } = await renderPage({ rules })
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Choose a window size')).toBeInTheDocument()
+    expect(workspaceService.updateSendingRules).not.toHaveBeenCalled()
+
+    await user.click(windowSelect())
+    await user.click(await screen.findByTitle('5 minutes'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedDocument()).default_integration_throttle.throttle.window_seconds).toBe(300)
+  })
+
+  it('never sends a window of 0 while the throttle is off either: the window of the defaults goes instead', async () => {
+    const rules = savedRules()
+    rules.default_integration_throttle.throttle.window_seconds = 0 as never
+    rules.default_integration_throttle.throttle.enabled = false
+    const { user } = await renderPage({ rules })
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedDocument()).default_integration_throttle.throttle.window_seconds).toBe(
+      DEFAULT_SENDING_RULES.default_integration_throttle.throttle.window_seconds
+    )
+    expect(screen.queryByText('Choose a window size')).not.toBeInTheDocument()
+  })
+
+  it('does not stop a save over a destination limit nobody can see, and leaves it out', async () => {
+    const rules = savedRules()
+    rules.default_integration_throttle.throttle.per_destination = false
+    rules.default_integration_throttle.throttle.group_limits = { gmail: 0 as never, yahoo: 8 }
+    const { user } = await renderPage({ rules })
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const throttle = (await savedDocument()).default_integration_throttle.throttle
+    expect(throttle.per_destination).toBe(false)
+    expect(throttle.group_limits).toEqual({ yahoo: 8 })
+    expect(screen.queryByText('Fix the highlighted fields before saving')).not.toBeInTheDocument()
+  })
+
+  it('still refuses that limit while the destination limits are on screen', async () => {
+    const rules = savedRules()
+    rules.default_integration_throttle.throttle.group_limits = { gmail: 0 as never, yahoo: 8 }
+    const { user } = await renderPage({ rules })
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findAllByText('Enter a whole number of at least 1')).not.toHaveLength(0)
+    expect(workspaceService.updateSendingRules).not.toHaveBeenCalled()
+  })
+
+  it('sends an empty group_limits when every destination limit was cleared', async () => {
+    const { user } = await renderPage()
+
+    await user.clear(field('Gmail'))
+    await user.clear(field('Yahoo'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedDocument()).default_integration_throttle.throttle.group_limits).toEqual({})
   })
 })

@@ -42,6 +42,10 @@ export function useSendingRules(workspaceId: string | undefined) {
     queryFn: () => workspaceService.getSendingRules(workspaceId ?? ''),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
-    refetchOnWindowFocus: false
+    refetchOnWindowFocus: false,
+    // No retries: a member who may see the Deliverability page and may not read the workspace is
+    // answered 403 every time, and retrying would send three more refusals per page load. Callers
+    // that need the rules have their own fallback, and the Settings page offers "Try again".
+    retry: false
   })
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, App, Button, Card, Form, InputNumber, Popconfirm, Select, Spin, Switch } from 'antd'
 import type { FormInstance } from 'antd'
 import { useQueryClient } from '@tanstack/react-query'
@@ -10,6 +10,7 @@ import { useDestinationGroupLabel, useThrottleWindowLabel } from './destinationT
 import {
   SENDING_RULES_LIMITS as LIMITS,
   formValuesFromSendingRules,
+  isOfferedWindow,
   sendingRulesFromFormValues,
   type SendingRulesFormValues
 } from './sendingRules'
@@ -49,9 +50,23 @@ export function SendingRulesSettings({
   const queryClient = useQueryClient()
   const [form] = Form.useForm<SendingRulesFormValues>()
   const { data, isLoading, isError, refetch } = useSendingRules(workspace?.id)
-  const [dirty, setDirty] = useState(false)
+  const workspaceId = workspace?.id
+  // Unsaved edits belong to the workspace they were made in. Held as that workspace's id rather
+  // than as a flag, so that moving to another workspace leaves it with none: the form shows the
+  // new workspace's rules and a Save can never write one workspace's edits onto another.
+  const [dirtyIn, setDirtyIn] = useState<string | null>(null)
+  const dirty = dirtyIn !== null && dirtyIn === workspaceId
   const [saving, setSaving] = useState(false)
   const [applying, setApplying] = useState(false)
+  // The workspace on screen now, for answers that arrive after the owner has moved on.
+  const onScreen = useRef(workspaceId)
+  onScreen.current = workspaceId
+
+  // Another workspace starts from an empty form, so the previous one's numbers are never shown
+  // under it while its own rules load.
+  useEffect(() => {
+    form.resetFields()
+  }, [workspaceId, form])
 
   // Load what the server holds into the form, once it arrives and for as long as the owner has
   // not started editing it: a refetch must not wipe what is being typed.
@@ -64,7 +79,7 @@ export function SendingRulesSettings({
   const locked = !isOwner
   const emailIntegrations = countEmailIntegrations(workspace)
 
-  const markDirty = () => setDirty(true)
+  const markDirty = () => setDirtyIn(workspace.id)
 
   const rememberSaved = (saved: GetSendingRulesResponse['sending_rules']) => {
     queryClient.setQueryData<GetSendingRulesResponse>(sendingRulesQueryKey(workspace.id), (old) =>
@@ -82,15 +97,19 @@ export function SendingRulesSettings({
       return
     }
 
+    const savingFor = workspace.id
     setSaving(true)
     try {
       const response = await workspaceService.updateSendingRules({
-        workspace_id: workspace.id,
+        workspace_id: savingFor,
         sending_rules: sendingRulesFromFormValues(values, data.defaults)
       })
       rememberSaved(response.sending_rules)
-      form.setFieldsValue(formValuesFromSendingRules(response.sending_rules))
-      setDirty(false)
+      // The owner may have moved to another workspace while this was saved: its form is not ours.
+      if (onScreen.current === savingFor) {
+        form.setFieldsValue(formValuesFromSendingRules(response.sending_rules))
+        setDirtyIn(null)
+      }
       message.success(t`Sending rules saved`)
     } catch (error) {
       message.error(error instanceof Error ? error.message : t`Failed to save the sending rules`)
@@ -104,17 +123,19 @@ export function SendingRulesSettings({
     if (!data) return
     form.setFieldsValue(formValuesFromSendingRules(data.defaults))
     form.validateFields().catch(() => undefined)
-    setDirty(true)
+    setDirtyIn(workspace.id)
   }
 
   const applyToAll = async () => {
+    const applyingFor = workspace.id
     setApplying(true)
     try {
-      const result = await workspaceService.applyDefaultThrottle(workspace.id)
+      const result = await workspaceService.applyDefaultThrottle(applyingFor)
       const { email_integrations: total, updated } = result
       message.success(t`Updated ${updated} of ${total} email integrations`)
-      const refreshed = await workspaceService.get(workspace.id)
-      onWorkspaceUpdate(refreshed.workspace)
+      const refreshed = await workspaceService.get(applyingFor)
+      // Only the workspace on screen is handed back: the page would show another's as its own.
+      if (onScreen.current === applyingFor) onWorkspaceUpdate(refreshed.workspace)
     } catch (error) {
       message.error(
         error instanceof Error ? error.message : t`Failed to apply the default throttle`
@@ -582,13 +603,19 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
               name={[...throttle, 'group_limits', group]}
               label={groupLabel(group)}
               className="mb-2"
+              dependencies={[[...throttle, 'per_destination']]}
               rules={[
-                {
+                // The limits are hidden while per destination is off: a number nobody can see
+                // does not stop the save. The save leaves out the ones the server would refuse.
+                ({ getFieldValue }) => ({
                   validator: (_: unknown, value: unknown) =>
-                    value === null || value === undefined || (numberInput(value) && Number.isInteger(value) && value >= 1)
+                    getFieldValue([...throttle, 'per_destination']) !== true ||
+                    value === null ||
+                    value === undefined ||
+                    (numberInput(value) && Number.isInteger(value) && value >= 1)
                       ? Promise.resolve()
                       : Promise.reject(new Error(t`Enter a whole number of at least 1`))
-                }
+                })
               ]}
             >
               <InputNumber
@@ -603,7 +630,21 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
         </div>
       </div>
 
-      <Form.Item name={[...throttle, 'window_seconds']} label={t`Window size`}>
+      <Form.Item
+        name={[...throttle, 'window_seconds']}
+        label={t`Window size`}
+        dependencies={[[...throttle, 'enabled']]}
+        rules={[
+          // Asked for while the throttle is on, like the maximum. While it is off the select is
+          // locked, and a window it does not offer goes as the default's when the rules are saved.
+          ({ getFieldValue }) => ({
+            validator: (_: unknown, value: unknown) =>
+              getFieldValue([...throttle, 'enabled']) !== true || isOfferedWindow(value)
+                ? Promise.resolve()
+                : Promise.reject(new Error(t`Choose a window size`))
+          })
+        ]}
+      >
         <Select
           disabled={throttleLocked}
           options={THROTTLE_WINDOW_SECONDS.map((seconds) => ({

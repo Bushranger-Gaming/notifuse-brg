@@ -1150,7 +1150,7 @@ describe('Integrations — a new email integration starts from the sending rules
     expect(throttleSwitch('Enable throttling')).not.toBeChecked()
   })
 
-  it('saves a throttle left off as an explicit off block, so the server does not switch it on', async () => {
+  it('saves a throttle left off with no block: a rate limit is named, so the integration stays unthrottled', async () => {
     vi.mocked(workspaceService.getSendingRules).mockRejectedValue(new Error('403'))
     const user = await openAddDrawer()
 
@@ -1158,12 +1158,47 @@ describe('Integrations — a new email integration starts from the sending rules
 
     const provider = await createdProvider()
     expect(provider.rate_limit_per_minute).toBe(25)
-    expect(provider.throttle).toEqual({
-      enabled: false,
-      per_destination: true,
-      max_per_window: 0,
-      window_seconds: 3600,
-      spread_randomly: false
-    })
+    // The server fills a pace in only for a request that names none; this one names a rate.
+    expect('throttle' in provider).toBe(false)
   })
+
+  it('fills the rules in although the owner started on the name before they arrived', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    // Fields that are not the pace do not stop the pace being filled in.
+    const nameInput = screen.getByPlaceholderText('Enter a name for this integration')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Marketing')
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+
+    await waitFor(() => expect(rateLimit()).toHaveValue('10'))
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(screen.getByPlaceholderText('Enter a name for this integration')).toHaveValue('Marketing')
+  })
+
+  it('leaves the pace alone when the owner touched the throttle before the rules arrived', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    await user.click(throttleSwitch('Enable throttling'))
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+    await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(rateLimit()).toHaveValue('25')
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(limitInput()).toHaveValue('')
+  })
+
 })

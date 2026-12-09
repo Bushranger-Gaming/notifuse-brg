@@ -145,6 +145,7 @@ export function WorkspaceSettingsPage() {
       case 'sending-rules':
         return (
           <SendingRulesSettings
+            key={workspaceId}
             workspace={workspace}
             isOwner={isOwner}
             onWorkspaceUpdate={handleWorkspaceUpdate}

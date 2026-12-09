@@ -41,7 +41,9 @@ export interface ThrottleFormValues {
 export const throttleFormValuesFrom = (throttle?: ThrottleSettings): ThrottleFormValues => ({
   enabled: throttle?.enabled ?? false,
   per_destination: throttle?.per_destination ?? true,
-  max_per_window: throttle?.max_per_window,
+  // A block written with a maximum of 0 (a disabled one may carry it) loads as empty, since 0 is not
+  // a number the input can hold.
+  max_per_window: isValidLimit(throttle?.max_per_window) ? throttle?.max_per_window : undefined,
   window_seconds: throttle?.window_seconds ?? DEFAULT_THROTTLE_WINDOW_SECONDS,
   spread_randomly: throttle?.spread_randomly ?? false,
   // Every group is named, empty or not, so that a limit the form held for another integration is
@@ -124,23 +126,6 @@ export const buildThrottle = (
     ...(groupLimits ? { group_limits: groupLimits } : {})
   }
 }
-
-/**
- * The block a new integration is saved with when the owner left its throttle off.
- *
- * Absent is not the same as off for a new integration: the server fills an absent block in from
- * the workspace's sending rules, which is how an API client that never heard of throttling gets
- * the owners' defaults. A form that shows the throttle switched off has to say so, or the
- * integration would be saved throttled behind the owner's back. The numbers are the ones of an
- * untouched form; a disabled block is never read.
- */
-export const disabledThrottle = (): ThrottleSettings => ({
-  enabled: false,
-  per_destination: true,
-  max_per_window: 0,
-  window_seconds: DEFAULT_THROTTLE_WINDOW_SECONDS,
-  spread_randomly: false
-})
 
 /** The slowdowns still in force at `now`. An entry with an unreadable `until` is not in force. */
 export const filterActiveSlowdowns = (
