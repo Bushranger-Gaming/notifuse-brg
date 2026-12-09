@@ -60,6 +60,15 @@ const Wrapper = ({ children }: { children: ReactNode }) => (
   </QueryClientProvider>
 )
 
+// A table cell by its whole text, so a count and its rate in one cell read as one figure.
+const cellsWithText = (text: string) =>
+  screen.getAllByText((_, element) => element?.tagName === 'TD' && element.textContent === text)
+const cellText = (text: string) => {
+  const cells = cellsWithText(text)
+  expect(cells).toHaveLength(1)
+  return cells[0]
+}
+
 describe('DeliverabilityPage', () => {
   beforeEach(() => {
     vi.mocked(getDailyStats).mockReset()
@@ -72,11 +81,46 @@ describe('DeliverabilityPage', () => {
     render(<DeliverabilityPage />, { wrapper: Wrapper })
 
     await waitFor(() => expect(screen.getByText('2026-12-07')).toBeInTheDocument())
-    // Rates are derived client-side from the counts.
-    expect(screen.getByText('90.0%')).toBeInTheDocument()
+    // Rates are derived client-side from the counts, each beside its count in one cell.
+    expect(cellText('90 · 90.0%')).toBeInTheDocument()
+    expect(cellText('5 · 5.0%')).toBeInTheDocument()
+    expect(cellText('3 · 3.0%')).toBeInTheDocument()
+    expect(cellText('2 · 2.0%')).toBeInTheDocument()
     expect(screen.getByText('5.1.1 mailbox not found')).toBeInTheDocument()
     expect(await screen.findByText('hard@example.com')).toBeInTheDocument()
   })
+  // Eight columns of counts and rates forced a sideways scroll: each count now shares a
+  // cell with its rate, leaving Date, Sent, Delivered, Hard bounces, Soft bounces and
+  // Complaints.
+  it('shows six columns, with each count and its rate in one cell', async () => {
+    render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+    await waitFor(() => expect(screen.getByText('2026-12-07')).toBeInTheDocument())
+    const card = screen.getByText('Daily outcomes').closest('.ant-card') as HTMLElement
+    const headers = within(card)
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent)
+    expect(headers).toEqual([
+      'Date (UTC)',
+      'Sent',
+      'Delivered',
+      'Hard bounces',
+      'Soft bounces',
+      'Complaints'
+    ])
+  })
+
+  it('shows a dash instead of a rate for a day that sent nothing', async () => {
+    vi.mocked(getDailyStats).mockResolvedValue({
+      days: [{ date: '2026-12-06', sent: 0, delivered: 0, bounce_hard: 0, bounce_soft: 0, complaint: 0 }]
+    })
+    render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+    await waitFor(() => expect(screen.getByText('2026-12-06')).toBeInTheDocument())
+    // Delivered, hard bounces, soft bounces and complaints
+    expect(cellsWithText('0 · —')).toHaveLength(4)
+  })
+
   // A failed fetch used to fall through to the table's default "No data", which on a
   // monitoring page reads as "nothing bounced, all good".
   it('shows an error with Retry in the daily outcomes card, not an empty table', async () => {

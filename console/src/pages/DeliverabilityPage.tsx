@@ -87,17 +87,42 @@ export function DeliverabilityPage() {
     refetchOnWindowFocus: false
   })
 
+  // A count and its share of the emails sent, in one cell: eight columns of
+  // counts and rates forced a sideways scroll at the width this card gets.
+  const countWithRate = (count: number, share: string) => (
+    <span className="tabular-nums">
+      {count}
+      <span className="text-xs text-gray-500">{` · ${share}`}</span>
+    </span>
+  )
+
   const dayColumns: ColumnsType<DayRow> = [
     { title: t`Date (UTC)`, dataIndex: 'date', key: 'date' },
     { title: t`Sent`, dataIndex: 'sent', key: 'sent', align: 'right' },
-    { title: t`Delivered`, dataIndex: 'delivered', key: 'delivered', align: 'right' },
-    { title: t`Delivered rate`, dataIndex: 'deliveredRate', key: 'deliveredRate', align: 'right' },
-    { title: t`Hard bounce`, dataIndex: 'bounceHard', key: 'bounceHard', align: 'right' },
-    { title: t`Hard bounce rate`, dataIndex: 'bounceHardRate', key: 'bounceHardRate', align: 'right' },
-    { title: t`Soft bounce`, dataIndex: 'bounceSoft', key: 'bounceSoft', align: 'right' },
-    { title: t`Soft bounce rate`, dataIndex: 'bounceSoftRate', key: 'bounceSoftRate', align: 'right' },
-    { title: t`Complaint`, dataIndex: 'complaint', key: 'complaint', align: 'right' },
-    { title: t`Complaint rate`, dataIndex: 'complaintRate', key: 'complaintRate', align: 'right' }
+    {
+      title: t`Delivered`,
+      key: 'delivered',
+      align: 'right',
+      render: (_, row) => countWithRate(row.delivered, row.deliveredRate)
+    },
+    {
+      title: t`Hard bounces`,
+      key: 'bounceHard',
+      align: 'right',
+      render: (_, row) => countWithRate(row.bounceHard, row.bounceHardRate)
+    },
+    {
+      title: t`Soft bounces`,
+      key: 'bounceSoft',
+      align: 'right',
+      render: (_, row) => countWithRate(row.bounceSoft, row.bounceSoftRate)
+    },
+    {
+      title: t`Complaints`,
+      key: 'complaint',
+      align: 'right',
+      render: (_, row) => countWithRate(row.complaint, row.complaintRate)
+    }
   ]
 
   if (!workspaceId) {
@@ -154,6 +179,11 @@ export function DeliverabilityPage() {
                 size="small"
                 scroll={{ x: true }}
               />
+            )}
+            {!statsError && (
+              <div className="px-4 py-2 text-xs text-gray-500">
+                {t`Each figure is a count and its share of the emails sent.`}
+              </div>
             )}
           </Card>
         </Col>

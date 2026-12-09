@@ -2166,7 +2166,7 @@ msgstr "Taxa de rebot (canvi %)"
 msgid "Bounce Rate (previous)"
 msgstr "Taxa de rebot (anterior)"
 
-#: src/pages/DeliverabilityPage.tsx:108
+#: src/pages/DeliverabilityPage.tsx:133
 msgid "Bounce reason"
 msgstr "Motiu del rebuig"
 
@@ -2199,7 +2199,7 @@ msgstr "Tipus de rebot"
 msgid "Bounced"
 msgstr "Rebotat"
 
-#: src/pages/DeliverabilityPage.tsx:189
+#: src/pages/DeliverabilityPage.tsx:219
 msgid "Bounced and complained"
 msgstr "Rebuigs i queixes"
 
@@ -3082,18 +3082,18 @@ msgstr "Queixa"
 
 #: src/components/timeline/ContactTimeline.tsx:716
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:77
-#: src/pages/DeliverabilityPage.tsx:99
 msgid "Complaint"
 msgstr "Queixa"
 
 #: src/pages/DeliverabilityPage.tsx:100
-msgid "Complaint rate"
-msgstr "Taxa de queixes"
+#~ msgid "Complaint rate"
+#~ msgstr "Taxa de queixes"
 
 #: src/components/analytics/EmailMetricsChart.tsx:284
 #: src/components/analytics/EmailMetricsChart.tsx:479
 #: src/components/common/MessageStatTiles.tsx:361
 #: src/components/lists/ListStats.tsx:158
+#: src/pages/DeliverabilityPage.tsx:121
 msgid "Complaints"
 msgstr "Queixes"
 
@@ -3538,7 +3538,7 @@ msgstr "No s'han pogut carregar les automatitzacions"
 msgid "Could not load the annotations"
 msgstr "No s'han pogut carregar les anotacions"
 
-#: src/pages/DeliverabilityPage.tsx:165
+#: src/pages/DeliverabilityPage.tsx:195
 msgid "Could not load the bounce reasons"
 msgstr "No s'han pogut carregar els motius de rebuig"
 
@@ -3546,7 +3546,7 @@ msgstr "No s'han pogut carregar els motius de rebuig"
 msgid "Could not load the contacts"
 msgstr "No s'han pogut carregar els contactes"
 
-#: src/pages/DeliverabilityPage.tsx:141
+#: src/pages/DeliverabilityPage.tsx:166
 msgid "Could not load the daily outcomes"
 msgstr "No s'han pogut carregar els resultats diaris"
 
@@ -3587,7 +3587,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:109
+#: src/pages/DeliverabilityPage.tsx:134
 msgid "Count"
 msgstr "Recompte"
 
@@ -4280,11 +4280,11 @@ msgstr "Camps de cadena personalitzats"
 msgid "Daily"
 msgstr "Diari"
 
-#: src/pages/DeliverabilityPage.tsx:117
+#: src/pages/DeliverabilityPage.tsx:142
 msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 msgstr "Resultats diaris de lliurament i els contactes suprimits per rebuigs i queixes"
 
-#: src/pages/DeliverabilityPage.tsx:135
+#: src/pages/DeliverabilityPage.tsx:160
 msgid "Daily outcomes"
 msgstr "Resultats diaris"
 
@@ -4314,7 +4314,7 @@ msgstr "Discontinu"
 msgid "Date"
 msgstr "Data"
 
-#: src/pages/DeliverabilityPage.tsx:91
+#: src/pages/DeliverabilityPage.tsx:100
 msgid "Date (UTC)"
 msgstr "Data (UTC)"
 
@@ -4687,7 +4687,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Si elimineu aquest webhook, el Zap que l'ha creat deixarà de funcionar. El Zap continuarà activat a Zapier i no informarà de cap error: simplement deixarà de rebre esdeveniments."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:115
+#: src/pages/DeliverabilityPage.tsx:140
 msgid "Deliverability"
 msgstr "Lliurabilitat"
 
@@ -4707,14 +4707,14 @@ msgstr "Lliurat"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:93
+#: src/pages/DeliverabilityPage.tsx:103
 #: src/pages/TransactionalNotificationsPage.tsx:231
 msgid "Delivered"
 msgstr "Lliurat"
 
 #: src/pages/DeliverabilityPage.tsx:94
-msgid "Delivered rate"
-msgstr "Taxa de lliurament"
+#~ msgid "Delivered rate"
+#~ msgstr "Taxa de lliurament"
 
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:88
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:251
@@ -5111,6 +5111,10 @@ msgstr "p. ex., Benvinguda — dia 1"
 #: src/components/automations/config/TriggerConfigForm.tsx:390
 msgid "Each contact enters the automation only once"
 msgstr "Cada contacte entra a l'automatització només una vegada"
+
+#: src/pages/DeliverabilityPage.tsx:185
+msgid "Each figure is a count and its share of the emails sent."
+msgstr "Cada xifra és un recompte i el seu percentatge dels correus enviats."
 
 #: src/components/settings/ZapierSettings.tsx:188
 #~ msgid "Each Zapier connection needs its own key, and names are unique across this whole Notifuse installation, not just this workspace."
@@ -7263,12 +7267,16 @@ msgid "happened"
 msgstr "ha passat"
 
 #: src/pages/DeliverabilityPage.tsx:95
-msgid "Hard bounce"
-msgstr "Rebuig permanent"
+#~ msgid "Hard bounce"
+#~ msgstr "Rebuig permanent"
 
 #: src/pages/DeliverabilityPage.tsx:96
-msgid "Hard bounce rate"
-msgstr "Taxa de rebuig permanent"
+#~ msgid "Hard bounce rate"
+#~ msgstr "Taxa de rebuig permanent"
+
+#: src/pages/DeliverabilityPage.tsx:109
+msgid "Hard bounces"
+msgstr "Rebutjos permanents"
 
 #: src/components/segment/form_leaf.tsx:750
 #: src/components/segment/input.tsx:636
@@ -8634,7 +8642,7 @@ msgstr "Carregant workflows..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:104
+#: src/pages/DeliverabilityPage.tsx:129
 #: src/pages/ListsPage.tsx:323
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:251
@@ -12948,7 +12956,7 @@ msgstr "Enviat"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1759
-#: src/pages/DeliverabilityPage.tsx:92
+#: src/pages/DeliverabilityPage.tsx:101
 #: src/pages/TransactionalNotificationsPage.tsx:214
 msgid "Sent"
 msgstr "Enviat"
@@ -13488,12 +13496,16 @@ msgid "Social Share Title"
 msgstr "Títol per compartir a xarxes socials"
 
 #: src/pages/DeliverabilityPage.tsx:97
-msgid "Soft bounce"
-msgstr "Rebuig temporal"
+#~ msgid "Soft bounce"
+#~ msgstr "Rebuig temporal"
 
 #: src/pages/DeliverabilityPage.tsx:98
-msgid "Soft bounce rate"
-msgstr "Taxa de rebuig temporal"
+#~ msgid "Soft bounce rate"
+#~ msgstr "Taxa de rebuig temporal"
+
+#: src/pages/DeliverabilityPage.tsx:115
+msgid "Soft bounces"
+msgstr "Rebutjos temporals"
 
 #: src/components/email_builder/blocks/MjDividerBlock.tsx:61
 #: src/components/email_builder/ui/BorderInput.tsx:56
@@ -13882,7 +13894,7 @@ msgstr "Idiomes admesos"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Suporta reply_to, cc, bcc i fitxers adjunts"
 
-#: src/pages/DeliverabilityPage.tsx:184
+#: src/pages/DeliverabilityPage.tsx:214
 msgid "Suppressed contacts"
 msgstr "Contactes suprimits"
 
@@ -15154,7 +15166,7 @@ msgstr "Text de l'indicador"
 msgid "Top"
 msgstr "Superior"
 
-#: src/pages/DeliverabilityPage.tsx:161
+#: src/pages/DeliverabilityPage.tsx:191
 msgid "Top bounce reasons"
 msgstr "Principals motius de rebuig"
 
@@ -15569,7 +15581,7 @@ msgstr "Donar de baixa de la llista"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:194
+#: src/pages/DeliverabilityPage.tsx:224
 msgid "Unsubscribed"
 msgstr "Donat de baixa"
 
