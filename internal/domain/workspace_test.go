@@ -5243,15 +5243,15 @@ func routeFixture() *Workspace {
 
 func TestWorkspace_ResolveSenderRoute(t *testing.T) {
 	tests := []struct {
-		name               string
-		workspace          *Workspace
-		overrideSenderID   string
-		templateSenderID   string
-		wantSenderEmail    string
-		wantIntegrationID  string
-		wantBlocked        bool
-		wantErr            bool
-		errorContains      string
+		name              string
+		workspace         *Workspace
+		overrideSenderID  string
+		templateSenderID  string
+		wantSenderEmail   string
+		wantIntegrationID string
+		wantBlocked       bool
+		wantErr           bool
+		errorContains     string
 	}{
 		{
 			name:              "a sender the marketing integration owns keeps the send there",
@@ -5291,19 +5291,19 @@ func TestWorkspace_ResolveSenderRoute(t *testing.T) {
 			wantIntegrationID: "mkt",
 		},
 		{
-			name:          "a sender owned only by a transactional-only integration falls back to the default and is blocked",
-			workspace:     routeFixture(),
-			overrideSenderID: "sender-mailjet",
-			wantSenderEmail:  "default@example.com",
+			name:              "a sender owned only by a transactional-only integration falls back to the default and is blocked",
+			workspace:         routeFixture(),
+			overrideSenderID:  "sender-mailjet",
+			wantSenderEmail:   "default@example.com",
 			wantIntegrationID: "mkt",
-			wantBlocked:     true,
+			wantBlocked:       true,
 		},
 		{
-			name:          "an override no integration owns is an error",
-			workspace:     routeFixture(),
+			name:             "an override no integration owns is an error",
+			workspace:        routeFixture(),
 			overrideSenderID: "sender-gone",
-			wantErr:       true,
-			errorContains: "sender not found: sender-gone",
+			wantErr:          true,
+			errorContains:    "sender not found: sender-gone",
 		},
 		{
 			name:              "a template sender no integration owns falls back to the default",
@@ -5313,9 +5313,9 @@ func TestWorkspace_ResolveSenderRoute(t *testing.T) {
 			wantIntegrationID: "mkt",
 		},
 		{
-			name:     "a nil provider is an error",
+			name:      "a nil provider is an error",
 			workspace: nil,
-			wantErr:  true,
+			wantErr:   true,
 		},
 	}
 
