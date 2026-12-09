@@ -65,8 +65,13 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
   const handleReEnable = async (contact: SuppressedContact) => {
     setReEnabling(contact.email + ':' + contact.list_id)
     try {
-      await reenableSuppressed(workspaceId, contact.email, contact.list_id)
-      message.success(t`Contact re-enabled`)
+      const result = await reenableSuppressed(workspaceId, contact.email, contact.list_id)
+      // A double opt-in that never confirmed goes back to pending, not to subscribed
+      message.success(
+        result?.status === 'pending'
+          ? t`Contact re-enabled as pending: they still have to confirm their subscription`
+          : t`Contact re-enabled`
+      )
       queryClient.invalidateQueries({ queryKey: ['suppressed-contacts', workspaceId] })
     } catch (error) {
       // A 409 is the server declining on purpose (the contact is no longer bounced, or

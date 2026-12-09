@@ -748,7 +748,7 @@ msgstr "アクション"
 #: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:135
+#: src/components/deliverability/SuppressedTable.tsx:140
 #: src/pages/BroadcastsPage.tsx:1063
 msgid "Actions"
 msgstr "アクション"
@@ -2193,7 +2193,7 @@ msgstr "バウンスタイプ"
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:314
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:106
+#: src/components/deliverability/SuppressedTable.tsx:111
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2477,7 +2477,7 @@ msgstr "キャンペーン"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:148
+#: src/components/deliverability/SuppressedTable.tsx:153
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -3072,7 +3072,7 @@ msgstr "苦情メール"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:108
+#: src/components/deliverability/SuppressedTable.tsx:113
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3360,9 +3360,13 @@ msgstr "コンタクトはこのリストを購読していません"
 msgid "Contact property"
 msgstr "コンタクトプロパティ"
 
-#: src/components/deliverability/SuppressedTable.tsx:69
+#: src/components/deliverability/SuppressedTable.tsx:73
 msgid "Contact re-enabled"
 msgstr "連絡先を再有効化しました"
+
+#: src/components/deliverability/SuppressedTable.tsx:72
+msgid "Contact re-enabled as pending: they still have to confirm their subscription"
+msgstr "連絡先を保留として再有効化しました。購読の確認がまだ必要です"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:395
 msgid "Contact re-enters each time the event occurs"
@@ -4296,7 +4300,7 @@ msgstr "破線"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:127
+#: src/components/deliverability/SuppressedTable.tsx:132
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
@@ -5335,7 +5339,7 @@ msgstr "メール"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:86
+#: src/components/deliverability/SuppressedTable.tsx:91
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6436,7 +6440,7 @@ msgstr "投稿の公開に失敗しました"
 msgid "Failed to publish theme"
 msgstr "テーマの公開に失敗しました"
 
-#: src/components/deliverability/SuppressedTable.tsx:77
+#: src/components/deliverability/SuppressedTable.tsx:82
 msgid "Failed to re-enable the contact"
 msgstr "連絡先を再有効化できませんでした"
 
@@ -8370,7 +8374,7 @@ msgstr "Liquidブロック - クリックしてMJML + Liquidコンテンツを�
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:92
+#: src/components/deliverability/SuppressedTable.tsx:97
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8553,7 +8557,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "LLM連携を保存しました"
 
-#: src/components/deliverability/SuppressedTable.tsx:198
+#: src/components/deliverability/SuppressedTable.tsx:203
 msgid "Load more"
 msgstr "さらに読み込む"
 
@@ -10051,7 +10055,7 @@ msgstr "これらの条件に一致するコンタクトのみを登録します
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:164
+#: src/components/deliverability/SuppressedTable.tsx:169
 msgid "Only hard bounces can be re-enabled"
 msgstr "ハードバウンスのみを再有効化できます"
 
@@ -11246,16 +11250,16 @@ msgstr "Raw JSON"
 msgid "Raw Payload:"
 msgstr "生のペイロード:"
 
-#: src/components/deliverability/SuppressedTable.tsx:147
-#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:152
+#: src/components/deliverability/SuppressedTable.tsx:161
 msgid "Re-enable"
 msgstr "再有効化"
 
-#: src/components/deliverability/SuppressedTable.tsx:145
+#: src/components/deliverability/SuppressedTable.tsx:150
 msgid "Re-enable this contact?"
 msgstr "この連絡先を再有効化しますか？"
 
-#: src/components/deliverability/SuppressedTable.tsx:163
+#: src/components/deliverability/SuppressedTable.tsx:168
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "再有効化にはリストと連絡先への書き込み権限が必要です"
 
@@ -11425,7 +11429,7 @@ msgstr "送信準備完了"
 msgid "Ready to use"
 msgstr "使用可能"
 
-#: src/components/deliverability/SuppressedTable.tsx:120
+#: src/components/deliverability/SuppressedTable.tsx:125
 msgid "Reason"
 msgstr "理由"
 
@@ -12289,7 +12293,7 @@ msgstr "検索"
 msgid "Search automations"
 msgstr "オートメーションを検索"
 
-#: src/components/deliverability/SuppressedTable.tsx:177
+#: src/components/deliverability/SuppressedTable.tsx:182
 msgid "Search by email"
 msgstr "メールアドレスで検索"
 
@@ -13641,7 +13645,7 @@ msgstr "統計 — {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:99
+#: src/components/deliverability/SuppressedTable.tsx:104
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -14579,7 +14583,7 @@ msgstr "これらのパラメータはブロードキャストのURLに自動的
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "同じメールがもう一度送信されます。プロバイダーが拒否した原因を先に解消しないと、再び失敗します。"
 
-#: src/components/deliverability/SuppressedTable.tsx:146
+#: src/components/deliverability/SuppressedTable.tsx:151
 msgid "They will receive emails on this list again."
 msgstr "このリストのメールを再び受信します。"
 
@@ -15559,7 +15563,7 @@ msgstr "リストから購読解除"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:110
+#: src/components/deliverability/SuppressedTable.tsx:115
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
