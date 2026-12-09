@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { Card, Col, DatePicker, Row, Table, Tabs, Tag, Typography } from 'antd'
 import { useLingui } from '@lingui/react/macro'
@@ -61,32 +61,36 @@ export function DeliverabilityPage() {
 
   const {
     data: stats,
-    isLoading: statsLoading,
     isError: statsError,
     error: statsFailure,
     refetch: refetchStats,
-    isRefetching: statsRefetching
+    isRefetching: statsRefetching,
+    isFetching: statsFetching
   } = useQuery({
     queryKey: ['deliverability-daily', workspaceId, from, to],
     queryFn: () => getDailyStats(workspaceId ?? '', from, to),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
-    refetchOnWindowFocus: false
+    refetchOnWindowFocus: false,
+    // Changing the range keeps the rows on screen, under a small spinner, until the new
+    // ones arrive; only the first load has nothing to show
+    placeholderData: keepPreviousData
   })
 
   const {
     data: reasons,
-    isLoading: reasonsLoading,
     isError: reasonsError,
     error: reasonsFailure,
     refetch: refetchReasons,
-    isRefetching: reasonsRefetching
+    isRefetching: reasonsRefetching,
+    isFetching: reasonsFetching
   } = useQuery({
     queryKey: ['deliverability-reasons', workspaceId, from, to],
     queryFn: () => getTopBounceReasons(workspaceId ?? '', from, to, 10),
     enabled: Boolean(workspaceId),
     staleTime: 60000,
-    refetchOnWindowFocus: false
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData
   })
 
   // A count and its share of the emails sent, in one cell: eight columns of
@@ -182,7 +186,7 @@ export function DeliverabilityPage() {
                 rowKey="date"
                 columns={dayColumns}
                 dataSource={(stats?.days || []).map(dayRow)}
-                loading={statsLoading}
+                loading={statsFetching}
                 pagination={false}
                 size="small"
                 scroll={{ x: true }}
@@ -212,7 +216,7 @@ export function DeliverabilityPage() {
                 rowKey="reason"
                 columns={reasonColumns}
                 dataSource={reasons?.reasons || []}
-                loading={reasonsLoading}
+                loading={reasonsFetching}
                 pagination={false}
                 size="small"
                 locale={{ emptyText: t`No bounces in this period` }}

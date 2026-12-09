@@ -214,6 +214,28 @@ describe('DeliverabilityPage', () => {
     })
   })
 
+  // Changing the range used to blank the table, then bring it back
+  it('keeps the rows on screen while a new date range loads', async () => {
+    render(<DeliverabilityPage />, { wrapper: Wrapper })
+    await waitFor(() => expect(screen.getByText('2026-12-07')).toBeInTheDocument())
+
+    let finish: (value: { days: typeof state.days }) => void = () => {}
+    vi.mocked(getDailyStats).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const [start] = screen.getAllByPlaceholderText('Start date')
+    await userEvent.click(start)
+    await userEvent.click((await screen.findAllByText('1'))[0])
+    await userEvent.click((await screen.findAllByText('2'))[0])
+
+    // The old day is still there, under the spinner, while the new range loads
+    await waitFor(() => expect(getDailyStats).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('2026-12-07')).toBeInTheDocument()
+    expect(document.querySelector('.ant-spin-spinning')).not.toBeNull()
+
+    finish({ days: [{ ...state.days[0], date: '2026-11-02' }] })
+    await waitFor(() => expect(screen.getByText('2026-11-02')).toBeInTheDocument())
+    expect(screen.queryByText('2026-12-07')).not.toBeInTheDocument()
+  })
+
   // A failed fetch used to fall through to the table's default "No data", which on a
   // monitoring page reads as "nothing bounced, all good".
   it('shows an error with Retry in the daily outcomes card, not an empty table', async () => {
