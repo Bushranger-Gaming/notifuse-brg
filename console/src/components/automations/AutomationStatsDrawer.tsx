@@ -136,6 +136,11 @@ export function AutomationStatsDrawer({
 
   const errorMessage = error instanceof Error ? error.message : error ? String(error) : ''
 
+  // With a period set, a flow that has sent before but not in it is not "yet" empty.
+  const noMessagesText = range
+    ? t`No messages sent for this flow in this period`
+    : t`No messages sent for this flow yet`
+
   // An open or click rate cell: the share of the step's tracked emails, with the
   // tracked count spelled out whenever it is not the whole step.
   const rateCell = (step: AutomationStepStats, kind: 'open' | 'click') => {
@@ -264,7 +269,7 @@ export function AutomationStatsDrawer({
             />
 
             {!isLoading && steps.length === 0 ? (
-              <Empty description={t`No messages sent for this flow yet`} className="py-8" />
+              <Empty description={noMessagesText} className="py-8" />
             ) : (
               <div>
                 <Text strong className="block mb-2">
@@ -279,7 +284,7 @@ export function AutomationStatsDrawer({
                   size="small"
                   scroll={{ x: 'max-content' }}
                   locale={{
-                    emptyText: t`No messages sent for this flow yet`
+                    emptyText: noMessagesText
                   }}
                   expandable={{
                     expandRowByClick: false,

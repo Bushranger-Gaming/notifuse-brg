@@ -205,9 +205,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       />
 
       <div className="mt-8">
-        {/* No remount key: the table's queries are keyed by the period, so a new period
+        {/* Keyed by workspace so nothing of one workspace (an open drawer, kept totals)
+            carries into another. Not keyed by the period: its queries are, so a new period
             fetches on its own and an open stats drawer stays open. */}
         <LiveFlowsTable
+          key={workspace.id}
           workspace={workspace}
           timeRange={timeRange}
           timezone={timezone}

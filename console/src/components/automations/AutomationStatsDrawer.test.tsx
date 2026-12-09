@@ -239,6 +239,21 @@ describe('AutomationStatsDrawer', () => {
     expect(screen.queryByText(/^Period:/)).not.toBeInTheDocument()
   })
 
+  it('says "in this period" when a flow has sent nothing in the given period', async () => {
+    // A flow that has sent before but not within the period is not "yet" empty.
+    state.statsResult = { automation_id: 'auto-1', stats: sum(), steps: [] }
+    renderDrawer({
+      from: '2026-12-02T00:00:00.000Z',
+      to: '2026-12-17T00:00:00.000Z',
+      label: 'Dec 2, 2026 - Dec 16, 2026'
+    })
+
+    await waitFor(() =>
+      expect(screen.getByText('No messages sent for this flow in this period')).toBeInTheDocument()
+    )
+    expect(screen.queryByText('No messages sent for this flow yet')).not.toBeInTheDocument()
+  })
+
   it('counts only the given period, and says which one it is', async () => {
     state.statsResult = {
       automation_id: 'auto-1',

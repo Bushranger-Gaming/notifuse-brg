@@ -1,11 +1,12 @@
 import '../../__tests__/resizeObserverMock'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { LiveFlowsTable } from './LiveFlowsTable'
 import { liveFlowsPeriod } from './liveFlowsPeriod'
+import { ApiError } from '../../services/api/errors'
 import { automationApi } from '../../services/api/automation'
 import {
   getAutomationsSummary,
@@ -13,17 +14,6 @@ import {
   getAutomationLinkStats
 } from '../../services/api/messages_history'
 import type { Workspace } from '../../services/api/types'
-
-const state = vi.hoisted(() => ({
-  permissions: {
-    automations: { read: true, write: true },
-    message_history: { read: true, write: false }
-  } as Record<string, { read: boolean; write: boolean }> | null
-}))
-
-vi.mock('../../contexts/AuthContext', () => ({
-  useWorkspacePermissions: () => ({ permissions: state.permissions, loading: false })
-}))
 
 vi.mock('../../services/api/automation', () => ({
   automationApi: { list: vi.fn() }
@@ -38,7 +28,7 @@ vi.mock('../../services/api/messages_history', () => ({
 const workspace = { id: 'ws-1', settings: { timezone: 'UTC' } } as unknown as Workspace
 const TIME_RANGE: [string, string] = ['2026-12-02', '2026-12-16']
 const FROM = '2026-12-02T00:00:00.000Z'
-const TO = '2026-12-15T23:59:59.999Z'
+const TO = '2026-12-17T00:00:00.000Z'
 
 const flow = (
   id: string,
@@ -134,8 +124,11 @@ const SUMMARY = {
   ]
 }
 
-const renderTable = (props: { timezone?: string } = {}) => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+const renderTable = (
+  props: { timezone?: string; queryClient?: QueryClient } = {}
+) => {
+  const queryClient =
+    props.queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
       <App>
@@ -178,12 +171,15 @@ const clickHeader = async (title: string) => {
 }
 
 describe('LiveFlowsTable', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
-    state.permissions = {
-      automations: { read: true, write: true },
-      message_history: { read: true, write: false }
-    }
+    // Only the clock is faked: 15:00 UTC on 15 December, so the period's label is stable.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-15T15:00:00Z'))
     mockLoaded()
     vi.mocked(getAutomationStats).mockResolvedValue({
       automation_id: 'auto-w',
@@ -396,47 +392,117 @@ describe('LiveFlowsTable', () => {
     expect(cellTexts(rowOf('Welcome flow')).slice(3)).toEqual(['0', '-', '-', '-', '-', '-', '0'])
   })
 
-  it('is not shown, and requests nothing, without read access to flows and message history', async () => {
-    state.permissions = {
-      automations: { read: true, write: true },
-      message_history: { read: false, write: false }
-    }
+  it('is not shown when the server refuses the flows with a 403, and fetches no member list', async () => {
+    vi.mocked(automationApi.list).mockRejectedValue(new ApiError('Forbidden', 403))
     const { container } = renderTable()
 
     await waitFor(() => expect(container.querySelector('.ant-card')).toBeNull())
     expect(screen.queryByText('Live flows')).not.toBeInTheDocument()
-    expect(automationApi.list).not.toHaveBeenCalled()
-    expect(getAutomationsSummary).not.toHaveBeenCalled()
+    expect(screen.queryByText('Could not load the live flows')).not.toBeInTheDocument()
   })
 
-  it('is not shown while the member permissions are still loading', async () => {
-    state.permissions = null
+  it('is not shown when the server refuses the totals with a 403', async () => {
+    vi.mocked(getAutomationsSummary).mockRejectedValue(new ApiError('Forbidden', 403))
     const { container } = renderTable()
 
     await waitFor(() => expect(container.querySelector('.ant-card')).toBeNull())
-    expect(getAutomationsSummary).not.toHaveBeenCalled()
+    expect(screen.queryByText('Could not load the live flows')).not.toBeInTheDocument()
+  })
+
+  it('still shows an error for any other failure', async () => {
+    vi.mocked(getAutomationsSummary).mockRejectedValue(new ApiError('Server error', 500))
+    renderTable()
+
+    expect(await screen.findByText('Could not load the live flows')).toBeInTheDocument()
+  })
+
+  it('does not retry a failed totals request on its own', async () => {
+    // A client that would retry everything: the table's own retry: false must win.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 1 } } })
+    vi.mocked(getAutomationsSummary).mockRejectedValue(new Error('timeout'))
+    renderTable({ queryClient })
+
+    expect(await screen.findByText('Could not load the live flows')).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(getAutomationsSummary).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the totals for a minute: coming back to the dashboard does not recount', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const first = renderTable({ queryClient })
+    await screen.findByText('Welcome flow')
+    expect(getAutomationsSummary).toHaveBeenCalledTimes(1)
+
+    first.unmount()
+    renderTable({ queryClient })
+    await screen.findByText('Welcome flow')
+
+    expect(getAutomationsSummary).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('liveFlowsPeriod', () => {
-  it('runs from the start of the first day to the last millisecond before the end day', () => {
-    expect(liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'UTC')).toEqual({
+  it('runs from the start of the first day to the start of the day after the last, as the chart does', () => {
+    expect(
+      liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'UTC', new Date('2026-12-15T15:00:00Z'))
+    ).toEqual({
       from: '2026-12-02T00:00:00.000Z',
-      to: '2026-12-15T23:59:59.999Z',
-      label: 'Dec 2, 2026 – Dec 15, 2026'
+      // exclusive: the whole of 16 December is in
+      to: '2026-12-17T00:00:00.000Z',
+      label: 'Dec 2, 2026 \u2013 Dec 15, 2026'
     })
   })
 
   it("reads the dates in the chart's timezone", () => {
-    // Sydney is UTC+11 in December: its 2 December starts on 1 December 13:00 UTC.
-    const period = liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'Australia/Sydney')
+    // Sydney is UTC+11 in December: its 2 December starts on 1 December 13:00 UTC, and the
+    // day after 16 December starts on 16 December 13:00 UTC.
+    const period = liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'Australia/Sydney', new Date('2026-12-15T15:00:00Z'))
     expect(period.from).toBe('2026-12-01T13:00:00.000Z')
-    expect(period.to).toBe('2026-12-15T12:59:59.999Z')
+    expect(period.to).toBe('2026-12-16T13:00:00.000Z')
+  })
+
+  it('does not drop the last hours when the selected timezone is ahead of the browser', () => {
+    // 15:00 UTC on 15 December is 02:00 on 16 December in Sydney. A browser in UTC builds the
+    // range [2 Dec, 16 Dec]; the chart reads 16 December as a whole Sydney day. The old
+    // reading ended the period on 15 December 12:59 UTC, two hours in the past.
+    const now = new Date('2026-12-15T15:00:00Z')
+    const period = liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'Australia/Sydney', now)
+    expect(new Date(period.to).getTime()).toBeGreaterThan(now.getTime())
+    // A send at 14:30 UTC (01:30 on the 16th in Sydney) is inside [from, to).
+    const send = new Date('2026-12-15T14:30:00Z').getTime()
+    expect(send).toBeGreaterThanOrEqual(new Date(period.from).getTime())
+    expect(send).toBeLessThan(new Date(period.to).getTime())
+    // The label stops at today in the selected timezone, the 16th there.
+    expect(period.label).toBe('Dec 2, 2026 \u2013 Dec 16, 2026')
+  })
+
+  it('does not drop the first hours of the day when a New York browser after 19:00 views UTC', () => {
+    // 19:30 on 15 December in New York is 00:30 on 16 December UTC. The browser builds
+    // [2 Dec, 16 Dec] (tomorrow, for it); the chart reads 16 December as a whole UTC day.
+    const now = new Date('2026-12-16T00:30:00Z')
+    const period = liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'UTC', now)
+    expect(period.to).toBe('2026-12-17T00:00:00.000Z')
+    const send = new Date('2026-12-16T00:10:00Z').getTime()
+    expect(send).toBeLessThan(new Date(period.to).getTime())
+    expect(period.label).toBe('Dec 2, 2026 \u2013 Dec 16, 2026')
+  })
+
+  it('does the calendar arithmetic on the dates, across a daylight-saving change', () => {
+    // Sydney moves its clocks forward on 4 October 2026: the day after 3 October starts at
+    // 4 October 00:00 local (UTC+10 until 02:00), which is 3 October 14:00 UTC.
+    const period = liveFlowsPeriod(['2026-09-30', '2026-10-03'], 'Australia/Sydney', new Date('2026-10-03T00:00:00Z'))
+    expect(period.from).toBe('2026-09-29T14:00:00.000Z')
+    expect(period.to).toBe('2026-10-03T14:00:00.000Z')
   })
 
   it('falls back to UTC for a timezone it does not know', () => {
-    expect(liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'Not/AZone').from).toBe(
-      '2026-12-02T00:00:00.000Z'
-    )
+    const period = liveFlowsPeriod(['2026-12-02', '2026-12-16'], 'Not/AZone', new Date('2026-12-15T15:00:00Z'))
+    expect(period.from).toBe('2026-12-02T00:00:00.000Z')
+    expect(period.to).toBe('2026-12-17T00:00:00.000Z')
+  })
+
+  it('never labels a period that ends before it starts', () => {
+    const period = liveFlowsPeriod(['2026-12-20', '2026-12-21'], 'UTC', new Date('2026-12-15T15:00:00Z'))
+    expect(period.label).toBe('Dec 20, 2026 \u2013 Dec 20, 2026')
   })
 })

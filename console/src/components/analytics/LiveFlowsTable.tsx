@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useLingui } from '@lingui/react/macro'
 import numbro from 'numbro'
 import { activeJourneys } from '../../lib/automationJourneys'
-import { useWorkspacePermissions } from '../../contexts/AuthContext'
+import { ApiError } from '../../services/api/errors'
 import { automationApi } from '../../services/api/automation'
 import type { Automation } from '../../services/api/automation'
 import { getAutomationsSummary } from '../../services/api/messages_history'
@@ -94,12 +94,7 @@ export const LiveFlowsTable: React.FC<LiveFlowsTableProps> = ({
   timezone
 }) => {
   const { t } = useLingui()
-  const { permissions } = useWorkspacePermissions(workspace.id)
   const [statsAutomation, setStatsAutomation] = useState<Automation | undefined>(undefined)
-
-  // Both reads are needed: the flows themselves, and the message totals. A member who
-  // lacks either would only ever see a refusal, so the section does not appear for them.
-  const canRead = !!permissions?.automations?.read && !!permissions?.message_history?.read
 
   const period = liveFlowsPeriod(timeRange, timezone || workspace.settings.timezone || 'UTC')
 
@@ -112,18 +107,27 @@ export const LiveFlowsTable: React.FC<LiveFlowsTableProps> = ({
         sort: 'name:asc'
       })
       return response.automations
-    },
-    enabled: canRead
+    }
   })
 
   const summaryQuery = useQuery({
     queryKey: ['live-flows-summary', workspace.id, period.from, period.to],
     queryFn: () => getAutomationsSummary(workspace.id, period.from, period.to),
-    enabled: canRead,
+    // The totals walk the period's messages: keep them for a minute rather than recount on
+    // every visit to the dashboard, and do not retry a failed count (the Retry button does).
+    staleTime: 60_000,
+    retry: false,
     placeholderData: keepPreviousData
   })
 
-  if (!canRead) return null
+  // Both reads are needed, the flows (automations) and their message totals (message
+  // history), and the server refuses either with a 403. A member who lacks one would only
+  // ever see that refusal, so the section does not appear for them. Asking the server, not
+  // the member list, keeps the dashboard from fetching the workspace's members a second time.
+  const forbidden = [flowsQuery.error, summaryQuery.error].some(
+    (e) => e instanceof ApiError && e.status === 403
+  )
+  if (forbidden) return null
 
   const isLoading = flowsQuery.isLoading || summaryQuery.isLoading
   const isError = flowsQuery.isError || summaryQuery.isError
