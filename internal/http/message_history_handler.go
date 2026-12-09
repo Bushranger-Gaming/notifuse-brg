@@ -366,8 +366,8 @@ func (h *MessageHistoryHandler) handleAutomationStats(w http.ResponseWriter, r *
 
 // handleAutomationsSummary answers the message totals of every live automation of the
 // workspace in one request: the numbers messages.automationStats gives one flow, for all
-// of them. workspace_id is required; from/to (RFC 3339) optionally restrict the sends
-// counted.
+// of them. workspace_id is required; from/to (RFC 3339) optionally restrict the messages
+// counted to those created in [from, to).
 func (h *MessageHistoryHandler) handleAutomationsSummary(w http.ResponseWriter, r *http.Request) {
 	// codecov:ignore:start
 	ctx, span := h.tracer.StartSpan(r.Context(), "MessageHistoryHandler.handleAutomationsSummary")

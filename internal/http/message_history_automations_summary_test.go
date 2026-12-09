@@ -136,6 +136,29 @@ func TestMessageHistoryHandler_handleAutomationsSummary(t *testing.T) {
 		assert.NotContains(t, body, "automations")
 	})
 
+	t.Run("a member without automations read gets 403 naming the automations resource", func(t *testing.T) {
+		f := newAutomationsSummaryFixture(t)
+		f.auth.EXPECT().
+			AuthenticateUserForWorkspace(gomock.Any(), "ws123").
+			Return(context.Background(), &domain.User{ID: "user123"}, &domain.UserWorkspace{}, nil)
+		f.service.EXPECT().
+			GetAutomationsSummary(gomock.Any(), "ws123", nil, nil).
+			Return(nil, domain.NewPermissionError(
+				domain.PermissionResourceAutomations,
+				domain.PermissionTypeRead,
+				"Insufficient permissions: read access to automations required",
+			))
+
+		w := f.serve(http.MethodGet, "/api/messages.automationsSummary?workspace_id=ws123")
+		require.Equal(t, http.StatusForbidden, w.Code)
+
+		var body map[string]interface{}
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+		assert.Equal(t, string(domain.PermissionResourceAutomations), body["resource"])
+		assert.Equal(t, string(domain.PermissionTypeRead), body["permission"])
+		assert.NotContains(t, body, "automations")
+	})
+
 	t.Run("a service failure answers 500 with a fixed message", func(t *testing.T) {
 		f := newAutomationsSummaryFixture(t)
 		f.auth.EXPECT().

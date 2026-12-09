@@ -182,7 +182,7 @@ func (s *MessageHistoryService) GetBroadcastVariationStats(ctx context.Context, 
 
 // GetAutomationStats retrieves message statistics for an automation: totals over all
 // its messages plus the same numbers per email step (template). from/to, when set,
-// restrict the rows to sends in that sent_at range.
+// restrict the rows to messages created in that range (created_at >= from and < to).
 func (s *MessageHistoryService) GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*domain.AutomationStatsResult, error) {
 	var err error
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
@@ -212,9 +212,11 @@ func (s *MessageHistoryService) GetAutomationStats(ctx context.Context, workspac
 }
 
 // GetAutomationsSummary retrieves the message totals of every live automation of the
-// workspace in one repository query. It needs the same grant GetAutomationStats does,
-// read access to message history: the totals are the same numbers, just for all live
-// flows at once.
+// workspace in one repository query. It needs read access to message history (the totals
+// are the numbers GetAutomationStats gives, for all live flows at once) and read access to
+// automations too: unlike a per-flow call, it enumerates the workspace's live automations
+// itself, including the ones that have sent nothing, which is the automations resource's
+// to give.
 func (s *MessageHistoryService) GetAutomationsSummary(ctx context.Context, workspaceID string, from, to *time.Time) ([]domain.AutomationMessageSummary, error) {
 	var err error
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
@@ -228,6 +230,15 @@ func (s *MessageHistoryService) GetAutomationsSummary(ctx context.Context, works
 			domain.PermissionResourceMessageHistory,
 			domain.PermissionTypeRead,
 			"Insufficient permissions: read access to message history required",
+		)
+	}
+
+	// And for reading the automations whose ids and status the answer lists
+	if !userWorkspace.HasPermission(domain.PermissionResourceAutomations, domain.PermissionTypeRead) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceAutomations,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to automations required",
 		)
 	}
 
