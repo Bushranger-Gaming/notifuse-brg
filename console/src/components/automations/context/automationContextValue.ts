@@ -42,6 +42,7 @@ export interface AutomationContextType {
   tags: string[]
   setTags: (tags: string[]) => void
   categorySuggestions: string[]
+  tagSuggestions: string[]
   exitOnReply: boolean
   setExitOnReply: (v: boolean) => void
 

@@ -113,6 +113,8 @@ const TransactionalNotificationCard: React.FC<{
   onDelete: (n: TransactionalNotification) => void
   onTest: (n: TransactionalNotification) => void
   onShowApi: (n: TransactionalNotification) => void
+  // The workspace's existing tags, offered as suggestions in the editor.
+  tagSuggestions?: string[]
 }> = ({
   notification,
   workspace,
@@ -121,7 +123,8 @@ const TransactionalNotificationCard: React.FC<{
   isLoadingStats,
   onDelete,
   onTest,
-  onShowApi
+  onShowApi,
+  tagSuggestions = []
 }) => {
   const { t } = useLingui()
   const integration = workspace.integrations?.find((i) => i.id === notification.integration_id)
@@ -173,6 +176,7 @@ const TransactionalNotificationCard: React.FC<{
                 <UpsertTransactionalNotificationDrawer
                   workspace={workspace}
                   notification={notification}
+                  tagSuggestions={tagSuggestions}
                   buttonContent={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
                   buttonProps={{ type: 'text', size: 'small' }}
                 />
@@ -382,6 +386,11 @@ export function TransactionalNotificationsPage() {
     enabled: !!workspaceId
   })
 
+  // Every tag the workspace's notifications carry, which the editor's tags field offers
+  const tagSuggestions = Array.from(
+    new Set((allNotificationsData?.notifications || []).flatMap((n) => n.tags || []))
+  ).sort()
+
   // Get days from period
   const periodDays = statsPeriod === '7D' ? 7 : statsPeriod === '30D' ? 30 : 60
 
@@ -483,6 +492,7 @@ export function TransactionalNotificationsPage() {
               <div>
                 <UpsertTransactionalNotificationDrawer
                   workspace={currentWorkspace}
+                  tagSuggestions={tagSuggestions}
                   buttonContent={t`Create Notification`}
                   buttonProps={{
                     type: 'primary',
@@ -545,6 +555,7 @@ export function TransactionalNotificationsPage() {
               isLoadingStats={isLoadingStats}
               onDelete={handleDeleteNotification}
               onTest={handleTestNotification}
+              tagSuggestions={tagSuggestions}
               onShowApi={handleShowApiModal}
             />
           ))}
@@ -571,6 +582,7 @@ export function TransactionalNotificationsPage() {
                 <div>
                   <UpsertTransactionalNotificationDrawer
                     workspace={currentWorkspace}
+                    tagSuggestions={tagSuggestions}
                     buttonContent={t`Create Notification`}
                     buttonProps={{
                       type: 'primary',

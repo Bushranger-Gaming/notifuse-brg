@@ -345,6 +345,7 @@ export function TemplatesPage() {
             >
               <div>
                 <CreateTemplateDrawer
+                  tagSuggestions={tagOptions}
                   template={record}
                   workspace={workspace}
                   buttonContent={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
@@ -367,6 +368,7 @@ export function TemplatesPage() {
             >
               <div>
                 <CreateTemplateDrawer
+                  tagSuggestions={tagOptions}
                   fromTemplate={record}
                   workspace={workspace}
                   buttonContent={<FontAwesomeIcon icon={faCopy} style={{ opacity: 0.7 }} />}
@@ -455,6 +457,7 @@ export function TemplatesPage() {
           >
             <div>
               <CreateTemplateDrawer
+                tagSuggestions={tagOptions}
                 workspace={workspace}
                 buttonProps={{
                   disabled: !permissions?.templates?.write
@@ -533,6 +536,7 @@ export function TemplatesPage() {
                   >
                     <div>
                       <CreateTemplateDrawer
+                        tagSuggestions={tagOptions}
                         workspace={workspace}
                         buttonProps={{
                           size: 'large',

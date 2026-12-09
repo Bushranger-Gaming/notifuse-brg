@@ -347,6 +347,7 @@ export function ListsPage() {
                 <CreateListDrawer
                   workspaceId={workspaceId}
                   categories={categorySuggestions}
+                  tagSuggestions={tagOptions}
                   buttonProps={{
                     disabled: !permissions?.lists?.write
                   }}
@@ -464,6 +465,7 @@ export function ListsPage() {
                         workspaceId={workspaceId}
                         list={list}
                         categories={categorySuggestions}
+                        tagSuggestions={tagOptions}
                         buttonProps={{
                           type: 'text',
                           size: 'small',
@@ -549,6 +551,7 @@ export function ListsPage() {
             <CreateListDrawer
               workspaceId={workspaceId}
               categories={categorySuggestions}
+              tagSuggestions={tagOptions}
               buttonProps={{ size: 'large' }}
             />
           </div>

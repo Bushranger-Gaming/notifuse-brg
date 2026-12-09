@@ -352,6 +352,7 @@ export function AutomationsPage() {
                 segments={segments}
                 templates={templates}
                 categories={categorySuggestions}
+                tagSuggestions={tagOptions}
                 buttonProps={{
                   type: 'primary',
                   icon: <PlusOutlined />,
@@ -466,6 +467,7 @@ export function AutomationsPage() {
                 segments={segments}
                 templates={templates}
                 categories={categorySuggestions}
+                tagSuggestions={tagOptions}
                 buttonProps={{
                   type: 'primary',
                   icon: <PlusOutlined />,
@@ -542,6 +544,7 @@ export function AutomationsPage() {
           segments={segments}
           templates={templates}
           categories={categorySuggestions}
+          tagSuggestions={tagOptions}
           open={!!editingAutomation}
           onOpenChange={(open) => {
             if (!open) handleEditClose()

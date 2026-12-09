@@ -30,6 +30,7 @@ import {
   type AutomationContextType,
   type CanvasState
 } from './automationContextValue'
+import { normalizeTags } from '../../common/ClassificationFields'
 
 // Whether an update that failed still changed the automation, as its answer says: paused on its
 // previous version, or left live on this one running the previous version's trigger.
@@ -46,27 +47,17 @@ interface AutomationProviderProps {
   lists: List[]
   segments?: Segment[]
   templates?: Template[]
-  // The workspace's existing categories, offered as suggestions.
+  // The workspace's existing categories and tags, offered as suggestions.
   categories?: string[]
+  tagSuggestions?: string[]
   onSaveSuccess?: () => void
   onClose?: () => void
   children: React.ReactNode
 }
 
-// normalizeTags puts a tag list in its stored form: trimmed, lowercased, empty dropped,
-// duplicates removed, order kept. Mirrors the backend's normalisation, so what the
-// editor saves is what the list page shows.
-export function normalizeTags(tags: string[]): string[] {
-  const seen = new Set<string>()
-  const normalized: string[] = []
-  for (const tag of tags) {
-    const cleaned = tag.trim().toLowerCase()
-    if (cleaned === '' || seen.has(cleaned)) continue
-    seen.add(cleaned)
-    normalized.push(cleaned)
-  }
-  return normalized
-}
+// The tag normalisation the editor saves with is the shared one, so what the field shows is
+// what is stored and what the list page shows.
+export { normalizeTags }
 
 export function AutomationProvider({
   workspace,
@@ -75,6 +66,7 @@ export function AutomationProvider({
   segments = [],
   templates = [],
   categories = [],
+  tagSuggestions = [],
   onSaveSuccess,
   // Reserved for future use
   onClose: _onClose,
@@ -447,6 +439,7 @@ export function AutomationProvider({
     tags,
     setTags: setTagsWithChange,
     categorySuggestions: categories,
+    tagSuggestions,
     exitOnReply,
     setExitOnReply: setExitOnReplyWithChange,
     canvasState,
@@ -479,6 +472,7 @@ export function AutomationProvider({
     tags,
     setTagsWithChange,
     categories,
+    tagSuggestions,
     exitOnReply,
     setExitOnReplyWithChange,
     canvasState,

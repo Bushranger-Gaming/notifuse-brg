@@ -50,6 +50,7 @@ import { SUPPORTED_LANGUAGES } from '../../lib/languages'
 import TemplateTranslationsTab from './TemplateTranslationsTab'
 import type { TranslationEditorState } from './TemplateTranslationsTab'
 import type { EmailTemplate, TemplateTranslation } from '../../services/api/template'
+import { TagsSelect } from '../common/ClassificationFields'
 
 /**
  * Validates liquid template tags in a string to ensure they are properly closed
@@ -116,6 +117,8 @@ interface CreateTemplateDrawerProps {
   buttonContent?: React.ReactNode
   onClose?: () => void
   forceCategory?: string
+  // The workspace's existing tags, offered as suggestions.
+  tagSuggestions?: string[]
 }
 
 /**
@@ -191,7 +194,8 @@ export function CreateTemplateDrawer({
   buttonProps = {},
   buttonContent,
   onClose,
-  forceCategory
+  forceCategory,
+  tagSuggestions = []
 }: CreateTemplateDrawerProps) {
   const { t } = useLingui()
   const [isOpen, setIsOpen] = useState(false)
@@ -957,12 +961,7 @@ export function CreateTemplateDrawer({
                         label={t`Tags`}
                         tooltip={t`Short lowercase labels used to filter the template list; leave empty for none.`}
                       >
-                        <Select
-                          mode="tags"
-                          placeholder={t`Tags`}
-                          open={false}
-                          tokenSeparators={[',', ' ']}
-                        />
+                        <TagsSelect suggestions={tagSuggestions} />
                       </Form.Item>
                     </Col>
                     <Col span={6}>

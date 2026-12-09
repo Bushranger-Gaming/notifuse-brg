@@ -391,8 +391,9 @@ interface BroadcastCardProps {
   broadcast: Broadcast
   lists: List[]
   segments: { id: string; name: string; color: string; users_count?: number }[]
-  // The workspace's existing categories, offered as suggestions in the editor.
+  // The workspace's existing categories and tags, offered as suggestions in the editor.
   categories?: string[]
+  tagSuggestions?: string[]
   workspaceId: string
   onDelete: (broadcast: Broadcast) => void
   onPause: (broadcast: Broadcast) => void
@@ -413,6 +414,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
   lists,
   segments,
   categories = [],
+  tagSuggestions = [],
   workspaceId,
   onDelete,
   onPause,
@@ -705,6 +707,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
                     lists={lists}
                     segments={segments}
                     categories={categories}
+                    tagSuggestions={tagSuggestions}
                     buttonContent={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
                     buttonProps={{
                       size: 'small',
@@ -1713,6 +1716,8 @@ export function BroadcastsPage() {
   const categorySuggestions = (data?.categories || [])
     .map((c) => c.category)
     .filter((c) => c !== '')
+  // ...and so does its tags field.
+  const tagSuggestions = (data?.tags || []).map((entry) => entry.tag)
   const hasMarketingEmailProvider = currentWorkspace?.settings?.marketing_email_provider_id
 
   return (
@@ -1734,6 +1739,7 @@ export function BroadcastsPage() {
                   lists={lists}
                   segments={segments}
                   categories={categorySuggestions}
+                  tagSuggestions={tagSuggestions}
                   buttonContent={<>{t`Create Broadcast`}</>}
                   buttonProps={{
                     disabled: !permissions?.broadcasts?.write
@@ -1858,6 +1864,7 @@ export function BroadcastsPage() {
               lists={lists}
               segments={segments}
               categories={categorySuggestions}
+              tagSuggestions={tagSuggestions}
               workspaceId={workspaceId}
               onDelete={openDeleteModal}
               onPause={handlePauseBroadcast}
@@ -1922,6 +1929,7 @@ export function BroadcastsPage() {
                     lists={lists}
                     segments={segments}
                     categories={categorySuggestions}
+                    tagSuggestions={tagSuggestions}
                     buttonContent={t`Create Broadcast`}
                     buttonProps={{
                       disabled: !permissions?.broadcasts?.write

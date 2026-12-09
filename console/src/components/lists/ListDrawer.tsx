@@ -1,5 +1,5 @@
 import React from 'react'
-import { AutoComplete, Button, Drawer, Form, Input, Select, Switch, App, Tooltip } from 'antd'
+import { Button, Drawer, Form, Input, Switch, App, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLingui } from '@lingui/react/macro'
@@ -11,12 +11,14 @@ import type {
   TemplateReference
 } from '../../services/api/types'
 import { TemplateSelectorInput } from '../../components/templates'
+import { CategoryInput, TagsSelect } from '../common/ClassificationFields'
 
 interface CreateListDrawerProps {
   workspaceId: string
   list?: List
-  // The workspace's existing categories, offered as suggestions.
+  // The workspace's existing categories and tags, offered as suggestions.
   categories?: string[]
+  tagSuggestions?: string[]
   buttonProps?: {
     type?: 'primary' | 'default' | 'link' | 'text'
     buttonContent?: React.ReactNode
@@ -29,6 +31,7 @@ export function CreateListDrawer({
   workspaceId,
   list,
   categories = [],
+  tagSuggestions = [],
   buttonProps = {
     type: 'primary',
     buttonContent: list ? 'Edit List' : 'Create List',
@@ -224,15 +227,11 @@ export function CreateListDrawer({
           </Form.Item>
 
           <Form.Item name="category" label={t`Category`}>
-            <AutoComplete
-              placeholder={t`Category`}
-              allowClear
-              options={categories.map((suggestion) => ({ value: suggestion }))}
-            />
+            <CategoryInput suggestions={categories} />
           </Form.Item>
 
           <Form.Item name="tags" label={t`Tags`}>
-            <Select mode="tags" placeholder={t`Tags`} open={false} tokenSeparators={[',', ' ']} />
+            <TagsSelect suggestions={tagSuggestions} />
           </Form.Item>
 
           <Form.Item

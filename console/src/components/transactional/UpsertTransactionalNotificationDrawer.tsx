@@ -14,6 +14,7 @@ import React from 'react'
 import extractTLD from '../../lib/tld'
 import { truncateIdentifier } from '../../utils/identifiers'
 import { TRANSACTIONAL_ID_MAX_LENGTH, TRANSACTIONAL_NAME_MAX_LENGTH } from '../../constants/limits'
+import { TagsSelect } from '../common/ClassificationFields'
 
 // Helper function to generate a valid API ID from a name
 const generateApiId = (name: string): string => {
@@ -34,6 +35,8 @@ interface UpsertTransactionalNotificationDrawerProps {
   buttonProps?: Record<string, unknown>
   buttonContent?: React.ReactNode
   onClose?: () => void
+  // The workspace's existing tags, offered as suggestions.
+  tagSuggestions?: string[]
 }
 
 export function UpsertTransactionalNotificationDrawer({
@@ -41,7 +44,8 @@ export function UpsertTransactionalNotificationDrawer({
   notification,
   buttonProps = {},
   buttonContent,
-  onClose
+  onClose,
+  tagSuggestions = []
 }: UpsertTransactionalNotificationDrawerProps) {
   const { t } = useLingui()
   const [isOpen, setIsOpen] = useState(false)
@@ -342,7 +346,7 @@ export function UpsertTransactionalNotificationDrawer({
                 label={t`Tags`}
                 tooltip={t`Short lowercase labels used to filter the notification list; leave empty for none.`}
               >
-                <Select mode="tags" placeholder={t`Tags`} open={false} tokenSeparators={[',', ' ']} />
+                <TagsSelect suggestions={tagSuggestions} />
               </Form.Item>
 
               <Form.Item

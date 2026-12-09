@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
-  AutoComplete,
   Button,
   Drawer,
   Form,
@@ -37,6 +36,7 @@ import { DataFeedSettings } from './DataFeedSettings'
 import type { GlobalFeedSettings, RecipientFeedSettings } from '../../services/api/broadcast'
 import { getEmailTrackingPolicy, TRACKING_DOCS_URL } from '../../lib/emailTracking'
 import { marketingSenderOptionGroups } from '../../utils/marketingSenders'
+import { CategoryInput, TagsSelect } from '../common/ClassificationFields'
 
 // Custom component to handle A/B testing configuration
 const ABTestingConfig = ({ form }: { form: ReturnType<typeof Form.useForm>[0] }) => {
@@ -82,8 +82,9 @@ interface UpsertBroadcastDrawerProps {
   onClose?: () => void
   lists?: List[]
   segments?: { id: string; name: string; color: string; users_count?: number }[]
-  // The workspace's existing categories, offered as suggestions.
+  // The workspace's existing categories and tags, offered as suggestions.
   categories?: string[]
+  tagSuggestions?: string[]
 }
 
 export function UpsertBroadcastDrawer({
@@ -94,7 +95,8 @@ export function UpsertBroadcastDrawer({
   onClose,
   lists = [],
   segments = [],
-  categories = []
+  categories = [],
+  tagSuggestions = []
 }: UpsertBroadcastDrawerProps) {
   const { t } = useLingui()
   const [isOpen, setIsOpen] = useState(false)
@@ -545,21 +547,10 @@ export function UpsertBroadcastDrawer({
 
                     <div className="flex gap-4">
                       <Form.Item name="category" label={t`Category`} className="flex-1">
-                        <AutoComplete
-                          placeholder={t`Category`}
-                          allowClear
-                          options={categories.map((suggestion) => ({
-                            value: suggestion
-                          }))}
-                        />
+                        <CategoryInput suggestions={categories} />
                       </Form.Item>
                       <Form.Item name="tags" label={t`Tags`} className="flex-1">
-                        <Select
-                          mode="tags"
-                          placeholder={t`Tags`}
-                          open={false}
-                          tokenSeparators={[',', ' ']}
-                        />
+                        <TagsSelect suggestions={tagSuggestions} />
                       </Form.Item>
                     </div>
 
