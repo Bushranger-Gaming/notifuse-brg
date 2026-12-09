@@ -309,6 +309,74 @@ func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
 	})
 }
 
+// A round has to reach the rows of the groups that can still send, however many rows of a
+// group that cannot are queued in front of them. The rows of a group are fetched ahead of
+// the places it has, so a fetch can hold nothing else.
+func TestEmailQueueWorker_ABacklogOfOneGroupDoesNotKeepTheOthersWaiting(t *testing.T) {
+	gmailBacklog := numbered("g%d@gmail.com", 30)
+
+	t.Run("a group that has a place later than now, spread on, is not the whole fetch", func(t *testing.T) {
+		// Two a minute, spread: the second Gmail email may go 15s after the first, which is
+		// not in a two second round. Nothing is queued in Gmail's window yet, so the first
+		// fetch cannot tell.
+		emails := append(append([]string(nil), gmailBacklog...), "o1@outlook.com")
+		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 60, true))
+
+		l.round(t, workspace)
+
+		assert.ElementsMatch(t, []string{"g1@gmail.com", "o1@outlook.com"}, l.sent(), "Outlook is sent in the first round")
+		assert.Equal(t, [][]domain.DestinationGroup{{domain.DestinationGroupGmail}}, l.queue.excludedFetches["intg-1"],
+			"once the round found Gmail had no place left, it fetched again without it")
+	})
+
+	t.Run("a group whose places fall within the round still gets them", func(t *testing.T) {
+		// 120 a minute, spread: a gap of 250ms at the shortest, so the group takes two places
+		// in a round of 300ms and no more.
+		cfg := batchOf(10)
+		cfg.RoundWindow = 300 * time.Millisecond
+		emails := append(append([]string(nil), gmailBacklog...), "o1@outlook.com")
+		l := newThrottleLane(t, cfg, 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(6000, enabledThrottle(true, 120, 60, true))
+
+		l.round(t, workspace)
+
+		assert.ElementsMatch(t, []string{"g1@gmail.com", "g2@gmail.com", "o1@outlook.com"}, l.sent())
+	})
+
+	t.Run("a row the first fetch took is not taken again by the second", func(t *testing.T) {
+		// Two a window per group. The Gmail rows fill the fetch after Outlook's first row,
+		// which waits for its token while the second fetch is made.
+		emails := append([]string{"g0@gmail.com", "o1@outlook.com"}, gmailBacklog...)
+		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(300, enabledThrottle(true, 2, 60, false))
+
+		l.round(t, workspace)
+
+		assert.ElementsMatch(t, []string{"g0@gmail.com", "o1@outlook.com", "g1@gmail.com"}, l.sent(), "each once")
+		assert.Equal(t, uint64(3), l.w.destThrottle.seq, "three places taken, none twice")
+		assert.Equal(t, []int{10, 13}, l.queue.fetchLimits("intg-1"),
+			"the second fetch asks for the rows the first took on top of its own")
+	})
+
+	t.Run("a round makes no more fetches than there are groups", func(t *testing.T) {
+		// Every group is spread so far apart that only its first email goes in the round.
+		var emails []string
+		for _, mailDomain := range []string{"gmail.com", "outlook.com", "yahoo.com", "icloud.com", "example.com"} {
+			for i := 0; i < 6; i++ {
+				emails = append(emails, fmt.Sprintf("u%d@%s", i, mailDomain))
+			}
+		}
+		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
+		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 60, true))
+
+		l.round(t, workspace)
+
+		assert.Len(t, l.sent(), 5, "one email to each group")
+		assert.LessOrEqual(t, len(l.queue.fetchLimits("intg-1")), len(domain.DestinationGroups))
+	})
+}
+
 // driftClock runs with real time from a fixed start, and a test can move it forward by a
 // jump. The sends of a lane wait on real timers, so a window only counts them truly when its
 // clock runs with them.

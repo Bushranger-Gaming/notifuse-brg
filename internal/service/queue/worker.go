@@ -487,13 +487,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}()
 
-	var entries []*domain.EmailQueueEntry
-	var err error
-	if len(fullGroups) > 0 {
-		entries, err = w.queueRepo.FetchPendingForIntegrationExcludingGroups(w.ctx, workspace.ID, integration.ID, limit, fullGroups)
-	} else {
-		entries, err = w.queueRepo.FetchPendingForIntegration(w.ctx, workspace.ID, integration.ID, limit)
-	}
+	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups)
 	if err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
@@ -535,84 +529,141 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	var roundGeneration uint64
 	dispatched := false
 
-	for _, entry := range entries {
-		select {
-		case <-w.ctx.Done():
-		case slots <- struct{}{}:
-		}
-		if w.ctx.Err() != nil {
-			break
-		}
-		// Nothing is dispatched once a send of this round has opened the circuit.
-		if !ticket.Probe && w.circuitBreaker.IsOpen(integration.ID) {
-			break
-		}
-		if dispatched && w.rateLimiter.CurrentGeneration(integration.ID) != roundGeneration {
-			break
-		}
-		// A row whose group has no place left in this round stays in the queue as it is:
-		// not claimed, not counted as an attempt, and the rows of the other groups behind
-		// it are still sent.
-		var destSlot DestinationSlot
-		if policy != nil {
-			var reserved bool
-			destSlot, reserved = w.destThrottle.Reserve(throttleKey, policy, domain.DestinationGroupOf(entry.ContactEmail), throttleDeadline)
-			if !reserved {
-				<-slots
+	// The rows the round has dispatched, which stay due until their sends claim them, and how
+	// many more it may dispatch: no more than the first fetch was sized for.
+	taken := map[string]struct{}{}
+	room := limit
+	// The groups a fetch leaves out: the ones with no place left at its start, and the ones
+	// the round found had none left as it went.
+	excluded := fullGroups
+
+passes:
+	for {
+		// The groups with no place left for a row of this fetch.
+		full := map[domain.DestinationGroup]struct{}{}
+
+		for _, entry := range entries {
+			if _, done := taken[entry.ID]; done {
 				continue
 			}
+			if room == 0 {
+				break passes
+			}
+			select {
+			case <-w.ctx.Done():
+			case slots <- struct{}{}:
+			}
+			if w.ctx.Err() != nil {
+				break passes
+			}
+			// Nothing is dispatched once a send of this round has opened the circuit.
+			if !ticket.Probe && w.circuitBreaker.IsOpen(integration.ID) {
+				break passes
+			}
+			if dispatched && w.rateLimiter.CurrentGeneration(integration.ID) != roundGeneration {
+				break passes
+			}
+			// A row whose group has no place left in this round stays in the queue as it is:
+			// not claimed, not counted as an attempt, and the rows of the other groups behind
+			// it are still sent.
+			var destSlot DestinationSlot
+			if policy != nil {
+				group := domain.DestinationGroupOf(entry.ContactEmail)
+				var reserved bool
+				destSlot, reserved = w.destThrottle.Reserve(throttleKey, policy, group, throttleDeadline)
+				if !reserved {
+					full[group] = struct{}{}
+					<-slots
+					continue
+				}
+			}
+			slot, ok := w.rateLimiter.ReserveBefore(integration.ID, ratePerMinute, deadline)
+			if !ok {
+				// The next token falls in the next round; so do the rows left.
+				w.destThrottle.Cancel(destSlot)
+				break passes
+			}
+			// The email goes when its token falls due, which can be later than its place in
+			// the throttle's window did. The window counts from when it goes.
+			destSlot = w.destThrottle.NotBefore(destSlot, w.destThrottle.now().Add(slot.Delay))
+			if !dispatched {
+				roundGeneration = slot.Generation
+				dispatched = true
+			}
+
+			var probe *Ticket
+			if ticket.Probe {
+				probe = &ticket
+				probeSent = true
+			}
+
+			taken[entry.ID] = struct{}{}
+			room--
+			sends.Add(1)
+			w.inFlight.Add(1)
+			go func(entry *domain.EmailQueueEntry) {
+				defer sends.Done()
+				defer w.inFlight.Add(-1)
+				defer func() { <-slots }()
+
+				// A throttle while this send waited cut the pace: its token belongs to the
+				// old pace, so the row is left for the next round. The lane's own deferred
+				// CancelProbe does not fire once probeSent is set, so a probe is given back
+				// here, or the breaker would refuse every later probe.
+				wait := slot.Delay
+				if destSlot.Delay > wait {
+					wait = destSlot.Delay
+				}
+				if !w.waitForToken(slot.Reservation, wait) ||
+					w.rateLimiter.CurrentGeneration(integration.ID) != slot.Generation {
+					w.destThrottle.Cancel(destSlot)
+					if probe != nil {
+						w.circuitBreaker.CancelProbe(integration.ID, *probe)
+					}
+					return
+				}
+				if opened := w.processReservedEntry(workspace, integration, entry, probe, slot.Generation, destSlot); opened != nil {
+					openedMu.Lock()
+					if openedErr == nil {
+						openedErr = opened
+					}
+					openedMu.Unlock()
+				}
+			}(entry)
 		}
-		slot, ok := w.rateLimiter.ReserveBefore(integration.ID, ratePerMinute, deadline)
-		if !ok {
-			// The next token falls in the next round; so do the rows left.
-			w.destThrottle.Cancel(destSlot)
+
+		// A fetch that held rows of a group with no place left for them may have held little
+		// else: the rows of the groups behind them in the queue were never fetched. The groups
+		// that are full are left out of the next fetch, until the round has seen every group
+		// it can send to. Each fetch leaves out at least one group more than the last, so
+		// there are no more fetches than groups.
+		if len(full) == 0 || room == 0 {
 			break
 		}
-		// The email goes when its token falls due, which can be later than its place in
-		// the throttle's window did. The window counts from when it goes.
-		destSlot = w.destThrottle.NotBefore(destSlot, w.destThrottle.now().Add(slot.Delay))
-		if !dispatched {
-			roundGeneration = slot.Generation
-			dispatched = true
+		for _, group := range domain.DestinationGroups {
+			if _, ok := full[group]; ok {
+				excluded = append(excluded, group)
+			}
 		}
-
-		var probe *Ticket
-		if ticket.Probe {
-			probe = &ticket
-			probeSent = true
+		if len(excluded) >= len(domain.DestinationGroups) {
+			break
 		}
-
-		sends.Add(1)
-		w.inFlight.Add(1)
-		go func(entry *domain.EmailQueueEntry) {
-			defer sends.Done()
-			defer w.inFlight.Add(-1)
-			defer func() { <-slots }()
-
-			// A throttle while this send waited cut the pace: its token belongs to the
-			// old pace, so the row is left for the next round. The lane's own deferred
-			// CancelProbe does not fire once probeSent is set, so a probe is given back
-			// here, or the breaker would refuse every later probe.
-			wait := slot.Delay
-			if destSlot.Delay > wait {
-				wait = destSlot.Delay
+		// The rows already dispatched are due until their sends claim them, and may come back:
+		// the fetch is longer by as many.
+		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded)
+		if err != nil {
+			if w.ctx.Err() == nil {
+				w.logger.WithFields(map[string]interface{}{
+					"workspace_id":   workspace.ID,
+					"integration_id": integration.ID,
+					"error":          err.Error(),
+				}).Error("Failed to fetch pending emails")
 			}
-			if !w.waitForToken(slot.Reservation, wait) ||
-				w.rateLimiter.CurrentGeneration(integration.ID) != slot.Generation {
-				w.destThrottle.Cancel(destSlot)
-				if probe != nil {
-					w.circuitBreaker.CancelProbe(integration.ID, *probe)
-				}
-				return
-			}
-			if opened := w.processReservedEntry(workspace, integration, entry, probe, slot.Generation, destSlot); opened != nil {
-				openedMu.Lock()
-				if openedErr == nil {
-					openedErr = opened
-				}
-				openedMu.Unlock()
-			}
-		}(entry)
+			break
+		}
+		if len(entries) == 0 {
+			break
+		}
 	}
 
 	sends.Wait()
@@ -630,6 +681,15 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 			w.onCircuitOpen(workspace.ID, integration.ID, openedErr)
 		}
 	}
+}
+
+// fetchLaneRows fetches up to limit due rows of the integration, leaving out the rows of the
+// destination groups that have no place left in the round.
+func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
+	if len(excluded) > 0 {
+		return w.queueRepo.FetchPendingForIntegrationExcludingGroups(w.ctx, workspaceID, integrationID, limit, excluded)
+	}
+	return w.queueRepo.FetchPendingForIntegration(w.ctx, workspaceID, integrationID, limit)
 }
 
 // waitForToken waits until the reserved token is due. A stop ends the wait, gives the
