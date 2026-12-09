@@ -320,17 +320,17 @@ export const translations: TranslationObject = {
     pl: 'Zostałeś wypisany ze wszystkich naszych e-maili.'
   },
   unsubscribeFailed: {
-    en: 'Failed to unsubscribe',
-    fr: 'Échec du désabonnement',
-    es: 'Error al darse de baja',
-    de: 'Abmeldung fehlgeschlagen',
-    zh: '取消订阅失败',
-    hi: 'सदस्यता समाप्त करने में विफल',
-    ar: 'فشل إلغاء الاشتراك',
-    pt: 'Falha ao cancelar a assinatura',
-    ru: 'Не удалось отписаться',
-    ja: '登録解除に失敗しました',
-    pl: 'Nie udało się wypisać'
+    en: 'We could not unsubscribe you. Please try again.',
+    fr: "Nous n'avons pas pu vous désabonner. Veuillez réessayer.",
+    es: 'No hemos podido darle de baja. Inténtelo de nuevo.',
+    de: 'Wir konnten Sie nicht abmelden. Bitte versuchen Sie es erneut.',
+    zh: '我们无法为您取消订阅。请重试。',
+    hi: 'हम आपकी सदस्यता समाप्त नहीं कर सके। कृपया पुनः प्रयास करें।',
+    ar: 'تعذّر علينا إلغاء اشتراكك. يرجى المحاولة مرة أخرى.',
+    pt: 'Não foi possível cancelar sua assinatura. Tente novamente.',
+    ru: 'Не удалось отписать вас. Попробуйте ещё раз.',
+    ja: '登録を解除できませんでした。もう一度お試しください。',
+    pl: 'Nie udało się Cię wypisać. Spróbuj ponownie.'
   },
   confirmUnsubscribePrompt: {
     en: 'Do you want to stop receiving emails from this list?',

@@ -262,6 +262,8 @@ function App() {
                 success: false,
                 messageKey: 'unsubscribeFailed'
               })
+              // The confirmation card, with its Unsubscribe button, is the way to try again
+              setPendingUnsubscribeListId(params.lid)
             }
           } catch (err) {
             console.error('Failed to unsubscribe:', err)
@@ -269,6 +271,7 @@ function App() {
               success: false,
               messageKey: 'unsubscribeFailed'
             })
+            setPendingUnsubscribeListId(params.lid)
           }
         }
 

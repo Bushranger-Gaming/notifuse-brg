@@ -168,8 +168,62 @@ describe('Notification Center App', () => {
       render(<App />)
 
       await waitFor(() => {
-        expect(screen.getByText(/failed to unsubscribe/i)).toBeInTheDocument()
+        expect(
+          screen.getByText('We could not unsubscribe you. Please try again.')
+        ).toBeInTheDocument()
       })
+    })
+
+    // A failed link-driven unsubscribe must not strand the contact on an error with
+    // no button: the confirmation card appears and its Unsubscribe button is the retry
+    it('offers a retry after the auto-unsubscribe fails, and a retry unsubscribes', async () => {
+      const user = userEvent.setup()
+      const mockUnsubscribe = vi.mocked(notificationCenterApi.unsubscribeOneClick)
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...testData.validParams,
+        action: 'unsubscribe',
+      })
+      mockUnsubscribe.mockReset()
+      mockUnsubscribe.mockRejectedValueOnce(new Error('boom'))
+      mockUnsubscribe.mockResolvedValue({ success: true })
+      mockURLSearchParams({ ...testData.validParams, action: 'unsubscribe' })
+
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe')
+      expect(within(card).getByText('Newsletter')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not unsubscribe you. Please try again.'
+      )
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1)
+
+      await user.click(within(card).getByRole('button', { name: 'Unsubscribe: Newsletter' }))
+
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(2)
+      expect(mockUnsubscribe).toHaveBeenLastCalledWith(
+        expect.objectContaining({ lids: [testData.validParams.lid] })
+      )
+      expect(await screen.findByText('You have been unsubscribed from Newsletter.')).toBeInTheDocument()
+      expect(screen.queryByTestId('confirm-unsubscribe')).not.toBeInTheDocument()
+    })
+
+    it('offers the same retry when the server answers success: false', async () => {
+      const mockUnsubscribe = vi.mocked(notificationCenterApi.unsubscribeOneClick)
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue({
+        ...testData.validParams,
+        action: 'unsubscribe',
+      })
+      mockUnsubscribe.mockReset()
+      mockUnsubscribe.mockResolvedValue({ success: false })
+      mockURLSearchParams({ ...testData.validParams, action: 'unsubscribe' })
+
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe')
+      expect(
+        within(card).getByRole('button', { name: 'Unsubscribe: Newsletter' })
+      ).toBeEnabled()
+      expect(screen.getByRole('alert')).toHaveTextContent(/please try again/i)
     })
 
     it('should not unsubscribe if lid parameter is missing', async () => {
@@ -343,8 +397,8 @@ describe('Notification Center App', () => {
       const prompt = await screen.findByTestId('confirm-unsubscribe')
       await user.click(within(prompt).getByRole('button', { name: /unsubscribe/i }))
 
-      expect(await screen.findByText(/failed to unsubscribe/i)).toBeInTheDocument()
-      expect(screen.getByText(/failed to unsubscribe/i).closest('[role="alert"]')).not.toBeNull()
+      expect(await screen.findByText(/please try again/i)).toBeInTheDocument()
+      expect(screen.getByText(/please try again/i).closest('[role="alert"]')).not.toBeNull()
       expect(screen.getByTestId('confirm-unsubscribe')).toBeInTheDocument()
     })
 
