@@ -166,6 +166,10 @@ paths:
     $ref: './paths/audit-logs.yaml#/~1api~1auditLogs.export'
   /api/workspaces.setAuditLogSettings:
     $ref: './paths/audit-logs.yaml#/~1api~1workspaces.setAuditLogSettings'
+  /api/integrations.setDestinationSlowdown:
+    $ref: './paths/integrations.yaml#/~1api~1integrations.setDestinationSlowdown'
+  /api/integrations.clearDestinationSlowdown:
+    $ref: './paths/integrations.yaml#/~1api~1integrations.clearDestinationSlowdown'
   /subscribe:
     $ref: './paths/subscribe.yaml#/~1subscribe'
   /api/lists.subscribe:
@@ -397,3 +401,15 @@ components:
       $ref: './components/schemas/user.yaml#/RootSigninResponse'
     User:
       $ref: './components/schemas/user.yaml#/User'
+    DestinationGroup:
+      $ref: './components/schemas/integration.yaml#/DestinationGroup'
+    ThrottleSettings:
+      $ref: './components/schemas/integration.yaml#/ThrottleSettings'
+    DestinationSlowdown:
+      $ref: './components/schemas/integration.yaml#/DestinationSlowdown'
+    SetDestinationSlowdownRequest:
+      $ref: './components/schemas/integration.yaml#/SetDestinationSlowdownRequest'
+    ClearDestinationSlowdownRequest:
+      $ref: './components/schemas/integration.yaml#/ClearDestinationSlowdownRequest'
+    DestinationSlowdownsResponse:
+      $ref: './components/schemas/integration.yaml#/DestinationSlowdownsResponse'

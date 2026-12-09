@@ -2,13 +2,13 @@ import type React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { App } from 'antd'
+import { App, message } from 'antd'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
 import { Integrations } from './Integrations'
 import { LicenseContext, UNKNOWN_LICENSE } from '../../contexts/licenseState'
 import type { Entitlements } from '../../types/license'
-import type { Integration, Workspace } from '../../services/api/types'
+import type { DestinationSlowdown, EmailProvider, Integration, ThrottleSettings, Workspace } from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
 import { getWebhookStatus, registerWebhook } from '../../services/api/webhook_registration'
 
@@ -42,6 +42,7 @@ vi.mock('../../services/api/workspace', () => ({
     createIntegration: vi.fn(),
     updateIntegration: vi.fn(),
     deleteIntegration: vi.fn(),
+    clearDestinationSlowdown: vi.fn(),
     update: vi.fn()
   }
 }))
@@ -381,5 +382,640 @@ describe('Integrations — webhook registration', () => {
       integration_id: 'int_mailjet_1',
       base_url: expect.any(String)
     })
+  })
+})
+
+// A SendGrid card: nothing to type to save it, because every credential is optional when editing,
+// so these tests can open the edit drawer, touch the throttle fields and press Save.
+const sendgridIntegration = (provider: Partial<EmailProvider> = {}): Integration =>
+  ({
+    id: 'int_sendgrid_1',
+    name: 'Cold sends',
+    type: 'email',
+    email_provider: {
+      kind: 'sendgrid',
+      senders: [{ id: 'sender_1', email: 'hello@example.com', name: 'Acme', is_default: true }],
+      rate_limit_per_minute: 20,
+      sendgrid: {},
+      ...provider
+    },
+    created_at: '2026-08-01T10:00:00Z',
+    updated_at: '2026-08-01T10:00:00Z'
+  }) as unknown as Integration
+
+const HOUR = 60 * 60 * 1000
+const inAnHour = () => new Date(Date.now() + HOUR).toISOString()
+const anHourAgo = () => new Date(Date.now() - HOUR).toISOString()
+
+const slowdown = (patch: Partial<DestinationSlowdown> = {}): DestinationSlowdown => ({
+  group: 'gmail',
+  factor: 0.25,
+  until: inAnHour(),
+  reason: 'UniOne reported throttling',
+  ...patch
+})
+
+// The form item of the field labelled `label`, inside the open drawer.
+const throttleItem = (label: string) =>
+  screen.getByText(label, { selector: 'label' }).closest('.ant-form-item') as HTMLElement
+const throttleSwitch = (label: string) => within(throttleItem(label)).getByRole('switch')
+const limitInput = () => within(throttleItem('Maximum emails per window')).getByRole('spinbutton')
+const windowSelect = () => within(throttleItem('Window size')).getByRole('combobox')
+
+const openEditDrawer = async (
+  integration: Integration,
+  options: RenderOptions = {}
+): Promise<{ user: ReturnType<typeof userEvent.setup>; onSave: ReturnType<typeof renderIntegrations>['onSave'] }> => {
+  const user = userEvent.setup()
+  const { container, onSave } = renderIntegrations({ integrations: [integration], ...options })
+  await user.click(
+    container.querySelector('[data-icon="pen-to-square"]')?.closest('button') as HTMLElement
+  )
+  await screen.findByText('Throttle settings')
+  return { user, onSave }
+}
+
+// The provider the console handed to updateIntegration on Save.
+const savedProvider = async (): Promise<EmailProvider> => {
+  await waitFor(() => expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1))
+  const request = vi.mocked(workspaceService.updateIntegration).mock.calls[0][0]
+  return request.provider as EmailProvider
+}
+
+describe('Integrations — throttle settings', () => {
+  it('starts a new integration with throttling off and every other field locked', async () => {
+    const user = userEvent.setup()
+    renderIntegrations()
+    await user.click(await screen.findByText('SendGrid'))
+    await screen.findByText('Throttle settings')
+
+    expect(throttleSwitch('Enable throttling')).toBeEnabled()
+    expect(throttleSwitch('Enable throttling')).not.toBeChecked()
+    expect(throttleSwitch('Per destination')).toBeDisabled()
+    expect(limitInput()).toBeDisabled()
+    expect(windowSelect()).toBeDisabled()
+    expect(throttleSwitch('Spread randomly')).toBeDisabled()
+
+    await user.click(throttleSwitch('Enable throttling'))
+
+    await waitFor(() => expect(throttleSwitch('Per destination')).toBeEnabled())
+    expect(limitInput()).toBeEnabled()
+    expect(windowSelect()).toBeEnabled()
+    expect(throttleSwitch('Spread randomly')).toBeEnabled()
+    // Per destination is the recommended mode, so it is what a fresh form starts on.
+    expect(throttleSwitch('Per destination')).toBeChecked()
+  })
+
+  it('explains per destination, spread randomly and the queue', async () => {
+    await openEditDrawer(sendgridIntegration())
+
+    expect(
+      screen.getByText(/Limits each receiving provider \(Gmail, Microsoft, Yahoo, Apple, other\) independently\. Recommended for deliverability\./)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Spaces sends out with random gaps instead of sending a window's quota at once.")
+    ).toBeInTheDocument()
+    expect(screen.getByText(/none are dropped/)).toBeInTheDocument()
+  })
+
+  it('offers the four window sizes and no other', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration())
+    await user.click(throttleSwitch('Enable throttling'))
+    await user.click(windowSelect())
+
+    await waitFor(() =>
+      expect(document.querySelectorAll('.ant-select-item-option-content').length).toBeGreaterThan(0)
+    )
+    expect(
+      Array.from(document.querySelectorAll('.ant-select-item-option-content')).map(
+        (option) => option.textContent
+      )
+    ).toEqual(['1 minute', '5 minutes', '15 minutes', '60 minutes'])
+  })
+
+  it('shows the saved throttle block in the edit drawer', async () => {
+    await openEditDrawer(
+      sendgridIntegration({
+        throttle: {
+          enabled: true,
+          per_destination: false,
+          max_per_window: 150,
+          window_seconds: 900,
+          spread_randomly: true
+        }
+      })
+    )
+
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(throttleSwitch('Per destination')).not.toBeChecked()
+    expect(limitInput()).toHaveValue('150')
+    expect(within(throttleItem('Window size')).getByTitle('15 minutes')).toBeInTheDocument()
+    expect(throttleSwitch('Spread randomly')).toBeChecked()
+  })
+
+  it('saves edited throttle fields with the integration, in the contract shape', async () => {
+    const { user } = await openEditDrawer(
+      sendgridIntegration({
+        throttle: {
+          enabled: true,
+          per_destination: true,
+          max_per_window: 100,
+          window_seconds: 3600,
+          spread_randomly: false
+        }
+      })
+    )
+
+    await user.clear(limitInput())
+    await user.type(limitInput(), '250')
+    await user.click(windowSelect())
+    await user.click(await screen.findByText('5 minutes', { selector: '.ant-select-item-option-content' }))
+    await user.click(throttleSwitch('Per destination'))
+    await user.click(throttleSwitch('Spread randomly'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const provider = await savedProvider()
+    expect(provider.throttle).toEqual({
+      enabled: true,
+      per_destination: false,
+      max_per_window: 250,
+      window_seconds: 300,
+      spread_randomly: true
+    })
+    expect(provider.rate_limit_per_minute).toBe(20)
+  })
+
+  it('turns throttling on for an integration that had none', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration())
+
+    await user.click(throttleSwitch('Enable throttling'))
+    await user.type(limitInput(), '1200')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle).toEqual({
+      enabled: true,
+      per_destination: true,
+      max_per_window: 1200,
+      window_seconds: 3600,
+      spread_randomly: false
+    })
+  })
+
+  it('refuses to save throttling switched on without a limit', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration())
+
+    await user.click(throttleSwitch('Enable throttling'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Enter a whole number of at least 1')).toBeInTheDocument()
+    expect(workspaceService.updateIntegration).not.toHaveBeenCalled()
+  })
+
+  it('writes no throttle block for an integration that never had one', async () => {
+    // Saving an unrelated change must not start writing a block into every integration.
+    const { user } = await openEditDrawer(sendgridIntegration())
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const provider = await savedProvider()
+    expect('throttle' in provider).toBe(false)
+  })
+
+  it('keeps the numbers of a throttle that is switched off, so switching it back on has them', async () => {
+    const { user } = await openEditDrawer(
+      sendgridIntegration({
+        throttle: {
+          enabled: true,
+          per_destination: true,
+          max_per_window: 180,
+          window_seconds: 900,
+          spread_randomly: true
+        }
+      })
+    )
+
+    await user.click(throttleSwitch('Enable throttling'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle).toEqual({
+      enabled: false,
+      per_destination: true,
+      max_per_window: 180,
+      window_seconds: 900,
+      spread_randomly: true
+    })
+  })
+
+  it('never sends the destination slowdowns back: the server owns them', async () => {
+    // A slowdown set by the sync while the drawer was open would be overwritten by a stale copy.
+    const { user } = await openEditDrawer(
+      sendgridIntegration({ destination_slowdowns: [slowdown()] })
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const provider = await savedProvider()
+    expect('destination_slowdowns' in provider).toBe(false)
+  })
+
+  it('says on the Rate limit field that throttling applies on top', async () => {
+    await openEditDrawer(sendgridIntegration())
+
+    // The card behind the drawer carries the same sentence, so look inside the drawer only.
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        'This limit applies to the senders of this integration; throttling applies on top.'
+      )
+    ).toBeInTheDocument()
+  })
+})
+
+// The destination groups, in the order the form lists them, and what the inputs are called.
+const GROUP_LABELS = ['Gmail', 'Microsoft', 'Yahoo', 'Apple', 'Other']
+const groupInput = (label: string) => within(throttleItem(label)).getByRole('spinbutton')
+
+const perDestinationThrottle = (patch: Partial<ThrottleSettings> = {}): ThrottleSettings => ({
+  enabled: true,
+  per_destination: true,
+  max_per_window: 30,
+  window_seconds: 300,
+  spread_randomly: false,
+  ...patch
+})
+
+describe('Integrations — limits per destination group', () => {
+  it('offers an optional limit for each group while per destination is on', async () => {
+    await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    for (const label of GROUP_LABELS) {
+      expect(groupInput(label)).toBeEnabled()
+      expect(groupInput(label)).toHaveValue('')
+    }
+    expect(
+      screen.getByText('Optional. A destination left empty uses the maximum above.')
+    ).toBeInTheDocument()
+  })
+
+  it('shows the maximum per window as the placeholder of every empty group', async () => {
+    await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle({ max_per_window: 45 }) }))
+
+    for (const label of GROUP_LABELS) {
+      expect(groupInput(label)).toHaveAttribute('placeholder', '45')
+    }
+  })
+
+  it('follows the maximum as it is typed', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.clear(limitInput())
+    await user.type(limitInput(), '80')
+
+    expect(groupInput('Gmail')).toHaveAttribute('placeholder', '80')
+  })
+
+  it('hides them while per destination is off, and shows them again when it is on', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+    // Hidden by style and not unmounted: a field that is not mounted is not submitted, and the
+    // numbers have to survive the switch (see the test below). The test environment does not
+    // compute styles, so it is the style that is read.
+    const block = () => screen.getByTestId('throttle-group-limits')
+    expect(block().style.display).toBe('')
+
+    await user.click(throttleSwitch('Per destination'))
+    await waitFor(() => expect(block().style.display).toBe('none'))
+
+    await user.click(throttleSwitch('Per destination'))
+    await waitFor(() => expect(block().style.display).toBe(''))
+  })
+
+  it('locks them while throttling is off, like the other fields', async () => {
+    await openEditDrawer(
+      sendgridIntegration({ throttle: perDestinationThrottle({ enabled: false, group_limits: { gmail: 15 } }) })
+    )
+
+    for (const label of GROUP_LABELS) {
+      expect(groupInput(label)).toBeDisabled()
+    }
+    expect(groupInput('Gmail')).toHaveValue('15')
+  })
+
+  it('shows the saved limits', async () => {
+    await openEditDrawer(
+      sendgridIntegration({
+        throttle: perDestinationThrottle({
+          group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
+        })
+      })
+    )
+
+    expect(['Gmail', 'Microsoft', 'Yahoo', 'Apple', 'Other'].map((label) => groupInput(label).getAttribute('value'))).toEqual([
+      '15',
+      '20',
+      '10',
+      '20',
+      '50'
+    ])
+  })
+
+  it('saves the limits typed, in the contract shape, and leaves the empty groups out', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.type(groupInput('Gmail'), '15')
+    await user.type(groupInput('Other'), '50')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle).toEqual({
+      enabled: true,
+      per_destination: true,
+      max_per_window: 30,
+      window_seconds: 300,
+      spread_randomly: false,
+      group_limits: { gmail: 15, other: 50 }
+    })
+  })
+
+  it('changes and clears a saved limit', async () => {
+    const { user } = await openEditDrawer(
+      sendgridIntegration({ throttle: perDestinationThrottle({ group_limits: { gmail: 15, yahoo: 10 } }) })
+    )
+
+    await user.clear(groupInput('Gmail'))
+    await user.type(groupInput('Gmail'), '12')
+    await user.clear(groupInput('Yahoo'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle?.group_limits).toEqual({ gmail: 12 })
+  })
+
+  it('saves no group_limits for a block that has none', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const throttle = (await savedProvider()).throttle
+    expect(throttle).toBeDefined()
+    expect('group_limits' in (throttle as ThrottleSettings)).toBe(false)
+  })
+
+  it('does not show the previous integration\'s limits on the next one', async () => {
+    const user = userEvent.setup()
+    const { container } = renderIntegrations({
+      integrations: [
+        sendgridIntegration({ throttle: perDestinationThrottle({ group_limits: { gmail: 15 } }) }),
+        { ...sendgridIntegration({ throttle: perDestinationThrottle() }), id: 'int_sendgrid_2', name: 'Second' }
+      ]
+    })
+    const editButtons = () =>
+      Array.from(container.querySelectorAll('[data-icon="pen-to-square"]')).map(
+        (icon) => icon.closest('button') as HTMLElement
+      )
+
+    await user.click(editButtons()[0])
+    await screen.findByText('Throttle settings')
+    expect(groupInput('Gmail')).toHaveValue('15')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByText('Throttle settings')).not.toBeInTheDocument())
+
+    await user.click(editButtons()[1])
+    await screen.findByText('Throttle settings')
+    expect(groupInput('Gmail')).toHaveValue('')
+  })
+
+  it('keeps the limits when per destination is switched off and saved, for when it is switched back on', async () => {
+    const { user } = await openEditDrawer(
+      sendgridIntegration({ throttle: perDestinationThrottle({ group_limits: { gmail: 15 } }) })
+    )
+
+    await user.click(throttleSwitch('Per destination'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const throttle = (await savedProvider()).throttle
+    expect(throttle?.per_destination).toBe(false)
+    expect(throttle?.group_limits).toEqual({ gmail: 15 })
+  })
+
+  it('raises a limit typed below one to one, as the maximum per window is', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.type(groupInput('Gmail'), '0')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle?.group_limits).toEqual({ gmail: 1 })
+  })
+})
+
+describe('Integrations — throttle on the card', () => {
+  it('says on the Rate Limit for Marketing line that throttling applies on top', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration()] })
+
+    const row = (await screen.findByText('Rate Limit for Marketing')).closest('tr') as HTMLElement
+    expect(
+      within(row).getByText(
+        'This limit applies to the senders of this integration; throttling applies on top.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('summarises an enabled throttle', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: {
+            enabled: true,
+            per_destination: true,
+            max_per_window: 200,
+            window_seconds: 300,
+            spread_randomly: true
+          }
+        })
+      ]
+    })
+
+    expect(await screen.findByText('200 emails per 5 minutes for each destination')).toBeInTheDocument()
+    expect(screen.getByText('Sends are spread randomly across the window.')).toBeInTheDocument()
+  })
+
+  it('lists the limits of the groups that have one of their own', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: perDestinationThrottle({ max_per_window: 30, group_limits: { gmail: 15, other: 50 } })
+        })
+      ]
+    })
+
+    expect(
+      await screen.findByText('30 emails per 5 minutes for each destination, except Gmail 15, Other 50')
+    ).toBeInTheDocument()
+  })
+
+  it('lists every group when each has a limit, and names no maximum nobody uses', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: perDestinationThrottle({
+            group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
+          })
+        })
+      ]
+    })
+
+    expect(
+      await screen.findByText(
+        'Emails per 5 minutes for each destination: Gmail 15, Microsoft 20, Yahoo 10, Apple 20, Other 50'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('does not list limits that are not read, with the throttle in total', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: perDestinationThrottle({ per_destination: false, group_limits: { gmail: 15 } })
+        })
+      ]
+    })
+
+    expect(await screen.findByText('30 emails per 5 minutes in total')).toBeInTheDocument()
+    expect(screen.queryByText(/Gmail 15/)).not.toBeInTheDocument()
+  })
+
+  it('shows no throttle row when it is off', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: {
+            enabled: false,
+            per_destination: true,
+            max_per_window: 200,
+            window_seconds: 300,
+            spread_randomly: false
+          }
+        })
+      ]
+    })
+
+    await screen.findByText('Rate Limit for Marketing')
+    expect(screen.queryByText('Throttle')).not.toBeInTheDocument()
+  })
+})
+
+describe('Integrations — active slowdowns', () => {
+  it('lists the group, the percentage, the end time and the reason', async () => {
+    const until = inAnHour()
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          destination_slowdowns: [slowdown({ group: 'gmail', factor: 0.25, until })]
+        })
+      ]
+    })
+
+    const row = await screen.findByTestId('slowdown-gmail')
+    expect(within(row).getByText('Gmail')).toBeInTheDocument()
+    expect(row).toHaveTextContent(`25% of the normal limit, until ${new Date(until).toLocaleString()}`)
+    expect(within(row).getByText('UniOne reported throttling')).toBeInTheDocument()
+  })
+
+  it('shows only the slowdowns that are still running', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          destination_slowdowns: [
+            slowdown({ group: 'gmail' }),
+            slowdown({ group: 'yahoo', until: anHourAgo() }),
+            slowdown({ group: 'apple', factor: 0.5 })
+          ]
+        })
+      ]
+    })
+
+    expect(await screen.findByTestId('slowdown-gmail')).toBeInTheDocument()
+    expect(screen.getByTestId('slowdown-apple')).toHaveTextContent('50% of the normal limit')
+    expect(screen.queryByTestId('slowdown-yahoo')).not.toBeInTheDocument()
+  })
+
+  it('hides the section when there are none, or only expired ones', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({ destination_slowdowns: [slowdown({ until: anHourAgo() })] })
+      ]
+    })
+
+    await screen.findByText('Rate Limit for Marketing')
+    expect(screen.queryByText('Active slowdowns')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('destination-slowdowns')).not.toBeInTheDocument()
+  })
+
+  it('hides the section for an integration without a slowdowns field at all', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration()] })
+
+    await screen.findByText('Rate Limit for Marketing')
+    expect(screen.queryByText('Active slowdowns')).not.toBeInTheDocument()
+  })
+
+  it('clears one group through the API and refreshes the workspace', async () => {
+    const user = userEvent.setup()
+    const withBoth = sendgridIntegration({
+      destination_slowdowns: [slowdown({ group: 'gmail' }), slowdown({ group: 'yahoo' })]
+    })
+    const afterClear = sendgridIntegration({ destination_slowdowns: [slowdown({ group: 'yahoo' })] })
+    vi.mocked(workspaceService.clearDestinationSlowdown).mockResolvedValue({
+      success: true,
+      slowdowns: [slowdown({ group: 'yahoo' })]
+    })
+    vi.mocked(workspaceService.get).mockResolvedValue({
+      workspace: makeWorkspace([afterClear])
+    } as unknown as Awaited<ReturnType<typeof workspaceService.get>>)
+    const { onSave } = renderIntegrations({ integrations: [withBoth] })
+
+    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+
+    await waitFor(() =>
+      expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledWith({
+        workspace_id: 'ws1',
+        integration_id: 'int_sendgrid_1',
+        group: 'gmail'
+      })
+    )
+    expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(workspaceService.get).toHaveBeenCalledWith('ws1'))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    // The refreshed workspace is what the card now shows.
+    await waitFor(() => expect(screen.queryByTestId('slowdown-gmail')).not.toBeInTheDocument())
+    expect(screen.getByTestId('slowdown-yahoo')).toBeInTheDocument()
+  })
+
+  it('keeps the slowdown on screen and does not refresh when the clear fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(workspaceService.clearDestinationSlowdown).mockRejectedValue(new Error('forbidden'))
+    // The component reports through antd's static `message`, which renders outside this tree.
+    const showError = vi.spyOn(message, 'error').mockImplementation(() => vi.fn() as never)
+    const { onSave } = renderIntegrations({
+      integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })]
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+
+    await waitFor(() => expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(showError).toHaveBeenCalledWith('forbidden'))
+    showError.mockRestore()
+    expect(workspaceService.get).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByTestId('slowdown-gmail')).toBeInTheDocument()
+    // The button is usable again, not stuck on its loading state.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Clear Gmail slowdown' })).toBeEnabled()
+    )
+  })
+
+  it('shows a member the slowdowns without a Clear button', async () => {
+    renderIntegrations({
+      integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })],
+      isOwner: false
+    })
+
+    expect(await screen.findByTestId('slowdown-gmail')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Clear/ })).not.toBeInTheDocument()
   })
 })

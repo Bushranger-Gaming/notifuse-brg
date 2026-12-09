@@ -1307,6 +1307,10 @@ type WorkspaceRepository interface {
 	GetByID(ctx context.Context, id string) (*Workspace, error)
 	GetWorkspaceByCustomDomain(ctx context.Context, hostname string) (*Workspace, error)
 	List(ctx context.Context) ([]*Workspace, error)
+	// Update writes the workspace's name, settings and integrations. It never writes the
+	// destination slowdowns of an integration: the ones stored are read under the lock of the
+	// row it writes, and kept, so a slowdown set since the workspace was read is not lost.
+	// UpdateIntegrationDestinationSlowdowns is what writes them.
 	Update(ctx context.Context, workspace *Workspace) error
 
 	// PatchIntegrationSESSettings merges patch into one integration's SES settings in a single
@@ -1314,6 +1318,13 @@ type WorkspaceRepository interface {
 	// concurrent integration edit and silently loses one side's changes. Server-owned fields
 	// are written through this instead.
 	PatchIntegrationSESSettings(ctx context.Context, workspaceID string, integrationID string, patch map[string]interface{}) error
+
+	// UpdateIntegrationDestinationSlowdowns hands change the destination slowdowns stored on one
+	// email integration, under a lock on the workspace row, and writes back what it returns:
+	// those slowdowns and nothing else of the integration, which Update() would rewrite whole.
+	// It returns what was stored, and ErrIntegrationNotFound when the workspace has no such
+	// integration.
+	UpdateIntegrationDestinationSlowdowns(ctx context.Context, workspaceID string, integrationID string, change func(current []DestinationSlowdown) ([]DestinationSlowdown, error)) ([]DestinationSlowdown, error)
 	Delete(ctx context.Context, id string) error
 
 	// User workspace management

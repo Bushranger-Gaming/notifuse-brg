@@ -657,6 +657,15 @@ func TestWorkspaceRepository_List_Postgres(t *testing.T) {
 	assert.Contains(t, err.Error(), "db err")
 }
 
+// expectWorkspaceLock expects the first statements of Update: the transaction, and the lock
+// on the workspace's row that reads the integrations stored in it.
+func expectWorkspaceLock(mock sqlmock.Sqlmock, workspaceID, storedIntegrations string) {
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT integrations FROM workspaces WHERE id = \$1 FOR UPDATE`).
+		WithArgs(workspaceID).
+		WillReturnRows(sqlmock.NewRows([]string{"integrations"}).AddRow([]byte(storedIntegrations)))
+}
+
 func TestWorkspaceRepository_Update_Postgres(t *testing.T) {
 	db, mock, cleanup := testutil.SetupMockDB(t)
 	defer cleanup()
@@ -675,42 +684,79 @@ func TestWorkspaceRepository_Update_Postgres(t *testing.T) {
 		Integrations: []domain.Integration{},
 	}
 
+	expectWorkspaceLock(mock, w.ID, "[]")
 	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err := repo.Update(context.Background(), w)
 	require.NoError(t, err)
 	assert.Equal(t, "supersecret", w.Settings.SecretKey)
+	require.NoError(t, mock.ExpectationsWereMet())
 
-	// not found (0 rows affected)
-	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
-		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "missing").
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	// not found: the row to lock is not there
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT integrations FROM workspaces WHERE id = \$1 FOR UPDATE`).
+		WithArgs("missing").
+		WillReturnRows(sqlmock.NewRows([]string{"integrations"}))
+	mock.ExpectRollback()
 
 	wMissing := *w
 	wMissing.ID = "missing"
 	err = repo.Update(context.Background(), &wMissing)
-	require.Error(t, err)
+	var notFound *domain.ErrWorkspaceNotFound
+	require.ErrorAs(t, err, &notFound)
 	assert.Contains(t, err.Error(), "not found")
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	// not found: nothing was updated
+	expectWorkspaceLock(mock, w.ID, "[]")
+	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
+		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
+
+	err = repo.Update(context.Background(), w)
+	require.ErrorAs(t, err, &notFound)
+	require.NoError(t, mock.ExpectationsWereMet())
 
 	// db error during update
+	expectWorkspaceLock(mock, w.ID, "[]")
 	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
 		WillReturnError(fmt.Errorf("update failed"))
+	mock.ExpectRollback()
 
 	err = repo.Update(context.Background(), w)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "update failed")
+	require.NoError(t, mock.ExpectationsWereMet())
 
 	// error getting affected rows
+	expectWorkspaceLock(mock, w.ID, "[]")
 	mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 		WithArgs(w.Name, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), w.ID).
 		WillReturnResult(sqlmock.NewErrorResult(fmt.Errorf("rows affected error")))
+	mock.ExpectRollback()
 
 	err = repo.Update(context.Background(), w)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "rows affected error")
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	// the lock cannot be taken
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT integrations FROM workspaces WHERE id = \$1 FOR UPDATE`).
+		WithArgs(w.ID).
+		WillReturnError(fmt.Errorf("lock timeout"))
+	mock.ExpectRollback()
+
+	err = repo.Update(context.Background(), w)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to read integrations")
+	assert.Contains(t, err.Error(), "lock timeout")
+	require.NoError(t, mock.ExpectationsWereMet())
 
 	// before save validation error (missing secret key)
 	wNoSecret := &domain.Workspace{ID: "ws1", Name: "Updated Name", Settings: domain.WorkspaceSettings{Timezone: "UTC"}}
@@ -777,9 +823,11 @@ func TestWorkspaceRepository_RefusesCredentialsItsKeyDoesNotOpen(t *testing.T) {
 		defer cleanup()
 		repo := NewWorkspaceRepository(db, &config.DatabaseConfig{Prefix: "notifuse"}, repoKey, newMockConnectionManager(db))
 
+		expectWorkspaceLock(mock, "ws1", "[]")
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Workspace", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "ws1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		require.NoError(t, repo.Update(context.Background(), smtpWorkspace(t, "ws1", underRepoKey)))
 		assert.NoError(t, mock.ExpectationsWereMet())
@@ -790,9 +838,11 @@ func TestWorkspaceRepository_RefusesCredentialsItsKeyDoesNotOpen(t *testing.T) {
 		defer cleanup()
 		repo := NewWorkspaceRepository(db, &config.DatabaseConfig{Prefix: "notifuse"}, repoKey, newMockConnectionManager(db))
 
+		expectWorkspaceLock(mock, "ws1", "[]")
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Workspace", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "ws1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		w := smtpWorkspace(t, "ws1", underRepoKey)
 		w.Settings.CustomFieldLabels = map[string]string{"encrypted_note": "Note"}
@@ -807,9 +857,11 @@ func TestWorkspaceRepository_RefusesCredentialsItsKeyDoesNotOpen(t *testing.T) {
 		defer cleanup()
 		repo := NewWorkspaceRepository(db, &config.DatabaseConfig{Prefix: "notifuse"}, repoKey, newMockConnectionManager(db))
 
+		expectWorkspaceLock(mock, "ws1", "[]")
 		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
 			WithArgs("Workspace", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "ws1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		w := smtpWorkspace(t, "ws1", underRepoKey)
 		w.Integrations[0].EmailProvider.SES = &domain.AmazonSESSettings{Region: "eu-west-1", EncryptedSecretKey: "not-a-ciphertext"}

@@ -135,6 +135,10 @@ var AuditedActions = map[string]AuditActionSpec{
 	"ses.enableTenantIsolation":    {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 	"webhooks.register":            {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 
+	// email throttling: the slowdown API writes only the integration's destination slowdowns
+	"integrations.setDestinationSlowdown":   {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+	"integrations.clearDestinationSlowdown": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+
 	// outbound webhook subscriptions
 	"webhookSubscriptions.create":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, ResponseKey: "subscription.id"},
 	"webhookSubscriptions.update":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, TargetKey: "id"},

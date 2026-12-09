@@ -35,7 +35,8 @@ import {
   UpdateIntegrationRequest,
   DeleteIntegrationRequest,
   IntegrationType,
-  Sender
+  Sender,
+  DestinationGroup
 } from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
 import { emailService } from '../../services/api/email'
@@ -77,6 +78,21 @@ import { zapierProvider } from '../integrations/ZapierProviders'
 import { LLMProviderKind } from '../../services/api/types'
 import { v4 as uuidv4 } from 'uuid'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
+import { DestinationThrottleFields } from './DestinationThrottleFields'
+import { DestinationSlowdownsList } from './DestinationSlowdowns'
+import {
+  useActiveSlowdowns,
+  useDestinationGroupLabel,
+  useThrottleWindowLabel
+} from './destinationThrottleHooks'
+import {
+  buildThrottle,
+  DESTINATION_GROUPS,
+  groupLimitEntries,
+  throttleFormValuesFrom,
+  ThrottleFormValues
+} from './destinationThrottle'
+
 import { TRANSACTIONAL_ONLY_EMAIL_PROVIDERS } from '../../utils/marketingSenders'
 
 // Helper function to generate Supabase webhook URLs
@@ -129,6 +145,7 @@ interface EmailIntegrationProps {
   startTestEmailProvider: (integrationId: string) => void
   setIntegrationAsDefault: (id: string, purpose: 'marketing' | 'transactional') => Promise<void>
   deleteIntegration: (integrationId: string) => Promise<void>
+  clearDestinationSlowdown: (integrationId: string, group: DestinationGroup) => Promise<void>
 }
 
 // EmailIntegration component
@@ -142,10 +159,30 @@ const EmailIntegration = ({
   startEditEmailProvider,
   startTestEmailProvider,
   setIntegrationAsDefault,
-  deleteIntegration
+  deleteIntegration,
+  clearDestinationSlowdown
 }: EmailIntegrationProps) => {
   const { t } = useLingui()
   const provider = integration.email_provider
+  const activeSlowdowns = useActiveSlowdowns(provider.destination_slowdowns)
+  const throttleWindowLabel = useThrottleWindowLabel()
+  const destinationGroupLabel = useDestinationGroupLabel()
+  const throttle = provider.throttle?.enabled ? provider.throttle : undefined
+  const limit = throttle?.max_per_window.toLocaleString()
+  const period = throttle ? throttleWindowLabel(throttle.window_seconds) : ''
+  // The limits of their own are only read while the throttle is per destination.
+  const groupLimits = throttle?.per_destination ? groupLimitEntries(throttle.group_limits) : []
+  const ownLimits = groupLimits
+    .map(([group, groupLimit]) => `${destinationGroupLabel(group)} ${groupLimit.toLocaleString()}`)
+    .join(', ')
+  // With a limit for every group, the maximum is read by none of them and is not named.
+  const throttleSummary = throttle?.per_destination
+    ? groupLimits.length === DESTINATION_GROUPS.length
+      ? t`Emails per ${period} for each destination: ${ownLimits}`
+      : groupLimits.length > 0
+        ? t`${limit} emails per ${period} for each destination, except ${ownLimits}`
+        : t`${limit} emails per ${period} for each destination`
+    : t`${limit} emails per ${period} in total`
   const purposes = getIntegrationPurpose(integration.id)
   const [webhookStatus, setWebhookStatus] = useState<WebhookRegistrationStatus | null>(null)
   const [loadingWebhooks, setLoadingWebhooks] = useState(false)
@@ -474,6 +511,25 @@ const EmailIntegration = ({
           </Space>
         </Descriptions.Item>
         {renderProviderSpecificDetails(provider)}
+        {throttle && (
+          <Descriptions.Item key="throttle" label={t`Throttle`}>
+            {throttleSummary}
+            {throttle.spread_randomly && (
+              <div className="text-xs text-gray-600 mt-1">
+                {t`Sends are spread randomly across the window.`}
+              </div>
+            )}
+          </Descriptions.Item>
+        )}
+        {activeSlowdowns.length > 0 && (
+          <Descriptions.Item key="slowdowns" label={t`Active slowdowns`}>
+            <DestinationSlowdownsList
+              slowdowns={activeSlowdowns}
+              canClear={isOwner}
+              onClear={(group) => clearDestinationSlowdown(integration.id, group)}
+            />
+          </Descriptions.Item>
+        )}
         {provider.kind !== 'smtp' && renderWebhookStatus()}
       </Descriptions>
     </Card>
@@ -493,14 +549,26 @@ interface EmailProviderFormValues {
   sendgrid?: EmailProvider['sendgrid']
   senders: Sender[]
   rate_limit_per_minute: number
+  throttle?: ThrottleFormValues
   type?: IntegrationType
 }
 
-const constructProviderFromForm = (formValues: EmailProviderFormValues): EmailProvider => {
+// `hadThrottle`: the integration being edited already carries a throttle block. Destination
+// slowdowns are never built here: they are server-owned, the update keeps the stored ones, and
+// sending them from a form would only risk overwriting a slowdown set while the drawer was open.
+const constructProviderFromForm = (
+  formValues: EmailProviderFormValues,
+  hadThrottle = false
+): EmailProvider => {
   const provider: EmailProvider = {
     kind: formValues.kind,
     senders: formValues.senders || [],
     rate_limit_per_minute: formValues.rate_limit_per_minute || 25
+  }
+
+  const throttle = buildThrottle(formValues.throttle, hadThrottle)
+  if (throttle) {
+    provider.throttle = throttle
   }
 
   // Add provider-specific settings
@@ -709,6 +777,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
       kind: integration.email_provider.kind,
       senders: integrationSenders,
       rate_limit_per_minute: integration.email_provider.rate_limit_per_minute || 25,
+      throttle: throttleFormValuesFrom(integration.email_provider.throttle),
       ses: integration.email_provider.ses,
       smtp: integration.email_provider.smtp,
       sparkpost: integration.email_provider.sparkpost,
@@ -1124,7 +1193,13 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
     }
 
     try {
-      const provider = constructProviderFromForm(values)
+      const provider = constructProviderFromForm(
+        values,
+        Boolean(
+          editingIntegrationId &&
+            getIntegrationById(editingIntegrationId)?.email_provider?.throttle
+        )
+      )
       const name = values.name || provider.kind
       const type: IntegrationType = 'email'
 
@@ -1196,6 +1271,35 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
     } catch (error) {
       console.error('Error deleting integration', error)
       message.error(t`Failed to delete integration`)
+    }
+  }
+
+  // Clear one destination slowdown, then pull the workspace so the card shows what the server
+  // now holds. The clear and the refresh fail separately: a refresh that fails after a clear that
+  // worked must not read as a failed clear. Failures are reported here, never thrown, so the
+  // list's Clear button only has to wait for this to settle.
+  const clearDestinationSlowdown = async (integrationId: string, group: DestinationGroup) => {
+    if (!workspace) return
+
+    try {
+      await workspaceService.clearDestinationSlowdown({
+        workspace_id: workspace.id,
+        integration_id: integrationId,
+        group
+      })
+    } catch (error) {
+      console.error('Error clearing destination slowdown', error)
+      message.error(error instanceof Error ? error.message : t`Failed to clear the slowdown`)
+      return
+    }
+
+    try {
+      const response = await workspaceService.get(workspace.id)
+      await onSave(response.workspace)
+      message.success(t`Slowdown cleared`)
+    } catch (error) {
+      console.error('Error refreshing workspace after clearing a slowdown', error)
+      message.warning(t`Slowdown cleared, but the integration list could not be refreshed`)
     }
   }
 
@@ -1393,6 +1497,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
                   startTestEmailProvider={startTestEmailProvider}
                   setIntegrationAsDefault={setIntegrationAsDefault}
                   deleteIntegration={deleteIntegration}
+                  clearDestinationSlowdown={clearDestinationSlowdown}
                 />
               </div>
             )
@@ -2203,8 +2308,11 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
           <div className="text-xs text-gray-600 -mt-4 mb-4">
             <div>≈ {((rateLimitPerMinute || 25) * 60).toLocaleString()} {t`emails per hour`}</div>
             <div>≈ {((rateLimitPerMinute || 25) * 60 * 24).toLocaleString()} {t`emails per day`}</div>
+            <div>{t`This limit applies to the senders of this integration; throttling applies on top.`}</div>
           </div>
         )}
+
+        <DestinationThrottleFields form={emailProviderForm} isOwner={isOwner} />
 
         {renderSendersField()}
 
@@ -2513,6 +2621,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         <div className="text-xs text-gray-600 mt-1">
           <div>≈ {(provider.rate_limit_per_minute * 60).toLocaleString()} {t`emails per hour`}</div>
           <div>≈ {(provider.rate_limit_per_minute * 60 * 24).toLocaleString()} {t`emails per day`}</div>
+          <div>{t`This limit applies to the senders of this integration; throttling applies on top.`}</div>
         </div>
       </Descriptions.Item>
     )

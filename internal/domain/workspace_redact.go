@@ -1,6 +1,9 @@
 package domain
 
-import "unicode/utf8"
+import (
+	"time"
+	"unicode/utf8"
+)
 
 // Redaction of decrypted credentials before a workspace leaves the process.
 //
@@ -238,5 +241,12 @@ func (e *EmailProvider) Redact() {
 	}
 	if e.SendGrid != nil {
 		e.SendGrid.APIKey = ""
+	}
+
+	// Not a credential, but the same boundary: a slowdown whose time has passed is not in
+	// force, and a client is not shown it as if it were. The next write removes it from
+	// storage.
+	if len(e.DestinationSlowdowns) > 0 {
+		e.DestinationSlowdowns = ActiveDestinationSlowdowns(e.DestinationSlowdowns, time.Now())
 	}
 }
