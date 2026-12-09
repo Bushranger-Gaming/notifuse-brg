@@ -522,3 +522,45 @@ describe('validateFlow: email node sender pools', () => {
     )
   })
 })
+
+describe('flowToAutomationNodes: sender pool of an email step', () => {
+  const emailNode = (nodeType: 'email' | 'webhook', config: Record<string, unknown>): Node<AutomationNodeData> => ({
+    id: 'node-1',
+    type: nodeType,
+    position: { x: 0, y: 0 },
+    data: { nodeType, label: nodeType, config }
+  })
+  const pool = {
+    mode: 'sticky',
+    senders: [
+      { sender_id: 'sender-1', weight: 40 },
+      { sender_id: 'sender-2', weight: 60 }
+    ]
+  }
+  const savedConfig = (node: Node<AutomationNodeData>) =>
+    flowToAutomationNodes([node], [], 'auto-1')[0].config
+
+  // A pool takes precedence over the sender of the step, so a step that was loaded with both is
+  // not saved with both
+  it('saves a step with a pool without the sender_id it was loaded with', () => {
+    const config = savedConfig(
+      emailNode('email', { template_id: 'tmpl-1', sender_id: 'sender-stale', sender_pool: pool })
+    )
+
+    expect(config).toEqual({ template_id: 'tmpl-1', sender_pool: pool })
+    expect('sender_id' in config).toBe(false)
+  })
+
+  it('saves the sender_id of a step that has no pool as it is', () => {
+    expect(savedConfig(emailNode('email', { template_id: 'tmpl-1', sender_id: 'sender-1' }))).toEqual({
+      template_id: 'tmpl-1',
+      sender_id: 'sender-1'
+    })
+  })
+
+  it('leaves the config of any other kind of node alone', () => {
+    const config = { url: 'https://hooks.example.com/hook', sender_id: 'kept', sender_pool: pool }
+
+    expect(savedConfig(emailNode('webhook', config))).toEqual(config)
+  })
+})

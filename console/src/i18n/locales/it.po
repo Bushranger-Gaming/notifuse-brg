@@ -545,7 +545,7 @@ msgstr "+ aggiungi nome mittente, CC, BCC, reply-to, allegati"
 msgid "+ Add property filter"
 msgstr "+ Aggiungi filtro proprietà"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:981
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:995
 msgid "+ Add variation"
 msgstr "+ Aggiungi variante"
 
@@ -582,7 +582,7 @@ msgstr "1 minuto"
 msgid "1 page"
 msgstr "1 pagina"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:586
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:600
 msgid "1. Audience"
 msgstr "1. Pubblico"
 
@@ -607,7 +607,7 @@ msgstr "2. Template"
 msgid "2. Template ({0})"
 msgstr "2. Modello ({0})"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:590
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:604
 msgid "2. Web Analytics"
 msgstr "2. Web Analytics"
 
@@ -615,7 +615,7 @@ msgstr "2. Web Analytics"
 msgid "200 - Extra Light"
 msgstr "200 - Ultra leggero"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:594
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:608
 msgid "3. Data Feeds"
 msgstr "3. Feed di dati"
 
@@ -627,7 +627,7 @@ msgstr "3. Traduzioni"
 msgid "300 - Light"
 msgstr "300 - Leggero"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:598
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:612
 msgid "4. Content"
 msgstr "4. Contenuto"
 
@@ -1580,7 +1580,7 @@ msgstr "Sei sicuro di voler rimuovere questa etichetta di campo personalizzato?"
 msgid "Are you sure you want to remove this field?"
 msgstr "Sei sicuro di voler rimuovere questo campo?"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:941
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:955
 msgid "Are you sure you want to remove this variation?"
 msgstr "Sei sicuro di voler rimuovere questa variante?"
 
@@ -1779,7 +1779,7 @@ msgstr "Iscrizione automatica alle liste"
 msgid "Automatically add new users to the selected lists"
 msgstr "Aggiungi automaticamente i nuovi utenti alle liste selezionate"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:845
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:859
 msgid "Automatically send winner"
 msgstr "Invia automaticamente il vincitore"
 
@@ -1991,7 +1991,7 @@ msgstr "prima della data"
 msgid "Before User Created Hook"
 msgstr "Hook prima della creazione utente"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:657
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:671
 msgid "Belonging to at least one of the following segments"
 msgstr "Appartenente ad almeno uno dei seguenti segmenti"
 
@@ -2345,7 +2345,7 @@ msgstr "ID broadcast"
 msgid "Broadcast ID copied to clipboard"
 msgstr "ID broadcast copiato negli appunti"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:607
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:621
 msgid "Broadcast name"
 msgstr "Nome broadcast"
 
@@ -2642,8 +2642,8 @@ msgstr "Categorie"
 #: src/components/blog/PostsTable.tsx:236
 #: src/components/blog/ThemeEditorDrawer.tsx:428
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:75
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:614
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:616
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:628
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:630
 #: src/components/lists/ListDrawer.tsx:226
 #: src/components/lists/ListDrawer.tsx:228
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
@@ -4957,7 +4957,7 @@ msgstr "Non indicizzare e non seguire i link"
 msgid "Don't index, but follow links"
 msgstr "Non indicizzare, ma segui i link"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:772
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:786
 msgid "Don't track opens and clicks for this broadcast"
 msgstr "Non tracciare aperture e clic per questo broadcast"
 
@@ -5072,7 +5072,7 @@ msgstr "es. Imposta il canale per Google Ads"
 msgid "e.g. sku"
 msgstr "es. sku"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:610
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:624
 msgid "E.g. Weekly Newsletter - May 2023"
 msgstr "Es. Newsletter settimanale - Maggio 2023"
 
@@ -5351,14 +5351,14 @@ msgstr "Trascorso"
 msgid "Element Padding"
 msgstr "Padding elemento"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:740
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:754
 msgid "email"
 msgstr "email"
 
 #: src/components/analytics/NewContactsTable.tsx:67
 #: src/components/automations/AddNodeButton.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:97
-#: src/components/automations/nodes/EmailNode.tsx:73
+#: src/components/automations/nodes/EmailNode.tsx:75
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:89
@@ -5417,7 +5417,7 @@ msgstr "Tracciamento dei clic"
 msgid "Email field mapping is required"
 msgstr "Mappatura campo email richiesta"
 
-#: src/components/automations/config/EmailConfigForm.tsx:148
+#: src/components/automations/config/EmailConfigForm.tsx:153
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "Integrazione email"
@@ -5501,7 +5501,7 @@ msgstr "Subject email"
 msgid "Email subject ({0})"
 msgstr "Oggetto email ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:133
+#: src/components/automations/config/EmailConfigForm.tsx:138
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:317
 msgid "Email Template"
 msgstr "Template email"
@@ -5557,7 +5557,7 @@ msgstr "Suggerimenti emoji"
 msgid "Empty column. Add text, button, or image content."
 msgstr "Colonna vuota. Aggiungi contenuto testo, bottone o immagine."
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:812
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:826
 msgid "Enable A/B Testing"
 msgstr "Abilita test A/B"
 
@@ -6032,7 +6032,7 @@ msgstr "Solo estratto"
 msgid "Exclude Unsubscribed"
 msgstr "Escludi Disiscritti"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:715
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:729
 msgid "Exclude unsubscribed recipients"
 msgstr "Escludi i destinatari disiscritti"
 
@@ -8213,7 +8213,7 @@ msgstr "Lead"
 msgid "Learn how to enable SMTP bridge"
 msgstr "Scopri come abilitare il relay SMTP"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:758
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:772
 #: src/components/settings/GeneralSettings.tsx:318
 msgid "Learn more"
 msgstr "Scopri di più"
@@ -8394,7 +8394,7 @@ msgstr "Blocco Liquid - Clicca per aggiungere contenuto MJML + Liquid"
 #: src/components/automations/config/TriggerConfigForm.tsx:75
 #: src/components/automations/config/TriggerConfigForm.tsx:310
 #: src/components/automations/UpsertAutomationDrawer.tsx:201
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:635
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:649
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
 #: src/components/deliverability/SuppressedTable.tsx:85
@@ -9300,7 +9300,7 @@ msgstr "Prossima Esecuzione"
 #: src/components/blog/PostsTable.tsx:319
 #: src/components/broadcasts/HeadersEditor.tsx:66
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:339
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:944
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:958
 #: src/components/contacts/ContactUpsertDrawer.tsx:573
 #: src/components/contacts/SegmentsFilter.tsx:150
 #: src/components/contacts/SegmentsFilter.tsx:165
@@ -9668,7 +9668,7 @@ msgstr "Nessun provider configurato per il test"
 msgid "No published posts"
 msgstr "Nessun post pubblicato"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:756
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:770
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "Nessun destinatario riceve il pixel di apertura né link tracciati; i parametri UTM vengono mantenuti. Altrimenti si applica il consenso di ogni contatto."
 
@@ -10100,7 +10100,7 @@ msgstr "È consentito solo un breakpoint per template email"
 msgid "Only workspace owners can modify integrations"
 msgstr "Solo i proprietari dello spazio di lavoro possono modificare le integrazioni"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:748
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:762
 msgid "Open and click tracking"
 msgstr "Tracciamento di aperture e clic"
 
@@ -10191,7 +10191,7 @@ msgstr "aperture"
 msgid "Opens"
 msgstr "Aperture"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:863
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:877
 msgid "Opens and clicks are not tracked for this broadcast: pick the winning variation yourself."
 msgstr "Aperture e clic non sono tracciati per questo broadcast: scegli tu la variante vincente."
 
@@ -10261,7 +10261,7 @@ msgstr "Opzionale. Per i provider compatibili con OpenAI (Ollama, vLLM, LiteLLM,
 msgid "Optional. If provided, sent as Authorization: Bearer <secret>"
 msgstr "Opzionale. Se fornito, inviato come Authorization: Bearer <secret>"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:659
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:673
 msgid "Optionally filter contacts by segments within the selected lists"
 msgstr "Filtra opzionalmente i contatti per segmenti all'interno delle liste selezionate"
 
@@ -10318,11 +10318,11 @@ msgstr "Sopralineato"
 msgid "Override the default sender name for this test email"
 msgstr "Sostituisci il nome mittente predefinito per questa email di test"
 
-#: src/components/automations/config/EmailConfigForm.tsx:163
+#: src/components/automations/config/EmailConfigForm.tsx:168
 msgid "Override the sender of the template for this node"
 msgstr "Sovrascrivi il mittente del template per questo nodo"
 
-#: src/components/automations/config/EmailConfigForm.tsx:149
+#: src/components/automations/config/EmailConfigForm.tsx:154
 msgid "Override the workspace default email provider for this node"
 msgstr "Sovrascrivi il provider email predefinito del workspace per questo nodo"
 
@@ -10604,7 +10604,7 @@ msgid "Please check the form for errors"
 msgstr "Controlla il modulo per errori"
 
 #: src/components/blog/PostDrawer.tsx:702
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:582
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:258
 msgid "Please check the form for errors."
 msgstr "Controlla il modulo per errori."
@@ -10617,7 +10617,7 @@ msgstr "Scegli un nome diverso per il segmento"
 msgid "Please enter a bounce threshold"
 msgstr "Inserisci una soglia di rimbalzo"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:608
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:622
 msgid "Please enter a broadcast name"
 msgstr "Inserisci un nome per il broadcast"
 
@@ -10790,7 +10790,7 @@ msgstr "Seleziona un tipo di obiettivo"
 msgid "Please select a JSON file"
 msgstr "Seleziona un file JSON"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:640
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:654
 #: src/components/contacts/ContactDetailsDrawer.tsx:1295
 #: src/components/segment/form_leaf.tsx:238
 msgid "Please select a list"
@@ -11739,7 +11739,7 @@ msgstr "Rimuovi membro"
 msgid "Remove this author?"
 msgstr "Rimuovere questo autore?"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:940
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:954
 msgid "Remove variation"
 msgstr "Rimuovi variazione"
 
@@ -12496,7 +12496,7 @@ msgstr "Albero segmento reimpostato"
 msgid "Segments"
 msgstr "Segmenti"
 
-#: src/components/automations/nodes/EmailNode.tsx:90
+#: src/components/automations/nodes/EmailNode.tsx:92
 #: src/components/automations/nodes/NovuMessageNode.tsx:57
 #: src/components/file_manager/fileManager.tsx:976
 #: src/components/settings/BlogSettings.tsx:360
@@ -12538,7 +12538,7 @@ msgid "Select a field"
 msgstr "Seleziona un campo"
 
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:51
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:645
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:659
 #: src/components/contacts/BulkActionsBar.tsx:203
 #: src/components/contacts/ContactDetailsDrawer.tsx:1302
 #: src/components/segment/form_leaf.tsx:240
@@ -12662,7 +12662,7 @@ msgstr "Seleziona dimensione"
 msgid "Select email template"
 msgstr "Seleziona template email"
 
-#: src/components/automations/config/EmailConfigForm.tsx:141
+#: src/components/automations/config/EmailConfigForm.tsx:146
 msgid "Select email template..."
 msgstr "Seleziona template email..."
 
@@ -12737,7 +12737,7 @@ msgstr "Seleziona provider OAuth2"
 msgid "Select page size"
 msgstr "Seleziona dimensione pagina"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:669
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:683
 msgid "Select segments (optional)"
 msgstr "Seleziona segmenti (opzionale)"
 
@@ -12753,8 +12753,8 @@ msgstr "Seleziona provider storage"
 msgid "Select supported languages"
 msgstr "Seleziona le lingue supportate"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:928
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1003
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:942
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
 msgid "Select template"
 msgstr "Seleziona template"
 
@@ -12762,7 +12762,7 @@ msgstr "Seleziona template"
 msgid "Select Template"
 msgstr "Seleziona template"
 
-#: src/components/automations/config/EmailConfigForm.tsx:135
+#: src/components/automations/config/EmailConfigForm.tsx:140
 msgid "Select the email template to send"
 msgstr "Seleziona il template email da inviare"
 
@@ -12919,8 +12919,8 @@ msgid "Send transactional notifications using SMTP bridge. Perfect for integrati
 msgstr "Invia notifiche transazionali utilizzando relay SMTP. Perfetto per l'integrazione con sistemi email esistenti o applicazioni che supportano SMTP."
 
 #: src/components/automations/AutomationsTable.tsx:337
-#: src/components/automations/config/EmailConfigForm.tsx:162
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1012
+#: src/components/automations/config/EmailConfigForm.tsx:167
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1026
 #: src/components/senders/SenderControl.tsx:235
 #: src/components/templates/CreateTemplateDrawer.tsx:987
 #: src/components/templates/SendTemplateModal.tsx:303
@@ -12930,7 +12930,7 @@ msgid "Sender"
 msgstr "Mittente"
 
 #. placeholder {0}: index + 1
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:961
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:975
 msgid "Sender {0}"
 msgstr "Mittente {0}"
 
@@ -13978,8 +13978,8 @@ msgstr "Indice dei contenuti"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:230
 #: src/components/automations/UpsertAutomationDrawer.tsx:235
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:623
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:626
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:637
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:640
 #: src/components/lists/ListDrawer.tsx:234
 #: src/components/lists/ListDrawer.tsx:235
 #: src/components/templates/CreateTemplateDrawer.tsx:957
@@ -14048,7 +14048,7 @@ msgstr "Telemetria"
 msgid "template"
 msgstr "template"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:998
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1012
 #: src/components/messages/MessageHistoryTable.tsx:148
 #: src/components/messages/MessageHistoryTable.tsx:234
 #: src/pages/BroadcastsPage.tsx:953
@@ -14058,7 +14058,7 @@ msgid "Template"
 msgstr "Template"
 
 #. placeholder {0}: index + 1
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:895
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:909
 msgid "Template {0}"
 msgstr "Template {0}"
 
@@ -14133,12 +14133,12 @@ msgstr "Nome template"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "Il nome del template deve essere di al massimo {TEMPLATE_NAME_MAX_LENGTH} caratteri"
 
-#: src/components/automations/config/EmailConfigForm.tsx:112
+#: src/components/automations/config/EmailConfigForm.tsx:117
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:205
 msgid "Template sender"
 msgstr "Mittente del template"
 
-#: src/components/automations/nodes/EmailNode.tsx:82
+#: src/components/automations/nodes/EmailNode.tsx:84
 msgid "Template set"
 msgstr "Template impostato"
 
@@ -14276,7 +14276,7 @@ msgstr "Testa il feed destinatario"
 msgid "Test rule"
 msgstr "Testa regola"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:836
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:850
 msgid "Test sample size (%)"
 msgstr "Dimensione campione test (%)"
 
@@ -14571,7 +14571,7 @@ msgid "The user_metadata field in Supabase will be saved to this custom JSON fie
 msgstr "Il campo user_metadata in Supabase verrà salvato in questo campo JSON personalizzato"
 
 #: src/components/automations/config/WebhookConfigForm.tsx:36
-#: src/components/automations/utils/flowConverter.ts:575
+#: src/components/automations/utils/flowConverter.ts:585
 msgid "The webhook URL points at a private or internal address ({host}), which Notifuse does not connect to. Use a public URL, or set WEBHOOK_DELIVERY_ALLOW_PRIVATE_HOSTS=true on a self-hosted install that delivers to its own network."
 msgstr "L'URL del webhook punta a un indirizzo privato o interno ({host}), a cui Notifuse non si connette. Usa un URL pubblico oppure imposta WEBHOOK_DELIVERY_ALLOW_PRIVATE_HOSTS=true su un'installazione self-hosted che invia alla propria rete."
 
@@ -14643,7 +14643,7 @@ msgstr "Questi contatti verranno rimossi dalla lista selezionata. Si tratta di u
 msgid "These contacts will be subscribed to the selected list (status: active)."
 msgstr "Questi contatti verranno iscritti alla lista selezionata (stato: active)."
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:728
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:742
 msgid "These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign."
 msgstr "Questi parametri vengono aggiunti automaticamente all'URL del broadcast. Sono utilizzati dagli strumenti di web analytics per analizzare le prestazioni della tua campagna."
 
@@ -14873,7 +14873,7 @@ msgstr "Questa sezione è vuota. Aggiungi colonne o gruppi per visualizzare il c
 msgid "This segment uses relative date filters and will be automatically recomputed daily at 5:00 AM ({timezone})"
 msgstr "Questo segmento utilizza filtri di date relative e verrà ricalcolato automaticamente ogni giorno alle 5:00 ({timezone})"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:916
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:930
 msgid "This template is already used in another variation"
 msgstr "Questo template è già utilizzato in un'altra variante"
 
@@ -14974,7 +14974,7 @@ msgstr "Questo workflow non è tra i workflow attivi del bridge"
 msgid "This workspace"
 msgstr "Questo workspace"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:872
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:886
 msgid "This workspace does not track contacts whose consent is unknown, so only recipients who agreed to tracking count in the test results."
 msgstr "Questo workspace non traccia i contatti con consenso sconosciuto, quindi nei risultati del test contano solo i destinatari che hanno accettato il tracciamento."
 
@@ -15323,11 +15323,11 @@ msgstr "Tracciato"
 msgid "Tracking"
 msgstr "Tracciamento"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:803
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:817
 msgid "Tracking (opens & clicks) must be enabled in workspace settings to use A/B testing features."
 msgstr "Il tracciamento (aperture e click) deve essere abilitato nelle impostazioni del workspace per usare le funzionalità di A/B testing."
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:849
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:863
 msgid "Tracking (opens & clicks) should be enabled in your workspace settings to use this feature"
 msgstr "Il tracciamento (aperture e click) dovrebbe essere abilitato nelle impostazioni del workspace per usare questa funzionalità"
 
@@ -15430,7 +15430,7 @@ msgstr "Trasforma in"
 msgid "Turn Into"
 msgstr "Trasforma in"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:716
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:730
 msgid "Turn off for notices every member must receive, such as security or legal notices: the list's unsubscribed contacts receive it too, and its emails carry no List-Unsubscribe header, so mail clients show no Unsubscribe button. The unsubscribe link in your template is not affected."
 msgstr "Disattiva per gli avvisi che ogni membro deve ricevere, come avvisi di sicurezza o legali: anche i contatti della lista che si sono disiscritti lo ricevono, e le sue email non contengono l'intestazione List-Unsubscribe, quindi i client di posta non mostrano il pulsante di disiscrizione. Il link di disiscrizione nel tuo template non cambia."
 
@@ -15858,7 +15858,7 @@ msgstr "Usa questo tema"
 msgid "Use TLS"
 msgstr "Usa TLS"
 
-#: src/components/automations/config/EmailConfigForm.tsx:156
+#: src/components/automations/config/EmailConfigForm.tsx:161
 msgid "Use workspace default"
 msgstr "Usa il valore predefinito del workspace"
 
@@ -15988,7 +15988,7 @@ msgstr "Valore:"
 msgid "Variant name"
 msgstr "Nome variante"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:882
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:896
 #: src/pages/BroadcastsPage.tsx:909
 msgid "Variations"
 msgstr "Varianti"
@@ -16605,7 +16605,7 @@ msgstr "Annuale"
 #: src/components/blog/PostsTable.tsx:318
 #: src/components/broadcasts/HeadersEditor.tsx:65
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:338
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:943
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:957
 #: src/components/contacts/ContactUpsertDrawer.tsx:572
 #: src/components/contacts/SegmentsFilter.tsx:149
 #: src/components/contacts/SegmentsFilter.tsx:164
@@ -16836,7 +16836,7 @@ msgstr ""
 msgid "Your web analytics settings have not been saved. Leaving this page discards them."
 msgstr "Le impostazioni di web analytics non sono state salvate. Lasciando questa pagina verranno scartate."
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:733
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:747
 msgid "Your website or company name"
 msgstr "Il nome del tuo sito web o azienda"
 

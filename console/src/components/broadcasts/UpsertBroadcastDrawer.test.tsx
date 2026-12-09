@@ -1047,6 +1047,59 @@ describe('UpsertBroadcastDrawer sender pool', () => {
     expect(variationsSent()[0].sender_pool).toBeUndefined()
   })
 
+  // A pool takes precedence over the sender of its variation: a variation that was stored with
+  // both is not sent back with both, edited or not
+  it('saves a variation stored with a pool and a sender_id without the sender_id', async () => {
+    await openEditDrawer(
+      withVariations([
+        pooled(
+          'sequential',
+          [
+            ['sender-hello', 50],
+            ['sender-support', 50]
+          ],
+          { sender_id: 'sender-alerts' }
+        )
+      ]),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    expect(sendersChoice('Sender pool')).toBeChecked()
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_pool.senders).toHaveLength(2)
+    expect(JSON.parse(JSON.stringify(variationsSent()[0]))).not.toHaveProperty('sender_id')
+  })
+
+  it('saves every A/B variation that has a pool without a sender_id, and keeps the sender_id of the others', async () => {
+    await openEditDrawer(
+      withVariations(
+        [
+          { variation_name: 'A', template_id: 'tmpl1', sender_id: 'sender-hello' },
+          pooled(
+            'random',
+            [
+              ['sender-hello', 50],
+              ['sender-support', 50]
+            ],
+            { variation_name: 'B', template_id: 'tmpl2', sender_id: 'sender-alerts' }
+          )
+        ],
+        true
+      ),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_id).toBe('sender-hello')
+    expect(JSON.parse(JSON.stringify(variationsSent()[1]))).not.toHaveProperty('sender_id')
+  })
+
   it('keeps the sender the variation had while the user tries a pool and goes back', async () => {
     await openEditDrawer(singleVariation('sender-support'), senderWorkspace)
     await goToTab('4. Content')

@@ -238,6 +238,16 @@ export function automationToFlow(automation: Automation): {
   return { nodes, edges }
 }
 
+// The config a node is saved with. A sender pool takes precedence over the node's sender, so
+// an email node that has one never carries a sender_id next to it, whatever it was loaded with.
+function configToSave(node: AutomationFlowNode): Record<string, unknown> {
+  const config = node.data.config || {}
+  if (node.data.nodeType !== 'email' || !config.sender_pool) return config
+  const { sender_id, ...rest } = config
+  void sender_id
+  return rest
+}
+
 // Convert ReactFlow format back to Automation nodes
 export function flowToAutomationNodes(
   nodes: AutomationFlowNode[],
@@ -258,7 +268,7 @@ export function flowToAutomationNodes(
       id: node.id,
       automation_id: automationId,
       type: node.data.nodeType,
-      config: node.data.config || {},
+      config: configToSave(node),
       position: node.position,
       created_at: new Date().toISOString()
     }

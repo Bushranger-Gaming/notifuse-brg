@@ -310,3 +310,30 @@ describe('EmailNode with a sender pool', () => {
     expect(screen.queryByText('hello@example.com')).not.toBeInTheDocument()
   })
 })
+
+// A node that names the marketing integration itself sends through it as one that names none does:
+// a sender another integration owns routes the send there
+describe('EmailNode that names the marketing integration', () => {
+  it('shows the email of a sender another integration owns, not its id', () => {
+    mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+    renderNode({
+      template_id: 'welcome-pdf',
+      integration_id: 'int-marketing',
+      sender_id: 'sender-ops'
+    })
+
+    expect(screen.getByText('ops@example.com')).toBeInTheDocument()
+    expect(screen.queryByText('sender-ops')).not.toBeInTheDocument()
+  })
+
+  it('still looks a sender up on the integration alone when the node pins another one', () => {
+    mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+    renderNode({
+      template_id: 'welcome-pdf',
+      integration_id: 'int-other',
+      sender_id: 'sender-hello'
+    })
+
+    expect(screen.getByText('sender-hello')).toBeInTheDocument()
+  })
+})

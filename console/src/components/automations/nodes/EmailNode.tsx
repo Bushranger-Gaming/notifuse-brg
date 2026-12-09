@@ -8,7 +8,7 @@ import { useAutomation } from '../context'
 import type { AutomationFlowNode, Structural } from '../utils/flowConverter'
 import type { EmailNodeConfig } from '../../../services/api/automation'
 import type { Workspace } from '../../../services/api/types'
-import { findMarketingSender } from '../../../utils/marketingSenders'
+import { findMarketingSender, pinnedIntegrationId } from '../../../utils/marketingSenders'
 import { useSenderPoolLabel } from '../../../hooks/useSenderPool'
 
 type EmailNodeProps = NodeProps<AutomationFlowNode>
@@ -18,9 +18,11 @@ const nodeSenderEmail = (
   integrationId: string | undefined,
   senderId: string
 ): string | undefined => {
-  if (integrationId) {
+  // A node that names the marketing integration sends through it as one that names none does
+  const pinnedId = pinnedIntegrationId(workspace, integrationId)
+  if (pinnedId) {
     return workspace.integrations
-      ?.find((integration) => integration.id === integrationId)
+      ?.find((integration) => integration.id === pinnedId)
       ?.email_provider?.senders?.find((sender) => sender.id === senderId)?.email
   }
   // Without a marketing provider the workspace has nowhere to send through, so there is

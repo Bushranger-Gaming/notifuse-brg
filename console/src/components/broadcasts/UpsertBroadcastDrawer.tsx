@@ -516,6 +516,20 @@ export function UpsertBroadcastDrawer({
                 }
               }
 
+              // A sender pool takes precedence over a variation's sender_id, so a variation
+              // with a pool never goes out with a sender_id next to it, whatever it was
+              // loaded with
+              if (Array.isArray(payload.test_settings?.variations)) {
+                payload.test_settings.variations = payload.test_settings.variations.map(
+                  (variation: { sender_id?: string; sender_pool?: SenderPool }) => {
+                    if (!variation?.sender_pool) return variation
+                    const { sender_id, ...rest } = variation
+                    void sender_id
+                    return rest
+                  }
+                )
+              }
+
               if (broadcast) {
                 payload.id = broadcast.id
                 // No schedule key on an edit. The drawer has no date control — sending is

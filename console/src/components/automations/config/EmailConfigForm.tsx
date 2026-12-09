@@ -6,6 +6,7 @@ import { emailProviders } from '../../integrations/EmailProviders'
 import {
   findMarketingSender,
   marketingSenderOptionGroups,
+  pinnedIntegrationId,
   type SenderSelectOption
 } from '../../../utils/marketingSenders'
 import { evenWeights } from '../../../utils/senderPool'
@@ -50,10 +51,13 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
     // send is routed to whatever integration owns the sender, so any sender the
     // workspace can use stays. The senders of a pool follow the same rule one by one;
     // a pool that loses some is split evenly again, as its weights no longer mean much.
+    // The marketing integration is not a pin: a send through it routes to the owner of the
+    // sender, as the workspace default does.
+    const pinned = pinnedIntegrationId(workspace, value)
     const senderStays = (senderId: string) =>
-      value === ''
+      pinned === undefined
         ? findMarketingSender(workspace, senderId) !== undefined
-        : getSenders(value).some((sender) => sender.id === senderId)
+        : getSenders(pinned).some((sender) => sender.id === senderId)
     const { integration_id, sender_id, sender_pool, ...rest } = config
     void integration_id
     const next: EmailNodeConfig = { ...rest }
@@ -97,13 +101,14 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
     [workspace.integrations]
   )
 
-  // A node that names no integration sends through the marketing one, and a sender
-  // of any other marketing-usable integration routes the send there — so their
-  // senders are offered too, grouped by integration. A node that names an
-  // integration sends through it: its own senders are the ones to pick from. A pool
-  // draws from the same senders as the single sender does.
-  const poolSenderOptions: SenderSelectOption[] = config.integration_id
-    ? getSenders(config.integration_id).map((sender) => ({
+  // A node that names no integration, or names the marketing one, sends through the marketing
+  // integration, and a sender of any other marketing-usable integration routes the send there
+  // — so their senders are offered too, grouped by integration. A node that pins another
+  // integration sends through it: its own senders are the ones to pick from. A pool draws
+  // from the same senders as the single sender does.
+  const pinnedId = pinnedIntegrationId(workspace, config.integration_id)
+  const poolSenderOptions: SenderSelectOption[] = pinnedId
+    ? getSenders(pinnedId).map((sender) => ({
         value: sender.id,
         label: `${sender.name} <${sender.email}>`
       }))
@@ -162,7 +167,11 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
             label={t`Sender`}
             extra={t`Override the sender of the template for this node`}
           >
+            {/* Keyed by the integration the node is pinned to: what the control remembers of the
+                one sender or the pool is of senders that integration listed, and is dropped
+                with it. The node itself is keyed by NodeConfigPanel. */}
             <SenderControl
+              key={pinnedId ?? ''}
               value={{ sender_id: config.sender_id, sender_pool: config.sender_pool }}
               onChange={handleSenderChange}
               oneSenderOptions={senderOptions}

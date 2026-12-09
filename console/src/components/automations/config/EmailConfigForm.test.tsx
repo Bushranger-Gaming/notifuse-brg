@@ -518,4 +518,97 @@ describe('EmailConfigForm sender pool', () => {
       sender_pool: pool('sequential', [['sender-ops', 100]])
     })
   })
+
+  // The back end routes the senders of a node that names the marketing integration itself across
+  // integrations, as it does for a node that names none; only another integration pins the send
+  describe('on a node that names the marketing integration', () => {
+    it('offers the senders of every marketing-usable integration to the one sender picker, grouped', async () => {
+      renderForm({ template_id: 'tmpl1', integration_id: 'int-marketing' })
+
+      const options = await openOptions('Sender')
+
+      expect(options.map((option) => option.textContent)).toEqual([
+        'Template sender',
+        HELLO,
+        NEWS,
+        OPS
+      ])
+      const groups = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-item-group'))
+      expect(groups.map((group) => group.textContent)).toEqual(['Marketing', 'Other'])
+    })
+
+    it('offers the senders of every marketing-usable integration to the pool picker', async () => {
+      renderForm({
+        template_id: 'tmpl1',
+        integration_id: 'int-marketing',
+        sender_pool: pool('sequential', [])
+      })
+
+      await userEvent.click(screen.getByRole('combobox', { name: 'Add a sender to the pool' }))
+
+      await waitFor(() => expect(optionContents().length).toBeGreaterThan(0))
+      expect(optionContents().map((option) => option.textContent)).toEqual([HELLO, NEWS, OPS])
+    })
+
+    it('keeps a sender another integration owns when the marketing integration is chosen', async () => {
+      const onChange = renderForm({ template_id: 'tmpl1', sender_id: 'sender-ops' })
+
+      await choose('Email Integration', 'Marketing')
+
+      expect(lastConfig(onChange)).toEqual({
+        template_id: 'tmpl1',
+        integration_id: 'int-marketing',
+        sender_id: 'sender-ops'
+      })
+    })
+
+    it('keeps every pool sender any marketing-usable integration owns when the marketing integration is chosen', async () => {
+      const stored = pool('random', [
+        ['sender-hello', 50],
+        ['sender-ops', 50]
+      ])
+      const onChange = renderForm({ template_id: 'tmpl1', sender_pool: stored })
+
+      await choose('Email Integration', 'Marketing')
+
+      expect(lastConfig(onChange)).toEqual({
+        template_id: 'tmpl1',
+        integration_id: 'int-marketing',
+        sender_pool: stored
+      })
+    })
+  })
+
+  // What the control remembers of the one sender and of the pool is of senders the integration
+  // listed: it does not outlive a change of the integration the node is pinned to
+  it('does not give back a sender the new integration does not list when the user returns to one sender', async () => {
+    const onChange = renderStateful({ template_id: 'tmpl1', sender_id: 'sender-news' })
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Sender pool' }))
+    await choose('Email Integration', 'Other')
+    await userEvent.click(screen.getByRole('radio', { name: 'One sender' }))
+
+    expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1', integration_id: 'int-other' })
+    expect('sender_id' in lastConfig(onChange)).toBe(false)
+  })
+
+  it('does not give back a pool of senders the new integration does not list when the user returns to the pool', async () => {
+    const onChange = renderStateful({
+      template_id: 'tmpl1',
+      sender_pool: pool('sticky', [
+        ['sender-hello', 50],
+        ['sender-news', 50]
+      ])
+    })
+
+    await userEvent.click(screen.getByRole('radio', { name: 'One sender' }))
+    await choose('Email Integration', 'Other')
+    await userEvent.click(screen.getByRole('radio', { name: 'Sender pool' }))
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      integration_id: 'int-other',
+      sender_pool: { mode: 'sequential', senders: [] }
+    })
+  })
 })
