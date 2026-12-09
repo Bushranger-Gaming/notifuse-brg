@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func TestEmailQueueFetchSQL_OrdersByPriorityThenAge(t *testing.T) {
 			assert.NotContains(t, sql, "created_at ASC, priority", "age must not come before priority")
 			assert.NotContains(t, sql, "priority DESC")
 			outer := sql[strings.LastIndex(sql, "ORDER BY"):]
-			assert.Contains(t, outer, emailQueueOrder+"\n\tLIMIT $2\n\tFOR UPDATE SKIP LOCKED", "the limit takes the first rows of that order")
+			assert.Regexp(t, `^`+regexp.QuoteMeta(emailQueueOrder)+`\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*$`, outer, "the limit and the lock take the first rows of that order")
 		})
 	}
 }
