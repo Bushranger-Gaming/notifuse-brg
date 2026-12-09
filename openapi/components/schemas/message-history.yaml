@@ -1,0 +1,70 @@
+MessageHistoryStatusSum:
+  type: object
+  description: Counts of the messages in scope, by what happened to them.
+  properties:
+    total_sent:
+      type: integer
+      description: Messages sent without failing (`sent_at` set, `failed_at` not set)
+    total_delivered:
+      type: integer
+      description: Messages the provider reported delivered
+    total_bounced:
+      type: integer
+      description: Messages that bounced
+    total_complained:
+      type: integer
+      description: Messages the recipient marked as spam
+    total_failed:
+      type: integer
+      description: Message sends that failed
+    total_opened:
+      type: integer
+      description: Messages opened at least once
+    total_clicked:
+      type: integer
+      description: Messages with at least one click
+    total_unsubscribed:
+      type: integer
+      description: Messages that led to an unsubscribe
+    total_opens_tracked:
+      type: integer
+      description: Sent emails that carried the open pixel, the base of the open rate
+    total_clicks_tracked:
+      type: integer
+      description: Sent emails that carried tracked links, the base of the click rate
+  required:
+    - total_sent
+    - total_delivered
+    - total_bounced
+    - total_complained
+    - total_failed
+    - total_opened
+    - total_clicked
+    - total_unsubscribed
+    - total_opens_tracked
+    - total_clicks_tracked
+
+AutomationMessageSummary:
+  type: object
+  description: One live automation's message totals.
+  properties:
+    automation_id:
+      type: string
+      description: The ID of the automation
+      example: 3f1c2d9e-8a47-4b61-9d0e-52c7a1e0b4aa
+    stats:
+      $ref: '#/MessageHistoryStatusSum'
+  required:
+    - automation_id
+    - stats
+
+AutomationsSummaryResponse:
+  type: object
+  properties:
+    automations:
+      type: array
+      description: One entry per live automation, ordered by `automation_id`. Empty when the workspace has no live automation.
+      items:
+        $ref: '#/AutomationMessageSummary'
+  required:
+    - automations

@@ -283,6 +283,42 @@ export function getAutomationStats(
 }
 
 /**
+ * One live flow's message totals, as messages.automationsSummary answers them: the same
+ * numbers the totals of messages.automationStats carry for that flow.
+ */
+export interface AutomationMessageSummary {
+  automation_id: string
+  stats: MessageHistoryStatusSum
+}
+
+/**
+ * Response from the automations summary endpoint: one entry per live flow of the
+ * workspace, flows with no message in range included (with zero totals).
+ */
+export interface AutomationsSummaryResult {
+  automations: AutomationMessageSummary[]
+}
+
+/**
+ * Gets the message totals of every live flow of the workspace in one request. Optional
+ * from/to (ISO 8601) restrict the sends counted, as they do for a single flow.
+ */
+export function getAutomationsSummary(
+  workspaceId: string,
+  from?: string,
+  to?: string
+): Promise<AutomationsSummaryResult> {
+  const queryParams = new URLSearchParams()
+  queryParams.append('workspace_id', workspaceId)
+  if (from) queryParams.append('from', from)
+  if (to) queryParams.append('to', to)
+
+  return api.get<AutomationsSummaryResult>(
+    `/api/messages.automationsSummary?${queryParams.toString()}`
+  )
+}
+
+/**
  * Response from the automation link stats endpoint
  */
 export interface AutomationLinkStatsResult {

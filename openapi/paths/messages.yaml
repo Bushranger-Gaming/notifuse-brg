@@ -1,0 +1,86 @@
+/api/messages.automationsSummary:
+  get:
+    summary: Message totals of every live automation
+    description: |
+      Returns, in one request, the message totals of every live automation of the workspace: the
+      same numbers `totals` carries in a single automation's statistics, for all live automations
+      at once. Soft-deleted, draft and paused automations are not listed, and a live automation
+      with no message in the range is listed with zero totals.
+
+      The totals are counted from message history, restricted to messages whose `created_at` falls in
+      the optional half-open range `[from, to)` (`from` inclusive, `to` exclusive). `created_at` is the
+      column the dashboard's email metrics chart filters on, so the two agree. Open and click rates are shares of
+      `total_opens_tracked` and `total_clicks_tracked` (sent emails that carried the open pixel or
+      tracked links); the other rates are shares of `total_sent`. Delivery feedback
+      (`total_delivered`, `total_bounced`, `total_complained`) is only meaningful for an automation
+      when at least one of the three is above zero.
+
+      Requires read access to message history and read access to automations (the answer lists the
+      workspace's live automations, including the ones that have sent nothing); either one missing is a
+      403. Entries are ordered by `automation_id`.
+    operationId: automationsSummary
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+        example: ws_1234567890
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+        description: Only count messages created at or after this time (RFC 3339, inclusive)
+        example: '2026-03-01T00:00:00Z'
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+        description: Only count messages created before this time (RFC 3339, exclusive). Must not be before `from`.
+        example: '2026-04-01T00:00:00Z'
+    responses:
+      '200':
+        description: Totals of every live automation
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/message-history.yaml#/AutomationsSummaryResponse'
+      '400':
+        description: Bad request - missing workspace_id, a malformed from or to, or from after to
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+            example:
+              error: workspace_id is required
+      '401':
+        description: Unauthorized - invalid or missing authentication token, or the user is not a member of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the user lacks read access to message history or to automations
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+            example:
+              error: 'Insufficient permissions: read access to message history required'
+              resource: message_history
+              permission: read
+      '500':
+        description: Internal server error
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+            example:
+              error: Failed to get automations summary

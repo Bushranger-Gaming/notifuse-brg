@@ -106,7 +106,7 @@ func TestMessageHistoryRepository_GetAutomationStats(t *testing.T) {
 		assert.Equal(t, "tpl-b", resultB.Steps[0].TemplateID)
 	})
 
-	t.Run("passes the sent_at range to the query", func(t *testing.T) {
+	t.Run("passes the created_at range to the query", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().
 			GetConnection(gomock.Any(), "workspace-123").
 			Return(db, nil)
@@ -202,7 +202,7 @@ func TestMessageHistoryRepository_GetAutomationStats(t *testing.T) {
 // join or aggregation in the SQL itself. These tests pin the query text: the
 // version-resolution join (automation queue sends record template_version 0, which
 // must resolve to the newest non-deleted version), the automation filter that
-// scopes every row, the sent_at range bounds, and the unique-link counting
+// scopes every row, the created_at range bounds, and the unique-link counting
 // expression. The behaviour on real Kanga data is checked after deploy.
 func TestMessageHistoryRepository_GetAutomationStatsSQLShape(t *testing.T) {
 	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
@@ -258,7 +258,7 @@ func TestMessageHistoryRepository_GetAutomationStatsSQLShape(t *testing.T) {
 		require.Empty(t, result.Steps)
 	})
 
-	t.Run("bounds the range on sent_at in date order", func(t *testing.T) {
+	t.Run("bounds the range on created_at in date order, to exclusive", func(t *testing.T) {
 		expectConnection()
 
 		from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
@@ -266,8 +266,8 @@ func TestMessageHistoryRepository_GetAutomationStatsSQLShape(t *testing.T) {
 
 		mock.ExpectQuery(
 			`WHERE mh\.automation_id = \$1` +
-				`[\s\S]*mh\.sent_at >= \$2` +
-				`[\s\S]*mh\.sent_at <= \$3`,
+				`[\s\S]*mh\.created_at >= \$2` +
+				`[\s\S]*mh\.created_at < \$3`,
 		).
 			WithArgs("auto-123", &from, &to).
 			WillReturnRows(sqlmock.NewRows(stepColumns))

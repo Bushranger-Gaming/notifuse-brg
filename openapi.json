@@ -3263,6 +3263,115 @@
         }
       }
     },
+    "/api/messages.automationsSummary": {
+      "get": {
+        "summary": "Message totals of every live automation",
+        "description": "Returns, in one request, the message totals of every live automation of the workspace: the\nsame numbers `totals` carries in a single automation's statistics, for all live automations\nat once. Soft-deleted, draft and paused automations are not listed, and a live automation\nwith no message in the range is listed with zero totals.\n\nThe totals are counted from message history, restricted to messages whose `created_at` falls in\nthe optional half-open range `[from, to)` (`from` inclusive, `to` exclusive). `created_at` is the\ncolumn the dashboard's email metrics chart filters on, so the two agree. Open and click rates are shares of\n`total_opens_tracked` and `total_clicks_tracked` (sent emails that carried the open pixel or\ntracked links); the other rates are shares of `total_sent`. Delivery feedback\n(`total_delivered`, `total_bounced`, `total_complained`) is only meaningful for an automation\nwhen at least one of the three is above zero.\n\nRequires read access to message history and read access to automations (the answer lists the\nworkspace's live automations, including the ones that have sent nothing); either one missing is a\n403. Entries are ordered by `automation_id`.\n",
+        "operationId": "automationsSummary",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only count messages created at or after this time (RFC 3339, inclusive)",
+            "example": "2026-03-01T00:00:00Z"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only count messages created before this time (RFC 3339, exclusive). Must not be before `from`.",
+            "example": "2026-04-01T00:00:00Z"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Totals of every live automation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationsSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing workspace_id, a malformed from or to, or from after to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "workspace_id is required"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token, or the user is not a member of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the user lacks read access to message history or to automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                },
+                "example": {
+                  "error": "Insufficient permissions: read access to message history required",
+                  "resource": "message_history",
+                  "permission": "read"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": "Failed to get automations summary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/templates.list": {
       "get": {
         "summary": "List templates",
@@ -13762,6 +13871,97 @@
             }
           }
         }
+      },
+      "MessageHistoryStatusSum": {
+        "type": "object",
+        "description": "Counts of the messages in scope, by what happened to them.",
+        "properties": {
+          "total_sent": {
+            "type": "integer",
+            "description": "Messages sent without failing (`sent_at` set, `failed_at` not set)"
+          },
+          "total_delivered": {
+            "type": "integer",
+            "description": "Messages the provider reported delivered"
+          },
+          "total_bounced": {
+            "type": "integer",
+            "description": "Messages that bounced"
+          },
+          "total_complained": {
+            "type": "integer",
+            "description": "Messages the recipient marked as spam"
+          },
+          "total_failed": {
+            "type": "integer",
+            "description": "Message sends that failed"
+          },
+          "total_opened": {
+            "type": "integer",
+            "description": "Messages opened at least once"
+          },
+          "total_clicked": {
+            "type": "integer",
+            "description": "Messages with at least one click"
+          },
+          "total_unsubscribed": {
+            "type": "integer",
+            "description": "Messages that led to an unsubscribe"
+          },
+          "total_opens_tracked": {
+            "type": "integer",
+            "description": "Sent emails that carried the open pixel, the base of the open rate"
+          },
+          "total_clicks_tracked": {
+            "type": "integer",
+            "description": "Sent emails that carried tracked links, the base of the click rate"
+          }
+        },
+        "required": [
+          "total_sent",
+          "total_delivered",
+          "total_bounced",
+          "total_complained",
+          "total_failed",
+          "total_opened",
+          "total_clicked",
+          "total_unsubscribed",
+          "total_opens_tracked",
+          "total_clicks_tracked"
+        ]
+      },
+      "AutomationMessageSummary": {
+        "type": "object",
+        "description": "One live automation's message totals.",
+        "properties": {
+          "automation_id": {
+            "type": "string",
+            "description": "The ID of the automation",
+            "example": "3f1c2d9e-8a47-4b61-9d0e-52c7a1e0b4aa"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/MessageHistoryStatusSum"
+          }
+        },
+        "required": [
+          "automation_id",
+          "stats"
+        ]
+      },
+      "AutomationsSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "automations": {
+            "type": "array",
+            "description": "One entry per live automation, ordered by `automation_id`. Empty when the workspace has no live automation.",
+            "items": {
+              "$ref": "#/components/schemas/AutomationMessageSummary"
+            }
+          }
+        },
+        "required": [
+          "automations"
+        ]
       },
       "SendingRules": {
         "type": "object",

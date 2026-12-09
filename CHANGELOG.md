@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [48.3] - 2026-12-09
+
+- **Feature**: `GET /api/messages.automationsSummary` returns the message totals of every live automation of a workspace in one request, the same numbers `messages.automationStats` gives one flow (sent, delivered, bounced, complained, failed, opened, clicked, unsubscribed and the tracked bases of the open and click rates), counted by a single query grouped by automation instead of one per flow. The optional `from` and `to` bound the messages counted by `created_at`, the column the dashboard's email metrics chart filters on and the one `idx_message_history_created_at_id` covers (`from` inclusive, `to` exclusive); a live automation with no message in that range is listed with zero totals. It needs read access to message history and to automations, like the console that shows it, and answers only for the workspace in the request. No migration is needed.
+- **Change**: `from` and `to` on `messages.automationStats` and `messages.automationLinkStats` now bound `created_at` with `to` exclusive (they bounded `sent_at`, `to` inclusive), so a flow's stats drawer counts the rows the dashboard's Live flows table counted. The console passed no range to these endpoints before, so nothing it showed changes.
+- **Feature**: The console dashboard gains a "Live flows" table below the email metrics chart: one row per live automation with its enrolled and active counts and, for the selected period, sent, opens %, clicks %, bounced, complaints, unsub. % and failed, with a total row. The flow name opens the flow's stats drawer for the same period. The section is not shown to a member who cannot read both automations and message history.
+
 ## [48.2] - 2026-12-09
 
 - **Feature**: The senders of an email integration can carry two optional notes, `route` ("Leaves through", for example `Postal, mail-dispatch.org`) and `purpose` ("Used for", for example `Kanga's official domain`), free text of at most 200 characters, trimmed and left out of the stored sender when empty. They are sent with the integration's provider on `workspaces.createIntegration` and `workspaces.updateIntegration` like the rest of the sender (an update replaces the whole senders list, so a sender sent without them has them cleared), and nothing reads them to send. They live inside the integration's JSON document, so no migration is needed, and senders saved before the fields existed load and save unchanged. An over-long note is refused with a 400.
