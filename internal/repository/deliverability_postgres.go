@@ -28,6 +28,15 @@ func NewDeliverabilityRepository(workspaceRepo domain.WorkspaceRepository) domai
 // the day's sending", not "what landed today".
 const dayExpression = `to_char((sent_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD')`
 
+// The range of UTC dates $1..$2 (inclusive) as the timestamps its first instant and
+// the first instant after it. Compared against sent_at and the event timestamp as
+// they are, with the casts on the parameter side only, so an index on the column
+// can answer the range; a cast of the column to a date could not.
+const (
+	rangeStart = `($1::date)::timestamp AT TIME ZONE 'UTC'`
+	rangeEnd   = `($2::date + 1)::timestamp AT TIME ZONE 'UTC'`
+)
+
 func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID string) (*sql.DB, error) {
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
@@ -40,6 +49,14 @@ func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID s
 // bounces and complaints are the message columns the webhook and ingest paths
 // set; soft bounces live only in inbound_webhook_events, so they are counted
 // from there — every bounce event naming a message that never hard-bounced.
+//
+// $1 and $2 are the first and last UTC date. message_history has no index on
+// sent_at (only on created_at, contact_email and the campaign ids), so the day
+// range is a filtered scan of the table until one is added; the bounds are plain
+// timestamp comparisons so that index, once it exists, applies. The soft-bounce
+// join reads only events from the range start on, as an event cannot precede the
+// send it reports on; it has no upper bound, so a bounce reported after the range
+// ended still counts on the day its message was sent.
 func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
 	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "DailyStats")
 	defer tracing.EndSpan(span, nil)
@@ -58,19 +75,18 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 				COUNT(bounced_at)::int AS bounce_hard,
 				COUNT(complained_at)::int AS complaint
 			FROM message_history
-			WHERE sent_at IS NOT NULL
-				AND (sent_at AT TIME ZONE 'UTC')::date >= $2::date
-				AND (sent_at AT TIME ZONE 'UTC')::date <= $3::date
+			WHERE sent_at >= ` + rangeStart + `
+				AND sent_at < ` + rangeEnd + `
 			GROUP BY 1
 		), soft AS (
 			SELECT ` + dayExpression + ` AS day, COUNT(*)::int AS bounce_soft
 			FROM inbound_webhook_events e
 			JOIN message_history mh ON mh.id = e.message_id
 			WHERE e.type = 'bounce'
+				AND e.timestamp >= ` + rangeStart + `
 				AND mh.bounced_at IS NULL
-				AND mh.sent_at IS NOT NULL
-				AND (mh.sent_at AT TIME ZONE 'UTC')::date >= $2::date
-				AND (mh.sent_at AT TIME ZONE 'UTC')::date <= $3::date
+				AND mh.sent_at >= ` + rangeStart + `
+				AND mh.sent_at < ` + rangeEnd + `
 			GROUP BY 1
 		)
 		SELECT days.day, days.sent, days.delivered, days.bounce_hard,

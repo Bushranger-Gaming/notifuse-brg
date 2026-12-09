@@ -3,6 +3,9 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,6 +179,73 @@ func TestDeliverabilityRepository_DailyStats(t *testing.T) {
 	assert.Equal(t, domain.DeliverabilityDay{
 		Date: "2026-12-07", Sent: 100, Delivered: 90, BounceHard: 5, BounceSoft: 3, Complaint: 2,
 	}, days[0])
+}
+
+// dailyStatsSQL runs DailyStats against a sqlmock whose matcher keeps the SQL
+// the repository sent, whitespace collapsed, with the args it bound.
+func dailyStatsSQL(t *testing.T, from, to time.Time) (query string, args []interface{}) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(
+		func(_, actual string) error {
+			query = strings.Join(strings.Fields(actual), " ")
+			return nil
+		})))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
+	mock.ExpectQuery("daily").
+		WithArgs(from, to).
+		WillReturnRows(sqlmock.NewRows([]string{"day", "sent", "delivered", "bounce_hard", "bounce_soft", "complaint"}))
+	args = []interface{}{from, to}
+
+	_, err = NewDeliverabilityRepository(mockWorkspaceRepo).
+		DailyStats(context.Background(), "ws-1", domain.DeliverabilityStatsParams{From: from, To: to})
+	require.NoError(t, err)
+	return query, args
+}
+
+// The daily query must be answerable by an index on sent_at and must not scan every
+// bounce event ever stored, and its placeholders must be the ones the repository
+// binds: PostgreSQL refuses a statement that refers to a parameter nobody passed.
+func TestDeliverabilityRepository_DailyStatsQueryShape(t *testing.T) {
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	query, args := dailyStatsSQL(t, from, to)
+
+	t.Run("refers to exactly the parameters it binds", func(t *testing.T) {
+		refs := map[string]bool{}
+		for _, m := range regexp.MustCompile(`\$(\d+)`).FindAllStringSubmatch(query, -1) {
+			refs[m[1]] = true
+		}
+		for i := 1; i <= len(args); i++ {
+			assert.True(t, refs[strconv.Itoa(i)], "$%d is bound but never used", i)
+		}
+		for ref := range refs {
+			n, err := strconv.Atoi(ref)
+			require.NoError(t, err)
+			assert.LessOrEqual(t, n, len(args), "$%d is used but only %d parameters are bound", n, len(args))
+		}
+	})
+
+	t.Run("bounds sent_at by plain timestamps, not a per-row date cast", func(t *testing.T) {
+		assert.NotContains(t, query, "(sent_at AT TIME ZONE 'UTC')::date >=")
+		assert.NotContains(t, query, "(sent_at AT TIME ZONE 'UTC')::date <=")
+		assert.NotContains(t, query, "(mh.sent_at AT TIME ZONE 'UTC')::date >=")
+		assert.Equal(t, 1, strings.Count(query,
+			"sent_at >= ($1::date)::timestamp AT TIME ZONE 'UTC' AND sent_at < ($2::date + 1)::timestamp AT TIME ZONE 'UTC'"),
+			"the message_history scan")
+		assert.Equal(t, 1, strings.Count(query,
+			"mh.sent_at >= ($1::date)::timestamp AT TIME ZONE 'UTC' AND mh.sent_at < ($2::date + 1)::timestamp AT TIME ZONE 'UTC'"),
+			"the soft-bounce join")
+	})
+
+	t.Run("does not join every bounce event ever stored", func(t *testing.T) {
+		assert.Contains(t, query, "e.timestamp >= ($1::date)::timestamp AT TIME ZONE 'UTC'")
+	})
 }
 
 func TestDeliverabilityRepository_TopBounceReasons(t *testing.T) {
