@@ -112,6 +112,7 @@ export function UpsertTransactionalNotificationDrawer({
         id: notification.id,
         name: notification.name,
         description: notification.description,
+        tags: notification.tags || [],
         channels: notification.channels,
         tracking_settings: {
           ...notification.tracking_settings,
@@ -227,6 +228,7 @@ export function UpsertTransactionalNotificationDrawer({
                   updates: {
                     name: values.name,
                     description: values.description,
+                    tags: values.tags || [],
                     // The server rejects any channels value on integration-managed
                     // notifications (only description and tracking settings are
                     // editable), so the field must be omitted for them.
@@ -243,6 +245,7 @@ export function UpsertTransactionalNotificationDrawer({
                     id: values.id,
                     name: values.name,
                     description: values.description,
+                    tags: values.tags || [],
                     channels: values.channels,
                     tracking_settings: values.tracking_settings
                   }
@@ -332,6 +335,14 @@ export function UpsertTransactionalNotificationDrawer({
                   rows={3}
                   placeholder={t`A brief description of this notification's purpose`}
                 />
+              </Form.Item>
+
+              <Form.Item
+                name="tags"
+                label={t`Tags`}
+                tooltip={t`Short lowercase labels used to filter the notification list; leave empty for none.`}
+              >
+                <Select mode="tags" placeholder={t`Tags`} open={false} tokenSeparators={[',', ' ']} />
               </Form.Item>
 
               <Form.Item

@@ -96,7 +96,8 @@ func (s *NotificationCenterService) contactPreferences(ctx context.Context, work
 		// Filter to only include public lists
 		for _, list := range lists {
 			if list.IsPublic && list.DeletedAt == nil {
-				publicLists = append(publicLists, list)
+				// The category and tags are the operator's filing, not the contact's business.
+				publicLists = append(publicLists, list.PublicView())
 			}
 		}
 	}

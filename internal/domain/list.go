@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/asaskevich/govalidator"
+	"github.com/lib/pq"
 )
 
 //go:generate mockgen -destination mocks/mock_list_service.go -package mocks github.com/Notifuse/notifuse/internal/domain ListService
@@ -22,9 +24,41 @@ type List struct {
 	IsPublic            bool               `json:"is_public" db:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
+	Category            string             `json:"category,omitempty"` // free-form grouping on the list page; empty means none
+	Tags                []string           `json:"tags,omitempty"`     // lowercase labels, normalised on save (see NormalizeTags)
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 	DeletedAt           *time.Time         `json:"-" db:"deleted_at"`
+
+	// Written by UpdateListRequest.Validate for a body that never named the key (or
+	// sent null), so the service can keep the stored value. The zero value means
+	// "specified", which is what a list assembled in Go has.
+	categoryOmitted bool
+	tagsOmitted     bool
+}
+
+// CategorySpecified reports whether this list carries an opinion about its category.
+// It is false only for one built from an update body that never named the key: the
+// service then keeps the stored category instead of clearing it.
+func (l *List) CategorySpecified() bool {
+	return !l.categoryOmitted
+}
+
+// TagsSpecified is CategorySpecified for the tags. An explicit empty list is
+// specified (it clears the tags).
+func (l *List) TagsSpecified() bool {
+	return !l.tagsOmitted
+}
+
+// PublicView returns a copy of the list for a player-facing response. The category
+// and tags are the operator's own filing ("churn-risk", "vip-whales") and are left
+// out, so the keys are not on the wire at all (they are omitted when empty). The
+// receiver is not modified: the stored row is shared with the repository's callers.
+func (l *List) PublicView() *List {
+	view := *l
+	view.Category = ""
+	view.Tags = nil
+	return &view
 }
 
 // Validate performs validation on the list fields
@@ -46,6 +80,14 @@ func (l *List) Validate() error {
 		return fmt.Errorf("invalid list: name length must be between 1 and 255")
 	}
 
+	// Category and tags share the classification bounds of every list page item.
+	category, tags, err := ValidateClassification(l.Category, l.Tags)
+	if err != nil {
+		return fmt.Errorf("invalid list: %w", err)
+	}
+	l.Category = category
+	l.Tags = tags
+
 	// Validate optional template references if they exist
 	if l.DoubleOptInTemplate != nil {
 		if err := l.DoubleOptInTemplate.Validate(); err != nil {
@@ -64,6 +106,8 @@ type dbList struct {
 	IsPublic            bool
 	Description         string
 	DoubleOptInTemplate *TemplateReference
+	Category            sql.NullString
+	Tags                pq.StringArray
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	DeletedAt           *time.Time
@@ -81,6 +125,8 @@ func ScanList(scanner interface {
 		&dbl.IsPublic,
 		&dbl.Description,
 		&dbl.DoubleOptInTemplate,
+		&dbl.Category,
+		&dbl.Tags,
 		&dbl.CreatedAt,
 		&dbl.UpdatedAt,
 		&dbl.DeletedAt,
@@ -95,6 +141,8 @@ func ScanList(scanner interface {
 		IsPublic:            dbl.IsPublic,
 		Description:         dbl.Description,
 		DoubleOptInTemplate: dbl.DoubleOptInTemplate,
+		Category:            dbl.Category.String,
+		Tags:                dbl.Tags,
 		CreatedAt:           dbl.CreatedAt,
 		UpdatedAt:           dbl.UpdatedAt,
 		DeletedAt:           dbl.DeletedAt,
@@ -112,6 +160,8 @@ type CreateListRequest struct {
 	IsPublic            bool               `json:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
+	Category            string             `json:"category,omitempty"`
+	Tags                []string           `json:"tags,omitempty"`
 }
 
 func (r *CreateListRequest) Validate() (list *List, workspaceID string, err error) {
@@ -135,6 +185,17 @@ func (r *CreateListRequest) Validate() (list *List, workspaceID string, err erro
 		return nil, "", fmt.Errorf("invalid create list request: name length must be between 1 and 255")
 	}
 
+	// The classification is bounded here, so a bad one is a 400 like every other field:
+	// List.Validate runs it again inside the service, where a refusal reaches the
+	// client as a 500.
+	category, tags, err := ValidateClassification(r.Category, r.Tags)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid create list request: %w", err)
+	}
+	if len(tags) == 0 {
+		tags = nil
+	}
+
 	// Validate optional template references if they exist
 	if r.DoubleOptInTemplate != nil {
 		if err := r.DoubleOptInTemplate.Validate(); err != nil {
@@ -153,6 +214,8 @@ func (r *CreateListRequest) Validate() (list *List, workspaceID string, err erro
 		IsPublic:            r.IsPublic,
 		Description:         r.Description,
 		DoubleOptInTemplate: r.DoubleOptInTemplate,
+		Category:            category,
+		Tags:                tags,
 	}, r.WorkspaceID, nil
 }
 
@@ -217,12 +280,19 @@ type UpdateListRequest struct {
 	IsPublic            bool               `json:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
+	// Category and Tags are patch keys, unlike the rest of the request: a body that
+	// names neither keeps the stored values (the service merges them), one that names
+	// them replaces them, and an explicit empty category or empty tag list clears.
+	Category string   `json:"category,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
 
 	// Named for omission so that the zero value means "present": a request
 	// assembled in Go has no body to read presence from, and a caller filling the
 	// struct in by hand has stated every field.
 	isDoubleOptinOmitted bool
 	isPublicOmitted      bool
+	categoryOmitted      bool
+	tagsOmitted          bool
 }
 
 func (r *UpdateListRequest) UnmarshalJSON(data []byte) error {
@@ -242,6 +312,9 @@ func (r *UpdateListRequest) UnmarshalJSON(data []byte) error {
 	// this record exists to refuse.
 	r.isDoubleOptinOmitted = jsonKeyOmitted(sent, "is_double_optin")
 	r.isPublicOmitted = jsonKeyOmitted(sent, "is_public")
+	// Category and tags are patch keys; a null counts as omitted here too.
+	r.categoryOmitted = jsonKeyOmitted(sent, "category")
+	r.tagsOmitted = jsonKeyOmitted(sent, "tags")
 
 	return nil
 }
@@ -275,6 +348,15 @@ func (r *UpdateListRequest) Validate() (list *List, workspaceID string, err erro
 		return nil, "", fmt.Errorf("invalid update list request: is_public is required; omitting it would hide the list from the public subscription pages")
 	}
 
+	// Bounded here, so a bad classification is a 400 (see CreateListRequest.Validate).
+	category, tags, err := ValidateClassification(r.Category, r.Tags)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid update list request: %w", err)
+	}
+	if len(tags) == 0 {
+		tags = nil
+	}
+
 	// Validate optional template references if they exist
 	if r.DoubleOptInTemplate != nil {
 		if err := r.DoubleOptInTemplate.Validate(); err != nil {
@@ -293,6 +375,10 @@ func (r *UpdateListRequest) Validate() (list *List, workspaceID string, err erro
 		IsPublic:            r.IsPublic,
 		Description:         r.Description,
 		DoubleOptInTemplate: r.DoubleOptInTemplate,
+		Category:            category,
+		Tags:                tags,
+		categoryOmitted:     r.categoryOmitted,
+		tagsOmitted:         r.tagsOmitted,
 	}, r.WorkspaceID, nil
 }
 

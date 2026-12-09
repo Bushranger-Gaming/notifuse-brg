@@ -210,32 +210,23 @@ func (c *TimelineTriggerConfig) Validate() error {
 }
 
 // Bounds of an automation's free-form classification: one optional category, and a
-// short list of lowercase tags.
+// short list of lowercase tags. These alias the shared bounds every classified
+// entity uses (see classification.go).
 const (
 	// MaxAutomationCategoryLength bounds category, after trimming.
-	MaxAutomationCategoryLength = 64
+	MaxAutomationCategoryLength = MaxCategoryLength
 	// MaxAutomationTags bounds the tag list, after normalisation (trim, lowercase,
 	// empty dropped, duplicates removed).
-	MaxAutomationTags = 20
+	MaxAutomationTags = MaxTags
 	// MaxAutomationTagLength bounds each tag, after normalisation.
-	MaxAutomationTagLength = 32
+	MaxAutomationTagLength = MaxTagLength
 )
 
 // NormalizeAutomationTags returns the tags in their stored form: trimmed, lowercased,
 // empty ones dropped, duplicates removed, order kept. Validation runs against this
 // form, so what is checked is what is stored.
 func NormalizeAutomationTags(tags []string) []string {
-	normalized := make([]string, 0, len(tags))
-	seen := make(map[string]bool, len(tags))
-	for _, tag := range tags {
-		tag = strings.ToLower(strings.TrimSpace(tag))
-		if tag == "" || seen[tag] {
-			continue
-		}
-		seen[tag] = true
-		normalized = append(normalized, tag)
-	}
-	return normalized
+	return NormalizeTags(tags)
 }
 
 // AutomationStats holds statistics for an automation
@@ -1029,7 +1020,7 @@ type AutomationFilter struct {
 // A category is free text, so the sentinel cannot collide with a real one: Validate
 // refuses it as a stored category (case-insensitively, after trimming), and the editor
 // offers existing categories rather than free typing.
-const AutomationNoCategory = "__none__"
+const AutomationNoCategory = NoCategory
 
 // automationSortColumns is the fixed whitelist a sort is parsed against. A field outside
 // it is refused, never interpolated.

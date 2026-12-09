@@ -423,6 +423,7 @@ export function CreateTemplateDrawer({
       name: latest.name,
       id: latest.id || templateIdFromName(latest.name),
       category: latest.category || undefined,
+      tags: latest.tags || [],
       email: {
         sender_id: latest.email?.sender_id || undefined,
         reply_to: latest.email?.reply_to || undefined,
@@ -488,6 +489,7 @@ export function CreateTemplateDrawer({
         name: template.name,
         id: template.id || templateIdFromName(template.name),
         category: template.category || undefined,
+        tags: template.tags || [],
         email: {
           sender_id: template.email?.sender_id || undefined,
           reply_to: template.email?.reply_to || undefined,
@@ -520,6 +522,7 @@ export function CreateTemplateDrawer({
         name: `${fromTemplate.name} copy`,
         id: copyIdBase ? `${copyIdBase}${COPY_ID_SUFFIX}` : 'copy',
         category: fromTemplate.category || forceCategory || undefined,
+        tags: fromTemplate.tags || [],
         email: {
           sender_id: fromTemplate.email?.sender_id || undefined,
           reply_to: fromTemplate.email?.reply_to || undefined,
@@ -945,6 +948,20 @@ export function CreateTemplateDrawer({
                               label: renderCategoryTag('blocklist')
                             }
                           ]}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={6}>
+                      <Form.Item
+                        name="tags"
+                        label={t`Tags`}
+                        tooltip={t`Short lowercase labels used to filter the template list; leave empty for none.`}
+                      >
+                        <Select
+                          mode="tags"
+                          placeholder={t`Tags`}
+                          open={false}
+                          tokenSeparators={[',', ' ']}
                         />
                       </Form.Item>
                     </Col>

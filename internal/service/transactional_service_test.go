@@ -4627,3 +4627,86 @@ func TestTransactionalNotificationService_UpdateNotification_TrackingSettingsPre
 		})
 	}
 }
+
+// Tags are a patch field: an update that named none keeps the stored ones, and
+// one that named them replaces them. Integration-managed notifications may be
+// tagged too — the tags classify, they change nothing about the send.
+func TestTransactionalNotificationService_UpdateNotification_Tags(t *testing.T) {
+	ctx := context.Background()
+	const workspace = "test-workspace"
+	const notificationID = "notif-1"
+
+	newTest := func(t *testing.T) (*TransactionalNotificationService, *mocks.MockTransactionalNotificationRepository, *mocks.MockAuthService) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		t.Cleanup(ctrl.Finish)
+
+		mockRepo := mocks.NewMockTransactionalNotificationRepository(ctrl)
+		mockAuthService := mocks.NewMockAuthService(ctrl)
+		mockLogger := pkgmocks.NewMockLogger(ctrl)
+		mockLogger.EXPECT().WithFields(gomock.Any()).Return(mockLogger).AnyTimes()
+		mockLogger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(mockLogger).AnyTimes()
+		mockLogger.EXPECT().Debug(gomock.Any()).AnyTimes()
+		mockLogger.EXPECT().Info(gomock.Any()).AnyTimes()
+		mockLogger.EXPECT().Error(gomock.Any()).AnyTimes()
+
+		return &TransactionalNotificationService{
+			transactionalRepo: mockRepo,
+			logger:            mockLogger,
+			authService:       mockAuthService,
+		}, mockRepo, mockAuthService
+	}
+
+	stored := func() *domain.TransactionalNotification {
+		return &domain.TransactionalNotification{
+			ID:          notificationID,
+			Name:        "Password Reset",
+			Description: "Original",
+			Channels: map[domain.TransactionalChannel]domain.ChannelTemplate{
+				domain.TransactionalChannelEmail: {TemplateID: "tpl-1"},
+			},
+			Tags: []string{"auth"},
+		}
+	}
+
+	expectAuth := func(mockAuthService *mocks.MockAuthService) {
+		mockAuthService.EXPECT().
+			AuthenticateUserForWorkspace(gomock.Any(), workspace).
+			Return(ctx, &domain.User{ID: "user-1"}, &domain.UserWorkspace{
+				UserID:      "user-1",
+				WorkspaceID: workspace,
+				Role:        "member",
+				Permissions: domain.UserPermissions{
+					domain.PermissionResourceTransactional: {Read: true, Write: true},
+				},
+			}, nil)
+	}
+
+	t.Run("an update that named no tags keeps the stored ones", func(t *testing.T) {
+		svc, mockRepo, mockAuthService := newTest(t)
+		expectAuth(mockAuthService)
+		mockRepo.EXPECT().Get(gomock.Any(), workspace, notificationID).Return(stored(), nil)
+		mockRepo.EXPECT().Update(gomock.Any(), workspace, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, notif *domain.TransactionalNotification) error {
+				assert.Equal(t, []string{"auth"}, notif.Tags)
+				return nil
+			})
+
+		_, err := svc.UpdateNotification(ctx, workspace, notificationID, domain.TransactionalNotificationUpdateParams{Name: "Renamed"})
+		require.NoError(t, err)
+	})
+
+	t.Run("a named tag list replaces the stored one", func(t *testing.T) {
+		svc, mockRepo, mockAuthService := newTest(t)
+		expectAuth(mockAuthService)
+		mockRepo.EXPECT().Get(gomock.Any(), workspace, notificationID).Return(stored(), nil)
+		mockRepo.EXPECT().Update(gomock.Any(), workspace, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, notif *domain.TransactionalNotification) error {
+				assert.Equal(t, []string{"security"}, notif.Tags)
+				return nil
+			})
+
+		_, err := svc.UpdateNotification(ctx, workspace, notificationID, domain.TransactionalNotificationUpdateParams{Tags: []string{"security"}})
+		require.NoError(t, err)
+	})
+}

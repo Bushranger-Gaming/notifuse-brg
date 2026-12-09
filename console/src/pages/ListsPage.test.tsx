@@ -6,13 +6,25 @@ import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
 import { ApiError } from '../services/api/errors'
 
+// The URL is the page's state, so the test drives it directly: currentSearch is
+// what useSearch answers, and every navigation is captured for inspection.
+let currentSearch: Record<string, unknown> = {}
+const navigateMock = vi.fn()
 vi.mock('@tanstack/react-router', () => ({
-  useParams: () => ({ workspaceId: 'ws1' })
+  useParams: () => ({ workspaceId: 'ws1' }),
+  useSearch: () => currentSearch,
+  useNavigate: () => navigateMock
 }))
 
+// Every call must answer the same objects: a fresh workspaces array per render
+// would re-run any effect that depends on it forever.
+const authMock = vi.hoisted(() => ({
+  auth: { workspaces: [{ id: 'ws1', name: 'Workspace' }] },
+  permissions: { permissions: { lists: { read: true, write: true } } }
+}))
 vi.mock('../contexts/AuthContext', () => ({
-  useAuth: () => ({ workspaces: [{ id: 'ws1', name: 'Workspace' }] }),
-  useWorkspacePermissions: () => ({ permissions: { lists: { read: true, write: true } } })
+  useAuth: () => authMock.auth,
+  useWorkspacePermissions: () => authMock.permissions
 }))
 
 // The icon is the only content of the delete button; render something a test can find.
@@ -23,7 +35,15 @@ vi.mock('@fortawesome/react-fontawesome', () => ({
 }))
 
 // Keep the page render shallow: these children play no part in deleting a list.
-vi.mock('../components/lists/ListDrawer', () => ({ CreateListDrawer: () => null }))
+// The drawer is rendered for the create button and for every list; it records the
+// category suggestions each one is offered.
+const drawerCategories = vi.hoisted(() => [] as string[][])
+vi.mock('../components/lists/ListDrawer', () => ({
+  CreateListDrawer: ({ categories }: { categories?: string[] }) => {
+    drawerCategories.push(categories ?? [])
+    return null
+  }
+}))
 vi.mock('../components/lists/ImportContactsToListButton', () => ({
   ImportContactsToListButton: () => null
 }))
@@ -53,6 +73,7 @@ vi.mock('../services/api/list', () => ({
   }
 }))
 
+import { listsApi } from '../services/api/list'
 import { ListsPage } from './ListsPage'
 
 const renderPage = () => {
@@ -174,5 +195,126 @@ describe('ListsPage list deletion', () => {
 
     await waitFor(() => expect(message.error).toHaveBeenCalledWith('Failed to delete list'))
     expect(message.error).not.toHaveBeenCalledWith('pq: connection reset')
+  })
+})
+
+describe('ListsPage filters', () => {
+  beforeEach(() => {
+    currentSearch = {}
+    navigateMock.mockReset()
+    vi.mocked(listsApi.list).mockResolvedValue({
+      lists: [
+        {
+          id: 'newsletter',
+          name: 'Newsletter',
+          is_double_optin: false,
+          is_public: true,
+          category: 'promo',
+          tags: ['vip', 'q4'],
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z'
+        },
+        {
+          id: 'alerts',
+          name: 'Internal alerts',
+          is_double_optin: false,
+          is_public: false,
+          created_at: '2026-01-02T00:00:00Z',
+          updated_at: '2026-01-02T00:00:00Z'
+        }
+      ]
+    })
+  })
+
+  // The URL filters are applied client side over the loaded lists.
+  it.each([
+    ['name', { q: 'news' }, ['newsletter']],
+    ['id', { q: 'alert' }, ['alerts']],
+    ['category', { category: 'promo' }, ['newsletter']],
+    ['no-category sentinel', { category: '__none__' }, ['alerts']],
+    ['tags', { tags: ['vip'] }, ['newsletter']],
+    ['public visibility', { visibility: 'public' }, ['newsletter']],
+    ['private visibility', { visibility: 'private' }, ['alerts']]
+  ])('filters by %s', async (_label, search, expected) => {
+    currentSearch = search
+    renderPage()
+
+    // Wait for the data, then count the rendered cards by their delete buttons.
+    await waitFor(() => {
+      const trashButtons = document.querySelectorAll('[data-icon="trash-can"]')
+      expect(trashButtons.length).toBe(expected.length)
+    })
+    for (const id of expected) {
+      expect(
+        screen.getByText(id === 'newsletter' ? 'Newsletter' : 'Internal alerts')
+      ).toBeInTheDocument()
+    }
+  })
+
+  // Two lists filed under the same category must offer it once.
+  it('offers each existing category once to the drawers', async () => {
+    drawerCategories.length = 0
+    vi.mocked(listsApi.list).mockResolvedValue({
+      lists: ['a', 'b', 'c'].map((id, index) => ({
+        id,
+        name: `List ${id}`,
+        is_double_optin: false,
+        is_public: true,
+        category: index < 2 ? 'promo' : 'alerts',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z'
+      }))
+    })
+    renderPage()
+
+    await screen.findByText('List a')
+    expect(drawerCategories.length).toBeGreaterThan(0)
+    for (const categories of drawerCategories.filter((c) => c.length > 0)) {
+      expect(categories).toEqual(['alerts', 'promo'])
+    }
+  })
+
+  it('debounces the search box into the URL', async () => {
+    renderPage()
+
+    await screen.findByText('Newsletter')
+    const input = screen
+      .getByTestId('lists-search')
+      .querySelector('input') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'news' } })
+
+    expect(navigateMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(navigateMock).toHaveBeenCalled(), { timeout: 2000 })
+
+    const arg = navigateMock.mock.calls[0][0] as {
+      search: (prev: Record<string, unknown>) => Record<string, unknown>
+    }
+    expect(arg.search({ keep: 'me' })).toEqual({ keep: 'me', q: 'news' })
+  })
+
+  it('writes the category filter to the URL', async () => {
+    renderPage()
+
+    await screen.findByText('Newsletter')
+    // antd's select opens its dropdown on a mousedown of the component root.
+    fireEvent.mouseDown(screen.getByTestId('lists-category-filter'))
+    fireEvent.click(await screen.findByText('promo (1)'))
+
+    await waitFor(() => {
+      const withSearch = navigateMock.mock.calls
+        .map((call) => call[0] as { search?: (prev: Record<string, unknown>) => Record<string, unknown> })
+        .filter((c) => typeof c.search === 'function')
+      expect(withSearch.length).toBeGreaterThan(0)
+      expect(
+        withSearch[withSearch.length - 1].search!({ keep: 'me' })
+      ).toEqual({ keep: 'me', category: 'promo' })
+    })
+  })
+
+  it('shows the empty state when nothing matches', async () => {
+    currentSearch = { q: 'no-such-list' }
+    renderPage()
+
+    await screen.findByText('No lists match your filters')
   })
 })

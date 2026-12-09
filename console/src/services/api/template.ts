@@ -12,6 +12,9 @@ export interface Template {
   email?: EmailTemplate
   web?: WebTemplate
   category: string
+  // Short lowercase labels, normalised on save (trim, lowercase, dedupe). A save
+  // that omits them keeps the stored ones on the new version.
+  tags?: string[]
   template_macro_id?: string
   integration_id?: string
   utm_source?: string
@@ -70,6 +73,7 @@ export interface CreateTemplateRequest {
   email?: EmailTemplate
   web?: WebTemplate
   category: string
+  tags?: string[]
   template_macro_id?: string
   utm_source?: string
   utm_medium?: string
@@ -87,6 +91,7 @@ export interface UpdateTemplateRequest {
   email?: EmailTemplate
   web?: WebTemplate
   category: string
+  tags?: string[]
   template_macro_id?: string
   utm_source?: string
   utm_medium?: string

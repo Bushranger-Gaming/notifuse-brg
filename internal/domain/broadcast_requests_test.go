@@ -217,6 +217,28 @@ func TestGetBroadcastsRequest_FromURLParams(t *testing.T) {
 		var req GetBroadcastsRequest
 		require.EqualError(t, req.FromURLParams(url.Values{"status": {"draft"}}), "workspace_id is required")
 	})
+
+	t.Run("category, tags and sender are parsed", func(t *testing.T) {
+		var req GetBroadcastsRequest
+		require.NoError(t, req.FromURLParams(url.Values{
+			"workspace_id": {"ws-1"},
+			"category":     {"  Promo "},
+			"tags":         {"q4", "  vip ", "", "   "},
+			"sender":       {" sender-1 "},
+		}))
+		assert.Equal(t, "Promo", req.Category)
+		assert.Equal(t, []string{"q4", "vip"}, req.Tags)
+		assert.Equal(t, "sender-1", req.Sender)
+	})
+
+	t.Run("the no-category sentinel passes through untouched", func(t *testing.T) {
+		var req GetBroadcastsRequest
+		require.NoError(t, req.FromURLParams(url.Values{
+			"workspace_id": {"ws-1"},
+			"category":     {NoCategory},
+		}))
+		assert.Equal(t, NoCategory, req.Category)
+	})
 }
 
 func TestGetTestResultsRequest_FromURLParams(t *testing.T) {

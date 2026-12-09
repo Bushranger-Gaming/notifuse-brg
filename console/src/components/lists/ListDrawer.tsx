@@ -1,5 +1,5 @@
 import React from 'react'
-import { Button, Drawer, Form, Input, Switch, App, Tooltip } from 'antd'
+import { AutoComplete, Button, Drawer, Form, Input, Select, Switch, App, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLingui } from '@lingui/react/macro'
@@ -15,6 +15,8 @@ import { TemplateSelectorInput } from '../../components/templates'
 interface CreateListDrawerProps {
   workspaceId: string
   list?: List
+  // The workspace's existing categories, offered as suggestions.
+  categories?: string[]
   buttonProps?: {
     type?: 'primary' | 'default' | 'link' | 'text'
     buttonContent?: React.ReactNode
@@ -26,6 +28,7 @@ interface CreateListDrawerProps {
 export function CreateListDrawer({
   workspaceId,
   list,
+  categories = [],
   buttonProps = {
     type: 'primary',
     buttonContent: list ? 'Edit List' : 'Create List',
@@ -95,6 +98,8 @@ export function CreateListDrawer({
         id: list.id,
         name: list.name,
         description: list.description,
+        category: list.category || undefined,
+        tags: list.tags || [],
         is_double_optin: list.is_double_optin,
         is_public: list.is_public,
         double_optin_template_id: list.double_optin_template?.id
@@ -118,6 +123,15 @@ export function CreateListDrawer({
       }
     }
 
+    // The server keeps the stored category when an update names none, so an edit says
+    // so explicitly even when it is empty: undefined would be dropped from the JSON
+    // and the category the operator just cleared would come back. A new list has
+    // nothing stored, so it leaves the key out.
+    const category = values.category ? String(values.category) : undefined
+    const classification = {
+      category: isEditMode ? (category ?? '') : category,
+      tags: Array.isArray(values.tags) ? (values.tags as string[]) : []
+    }
     if (isEditMode) {
       const request: UpdateListRequest = {
         workspace_id: workspaceId,
@@ -126,7 +140,8 @@ export function CreateListDrawer({
         is_double_optin: Boolean(values.is_double_optin),
         is_public: Boolean(values.is_public),
         description: values.description ? String(values.description) : undefined,
-        double_optin_template: doubleOptInTemplate
+        double_optin_template: doubleOptInTemplate,
+        ...classification
       }
       updateListMutation.mutate(request)
     } else {
@@ -137,7 +152,8 @@ export function CreateListDrawer({
         is_double_optin: Boolean(values.is_double_optin),
         is_public: Boolean(values.is_public),
         description: values.description ? String(values.description) : undefined,
-        double_optin_template: doubleOptInTemplate
+        double_optin_template: doubleOptInTemplate,
+        ...classification
       }
       createListMutation.mutate(request)
     }
@@ -205,6 +221,18 @@ export function CreateListDrawer({
 
           <Form.Item name="description" label={t`Description`}>
             <Input.TextArea rows={4} placeholder={t`Enter list description`} />
+          </Form.Item>
+
+          <Form.Item name="category" label={t`Category`}>
+            <AutoComplete
+              placeholder={t`Category`}
+              allowClear
+              options={categories.map((suggestion) => ({ value: suggestion }))}
+            />
+          </Form.Item>
+
+          <Form.Item name="tags" label={t`Tags`}>
+            <Select mode="tags" placeholder={t`Tags`} open={false} tokenSeparators={[',', ' ']} />
           </Form.Item>
 
           <Form.Item

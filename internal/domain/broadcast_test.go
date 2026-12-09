@@ -637,6 +637,8 @@ func storedBroadcastWithOmittableFields() *domain.Broadcast {
 	}
 	b.UTMParameters = &domain.UTMParameters{Source: "newsletter", Medium: "email", Campaign: "spring"}
 	b.Metadata = domain.MapOfAny{"origin": "api"}
+	b.Category = "Promo"
+	b.Tags = []string{"q4", "vip"}
 	return &b
 }
 
@@ -722,6 +724,77 @@ func TestUpdateBroadcastRequest_Validate_AbsentFieldsPreserveStoredValues(t *tes
 		updated, err := decode(t, renameOnly).Validate(stored)
 		require.NoError(t, err)
 		assert.Equal(t, wantMetadata, updated.Metadata)
+	})
+
+	// The classification follows the same patch rule as the rest: an update that
+	// named neither category nor tags keeps the stored grouping.
+	t.Run("absent category and tags keep the stored classification", func(t *testing.T) {
+		stored := storedBroadcastWithOmittableFields()
+
+		updated, err := decode(t, renameOnly).Validate(stored)
+		require.NoError(t, err)
+		assert.Equal(t, "Promo", updated.Category)
+		assert.Equal(t, []string{"q4", "vip"}, updated.Tags)
+	})
+
+	t.Run("a null category and tags are read as absent", func(t *testing.T) {
+		stored := storedBroadcastWithOmittableFields()
+
+		updated, err := decode(t, `{
+			"workspace_id": "workspace123",
+			"id": "broadcast123",
+			"name": "Renamed",
+			"audience": {"list": "list123", "exclude_unsubscribed": true},
+			"category": null,
+			"tags": null
+		}`).Validate(stored)
+		require.NoError(t, err)
+		assert.Equal(t, "Promo", updated.Category)
+		assert.Equal(t, []string{"q4", "vip"}, updated.Tags)
+	})
+
+	t.Run("explicit category and tags replace the stored ones and are normalised", func(t *testing.T) {
+		stored := storedBroadcastWithOmittableFields()
+
+		updated, err := decode(t, `{
+			"workspace_id": "workspace123",
+			"id": "broadcast123",
+			"name": "Renamed",
+			"audience": {"list": "list123", "exclude_unsubscribed": true},
+			"category": " Welcome ",
+			"tags": [" Q4 ", "q4", ""]
+		}`).Validate(stored)
+		require.NoError(t, err)
+		assert.Equal(t, "Welcome", updated.Category)
+		assert.Equal(t, []string{"q4"}, updated.Tags)
+	})
+
+	t.Run("an explicit empty tag list clears the tags", func(t *testing.T) {
+		stored := storedBroadcastWithOmittableFields()
+
+		updated, err := decode(t, `{
+			"workspace_id": "workspace123",
+			"id": "broadcast123",
+			"name": "Renamed",
+			"audience": {"list": "list123", "exclude_unsubscribed": true},
+			"tags": []
+		}`).Validate(stored)
+		require.NoError(t, err)
+		assert.Empty(t, updated.Tags)
+	})
+
+	t.Run("the reserved sentinel is refused as a category", func(t *testing.T) {
+		stored := storedBroadcastWithOmittableFields()
+
+		_, err := decode(t, `{
+			"workspace_id": "workspace123",
+			"id": "broadcast123",
+			"name": "Renamed",
+			"audience": {"list": "list123", "exclude_unsubscribed": true},
+			"category": "__none__"
+		}`).Validate(stored)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "reserved value")
 	})
 
 	// The other half of the tri-state: preserving on absence must not degrade into

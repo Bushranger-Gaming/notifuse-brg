@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -320,6 +321,27 @@ func TestTemplate_Validate(t *testing.T) {
 			template: func() *Template {
 				t := createValidTemplate()
 				t.Version = 0
+				return t
+			}(),
+			wantErr: true,
+		},
+		{
+			name: "too many tags",
+			template: func() *Template {
+				t := createValidTemplate()
+				t.Tags = make([]string, MaxTags+1)
+				for i := range t.Tags {
+					t.Tags[i] = fmt.Sprintf("tag-%02d", i)
+				}
+				return t
+			}(),
+			wantErr: true,
+		},
+		{
+			name: "a tag longer than the bound",
+			template: func() *Template {
+				t := createValidTemplate()
+				t.Tags = []string{strings.Repeat("x", MaxTagLength+1)}
 				return t
 			}(),
 			wantErr: true,
@@ -3075,4 +3097,29 @@ func TestTranslationsWiden_IgnoresDerivedFields(t *testing.T) {
 		assert.Equal(t, "<html>A</html>", stored["fr"].Email.CompiledPreview)
 		assert.Equal(t, "<p>a</p>", stored["fr"].Web.HTML)
 	})
+}
+
+// Tags are normalised as they are validated: what Validate leaves on the template
+// is the stored form.
+func TestTemplate_Validate_NormalisesTags(t *testing.T) {
+	now := time.Now()
+	template := &Template{
+		ID:      "test123",
+		Name:    "Test Template",
+		Version: 1,
+		Channel: "email",
+		Email: &EmailTemplate{
+			SenderID:         "test123",
+			Subject:          "Test Subject",
+			CompiledPreview:  "<html>Test content</html>",
+			VisualEditorTree: createValidMJMLBlock(),
+		},
+		Category:  string(TemplateCategoryMarketing),
+		Tags:      []string{" Welcome ", "welcome", ""},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	require.NoError(t, template.Validate())
+	assert.Equal(t, []string{"welcome"}, template.Tags)
 }

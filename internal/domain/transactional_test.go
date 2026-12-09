@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -1986,4 +1987,91 @@ func TestTransactionalNotificationUpdateParams_TrackingSettingsSpecified(t *test
 		assert.Equal(t, "Renamed", req.Updates.Name)
 		assert.Equal(t, "newsletter", req.Updates.TrackingSettings.UTMSource)
 	})
+}
+
+// Tags on a transactional notification: the create request normalises and bounds
+// them, the update request keeps a nil list nil (the "not part of this edit"
+// signal) and refuses anything out of bounds.
+func TestTransactionalRequests_Tags(t *testing.T) {
+	t.Run("create normalises the tags", func(t *testing.T) {
+		req := &CreateTransactionalRequest{
+			WorkspaceID: "ws-1",
+			Notification: TransactionalNotificationCreateParams{
+				ID:   "password_reset",
+				Name: "Password Reset",
+				Channels: ChannelTemplates{
+					TransactionalChannelEmail: ChannelTemplate{TemplateID: "tpl"},
+				},
+				Tags: []string{" Auth ", "auth", ""},
+			},
+		}
+		require.NoError(t, req.Validate())
+		assert.Equal(t, []string{"auth"}, req.Notification.Tags)
+	})
+
+	t.Run("create refuses too many tags", func(t *testing.T) {
+		tags := make([]string, MaxTags+1)
+		for i := range tags {
+			tags[i] = fmt.Sprintf("tag-%02d", i)
+		}
+		req := &CreateTransactionalRequest{
+			WorkspaceID: "ws-1",
+			Notification: TransactionalNotificationCreateParams{
+				ID:   "password_reset",
+				Name: "Password Reset",
+				Channels: ChannelTemplates{
+					TransactionalChannelEmail: ChannelTemplate{TemplateID: "tpl"},
+				},
+				Tags: tags,
+			},
+		}
+		err := req.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cannot exceed 20 entries")
+	})
+
+	t.Run("update keeps a nil tag list nil", func(t *testing.T) {
+		req := &UpdateTransactionalRequest{
+			WorkspaceID: "ws-1",
+			ID:          "password_reset",
+			Updates:     TransactionalNotificationUpdateParams{Name: "Renamed"},
+		}
+		require.NoError(t, req.Validate())
+		assert.Nil(t, req.Updates.Tags)
+	})
+
+	t.Run("update normalises a named tag list", func(t *testing.T) {
+		req := &UpdateTransactionalRequest{
+			WorkspaceID: "ws-1",
+			ID:          "password_reset",
+			Updates: TransactionalNotificationUpdateParams{
+				Tags: []string{" AUTH "},
+			},
+		}
+		require.NoError(t, req.Validate())
+		assert.Equal(t, []string{"auth"}, req.Updates.Tags)
+	})
+
+	t.Run("an empty updates block with only an empty tag list is a real update", func(t *testing.T) {
+		req := &UpdateTransactionalRequest{
+			WorkspaceID: "ws-1",
+			ID:          "password_reset",
+			Updates: TransactionalNotificationUpdateParams{
+				Tags: []string{},
+			},
+		}
+		require.NoError(t, req.Validate())
+		assert.NotNil(t, req.Updates.Tags)
+	})
+}
+
+// The list request reads every repeated tags= value, dropping empties.
+func TestListTransactionalRequest_FromURLParams_Tags(t *testing.T) {
+	req := &ListTransactionalRequest{}
+	require.NoError(t, req.FromURLParams(map[string][]string{
+		"workspace_id": {"ws-1"},
+		"tags":         {"auth", "  security ", "", "  "},
+	}))
+	assert.Equal(t, []string{"auth", "security"}, req.Tags)
+	assert.Equal(t, []string{"auth", "security"}, req.Filter["tags"])
 }

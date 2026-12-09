@@ -33,6 +33,19 @@ Broadcast:
         - winner_selected
       description: Current status of the broadcast
       example: draft
+    category:
+      type: string
+      maxLength: 64
+      description: Optional free-form category used to group and filter broadcasts. Empty when none.
+      example: promo
+    tags:
+      type: array
+      maxItems: 20
+      items:
+        type: string
+        maxLength: 32
+      description: Short labels used to filter broadcasts. Stored trimmed, lowercased and de-duplicated.
+      example: [vip, q4]
     audience:
       $ref: '#/AudienceSettings'
     schedule:
@@ -323,6 +336,18 @@ CreateBroadcastRequest:
       description: Name of the broadcast
       example: Spring Newsletter 2024
       maxLength: 255
+    category:
+      type: string
+      maxLength: 64
+      description: See `Broadcast.category`. `__none__` is reserved and rejected.
+      example: promo
+    tags:
+      type: array
+      maxItems: 20
+      items:
+        type: string
+        maxLength: 32
+      description: See `Broadcast.tags`.
     audience:
       $ref: '#/AudienceSettings'
     test_settings:
@@ -365,6 +390,20 @@ UpdateBroadcastRequest:
       description: Name of the broadcast
       example: Spring Newsletter 2024
       maxLength: 255
+    category:
+      type: string
+      maxLength: 64
+      description: >-
+        Omit to keep the stored category; send an empty string to clear it. `__none__` is
+        reserved and rejected.
+      example: promo
+    tags:
+      type: array
+      maxItems: 20
+      items:
+        type: string
+        maxLength: 32
+      description: Omit to keep the stored tags; send an empty array to clear them.
     audience:
       allOf:
         - $ref: '#/AudienceSettingsPatch'
@@ -575,6 +614,30 @@ BroadcastListResponse:
       type: integer
       description: Total number of broadcasts matching the query
       example: 45
+    categories:
+      type: array
+      description: Distinct categories of all the workspace's broadcasts (not only the filtered page) with their counts. The empty category stands for broadcasts without one.
+      items:
+        type: object
+        properties:
+          category:
+            type: string
+            example: promo
+          count:
+            type: integer
+            example: 3
+    tags:
+      type: array
+      description: Distinct tags of all the workspace's broadcasts (not only the filtered page) with their counts.
+      items:
+        type: object
+        properties:
+          tag:
+            type: string
+            example: vip
+          count:
+            type: integer
+            example: 5
 
 VariationResult:
   type: object

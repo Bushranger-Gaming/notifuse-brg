@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Typography,
   Space,
@@ -13,9 +13,12 @@ import {
   Spin,
   Segmented,
   Descriptions,
-  Divider
+  Divider,
+  Input,
+  Select,
+  Tag
 } from 'antd'
-import { useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
 import {
   transactionalNotificationsApi,
@@ -32,7 +35,7 @@ import {
 } from '@fortawesome/free-regular-svg-icons'
 import { faTerminal, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import UpsertTransactionalNotificationDrawer from '../components/transactional/UpsertTransactionalNotificationDrawer'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import dayjs from '../lib/dayjs'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
 import SendTemplateModal from '../components/templates/SendTemplateModal'
@@ -135,7 +138,18 @@ const TransactionalNotificationCard: React.FC<{
               {getIntegrationIcon(integration.type)}
             </Tooltip>
           )}
-          <div>{notification.name}</div>
+          <div>
+            <div>{notification.name}</div>
+            {(notification.tags || []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
+                {(notification.tags || []).map((tag) => (
+                  <Tag key={tag} className="!mr-0">
+                    {tag}
+                  </Tag>
+                ))}
+              </div>
+            )}
+          </div>
         </Space>
       }
       extra={
@@ -270,12 +284,60 @@ const TransactionalNotificationCard: React.FC<{
   )
 }
 
+// The page's list state, so a filtered view can be shared as a link.
+interface TransactionalSearch {
+  q?: string
+  tags?: string[]
+}
+
+const SEARCH_DEBOUNCE_MS = 300
+
+const TRANSACTIONAL_ROUTE = '/console/workspace/$workspaceId/transactional-notifications'
+
 export function TransactionalNotificationsPage() {
   const { t } = useLingui()
-  const { workspaceId } = useParams({ strict: false })
+  const { workspaceId } = useParams({ from: TRANSACTIONAL_ROUTE })
+  const search = useSearch({ from: TRANSACTIONAL_ROUTE }) as TransactionalSearch
+  const navigate = useNavigate({ from: TRANSACTIONAL_ROUTE })
   const { workspaces } = useAuth()
   const { permissions } = useWorkspacePermissions(workspaceId as string)
   const queryClient = useQueryClient()
+
+  // The filters live in the URL and are applied server side (the endpoint reads
+  // search and tags). The search box keeps its own immediate state and reaches
+  // the URL after a short debounce; the tags filter writes straight through.
+  const q = search.q || ''
+  const tagsFilter = search.tags || []
+
+  const setUrlSearch = (patch: Record<string, unknown>) => {
+    navigate({ replace: true, search: (prev: Record<string, unknown>) => ({ ...prev, ...patch }) })
+  }
+
+  const [searchInput, setSearchInput] = useState(q)
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const lastNavigatedQRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (q !== lastNavigatedQRef.current) {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+      setSearchInput(q)
+      lastNavigatedQRef.current = q
+    }
+  }, [q])
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+    }
+  }, [])
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    debounceRef.current = setTimeout(() => {
+      const trimmed = value.trim()
+      lastNavigatedQRef.current = trimmed
+      navigate({ replace: true, search: (prev) => ({ ...prev, q: trimmed || undefined }) })
+    }, SEARCH_DEBOUNCE_MS)
+  }
 
   // Find the current workspace from the workspaces array
   const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
@@ -289,17 +351,34 @@ export function TransactionalNotificationsPage() {
   )
   const [statsPeriod, setStatsPeriod] = useState<'7D' | '30D' | '60D'>('30D')
 
-  // Fetch notifications
+  const filtersActive = q !== '' || tagsFilter.length > 0
+
+  // Fetch notifications. The previous answer stays on screen while a changed filter
+  // loads, so the filter bar and the rows do not blink out under the operator's hands.
   const {
     data: notificationsData,
     isLoading: isLoadingNotifications,
+    isPlaceholderData: isShowingPreviousFilter,
     error: notificationsError
   } = useQuery({
-    queryKey: ['transactional-notifications', workspaceId],
+    queryKey: ['transactional-notifications', workspaceId, q, tagsFilter],
     queryFn: () =>
       transactionalNotificationsApi.list({
-        workspace_id: workspaceId as string
+        workspace_id: workspaceId as string,
+        search: q || undefined,
+        tags: tagsFilter.length > 0 ? tagsFilter : undefined
       }),
+    enabled: !!workspaceId,
+    placeholderData: keepPreviousData
+  })
+
+  // The tags dropdown offers every tag of the workspace, which the filtered answer above
+  // cannot say: with one tag picked it holds only the notifications carrying it. With no
+  // filter applied this is the very same query as above (same key, one request); with
+  // one applied it is the workspace's whole list, fetched once more.
+  const { data: allNotificationsData } = useQuery({
+    queryKey: ['transactional-notifications', workspaceId, '', []],
+    queryFn: () => transactionalNotificationsApi.list({ workspace_id: workspaceId as string }),
     enabled: !!workspaceId
   })
 
@@ -387,7 +466,7 @@ export function TransactionalNotificationsPage() {
     <div className="p-6">
       <div className="flex justify-between items-center mb-6">
         <div className="text-2xl font-medium">{t`Transactional Notifications`}</div>
-        {currentWorkspace && hasNotifications && (
+        {currentWorkspace && (hasNotifications || filtersActive) && (
           <Space size="middle">
             <Segmented
               options={['7D', '30D', '60D']}
@@ -416,6 +495,38 @@ export function TransactionalNotificationsPage() {
         )}
       </div>
 
+      {(hasNotifications || filtersActive || isShowingPreviousFilter) && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Input.Search
+            allowClear
+            placeholder={t`Search notifications`}
+            value={searchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            style={{ width: '100%', maxWidth: 220 }}
+            data-testid="transactional-search"
+          />
+          <Select
+            mode="multiple"
+            allowClear
+            placeholder={t`Tags`}
+            value={tagsFilter}
+            onChange={(value: string[]) =>
+              setUrlSearch({ tags: value.length > 0 ? value : undefined })
+            }
+            options={Array.from(
+              new Set([
+                ...(allNotificationsData?.notifications || []).flatMap((n) => n.tags || []),
+                ...tagsFilter
+              ])
+            )
+              .sort()
+              .map((tag) => ({ value: tag, label: tag }))}
+            style={{ minWidth: 140 }}
+            data-testid="transactional-tags-filter"
+          />
+        </div>
+      )}
+
       {isLoadingNotifications ? (
         <div>
           {[1, 2, 3].map((key) => (
@@ -441,9 +552,13 @@ export function TransactionalNotificationsPage() {
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">
-            {t`No transactional notifications found`}
+            {filtersActive ? t`No notifications match these filters` : t`No transactional notifications found`}
           </Title>
-          <Paragraph type="secondary">{t`Create your first notification to get started`}</Paragraph>
+          <Paragraph type="secondary">
+            {filtersActive
+              ? t`Change the search or the tags, or create a new notification`
+              : t`Create your first notification to get started`}
+          </Paragraph>
           <div className="mt-4">
             {currentWorkspace && (
               <Tooltip

@@ -166,6 +166,27 @@ func (s *ListService) UpdateList(ctx context.Context, workspaceID string, list *
 
 	list.UpdatedAt = time.Now().UTC()
 
+	// The category and the tags are patch keys: an update body that named neither keeps
+	// what is stored, so a console edit of is_public (or an API client that never heard
+	// of them) cannot wipe the list's grouping. The stored row is only read when one of
+	// them was left out.
+	if !list.CategorySpecified() || !list.TagsSpecified() {
+		stored, err := s.repo.GetListByID(ctx, workspaceID, list.ID)
+		if err != nil {
+			if _, ok := err.(*domain.ErrListNotFound); ok {
+				return err
+			}
+			s.logger.WithField("list_id", list.ID).Error(fmt.Sprintf("Failed to get list: %v", err))
+			return fmt.Errorf("failed to get list: %w", err)
+		}
+		if !list.CategorySpecified() {
+			list.Category = stored.Category
+		}
+		if !list.TagsSpecified() {
+			list.Tags = stored.Tags
+		}
+	}
+
 	if err := list.Validate(); err != nil {
 		return fmt.Errorf("invalid list: %w", err)
 	}

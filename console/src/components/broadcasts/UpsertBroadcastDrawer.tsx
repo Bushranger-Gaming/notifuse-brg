@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
+  AutoComplete,
   Button,
   Drawer,
   Form,
@@ -81,6 +82,8 @@ interface UpsertBroadcastDrawerProps {
   onClose?: () => void
   lists?: List[]
   segments?: { id: string; name: string; color: string; users_count?: number }[]
+  // The workspace's existing categories, offered as suggestions.
+  categories?: string[]
 }
 
 export function UpsertBroadcastDrawer({
@@ -90,7 +93,8 @@ export function UpsertBroadcastDrawer({
   buttonContent,
   onClose,
   lists = [],
-  segments = []
+  segments = [],
+  categories = []
 }: UpsertBroadcastDrawerProps) {
   const { t } = useLingui()
   const [isOpen, setIsOpen] = useState(false)
@@ -183,6 +187,8 @@ export function UpsertBroadcastDrawer({
       form.setFieldsValue({
         id: broadcast.id,
         name: broadcast.name,
+        category: broadcast.category || undefined,
+        tags: broadcast.tags || [],
         audience: {
           ...broadcast.audience
         },
@@ -215,6 +221,8 @@ export function UpsertBroadcastDrawer({
       // Set default values for a new broadcast
       form.setFieldsValue({
         name: '',
+        category: undefined,
+        tags: [],
         audience: {
           list: undefined,
           segments: [],
@@ -534,6 +542,26 @@ export function UpsertBroadcastDrawer({
                     >
                       <Input placeholder={t`E.g. Weekly Newsletter - May 2023`} />
                     </Form.Item>
+
+                    <div className="flex gap-4">
+                      <Form.Item name="category" label={t`Category`} className="flex-1">
+                        <AutoComplete
+                          placeholder={t`Category`}
+                          allowClear
+                          options={categories.map((suggestion) => ({
+                            value: suggestion
+                          }))}
+                        />
+                      </Form.Item>
+                      <Form.Item name="tags" label={t`Tags`} className="flex-1">
+                        <Select
+                          mode="tags"
+                          placeholder={t`Tags`}
+                          open={false}
+                          tokenSeparators={[',', ' ']}
+                        />
+                      </Form.Item>
+                    </div>
 
                     <Form.Item
                       name={['audience', 'list']}

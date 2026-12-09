@@ -384,3 +384,48 @@ describe('CreateTemplateDrawer name and ID length', () => {
     expect(templatesApi.create).not.toHaveBeenCalled()
   })
 })
+
+// The tags field: seeded from the template being edited or cloned, empty on a
+// fresh create. A save that never opened it carries the seeded value (or none).
+describe('CreateTemplateDrawer tags', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(templatesApi.get as Mock).mockResolvedValue({ template: makeTemplate(3) })
+  })
+
+  it('seeds the tags of the template being edited', async () => {
+    ;(templatesApi.get as Mock).mockResolvedValue({
+      template: { ...makeTemplate(3), tags: ['welcome', 'vip'] }
+    })
+    renderDrawer(
+      <CreateTemplateDrawer workspace={workspace} template={makeTemplate(2) as Template} />
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Edit Template|edit/i }))
+
+    // The tags select shows the seeded tags as its selected values.
+    expect(await screen.findByText('welcome')).toBeInTheDocument()
+    expect(screen.getByText('vip')).toBeInTheDocument()
+  })
+
+  it('seeds the tags of the template being cloned', async () => {
+    renderDrawer(
+      <CreateTemplateDrawer
+        workspace={workspace}
+        fromTemplate={{ ...makeTemplate(2), tags: ['promo'] } as Template}
+      />
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Clone Template|copy/i }))
+
+    expect(await screen.findByText('promo')).toBeInTheDocument()
+  })
+
+  it('starts empty on a fresh create', async () => {
+    renderDrawer(<CreateTemplateDrawer workspace={workspace} />)
+    await userEvent.click(screen.getByRole('button', { name: /Create Template/i }))
+
+    // The labelled Tags control exists (the label text alone also matches the
+    // select's placeholder) and shows no selected tag.
+    expect(screen.getByRole('combobox', { name: /^Tags/ })).toBeInTheDocument()
+    expect(screen.queryByText('welcome')).not.toBeInTheDocument()
+  })
+})

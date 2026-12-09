@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"testing"
 	"time"
@@ -417,6 +418,8 @@ func TestBroadcastRepository_CreateBroadcast_Success(t *testing.T) {
 			testBroadcast.WorkspaceID,
 			testBroadcast.Name,
 			testBroadcast.Status,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // audience
 			sqlmock.AnyArg(), // schedule
 			sqlmock.AnyArg(), // test_settings
@@ -514,7 +517,7 @@ func TestBroadcastRepository_GetBroadcast_Success(t *testing.T) {
 
 	// Create mock rows for the broadcast
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -524,6 +527,7 @@ func TestBroadcastRepository_GetBroadcast_Success(t *testing.T) {
 	}).
 		AddRow(
 			broadcastID, workspaceID, "Test Broadcast", domain.BroadcastStatusDraft,
+			nil, pq.StringArray{}, // category, tags
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"",          // Use empty string instead of nil for winning_template
 			nil, nil, 0, // enqueued_count
@@ -571,7 +575,7 @@ func TestBroadcastRepository_GetBroadcast_NullPauseReason(t *testing.T) {
 
 	// Create mock rows with NULL pause_reason (simulating migrated data)
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -581,6 +585,7 @@ func TestBroadcastRepository_GetBroadcast_NullPauseReason(t *testing.T) {
 	}).
 		AddRow(
 			broadcastID, workspaceID, "Test Broadcast", domain.BroadcastStatusDraft,
+			nil, pq.StringArray{}, // category, tags
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"",          // Use empty string instead of nil for winning_template
 			nil, nil, 0, // enqueued_count
@@ -627,7 +632,7 @@ func TestBroadcastRepository_GetBroadcast_WithPauseReason(t *testing.T) {
 
 	// Create mock rows with non-NULL pause_reason
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -637,6 +642,7 @@ func TestBroadcastRepository_GetBroadcast_WithPauseReason(t *testing.T) {
 	}).
 		AddRow(
 			broadcastID, workspaceID, "Test Broadcast", domain.BroadcastStatusPaused,
+			nil, pq.StringArray{}, // category, tags
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"",
 			nil, nil, 0, // enqueued_count
@@ -681,7 +687,7 @@ func TestBroadcastRepository_GetBroadcast_ScanError(t *testing.T) {
 
 	// Create mock rows with incorrect types to cause a scan error
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "created_at", "updated_at",
@@ -690,6 +696,7 @@ func TestBroadcastRepository_GetBroadcast_ScanError(t *testing.T) {
 		// Add a row with an invalid value for status (should be a string but using int)
 		AddRow(
 			broadcastID, workspaceID, "Test Broadcast", 123, // Invalid type for status
+			nil, nil, // category, tags
 			nil, nil, nil, nil, nil,
 			"", nil, nil,
 			time.Now(), time.Now(),
@@ -778,6 +785,8 @@ func TestBroadcastRepository_UpdateBroadcast_Success(t *testing.T) {
 			workspaceID,
 			testBroadcast.Name,
 			testBroadcast.Status,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // audience
 			sqlmock.AnyArg(), // schedule
 			sqlmock.AnyArg(), // test_settings
@@ -1064,7 +1073,7 @@ func TestBroadcastRepository_ListBroadcasts_RowsIterationError(t *testing.T) {
 	// Setup a rows object that will return an error when we iterate
 	iterationErr := errors.New("iteration error")
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -1073,7 +1082,8 @@ func TestBroadcastRepository_ListBroadcasts_RowsIterationError(t *testing.T) {
 		"data_feed", "tracking_mode",
 	}).
 		AddRow(
-			"bc123", workspaceID, "Broadcast 1", "draft", []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
+			"bc123", workspaceID, "Broadcast 1", "draft", nil, pq.StringArray{},
+			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 			nil, nil, // data_feed
 		).
@@ -1182,7 +1192,7 @@ func TestBroadcastRepository_ListBroadcasts_WithStatus(t *testing.T) {
 
 	// Setup mock rows
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -1191,12 +1201,14 @@ func TestBroadcastRepository_ListBroadcasts_WithStatus(t *testing.T) {
 		"data_feed", "tracking_mode",
 	}).
 		AddRow(
-			"bc123", workspaceID, "Broadcast 1", status, []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
+			"bc123", workspaceID, "Broadcast 1", status, nil, pq.StringArray{},
+			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 			nil, nil, // data_feed
 		).
 		AddRow(
-			"bc456", workspaceID, "Broadcast 2", status, []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
+			"bc456", workspaceID, "Broadcast 2", status, nil, pq.StringArray{},
+			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 			nil, nil, // data_feed
 		)
@@ -1205,6 +1217,15 @@ func TestBroadcastRepository_ListBroadcasts_WithStatus(t *testing.T) {
 	mock.ExpectQuery("SELECT(.+)FROM broadcasts").
 		WithArgs(workspaceID, status, 10, 0).
 		WillReturnRows(rows)
+
+	// The category and tags aggregates run after the rows, in the same transaction.
+	mock.ExpectQuery("SELECT COALESCE\\(category, ''\\), COUNT\\(\\*\\)").
+		WillReturnRows(sqlmock.NewRows([]string{"category", "count"}).
+			AddRow("promo", 1).
+			AddRow("", 1))
+	mock.ExpectQuery("SELECT tag, COUNT\\(\\*\\)").
+		WillReturnRows(sqlmock.NewRows([]string{"tag", "count"}).
+			AddRow("welcome", 2))
 
 	// Expect commit
 	mock.ExpectCommit()
@@ -1229,7 +1250,7 @@ func TestBroadcastRepository_ListBroadcasts_WithStatus(t *testing.T) {
 
 // broadcastListColumnNames mirrors the column order selected by ListBroadcastsTx.
 var broadcastListColumnNames = []string{
-	"id", "workspace_id", "name", "status", "audience", "schedule",
+	"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 	"test_settings", "utm_parameters", "metadata",
 	"winning_template",
 	"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -1266,13 +1287,14 @@ func TestBroadcastRepository_ListBroadcasts_WithStatusesAndSearch(t *testing.T) 
 
 	// Count query pins the full WHERE clause and placeholder numbering so a
 	// future reorder / off-by-one in the dynamic builder is caught.
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM broadcasts WHERE workspace_id = \$1 AND status IN \(\$2, \$3\) AND name ILIKE \$4`).
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM broadcasts WHERE workspace_id = \$1 AND status IN \(\$2, \$3\) AND \(name ILIKE \$4 OR EXISTS`).
 		WithArgs(workspaceID, statuses[0], statuses[1], "%promo%").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 	rows := sqlmock.NewRows(broadcastListColumnNames).
 		AddRow(
 			"bc1", workspaceID, "Promo Blast", domain.BroadcastStatusProcessing,
+			"promo", pq.StringArray{"q4"},
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 			nil, // data_feed
@@ -1280,9 +1302,18 @@ func TestBroadcastRepository_ListBroadcasts_WithStatusesAndSearch(t *testing.T) 
 		)
 
 	// Data query pins the same WHERE clause plus pagination placeholders.
-	mock.ExpectQuery(`FROM broadcasts WHERE workspace_id = \$1 AND status IN \(\$2, \$3\) AND name ILIKE \$4 ORDER BY created_at DESC LIMIT \$5 OFFSET \$6`).
+	mock.ExpectQuery(`FROM broadcasts WHERE workspace_id = \$1 AND status IN \(\$2, \$3\) AND \(name ILIKE \$4 OR EXISTS(.+)ORDER BY created_at DESC LIMIT \$5 OFFSET \$6`).
 		WithArgs(workspaceID, statuses[0], statuses[1], "%promo%", 10, 0).
 		WillReturnRows(rows)
+
+	// The category and tags aggregates run after the rows, in the same transaction.
+	mock.ExpectQuery("SELECT COALESCE\\(category, ''\\), COUNT\\(\\*\\)").
+		WillReturnRows(sqlmock.NewRows([]string{"category", "count"}).
+			AddRow("promo", 1).
+			AddRow("", 1))
+	mock.ExpectQuery("SELECT tag, COUNT\\(\\*\\)").
+		WillReturnRows(sqlmock.NewRows([]string{"tag", "count"}).
+			AddRow("welcome", 2))
 
 	mock.ExpectCommit()
 
@@ -1326,21 +1357,31 @@ func TestBroadcastRepository_ListBroadcasts_SearchOnly(t *testing.T) {
 
 	// Special LIKE characters in the term must be escaped before binding, and
 	// the search-only path must use $2 (no status placeholders before it).
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM broadcasts WHERE workspace_id = \$1 AND name ILIKE \$2`).
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM broadcasts WHERE workspace_id = \$1 AND \(name ILIKE \$2 OR EXISTS`).
 		WithArgs(workspaceID, `%50\% off%`).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 	rows := sqlmock.NewRows(broadcastListColumnNames).
 		AddRow(
 			"bc1", workspaceID, "50% off sale", domain.BroadcastStatusDraft,
+			nil, pq.StringArray{}, // category, tags
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 			nil, nil,
 		)
 
-	mock.ExpectQuery(`FROM broadcasts WHERE workspace_id = \$1 AND name ILIKE \$2 ORDER BY created_at DESC LIMIT \$3 OFFSET \$4`).
+	mock.ExpectQuery(`FROM broadcasts WHERE workspace_id = \$1 AND \(name ILIKE \$2 OR EXISTS(.+)ORDER BY created_at DESC LIMIT \$3 OFFSET \$4`).
 		WithArgs(workspaceID, `%50\% off%`, 25, 0).
 		WillReturnRows(rows)
+
+	// The category and tags aggregates run after the rows, in the same transaction.
+	mock.ExpectQuery("SELECT COALESCE\\(category, ''\\), COUNT\\(\\*\\)").
+		WillReturnRows(sqlmock.NewRows([]string{"category", "count"}).
+			AddRow("promo", 1).
+			AddRow("", 1))
+	mock.ExpectQuery("SELECT tag, COUNT\\(\\*\\)").
+		WillReturnRows(sqlmock.NewRows([]string{"tag", "count"}).
+			AddRow("welcome", 2))
 
 	mock.ExpectCommit()
 
@@ -1390,7 +1431,7 @@ func TestBroadcastRepository_GetBroadcastTx(t *testing.T) {
 		sqlMock.ExpectQuery("SELECT").
 			WithArgs(broadcastID, workspaceID).
 			WillReturnRows(sqlmock.NewRows([]string{
-				"id", "workspace_id", "name", "status", "audience", "schedule",
+				"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 				"test_settings", "utm_parameters", "metadata",
 				"winning_template",
 				"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -1400,6 +1441,7 @@ func TestBroadcastRepository_GetBroadcastTx(t *testing.T) {
 			}).
 				AddRow(
 					broadcastID, workspaceID, "Test Broadcast", "draft",
+					nil, pq.StringArray{}, // category, tags
 					[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 					"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 					nil, nil, // data_feed
@@ -1451,7 +1493,7 @@ func TestBroadcastRepository_GetBroadcastForUpdateTx(t *testing.T) {
 
 	ctx := context.Background()
 	columns := []string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -1467,6 +1509,7 @@ func TestBroadcastRepository_GetBroadcastForUpdateTx(t *testing.T) {
 			WithArgs("bc123", "ws123").
 			WillReturnRows(sqlmock.NewRows(columns).AddRow(
 				"bc123", "ws123", "Test Broadcast", "test_completed",
+				nil, pq.StringArray{}, // category, tags
 				[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 				"tplB", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 				nil, nil,
@@ -1528,7 +1571,7 @@ func TestBroadcastRepository_GetBroadcast_WithDataFeed(t *testing.T) {
 	dataFeedJSON := []byte(`{"global_feed":{"enabled":true,"url":"https://api.example.com/feed","headers":[]},"global_feed_data":{"products":[{"id":"1","name":"Product A"}]},"global_feed_fetched_at":"2024-01-15T10:00:00Z"}`)
 
 	rows := sqlmock.NewRows([]string{
-		"id", "workspace_id", "name", "status", "audience", "schedule",
+		"id", "workspace_id", "name", "status", "category", "tags", "audience", "schedule",
 		"test_settings", "utm_parameters", "metadata",
 		"winning_template",
 		"test_sent_at", "winner_sent_at", "enqueued_count",
@@ -1538,6 +1581,7 @@ func TestBroadcastRepository_GetBroadcast_WithDataFeed(t *testing.T) {
 	}).
 		AddRow(
 			broadcastID, workspaceID, "Test Broadcast", domain.BroadcastStatusDraft,
+			nil, pq.StringArray{}, // category, tags
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 			dataFeedJSON, nil,
@@ -1619,6 +1663,8 @@ func TestBroadcastRepository_CreateBroadcast_WithDataFeed(t *testing.T) {
 			testBroadcast.WorkspaceID,
 			testBroadcast.Name,
 			testBroadcast.Status,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // audience
 			sqlmock.AnyArg(), // schedule
 			sqlmock.AnyArg(), // test_settings
@@ -1697,6 +1743,8 @@ func TestBroadcastRepository_UpdateBroadcast_WithDataFeed(t *testing.T) {
 			workspaceID,
 			testBroadcast.Name,
 			testBroadcast.Status,
+			sqlmock.AnyArg(), // category
+			sqlmock.AnyArg(), // tags
 			sqlmock.AnyArg(), // audience
 			sqlmock.AnyArg(), // schedule
 			sqlmock.AnyArg(), // test_settings
@@ -1882,7 +1930,7 @@ func TestBroadcastRepository_TrackingModeRoundTrip(t *testing.T) {
 
 	t.Run("an empty mode is stored as NULL", func(t *testing.T) {
 		mock.ExpectBegin()
-		mock.ExpectExec(`NULLIF\(\$22, ''\)`).WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectExec(`NULLIF\(\$24, ''\)`).WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 		require.NoError(t, repo.CreateBroadcast(context.Background(), &domain.Broadcast{ID: "bc1", WorkspaceID: "ws123", Name: "n", Status: domain.BroadcastStatusDraft}))
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -1890,10 +1938,11 @@ func TestBroadcastRepository_TrackingModeRoundTrip(t *testing.T) {
 
 	t.Run("the update writes the mode", func(t *testing.T) {
 		mock.ExpectBegin()
-		mock.ExpectExec(`tracking_mode = NULLIF\(\$21, ''\)`).
+		mock.ExpectExec(`tracking_mode = NULLIF\(\$23, ''\)`).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
-				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), domain.BroadcastTrackingModeNoTracking).
+				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+				sqlmock.AnyArg(), domain.BroadcastTrackingModeNoTracking).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectCommit()
 		require.NoError(t, repo.UpdateBroadcast(context.Background(), &domain.Broadcast{ID: "bc1", WorkspaceID: "ws123", Name: "n", Status: domain.BroadcastStatusDraft, TrackingMode: domain.BroadcastTrackingModeNoTracking}))
@@ -1903,6 +1952,7 @@ func TestBroadcastRepository_TrackingModeRoundTrip(t *testing.T) {
 	t.Run("the mode is read back", func(t *testing.T) {
 		rows := sqlmock.NewRows(broadcastListColumnNames).AddRow(
 			"bc1", "ws123", "n", domain.BroadcastStatusDraft,
+			nil, pq.StringArray{},
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
 			"", nil, nil, 0, time.Now(), time.Now(), nil, nil, nil, nil, nil,
 			nil, domain.BroadcastTrackingModeNoTracking,
@@ -1911,5 +1961,172 @@ func TestBroadcastRepository_TrackingModeRoundTrip(t *testing.T) {
 		b, err := repo.GetBroadcast(context.Background(), "ws123", "bc1")
 		require.NoError(t, err)
 		assert.Equal(t, domain.BroadcastTrackingModeNoTracking, b.TrackingMode)
+	})
+}
+
+// The classification filters of broadcasts.list: each pins the WHERE clause it
+// builds, so a placeholder drift is caught here and not in production.
+func TestBroadcastRepository_ListBroadcasts_ClassificationFilters(t *testing.T) {
+	newTest := func(t *testing.T) (domain.BroadcastRepository, sqlmock.Sqlmock, func()) {
+		ctrl := gomock.NewController(t)
+		mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		repo := NewBroadcastRepository(mockWorkspaceRepo)
+		db, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
+		return repo, mock, func() {
+			_ = db.Close()
+			ctrl.Finish()
+		}
+	}
+
+	// The two aggregate queries every successful list run answers; both empty.
+	expectAggregates := func(mock sqlmock.Sqlmock) {
+		mock.ExpectQuery("SELECT COALESCE").
+			WillReturnRows(sqlmock.NewRows([]string{"category", "count"}).
+				AddRow("", 3).AddRow("promo", 2))
+		mock.ExpectQuery("SELECT tag, COUNT").
+			WillReturnRows(sqlmock.NewRows([]string{"tag", "count"}).
+				AddRow("q4", 2))
+	}
+
+	t.Run("an exact category is bound, the sentinel selects no category", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			filter domain.ListBroadcastsParams
+			args   []driver.Value
+		}{
+			{
+				name:   "exact category",
+				filter: domain.ListBroadcastsParams{WorkspaceID: "ws-1", Category: "promo", Limit: 10},
+				args:   []driver.Value{"ws-1", "promo", 10, 0},
+			},
+			{
+				name:   "no-category sentinel",
+				filter: domain.ListBroadcastsParams{WorkspaceID: "ws-1", Category: domain.NoCategory, Limit: 10},
+				args:   []driver.Value{"ws-1", 10, 0},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				repo, mock, cleanup := newTest(t)
+				defer cleanup()
+
+				mock.ExpectBegin()
+				mock.ExpectQuery("SELECT COUNT").
+					WithArgs(tc.args[:len(tc.args)-2]...).
+					WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+				mock.ExpectQuery("FROM broadcasts").
+					WithArgs(tc.args...).
+					WillReturnRows(sqlmock.NewRows(broadcastListColumnNames))
+				expectAggregates(mock)
+				mock.ExpectCommit()
+
+				result, err := repo.ListBroadcasts(context.Background(), tc.filter)
+				require.NoError(t, err)
+				assert.Equal(t, 0, result.TotalCount)
+				assert.Equal(t, []domain.BroadcastCategoryCount{{Category: "", Count: 3}, {Category: "promo", Count: 2}}, result.Categories)
+				assert.Equal(t, []domain.BroadcastTagCount{{Tag: "q4", Count: 2}}, result.Tags)
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
+	})
+
+	t.Run("tags overlap and the sender filter use array/EXISTS predicates", func(t *testing.T) {
+		repo, mock, cleanup := newTest(t)
+		defer cleanup()
+
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT COUNT(.+)AND tags && \$2 AND EXISTS`).
+			WithArgs("ws-1", pq.Array([]string{"q4"}), "sender-1").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		mock.ExpectQuery(`(?s)FROM broadcasts(.+)AND tags && \$2 AND EXISTS(.+)t\.sender_id\) = \$3`).
+			WithArgs("ws-1", pq.Array([]string{"q4"}), "sender-1", 25, 0).
+			WillReturnRows(sqlmock.NewRows(broadcastListColumnNames))
+		expectAggregates(mock)
+		mock.ExpectCommit()
+
+		_, err := repo.ListBroadcasts(context.Background(), domain.ListBroadcastsParams{
+			WorkspaceID: "ws-1",
+			Tags:        []string{"q4"},
+			Sender:      "sender-1",
+			Limit:       25,
+		})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the sender filter resolves the latest template version", func(t *testing.T) {
+		repo, mock, cleanup := newTest(t)
+		defer cleanup()
+
+		mock.ExpectBegin()
+		mock.ExpectQuery(`(?s)EXISTS(.+)ORDER BY templates.version DESC(.+)LIMIT 1(.+)COALESCE`).
+			WithArgs("ws-1", "sender-1").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery("FROM broadcasts").
+			WithArgs("ws-1", "sender-1", 10, 0).
+			WillReturnRows(sqlmock.NewRows(broadcastListColumnNames))
+		expectAggregates(mock)
+		mock.ExpectCommit()
+
+		_, err := repo.ListBroadcasts(context.Background(), domain.ListBroadcastsParams{
+			WorkspaceID: "ws-1",
+			Sender:      "sender-1",
+			Limit:       10,
+		})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// A broadcast saved without variations stores "variations": null, which
+	// jsonb_array_elements rejects ("cannot extract elements from a scalar") and
+	// would fail the whole list. Both predicates read the variations through a
+	// guard that turns anything but an array into an empty one.
+	t.Run("the variation predicates tolerate a null variations value", func(t *testing.T) {
+		repo, mock, cleanup := newTest(t)
+		defer cleanup()
+
+		guard := `jsonb_array_elements\(CASE WHEN jsonb_typeof\(broadcasts\.test_settings -> 'variations'\) = 'array' THEN broadcasts\.test_settings -> 'variations' ELSE '\[\]'::jsonb END\)`
+		mock.ExpectBegin()
+		mock.ExpectQuery(`(?s)SELECT COUNT(.+)`+guard+`(.+)t\.subject ILIKE(.+)`+guard+`(.+)t\.sender_id\) = `).
+			WithArgs("ws-1", "%welcome%", "sender-1").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery("FROM broadcasts").
+			WithArgs("ws-1", "%welcome%", "sender-1", 10, 0).
+			WillReturnRows(sqlmock.NewRows(broadcastListColumnNames))
+		expectAggregates(mock)
+		mock.ExpectCommit()
+
+		_, err := repo.ListBroadcasts(context.Background(), domain.ListBroadcastsParams{
+			WorkspaceID: "ws-1",
+			Search:      "welcome",
+			Sender:      "sender-1",
+			Limit:       10,
+		})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("search also matches variation template subjects", func(t *testing.T) {
+		repo, mock, cleanup := newTest(t)
+		defer cleanup()
+
+		mock.ExpectBegin()
+		mock.ExpectQuery(`(?s)AND \(name ILIKE \$2 OR EXISTS(.+)t.subject ILIKE \$2`).
+			WithArgs("ws-1", "%welcome%").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery("FROM broadcasts").
+			WithArgs("ws-1", "%welcome%", 10, 0).
+			WillReturnRows(sqlmock.NewRows(broadcastListColumnNames))
+		expectAggregates(mock)
+		mock.ExpectCommit()
+
+		_, err := repo.ListBroadcasts(context.Background(), domain.ListBroadcastsParams{
+			WorkspaceID: "ws-1",
+			Search:      "welcome",
+			Limit:       10,
+		})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }

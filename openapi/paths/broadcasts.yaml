@@ -1,7 +1,7 @@
 /api/broadcasts.list:
   get:
     summary: List broadcasts
-    description: Retrieves a list of broadcasts with pagination and optional filtering by status. Supports fetching template details for each variation.
+    description: Retrieves a list of broadcasts with pagination and optional filtering by status, name or subject search, category, tags and sender. Supports fetching template details for each variation. The response also carries the workspace-wide categories and tags, with counts, to fill filter dropdowns.
     operationId: listBroadcasts
     security:
       - BearerAuth: []
@@ -30,6 +30,37 @@
             - test_completed
             - winner_selected
         description: Filter broadcasts by status
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Case-insensitive text matched against the broadcast name and the subject of its variations' templates
+        example: spring
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Exact category to match. Use `__none__` to select broadcasts that have no category.
+        example: promo
+      - name: tags
+        in: query
+        required: false
+        style: form
+        explode: true
+        schema:
+          type: array
+          items:
+            type: string
+        description: Repeat the parameter for each tag (`tags=vip&tags=q4`). Matches broadcasts carrying any of the tags.
+      - name: sender
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ID of a sender. Matches broadcasts with a variation that effectively sends from it, either through its own sender override or through its template's sender.
+        example: 0b1e8c34-5a2f-4d7e-9c61-3f8a2d4e6b70
       - name: limit
         in: query
         required: false

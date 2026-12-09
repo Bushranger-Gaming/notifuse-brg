@@ -204,6 +204,7 @@ type Template struct {
 	Email           *EmailTemplate                 `json:"email,omitempty"`
 	Web             *WebTemplate                   `json:"web,omitempty"`
 	Category        string                         `json:"category"`
+	Tags            []string                       `json:"tags,omitempty"` // lowercase labels (see NormalizeTags); nil on an update keeps the stored ones
 	TemplateMacroID *string                        `json:"template_macro_id,omitempty"`
 	IntegrationID   *string                        `json:"integration_id,omitempty"` // Set if template is managed by an integration (e.g., Supabase)
 	TestData        MapOfAny                       `json:"test_data,omitempty"`
@@ -333,6 +334,18 @@ func (t *Template) Validate() error {
 	}
 	if len(t.Category) > 20 {
 		return fmt.Errorf("invalid template: category length must be between 1 and 20")
+	}
+
+	// Tags share the classification bounds of every list page item. Templates get
+	// tags only: their category stays the fixed TemplateCategory above.
+	t.Tags = NormalizeTags(t.Tags)
+	if len(t.Tags) > MaxTags {
+		return fmt.Errorf("invalid template: tags cannot exceed %d entries", MaxTags)
+	}
+	for _, tag := range t.Tags {
+		if utf8.RuneCountInString(tag) > MaxTagLength {
+			return fmt.Errorf("invalid template: tag %q cannot exceed %d characters", tag, MaxTagLength)
+		}
 	}
 
 	if t.TestData == nil {
@@ -639,6 +652,7 @@ type CreateTemplateRequest struct {
 	Email           *EmailTemplate                 `json:"email,omitempty"`
 	Web             *WebTemplate                   `json:"web,omitempty"`
 	Category        string                         `json:"category"`
+	Tags            []string                       `json:"tags,omitempty"`
 	TemplateMacroID *string                        `json:"template_macro_id,omitempty"`
 	TestData        MapOfAny                       `json:"test_data,omitempty"`
 	Settings        MapOfAny                       `json:"settings,omitempty"`
@@ -674,6 +688,17 @@ func (r *CreateTemplateRequest) Validate() (template *Template, workspaceID stri
 	}
 	if len(r.Category) > 20 {
 		return nil, "", fmt.Errorf("invalid create template request: category length must be between 1 and 20")
+	}
+
+	// Tags are bounded here, so a bad list is a 400 like every other field:
+	// Template.Validate runs it again inside the service, where a refusal reaches the
+	// client as a 500.
+	tags := NormalizeTags(r.Tags)
+	if err := validateTags(tags); err != nil {
+		return nil, "", fmt.Errorf("invalid create template request: %w", err)
+	}
+	if len(tags) == 0 {
+		tags = nil
 	}
 
 	// Channel-specific validation
@@ -712,6 +737,7 @@ func (r *CreateTemplateRequest) Validate() (template *Template, workspaceID stri
 		Email:           r.Email,
 		Web:             r.Web,
 		Category:        r.Category,
+		Tags:            tags,
 		TemplateMacroID: r.TemplateMacroID,
 		TestData:        r.TestData,
 		Settings:        r.Settings,
@@ -790,6 +816,7 @@ type UpdateTemplateRequest struct {
 	Email           *EmailTemplate                 `json:"email,omitempty"`
 	Web             *WebTemplate                   `json:"web,omitempty"`
 	Category        string                         `json:"category"`
+	Tags            []string                       `json:"tags,omitempty"` // nil (absent or null): keep the stored tags; an empty array clears them
 	TemplateMacroID *string                        `json:"template_macro_id,omitempty"`
 	TestData        MapOfAny                       `json:"test_data,omitempty"`
 	Settings        MapOfAny                       `json:"settings,omitempty"`
@@ -830,6 +857,17 @@ func (r *UpdateTemplateRequest) Validate() (template *Template, workspaceID stri
 		return nil, "", fmt.Errorf("invalid update template request: category length must be between 1 and 20")
 	}
 
+	// Bounded here, so a bad list is a 400 (see CreateTemplateRequest.Validate). A nil
+	// list is "not part of this edit" — the service keeps the stored tags — so it is
+	// not normalised into an empty one, which would clear them.
+	tags := r.Tags
+	if tags != nil {
+		tags = NormalizeTags(tags)
+		if err := validateTags(tags); err != nil {
+			return nil, "", fmt.Errorf("invalid update template request: %w", err)
+		}
+	}
+
 	// Channel-specific validation
 	switch r.Channel {
 	case ChannelEmail:
@@ -865,6 +903,7 @@ func (r *UpdateTemplateRequest) Validate() (template *Template, workspaceID stri
 		Email:           r.Email,
 		Web:             r.Web,
 		Category:        r.Category,
+		Tags:            tags,
 		TemplateMacroID: r.TemplateMacroID,
 		TestData:        r.TestData,
 		Settings:        r.Settings,

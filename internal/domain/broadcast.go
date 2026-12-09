@@ -317,6 +317,8 @@ type Broadcast struct {
 	Name                      string                `json:"name"`
 	ChannelType               string                `json:"channel_type"` // email, sms, push, etc.
 	Status                    BroadcastStatus       `json:"status"`       // pending, sending, completed, failed
+	Category                  string                `json:"category"`     // free-form grouping on the list page; empty means none
+	Tags                      []string              `json:"tags"`         // short lowercase labels, normalised on save (see NormalizeTags)
 	Audience                  AudienceSettings      `json:"audience"`
 	Schedule                  ScheduleSettings      `json:"schedule"`
 	TestSettings              BroadcastTestSettings `json:"test_settings"`
@@ -414,6 +416,14 @@ func (b *Broadcast) Validate() error {
 	if !b.Status.IsValid() {
 		return fmt.Errorf("invalid broadcast status: %s", b.Status)
 	}
+
+	// Category and tags share the classification bounds of every list page item.
+	category, tags, err := ValidateClassification(b.Category, b.Tags)
+	if err != nil {
+		return err
+	}
+	b.Category = category
+	b.Tags = tags
 
 	b.TrackingMode = canonicalBroadcastTrackingMode(b.TrackingMode)
 	switch b.TrackingMode {
@@ -515,6 +525,8 @@ func (b *Broadcast) Validate() error {
 type CreateBroadcastRequest struct {
 	WorkspaceID   string                `json:"workspace_id"`
 	Name          string                `json:"name"`
+	Category      string                `json:"category,omitempty"`
+	Tags          []string              `json:"tags,omitempty"`
 	Audience      AudienceSettings      `json:"audience"`
 	TestSettings  BroadcastTestSettings `json:"test_settings"`
 	UTMParameters *UTMParameters        `json:"utm_parameters,omitempty"`
@@ -566,6 +578,8 @@ func (r *CreateBroadcastRequest) Validate() (*Broadcast, error) {
 	broadcast := &Broadcast{
 		WorkspaceID:   r.WorkspaceID,
 		Name:          r.Name,
+		Category:      r.Category,
+		Tags:          r.Tags,
 		Status:        BroadcastStatusDraft,
 		Audience:      audience,
 		Schedule:      ScheduleSettings{}, // Empty schedule - must use broadcasts.schedule endpoint
@@ -612,6 +626,8 @@ type UpdateBroadcastRequest struct {
 	WorkspaceID   string                `json:"workspace_id"`
 	ID            string                `json:"id"`
 	Name          string                `json:"name"`
+	Category      string                `json:"category,omitempty"`
+	Tags          []string              `json:"tags,omitempty"`
 	Audience      AudienceSettings      `json:"audience"`
 	Schedule      ScheduleSettings      `json:"schedule"`
 	TestSettings  BroadcastTestSettings `json:"test_settings"`
@@ -626,6 +642,8 @@ type UpdateBroadcastRequest struct {
 	// filling the struct in by hand means.
 	scheduleOmitted     bool
 	testSettingsOmitted bool
+	categoryOmitted     bool
+	tagsOmitted         bool
 
 	// The audience is recorded one key at a time: its own keys are what a client patches,
 	// and each carries a separate decision about who the send reaches.
@@ -655,6 +673,10 @@ func (r *UpdateBroadcastRequest) UnmarshalJSON(data []byte) error {
 
 	r.scheduleOmitted = jsonKeyOmitted(sent, "schedule")
 	r.testSettingsOmitted = jsonKeyOmitted(sent, "test_settings")
+	// Category and tags are patch keys too: an update that names neither keeps the
+	// stored grouping instead of clearing it. A null counts as omitted.
+	r.categoryOmitted = jsonKeyOmitted(sent, "category")
+	r.tagsOmitted = jsonKeyOmitted(sent, "tags")
 
 	// An absent or null audience leaves no keys behind, so every one of them reads as
 	// omitted and the stored audience stands whole. The decode above has already accepted
@@ -695,6 +717,16 @@ func (r *UpdateBroadcastRequest) Validate(existingBroadcast *Broadcast) (*Broadc
 	// their stored value when the request left them out — see the type comment for what
 	// each zero value would otherwise destroy.
 	existingBroadcast.Name = r.Name
+
+	// The classification follows the same patch rule as the rest: an update that
+	// named neither key keeps the stored category and tags, and one that named
+	// them replaces them (an explicit empty tag list clears the tags).
+	if !r.categoryOmitted {
+		existingBroadcast.Category = r.Category
+	}
+	if !r.tagsOmitted {
+		existingBroadcast.Tags = r.Tags
+	}
 
 	// The audience is merged a key at a time, because each of its keys is a separate
 	// decision about who the next send reaches and only the list is one Validate would
@@ -961,17 +993,45 @@ type ListBroadcastsParams struct {
 	// Statuses filters broadcasts whose status is any of the provided values.
 	// When non-empty it takes precedence over Status.
 	Statuses []BroadcastStatus
-	// Search is a case-insensitive substring match on the broadcast name.
+	// Search is a case-insensitive substring match on the broadcast name and on
+	// the subjects of the templates its variations send.
 	Search        string
 	Limit         int
 	Offset        int
 	WithTemplates bool // Whether to fetch and include template details for each variation
+	// Category filters by exact category. The literal NoCategory ("__none__")
+	// selects broadcasts with no category at all.
+	Category string
+	// Tags matches broadcasts carrying ANY of these tags.
+	Tags []string
+	// Sender filters by the sender a variation effectively sends from: its own
+	// override, else the sender of its template's latest version.
+	Sender string
+}
+
+// BroadcastCategoryCount is one row of the list answer's categories: the distinct
+// category values of the workspace's broadcasts with their counts. A null
+// category is reported as "".
+type BroadcastCategoryCount struct {
+	Category string `json:"category"`
+	Count    int    `json:"count"`
+}
+
+// BroadcastTagCount is one row of the list answer's tags: the distinct tags of
+// the workspace's broadcasts with their counts.
+type BroadcastTagCount struct {
+	Tag   string `json:"tag"`
+	Count int    `json:"count"`
 }
 
 // BroadcastListResponse defines the response for listing broadcasts
 type BroadcastListResponse struct {
 	Broadcasts []*Broadcast `json:"broadcasts"`
 	TotalCount int          `json:"total_count"`
+	// Categories and Tags are workspace-wide aggregates for the list page's
+	// filter dropdowns, like automations.list answers them.
+	Categories []BroadcastCategoryCount `json:"categories,omitempty"`
+	Tags       []BroadcastTagCount      `json:"tags,omitempty"`
 }
 
 // SendToIndividualRequest defines the request to send a broadcast to an individual
@@ -1007,11 +1067,18 @@ type GetBroadcastsRequest struct {
 	Status string `json:"status,omitempty"`
 	// Statuses is the parsed list of statuses to filter by.
 	Statuses []string `json:"statuses,omitempty"`
-	// Search is a case-insensitive substring match on the broadcast name.
+	// Search is a case-insensitive substring match on the broadcast name and
+	// variation template subjects.
 	Search        string `json:"search,omitempty"`
 	Limit         int    `json:"limit,omitempty"`
 	Offset        int    `json:"offset,omitempty"`
 	WithTemplates bool   `json:"with_templates,omitempty"`
+	// Category filters by exact category; "__none__" selects no category.
+	Category string `json:"category,omitempty"`
+	// Tags matches broadcasts carrying ANY of these tags.
+	Tags []string `json:"tags,omitempty"`
+	// Sender filters by the sender a variation effectively sends from.
+	Sender string `json:"sender,omitempty"`
 }
 
 // FromURLParams parses URL query parameters into the request
@@ -1072,6 +1139,20 @@ func (r *GetBroadcastsRequest) FromURLParams(values url.Values) error {
 	}
 
 	r.Search = strings.TrimSpace(values.Get("search"))
+
+	// Category is an exact match; the sentinel value selects broadcasts with no
+	// category at all. It is not length-checked here: it is compared against
+	// stored categories, never stored itself.
+	r.Category = strings.TrimSpace(values.Get("category"))
+
+	// Repeated tags parameter: every tags= value is one tag. Tags are stored trimmed
+	// and lowercase, so the filter is brought to that form (and emptied of blanks and
+	// repeats) — ?tags=VIP finds what was saved as "vip".
+	if tags := NormalizeTags(values["tags"]); len(tags) > 0 {
+		r.Tags = tags
+	}
+
+	r.Sender = strings.TrimSpace(values.Get("sender"))
 
 	if limitStr := values.Get("limit"); limitStr != "" {
 		var err error
