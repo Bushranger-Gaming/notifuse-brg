@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -58,6 +59,53 @@ func (h *InboundWebhookEventHandler) RegisterRoutes(mux *http.ServeMux) {
 
 	// Authenticated endpoints for accessing inbound webhook event data
 	mux.Handle("/api/inboundWebhookEvents.list", requireAuth(http.HandlerFunc(h.handleList)))
+
+	// Authenticated batch ingest of provider delivery events, posted by the sync
+	// job that downloads them for emails sent over our SMTP relay. Same auth as
+	// every other /api endpoint: a console session or a workspace API key.
+	mux.Handle("/api/messages.ingestDeliveryEvents", requireAuth(http.HandlerFunc(h.handleIngestDeliveryEvents)))
+}
+
+// handleIngestDeliveryEvents takes a batch of provider delivery events (up to
+// MaxDeliveryEventsPerBatch) and applies them through the same path a provider
+// webhook takes. The response counts what happened to each event; a partially
+// unmatched batch is still 200.
+func (h *InboundWebhookEventHandler) handleIngestDeliveryEvents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	body, err := readWebhookBody(w, r, maxEmailWebhookBodyBytes)
+	if err != nil {
+		h.logger.WithField("error", err.Error()).Warn("Failed to read delivery event batch")
+		writeWebhookBodyError(w, r, err)
+		return
+	}
+
+	var req domain.IngestDeliveryEventsRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		WriteJSONError(w, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if err := req.Validate(); err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	counts, err := h.service.IngestDeliveryEvents(r.Context(), req.WorkspaceID, req.Events)
+	if err != nil {
+		h.logger.WithField("error", err.Error()).
+			WithField("workspace_id", req.WorkspaceID).
+			Error("Failed to ingest delivery events")
+		if writeServiceError(w, err, "You do not have permission to ingest delivery events") {
+			return
+		}
+		WriteJSONError(w, "Failed to ingest delivery events", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, counts)
 }
 
 // handleIncomingReply handles inbound (reply) messages forwarded by a provider's

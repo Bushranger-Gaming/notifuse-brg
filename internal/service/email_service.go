@@ -628,6 +628,10 @@ func (s *EmailService) SendEmailForTemplate(ctx context.Context, request domain.
 
 	// Convert email options to channel options for storage
 	channelOptions := request.EmailOptions.ToChannelOptions()
+	if channelOptions == nil {
+		channelOptions = &domain.ChannelOptions{}
+	}
+	channelOptions.FromAddress = fromEmail
 
 	// Create message history record, with what the compiled HTML tracks
 	opensTracked, clicksTracked := domain.TrackedFlagsFromSettings(trackingSettings)

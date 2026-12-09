@@ -703,6 +703,7 @@ msgstr "Acción"
 #: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
+#: src/components/deliverability/SuppressedTable.tsx:128
 #: src/pages/BroadcastsPage.tsx:1045
 msgid "Actions"
 msgstr "Acciones"
@@ -1255,7 +1256,7 @@ msgstr "Anotación actualizada"
 
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:109
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:374
-#: src/layouts/WorkspaceLayout.tsx:354
+#: src/layouts/WorkspaceLayout.tsx:356
 #: src/pages/WebAnalyticsPage.tsx:98
 msgid "Annotations"
 msgstr "Anotaciones"
@@ -1734,7 +1735,7 @@ msgid "Automation:"
 msgstr "Automatización:"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
-#: src/layouts/WorkspaceLayout.tsx:428
+#: src/layouts/WorkspaceLayout.tsx:430
 #: src/pages/AutomationsPage.tsx:343
 #: src/services/api/errors.ts:90
 msgid "Automations"
@@ -1965,7 +1966,7 @@ msgstr "Bloques"
 #: src/components/settings/BlogSettings.tsx:259
 #: src/components/settings/PermissionsMatrix.tsx:140
 #: src/components/settings/SettingsSidebar.tsx:121
-#: src/layouts/WorkspaceLayout.tsx:262
+#: src/layouts/WorkspaceLayout.tsx:264
 #: src/services/api/errors.ts:89
 msgid "Blog"
 msgstr "Blog"
@@ -2112,6 +2113,10 @@ msgstr "Tasa de rebote (cambio %)"
 msgid "Bounce Rate (previous)"
 msgstr "Tasa de rebote (anterior)"
 
+#: src/pages/DeliverabilityPage.tsx:93
+msgid "Bounce reason"
+msgstr "Motivo del rechazo"
+
 #: src/components/settings/WebAnalyticsSettings.tsx:274
 msgid "Bounce threshold"
 msgstr "Umbral de rebote"
@@ -2126,11 +2131,12 @@ msgstr "Tipo de rebote"
 
 #: src/components/analytics/EmailMetricsChart.tsx:283
 #: src/components/analytics/EmailMetricsChart.tsx:452
-#: src/components/automations/AutomationStatsDrawer.tsx:207
+#: src/components/automations/AutomationStatsDrawer.tsx:202
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:314
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
+#: src/components/deliverability/SuppressedTable.tsx:99
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2139,6 +2145,10 @@ msgstr "Tipo de rebote"
 #: src/pages/TransactionalNotificationsPage.tsx:251
 msgid "Bounced"
 msgstr "Rebotado"
+
+#: src/pages/DeliverabilityPage.tsx:150
+msgid "Bounced and complained"
+msgstr "Rechazos y quejas"
 
 #: src/components/automations/AddNodeButton.tsx:86
 #: src/components/automations/nodes/StatNode.tsx:85
@@ -2260,7 +2270,7 @@ msgstr "Envío masivo actualizado exitosamente"
 
 #: src/components/analytics/EmailMetricsChart.tsx:298
 #: src/components/settings/PermissionsMatrix.tsx:136
-#: src/layouts/WorkspaceLayout.tsx:402
+#: src/layouts/WorkspaceLayout.tsx:404
 #: src/pages/BroadcastsPage.tsx:1646
 #: src/services/api/errors.ts:85
 msgid "Broadcasts"
@@ -2410,6 +2420,7 @@ msgstr "Campañas"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
+#: src/components/deliverability/SuppressedTable.tsx:141
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2806,7 +2817,7 @@ msgstr "clics"
 
 #: src/components/analytics/EmailMetricsChart.tsx:282
 #: src/components/analytics/EmailMetricsChart.tsx:425
-#: src/components/automations/AutomationStatsDrawer.tsx:186
+#: src/components/automations/AutomationStatsDrawer.tsx:181
 #: src/components/common/MessageStatTiles.tsx:239
 #: src/components/contacts/TrackingConsent.tsx:31
 #: src/components/contacts/TrackingConsent.tsx:197
@@ -2902,7 +2913,7 @@ msgid "Code Editor"
 msgstr "Editor de código"
 
 #: src/components/email_builder/ui/CodePreview.tsx:61
-#: src/layouts/WorkspaceLayout.tsx:574
+#: src/layouts/WorkspaceLayout.tsx:602
 msgid "Collapse"
 msgstr "Contraer"
 
@@ -2989,6 +3000,7 @@ msgstr "Queja de correo"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
+#: src/components/deliverability/SuppressedTable.tsx:101
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3002,8 +3014,13 @@ msgstr "queja"
 
 #: src/components/timeline/ContactTimeline.tsx:716
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:77
+#: src/pages/DeliverabilityPage.tsx:84
 msgid "Complaint"
 msgstr "Queja"
+
+#: src/pages/DeliverabilityPage.tsx:85
+msgid "Complaint rate"
+msgstr "Tasa de quejas"
 
 #: src/components/analytics/EmailMetricsChart.tsx:284
 #: src/components/analytics/EmailMetricsChart.tsx:479
@@ -3271,6 +3288,10 @@ msgstr "El contacto no está suscrito a esta lista"
 msgid "Contact property"
 msgstr "Propiedad del contacto"
 
+#: src/components/deliverability/SuppressedTable.tsx:68
+msgid "Contact re-enabled"
+msgstr "Contacto reactivado"
+
 #: src/components/automations/config/TriggerConfigForm.tsx:395
 msgid "Contact re-enters each time the event occurs"
 msgstr "El contacto vuelve a entrar cada vez que ocurre el evento"
@@ -3288,7 +3309,7 @@ msgid "Contact updated successfully"
 msgstr "Contacto actualizado exitosamente"
 
 #: src/components/settings/PermissionsMatrix.tsx:133
-#: src/layouts/WorkspaceLayout.tsx:383
+#: src/layouts/WorkspaceLayout.tsx:385
 #: src/pages/ContactsPage.tsx:1292
 #: src/services/api/errors.ts:82
 msgid "Contacts"
@@ -3343,7 +3364,7 @@ msgstr "Relleno del contenedor"
 msgid "contains"
 msgstr "contiene"
 
-#: src/layouts/WorkspaceLayout.tsx:464
+#: src/layouts/WorkspaceLayout.tsx:466
 msgid "Content"
 msgstr "Contenido"
 
@@ -3458,7 +3479,7 @@ msgstr "No se pudieron cargar los objetivos"
 msgid "Could not load the latest version. Please try again."
 msgstr "No se pudo cargar la última versión. Inténtalo de nuevo."
 
-#: src/components/automations/AutomationStatsDrawer.tsx:244
+#: src/components/automations/AutomationStatsDrawer.tsx:239
 msgid "Could not load the stats for this flow"
 msgstr "No se pudieron cargar las estadísticas de este flujo"
 
@@ -3482,6 +3503,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
+#: src/pages/DeliverabilityPage.tsx:94
 msgid "Count"
 msgstr "Recuento"
 
@@ -4170,14 +4192,22 @@ msgstr "Campos de cadena personalizados"
 msgid "Daily"
 msgstr "Diario"
 
+#: src/pages/DeliverabilityPage.tsx:102
+msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
+msgstr "Resultados diarios de entrega y los contactos suprimidos por rechazos y quejas"
+
+#: src/pages/DeliverabilityPage.tsx:120
+msgid "Daily outcomes"
+msgstr "Resultados diarios"
+
 #: src/components/settings/BlogSettings.tsx:477
 #: src/components/settings/DeleteWorkspace.tsx:45
 #: src/components/settings/SettingsSidebar.tsx:169
 msgid "Danger Zone"
 msgstr "Zona de peligro"
 
-#: src/layouts/WorkspaceLayout.tsx:284
-#: src/layouts/WorkspaceLayout.tsx:302
+#: src/layouts/WorkspaceLayout.tsx:286
+#: src/layouts/WorkspaceLayout.tsx:304
 #: src/pages/AnalyticsPage.tsx:77
 #: src/pages/WebAnalyticsLivePage.tsx:126
 msgid "Dashboard"
@@ -4190,10 +4220,15 @@ msgstr "Discontinuo"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
+#: src/components/deliverability/SuppressedTable.tsx:120
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
 msgstr "Fecha"
+
+#: src/pages/DeliverabilityPage.tsx:76
+msgid "Date (UTC)"
+msgstr "Fecha (UTC)"
 
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:146
 msgid "Date is required"
@@ -4563,6 +4598,11 @@ msgstr "Al eliminarla se revoca la clave API que creó esta conexión, así que 
 msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switched on in Zapier and reports no error — it simply stops receiving events."
 msgstr "Si eliminas este webhook, el Zap que lo creó dejará de funcionar. El Zap seguirá activado en Zapier y no informará de ningún error: simplemente dejará de recibir eventos."
 
+#: src/layouts/WorkspaceLayout.tsx:500
+#: src/pages/DeliverabilityPage.tsx:100
+msgid "Deliverability"
+msgstr "Entregabilidad"
+
 #: src/components/settings/Integrations.tsx:263
 #: src/components/timeline/ContactTimeline.tsx:636
 msgid "delivered"
@@ -4579,9 +4619,14 @@ msgstr "entregado"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
+#: src/pages/DeliverabilityPage.tsx:78
 #: src/pages/TransactionalNotificationsPage.tsx:217
 msgid "Delivered"
 msgstr "Entregado"
+
+#: src/pages/DeliverabilityPage.tsx:79
+msgid "Delivered rate"
+msgstr "Tasa de entrega"
 
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:88
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:251
@@ -4784,7 +4829,7 @@ msgstr "¿Quieres eliminar permanentemente este archivo de tu almacenamiento?"
 msgid "Do you want to send \"{0}\" immediately or schedule it for later?"
 msgstr "¿Quieres enviar \"{0}\" inmediatamente o programarlo para más tarde?"
 
-#: src/layouts/WorkspaceLayout.tsx:655
+#: src/layouts/WorkspaceLayout.tsx:683
 msgid "Documentation"
 msgstr "Documentación"
 
@@ -5214,6 +5259,7 @@ msgstr "correo electrónico"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
+#: src/components/deliverability/SuppressedTable.tsx:79
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -5324,11 +5370,11 @@ msgstr "Configuración de proveedor de correo necesaria"
 msgid "Email Provider Required"
 msgstr "Proveedor de correo requerido"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:150
+#: src/components/automations/AutomationStatsDrawer.tsx:145
 msgid "Email step"
 msgstr "Paso de correo"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:260
+#: src/components/automations/AutomationStatsDrawer.tsx:255
 msgid "Email steps"
 msgstr "Pasos de correo"
 
@@ -5921,7 +5967,7 @@ msgid "Expires:"
 msgstr "Expira:"
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:371
-#: src/layouts/WorkspaceLayout.tsx:321
+#: src/layouts/WorkspaceLayout.tsx:323
 #: src/pages/WebAnalyticsPage.tsx:95
 msgid "Explore"
 msgstr "Explorar"
@@ -5993,7 +6039,7 @@ msgstr "fallido"
 #: src/components/analytics/EmailMetricsChart.tsx:286
 #: src/components/analytics/EmailMetricsChart.tsx:533
 #: src/components/automations/AutomationCard.tsx:281
-#: src/components/automations/AutomationStatsDrawer.tsx:197
+#: src/components/automations/AutomationStatsDrawer.tsx:192
 #: src/components/automations/nodes/StatNode.tsx:141
 #: src/components/automations/nodes/StatNode.tsx:203
 #: src/components/automations/nodes/StatNode.tsx:362
@@ -6020,7 +6066,7 @@ msgstr "Fallido"
 msgid "Failed journeys"
 msgstr "Recorridos fallidos"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:196
+#: src/components/automations/AutomationStatsDrawer.tsx:191
 msgid "Failed message sends, not failed contact journeys"
 msgstr "Envíos de correo fallidos, no recorridos de contactos fallidos"
 
@@ -6298,6 +6344,10 @@ msgstr "Error al publicar entrada"
 msgid "Failed to publish theme"
 msgstr "Error al publicar tema"
 
+#: src/components/deliverability/SuppressedTable.tsx:71
+msgid "Failed to re-enable the contact"
+msgstr "No se pudo reactivar el contacto"
+
 #: src/components/email_builder/MjmlCodeEditor.tsx:571
 #: src/components/templates/ImportExportButton.tsx:197
 msgid "Failed to read the file"
@@ -6527,7 +6577,7 @@ msgstr "Error al actualizar la configuración de analíticas web"
 msgid "Failed to update workspace settings"
 msgstr "Error al actualizar configuración del espacio de trabajo"
 
-#: src/layouts/WorkspaceLayout.tsx:237
+#: src/layouts/WorkspaceLayout.tsx:239
 msgid "Failed to update workspace settings: {errorMessage}"
 msgstr "Error al actualizar configuración del espacio de trabajo: {errorMessage}"
 
@@ -6609,7 +6659,7 @@ msgid "File is too large. Maximum size is 1MB."
 msgstr "El archivo es demasiado grande. El tamaño máximo es 1 MB."
 
 #: src/components/file_manager/context.tsx:155
-#: src/layouts/WorkspaceLayout.tsx:270
+#: src/layouts/WorkspaceLayout.tsx:272
 #: src/pages/FileManagerPage.tsx:119
 msgid "File Manager"
 msgstr "Administrador de archivos"
@@ -6672,7 +6722,7 @@ msgstr "Filtrar por una propiedad del evento"
 
 #: src/components/messages/MessageHistoryTab.tsx:573
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:373
-#: src/layouts/WorkspaceLayout.tsx:343
+#: src/layouts/WorkspaceLayout.tsx:345
 #: src/pages/WebAnalyticsPage.tsx:97
 msgid "Filters"
 msgstr "Filtros"
@@ -7043,7 +7093,7 @@ msgstr "Objetivo:"
 #: src/components/web_analytics/tabs/DashboardTab.tsx:246
 #: src/components/web_analytics/tabs/DashboardTab.tsx:256
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:372
-#: src/layouts/WorkspaceLayout.tsx:332
+#: src/layouts/WorkspaceLayout.tsx:334
 #: src/pages/WebAnalyticsPage.tsx:96
 msgid "Goals"
 msgstr "Objetivos"
@@ -7104,6 +7154,14 @@ msgstr "Agrupar por categoría"
 msgid "happened"
 msgstr "ocurrió"
 
+#: src/pages/DeliverabilityPage.tsx:80
+msgid "Hard bounce"
+msgstr "Rechazo permanente"
+
+#: src/pages/DeliverabilityPage.tsx:81
+msgid "Hard bounce rate"
+msgstr "Tasa de rechazo permanente"
+
 #: src/components/segment/form_leaf.tsx:750
 #: src/components/segment/input.tsx:636
 msgid "has"
@@ -7156,7 +7214,7 @@ msgstr "Alto"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:720
 #: src/components/templates/CreateTemplateDrawer.tsx:155
-#: src/layouts/WorkspaceLayout.tsx:681
+#: src/layouts/WorkspaceLayout.tsx:709
 msgid "Help"
 msgstr "Ayuda"
 
@@ -8199,6 +8257,7 @@ msgstr "Bloque Liquid - Haz clic para añadir contenido MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:542
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
+#: src/components/deliverability/SuppressedTable.tsx:85
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8347,7 +8406,7 @@ msgstr "Lista:"
 
 #: src/components/analytics/NewContactsTable.tsx:73
 #: src/components/settings/PermissionsMatrix.tsx:134
-#: src/layouts/WorkspaceLayout.tsx:393
+#: src/layouts/WorkspaceLayout.tsx:395
 #: src/pages/ContactsPage.tsx:472
 #: src/pages/ContactsPage.tsx:625
 #: src/pages/ListsPage.tsx:224
@@ -8367,7 +8426,7 @@ msgstr "La escritura de Listas concede también la escritura de contactos. Suscr
 #: src/components/automations/AutomationsTable.tsx:140
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
-#: src/layouts/WorkspaceLayout.tsx:310
+#: src/layouts/WorkspaceLayout.tsx:312
 #: src/pages/AutomationsPage.tsx:387
 msgid "Live"
 msgstr "En vivo"
@@ -8380,6 +8439,10 @@ msgstr "LLM"
 #: src/components/settings/Integrations.tsx:927
 msgid "LLM integration saved successfully"
 msgstr "Integración LLM guardada exitosamente"
+
+#: src/components/deliverability/SuppressedTable.tsx:191
+msgid "Load more"
+msgstr "Cargar más"
 
 #: src/components/messages/MessageHistoryTable.tsx:511
 #: src/components/settings/audit_logs/AuditLogTable.tsx:307
@@ -8451,6 +8514,7 @@ msgstr ""
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
+#: src/pages/DeliverabilityPage.tsx:89
 #: src/pages/ListsPage.tsx:218
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:203
@@ -8475,11 +8539,11 @@ msgstr "Vista previa del logotipo"
 msgid "Logo URL"
 msgstr "URL del logotipo"
 
-#: src/layouts/WorkspaceLayout.tsx:693
+#: src/layouts/WorkspaceLayout.tsx:721
 msgid "Logout"
 msgstr "Cerrar sesión"
 
-#: src/layouts/WorkspaceLayout.tsx:472
+#: src/layouts/WorkspaceLayout.tsx:474
 #: src/pages/LogsPage.tsx:95
 msgid "Logs"
 msgstr "Registros"
@@ -9060,7 +9124,7 @@ msgstr "Nuevo tema"
 msgid "New Window"
 msgstr "Nueva ventana"
 
-#: src/layouts/WorkspaceLayout.tsx:633
+#: src/layouts/WorkspaceLayout.tsx:661
 #: src/pages/CreateWorkspacePage.tsx:108
 msgid "New workspace"
 msgstr "Nuevo espacio de trabajo"
@@ -9341,7 +9405,7 @@ msgstr "No hay elementos seleccionados"
 msgid "No licence — Community"
 msgstr ""
 
-#: src/components/automations/AutomationStatsDrawer.tsx:71
+#: src/components/automations/AutomationStatsDrawer.tsx:66
 msgid "No link clicks recorded for this step yet"
 msgstr "Aún no hay clics en enlaces registrados para este paso"
 
@@ -9374,8 +9438,8 @@ msgstr "No se encontraron miembros"
 msgid "No messages found"
 msgstr "No se encontraron mensajes"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:256
-#: src/components/automations/AutomationStatsDrawer.tsx:271
+#: src/components/automations/AutomationStatsDrawer.tsx:251
+#: src/components/automations/AutomationStatsDrawer.tsx:266
 msgid "No messages sent for this flow yet"
 msgstr "Aún no se han enviado mensajes para este flujo"
 
@@ -9771,7 +9835,7 @@ msgid "Occurred:"
 msgstr "Ocurrió:"
 
 #. placeholder {0}: described.tracked
-#: src/components/automations/AutomationStatsDrawer.tsx:142
+#: src/components/automations/AutomationStatsDrawer.tsx:137
 msgid "of {0} tracked"
 msgstr "de {0} con seguimiento"
 
@@ -9851,6 +9915,10 @@ msgstr "Inscribir solo a los contactos que cumplan estas condiciones."
 #: src/components/settings/WebAnalyticsSettings.tsx:323
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
+
+#: src/components/deliverability/SuppressedTable.tsx:157
+msgid "Only hard bounces can be re-enabled"
+msgstr "Solo los rechazos permanentes se pueden reactivar"
 
 #: src/components/file_manager/fileManager.tsx:1046
 msgid "Only lowercase alphanumeric characters, underscore, and dash are allowed."
@@ -9948,7 +10016,7 @@ msgstr "aperturas"
 
 #: src/components/analytics/EmailMetricsChart.tsx:281
 #: src/components/analytics/EmailMetricsChart.tsx:393
-#: src/components/automations/AutomationStatsDrawer.tsx:179
+#: src/components/automations/AutomationStatsDrawer.tsx:174
 #: src/components/common/MessageStatTiles.tsx:204
 #: src/components/contacts/TrackingConsent.tsx:28
 #: src/components/contacts/TrackingConsent.tsx:187
@@ -10240,7 +10308,7 @@ msgstr "Confirmación pendiente"
 msgid "Pending invitations"
 msgstr "Invitaciones pendientes"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:61
+#: src/components/automations/AutomationStatsDrawer.tsx:56
 #: src/components/broadcasts/BroadcastLinkStats.tsx:47
 msgid "Per-link click data is not available."
 msgstr "Los datos de clics por enlace no están disponibles."
@@ -11032,6 +11100,19 @@ msgstr "JSON sin procesar"
 msgid "Raw Payload:"
 msgstr "Payload sin procesar:"
 
+#: src/components/deliverability/SuppressedTable.tsx:140
+#: src/components/deliverability/SuppressedTable.tsx:149
+msgid "Re-enable"
+msgstr "Reactivar"
+
+#: src/components/deliverability/SuppressedTable.tsx:138
+msgid "Re-enable this contact?"
+msgstr "¿Reactivar este contacto?"
+
+#: src/components/deliverability/SuppressedTable.tsx:156
+msgid "Re-enabling needs write access to lists and contacts"
+msgstr "Para reactivar se necesita acceso de escritura a listas y contactos"
+
 #: src/components/settings/Integrations.tsx:332
 msgid "Re-register"
 msgstr "Volver a registrar"
@@ -11197,6 +11278,10 @@ msgstr "Listo para enviar"
 #: src/components/contacts/SegmentsFilter.tsx:53
 msgid "Ready to use"
 msgstr "Listo para usar"
+
+#: src/components/deliverability/SuppressedTable.tsx:113
+msgid "Reason"
+msgstr "Motivo"
 
 #: src/pages/BroadcastsPage.tsx:1232
 msgid "Reason:"
@@ -11542,7 +11627,7 @@ msgstr "Responder a"
 msgid "Report — {dimensions}"
 msgstr "Informe — {dimensions}"
 
-#: src/layouts/WorkspaceLayout.tsx:668
+#: src/layouts/WorkspaceLayout.tsx:696
 msgid "Report An Issue"
 msgstr "Reportar un problema"
 
@@ -12058,6 +12143,10 @@ msgstr "Buscar"
 msgid "Search automations"
 msgstr "Buscar automatizaciones"
 
+#: src/components/deliverability/SuppressedTable.tsx:170
+msgid "Search by email"
+msgstr "Buscar por correo electrónico"
+
 #: src/pages/BroadcastsPage.tsx:1688
 #: src/pages/TemplatesPage.tsx:435
 msgid "Search by name"
@@ -12520,7 +12609,7 @@ msgstr "Selecciona a qué segmento aplica este disparador"
 msgid "Select Winner"
 msgstr "Seleccionar ganador"
 
-#: src/layouts/WorkspaceLayout.tsx:600
+#: src/layouts/WorkspaceLayout.tsx:628
 #: src/pages/DashboardPage.tsx:32
 msgid "Select workspace"
 msgstr "Seleccionar espacio de trabajo"
@@ -12678,12 +12767,13 @@ msgstr "enviado"
 
 #: src/components/analytics/EmailMetricsChart.tsx:279
 #: src/components/analytics/EmailMetricsChart.tsx:334
-#: src/components/automations/AutomationStatsDrawer.tsx:171
+#: src/components/automations/AutomationStatsDrawer.tsx:166
 #: src/components/common/MessageStatTiles.tsx:131
 #: src/components/messages/MessageHistoryTab.tsx:99
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1682
+#: src/pages/DeliverabilityPage.tsx:77
 #: src/pages/TransactionalNotificationsPage.tsx:200
 msgid "Sent"
 msgstr "Enviado"
@@ -12918,7 +13008,7 @@ msgid "Setting up..."
 msgstr "Configurando..."
 
 #: src/components/settings/SettingsSidebar.tsx:175
-#: src/layouts/WorkspaceLayout.tsx:481
+#: src/layouts/WorkspaceLayout.tsx:509
 msgid "Settings"
 msgstr "Configuración"
 
@@ -13206,6 +13296,14 @@ msgstr "URL de imagen para compartir en redes sociales"
 msgid "Social Share Title"
 msgstr "Título para compartir en redes sociales"
 
+#: src/pages/DeliverabilityPage.tsx:82
+msgid "Soft bounce"
+msgstr "Rechazo temporal"
+
+#: src/pages/DeliverabilityPage.tsx:83
+msgid "Soft bounce rate"
+msgstr "Tasa de rechazo temporal"
+
 #: src/components/email_builder/blocks/MjDividerBlock.tsx:61
 #: src/components/email_builder/ui/BorderInput.tsx:56
 msgid "Solid"
@@ -13343,7 +13441,7 @@ msgid "Stats"
 msgstr "Estadísticas"
 
 #. placeholder {0}: automation?.name || ''
-#: src/components/automations/AutomationStatsDrawer.tsx:231
+#: src/components/automations/AutomationStatsDrawer.tsx:226
 msgid "Stats — {0}"
 msgstr "Estadísticas — {0}"
 
@@ -13351,6 +13449,7 @@ msgstr "Estadísticas — {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
+#: src/components/deliverability/SuppressedTable.tsx:92
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13584,6 +13683,10 @@ msgstr "Idiomas admitidos"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Soporta reply_to, cc, bcc y adjuntos"
 
+#: src/pages/DeliverabilityPage.tsx:145
+msgid "Suppressed contacts"
+msgstr "Contactos suprimidos"
+
 #: src/components/templates/CreateTemplateDrawer.tsx:1294
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Cambia al modo Vista previa para ver cómo se verá tu correo para los destinatarios. Esto muestra la versión final renderizada con todos los estilos aplicados."
@@ -13794,7 +13897,7 @@ msgid "Template:"
 msgstr "Plantilla:"
 
 #: src/components/settings/PermissionsMatrix.tsx:135
-#: src/layouts/WorkspaceLayout.tsx:251
+#: src/layouts/WorkspaceLayout.tsx:253
 #: src/pages/TemplatesPage.tsx:404
 #: src/services/api/errors.ts:84
 msgid "Templates"
@@ -14019,6 +14122,10 @@ msgstr "El envío masivo dejará de enviar y puede reanudarse más tarde."
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
 msgstr "El periodo de comparación como columnas adicionales"
+
+#: src/components/deliverability/SuppressedTable.tsx:69
+#~ msgid "The contact is no longer on this list"
+#~ msgstr "El contacto ya no está en esta lista"
 
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:427
 msgid "The CSV file appears to be empty or invalid."
@@ -14267,6 +14374,10 @@ msgstr "Estos parámetros se añaden automáticamente a la URL del envío masivo
 #: src/pages/BroadcastsPage.tsx:713
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "Se les enviará el mismo correo otra vez. Corrige primero lo que el proveedor rechazó o volverá a fallar."
+
+#: src/components/deliverability/SuppressedTable.tsx:139
+msgid "They will receive emails on this list again."
+msgstr "Volverán a recibir correos electrónicos de esta lista."
 
 #: src/components/ai-assistant/AIAssistantChat.tsx:312
 msgid "Thinking"
@@ -14819,6 +14930,10 @@ msgstr "Texto de información"
 msgid "Top"
 msgstr "Superior"
 
+#: src/pages/DeliverabilityPage.tsx:133
+msgid "Top bounce reasons"
+msgstr "Principales motivos de rechazo"
+
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:191
 #: src/components/web_analytics/tabs/DashboardTab.tsx:185
 msgid "Top Campaigns"
@@ -14938,7 +15053,7 @@ msgstr "Tráfico que ninguna regla de filtro ha clasificado"
 #: src/components/analytics/EmailMetricsChart.tsx:299
 #: src/components/settings/PermissionsMatrix.tsx:137
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:413
-#: src/layouts/WorkspaceLayout.tsx:440
+#: src/layouts/WorkspaceLayout.tsx:442
 #: src/pages/TemplatesPage.tsx:126
 #: src/services/api/errors.ts:86
 msgid "Transactional"
@@ -15131,7 +15246,7 @@ msgstr "Desconocido"
 msgid "Unknown date"
 msgstr "Fecha desconocida"
 
-#: src/layouts/WorkspaceLayout.tsx:236
+#: src/layouts/WorkspaceLayout.tsx:238
 msgid "Unknown error"
 msgstr "Error desconocido"
 
@@ -15198,7 +15313,7 @@ msgid "Unsub"
 msgstr "Baja"
 
 #: src/components/analytics/EmailMetricsChart.tsx:506
-#: src/components/automations/AutomationStatsDrawer.tsx:220
+#: src/components/automations/AutomationStatsDrawer.tsx:215
 #: src/components/common/MessageStatTiles.tsx:382
 msgid "Unsub."
 msgstr "Baja."
@@ -15223,12 +15338,14 @@ msgstr "Cancelar suscripción de lista"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
+#: src/components/deliverability/SuppressedTable.tsx:103
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
+#: src/pages/DeliverabilityPage.tsx:155
 msgid "Unsubscribed"
 msgstr "Cancelado suscripción"
 
@@ -15729,7 +15846,7 @@ msgstr "Detectaremos y usaremos automáticamente el favicon de tu sitio web"
 #: src/components/settings/WebAnalyticsSettings.tsx:242
 #: src/components/settings/WebAnalyticsSettings.tsx:291
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:370
-#: src/layouts/WorkspaceLayout.tsx:293
+#: src/layouts/WorkspaceLayout.tsx:295
 #: src/pages/BroadcastsPage.tsx:1247
 #: src/pages/WebAnalyticsPage.tsx:94
 #: src/services/api/errors.ts:92
@@ -16109,14 +16226,14 @@ msgstr "El nombre del espacio de trabajo debe tener al menos 3 caracteres"
 msgid "Workspace name must be at most {WORKSPACE_NAME_MAX_LENGTH} characters long"
 msgstr "El nombre del espacio de trabajo debe tener como máximo {WORKSPACE_NAME_MAX_LENGTH} caracteres"
 
-#: src/layouts/WorkspaceLayout.tsx:215
+#: src/layouts/WorkspaceLayout.tsx:217
 #: src/pages/AnalyticsPage.tsx:68
 #: src/pages/FileManagerPage.tsx:56
 msgid "Workspace not found"
 msgstr "Espacio de trabajo no encontrado"
 
 #: src/components/settings/GeneralSettings.tsx:117
-#: src/layouts/WorkspaceLayout.tsx:233
+#: src/layouts/WorkspaceLayout.tsx:235
 msgid "Workspace settings updated successfully"
 msgstr "Configuración del espacio de trabajo actualizada exitosamente"
 

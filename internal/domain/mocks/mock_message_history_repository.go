@@ -64,6 +64,21 @@ func (mr *MockMessageHistoryRepositoryMockRecorder) DeleteForEmail(arg0, arg1, a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteForEmail", reflect.TypeOf((*MockMessageHistoryRepository)(nil).DeleteForEmail), arg0, arg1, arg2)
 }
 
+// FindRecentMessagesSentToBatch mocks base method.
+func (m *MockMessageHistoryRepository) FindRecentMessagesSentToBatch(arg0 context.Context, arg1 string, arg2 []domain.MessageWindowLookup, arg3 time.Duration, arg4 int) ([][]*domain.MessageHistory, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindRecentMessagesSentToBatch", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].([][]*domain.MessageHistory)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindRecentMessagesSentToBatch indicates an expected call of FindRecentMessagesSentToBatch.
+func (mr *MockMessageHistoryRepositoryMockRecorder) FindRecentMessagesSentToBatch(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindRecentMessagesSentToBatch", reflect.TypeOf((*MockMessageHistoryRepository)(nil).FindRecentMessagesSentToBatch), arg0, arg1, arg2, arg3, arg4)
+}
+
 // GetAutomationLinkStats mocks base method.
 func (m *MockMessageHistoryRepository) GetAutomationLinkStats(arg0 context.Context, arg1, arg2, arg3 string, arg4, arg5 *time.Time) ([]domain.LinkClickStats, error) {
 	m.ctrl.T.Helper()

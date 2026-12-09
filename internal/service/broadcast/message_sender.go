@@ -733,6 +733,12 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 
 		now := time.Now().UTC()
 		listID := broadcast.Audience.List
+		fromAddress := ""
+		if emailContent := templates[templateID].ResolveEmailContent(contactLanguage, workspaceDefaultLanguage); emailContent != nil {
+			if resolvedSender, resolveErr := emailProvider.ResolveSender(broadcast.SenderIDForTemplate(templateID), emailContent.SenderID); resolveErr == nil {
+				fromAddress = resolvedSender.Email
+			}
+		}
 		message := &domain.MessageHistory{
 			ID:              messageID,
 			ContactEmail:    contact.Email,
@@ -744,9 +750,10 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 			MessageData: domain.MessageData{
 				Data: recipientData,
 			},
-			SentAt:    now,
-			CreatedAt: now,
-			UpdatedAt: now,
+			ChannelOptions: &domain.ChannelOptions{FromAddress: fromAddress},
+			SentAt:         now,
+			CreatedAt:      now,
+			UpdatedAt:      now,
 		}
 		message.OpensTracked, message.ClicksTracked = decision.TrackedFlags()
 

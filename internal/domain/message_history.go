@@ -43,6 +43,7 @@ type MessageEventUpdate struct {
 // This structure allows future extension for SMS/push without breaking changes
 type ChannelOptions struct {
 	// Email-specific options
+	FromAddress    string   `json:"from_address,omitempty"`
 	FromName       *string  `json:"from_name,omitempty"`
 	Subject        *string  `json:"subject,omitempty"`
 	SubjectPreview *string  `json:"subject_preview,omitempty"`
@@ -164,6 +165,16 @@ type LinkClickStats struct {
 	UniqueClicks int64  `json:"unique_clicks"` // messages that clicked this URL at least once
 }
 
+// MessageWindowLookup pairs the address a delivery event reports with the
+// moment it happened: the window of the messages that may match it ends there.
+// SentFrom, when set, restricts the window to messages sent from that address
+// (compared case-insensitively); empty reads every sender's messages.
+type MessageWindowLookup struct {
+	Email    string
+	NotAfter time.Time
+	SentFrom string
+}
+
 // AutomationStepStats aggregates the messages one email step of an automation sent.
 // message_history records no node id (node executions live in their own table,
 // unlinked to messages), so the step is the template: each email step sends its
@@ -253,6 +264,16 @@ type MessageHistoryRepository interface {
 	// to. Ids that name no message are absent from the map, as are the messages whose
 	// address an erasure redacted: they name no one.
 	GetRecipients(ctx context.Context, workspaceID string, ids []string) (map[string]string, error)
+
+	// FindRecentMessagesSentToBatch resolves, for a whole batch of delivery
+	// events at once, up to limit messages sent to each lookup's address inside
+	// the window ending at its moment, newest first, in the lookups' order (an
+	// empty slice for a lookup nothing matches). The address is compared as
+	// stored — contacts are normalized to lowercase on write — with the
+	// lookup's address lowercased, so the index on contact_email serves the
+	// query. Only id, contact_email, sent_at and channel_options.from_address
+	// are populated; the message data stays unread, so no secret key is needed.
+	FindRecentMessagesSentToBatch(ctx context.Context, workspaceID string, lookups []MessageWindowLookup, window time.Duration, limit int) ([][]*MessageHistory, error)
 
 	// DeleteForEmail deletes all message history records for a specific email
 	DeleteForEmail(ctx context.Context, workspaceID, email string) error

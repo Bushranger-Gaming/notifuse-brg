@@ -1398,6 +1398,7 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+	message.ChannelOptions = &domain.ChannelOptions{FromAddress: emailSender.Email}
 	message.OpensTracked, message.ClicksTracked = decision.TrackedFlags()
 
 	// Record message in history
