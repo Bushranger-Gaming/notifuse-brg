@@ -346,12 +346,19 @@ func (t *DestinationThrottle) Blocked(integrationID string, policy *destinationP
 	return blocked, len(blocked) == len(domain.DestinationGroups)
 }
 
-// Remove forgets an integration's reservations.
-func (t *DestinationThrottle) Remove(integrationID string) {
+// Sweep forgets the buckets with nothing left in their window. A bucket is emptied when its
+// integration is asked for a place, which an integration that was deleted, or whose throttle
+// was switched off, never is again: left alone they would stay in memory for as long as the
+// process runs. They go once their last send is a window old, which is as soon as nothing
+// about them can matter.
+func (t *DestinationThrottle) Sweep() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for id := range t.buckets {
-		if id.integrationID == integrationID {
+
+	now := t.now()
+	for id, bucket := range t.buckets {
+		n := len(bucket.slots)
+		if n == 0 || !bucket.slots[n-1].at.Add(bucket.window).After(now) {
 			delete(t.buckets, id)
 		}
 	}

@@ -383,6 +383,9 @@ func (w *EmailQueueWorker) processLoop() {
 // returns once every workspace it started is done, including after a stop, so no send
 // it started outlives it.
 func (w *EmailQueueWorker) processAllWorkspaces() {
+	// Windows of integrations that no lane asks about any more would otherwise stay.
+	w.destThrottle.Sweep()
+
 	// Get list of all workspaces
 	workspaces, err := w.workspaceRepo.List(w.ctx)
 	if err != nil {

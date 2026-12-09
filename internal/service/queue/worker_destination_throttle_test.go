@@ -461,6 +461,29 @@ func countDomain(emails []string, mailDomain string) int {
 	return n
 }
 
+// The windows of an integration that is gone, or whose throttle was switched off, are
+// forgotten once they have run out: the lanes no longer ask about them.
+func TestEmailQueueWorker_ForgetsTheWindowsOfIntegrationsNoLaneAsksAbout(t *testing.T) {
+	l := newThrottleLane(t, batchOf(10), 0)
+	clock := l.clock
+	l.workspaceRepo.EXPECT().List(gomock.Any()).
+		Return([]*domain.Workspace{throttledWorkspace(6000, nil)}, nil).AnyTimes()
+
+	// What an integration deleted since, and one whose throttle was switched off, left behind.
+	gone := destinationPolicyFor(&throttledWorkspace(6000, enabledThrottle(true, 5, 300, false)).Integrations[0].EmailProvider, 6000, clock.Now())
+	for _, key := range []string{"ws-1/deleted", "ws-1/intg-1", "ws-2/other"} {
+		_, ok := l.w.destThrottle.Reserve(key, gone, domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok)
+	}
+
+	within(t, 10*time.Second, l.w.processAllWorkspaces)
+	assert.Len(t, l.w.destThrottle.buckets, 3, "still inside their window")
+
+	clock.Advance(301 * time.Second)
+	within(t, 10*time.Second, l.w.processAllWorkspaces)
+	assert.Empty(t, l.w.destThrottle.buckets)
+}
+
 // A place in the throttle is held for an email, and given back when the email is not sent.
 func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *testing.T) {
 	const key = "ws-1/intg-1"

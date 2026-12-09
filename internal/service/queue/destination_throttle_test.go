@@ -638,18 +638,68 @@ func TestDestinationThrottle_Blocked(t *testing.T) {
 	})
 }
 
-func TestDestinationThrottle_Remove(t *testing.T) {
-	th, clock := clockedThrottle(0)
-	policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 300, false)), 60, clock.Now())
-	_, ok := th.Reserve("ws-1/intg-1", policy, domain.DestinationGroupGmail, clock.Now())
-	require.True(t, ok)
-	_, ok = th.Reserve("ws-1/intg-2", policy, domain.DestinationGroupGmail, clock.Now())
-	require.True(t, ok)
+func TestDestinationThrottle_Sweep(t *testing.T) {
+	policyAt := func(clock *fakeClock, windowSeconds int) *destinationPolicy {
+		return policyOf(t, providerWithThrottle(enabledThrottle(true, 1, windowSeconds, false)), 60, clock.Now())
+	}
 
-	th.Remove("ws-1/intg-1")
+	t.Run("forgets the windows nothing is left in, whatever integration they were of", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyAt(clock, 60)
+		for _, key := range []string{"ws-1/deleted", "ws-1/switched-off", "ws-2/other"} {
+			_, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, clock.Now())
+			require.True(t, ok)
+		}
+		require.Len(t, th.buckets, 3)
 
-	_, ok = th.Reserve("ws-1/intg-1", policy, domain.DestinationGroupGmail, clock.Now())
-	assert.True(t, ok, "its window is forgotten")
-	_, ok = th.Reserve("ws-1/intg-2", policy, domain.DestinationGroupGmail, clock.Now())
-	assert.False(t, ok, "the other keeps its own")
+		clock.Advance(61 * time.Second)
+		th.Sweep()
+
+		assert.Empty(t, th.buckets, "no lane asked about them, and none had to")
+	})
+
+	t.Run("keeps a window until its last send is a window old", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyAt(clock, 300)
+		_, ok := th.Reserve("ws-1/intg-1", policy, domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok)
+
+		clock.Advance(299 * time.Second)
+		th.Sweep()
+		require.Len(t, th.buckets, 1, "a minute short of its window")
+		_, ok = th.Reserve("ws-1/intg-1", policy, domain.DestinationGroupGmail, clock.Now())
+		assert.False(t, ok, "and still counting")
+
+		clock.Advance(time.Second)
+		th.Sweep()
+		assert.Empty(t, th.buckets)
+	})
+
+	t.Run("keeps a window with a send still to go, and a window each bucket has of its own", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		short := policyAt(clock, 60)
+		long := policyAt(clock, 3600)
+		_, ok := th.Reserve("ws-1/short", short, domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok)
+		_, ok = th.Reserve("ws-1/long", long, domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok)
+		// A second place a window ahead: the send is not made yet.
+		_, ok = th.Reserve("ws-1/ahead", short, domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok)
+		_, ok = th.Reserve("ws-1/ahead", short, domain.DestinationGroupGmail, clock.Now().Add(time.Hour))
+		require.True(t, ok)
+
+		clock.Advance(90 * time.Second)
+		th.Sweep()
+
+		assert.NotContains(t, th.buckets, destBucketID{"ws-1/short", "gmail"})
+		assert.Contains(t, th.buckets, destBucketID{"ws-1/long", "gmail"})
+		assert.Contains(t, th.buckets, destBucketID{"ws-1/ahead", "gmail"})
+	})
+
+	t.Run("an empty throttle sweeps to an empty throttle", func(t *testing.T) {
+		th, _ := clockedThrottle(0)
+		th.Sweep()
+		assert.Empty(t, th.buckets)
+	})
 }
