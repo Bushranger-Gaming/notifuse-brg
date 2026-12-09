@@ -143,6 +143,20 @@ func TestBlockedSenderWarning_QueueSender(t *testing.T) {
 		assert.Equal(t, "broadcast-2", warnings[0].fields["broadcast_id"])
 	})
 
+	t.Run("the same broadcast id in another workspace is warned about again", func(t *testing.T) {
+		before := len(log.recorded())
+		broadcast := &domain.Broadcast{ID: "broadcast-1", WorkspaceID: "workspace-2", UTMParameters: &domain.UTMParameters{}}
+		_, err := qms.buildQueueEntry(context.Background(), "workspace-2", "integration-1", "", "https://api.test.com",
+			testTrackingDecision(true), nil, broadcast, "msg-1", "one@example.com", templates["tpl-a"],
+			map[string]interface{}{}, emailProvider, "", "", "sender-mailjet", workspace)
+		require.NoError(t, err)
+
+		warnings := log.recorded()[before:]
+		require.Len(t, warnings, 1)
+		assert.Equal(t, "workspace-2", warnings[0].fields["workspace_id"])
+		assert.Equal(t, "broadcast-1", warnings[0].fields["broadcast_id"])
+	})
+
 	t.Run("another variation of the same broadcast is warned about again", func(t *testing.T) {
 		before := len(log.recorded())
 		build("broadcast-1", templates["tpl-b"], "sender-mailjet", "one@example.com")
