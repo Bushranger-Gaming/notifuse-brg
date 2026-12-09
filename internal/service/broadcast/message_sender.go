@@ -166,6 +166,10 @@ type messageSender struct {
 	lastSendTime       time.Time
 	sendMutex          sync.Mutex
 	apiEndpoint        string
+
+	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
+	// once per broadcast, template and sender instead of once per recipient
+	blockedSenderWarned logger.Once
 }
 
 // NewMessageSender creates a new message sender
@@ -376,11 +380,7 @@ func (s *messageSender) SendToRecipient(ctx context.Context, workspaceID string,
 		return NewBroadcastError(ErrCodeSenderNotFound, "sender not found", true, err)
 	}
 	if route.Blocked {
-		s.logger.WithFields(map[string]interface{}{
-			"broadcast_id": broadcast.ID,
-			"workspace_id": workspaceID,
-			"sender_id":    senderID,
-		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+		warnBlockedSender(s.logger, &s.blockedSenderWarned, workspaceID, broadcast, template.ID, senderID, emailContent.SenderID)
 	}
 	emailSender := route.Sender
 	emailProvider, integrationID = route.Provider, route.IntegrationID

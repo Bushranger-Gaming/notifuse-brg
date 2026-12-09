@@ -1275,10 +1275,16 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		return fmt.Errorf("failed to get sender for broadcast: %w", err)
 	}
 	if route.Blocked {
+		// One operator action, so it is logged as it happens; the sender it names is the
+		// one the variation chose, or the template's own when the variation chose none
+		blockedSenderID := variation.SenderID
+		if blockedSenderID == "" {
+			blockedSenderID = emailContent.SenderID
+		}
 		s.logger.WithFields(map[string]interface{}{
 			"broadcast_id": request.BroadcastID,
 			"workspace_id": request.WorkspaceID,
-			"sender_id":    variation.SenderID,
+			"sender_id":    blockedSenderID,
 		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
 	}
 	emailSender := route.Sender

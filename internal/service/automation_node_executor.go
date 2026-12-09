@@ -154,6 +154,32 @@ type EmailNodeExecutor struct {
 	contactListRepo domain.ContactListRepository
 	apiEndpoint     string
 	logger          logger.Logger
+
+	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
+	// once per automation, template and sender instead of once per contact
+	blockedSenderWarned logger.Once
+}
+
+// warnBlockedSender says that the sender chosen for an email step lives only on an integration
+// that cannot send marketing email, so the send goes out with the default sender. Every contact
+// that reaches the step hits this, so it is logged once for each automation, template and
+// sender rather than once per contact. It names the sender the warning is about: the one the
+// step chose, or, when it chose none, the template's own.
+func (e *EmailNodeExecutor) warnBlockedSender(workspaceID, automationID, templateID, nodeSenderID, templateSenderID string) {
+	senderID, source := nodeSenderID, "node"
+	if senderID == "" {
+		senderID, source = templateSenderID, "template"
+	}
+	if !e.blockedSenderWarned.First(automationID + "/" + templateID + "/" + senderID) {
+		return
+	}
+	e.logger.WithFields(map[string]interface{}{
+		"workspace_id":  workspaceID,
+		"automation_id": automationID,
+		"template_id":   templateID,
+		"sender_id":     senderID,
+		"sender_source": source,
+	}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
 }
 
 // NewEmailNodeExecutor creates a new email node executor
@@ -382,12 +408,7 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		// The chosen sender lives only on an integration that cannot send marketing
 		// email: the send goes out with the default sender of the integration the
 		// node resolved to, exactly as a send without a chosen sender would.
-		e.logger.WithFields(map[string]interface{}{
-			"workspace_id":  params.WorkspaceID,
-			"automation_id": params.Automation.ID,
-			"template_id":   config.TemplateID,
-			"sender_id":     nodeSenderID,
-		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+		e.warnBlockedSender(params.WorkspaceID, params.Automation.ID, config.TemplateID, nodeSenderID, emailContent.SenderID)
 		nodeSenderID = ""
 	}
 	sender := route.Sender

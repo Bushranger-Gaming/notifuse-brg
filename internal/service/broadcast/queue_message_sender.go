@@ -25,6 +25,10 @@ type queueMessageSender struct {
 	logger             logger.Logger
 	config             *Config
 	apiEndpoint        string
+
+	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
+	// once per broadcast, template and sender instead of once per recipient
+	blockedSenderWarned logger.Once
 }
 
 // NewQueueMessageSender creates a new message sender that enqueues to the email queue
@@ -389,11 +393,7 @@ func (s *queueMessageSender) buildQueueEntry(
 		// The chosen sender lives only on an integration that cannot send marketing
 		// email: the row carries the default sender of the integration the send
 		// resolved to, exactly as a send without a chosen sender would.
-		s.logger.WithFields(map[string]interface{}{
-			"broadcast_id": broadcast.ID,
-			"workspace_id": workspaceID,
-			"sender_id":    senderID,
-		}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+		warnBlockedSender(s.logger, &s.blockedSenderWarned, workspaceID, broadcast, template.ID, senderID, emailContent.SenderID)
 		senderID = ""
 	}
 	sender := route.Sender
