@@ -2,6 +2,8 @@ package queue
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -298,4 +300,114 @@ func TestEmailQueueWorker_ARowItsIntegrationStillOwnsIsNotMoved(t *testing.T) {
 
 	noFrom := mailRow("old", "a@example.com")
 	assert.False(t, w.rebindToSenderOwner(workspace, workspace.GetIntegrationByID("old"), noFrom), "no From: the provider's own sender")
+}
+
+// warnLogger records the Warn lines of the worker that are about a refused sender, and counts them
+// by (message prefix).
+type refusalLog struct {
+	mu    sync.Mutex
+	lines []map[string]interface{}
+}
+
+func (l *refusalLog) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.lines)
+}
+
+func refusalLogger(ctrl *gomock.Controller, log *refusalLog) *pkgmocks.MockLogger {
+	logger := pkgmocks.NewMockLogger(ctrl)
+	logger.EXPECT().WithFields(gomock.Any()).DoAndReturn(func(fields map[string]interface{}) *pkgmocks.MockLogger {
+		scoped := pkgmocks.NewMockLogger(ctrl)
+		scoped.EXPECT().Debug(gomock.Any()).AnyTimes()
+		scoped.EXPECT().Info(gomock.Any()).AnyTimes()
+		scoped.EXPECT().Error(gomock.Any()).AnyTimes()
+		scoped.EXPECT().Warn(gomock.Any()).Do(func(message string) {
+			if strings.HasPrefix(message, "Queued emails are refused because their sender") {
+				log.mu.Lock()
+				defer log.mu.Unlock()
+				log.lines = append(log.lines, fields)
+			}
+		}).AnyTimes()
+		return scoped
+	}).AnyTimes()
+	logger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(logger).AnyTimes()
+	logger.EXPECT().Debug(gomock.Any()).AnyTimes()
+	logger.EXPECT().Info(gomock.Any()).AnyTimes()
+	logger.EXPECT().Warn(gomock.Any()).AnyTimes()
+	logger.EXPECT().Error(gomock.Any()).AnyTimes()
+	return logger
+}
+
+// A sender renamed or deleted while a campaign is queued refuses every remaining row of it, one
+// by one and for good. Each row records its failure in message history; the operator is told once
+// an hour for each (workspace, integration, sender), by a line that says what to check.
+func TestEmailQueueWorker_RefusedSenderIsWarnedAboutOncePerHour(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	log := &refusalLog{}
+
+	queue := newFakeQueue()
+	queueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+	queue.wire(queueRepo)
+	history := mocks.NewMockMessageHistoryRepository(ctrl)
+	var written []*domain.MessageHistory
+	var historyMu sync.Mutex
+	history.EXPECT().Upsert(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _, _ string, message *domain.MessageHistory) error {
+			historyMu.Lock()
+			defer historyMu.Unlock()
+			written = append(written, message)
+			return nil
+		}).AnyTimes()
+	w := NewEmailQueueWorker(queueRepo, mocks.NewMockWorkspaceRepository(ctrl), mocks.NewMockEmailServiceInterface(ctrl),
+		history, DefaultWorkerConfig(), refusalLogger(ctrl, log))
+	w.initContexts(context.Background())
+	clock := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	w.now = func() time.Time { return clock }
+
+	workspace := movedSenderWorkspace()
+	refuse := func(workspaceID, from string) {
+		ws := *workspace
+		ws.ID = workspaceID
+		row := rowQueuedOnOld(fmt.Sprintf("r%d@example.com", len(queue.rows)))
+		row.ID = fmt.Sprintf("old-row-%d", len(queue.rows))
+		row.Payload.FromAddress = from
+		row.Payload.SenderID = ""
+		row.Payload.ResolvedSenderID = ""
+		queue.rows = append(queue.rows, row)
+		processOne(w, &ws, row)
+	}
+
+	// A hundred rows of one sender: one line
+	for i := 0; i < 100; i++ {
+		refuse("ws-1", "ghost@example.com")
+	}
+	assert.Equal(t, 1, log.count(), "one line for a hundred refused rows")
+	assert.Len(t, written, 100, "and each row's failure is in message history")
+	require.NotNil(t, written[0].FailedAt)
+	require.NotNil(t, written[0].StatusInfo)
+	assert.Contains(t, *written[0].StatusInfo, "ghost@example.com", "the reason names the address")
+	assert.Contains(t, *written[0].StatusInfo, "not a sender of integration old", "and the integration")
+	assert.Equal(t, "ws-1", log.lines[0]["workspace_id"])
+	assert.Equal(t, "old", log.lines[0]["integration_id"])
+	assert.Equal(t, "ghost@example.com", log.lines[0]["sender"])
+
+	// The same address in another case is the same sender
+	refuse("ws-1", "Ghost@Example.com")
+	assert.Equal(t, 1, log.count())
+
+	// Another sender, and another workspace, are other lines
+	refuse("ws-1", "other-ghost@example.com")
+	assert.Equal(t, 2, log.count())
+	refuse("ws-2", "ghost@example.com")
+	assert.Equal(t, 3, log.count())
+
+	// Within the hour nothing more; once it has passed the next refusal says it again
+	clock = clock.Add(59 * time.Minute)
+	refuse("ws-1", "ghost@example.com")
+	assert.Equal(t, 3, log.count())
+	clock = clock.Add(2 * time.Minute)
+	refuse("ws-1", "ghost@example.com")
+	assert.Equal(t, 4, log.count(), "an hour on, the refusal is still happening and is said again")
 }

@@ -184,6 +184,13 @@ type EmailQueueWorker struct {
 	reboundMu     sync.Mutex
 	reboundLogged map[string]struct{}
 
+	// refusalLogged is when each (workspace, integration, sender) was last warned about
+	// emails refused because their sender is not on the integration, so a campaign of thousands
+	// of refused rows is one line an hour. now is the clock it reads, replaced by tests.
+	refusalMu     sync.Mutex
+	refusalLogged map[string]time.Time
+	now           func() time.Time
+
 	// Control. Stop cancels ctx: no new round, token or claim. A send already claimed
 	// runs on contexts the stop does not cancel. sendCtx carries what leads up to the
 	// email leaving and is cancelled only once the shutdown grace runs out; writeCtx
@@ -249,6 +256,8 @@ func NewEmailQueueWorker(
 		lastCleanupTime: time.Now(),
 		lastOrphanCheck: make(map[string]time.Time),
 		reboundLogged:   make(map[string]struct{}),
+		refusalLogged:   make(map[string]time.Time),
+		now:             time.Now,
 		rateLimiter:     NewIntegrationRateLimiter(),
 		destThrottle:    NewDestinationThrottle(),
 		circuitBreaker:  NewIntegrationCircuitBreaker(cbConfig),
@@ -930,6 +939,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// message_history row below, so a refused row records its failure and nothing else.
 	if entry.Payload.SenderID != "" {
 		if _, err := integration.EmailProvider.ResolveSender(entry.Payload.SenderID, ""); err != nil {
+			w.warnSenderRefusedOnce(workspace.ID, integration.ID, entry.Payload.SenderID, entry, err)
 			w.handleError(workspace, entry, err, &emailerror.ClassifiedError{
 				Original:  err,
 				Type:      emailerror.ErrorTypeUnknown,
@@ -950,6 +960,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// it owns.
 	if entry.Payload.FromAddress != "" && !integration.EmailProvider.HasSenderEmail(entry.Payload.FromAddress) {
 		err := fmt.Errorf("from address %s is not a sender of integration %s: refusing to send as an address the integration does not own", entry.Payload.FromAddress, integration.ID)
+		w.warnSenderRefusedOnce(workspace.ID, integration.ID, entry.Payload.FromAddress, entry, err)
 		w.handleError(workspace, entry, err, &emailerror.ClassifiedError{
 			Original:  err,
 			Type:      emailerror.ErrorTypeUnknown,
@@ -1154,6 +1165,48 @@ func (w *EmailQueueWorker) rebindToSenderOwner(workspace *domain.Workspace, inte
 		w.logger.WithFields(fields).Info("Moving queued emails whose sender left their integration to the integration that owns it")
 	}
 	return true
+}
+
+// senderRefusalLogInterval is how long a refusal of one (workspace, integration, sender) stays quiet
+// after it has been warned about.
+const senderRefusalLogInterval = time.Hour
+
+// warnSenderRefusedOnce says, at most once an hour for each (workspace, integration, sender), that
+// queued emails are being refused for good because their sender is not on the integration they are
+// bound to. Each refused row already leaves its own failure in message history (the reason names
+// the address and the integration) and in the queue, but a sender renamed or deleted while a
+// campaign is queued refuses every remaining row one by one, and nothing said so to whoever runs
+// the instance. The line names what to check.
+func (w *EmailQueueWorker) warnSenderRefusedOnce(workspaceID, integrationID, sender string, entry *domain.EmailQueueEntry, reason error) {
+	key := workspaceID + "|" + integrationID + "|" + strings.ToLower(sender)
+	now := w.now()
+
+	w.refusalMu.Lock()
+	last, seen := w.refusalLogged[key]
+	if seen && now.Sub(last) < senderRefusalLogInterval {
+		w.refusalMu.Unlock()
+		return
+	}
+	if len(w.refusalLogged) >= 1024 {
+		// The entries of the past hour are all that is read; drop the others
+		for k, at := range w.refusalLogged {
+			if now.Sub(at) >= senderRefusalLogInterval {
+				delete(w.refusalLogged, k)
+			}
+		}
+	}
+	w.refusalLogged[key] = now
+	w.refusalMu.Unlock()
+
+	w.logger.WithFields(map[string]interface{}{
+		"workspace_id":   workspaceID,
+		"integration_id": integrationID,
+		"sender":         sender,
+		"source_type":    entry.SourceType,
+		"source_id":      entry.SourceID,
+		"entry_id":       entry.ID,
+		"reason":         reason.Error(),
+	}).Warn("Queued emails are refused because their sender is not on the integration they are bound to; check that integration's senders, then retry the broadcast (logged once an hour for each sender)")
 }
 
 // releaseThrottled gives back a row whose send the provider refused for its pace. The
