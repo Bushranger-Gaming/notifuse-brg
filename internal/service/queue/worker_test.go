@@ -314,6 +314,7 @@ func TestEmailQueueWorker_ProcessEntry_Success(t *testing.T) {
 				EmailProvider: domain.EmailProvider{
 					Kind:               domain.EmailProviderKindSMTP,
 					RateLimitPerMinute: 100,
+					Senders:            fixtureSenders,
 				},
 			},
 		},
@@ -386,6 +387,7 @@ func TestEmailQueueWorker_ProcessEntry_SendFailure(t *testing.T) {
 				EmailProvider: domain.EmailProvider{
 					Kind:               domain.EmailProviderKindSMTP,
 					RateLimitPerMinute: 100,
+					Senders:            fixtureSenders,
 				},
 			},
 		},
@@ -461,6 +463,7 @@ func TestEmailQueueWorker_ProcessEntry_MaxAttemptsExceeded(t *testing.T) {
 				EmailProvider: domain.EmailProvider{
 					Kind:               domain.EmailProviderKindSMTP,
 					RateLimitPerMinute: 100,
+					Senders:            fixtureSenders,
 				},
 			},
 		},
@@ -593,7 +596,7 @@ func TestEmailQueueWorker_ProcessEntry_MarkAsProcessingFails(t *testing.T) {
 		Integrations: []domain.Integration{{
 			ID:            "integration-1",
 			Type:          domain.IntegrationTypeEmail,
-			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 100},
+			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 100, Senders: fixtureSenders},
 		}},
 	}
 
@@ -977,6 +980,7 @@ func TestEmailQueueWorker_ProcessWithoutCallbacks(t *testing.T) {
 				EmailProvider: domain.EmailProvider{
 					Kind:               domain.EmailProviderKindSMTP,
 					RateLimitPerMinute: 100,
+					Senders:            fixtureSenders,
 				},
 			},
 		},
@@ -1045,6 +1049,7 @@ func TestEmailQueueWorker_ProcessEntry_StoresTemplateDataInMessageHistory(t *tes
 				EmailProvider: domain.EmailProvider{
 					Kind:               domain.EmailProviderKindSMTP,
 					RateLimitPerMinute: 100,
+					Senders:            fixtureSenders,
 				},
 			},
 		},
@@ -1162,6 +1167,7 @@ func TestEmailQueueWorker_ProcessEntry_AutomationListIDInMessageHistory(t *testi
 					EmailProvider: domain.EmailProvider{
 						Kind:               domain.EmailProviderKindSMTP,
 						RateLimitPerMinute: 100,
+						Senders:            fixtureSenders,
 					},
 				}},
 			}
@@ -1241,7 +1247,7 @@ func TestEmailQueueWorker_ProcessEntry_SMTPMessageIDForReplyMatching(t *testing.
 				Settings: domain.WorkspaceSettings{SecretKey: "secret"},
 				Integrations: []domain.Integration{{
 					ID:            integrationID,
-					EmailProvider: domain.EmailProvider{Kind: tc.providerKind, RateLimitPerMinute: 100},
+					EmailProvider: domain.EmailProvider{Kind: tc.providerKind, RateLimitPerMinute: 100, Senders: fixtureSenders},
 				}},
 			}
 
@@ -1327,7 +1333,7 @@ func TestEmailQueueWorker_ProcessEntry_SESCapturesMessageID(t *testing.T) {
 		Settings: domain.WorkspaceSettings{SecretKey: "secret"},
 		Integrations: []domain.Integration{{
 			ID:            integrationID,
-			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES, RateLimitPerMinute: 100},
+			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSES, RateLimitPerMinute: 100, Senders: fixtureSenders},
 		}},
 	}
 	entry := &domain.EmailQueueEntry{
@@ -1391,7 +1397,7 @@ func TestEmailQueueWorker_ProcessEntry_JITGuardCancelsExitedJourney(t *testing.T
 		Settings: domain.WorkspaceSettings{SecretKey: "secret"},
 		Integrations: []domain.Integration{{
 			ID:            integrationID,
-			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindMailgun, RateLimitPerMinute: 1000},
+			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindMailgun, RateLimitPerMinute: 1000, Senders: fixtureSenders},
 		}},
 	}
 	entry := &domain.EmailQueueEntry{
@@ -1449,7 +1455,7 @@ func jitGuardWorker(t *testing.T) (*EmailQueueWorker, *mocks.MockEmailQueueRepos
 		Settings: domain.WorkspaceSettings{SecretKey: "secret"},
 		Integrations: []domain.Integration{{
 			ID:            integrationID,
-			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindMailgun, RateLimitPerMinute: 1000},
+			EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindMailgun, RateLimitPerMinute: 1000, Senders: fixtureSenders},
 		}},
 	}
 	entry := &domain.EmailQueueEntry{
@@ -1528,6 +1534,7 @@ func TestEmailQueueWorker_DeadMailboxIsTerminalOnTheFirstAttempt(t *testing.T) {
 			EmailProvider: domain.EmailProvider{
 				Kind:               domain.EmailProviderKindSMTP,
 				RateLimitPerMinute: 100,
+				Senders:            fixtureSenders,
 			},
 		}},
 	}
@@ -1612,7 +1619,7 @@ func TestEmailQueueWorker_SenderOverrideMustStillBeOnTheProvider(t *testing.T) {
 		{name: "sender is on the provider", integrationID: "integration-1", senderID: "sender-two", wantSent: true},
 		{name: "sender deleted while the row waited", integrationID: "integration-1", senderID: "sender-gone"},
 		{name: "retry through an integration that lacks the sender", integrationID: "integration-2", senderID: "sender-two"},
-		{name: "row without a sender override, as queued before the field existed", integrationID: "integration-2", wantSent: true},
+		{name: "row without a sender override, as queued before the field existed", integrationID: "integration-1", wantSent: true},
 	}
 
 	for _, tt := range tests {
@@ -1920,11 +1927,20 @@ func quietLogger(ctrl *gomock.Controller) *pkgmocks.MockLogger {
 	return log
 }
 
+// fixtureSenders are the senders the integrations of these tests have, so a row queued with
+// any of the From addresses the tests use is a row its integration owns. A test about a From the
+// integration does not own builds its own senders.
+var fixtureSenders = []domain.EmailSender{
+	{ID: "sender-fixture", Email: "sender@example.com", Name: "Sender", IsDefault: true},
+	{ID: "sender-fixture-hello", Email: "hello@example.com", Name: "Hello"},
+	{ID: "sender-fixture-h", Email: "h@x.com", Name: "H"},
+}
+
 func emailIntegration(id string, kind domain.EmailProviderKind, ratePerMinute int) domain.Integration {
 	return domain.Integration{
 		ID:            id,
 		Type:          domain.IntegrationTypeEmail,
-		EmailProvider: domain.EmailProvider{Kind: kind, RateLimitPerMinute: ratePerMinute},
+		EmailProvider: domain.EmailProvider{Kind: kind, RateLimitPerMinute: ratePerMinute, Senders: fixtureSenders},
 	}
 }
 
@@ -3146,4 +3162,141 @@ func TestEmailQueueWorker_Orphans(t *testing.T) {
 		w.processWorkspace(&domain.Workspace{ID: "ws-1"})
 		w.processWorkspace(&domain.Workspace{ID: "ws-1"}) // the second pass found less than a batch
 	})
+}
+
+// TestEmailQueueWorker_FromAddressMustBeASenderOfTheIntegration covers a row whose From is not
+// an address of any sender of the integration it is bound to. A row carries the From of the
+// sender it was queued with, which belongs to the integration that owned the sender then. When
+// the row ends up on another integration (a retry rebound it, the sender moved or was deleted)
+// the provider would still send as the stored address, through a connection that never owned it.
+// The worker refuses such a row for good, with a message that names the address and the
+// integration, and leaves the circuit breaker out of it. This holds for a row with no recorded
+// sender too, which is every row a template sender queued before the sender was recorded.
+func TestEmailQueueWorker_FromAddressMustBeASenderOfTheIntegration(t *testing.T) {
+	newWorkspace := func() *domain.Workspace {
+		return &domain.Workspace{
+			ID: "workspace-1",
+			Integrations: []domain.Integration{
+				{
+					ID:   "integration-1",
+					Type: domain.IntegrationTypeEmail,
+					EmailProvider: domain.EmailProvider{
+						Kind:               domain.EmailProviderKindSMTP,
+						RateLimitPerMinute: 100,
+						Senders: []domain.EmailSender{
+							{ID: "sender-default", Email: "default@example.com", Name: "Default", IsDefault: true},
+							{ID: "sender-two", Email: "two@example.com", Name: "Two"},
+						},
+					},
+				},
+				{
+					ID:   "integration-2",
+					Type: domain.IntegrationTypeEmail,
+					EmailProvider: domain.EmailProvider{
+						Kind:               domain.EmailProviderKindSMTP,
+						RateLimitPerMinute: 100,
+						Senders: []domain.EmailSender{
+							{ID: "sender-other-default", Email: "other@example.com", Name: "Other", IsDefault: true},
+						},
+					},
+				},
+			},
+		}
+	}
+
+	tests := []struct {
+		name          string
+		integrationID string
+		from          string
+		senderID      string
+		wantSent      bool
+	}{
+		{name: "from of a sender of the integration", integrationID: "integration-1", from: "two@example.com", wantSent: true},
+		{name: "from of the default sender of the integration", integrationID: "integration-1", from: "default@example.com", wantSent: true},
+		{name: "the same address in another case", integrationID: "integration-1", from: "Two@Example.COM", wantSent: true},
+		{name: "a row with no from lets the provider use its own sender", integrationID: "integration-1", from: "", wantSent: true},
+		{name: "a template sender row bound to an integration that does not own its from", integrationID: "integration-2", from: "two@example.com"},
+		{name: "an override row bound to an integration that does not own its from", integrationID: "integration-2", from: "two@example.com", senderID: "sender-other-default"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			mockQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+			mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+			mockEmailService := mocks.NewMockEmailServiceInterface(ctrl)
+			mockMessageHistoryRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+			mockLogger := quietLogger(ctrl)
+
+			entry := &domain.EmailQueueEntry{
+				ID:            "entry-1",
+				Status:        domain.EmailQueueStatusPending,
+				SourceType:    domain.EmailQueueSourceBroadcast,
+				SourceID:      "broadcast-1",
+				IntegrationID: tt.integrationID,
+				ContactEmail:  "recipient@example.com",
+				MessageID:     "msg-1",
+				Payload: domain.EmailQueuePayload{
+					FromAddress: tt.from,
+					FromName:    "Name",
+					SenderID:    tt.senderID,
+					Subject:     "Subject",
+					HTMLContent: "<p>Hello</p>",
+				},
+				MaxAttempts: 3,
+			}
+
+			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1").Return(nil)
+			var written *domain.MessageHistory
+			mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), "workspace-1", gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _, _ string, message *domain.MessageHistory) error {
+					written = message
+					return nil
+				})
+
+			var failedCalls int
+			var failedPermanent bool
+			if tt.wantSent {
+				mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
+				mockQueueRepo.EXPECT().MarkAsSent(gomock.Any(), "workspace-1", "entry-1").Return(nil)
+			} else {
+				// A refused row never reaches the provider: a SendEmail here is an unexpected call
+				mockQueueRepo.EXPECT().
+					MarkAsPermanentlyFailed(gomock.Any(), "workspace-1", "entry-1", gomock.Any()).
+					DoAndReturn(func(_ context.Context, _, _, reason string) error {
+						assert.Contains(t, reason, tt.from)
+						assert.Contains(t, reason, tt.integrationID)
+						assert.Contains(t, reason, "not a sender of integration")
+						return nil
+					})
+			}
+
+			worker := NewEmailQueueWorker(mockQueueRepo, mockWorkspaceRepo, mockEmailService,
+				mockMessageHistoryRepo, DefaultWorkerConfig(), mockLogger)
+			worker.initContexts(context.Background())
+			worker.SetCallbacks(nil, func(_ string, _ domain.EmailQueueSourceType, _ string, _ string, _ error, isPermanent bool) {
+				failedCalls++
+				failedPermanent = isPermanent
+			})
+
+			opened := processOne(worker, newWorkspace(), entry)
+
+			assert.Nil(t, opened)
+			assert.False(t, worker.circuitBreaker.IsOpen(tt.integrationID))
+			assert.Equal(t, 0, worker.GetCircuitBreakerStats()[tt.integrationID].Failures, "a refused from is not a provider failure")
+			require.NotNil(t, written, "the attempt is recorded in message history")
+			if tt.wantSent {
+				assert.Nil(t, written.FailedAt)
+				assert.Equal(t, 0, failedCalls)
+				return
+			}
+			require.NotNil(t, written.FailedAt, "the refusal is recorded as a failure")
+			require.NotNil(t, written.StatusInfo)
+			assert.Contains(t, *written.StatusInfo, tt.from)
+			require.Equal(t, 1, failedCalls)
+			assert.True(t, failedPermanent, "the first attempt is also the last")
+		})
+	}
 }

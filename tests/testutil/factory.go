@@ -658,6 +658,14 @@ func (tdf *TestDataFactory) CreateSESIntegration(workspaceID string, opts ...Int
 	return tdf.CreateIntegration(workspaceID, sesOpts...)
 }
 
+// queueEntrySender is the sender CreateTestEmailQueueEntry queues its rows with, as a second,
+// non-default sender of an integration that has a sender of its own.
+func queueEntrySender() domain.EmailSender {
+	sender := domain.NewEmailSender("test@example.com", "Test Sender")
+	sender.IsDefault = false
+	return sender
+}
+
 // CreateMailpitSMTPIntegration creates an SMTP integration configured for Mailpit
 func (tdf *TestDataFactory) CreateMailpitSMTPIntegration(workspaceID string, opts ...IntegrationOption) (*domain.Integration, error) {
 	mailpitOpts := []IntegrationOption{
@@ -666,6 +674,9 @@ func (tdf *TestDataFactory) CreateMailpitSMTPIntegration(workspaceID string, opt
 			Kind: domain.EmailProviderKindSMTP,
 			Senders: []domain.EmailSender{
 				domain.NewEmailSender("noreply@notifuse.test", "Notifuse Test"),
+				// The From of CreateTestEmailQueueEntry: the worker only sends a row whose From
+				// is a sender of the integration it is bound to
+				queueEntrySender(),
 			},
 			SMTP: &domain.SMTPSettings{
 				Host:     "localhost", // Mailpit SMTP server
@@ -693,6 +704,7 @@ func (tdf *TestDataFactory) CreateFailingSMTPIntegration(workspaceID string, opt
 			Kind: domain.EmailProviderKindSMTP,
 			Senders: []domain.EmailSender{
 				domain.NewEmailSender("noreply@notifuse.test", "Notifuse Test"),
+				queueEntrySender(),
 			},
 			SMTP: &domain.SMTPSettings{
 				Host:     "localhost",

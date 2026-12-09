@@ -38,7 +38,7 @@ func TestEmailQueueWorker_ProcessEntry_RecordsTheTrackedFlags(t *testing.T) {
 				Settings: domain.WorkspaceSettings{SecretKey: "test-secret"},
 				Integrations: []domain.Integration{{
 					ID:            "integration-1",
-					EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 100},
+					EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 100, Senders: fixtureSenders},
 				}},
 			}
 			entry := &domain.EmailQueueEntry{
