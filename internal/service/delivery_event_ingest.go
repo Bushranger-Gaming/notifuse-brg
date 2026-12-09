@@ -30,6 +30,23 @@ const deliveryEventCandidates = 50
 // through, stored in inbound_webhook_events.integration_id.
 const deliveryEventIntegrationID = "delivery-events"
 
+// deliveryEventReasonBytes caps the reason an ingested event stores. The reason is
+// free text from a provider, and it ends up in the message's status_info
+// (varchar 255) and the event's payload and diagnostic, so one long reason must
+// not be able to fail the batch that carries it.
+const deliveryEventReasonBytes = 255
+
+// cleanDeliveryEventReason makes a provider's reason storable. A NUL byte is
+// dropped, since PostgreSQL stores it in neither text nor jsonb (the payload's
+// effects marker is written through a jsonb cast, so even a NUL escaped as
+// \u0000 in the payload would fail it for good). The text is then cut at a
+// character boundary within deliveryEventReasonBytes: a cut character is not
+// UTF-8, which PostgreSQL refuses in text.
+func cleanDeliveryEventReason(reason string) string {
+	reason = strings.ToValidUTF8(strings.ReplaceAll(reason, "\x00", ""), "\ufffd")
+	return domain.TruncateUTF8(reason, deliveryEventReasonBytes)
+}
+
 type pendingEvent struct {
 	reported domain.DeliveryEventIngest
 	id       string
@@ -95,6 +112,9 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 				Warn("Ignored an invalid delivery event")
 			continue
 		}
+		// An event that names its message never reads its sender, so a sender
+		// that is not an address is dropped rather than stored unchecked.
+		reported = reported.WithoutUnusableSentFrom()
 		id := deliveryEventID(reported.Provider, reported.ProviderEventID)
 		if seen[id] {
 			counts.Duplicate++
@@ -334,21 +354,22 @@ func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, match
 	var bounceType, bounceDiagnostic, complaintFeedbackType string
 	messageID := matched.ID
 	var bounceCategory string
+	reason := cleanDeliveryEventReason(reported.Reason)
 
 	switch reported.Type {
 	case domain.DeliveryEventBounceHard:
 		eventType = domain.EmailEventBounce
 		bounceType = "hardbounce"
 		bounceCategory = reported.Provider
-		bounceDiagnostic = reported.Reason
+		bounceDiagnostic = reason
 	case domain.DeliveryEventBounceSoft:
 		eventType = domain.EmailEventBounce
 		bounceType = "softbounce"
 		bounceCategory = reported.Provider
-		bounceDiagnostic = reported.Reason
+		bounceDiagnostic = reason
 	case domain.DeliveryEventComplaint:
 		eventType = domain.EmailEventComplaint
-		complaintFeedbackType = domain.TruncateUTF8(reported.Reason, 100)
+		complaintFeedbackType = domain.TruncateUTF8(reason, 100)
 	}
 
 	payload, _ := json.Marshal(map[string]interface{}{
@@ -359,7 +380,7 @@ func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, match
 		"message_id":        reported.MessageID,
 		"contact_email":     reported.ContactEmail,
 		"sent_from":         reported.SentFrom,
-		"reason":            reported.Reason,
+		"reason":            reason,
 		"matched_message":   matched.ID,
 		// Set true by MarkDeliveryEventEffectsApplied once the effects have
 		// landed; a replay of an event whose marker is unset applies them.

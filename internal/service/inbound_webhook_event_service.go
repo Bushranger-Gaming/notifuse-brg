@@ -396,9 +396,9 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 				hardEmails = append(hardEmails, event.RecipientEmail)
 				if event.MessageID != nil && *event.MessageID != "" {
 					reason := fmt.Sprintf("%s %s %s", event.BounceType, event.BounceCategory, event.BounceDiagnostic)
-					if len(reason) > 255 {
-						reason = reason[:255]
-					}
+					// Cut at a character: half of one is not UTF-8, which
+					// PostgreSQL refuses, and that fails the whole batch update.
+					reason = domain.TruncateUTF8(reason, 255)
 					updates = append(updates, domain.MessageEventUpdate{
 						ID:         *event.MessageID,
 						Event:      domain.MessageEventBounced,
@@ -423,10 +423,7 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 
 		case domain.EmailEventComplaint:
 			if event.MessageID != nil && *event.MessageID != "" {
-				reason := event.ComplaintFeedbackType
-				if len(reason) > 255 {
-					reason = reason[:255]
-				}
+				reason := domain.TruncateUTF8(event.ComplaintFeedbackType, 255)
 				updates = append(updates, domain.MessageEventUpdate{
 					ID:         *event.MessageID,
 					Event:      domain.MessageEventComplained,

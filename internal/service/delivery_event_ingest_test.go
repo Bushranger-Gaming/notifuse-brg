@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
@@ -425,6 +428,157 @@ func TestIngestDeliveryEvents_Complaint(t *testing.T) {
 	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
 	require.NoError(t, err)
 	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+}
+
+// TestIngestDeliveryEvents_ReasonsAreStorable: a reason is free text from a provider,
+// and one the database refuses must not fail the batch for good, the event is
+// stored before its effects run, so a retry meets the same reason again. A long
+// reason is cut at a character boundary (a cut character is not UTF-8, which
+// PostgreSQL refuses in text), and a NUL byte (which PostgreSQL refuses in text
+// and in jsonb, where the payload's marker update reads it) is dropped.
+func TestIngestDeliveryEvents_ReasonsAreStorable(t *testing.T) {
+	type outcome struct {
+		stored     *domain.InboundWebhookEvent
+		statusInfo *string
+	}
+	run := func(t *testing.T, eventType domain.DeliveryEventType, reason string) outcome {
+		t.Helper()
+		f := newIngestFixture(t, ingestMember())
+		f.noStoredEvents()
+		e := event(eventType, "player@example.com", f.now)
+		e.MessageID = "msg-1"
+		e.Reason = reason
+		var got outcome
+
+		f.messageHistory.EXPECT().
+			GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+			Return(map[string]string{"msg-1": "player@example.com"}, nil)
+		f.storeEventsReturning(func(events []*domain.InboundWebhookEvent) {
+			require.Len(t, events, 1)
+			got.stored = events[0]
+		})
+		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+				if len(updates) == 1 {
+					got.statusInfo = updates[0].StatusInfo
+				}
+				return nil
+			})
+		if eventType == domain.DeliveryEventBounceHard {
+			f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, gomock.Any(), gomock.Any()).Return(nil)
+		}
+		f.markEffectsApplied()
+
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+		require.NoError(t, err)
+		require.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+		require.NotNil(t, got.stored)
+		return got
+	}
+	payloadReason := func(t *testing.T, event *domain.InboundWebhookEvent) string {
+		t.Helper()
+		var payload struct {
+			Reason string `json:"reason"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(event.RawPayload), &payload))
+		return payload.Reason
+	}
+
+	t.Run("a 300-byte multi-byte reason is cut at a character and fits the columns", func(t *testing.T) {
+		reason := strings.Repeat("\u00e9", 150) // 300 bytes, each character two
+		require.Len(t, reason, 300)
+
+		got := run(t, domain.DeliveryEventBounceHard, reason)
+
+		assert.True(t, utf8.ValidString(got.stored.BounceDiagnostic), "the diagnostic must be valid UTF-8")
+		assert.LessOrEqual(t, len(got.stored.BounceDiagnostic), 255)
+		assert.NotEmpty(t, got.stored.BounceDiagnostic)
+		assert.True(t, strings.HasPrefix(reason, got.stored.BounceDiagnostic), "cut, not rewritten")
+		assert.Equal(t, got.stored.BounceDiagnostic, payloadReason(t, got.stored))
+		require.NotNil(t, got.statusInfo)
+		assert.True(t, utf8.ValidString(*got.statusInfo), "status_info must be valid UTF-8")
+		assert.LessOrEqual(t, len(*got.statusInfo), 255)
+		assert.True(t, strings.HasPrefix(*got.statusInfo, "hardbounce unione "))
+	})
+
+	t.Run("a long complaint reason is cut at a character too", func(t *testing.T) {
+		got := run(t, domain.DeliveryEventComplaint, strings.Repeat("\u00e9", 150))
+
+		assert.True(t, utf8.ValidString(got.stored.ComplaintFeedbackType))
+		assert.LessOrEqual(t, len(got.stored.ComplaintFeedbackType), 100)
+		require.NotNil(t, got.statusInfo)
+		assert.True(t, utf8.ValidString(*got.statusInfo))
+		assert.True(t, utf8.ValidString(payloadReason(t, got.stored)))
+		assert.LessOrEqual(t, len(payloadReason(t, got.stored)), 255)
+	})
+
+	for _, eventType := range []domain.DeliveryEventType{
+		domain.DeliveryEventBounceHard, domain.DeliveryEventBounceSoft, domain.DeliveryEventComplaint,
+	} {
+		t.Run("a NUL byte is dropped from a "+string(eventType)+" reason", func(t *testing.T) {
+			got := run(t, eventType, "mailbox\x00 full")
+
+			assert.NotContains(t, got.stored.BounceDiagnostic, "\x00")
+			assert.NotContains(t, got.stored.ComplaintFeedbackType, "\x00")
+			// The payload is what the marker update casts to jsonb, which has no
+			// NUL, not even escaped as \u0000.
+			assert.NotContains(t, got.stored.RawPayload, "\\u0000")
+			assert.Equal(t, "mailbox full", payloadReason(t, got.stored))
+			if got.statusInfo != nil {
+				assert.NotContains(t, *got.statusInfo, "\x00")
+			}
+			if eventType == domain.DeliveryEventBounceHard {
+				assert.Equal(t, "mailbox full", got.stored.BounceDiagnostic)
+			}
+		})
+	}
+}
+
+// TestIngestDeliveryEvents_MalformedSentFromDoesNotSinkAnEventWithAMessageID: the
+// sender is read only when an event has no message id. An event that names its
+// message matches it exactly, so a sender that is not an address must not cost it
+// the bounce; it is dropped, not stored as unvalidated text. Without a message id
+// the same sender makes the event invalid.
+func TestIngestDeliveryEvents_MalformedSentFromDoesNotSinkAnEventWithAMessageID(t *testing.T) {
+	t.Run("an event with a message id is matched and applied", func(t *testing.T) {
+		f := newIngestFixture(t, ingestMember())
+		f.noStoredEvents()
+		e := event(domain.DeliveryEventBounceHard, "player@example.com", f.now)
+		e.MessageID = "msg-1"
+		e.SentFrom = "not an address"
+
+		f.messageHistory.EXPECT().
+			GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+			Return(map[string]string{"msg-1": "player@example.com"}, nil)
+		f.storeEventsReturning(func(events []*domain.InboundWebhookEvent) {
+			require.Len(t, events, 1)
+			var payload struct {
+				SentFrom string `json:"sent_from"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(events[0].RawPayload), &payload))
+			assert.Equal(t, "", payload.SentFrom, "the malformed sender is not stored")
+		})
+		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).Return(nil)
+		f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}, gomock.Any()).Return(nil)
+		f.markEffectsApplied()
+
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+
+		require.NoError(t, err)
+		assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+	})
+
+	t.Run("an event without a message id is invalid", func(t *testing.T) {
+		f := newIngestFixture(t, ingestMember())
+		f.noStoredEvents()
+		e := event(domain.DeliveryEventBounceHard, "player@example.com", f.now)
+		e.SentFrom = "not an address"
+
+		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+
+		require.NoError(t, err)
+		assert.Equal(t, &domain.DeliveryEventCounts{Invalid: 1}, counts)
+	})
 }
 
 // TestIngestDeliveryEvents_BroadcastStatsFeed pins requirement D4: the ingest's
