@@ -241,11 +241,11 @@ func ingestBounceBody() map[string]interface{} {
 	}
 }
 
-// A read-only API key answers 403 although every saved permission set holds the
+// A read-only console member answers 403 although every saved permission set holds the
 // unenforced webhook-events write: the effect of a bounce or complaint is a write
 // to contacts and their list subscriptions, and is gated like one. The repository
 // mock expects no call, so nothing was read or written for the refused caller.
-func TestIngestDeliveryEvents_ReadOnlyKeyIsForbidden(t *testing.T) {
+func TestIngestDeliveryEvents_ReadOnlyMemberIsForbidden(t *testing.T) {
 	readOnly := domain.NewEmptyPermissions()
 	for _, resource := range domain.AllPermissionResources {
 		readOnly[resource] = domain.ResourcePermissions{Read: true}
@@ -262,8 +262,8 @@ func TestIngestDeliveryEvents_ReadOnlyKeyIsForbidden(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
-// A key holding lists write and contacts write ingests, and needs nothing else.
-func TestIngestDeliveryEvents_ListsAndContactsWriteKeyIsAllowed(t *testing.T) {
+// A console member holding lists write and contacts write ingests, and needs nothing else.
+func TestIngestDeliveryEvents_ListsAndContactsWriteMemberIsAllowed(t *testing.T) {
 	server, token, repo := newIngestFullStackServer(t, &domain.UserWorkspace{
 		UserID:      "test-user",
 		WorkspaceID: "ws-1",
@@ -272,6 +272,104 @@ func TestIngestDeliveryEvents_ListsAndContactsWriteKeyIsAllowed(t *testing.T) {
 			domain.PermissionResourceLists:    {Read: true, Write: true},
 			domain.PermissionResourceContacts: {Read: true, Write: true},
 		},
+	})
+	// No message id and no sender: the event is unmatched, which is a 200.
+	repo.EXPECT().
+		GetEventsByIDs(gomock.Any(), "ws-1", gomock.Any()).
+		Return(map[string]*domain.InboundWebhookEvent{}, nil)
+
+	w := postIngest(t, server, token, ingestBounceBody())
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var counts domain.DeliveryEventCounts
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &counts))
+	assert.Equal(t, domain.DeliveryEventCounts{Unmatched: 1}, counts)
+}
+
+// newIngestAPIKeyServer wires the handler the way production does for an API key:
+// the token is the one AuthService.GenerateAPIAuthToken issues for an API-key
+// account, the middleware turns it into the request's identity, and the real
+// AuthService resolves that account and its membership row, whose permissions
+// are the key's. Only the two repositories under AuthService are stubbed.
+func newIngestAPIKeyServer(t *testing.T, keyPermissions domain.UserPermissions) (http.Handler, string, *mocks.MockInboundWebhookEventRepository) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+
+	log := pkgmocks.NewMockLogger(ctrl)
+	log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+	log.EXPECT().WithFields(gomock.Any()).Return(log).AnyTimes()
+	log.EXPECT().Info(gomock.Any()).AnyTimes()
+	log.EXPECT().Warn(gomock.Any()).AnyTimes()
+	log.EXPECT().Debug(gomock.Any()).AnyTimes()
+	log.EXPECT().Error(gomock.Any()).AnyTimes()
+
+	key := &domain.User{ID: "key-1", Email: "ingest-key@example.com", Type: domain.UserTypeAPIKey}
+	authRepo := mocks.NewMockAuthRepository(ctrl)
+	authRepo.EXPECT().GetUserByID(gomock.Any(), key.ID).Return(key, nil).AnyTimes()
+	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	workspaceRepo.EXPECT().GetByID(gomock.Any(), "ws-1").Return(&domain.Workspace{ID: "ws-1"}, nil).AnyTimes()
+	workspaceRepo.EXPECT().GetUserWorkspace(gomock.Any(), key.ID, "ws-1").Return(&domain.UserWorkspace{
+		UserID: key.ID, WorkspaceID: "ws-1", Role: "member", Permissions: keyPermissions,
+	}, nil).AnyTimes()
+
+	secret := []byte("api-key-test-secret-of-at-least-32-bytes")
+	getSecret := func() ([]byte, error) { return secret, nil }
+	authService := service.NewAuthService(service.AuthServiceConfig{
+		Repository:          authRepo,
+		WorkspaceRepository: workspaceRepo,
+		GetSecret:           getSecret,
+		Logger:              log,
+	})
+
+	repo := mocks.NewMockInboundWebhookEventRepository(ctrl)
+	svc := service.NewInboundWebhookEventService(
+		repo,
+		authService,
+		log,
+		workspaceRepo,
+		mocks.NewMockMessageHistoryRepository(ctrl),
+		mocks.NewMockContactRepository(ctrl),
+		mocks.NewMockAutomationRepository(ctrl),
+		nil,
+	)
+	handler := NewInboundWebhookEventHandler(svc, getSecret, ratelimiter.NewRateLimiter(), log)
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	token := authService.GenerateAPIAuthToken(key)
+	require.NotEmpty(t, token)
+	// The point of these tests is the credential: it must be an API-key token, not
+	// a console session wearing a different name.
+	claims := &service.UserClaims{}
+	_, _, err := jwt.NewParser().ParseUnverified(token, claims)
+	require.NoError(t, err)
+	require.Equal(t, string(domain.UserTypeAPIKey), claims.Type)
+	require.Empty(t, claims.SessionID)
+	return mux, token, repo
+}
+
+// A read-only API key answers 403 although every saved permission set holds the
+// unenforced webhook-events write: a read-only key must not be able to mark
+// contacts bounced or complained. The repository mock expects no call, so nothing
+// was read or written for the refused key.
+func TestIngestDeliveryEvents_APIKeyReadOnlyIsForbidden(t *testing.T) {
+	readOnly := domain.NewEmptyPermissions()
+	for _, resource := range domain.AllPermissionResources {
+		readOnly[resource] = domain.ResourcePermissions{Read: true}
+	}
+	server, token, _ := newIngestAPIKeyServer(t, domain.GrantUnenforcedPermissions(readOnly))
+
+	w := postIngest(t, server, token, ingestBounceBody())
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+// An API key holding lists write and contacts write ingests, and needs nothing else.
+func TestIngestDeliveryEvents_APIKeyWithListsAndContactsWriteIsAllowed(t *testing.T) {
+	server, token, repo := newIngestAPIKeyServer(t, domain.UserPermissions{
+		domain.PermissionResourceLists:    {Read: true, Write: true},
+		domain.PermissionResourceContacts: {Read: true, Write: true},
 	})
 	// No message id and no sender: the event is unmatched, which is a 200.
 	repo.EXPECT().
