@@ -3266,7 +3266,7 @@
     "/api/messages.automationsSummary": {
       "get": {
         "summary": "Message totals of every live automation",
-        "description": "Returns, in one request, the message totals of every live automation of the workspace: the\nsame numbers `totals` carries in a single automation's statistics, for all live automations\nat once. Soft-deleted, draft and paused automations are not listed, and a live automation\nwith no message in the range is listed with zero totals.\n\nThe totals are counted from message history, restricted to sends whose `sent_at` falls in the\noptional `from`/`to` range (both inclusive). Open and click rates are shares of\n`total_opens_tracked` and `total_clicks_tracked` (sent emails that carried the open pixel or\ntracked links); the other rates are shares of `total_sent`. Delivery feedback\n(`total_delivered`, `total_bounced`, `total_complained`) is only meaningful for an automation\nwhen at least one of the three is above zero.\n\nRequires read access to message history; read access to automations is not enough. Entries\nare ordered by `automation_id`.\n",
+        "description": "Returns, in one request, the message totals of every live automation of the workspace: the\nsame numbers `totals` carries in a single automation's statistics, for all live automations\nat once. Soft-deleted, draft and paused automations are not listed, and a live automation\nwith no message in the range is listed with zero totals.\n\nThe totals are counted from message history, restricted to messages whose `created_at` falls in\nthe optional half-open range `[from, to)` (`from` inclusive, `to` exclusive). `created_at` is the\ncolumn the dashboard's email metrics chart filters on, so the two agree. Open and click rates are shares of\n`total_opens_tracked` and `total_clicks_tracked` (sent emails that carried the open pixel or\ntracked links); the other rates are shares of `total_sent`. Delivery feedback\n(`total_delivered`, `total_bounced`, `total_complained`) is only meaningful for an automation\nwhen at least one of the three is above zero.\n\nRequires read access to message history and read access to automations (the answer lists the\nworkspace's live automations, including the ones that have sent nothing); either one missing is a\n403. Entries are ordered by `automation_id`.\n",
         "operationId": "automationsSummary",
         "security": [
           {
@@ -3292,7 +3292,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Only count messages sent at or after this time (RFC 3339)",
+            "description": "Only count messages created at or after this time (RFC 3339, inclusive)",
             "example": "2026-03-01T00:00:00Z"
           },
           {
@@ -3303,7 +3303,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Only count messages sent at or before this time (RFC 3339). Must not be before `from`.",
+            "description": "Only count messages created before this time (RFC 3339, exclusive). Must not be before `from`.",
             "example": "2026-04-01T00:00:00Z"
           }
         ],
@@ -3342,7 +3342,7 @@
             }
           },
           "403": {
-            "description": "Forbidden - the user lacks read access to message history",
+            "description": "Forbidden - the user lacks read access to message history or to automations",
             "content": {
               "application/json": {
                 "schema": {
