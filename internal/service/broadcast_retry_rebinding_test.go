@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/golang/mock/gomock"
@@ -113,6 +114,21 @@ func TestBroadcastService_RetryFailedRecipients_SendsEachRowOnlyThroughAnIntegra
 		for _, o := range want {
 			route := o.route
 			route.TargetIntegrationID = o.target
+			// The rows take the target's own provider kind and rate limit with them
+			if target := workspace.GetIntegrationByID(o.target); target != nil {
+				route.TargetProviderKind = target.EmailProvider.Kind
+				route.TargetRateLimitPerMinute = target.EmailProvider.RateLimitPerMinute
+				// Rows that name a sender take the target's sender at their From, which has another id
+				// when the integration was split off through the console
+				if route.SenderID != "" || route.ResolvedSenderID != "" {
+					for _, sender := range target.EmailProvider.Senders {
+						if strings.EqualFold(sender.Email, route.FromAddress) {
+							route.TargetSenderID = sender.ID
+							break
+						}
+					}
+				}
+			}
 			wantRoutes = append(wantRoutes, route)
 			if o.target != "" {
 				wantRequeued += route.Count
@@ -160,6 +176,29 @@ func TestBroadcastService_RetryFailedRecipients_SendsEachRowOnlyThroughAnIntegra
 		moved := group("integration-2", "sender-b", "", "tpl-1", "offers@example.com", 4)
 
 		retry(t, workspace, nil, []domain.EmailQueueRetryRoute{moved}, []outcome{{moved, "integration-3"}})
+	})
+
+	t.Run("rows that name a sender take the id the sender has on the integration they move to", func(t *testing.T) {
+		// integration-2 is gone; its sender lives on integration-3 under a new id, as when the
+		// integration is split off through the console
+		workspace := routedRetryWorkspace("w1")
+		workspace.Integrations = domain.Integrations{
+			workspace.Integrations[0],
+			{
+				ID:   "integration-3",
+				Type: domain.IntegrationTypeEmail,
+				EmailProvider: domain.EmailProvider{
+					Kind:    domain.EmailProviderKindSMTP,
+					Senders: []domain.EmailSender{{ID: "sender-b-console", Email: "offers@example.com", Name: "Offers", IsDefault: true}},
+				},
+			},
+		}
+		override := group("integration-2", "sender-b", "sender-b", "tpl-1", "offers@example.com", 2)
+
+		retry(t, workspace, nil, []domain.EmailQueueRetryRoute{override}, []outcome{{override, "integration-3"}})
+
+		// and the expectation above is the new id, not the old one
+		assert.Equal(t, "sender-b-console", workspace.GetIntegrationByID("integration-3").EmailProvider.Senders[0].ID)
 	})
 
 	t.Run("a row queued before the sender was recorded follows the sender its template names now", func(t *testing.T) {

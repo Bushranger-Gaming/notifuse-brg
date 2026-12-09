@@ -23,7 +23,7 @@ type deliverabilityHTTPStub struct {
 	daily      func(context.Context, string, domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error)
 	reasons    func(context.Context, string, domain.DeliverabilityStatsParams, int) ([]domain.BounceReasonCount, error)
 	suppressed func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error)
-	reenable   func(context.Context, string, string, string) error
+	reenable   func(context.Context, string, string, string) (domain.ContactListStatus, error)
 }
 
 func (s *deliverabilityHTTPStub) DailyStats(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
@@ -35,7 +35,7 @@ func (s *deliverabilityHTTPStub) TopBounceReasons(ctx context.Context, workspace
 func (s *deliverabilityHTTPStub) ListSuppressed(ctx context.Context, workspaceID string, params domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
 	return s.suppressed(ctx, workspaceID, params)
 }
-func (s *deliverabilityHTTPStub) ReenableBounced(ctx context.Context, workspaceID, email, listID string) error {
+func (s *deliverabilityHTTPStub) ReenableBounced(ctx context.Context, workspaceID, email, listID string) (domain.ContactListStatus, error) {
 	return s.reenable(ctx, workspaceID, email, listID)
 }
 
@@ -96,9 +96,9 @@ func TestDeliverabilityHandler_RequiresAuth(t *testing.T) {
 			t.Fatal("unauthenticated suppressed read reached service")
 			return nil, nil
 		},
-		reenable: func(context.Context, string, string, string) error {
+		reenable: func(context.Context, string, string, string) (domain.ContactListStatus, error) {
 			t.Fatal("unauthenticated re-enable reached service")
-			return nil
+			return "", nil
 		},
 	}
 	server, _ := newDeliverabilityTestServer(t, stub)
@@ -136,7 +136,9 @@ func TestDeliverabilityHandler_Reads(t *testing.T) {
 		assert.Equal(t, "suppressed", params.Status)
 		return &domain.SuppressedListResult{Contacts: []*domain.SuppressedContact{{Email: "player@example.com"}}}, nil
 	}
-	stub.reenable = func(context.Context, string, string, string) error { return nil }
+	stub.reenable = func(context.Context, string, string, string) (domain.ContactListStatus, error) {
+		return domain.ContactListStatusActive, nil
+	}
 	server, token := newDeliverabilityTestServer(t, stub)
 
 	assert.Equal(t, http.StatusOK, requestDeliverability(t, server, http.MethodGet,
@@ -154,8 +156,10 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 	}{
 		"success":    {nil, http.StatusOK},
 		"complained": {&domain.SuppressionReenableRefused{Status: domain.ContactListStatusComplained}, http.StatusConflict},
-		"not found":  {&domain.ErrContactListNotFound{Message: "not found"}, http.StatusNotFound},
-		"permission": {domain.NewPermissionError(domain.PermissionResourceContacts, domain.PermissionTypeWrite, "denied"), http.StatusForbidden},
+		// A bounced row whose prior status cannot be established is a 409 too, not a 500
+		"prior status unknown": {domain.SuppressionReenablePriorStatusUnknown(), http.StatusConflict},
+		"not found":            {&domain.ErrContactListNotFound{Message: "not found"}, http.StatusNotFound},
+		"permission":           {domain.NewPermissionError(domain.PermissionResourceContacts, domain.PermissionTypeWrite, "denied"), http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			called := 0
@@ -169,12 +173,15 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 				suppressed: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
 					return nil, nil
 				},
-				reenable: func(_ context.Context, workspaceID, email, listID string) error {
+				reenable: func(_ context.Context, workspaceID, email, listID string) (domain.ContactListStatus, error) {
 					called++
 					assert.Equal(t, "ws-other", workspaceID)
 					assert.Equal(t, "player@example.com", email)
 					assert.Equal(t, "list-1", listID)
-					return tc.err
+					if tc.err != nil {
+						return "", tc.err
+					}
+					return domain.ContactListStatusPending, nil
 				},
 			}
 			server, token := newDeliverabilityTestServer(t, stub)
@@ -182,6 +189,13 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 				domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "Player@Example.com", ListID: "list-1"})
 			assert.Equal(t, tc.status, w.Code)
 			assert.Equal(t, 1, called)
+			if tc.err == nil {
+				assert.JSONEq(t, `{"success":true,"status":"pending"}`, w.Body.String(),
+					"the answer names the status the membership went back to")
+			}
+			if _, unknown := tc.err.(*domain.SuppressionReenableRefused); unknown && tc.status == http.StatusConflict {
+				assert.Contains(t, w.Body.String(), "error")
+			}
 		})
 	}
 
@@ -195,9 +209,9 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 		suppressed: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
 			return nil, nil
 		},
-		reenable: func(context.Context, string, string, string) error {
+		reenable: func(context.Context, string, string, string) (domain.ContactListStatus, error) {
 			t.Fatal("invalid request reached service")
-			return nil
+			return "", nil
 		},
 	}
 	server, token := newDeliverabilityTestServer(t, stub)

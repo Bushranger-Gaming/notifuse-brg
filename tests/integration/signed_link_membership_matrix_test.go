@@ -22,11 +22,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestSignedLinkMembershipStateMatrix runs every action an email's signed link allows
-// against every state a contact can have on a list, public and private, and checks the
-// outcome against one table. Targeted tests missed cases such as removed rows coming back;
-// the table covers every combination. Each case has its own contact, and its signature
-// and message IDs come from real emails Mailpit received.
+// TestSignedLinkMembershipStateMatrix runs every action an email's links allow against every
+// state a contact can have on a list, public and private, and checks the outcome against one
+// table. Targeted tests missed cases such as removed rows coming back; the table covers every
+// combination. Each case has its own contact, and its credentials and message IDs come from
+// real emails Mailpit received. The unsubscribe link holds a token for its one list (ut), which
+// unsubscribes from that list and from no other and opens a page cut to it; the "Manage
+// preferences" link holds the email HMAC, which subscribes and shows the whole page.
 //
 // "Bound" means the request names a message that was sent to this contact for this list;
 // "unbound" names one sent to them for another list. A removed row is a soft-deleted
@@ -74,9 +76,11 @@ func TestSignedLinkMembershipStateMatrix(t *testing.T) {
 		list, err := factory.CreateList(workspace.ID, testutil.WithListPublic(public))
 		require.NoError(t, err)
 		subject := fmt.Sprintf("matrix-%s-%s", name, tag)
-		template1, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
+		template1, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject),
+			testutil.WithTemplateEmailContent(linksTemplateContent))
 		require.NoError(t, err)
-		template2, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
+		template2, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject),
+			testutil.WithTemplateEmailContent(linksTemplateContent))
 		require.NoError(t, err)
 		broadcast, err := factory.CreateBroadcast(workspace.ID,
 			testutil.WithBroadcastABTesting([]string{template1.ID, template2.ID}),
@@ -151,11 +155,10 @@ func TestSignedLinkMembershipStateMatrix(t *testing.T) {
 		_ = resp.Body.Close()
 		return resp.StatusCode, string(respBody)
 	}
-	// shown reports whether the preferences page receives listID, failing unless the
-	// contact object carries the same lists
-	shown := func(t *testing.T, signed url.Values, listID string) bool {
+	// listsShown returns the list IDs the preferences page receives for these query parameters,
+	// failing unless the contact object carries the same lists
+	listsShown := func(t *testing.T, query url.Values) []string {
 		t.Helper()
-		query := url.Values{"workspace_id": {signed.Get("wid")}, "email": {signed.Get("email")}, "email_hmac": {signed.Get("email_hmac")}}
 		resp, err := httpClient.Get(serverURL + "/preferences?" + query.Encode())
 		require.NoError(t, err)
 		body, _ := io.ReadAll(resp.Body)
@@ -180,12 +183,29 @@ func TestSignedLinkMembershipStateMatrix(t *testing.T) {
 			inContact = append(inContact, cl.ListID)
 		}
 		require.Equal(t, top, inContact, "the contact object must carry the same lists")
-		for _, id := range top {
+		return top
+	}
+	contains := func(ids []string, listID string) bool {
+		for _, id := range ids {
 			if id == listID {
 				return true
 			}
 		}
 		return false
+	}
+	// shown reports whether the whole preferences page (the preferences link's email HMAC)
+	// receives listID
+	shown := func(t *testing.T, page url.Values, listID string) bool {
+		t.Helper()
+		return contains(listsShown(t, url.Values{"workspace_id": {page.Get("wid")}, "email": {page.Get("email")}, "email_hmac": {page.Get("email_hmac")}}), listID)
+	}
+	// shownScoped returns what the unsubscribe link's token opens: the page cut to its list
+	shownScoped := func(t *testing.T, unsubscribeLink url.Values) []string {
+		t.Helper()
+		return listsShown(t, url.Values{
+			"workspace_id": {unsubscribeLink.Get("wid")}, "email": {unsubscribeLink.Get("email")},
+			"ut": {unsubscribeLink.Get("ut")}, "lid": {unsubscribeLink.Get("lids")}, "action": {"unsubscribe"},
+		})
 	}
 
 	states := []string{"none", "active", "pending", "unsubscribed", "bounced", "complained",
@@ -278,9 +298,12 @@ func TestSignedLinkMembershipStateMatrix(t *testing.T) {
 					}
 					require.Equal(t, before, stateOf(t, email, tgt.list.ID))
 
-					boundURL := listUnsubscribeURL(t, tgt.send(t, email))
+					msg := tgt.send(t, email)
+					boundURL := listUnsubscribeURL(t, msg)
 					bound := boundURL.Query()
 					require.Equal(t, tgt.list.ID, bound.Get("lids"))
+					require.NotEmpty(t, bound.Get("ut"), "the unsubscribe link holds the list's token")
+					require.Empty(t, bound.Get("email_hmac"), "and no credential for the contact's other lists")
 
 					switch action {
 					case "one-click unsubscribe":
@@ -297,7 +320,7 @@ func TestSignedLinkMembershipStateMatrix(t *testing.T) {
 							mid = listUnsubscribeURL(t, other.send(t, email)).Query().Get("mid")
 						}
 						code, body := post(t, "/unsubscribe", map[string]interface{}{
-							"wid": bound.Get("wid"), "email": bound.Get("email"), "email_hmac": bound.Get("email_hmac"),
+							"wid": bound.Get("wid"), "email": bound.Get("email"), "ut": bound.Get("ut"),
 							"lids": []string{tgt.list.ID}, "mid": mid,
 						})
 						require.Equal(t, http.StatusOK, code, "a valid signature never fails: %s", body)
@@ -314,17 +337,41 @@ func TestSignedLinkMembershipStateMatrix(t *testing.T) {
 						}
 
 					case "subscribe":
+						// The unsubscribe link's token is no credential to subscribe with, to this list
+						// or any: nothing changes, whatever the contact's state
+						code, _ := post(t, "/subscribe", map[string]interface{}{
+							"workspace_id": bound.Get("wid"),
+							"contact":      map[string]interface{}{"id": "", "email": bound.Get("email"), "email_hmac": bound.Get("ut")},
+							"list_ids":     []string{tgt.list.ID},
+						})
+						assert.NotEqual(t, http.StatusOK, code, "a token is not an email HMAC")
+						require.Equal(t, before, stateOf(t, email, tgt.list.ID), "the token subscribed nobody")
+
+						// The preferences link's email HMAC is
+						page := openDeliveredLink(t, msg, "Manage preferences")
 						want := subscribeOutcomes[tgt.list.IsPublic][before]
 						code, body := post(t, "/subscribe", map[string]interface{}{
-							"workspace_id": bound.Get("wid"),
-							"contact":      map[string]interface{}{"id": "", "email": bound.Get("email"), "email_hmac": bound.Get("email_hmac")},
+							"workspace_id": page.Get("wid"),
+							"contact":      map[string]interface{}{"id": "", "email": page.Get("email"), "email_hmac": page.Get("email_hmac")},
 							"list_ids":     []string{tgt.list.ID},
 						})
 						assert.Equal(t, want.code, code, body)
 						assert.Equal(t, want.after, stateOf(t, email, tgt.list.ID))
 
 					case "preferences":
-						assert.Equal(t, shownFor(tgt.list.IsPublic, before), shown(t, bound, tgt.list.ID))
+						// The preferences link's email HMAC opens the whole page
+						page := openDeliveredLink(t, msg, "Manage preferences")
+						assert.Equal(t, shownFor(tgt.list.IsPublic, before), shown(t, page, tgt.list.ID))
+
+						// The unsubscribe link's token opens it cut to its own list, even for a contact
+						// who is on another one
+						_, err := factory.CreateContactList(workspace.ID, testutil.WithContactListEmail(email),
+							testutil.WithContactListListID(other.list.ID), testutil.WithContactListStatus(domain.ContactListStatusActive))
+						require.NoError(t, err)
+						scoped := shownScoped(t, bound)
+						assert.Equal(t, shownFor(tgt.list.IsPublic, before), contains(scoped, tgt.list.ID))
+						assert.False(t, contains(scoped, other.list.ID), "the token shows no other list")
+						assert.LessOrEqual(t, len(scoped), 1, "at most the one list it names")
 						assert.Equal(t, before, stateOf(t, email, tgt.list.ID), "viewing changes nothing")
 					}
 				})

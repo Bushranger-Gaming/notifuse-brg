@@ -108,7 +108,8 @@ type SuppressedListResult struct {
 
 // ReenableSuppressedRequest is the deliberately narrow command behind the
 // Deliverability page's row action. It carries no target status because the
-// only permitted transition is bounced -> active.
+// only permitted transition is bounced -> the status the membership had before
+// the bounce, which is active or pending (a double opt-in never confirmed).
 type ReenableSuppressedRequest struct {
 	WorkspaceID string `json:"workspace_id"`
 	Email       string `json:"email"`
@@ -132,14 +133,34 @@ func (r *ReenableSuppressedRequest) Validate() error {
 	return nil
 }
 
-// SuppressionReenableRefused reports a membership whose current state cannot
-// take the narrow bounced -> active transition.
+// SuppressionReenableRefused reports a membership that cannot take the narrow
+// bounced -> previous status transition: either it is not bounced, or it is
+// but the status it had before the bounce cannot be established.
 type SuppressionReenableRefused struct {
 	Status ContactListStatus
+	// Reason, when set, is the whole message. It is set for a bounced membership
+	// whose history does not say it was active or pending before the bounce.
+	Reason string
 }
 
 func (e *SuppressionReenableRefused) Error() string {
+	if e.Reason != "" {
+		return e.Reason
+	}
 	return fmt.Sprintf("only bounced contacts can be re-enabled; current status is %s", e.Status)
+}
+
+// SuppressionReenablePriorStatusUnknown is the refusal for a bounced membership
+// that has no record of having been active or pending before the bounce. Older
+// bounces overwrote an unsubscribe or an unconfirmed double opt-in with 'bounced',
+// so making such a membership active could subscribe someone who opted out.
+func SuppressionReenablePriorStatusUnknown() *SuppressionReenableRefused {
+	return &SuppressionReenableRefused{
+		Status: ContactListStatusBounced,
+		Reason: "this contact is bounced, but its history does not show that it was subscribed " +
+			"(active) or awaiting confirmation (pending) before the bounce, so it may have " +
+			"unsubscribed: it is not re-enabled automatically. Ask the contact to subscribe again.",
+	}
 }
 
 // DeliverabilityRepository reads the deliverability queries' tables.
@@ -154,8 +175,11 @@ type DeliverabilityRepository interface {
 	// ListSuppressed pages the suppressed contacts of the requested tab.
 	ListSuppressed(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedListResult, error)
 
-	// ReenableBounced atomically changes one live bounced membership to active.
-	ReenableBounced(ctx context.Context, workspaceID, email, listID string) error
+	// ReenableBounced atomically changes one live bounced membership back to the status
+	// it had before the bounce (active, or pending for a double opt-in never confirmed)
+	// and returns that status. It refuses a membership whose prior status it cannot
+	// establish from the contact's timeline.
+	ReenableBounced(ctx context.Context, workspaceID, email, listID string) (ContactListStatus, error)
 }
 
 // DeliverabilityServiceInterface is what the HTTP handler consumes.
@@ -169,6 +193,7 @@ type DeliverabilityServiceInterface interface {
 	// ListSuppressed authenticates the caller and pages the suppressed table.
 	ListSuppressed(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedListResult, error)
 
-	// ReenableBounced authenticates and performs the narrow bounced -> active transition.
-	ReenableBounced(ctx context.Context, workspaceID, email, listID string) error
+	// ReenableBounced authenticates and performs the narrow transition from bounced back to
+	// the status the membership had before the bounce, and returns that status.
+	ReenableBounced(ctx context.Context, workspaceID, email, listID string) (ContactListStatus, error)
 }
