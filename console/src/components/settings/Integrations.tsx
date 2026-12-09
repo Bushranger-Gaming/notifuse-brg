@@ -553,6 +553,18 @@ interface EmailProviderFormValues {
   type?: IntegrationType
 }
 
+// The form fields the sending rules' default pace fills in: the rate limit and every throttle field.
+type FieldName = string | (string | number)[]
+const PACE_FIELDS: FieldName[] = [
+  'rate_limit_per_minute',
+  ['throttle', 'enabled'],
+  ['throttle', 'per_destination'],
+  ['throttle', 'max_per_window'],
+  ['throttle', 'window_seconds'],
+  ['throttle', 'spread_randomly'],
+  ...DESTINATION_GROUPS.map((group): FieldName => ['throttle', 'group_limits', group])
+]
+
 // `hadThrottle`: the integration being edited already carries a throttle block. Destination
 // slowdowns are never built here: they are server-owned, the update keeps the stored ones, and
 // sending them from a form would only risk overwriting a slowdown set while the drawer was open.
@@ -601,6 +613,9 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   const tenantIsolationLocked = !has('ses_tenant')
   // State for providers
   const [emailProviderForm] = Form.useForm()
+  // Which opening of the add drawer the sending rules are being read for, so a slow answer is
+  // not written into a drawer that was closed or reopened since.
+  const sendingRulesPrefill = React.useRef(0)
   const rateLimitPerMinute = Form.useWatch('rate_limit_per_minute', emailProviderForm)
   const [selectedProviderType, setSelectedProviderType] = useState<EmailProviderKind | null>(null)
   const [editingIntegrationId, setEditingIntegrationId] = useState<string | null>(null)
@@ -765,6 +780,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   const startEditEmailProvider = (integration: Integration) => {
     if (integration.type !== 'email' || !integration.email_provider) return
 
+    sendingRulesPrefill.current++
     setEditingIntegrationId(integration.id)
     setSelectedProviderType(integration.email_provider.kind)
 
@@ -896,6 +912,30 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
     // edit's id here would make a new integration's credentials optional.
     setEditingIntegrationId(null)
     setProviderDrawerVisible(true)
+    void prefillFromSendingRules()
+  }
+
+  // A new email integration starts with the rate limit and throttle the owners set under
+  // Settings, Sending rules. They are put in the form, so that what is saved is what was seen.
+  // The form always sends a rate limit, so the server never fills one in around it: what the form
+  // shows is what the integration gets, throttle included.
+  //
+  // Reading them is a convenience. When they cannot be read, or the owner got to the rate limit or
+  // the throttle first, the drawer keeps what it opened with. Typing a name or a credential while
+  // the rules load does not count: those are other fields.
+  const prefillFromSendingRules = async () => {
+    const opening = ++sendingRulesPrefill.current
+    try {
+      const { sending_rules: rules } = await workspaceService.getSendingRules(workspace.id)
+      if (opening !== sendingRulesPrefill.current || emailProviderForm.isFieldsTouched(PACE_FIELDS)) return
+      const defaults = rules.default_integration_throttle
+      emailProviderForm.setFieldsValue({
+        rate_limit_per_minute: defaults.rate_limit_per_minute,
+        throttle: throttleFormValuesFrom(defaults.throttle)
+      })
+    } catch {
+      // Nothing to show: the drawer keeps its own starting values.
+    }
   }
 
   // Handle Supabase selection
@@ -1112,6 +1152,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
 
   // Close provider drawer
   const closeProviderDrawer = () => {
+    sendingRulesPrefill.current++
     setProviderDrawerVisible(false)
     setSelectedProviderType(null)
     setEditingIntegrationId(null)

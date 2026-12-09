@@ -40,8 +40,12 @@ func TestV48Migration_IsWhatLetsTheStampReachFortyEight(t *testing.T) {
 	assert.Equal(t, []float64{48.0}, selected)
 }
 
-func TestV48Migration_VersionMatchesTheCodeVersion(t *testing.T) {
-	assert.Equal(t, "48.0", config.VERSION, "the code version is the latest migration's")
+// The code version has to reach v48 or the dispatcher never runs it. A minor bump above 48.0
+// (48.1, 48.2, ...) changes no schema and must not fail this, so it pins a floor, not the literal.
+func TestV48Migration_IsReachableFromTheCodeVersion(t *testing.T) {
+	codeVersion, err := GetCurrentCodeVersion()
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, codeVersion, 48.0, "config.VERSION is %q: v48 is above it and never runs", config.VERSION)
 }
 
 func TestV48Migration_UpdateWorkspaceRunsEveryStatement(t *testing.T) {

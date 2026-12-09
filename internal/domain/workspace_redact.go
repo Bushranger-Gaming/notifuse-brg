@@ -65,6 +65,8 @@ func (w *Workspace) RedactForPublic() {
 	}
 	w.Redact()
 	w.Integrations = nil
+	// How the workspace's mail is watched and paced is the owners' business, not an invitee's.
+	w.Settings.SendingRules = nil
 	w.RedactFileManagerSecret()
 }
 

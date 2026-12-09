@@ -166,6 +166,12 @@ paths:
     $ref: './paths/audit-logs.yaml#/~1api~1auditLogs.export'
   /api/workspaces.setAuditLogSettings:
     $ref: './paths/audit-logs.yaml#/~1api~1workspaces.setAuditLogSettings'
+  /api/workspaces.getSendingRules:
+    $ref: './paths/sending-rules.yaml#/~1api~1workspaces.getSendingRules'
+  /api/workspaces.updateSendingRules:
+    $ref: './paths/sending-rules.yaml#/~1api~1workspaces.updateSendingRules'
+  /api/workspaces.applyDefaultThrottle:
+    $ref: './paths/sending-rules.yaml#/~1api~1workspaces.applyDefaultThrottle'
   /api/integrations.setDestinationSlowdown:
     $ref: './paths/integrations.yaml#/~1api~1integrations.setDestinationSlowdown'
   /api/integrations.clearDestinationSlowdown:
@@ -415,3 +421,27 @@ components:
       $ref: './components/schemas/integration.yaml#/ClearDestinationSlowdownRequest'
     DestinationSlowdownsResponse:
       $ref: './components/schemas/integration.yaml#/DestinationSlowdownsResponse'
+    SendingRules:
+      $ref: './components/schemas/sending-rules.yaml#/SendingRules'
+    DeliverabilityThresholds:
+      $ref: './components/schemas/sending-rules.yaml#/DeliverabilityThresholds'
+    BounceAlertRule:
+      $ref: './components/schemas/sending-rules.yaml#/BounceAlertRule'
+    SoftBounceRule:
+      $ref: './components/schemas/sending-rules.yaml#/SoftBounceRule'
+    SignupAlertRule:
+      $ref: './components/schemas/sending-rules.yaml#/SignupAlertRule'
+    AutoSlowdownRule:
+      $ref: './components/schemas/sending-rules.yaml#/AutoSlowdownRule'
+    DefaultIntegrationThrottle:
+      $ref: './components/schemas/sending-rules.yaml#/DefaultIntegrationThrottle'
+    GetSendingRulesResponse:
+      $ref: './components/schemas/sending-rules.yaml#/GetSendingRulesResponse'
+    UpdateSendingRulesRequest:
+      $ref: './components/schemas/sending-rules.yaml#/UpdateSendingRulesRequest'
+    UpdateSendingRulesResponse:
+      $ref: './components/schemas/sending-rules.yaml#/UpdateSendingRulesResponse'
+    ApplyDefaultThrottleRequest:
+      $ref: './components/schemas/sending-rules.yaml#/ApplyDefaultThrottleRequest'
+    ApplyDefaultThrottleResponse:
+      $ref: './components/schemas/sending-rules.yaml#/ApplyDefaultThrottleResponse'

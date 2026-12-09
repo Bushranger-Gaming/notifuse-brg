@@ -41,7 +41,9 @@ export interface ThrottleFormValues {
 export const throttleFormValuesFrom = (throttle?: ThrottleSettings): ThrottleFormValues => ({
   enabled: throttle?.enabled ?? false,
   per_destination: throttle?.per_destination ?? true,
-  max_per_window: throttle?.max_per_window,
+  // A block written with a maximum of 0 (a disabled one may carry it) loads as empty, since 0 is not
+  // a number the input can hold.
+  max_per_window: isValidLimit(throttle?.max_per_window) ? throttle?.max_per_window : undefined,
   window_seconds: throttle?.window_seconds ?? DEFAULT_THROTTLE_WINDOW_SECONDS,
   spread_randomly: throttle?.spread_randomly ?? false,
   // Every group is named, empty or not, so that a limit the form held for another integration is
