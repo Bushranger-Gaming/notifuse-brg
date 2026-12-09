@@ -124,6 +124,8 @@ export function MessageStatTiles({
           <div
             className={tileClass}
             onClick={() => navigate('sent')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -162,6 +164,8 @@ export function MessageStatTiles({
                   : ''
             }`}
             onClick={unavailable('delivered') ? undefined : () => navigate('is_delivered')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive || unavailable('delivered') ? 0 : undefined}
           >
             <Statistic
               title={
@@ -197,6 +201,8 @@ export function MessageStatTiles({
           <div
             className={tileClass}
             onClick={() => navigate('is_opened')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -232,6 +238,8 @@ export function MessageStatTiles({
           <div
             className={tileClass}
             onClick={() => navigate('is_clicked')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -262,6 +270,8 @@ export function MessageStatTiles({
           <div
             className={tileClass}
             onClick={() => navigate('is_failed')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={
@@ -307,6 +317,8 @@ export function MessageStatTiles({
                   : ''
             }`}
             onClick={unavailable('bounced') ? undefined : () => navigate('is_bounced')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive || unavailable('bounced') ? 0 : undefined}
           >
             <Statistic
               title={
@@ -345,6 +357,8 @@ export function MessageStatTiles({
                   : ''
             }`}
             onClick={unavailable('complained') ? undefined : () => navigate('is_complained')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive || unavailable('complained') ? 0 : undefined}
           >
             <Statistic
               title={
@@ -375,6 +389,8 @@ export function MessageStatTiles({
           <div
             className={tileClass}
             onClick={() => navigate('is_unsubscribed')}
+            // The tooltip holds the count (or why the tile is empty): reachable without a mouse
+            tabIndex={!interactive ? 0 : undefined}
           >
             <Statistic
               title={

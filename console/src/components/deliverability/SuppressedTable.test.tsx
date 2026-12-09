@@ -202,6 +202,15 @@ describe('SuppressedTable', () => {
       expect(screen.queryByTestId('re-enable-angry@example.com')).not.toBeInTheDocument()
     })
 
+    it('explains the dash of a missing action by its name, from the keyboard too', async () => {
+      renderTable()
+
+      await waitFor(() => expect(screen.getByText('angry@example.com')).toBeInTheDocument())
+      const dash = screen.getByTestId('no-re-enable-angry@example.com')
+      expect(dash).toHaveAttribute('tabindex', '0')
+      expect(dash).toHaveAccessibleName('Only hard bounces can be re-enabled')
+    })
+
     it('offers it on a mixed address too, for its bounced lists only', async () => {
       state.addresses = [mixed]
       renderTable()

@@ -212,6 +212,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           <Button
             type="text"
             size="small"
+            aria-label={t`Edit automation`}
             icon={<FontAwesomeIcon icon={faPenToSquare} style={{ opacity: 0.7 }} />}
             onClick={() => onEdit(automation)}
             disabled={!canWrite}
@@ -244,6 +245,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           <Button
             type="text"
             size="small"
+            aria-label={t`Pause automation`}
             icon={<FontAwesomeIcon icon={faCirclePause} style={{ opacity: 0.7 }} />}
             disabled={!canWrite}
           />
@@ -262,6 +264,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           <Button
             type="text"
             size="small"
+            aria-label={t`Delete automation`}
             icon={<FontAwesomeIcon icon={faTrashCan} style={{ opacity: 0.7 }} />}
             disabled={!canWrite}
           />
@@ -358,7 +361,9 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       // shows those): renamed so the two numbers are not mistaken for each other.
       title: (
         <Tooltip title={t`Contacts whose journey through this flow failed`}>
-          <span>{t`Failed journeys`}</span>
+          <span tabIndex={0} className="cursor-help">
+            {t`Failed journeys`}
+          </span>
         </Tooltip>
       ),
       key: 'failed',

@@ -97,6 +97,17 @@ describe('MessageStatTiles layout', () => {
 
   // Space makes a text node its own item with its own 8px gap, so a stray {' '} between
   // the icon and the label widened every title by a third item.
+  // The count lives in the tooltip: keyboard and touch users reach it by focusing the tile
+  it('lets a tile that only reads out be focused, so its tooltip is not for the mouse alone', () => {
+    const { container, rerender } = renderTiles()
+    const tiles = () => Array.from(container.querySelectorAll('.ant-statistic')).map((s) => s.parentElement)
+    for (const tile of tiles()) expect(tile).toHaveAttribute('tabindex', '0')
+
+    rerender(<MessageStatTiles stats={sum()} onFilterClick={vi.fn()} />)
+    // A clickable tile is the control itself; only the dimmed ones carry a tab stop (none here)
+    for (const tile of tiles()) expect(tile).not.toHaveAttribute('tabindex')
+  })
+
   it('puts only the icon and the label in a tile title', () => {
     const { container } = renderTiles()
 

@@ -177,6 +177,28 @@ describe('AutomationsTable', () => {
     expect(screen.queryByText('12345')).not.toBeInTheDocument()
   })
 
+  // The icon-only buttons had a hover tooltip and no name: a screen reader heard "button"
+  it('names the icon-only Edit, Pause and Delete buttons', () => {
+    renderTable({
+      automations: [
+        makeAutomation({ id: 'auto-draft', status: 'draft' }),
+        makeAutomation({ id: 'auto-live', name: 'Live flow', status: 'live' })
+      ]
+    })
+
+    expect(screen.getByRole('button', { name: 'Edit automation' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete automation' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pause automation' })).toBeInTheDocument()
+  })
+
+  it('makes the Failed journeys hint reachable from the keyboard', () => {
+    renderTable()
+
+    for (const label of screen.getAllByText('Failed journeys')) {
+      expect(label).toHaveAttribute('tabindex', '0')
+    }
+  })
+
   it('opens a flow’s stats from a row action, whatever its status and without write permission', async () => {
     const onStats = vi.fn()
     renderTable({

@@ -27,6 +27,18 @@ interface SuppressedTableProps {
   status: 'suppressed' | 'unsubscribed'
 }
 
+// The dash of an action that is not offered, with the reason it is not: reachable from the
+// keyboard, and named by the reason, so the information is not behind a mouse hover alone.
+function NoReEnable({ reason, testId }: { reason: string; testId: string }) {
+  return (
+    <Tooltip title={reason}>
+      <span tabIndex={0} aria-label={reason} className="text-gray-500" data-testid={testId}>
+        {NO_DATA}
+      </span>
+    </Tooltip>
+  )
+}
+
 /**
  * The addresses a delivery outcome took out of the sending audience, one row each
  * with the lists that did it (a hard bounce marks every list the address is on, so
@@ -156,15 +168,14 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
         </Button>
       </Popconfirm>
     ) : (
-      <Tooltip
-        title={
+      <NoReEnable
+        reason={
           list.status === 'bounced'
             ? t`Re-enabling needs write access to lists and contacts`
             : t`Only hard bounces can be re-enabled`
         }
-      >
-        <span data-testid={`no-re-enable-list-${email}-${list.list_id}`}>{NO_DATA}</span>
-      </Tooltip>
+        testId={`no-re-enable-list-${email}-${list.list_id}`}
+      />
     )
 
   const listColumns = (email: string): ColumnsType<SuppressedContact> => [
@@ -260,15 +271,14 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
             {t`Re-enable`}
           </Button>
         ) : (
-          <Tooltip
-            title={
+          <NoReEnable
+            reason={
               bounced.length > 0
                 ? t`Re-enabling needs write access to lists and contacts`
                 : t`Only hard bounces can be re-enabled`
             }
-          >
-            <span data-testid={`no-re-enable-${record.email}`}>{NO_DATA}</span>
-          </Tooltip>
+            testId={`no-re-enable-${record.email}`}
+          />
         )
       }
     }

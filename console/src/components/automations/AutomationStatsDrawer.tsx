@@ -192,7 +192,9 @@ export function AutomationStatsDrawer({
       // automations table's "Failed journeys" column counts.
       title: (
         <Tooltip title={t`Failed message sends, not failed contact journeys`}>
-          <span>{t`Failed`}</span>
+          <span tabIndex={0} className="cursor-help">
+            {t`Failed`}
+          </span>
         </Tooltip>
       ),
       dataIndex: ['stats', 'total_failed'],

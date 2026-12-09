@@ -85,6 +85,7 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
                   <Button
                     type="text"
                     size="small"
+                    aria-label={t`Copy URL`}
                     icon={<FontAwesomeIcon icon={faCopy} style={{ opacity: 0.7 }} />}
                     onClick={() => copyUrl(url)}
                   />
@@ -125,7 +126,9 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
           {
             title: (
               <Tooltip title={t`Unique clicks ÷ recipients of this variation whose clicks were tracked.`}>
-                <span className="cursor-help">{t`Click rate`}</span>
+                <span tabIndex={0} className="cursor-help">
+                  {t`Click rate`}
+                </span>
               </Tooltip>
             ),
             key: 'click_rate',
@@ -140,7 +143,9 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
               <Tooltip
                 title={t`All click events, including repeat clicks. May be inflated by bots and prefetching.`}
               >
-                <span className="cursor-help">{t`Total clicks`}</span>
+                <span tabIndex={0} className="cursor-help">
+                  {t`Total clicks`}
+                </span>
               </Tooltip>
             ),
             dataIndex: 'total_clicks',
