@@ -1,6 +1,7 @@
 import React from 'react'
 import { Handle, Position, useConnection, type NodeProps } from '@xyflow/react'
 import { Mail } from 'lucide-react'
+import { Tag } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { BaseNode } from './BaseNode'
 import { nodeTypeColors, getNodeDescription } from './constants'
@@ -83,6 +84,13 @@ export const EmailNode: React.FC<EmailNodeProps> = ({ data, selected }) => {
           </>
         ) : (
           <div className="text-orange-500">{t`Select`}</div>
+        )}
+        {config?.priority === 'high' && (
+          <div className="mt-1">
+            <Tag color="purple" className="m-0">
+              {t`High priority`}
+            </Tag>
+          </div>
         )}
       </BaseNode>
       <Handle

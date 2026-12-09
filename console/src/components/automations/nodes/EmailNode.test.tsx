@@ -257,3 +257,35 @@ describe('EmailNode', () => {
     expect(screen.getByText('Select')).toBeInTheDocument()
   })
 })
+
+describe('EmailNode priority tag', () => {
+  it('tags a step marked high priority', () => {
+    mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+    renderNode({ template_id: 'welcome-pdf', priority: 'high' })
+
+    expect(screen.getByText('High priority')).toBeInTheDocument()
+    expect(screen.getByText('Send Checklist PDF')).toBeInTheDocument()
+  })
+
+  it('has no tag for a step with no priority', () => {
+    mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+    renderNode({ template_id: 'welcome-pdf' })
+
+    expect(screen.queryByText('High priority')).not.toBeInTheDocument()
+  })
+
+  it('has no tag for a step marked normal', () => {
+    mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+    renderNode({ template_id: 'welcome-pdf', priority: 'normal' })
+
+    expect(screen.queryByText('High priority')).not.toBeInTheDocument()
+  })
+
+  it('tags a high priority step that has no template yet, beside the prompt to select one', () => {
+    mockTemplates = []
+    renderNode({ priority: 'high' })
+
+    expect(screen.getByText('Select')).toBeInTheDocument()
+    expect(screen.getByText('High priority')).toBeInTheDocument()
+  })
+})

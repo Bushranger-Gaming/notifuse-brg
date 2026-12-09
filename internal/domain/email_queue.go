@@ -28,8 +28,20 @@ const (
 	EmailQueueSourceAutomation EmailQueueSourceType = "automation"
 )
 
-// Default priority for marketing emails (broadcasts and automations)
-const EmailQueuePriorityMarketing = 5
+// Queue priorities. The worker takes the lowest number first within an integration,
+// then the oldest row, so a smaller number goes ahead of a larger one whatever its age.
+// Never 0: Enqueue reads 0 as "not set" and stores EmailQueuePriorityMarketing.
+const (
+	// EmailQueuePriorityHigh is the priority of an email sent from an automation email
+	// step marked high priority (welcome and verification mail, say). It goes ahead of
+	// every marketing row, broadcast or automation, that is queued. 1 and 2 are left
+	// free above it.
+	EmailQueuePriorityHigh = 3
+
+	// EmailQueuePriorityMarketing is the default priority for marketing emails
+	// (broadcasts and automations)
+	EmailQueuePriorityMarketing = 5
+)
 
 // EmailQueueEntry represents a single email in the queue
 type EmailQueueEntry struct {

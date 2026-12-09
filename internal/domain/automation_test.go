@@ -2504,3 +2504,109 @@ func TestListAutomationsRequest_FromURLParams_FiltersAndSort(t *testing.T) {
 		}
 	})
 }
+
+func emailPriorityNode(config map[string]interface{}) *AutomationNode {
+	return &AutomationNode{
+		ID:           "node123",
+		AutomationID: "auto123",
+		Type:         NodeTypeEmail,
+		Config:       config,
+	}
+}
+
+func TestEmailNodeConfig_Priority(t *testing.T) {
+	t.Run("priority is read from the node config and written back", func(t *testing.T) {
+		var config EmailNodeConfig
+		require.NoError(t, json.Unmarshal([]byte(`{"template_id":"tmpl123","priority":"high"}`), &config))
+		assert.Equal(t, EmailNodePriorityHigh, config.Priority)
+
+		data, err := json.Marshal(config)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"priority":"high"`)
+	})
+
+	t.Run("a config without priority has none, and writes none back", func(t *testing.T) {
+		var config EmailNodeConfig
+		require.NoError(t, json.Unmarshal([]byte(`{"template_id":"tmpl123"}`), &config))
+		assert.Empty(t, config.Priority)
+
+		data, err := json.Marshal(config)
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "priority")
+	})
+
+	t.Run("only high, normal or no priority validates", func(t *testing.T) {
+		for _, priority := range []string{"", "normal", "high"} {
+			assert.NoError(t, EmailNodeConfig{TemplateID: "tmpl123", Priority: priority}.Validate(), priority)
+		}
+		for _, priority := range []string{"urgent", "HIGH", "High", "low", "1", " high"} {
+			err := EmailNodeConfig{TemplateID: "tmpl123", Priority: priority}.Validate()
+			require.Error(t, err, priority)
+			assert.Contains(t, err.Error(), "invalid email node priority", priority)
+		}
+	})
+
+	t.Run("high queues with the high priority, anything else as marketing", func(t *testing.T) {
+		assert.Equal(t, EmailQueuePriorityHigh, EmailNodeConfig{Priority: "high"}.QueuePriority())
+		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{Priority: "normal"}.QueuePriority())
+		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{}.QueuePriority())
+	})
+}
+
+func TestAutomationNode_Validate_EmailPriority(t *testing.T) {
+	valid := []struct {
+		name   string
+		config map[string]interface{}
+	}{
+		{"no priority", map[string]interface{}{"template_id": "tmpl123"}},
+		{"high", map[string]interface{}{"template_id": "tmpl123", "priority": "high"}},
+		{"normal", map[string]interface{}{"template_id": "tmpl123", "priority": "normal"}},
+		{"null priority reads as absent, as the executor reads it", map[string]interface{}{"template_id": "tmpl123", "priority": nil}},
+		{"a draft with no template yet but a priority", map[string]interface{}{"priority": "high"}},
+	}
+	for _, tt := range valid {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.NoError(t, emailPriorityNode(tt.config).Validate())
+		})
+	}
+
+	invalid := []struct {
+		name   string
+		config map[string]interface{}
+	}{
+		{"unknown word", map[string]interface{}{"template_id": "tmpl123", "priority": "urgent"}},
+		{"wrong case", map[string]interface{}{"template_id": "tmpl123", "priority": "High"}},
+		{"empty string", map[string]interface{}{"template_id": "tmpl123", "priority": ""}},
+		{"a number", map[string]interface{}{"template_id": "tmpl123", "priority": 1}},
+		{"a boolean", map[string]interface{}{"template_id": "tmpl123", "priority": true}},
+		{"an object", map[string]interface{}{"template_id": "tmpl123", "priority": map[string]interface{}{"level": "high"}}},
+		{"a key in another case is the priority the executor reads", map[string]interface{}{"template_id": "tmpl123", "PRIORITY": "urgent"}},
+	}
+	for _, tt := range invalid {
+		t.Run("refused: "+tt.name, func(t *testing.T) {
+			err := emailPriorityNode(tt.config).Validate()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid email node priority")
+		})
+	}
+
+	t.Run("another node type's priority key is none of this check's business", func(t *testing.T) {
+		node := validAutomationNode()
+		node.Config["priority"] = "urgent"
+		assert.NoError(t, node.Validate())
+	})
+
+	t.Run("an automation carrying a bad email priority does not validate", func(t *testing.T) {
+		automation := validAutomation()
+		automation.Nodes = []*AutomationNode{{
+			ID:           "email1",
+			AutomationID: automation.ID,
+			Type:         NodeTypeEmail,
+			Config:       map[string]interface{}{"template_id": "tmpl123", "priority": "urgent"},
+		}}
+		automation.RootNodeID = "email1"
+		err := automation.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid email node priority")
+	})
+}
