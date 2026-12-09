@@ -1371,3 +1371,61 @@ describe('Notification Center App', () => {
   })
 })
 
+// What the unsubscribe page shows and how its one action looks and is named
+describe('Unsubscribe page presentation', () => {
+  const listParams = { ...testData.validParams, action: 'confirm_unsubscribe' }
+  const noListParams = {
+    wid: testData.validParams.wid,
+    email: testData.validParams.email,
+    email_hmac: testData.validParams.email_hmac,
+    mid: testData.validParams.mid,
+    action: 'unsubscribe',
+  }
+
+  beforeEach(() => {
+    vi.mocked(notificationCenterApi.unsubscribeOneClick).mockReset()
+    vi.mocked(notificationCenterApi.unsubscribeOneClick).mockResolvedValue({ success: true })
+    // An earlier test leaves the preferences call rejecting; clearAllMocks keeps that
+    vi.mocked(notificationCenterApi.getContactPreferences).mockReset()
+    vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValue({
+      contact: testData.contact,
+      public_lists: [{ id: 'newsletter', name: 'Newsletter' }],
+      contact_lists: [
+        {
+          email: testData.contact.email,
+          list_id: 'newsletter',
+          list_name: 'Newsletter',
+          status: 'active',
+          created_at: '2024-01-01T00:00:00Z',
+          updated_at: '2024-01-01T00:00:00Z',
+        },
+      ],
+      unsubscribe_list: { id: 'newsletter', name: 'Newsletter' },
+    })
+  })
+
+  describe('the unsubscribe buttons', () => {
+    // A page opened from a phone: one clear, full-width primary, red because it ends a subscription
+    it('is a large, solid, full-width action on the list confirmation card', async () => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(listParams)
+      mockURLSearchParams(listParams)
+      render(<App />)
+
+      const button = within(await screen.findByTestId('confirm-unsubscribe')).getByRole('button')
+      expect(button).toHaveClass('bg-destructive', 'text-white', 'h-10', 'w-full', 'sm:w-auto', 'mt-4')
+      expect(button).not.toHaveClass('border-red-500')
+      // The list card's accessible name adds the list and starts with the visible word
+      expect(button).toHaveAccessibleName('Unsubscribe: Newsletter')
+    })
+
+    it('is a large, solid, full-width action on the unsubscribe-from-all card', async () => {
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(noListParams)
+      mockURLSearchParams(noListParams)
+      render(<App />)
+
+      const button = within(await screen.findByTestId('confirm-unsubscribe-all')).getByRole('button')
+      expect(button).toHaveClass('bg-destructive', 'text-white', 'h-10', 'w-full', 'sm:w-auto', 'mt-4')
+      expect(button).not.toHaveClass('border-red-500')
+    })
+  })
+})

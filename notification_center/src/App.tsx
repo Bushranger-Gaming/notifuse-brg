@@ -972,8 +972,8 @@ function App() {
                   )}
                   <p className="mt-1 text-sm text-gray-700">{t('confirmUnsubscribePrompt')}</p>
                   <Button
-                    variant="outline"
-                    size="sm"
+                    variant="destructive"
+                    size="lg"
                     onClick={() => confirmUnsubscribe(pendingUnsubscribeList.id)}
                     disabled={processingLists[pendingUnsubscribeList.id]}
                     aria-label={
@@ -981,7 +981,7 @@ function App() {
                         ? `${t('unsubscribe')}: ${pendingUnsubscribeList.name}`
                         : t('unsubscribe')
                     }
-                    className="mt-3 cursor-pointer border-red-500 text-red-500 hover:bg-red-50"
+                    className="mt-4 w-full cursor-pointer sm:w-auto"
                   >
                     {processingLists[pendingUnsubscribeList.id]
                       ? t('processing')
@@ -1010,12 +1010,12 @@ function App() {
                 >
                   <p className="mt-1 text-sm text-gray-700">{t('unsubscribeAllPrompt')}</p>
                   <Button
-                    variant="outline"
-                    size="sm"
+                    variant="destructive"
+                    size="lg"
                     onClick={confirmUnsubscribeAll}
                     disabled={processingAllUnsubscribe}
                     aria-label={t('unsubscribeAll')}
-                    className="mt-3 cursor-pointer border-red-500 text-red-500 hover:bg-red-50"
+                    className="mt-4 w-full cursor-pointer sm:w-auto"
                   >
                     {processingAllUnsubscribe ? t('processing') : t('unsubscribeAll')}
                   </Button>
