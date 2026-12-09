@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, ConfigProvider } from 'antd'
 import { SuppressedTable } from './SuppressedTable'
+import { ApiError } from '../../services/api/errors'
 
 // vi.mock factories are hoisted above every top-level binding, so the fixture the
 // listSuppressed mock resolves to has to be hoisted with them.
@@ -112,6 +113,35 @@ describe('SuppressedTable', () => {
     await waitFor(() =>
       expect(state.reenableSuppressed).toHaveBeenCalledWith('ws-1', 'hard@example.com', 'l1')
     )
+  })
+
+  // A bounced row whose history does not show it was subscribed before the bounce is
+  // refused with a 409 and a message; the operator reads why instead of "Failed".
+  it("shows the server's reason when the re-enable is refused with a 409", async () => {
+    const reason =
+      'this contact is bounced, but its history does not show that it was subscribed, so it may have unsubscribed'
+    state.reenableSuppressed.mockRejectedValue(new ApiError(reason, 409))
+    renderTable()
+
+    await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByTestId('re-enable-hard@example.com'))
+    const reEnableButtons = await screen.findAllByRole('button', { name: /re-enable/i })
+    await userEvent.click(reEnableButtons[reEnableButtons.length - 1])
+
+    expect(await screen.findByText(reason)).toBeInTheDocument()
+    expect(screen.queryByText('Failed to re-enable the contact')).not.toBeInTheDocument()
+  })
+
+  it('keeps the generic message for any other failure', async () => {
+    state.reenableSuppressed.mockRejectedValue(new ApiError('Failed to re-enable contact', 500))
+    renderTable()
+
+    await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByTestId('re-enable-hard@example.com'))
+    const reEnableButtons = await screen.findAllByRole('button', { name: /re-enable/i })
+    await userEvent.click(reEnableButtons[reEnableButtons.length - 1])
+
+    expect(await screen.findByText('Failed to re-enable the contact')).toBeInTheDocument()
   })
 
   // The endpoint behind the button answers 403 unless the caller holds lists write

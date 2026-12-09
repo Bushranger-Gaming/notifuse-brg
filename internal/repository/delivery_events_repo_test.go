@@ -483,20 +483,74 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	repo := NewDeliverabilityRepository(mockWorkspaceRepo)
 
-	t.Run("changes only a live bounced membership", func(t *testing.T) {
+	const priorQuery = `SELECT changes->'status'->>'old'\s+FROM contact_timeline`
+	expectBounced := func() {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT status\s+FROM contact_lists`).
 			WithArgs("player@example.com", "list-1").
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("bounced"))
+	}
+
+	t.Run("a bounce of an active row goes back to active", func(t *testing.T) {
+		expectBounced()
+		mock.ExpectQuery(priorQuery).
+			WithArgs("player@example.com", "list-1").
+			WillReturnRows(sqlmock.NewRows([]string{"old"}).AddRow("active"))
 		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
 			WithArgs(domain.ContactListStatusActive, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
-		err := repo.ReenableBounced(context.Background(), "ws-1", "Player@Example.com", "list-1")
+		restored, err := repo.ReenableBounced(context.Background(), "ws-1", "Player@Example.com", "list-1")
 		require.NoError(t, err)
+		assert.Equal(t, domain.ContactListStatusActive, restored)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
+
+	// A double opt-in the contact never confirmed must not become active by a click.
+	t.Run("a bounce of a pending row goes back to pending", func(t *testing.T) {
+		expectBounced()
+		mock.ExpectQuery(priorQuery).
+			WithArgs("player@example.com", "list-1").
+			WillReturnRows(sqlmock.NewRows([]string{"old"}).AddRow("pending"))
+		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
+			WithArgs(domain.ContactListStatusPending, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		restored, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		require.NoError(t, err)
+		assert.Equal(t, domain.ContactListStatusPending, restored)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Bounces recorded before 47 could overwrite an opt-out: the timeline then says the row
+	// was unsubscribed, and no update may follow.
+	for name, prior := range map[string]*sqlmock.Rows{
+		"was unsubscribed before the bounce":     sqlmock.NewRows([]string{"old"}).AddRow("unsubscribed"),
+		"was complained before the bounce":       sqlmock.NewRows([]string{"old"}).AddRow("complained"),
+		"was created bounced (no old status)":    sqlmock.NewRows([]string{"old"}).AddRow(nil),
+		"has no bounce entry in the timeline":    sqlmock.NewRows([]string{"old"}),
+		"was bounced by an unknown old status":   sqlmock.NewRows([]string{"old"}).AddRow(""),
+		"was bounced by a status of another era": sqlmock.NewRows([]string{"old"}).AddRow("removed"),
+	} {
+		t.Run("refuses a row that "+name, func(t *testing.T) {
+			expectBounced()
+			mock.ExpectQuery(priorQuery).
+				WithArgs("player@example.com", "list-1").
+				WillReturnRows(prior)
+			mock.ExpectRollback()
+
+			restored, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+			var refused *domain.SuppressionReenableRefused
+			require.ErrorAs(t, err, &refused)
+			assert.Equal(t, domain.ContactListStatusBounced, refused.Status)
+			assert.Contains(t, refused.Error(), "unsubscribed")
+			assert.Empty(t, restored)
+			require.NoError(t, mock.ExpectationsWereMet(), "no UPDATE may run")
+		})
+	}
 
 	t.Run("refuses a complaint without updating it", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
@@ -506,7 +560,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("complained"))
 		mock.ExpectRollback()
 
-		err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		_, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
 		var refused *domain.SuppressionReenableRefused
 		require.ErrorAs(t, err, &refused)
 		assert.Equal(t, domain.ContactListStatusComplained, refused.Status)
@@ -520,7 +574,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
 
-		err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		_, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
 		var notFound *domain.ErrContactListNotFound
 		require.ErrorAs(t, err, &notFound)
 	})

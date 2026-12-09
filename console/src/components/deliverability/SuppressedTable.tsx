@@ -4,6 +4,7 @@ import { App, Button, Input, Popconfirm, Space, Table, Tag, Tooltip } from 'antd
 import { useLingui } from '@lingui/react/macro'
 import type { ColumnsType } from 'antd/es/table'
 import { useWorkspacePermissions } from '../../contexts/AuthContext'
+import { ApiError } from '../../services/api/errors'
 import {
   listSuppressed,
   reenableSuppressed,
@@ -67,8 +68,14 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       await reenableSuppressed(workspaceId, contact.email, contact.list_id)
       message.success(t`Contact re-enabled`)
       queryClient.invalidateQueries({ queryKey: ['suppressed-contacts', workspaceId] })
-    } catch {
-      message.error(t`Failed to re-enable the contact`)
+    } catch (error) {
+      // A 409 is the server declining on purpose (the contact is no longer bounced, or
+      // may have unsubscribed before the bounce); its message says which, so show it.
+      if (error instanceof ApiError && error.status === 409 && error.message) {
+        message.error(error.message)
+      } else {
+        message.error(t`Failed to re-enable the contact`)
+      }
     } finally {
       setReEnabling(null)
     }
