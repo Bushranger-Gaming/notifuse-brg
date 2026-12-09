@@ -33,8 +33,14 @@ package schema
 //     under the same guard as the update; DO NOTHING would drop the complaint. A
 //     subscribe or an import still uncommitted on that row makes the update or the
 //     insert wait, and the status lands once it commits.
-//   - A complaint replaces any status; a bounce never replaces a complaint. Applying the
-//     same status twice changes nothing the second time.
+//   - A contact's opt-out is never overwritten. A hard bounce turns only an 'active' row into
+//     'bounced': an 'unsubscribed' row stays unsubscribed, a 'pending' row (a double opt-in
+//     never confirmed) stays pending, and a 'complained' or 'bounced' one is already
+//     terminal. A complaint turns an 'active', 'pending' or 'bounced' row into 'complained',
+//     the stronger status, and leaves an 'unsubscribed' row as it is. Before 47 a bounce
+//     replaced 'unsubscribed' and 'pending' too and a complaint replaced any status, so a
+//     later re-enable of the bounce made an opted-out contact active again.
+//     Applying the same status twice changes nothing the second time.
 func ApplyMessageStatusToContactListsFunction() string {
 	return `CREATE OR REPLACE FUNCTION apply_message_status_to_contact_lists(
 			p_email VARCHAR, p_list_id VARCHAR, p_complained_at TIMESTAMPTZ, p_bounced_at TIMESTAMPTZ)
@@ -44,14 +50,15 @@ func ApplyMessageStatusToContactListsFunction() string {
 				RETURN;
 			END IF;
 
-			-- Complaint: the worst status, it replaces any other
+			-- Complaint: replaces an active, pending or bounced status; an unsubscribed
+			-- row keeps the opt-out it already records
 			IF p_complained_at IS NOT NULL THEN
 				UPDATE contact_lists
 				SET status = 'complained',
 					updated_at = p_complained_at
 				WHERE email = p_email
 				AND list_id = p_list_id
-				AND status != 'complained';
+				AND status NOT IN ('complained', 'unsubscribed');
 				IF NOT FOUND THEN
 					INSERT INTO contact_lists (email, list_id, status, created_at, updated_at)
 					SELECT p_email, p_list_id, 'complained', p_complained_at, p_complained_at
@@ -59,18 +66,19 @@ func ApplyMessageStatusToContactListsFunction() string {
 					AND EXISTS (SELECT 1 FROM lists l WHERE l.id = p_list_id AND l.deleted_at IS NULL)
 					ON CONFLICT (email, list_id) DO UPDATE
 					SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at
-					WHERE contact_lists.status <> 'complained';
+					WHERE contact_lists.status NOT IN ('complained', 'unsubscribed');
 				END IF;
 			END IF;
 
-			-- Hard bounce: never replaces a complaint
+			-- Hard bounce: turns an active row into bounced and nothing else, so it never
+			-- replaces an opt-out, an unconfirmed double opt-in or a complaint
 			IF p_bounced_at IS NOT NULL THEN
 				UPDATE contact_lists
 				SET status = 'bounced',
 					updated_at = p_bounced_at
 				WHERE email = p_email
 				AND list_id = p_list_id
-				AND status NOT IN ('complained', 'bounced');
+				AND status = 'active';
 				IF NOT FOUND THEN
 					INSERT INTO contact_lists (email, list_id, status, created_at, updated_at)
 					SELECT p_email, p_list_id, 'bounced', p_bounced_at, p_bounced_at
@@ -78,7 +86,7 @@ func ApplyMessageStatusToContactListsFunction() string {
 					AND EXISTS (SELECT 1 FROM lists l WHERE l.id = p_list_id AND l.deleted_at IS NULL)
 					ON CONFLICT (email, list_id) DO UPDATE
 					SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at
-					WHERE contact_lists.status NOT IN ('complained', 'bounced');
+					WHERE contact_lists.status = 'active';
 				END IF;
 			END IF;
 		END;
