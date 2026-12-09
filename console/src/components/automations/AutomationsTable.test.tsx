@@ -141,6 +141,26 @@ describe('AutomationsTable', () => {
     expect(screen.getByText('Kanga News <news@kanga.example>')).toBeInTheDocument()
   })
 
+  // One row used to carry a blue trigger tag, a cyan filter tag, a neutral category and
+  // geekblue tags: four near-identical blues, one of them meaning "Code" on the Templates
+  // page. The trigger is the one coloured chip; the rest are plain.
+  it('colours only the trigger, and shows the category and tags as plain tags', () => {
+    renderTable({
+      automations: [
+        makeAutomation({
+          trigger: { event_kind: 'list.subscribed', list_id: 'list-2' } as Automation['trigger']
+        })
+      ]
+    })
+
+    expect(screen.getByText('list.subscribed').closest('.ant-tag')).toHaveClass('ant-tag-blue')
+    expect(screen.getByText('VIP offers').closest('.ant-tag')).not.toHaveClass('ant-tag-cyan')
+    expect(screen.getByTestId('classification-category')).toHaveTextContent('Cross-sell')
+    const tags = screen.getAllByTestId('classification-tag')
+    expect(tags.map((tag) => tag.textContent)).toEqual(['bitstarz', 'on-hold'])
+    for (const tag of tags) expect(tag).not.toHaveClass('ant-tag-geekblue')
+  })
+
   // Counts are grouped and set in digits of equal width, so a column of them lines up and
   // 12345 reads as 12,345 here as on every other table
   it('groups the thousands of a count and sets it in tabular digits', () => {

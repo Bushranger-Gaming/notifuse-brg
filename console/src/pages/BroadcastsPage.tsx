@@ -79,6 +79,7 @@ import { Template } from '../services/api/template'
 import { Template as BroadcastTemplate } from '../services/api/broadcast'
 import Subtitle from '../components/common/subtitle'
 import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 import {
   describeVariationRate,
   toVariationMetrics,
@@ -622,14 +623,7 @@ export const BroadcastCard: React.FC<BroadcastCardProps> = ({
             <div>{broadcast.name}</div>
             {/* The classification, compactly under the name like the automations
                 table shows it. */}
-            <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
-              {broadcast.category && <span>{broadcast.category}</span>}
-              {(broadcast.tags || []).map((tag) => (
-                <Tag key={tag} className="!mr-0">
-                  {tag}
-                </Tag>
-              ))}
-            </div>
+            <ClassificationLine category={broadcast.category} tags={broadcast.tags} />
           </div>
           <div className="text-xs font-normal">
             {task ? (

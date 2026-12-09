@@ -35,6 +35,7 @@ import TemplatePreviewDrawer from '../components/templates/TemplatePreviewDrawer
 import SendTemplateModal from '../components/templates/SendTemplateModal'
 import { useLingui } from '@lingui/react/macro'
 import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 
 const { Title, Paragraph, Text } = Typography
 
@@ -280,15 +281,7 @@ export function TemplatesPage() {
             {record.email?.editor_mode === 'code' && (
               <Tag variant="filled" color="geekblue">{t`Code`}</Tag>
             )}
-            {(record.tags || []).length > 0 && (
-              <Space size={4} wrap>
-                {(record.tags ?? []).map((tag) => (
-                  <Tag key={tag} className="!mr-0">
-                    {tag}
-                  </Tag>
-                ))}
-              </Space>
-            )}
+            <ClassificationLine tags={record.tags} />
           </Space>
         )
       }

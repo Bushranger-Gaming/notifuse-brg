@@ -15,8 +15,7 @@ import {
   Descriptions,
   Divider,
   Input,
-  Select,
-  Tag
+  Select
 } from 'antd'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
@@ -36,6 +35,7 @@ import {
 import { faTerminal, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import UpsertTransactionalNotificationDrawer from '../components/transactional/UpsertTransactionalNotificationDrawer'
 import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 import { useEffect, useRef, useState } from 'react'
 import dayjs from '../lib/dayjs'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
@@ -144,15 +144,7 @@ const TransactionalNotificationCard: React.FC<{
           )}
           <div>
             <div>{notification.name}</div>
-            {(notification.tags || []).length > 0 && (
-              <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
-                {(notification.tags || []).map((tag) => (
-                  <Tag key={tag} className="!mr-0">
-                    {tag}
-                  </Tag>
-                ))}
-              </div>
-            )}
+            <ClassificationLine tags={notification.tags} />
           </div>
         </Space>
       }

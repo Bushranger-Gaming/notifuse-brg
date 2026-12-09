@@ -34,6 +34,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ImportContactsToListButton } from '../components/lists/ImportContactsToListButton'
 import { ListStats } from '../components/lists/ListStats'
 import { FilteredEmpty } from '../components/common/FilteredEmpty'
+import { ClassificationLine } from '../components/common/ClassificationLine'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 
@@ -423,16 +424,7 @@ export function ListsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <Text strong>{list.name}</Text>
-                    {(list.category || (list.tags || []).length > 0) && (
-                      <div className="flex flex-wrap items-center gap-1 text-xs font-normal text-gray-500">
-                        {list.category && <span>{list.category}</span>}
-                        {(list.tags || []).map((tag) => (
-                          <Tag key={tag} className="!mr-0">
-                            {tag}
-                          </Tag>
-                        ))}
-                      </div>
-                    )}
+                    <ClassificationLine category={list.category} tags={list.tags} />
                   </div>
                 </div>
               }

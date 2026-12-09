@@ -250,6 +250,10 @@ describe('BroadcastsPage filters', () => {
     // The classification sits compactly under the name.
     expect(screen.getByText('promo')).toBeInTheDocument()
     expect(screen.getByText('q4')).toBeInTheDocument()
+    // The category is its own tag with a folder, apart from the tags: they cannot read as
+    // one run ("promo q4")
+    expect(screen.getByTestId('classification-category')).toHaveTextContent('promo')
+    expect(screen.getAllByTestId('classification-tag').map((tag) => tag.textContent)).toEqual(['q4'])
 
     // The category dropdown is fed by the workspace-wide aggregate.
     fireEvent.mouseDown(screen.getByTestId('broadcasts-category-filter'))

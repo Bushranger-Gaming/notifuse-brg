@@ -18,6 +18,7 @@ import type { List } from '../../services/api/list'
 import type { Segment } from '../../services/api/segment'
 import type { Template } from '../../services/api/types'
 import { Count } from '../common/Count'
+import { ClassificationLine } from '../common/ClassificationLine'
 
 const { Text } = Typography
 
@@ -172,7 +173,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     return (
       <Space size={4} wrap>
         <Tag color="blue">{event}</Tag>
-        {filter && <Tag color="cyan">{filter}</Tag>}
+        {filter && <Tag>{filter}</Tag>}
       </Space>
     )
   }
@@ -289,16 +290,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
               {record.name}
             </Text>
           </Tooltip>
-          {(record.category || (record.tags || []).length > 0) && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {record.category && <Tag className="m-0">{record.category}</Tag>}
-              {(record.tags || []).map((tag) => (
-                <Tag key={tag} color="geekblue" className="m-0">
-                  {tag}
-                </Tag>
-              ))}
-            </div>
-          )}
+          <ClassificationLine category={record.category} tags={record.tags} className="mt-1" />
         </div>
       )
     },
