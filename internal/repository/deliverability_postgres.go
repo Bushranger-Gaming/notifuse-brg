@@ -288,8 +288,11 @@ func (r *deliverabilityRepository) ListSuppressed(ctx context.Context, workspace
 // The lock keeps a complaint or unsubscribe written concurrently from being overwritten
 // after a stale read.
 //
-// The prior status is read from the contact's timeline: the newest list.bounced entry of
-// the membership records the status the row left ({"status": {"old": ..., "new": "bounced"}}).
+// The prior status is read from the contact's timeline: the newest entry about the
+// membership at all must be the list.bounced one, which records the status the row left
+// ({"status": {"old": ..., "new": "bounced"}}). A newer entry of another kind means the row's
+// history moved on after that bounce (resubscribed, unsubscribed, removed) and the status it
+// holds now was set some other way, so nothing says what it was before.
 // A bounced row says nothing by itself about whether the contact ever wanted the mail: a
 // bounce turns an active or a pending row into bounced, and until 47 it turned an
 // unsubscribed one too. A membership whose
@@ -326,18 +329,19 @@ func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspac
 		return "", &domain.SuppressionReenableRefused{Status: status}
 	}
 
+	var latestKind string
 	var priorStatus sql.NullString
 	err = tx.QueryRowContext(ctx, `
-		SELECT changes->'status'->>'old'
+		SELECT kind, changes->'status'->>'old'
 		FROM contact_timeline
-		WHERE email = $1 AND entity_type = 'contact_list' AND entity_id = $2 AND kind = 'list.bounced'
-		ORDER BY created_at DESC
-		LIMIT 1`, email, listID).Scan(&priorStatus)
+		WHERE email = $1 AND entity_type = 'contact_list' AND entity_id = $2
+		ORDER BY created_at DESC, id DESC
+		LIMIT 1`, email, listID).Scan(&latestKind, &priorStatus)
 	if err != nil && err != sql.ErrNoRows {
 		return "", fmt.Errorf("failed to read the status before the bounce: %w", err)
 	}
 	restored := domain.ContactListStatus(priorStatus.String)
-	if err == sql.ErrNoRows || !priorStatus.Valid ||
+	if err == sql.ErrNoRows || latestKind != "list.bounced" || !priorStatus.Valid ||
 		(restored != domain.ContactListStatusActive && restored != domain.ContactListStatusPending) {
 		return "", domain.SuppressionReenablePriorStatusUnknown()
 	}

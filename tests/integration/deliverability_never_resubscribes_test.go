@@ -232,6 +232,23 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		assert.Equal(t, domain.ContactListStatusBounced, statusOf(t, m))
 	})
 
+	// The newest entry about the membership has to be the bounce. If the history moved on after it
+	// (an unsubscribe, a resubscribe) and the row is bounced again some other way, the old bounce's
+	// "was active" no longer says what the row was before this one.
+	t.Run("re-enable of a bounced row whose newest history is not its bounce is refused", func(t *testing.T) {
+		m := newMember(t, domain.ContactListStatusActive)
+		setRaw(t, m, domain.ContactListStatusBounced) // list.bounced, old: active
+		_, err := db.ExecContext(bg, `
+			INSERT INTO contact_timeline (email, operation, entity_type, kind, entity_id, changes, created_at)
+			VALUES ($1, 'update', 'contact_list', 'list.unsubscribed', $2, '{"status": {"old": "active", "new": "unsubscribed"}}'::jsonb, NOW() + INTERVAL '1 second')`,
+			m.email, m.listID)
+		require.NoError(t, err)
+
+		status, body := reenable(t, m)
+		assert.Equal(t, http.StatusConflict, status, "%v", body)
+		assert.Equal(t, domain.ContactListStatusBounced, statusOf(t, m), "nothing says what the row was, so it is not activated")
+	})
+
 	t.Run("re-enable of a row created already bounced is refused", func(t *testing.T) {
 		email := fmt.Sprintf("player-%s@example.com", uuid.New().String()[:8])
 		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(email))

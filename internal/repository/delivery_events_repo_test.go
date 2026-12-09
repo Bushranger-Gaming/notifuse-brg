@@ -483,7 +483,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	repo := NewDeliverabilityRepository(mockWorkspaceRepo)
 
-	const priorQuery = `SELECT changes->'status'->>'old'\s+FROM contact_timeline`
+	const priorQuery = `SELECT kind, changes->'status'->>'old'\s+FROM contact_timeline.*ORDER BY created_at DESC, id DESC\s+LIMIT 1`
 	expectBounced := func() {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
 		mock.ExpectBegin()
@@ -496,7 +496,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 		expectBounced()
 		mock.ExpectQuery(priorQuery).
 			WithArgs("player@example.com", "list-1").
-			WillReturnRows(sqlmock.NewRows([]string{"old"}).AddRow("active"))
+			WillReturnRows(sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "active"))
 		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
 			WithArgs(domain.ContactListStatusActive, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -513,7 +513,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 		expectBounced()
 		mock.ExpectQuery(priorQuery).
 			WithArgs("player@example.com", "list-1").
-			WillReturnRows(sqlmock.NewRows([]string{"old"}).AddRow("pending"))
+			WillReturnRows(sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "pending"))
 		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
 			WithArgs(domain.ContactListStatusPending, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -528,12 +528,16 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 	// Bounces recorded before 47 could overwrite an opt-out: the timeline then says the row
 	// was unsubscribed, and no update may follow.
 	for name, prior := range map[string]*sqlmock.Rows{
-		"was unsubscribed before the bounce":     sqlmock.NewRows([]string{"old"}).AddRow("unsubscribed"),
-		"was complained before the bounce":       sqlmock.NewRows([]string{"old"}).AddRow("complained"),
-		"was created bounced (no old status)":    sqlmock.NewRows([]string{"old"}).AddRow(nil),
-		"has no bounce entry in the timeline":    sqlmock.NewRows([]string{"old"}),
-		"was bounced by an unknown old status":   sqlmock.NewRows([]string{"old"}).AddRow(""),
-		"was bounced by a status of another era": sqlmock.NewRows([]string{"old"}).AddRow("removed"),
+		"was unsubscribed before the bounce":   sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "unsubscribed"),
+		"was complained before the bounce":     sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "complained"),
+		"was created bounced (no old status)":  sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", nil),
+		"has no bounce entry in the timeline":  sqlmock.NewRows([]string{"kind", "old"}),
+		"was bounced by an unknown old status": sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", ""),
+		// the newest entry about the membership is something else: the bounce is stale, and the
+		// status the row holds now was set another way. Its old status is still "active".
+		"has a newer entry that is not its bounce":  sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.unsubscribed", "active"),
+		"has a newer re-subscribe after its bounce": sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.resubscribed", "bounced"),
+		"was bounced by a status of another era":    sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "removed"),
 	} {
 		t.Run("refuses a row that "+name, func(t *testing.T) {
 			expectBounced()
