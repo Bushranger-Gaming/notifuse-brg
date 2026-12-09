@@ -420,6 +420,33 @@ describe('SuppressedTable', () => {
     })
   })
 
+  describe('when there is nothing to list', () => {
+    it('says no one has bounced or complained', async () => {
+      state.addresses = []
+      renderTable()
+
+      expect(await screen.findByText('No contacts have bounced or complained')).toBeInTheDocument()
+      expect(screen.queryByText(/no data/i)).not.toBeInTheDocument()
+    })
+
+    it('says no one has unsubscribed on the Unsubscribed tab', async () => {
+      state.addresses = []
+      renderTable('unsubscribed')
+
+      expect(await screen.findByText('No contacts have unsubscribed')).toBeInTheDocument()
+    })
+
+    it('says nothing matched a search, rather than that no one bounced', async () => {
+      renderTable()
+      await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+
+      state.addresses = []
+      await userEvent.type(screen.getByPlaceholderText('Search by email'), 'nobody{enter}')
+
+      expect(await screen.findByText('No contacts match this search')).toBeInTheDocument()
+    })
+  })
+
   it('has no per-list actions on the Unsubscribed tab', async () => {
     state.addresses = [unsubscribed]
     renderTable('unsubscribed')

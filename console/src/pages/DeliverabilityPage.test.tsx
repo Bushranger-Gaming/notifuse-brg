@@ -99,6 +99,24 @@ describe('DeliverabilityPage', () => {
     expect(screen.getByText('5.1.1 mailbox not found')).toBeInTheDocument()
     expect(await screen.findByText('hard@example.com')).toBeInTheDocument()
   })
+  it('says what the page covers, including the unsubscribed', async () => {
+    render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+    expect(
+      await screen.findByText('Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed.')
+    ).toBeInTheDocument()
+  })
+
+  // On this page an empty table is the good outcome: it says which, instead of "No data"
+  it('says an empty period is empty, not "No data"', async () => {
+    vi.mocked(getDailyStats).mockResolvedValue({ days: [] })
+    vi.mocked(getTopBounceReasons).mockResolvedValue({ reasons: [] })
+    render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+    expect(await screen.findByText('No emails were sent in this period')).toBeInTheDocument()
+    expect(screen.getByText('No bounces in this period')).toBeInTheDocument()
+  })
+
   // Eight columns of counts and rates forced a sideways scroll: each count now shares a
   // cell with its rate, leaving Date, Sent, Delivered, Hard bounces, Soft bounces and
   // Complaints.

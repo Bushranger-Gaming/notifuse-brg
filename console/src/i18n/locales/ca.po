@@ -1165,7 +1165,7 @@ msgstr "Tot"
 msgid "All {0} emails have been processed."
 msgstr "S'han processat tots els {0} correus."
 
-#: src/components/common/LinkClicksTable.tsx:144
+#: src/components/common/LinkClicksTable.tsx:163
 msgid "All click events, including repeat clicks. May be inflated by bots and prefetching."
 msgstr "Tots els esdeveniments de clic, incloent-hi els clics repetits. Es poden inflar per bots i precàrrega."
 
@@ -1455,8 +1455,8 @@ msgid "Applies to every workspace that has not set its own retention, and to dep
 msgstr "S'aplica a cada workspace que no ha definit la seva pròpia retenció i a les entrades a nivell de desplegament, com els inicis de sessió. 0 conserva cada entrada per sempre."
 
 #: src/components/settings/Integrations.tsx:2297
-msgid "Applies to the senders of this integration: broadcasts and automation emails sent from one of them go at up to this rate, each integration at its own. Keep it at or below your provider's sending limit, minus your transactional traffic."
-msgstr "S'aplica als remitents d'aquesta integració: les difusions i els correus d'automatització enviats des d'un d'ells van fins a aquesta velocitat, cada integració a la seva. Mantingueu-la igual o per sota del límit d'enviament del vostre proveïdor, menys el vostre trànsit transaccional."
+#~ msgid "Applies to the senders of this integration: broadcasts and automation emails sent from one of them go at up to this rate, each integration at its own. Keep it at or below your provider's sending limit, minus your transactional traffic."
+#~ msgstr "S'aplica als remitents d'aquesta integració: les difusions i els correus d'automatització enviats des d'un d'ells van fins a aquesta velocitat, cada integració a la seva. Mantingueu-la igual o per sota del límit d'enviament del vostre proveïdor, menys el vostre trànsit transaccional."
 
 #: src/components/messages/MessageHistoryTab.tsx:535
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:244
@@ -2201,7 +2201,7 @@ msgstr "Tipus de rebot"
 
 #: src/components/analytics/EmailMetricsChart.tsx:283
 #: src/components/analytics/EmailMetricsChart.tsx:452
-#: src/components/automations/AutomationStatsDrawer.tsx:207
+#: src/components/automations/AutomationStatsDrawer.tsx:208
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:331
@@ -2216,7 +2216,7 @@ msgstr "Tipus de rebot"
 msgid "Bounced"
 msgstr "Rebotat"
 
-#: src/pages/DeliverabilityPage.tsx:227
+#: src/pages/DeliverabilityPage.tsx:229
 msgid "Bounced and complained"
 msgstr "Rebuigs i queixes"
 
@@ -2349,6 +2349,10 @@ msgstr "Difusions"
 #: src/components/settings/Integrations.tsx:2298
 #~ msgid "Broadcasts and automation emails are sent at up to this rate. Keep it at or below your provider's sending limit, minus your transactional traffic."
 #~ msgstr "Les difusions i els correus d'automatització s'envien fins a aquesta velocitat. Mantingueu-la igual o per sota del límit d'enviament del vostre proveïdor, menys el vostre trànsit transaccional."
+
+#: src/components/settings/Integrations.tsx:2297
+msgid "Broadcasts and automation emails sent from this integration's senders go at up to this rate. Each integration has its own limit. Keep it at or below your provider's sending limit, minus your transactional traffic."
+msgstr "Les difusions i els correus d'automatització enviats des dels remitents d'aquesta integració surten com a màxim a aquesta velocitat. Cada integració té el seu propi límit. Mantingueu-lo en el límit d'enviament del vostre proveïdor o per sota, restant el vostre trànsit transaccional."
 
 #: src/services/api/permissions.ts:588
 msgid "Broadcasts write sends. The same switch that lets someone draft a campaign lets them push it to the entire audience — through /api/broadcasts.schedule, and again through /api/tasks.trigger and /api/tasks.reset on the underlying send task. Note that Broadcasts read does NOT give delivery statistics: open/click/bounce numbers come from /api/messages.broadcastStats and siblings, which are gated on Message History read. It also does not grant the recipient list — that is Contacts read."
@@ -2853,7 +2857,7 @@ msgstr "Feu clic per veure opcions"
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Feu clic o arrossegueu un fitxer CSV a aquesta àrea per pujar"
 
-#: src/components/common/LinkClicksTable.tsx:130
+#: src/components/common/LinkClicksTable.tsx:149
 msgid "Click rate"
 msgstr "Taxa de clics"
 
@@ -2906,7 +2910,7 @@ msgstr "Clics"
 
 #: src/components/analytics/EmailMetricsChart.tsx:282
 #: src/components/analytics/EmailMetricsChart.tsx:425
-#: src/components/automations/AutomationStatsDrawer.tsx:184
+#: src/components/automations/AutomationStatsDrawer.tsx:185
 #: src/components/common/MessageStatTiles.tsx:252
 #: src/components/contacts/TrackingConsent.tsx:31
 #: src/components/contacts/TrackingConsent.tsx:197
@@ -3529,8 +3533,8 @@ msgstr "Copia l'enllaç"
 msgid "Copy to clipboard"
 msgstr "Copiar al porta-retalls"
 
-#: src/components/common/LinkClicksTable.tsx:84
-#: src/components/common/LinkClicksTable.tsx:88
+#: src/components/common/LinkClicksTable.tsx:97
+#: src/components/common/LinkClicksTable.tsx:101
 #: src/components/file_manager/fileManager.tsx:901
 msgid "Copy URL"
 msgstr "Copiar URL"
@@ -3560,7 +3564,7 @@ msgstr "No s'han pogut carregar les automatitzacions"
 msgid "Could not load the annotations"
 msgstr "No s'han pogut carregar les anotacions"
 
-#: src/pages/DeliverabilityPage.tsx:203
+#: src/pages/DeliverabilityPage.tsx:204
 msgid "Could not load the bounce reasons"
 msgstr "No s'han pogut carregar els motius de rebuig"
 
@@ -3585,9 +3589,13 @@ msgstr "No s'han pogut carregar els objectius"
 msgid "Could not load the latest version. Please try again."
 msgstr "No s'ha pogut carregar la darrera versió. Torneu-ho a provar."
 
+#: src/components/automations/AutomationStatsDrawer.tsx:243
+msgid "Could not load the stats for this automation"
+msgstr "No s'han pogut carregar les estadístiques d'aquesta automatització"
+
 #: src/components/automations/AutomationStatsDrawer.tsx:242
-msgid "Could not load the stats for this flow"
-msgstr "No s'han pogut carregar les estadístiques d'aquest flux"
+#~ msgid "Could not load the stats for this flow"
+#~ msgstr "No s'han pogut carregar les estadístiques d'aquest flux"
 
 #: src/components/web_analytics/explore/BreakdownDrawer.tsx:171
 msgid "Could not load this breakdown"
@@ -3649,7 +3657,7 @@ msgstr "País"
 msgid "Country level (~111km precision)"
 msgstr "Nivell de país (~111 km de precisió)"
 
-#: src/components/common/LinkClicksTable.tsx:59
+#: src/components/common/LinkClicksTable.tsx:72
 msgid "Counts may include automated security-scanner and Apple Mail prefetch clicks; Unique clicks is the most reliable human signal."
 msgstr "Els recomptes poden incloure clics d'escàners de seguretat automatitzats i de la precàrrega de l'Apple Mail; els clics únics són el senyal humà més fiable."
 
@@ -4303,8 +4311,12 @@ msgid "Daily"
 msgstr "Diari"
 
 #: src/pages/DeliverabilityPage.tsx:150
-msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
-msgstr "Resultats diaris de lliurament i els contactes suprimits per rebuigs i queixes"
+#~ msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
+#~ msgstr "Resultats diaris de lliurament i els contactes suprimits per rebuigs i queixes"
+
+#: src/pages/DeliverabilityPage.tsx:150
+msgid "Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed."
+msgstr "Resultats diaris de lliurament i contactes que han rebutjat, s'han queixat o s'han donat de baixa."
 
 #: src/pages/DeliverabilityPage.tsx:168
 msgid "Daily outcomes"
@@ -5139,7 +5151,7 @@ msgstr "p. ex., Benvinguda — dia 1"
 msgid "Each contact enters the automation only once"
 msgstr "Cada contacte entra a l'automatització només una vegada"
 
-#: src/pages/DeliverabilityPage.tsx:193
+#: src/pages/DeliverabilityPage.tsx:194
 msgid "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
 msgstr "Cada xifra és un recompte i el seu percentatge dels correus enviats. Les queixes es marquen com a Elevat per sobre del 0,1 % i com a Alta a partir del 0,3 %; els rebutjos permanents, per sobre del 2 % i del 5 %."
 
@@ -5497,11 +5509,11 @@ msgstr "Es necessita configuració del proveïdor de correu"
 msgid "Email Provider Required"
 msgstr "Proveïdor de correu obligatori"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:148
+#: src/components/automations/AutomationStatsDrawer.tsx:149
 msgid "Email step"
 msgstr "Pas de correu"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:261
+#: src/components/automations/AutomationStatsDrawer.tsx:262
 msgid "Email steps"
 msgstr "Passos de correu"
 
@@ -6178,7 +6190,7 @@ msgstr "Fallat"
 #: src/components/analytics/EmailMetricsChart.tsx:286
 #: src/components/analytics/EmailMetricsChart.tsx:533
 #: src/components/automations/AutomationCard.tsx:281
-#: src/components/automations/AutomationStatsDrawer.tsx:196
+#: src/components/automations/AutomationStatsDrawer.tsx:197
 #: src/components/automations/nodes/StatNode.tsx:141
 #: src/components/automations/nodes/StatNode.tsx:203
 #: src/components/automations/nodes/StatNode.tsx:362
@@ -6205,7 +6217,7 @@ msgstr "Fallat"
 msgid "Failed journeys"
 msgstr "Recorreguts fallits"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:194
+#: src/components/automations/AutomationStatsDrawer.tsx:195
 msgid "Failed message sends, not failed contact journeys"
 msgstr "Enviaments de correu fallits, no recorreguts de contactes fallits"
 
@@ -8377,7 +8389,7 @@ msgid "Line Through"
 msgstr "Ratllat"
 
 #: src/components/blog_editor/toolbars/components/LinkPopover.tsx:131
-#: src/components/common/LinkClicksTable.tsx:47
+#: src/components/common/LinkClicksTable.tsx:56
 #: src/components/email_builder/blocks/MjImageBlock.tsx:57
 msgid "Link"
 msgstr "Enllaç"
@@ -8610,7 +8622,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integració LLM desada correctament"
 
-#: src/components/deliverability/SuppressedTable.tsx:337
+#: src/components/deliverability/SuppressedTable.tsx:345
 msgid "Load more"
 msgstr "Carrega'n més"
 
@@ -9418,6 +9430,10 @@ msgstr "Encara no s'ha executat cap reompliment. Executeu-ne un per aplicar aque
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "Encara no hi ha informes de rebot - apareixeran quan el proveïdor d'enviament els notifiqui"
 
+#: src/pages/DeliverabilityPage.tsx:218
+msgid "No bounces in this period"
+msgstr "Cap rebuig en aquest període"
+
 #: src/pages/BroadcastsPage.tsx:1899
 msgid "No broadcasts found"
 msgstr "No s'han trobat difusions"
@@ -9485,9 +9501,21 @@ msgstr "Sense condicions"
 msgid "No contacts found. Add some contacts to get started."
 msgstr "No s'han trobat contactes. Afegiu alguns contactes per començar."
 
+#: src/components/deliverability/SuppressedTable.tsx:322
+msgid "No contacts have bounced or complained"
+msgstr "Cap contacte ha rebutjat ni s'ha queixat"
+
+#: src/components/deliverability/SuppressedTable.tsx:321
+msgid "No contacts have unsubscribed"
+msgstr "Cap contacte s'ha donat de baixa"
+
 #: src/components/contacts/ExportContactsModal.tsx:204
 msgid "No contacts match the current filters"
 msgstr "No hi ha contactes que coincideixin amb els filtres actuals"
+
+#: src/components/deliverability/SuppressedTable.tsx:319
+msgid "No contacts match this search"
+msgstr "Cap contacte coincideix amb aquesta cerca"
 
 #: src/components/web_analytics/CountryMapView.tsx:168
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:218
@@ -9551,6 +9579,10 @@ msgstr "No s'ha trobat cap columna de correu. Si us plau, assegureu-vos que el v
 msgid "No email integrations available. Please configure one in Settings."
 msgstr "No hi ha integracions de correu disponibles. Si us plau, configureu-ne una a Configuració."
 
+#: src/pages/DeliverabilityPage.tsx:189
+msgid "No emails were sent in this period"
+msgstr "No s'han enviat correus en aquest període"
+
 #: src/components/web_analytics/filters/BackfillStatus.tsx:121
 msgid "No error message was recorded."
 msgstr "No s'ha registrat cap missatge d'error."
@@ -9599,7 +9631,7 @@ msgstr "No s'han seleccionat elements"
 msgid "No licence — Community"
 msgstr ""
 
-#: src/components/automations/AutomationStatsDrawer.tsx:69
+#: src/components/automations/AutomationStatsDrawer.tsx:70
 msgid "No link clicks recorded for this step yet"
 msgstr "Encara no hi ha clics d'enllaços registrats per a aquest pas"
 
@@ -9642,8 +9674,8 @@ msgstr "No s'han trobat missatges"
 
 #: src/components/automations/AutomationStatsDrawer.tsx:257
 #: src/components/automations/AutomationStatsDrawer.tsx:272
-msgid "No messages sent for this flow yet"
-msgstr "Encara no s'han enviat missatges per a aquest flux"
+#~ msgid "No messages sent for this flow yet"
+#~ msgstr "Encara no s'han enviat missatges per a aquest flux"
 
 #: src/components/templates/ImportExportButton.tsx:355
 msgid "No MJML content to export"
@@ -10049,7 +10081,7 @@ msgid "Occurred:"
 msgstr "Ocorregut:"
 
 #. placeholder {0}: described.tracked
-#: src/components/automations/AutomationStatsDrawer.tsx:140
+#: src/components/automations/AutomationStatsDrawer.tsx:141
 msgid "of {0} tracked"
 msgstr "de {0} amb seguiment"
 
@@ -10110,7 +10142,11 @@ msgstr ""
 #~ msgid "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks are still included in the Clicks total above."
 #~ msgstr ""
 
-#: src/components/common/LinkClicksTable.tsx:56
+#: src/components/common/LinkClicksTable.tsx:68
+msgid "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the step's Clicks total."
+msgstr "Aquí només apareixen els clics registrats des que es va activar el seguiment per enllaç; els clics anteriors segueixen comptant per al total de clics del pas."
+
+#: src/components/common/LinkClicksTable.tsx:69
 msgid "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total."
 msgstr "Aquí només apareixen els clics registrats des que es va activar el seguiment per enllaç; els clics anteriors segueixen comptant per al total de clics de la variació."
 
@@ -10231,7 +10267,7 @@ msgstr "Obertures"
 
 #: src/components/analytics/EmailMetricsChart.tsx:281
 #: src/components/analytics/EmailMetricsChart.tsx:393
-#: src/components/automations/AutomationStatsDrawer.tsx:177
+#: src/components/automations/AutomationStatsDrawer.tsx:178
 #: src/components/common/MessageStatTiles.tsx:215
 #: src/components/contacts/TrackingConsent.tsx:28
 #: src/components/contacts/TrackingConsent.tsx:187
@@ -13039,13 +13075,17 @@ msgstr "S'envia abans que les difusions i la resta de correus d'automatització 
 msgid "Sends are spread randomly across the window."
 msgstr "Els enviaments es distribueixen aleatòriament al llarg de la finestra."
 
+#: src/components/settings/DestinationThrottleFields.tsx:137
+msgid "Sends go out with random gaps instead of the whole window's quota at once."
+msgstr "Els enviaments surten amb intervals aleatoris en lloc de tota la quota de la finestra d'un cop."
+
 #: src/components/timeline/ContactTimeline.tsx:634
 msgid "sent"
 msgstr "Enviat"
 
 #: src/components/analytics/EmailMetricsChart.tsx:279
 #: src/components/analytics/EmailMetricsChart.tsx:334
-#: src/components/automations/AutomationStatsDrawer.tsx:169
+#: src/components/automations/AutomationStatsDrawer.tsx:170
 #: src/components/common/MessageStatTiles.tsx:138
 #: src/components/messages/MessageHistoryTab.tsx:99
 #: src/components/messages/MessageHistoryTab.tsx:101
@@ -13351,7 +13391,7 @@ msgstr "Mostrar més ({0} restants)"
 #~ msgid "Showing the top 200 links by total clicks."
 #~ msgstr ""
 
-#: src/components/common/LinkClicksTable.tsx:171
+#: src/components/common/LinkClicksTable.tsx:190
 msgid "Showing the top 200 links by unique clicks."
 msgstr "Es mostren els 200 enllaços principals per clics únics."
 
@@ -13646,8 +13686,8 @@ msgid "Spacer Attributes"
 msgstr "Atributs d'espaiador"
 
 #: src/components/settings/DestinationThrottleFields.tsx:137
-msgid "Spaces sends out with random gaps instead of sending a window's quota at once."
-msgstr "Espaia els enviaments amb intervals aleatoris en lloc d'enviar la quota d'una finestra d'un cop."
+#~ msgid "Spaces sends out with random gaps instead of sending a window's quota at once."
+#~ msgstr "Espaia els enviaments amb intervals aleatoris en lloc d'enviar la quota d'una finestra d'un cop."
 
 #: src/components/settings/Integrations.tsx:2210
 msgid "SparkPost API Key"
@@ -13748,8 +13788,13 @@ msgstr "Estadístiques"
 
 #. placeholder {0}: automation?.name || ''
 #: src/components/automations/AutomationStatsDrawer.tsx:231
-msgid "Stats — {0}"
-msgstr "Estadístiques — {0}"
+#~ msgid "Stats — {0}"
+#~ msgstr "Estadístiques — {0}"
+
+#. placeholder {0}: automation?.name || ''
+#: src/components/automations/AutomationStatsDrawer.tsx:232
+msgid "Stats for {0}"
+msgstr "Estadístiques de {0}"
 
 #: src/components/automations/AutomationsTable.tsx:301
 #: src/components/blog/PostsTable.tsx:245
@@ -13990,7 +14035,7 @@ msgstr "Idiomes admesos"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Suporta reply_to, cc, bcc i fitxers adjunts"
 
-#: src/pages/DeliverabilityPage.tsx:222
+#: src/pages/DeliverabilityPage.tsx:224
 msgid "Suppressed contacts"
 msgstr "Contactes suprimits"
 
@@ -14749,6 +14794,11 @@ msgstr "Això apareix a les pestanyes del navegador quan es visualitza el correu
 msgid "This audit entry could not be found"
 msgstr "No s'ha trobat aquesta entrada d'auditoria"
 
+#: src/components/automations/AutomationStatsDrawer.tsx:258
+#: src/components/automations/AutomationStatsDrawer.tsx:273
+msgid "This automation has not sent any messages yet"
+msgstr "Aquesta automatització encara no ha enviat cap missatge"
+
 #: src/pages/BroadcastsPage.tsx:359
 msgid "This broadcast failed due to an error. Check the logs for details."
 msgstr "Aquesta difusió ha fallat a causa d'un error. Consulteu els registres per als detalls."
@@ -14856,8 +14906,8 @@ msgstr ""
 
 #: src/components/settings/Integrations.tsx:2311
 #: src/components/settings/Integrations.tsx:2624
-msgid "This limit applies to the senders of this integration; throttling applies on top."
-msgstr "Aquest límit s'aplica als remitents d'aquesta integració; la limitació s'aplica a més."
+#~ msgid "This limit applies to the senders of this integration; throttling applies on top."
+#~ msgstr "Aquest límit s'aplica als remitents d'aquesta integració; la limitació s'aplica a més."
 
 #: src/components/settings/WebAnalyticsSettings.tsx:301
 #~ msgid "This list does two things. It filters incoming beats — other origins are silently ignored, and leaving it empty accepts every origin. It also gates email-click identification: a tracked link only carries an identity token for a domain listed here, so while this is empty no email link can identify a contact. Use *.example.com to cover both example.com and its subdomains — example.com on its own does not match www.example.com."
@@ -15027,6 +15077,11 @@ msgstr "Limitació"
 #: src/components/settings/DestinationThrottleFields.tsx:43
 msgid "Throttle settings"
 msgstr "Configuració de limitació"
+
+#: src/components/settings/Integrations.tsx:2311
+#: src/components/settings/Integrations.tsx:2624
+msgid "Throttling, below, applies on top of this limit."
+msgstr "La limitació, més avall, s'aplica a més d'aquest límit."
 
 #: src/components/blog/PublishModal.tsx:149
 #: src/components/broadcasts/SendOrScheduleModal.tsx:228
@@ -15261,7 +15316,7 @@ msgstr "Text de l'indicador"
 msgid "Top"
 msgstr "Superior"
 
-#: src/pages/DeliverabilityPage.tsx:199
+#: src/pages/DeliverabilityPage.tsx:200
 msgid "Top bounce reasons"
 msgstr "Principals motius de rebuig"
 
@@ -15321,7 +15376,7 @@ msgstr "Total {total} publicacions"
 msgid "Total attachments size exceeds 10MB limit"
 msgstr "La mida total dels fitxers adjunts supera el límit de 10MB"
 
-#: src/components/common/LinkClicksTable.tsx:147
+#: src/components/common/LinkClicksTable.tsx:166
 msgid "Total clicks"
 msgstr "Clics totals"
 
@@ -15539,7 +15594,7 @@ msgstr "Desfer"
 msgid "Undo (Ctrl+Z)"
 msgstr "Desfer (Ctrl+Z)"
 
-#: src/components/common/LinkClicksTable.tsx:97
+#: src/components/common/LinkClicksTable.tsx:110
 msgid "Unique clicks"
 msgstr "Clics únics"
 
@@ -15547,7 +15602,11 @@ msgstr "Clics únics"
 #~ msgid "Unique clicks ÷ emails sent."
 #~ msgstr ""
 
-#: src/components/common/LinkClicksTable.tsx:128
+#: src/components/common/LinkClicksTable.tsx:144
+msgid "Unique clicks ÷ recipients of this step whose clicks were tracked."
+msgstr "Clics únics ÷ destinataris d'aquest pas amb seguiment de clics."
+
+#: src/components/common/LinkClicksTable.tsx:145
 msgid "Unique clicks ÷ recipients of this variation whose clicks were tracked."
 msgstr "Clics únics ÷ destinataris d'aquesta variant amb seguiment de clics."
 
@@ -15560,8 +15619,16 @@ msgstr "Clics únics ÷ destinataris d'aquesta variant amb seguiment de clics."
 #~ msgstr ""
 
 #: src/components/common/LinkClicksTable.tsx:53
-msgid "Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers."
-msgstr "Els clics únics compten cada destinatari una vegada per enllaç — algú que fa clic en diversos enllaços apareix a totes les files, de manera que això no sumarà el nombre total de persones que han fet clic en aquesta variació."
+#~ msgid "Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers."
+#~ msgstr "Els clics únics compten cada destinatari una vegada per enllaç — algú que fa clic en diversos enllaços apareix a totes les files, de manera que això no sumarà el nombre total de persones que han fet clic en aquesta variació."
+
+#: src/components/common/LinkClicksTable.tsx:63
+msgid "Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this step's total number of clickers."
+msgstr "Els clics únics compten cada destinatari una vegada per enllaç: algú que fa clic en diversos enllaços apareix a totes les files, de manera que això no sumarà el nombre total de persones que han fet clic en aquest pas."
+
+#: src/components/common/LinkClicksTable.tsx:64
+msgid "Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers."
+msgstr "Els clics únics compten cada destinatari una vegada per enllaç: algú que fa clic en diversos enllaços apareix a totes les files, de manera que això no sumarà el nombre total de persones que han fet clic en aquesta variació."
 
 #: src/components/blog/PostsTable.tsx:170
 #: src/components/contacts/ContactUpsertDrawer.tsx:451
@@ -15648,7 +15715,7 @@ msgid "Unsub"
 msgstr "Donat de baixa"
 
 #: src/components/analytics/EmailMetricsChart.tsx:506
-#: src/components/automations/AutomationStatsDrawer.tsx:220
+#: src/components/automations/AutomationStatsDrawer.tsx:221
 #: src/components/common/MessageStatTiles.tsx:403
 msgid "Unsub."
 msgstr "Donat de baixa"
@@ -15680,7 +15747,7 @@ msgstr "Donar de baixa de la llista"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:232
+#: src/pages/DeliverabilityPage.tsx:234
 msgid "Unsubscribed"
 msgstr "Donat de baixa"
 
@@ -15796,7 +15863,7 @@ msgstr "URL"
 #~ msgid "URL copied to clipboard"
 #~ msgstr ""
 
-#: src/components/common/LinkClicksTable.tsx:36
+#: src/components/common/LinkClicksTable.tsx:45
 #: src/components/file_manager/fileManager.tsx:907
 msgid "URL copied to clipboard."
 msgstr "URL copiada al porta-retalls."

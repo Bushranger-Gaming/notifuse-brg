@@ -313,6 +313,14 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
           loading={isLoading}
           pagination={false}
           size="small"
+          // On this page an empty table is the good outcome, and it says which one
+          locale={{
+            emptyText: enteredSearch
+              ? t`No contacts match this search`
+              : status === 'unsubscribed'
+                ? t`No contacts have unsubscribed`
+                : t`No contacts have bounced or complained`
+          }}
           expandable={{
             expandedRowRender: (record) => (
               <Table<SuppressedContact>

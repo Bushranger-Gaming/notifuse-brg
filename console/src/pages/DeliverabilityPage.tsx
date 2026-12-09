@@ -147,7 +147,7 @@ export function DeliverabilityPage() {
       <div className="mb-6">
         <div className="text-2xl font-medium">{t`Deliverability`}</div>
         <Text type="secondary">
-          {t`Daily delivery outcomes and the contacts suppressed by bounces and complaints`}
+          {t`Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed.`}
         </Text>
       </div>
 
@@ -186,6 +186,7 @@ export function DeliverabilityPage() {
                 pagination={false}
                 size="small"
                 scroll={{ x: true }}
+                locale={{ emptyText: t`No emails were sent in this period` }}
               />
             )}
             {!statsError && (
@@ -214,6 +215,7 @@ export function DeliverabilityPage() {
                 loading={reasonsLoading}
                 pagination={false}
                 size="small"
+                locale={{ emptyText: t`No bounces in this period` }}
               />
             )}
           </Card>

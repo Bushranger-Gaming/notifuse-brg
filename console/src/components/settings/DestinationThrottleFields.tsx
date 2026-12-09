@@ -134,7 +134,7 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
         label={t`Spread randomly`}
         valuePropName="checked"
         initialValue={false}
-        extra={t`Spaces sends out with random gaps instead of sending a window's quota at once.`}
+        extra={t`Sends go out with random gaps instead of the whole window's quota at once.`}
       >
         <Switch disabled={locked} />
       </Form.Item>

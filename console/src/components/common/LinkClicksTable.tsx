@@ -19,13 +19,22 @@ interface LinkClicksTableProps {
   recipients?: number
   // Empty-state text, worded for the source (a broadcast variation, a flow step).
   emptyText: string
+  // What the rows belong to, so the tooltips name it: a broadcast's variation, or an
+  // automation's email step.
+  subject?: 'variation' | 'step'
 }
 
 /**
  * The per-link click table a broadcast's variation rows show — extracted so flows
  * can show exactly the same table for their own messages.
  */
-export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, emptyText }: LinkClicksTableProps) {
+export function LinkClicksTable({
+  linkStats,
+  isLoading = false,
+  recipients = 0,
+  emptyText,
+  subject = 'variation'
+}: LinkClicksTableProps) {
   const { t } = useLingui()
   const { message } = App.useApp()
 
@@ -50,10 +59,14 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
                   title={
                     <div className="space-y-2">
                       <div>
-                        {t`Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers.`}
+                        {subject === 'step'
+                          ? t`Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this step's total number of clickers.`
+                          : t`Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers.`}
                       </div>
                       <div>
-                        {t`Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total.`}
+                        {subject === 'step'
+                          ? t`Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the step's Clicks total.`
+                          : t`Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total.`}
                       </div>
                       <div>
                         {t`Counts may include automated security-scanner and Apple Mail prefetch clicks; Unique clicks is the most reliable human signal.`}
@@ -125,7 +138,13 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
           },
           {
             title: (
-              <Tooltip title={t`Unique clicks ÷ recipients of this variation whose clicks were tracked.`}>
+              <Tooltip
+                title={
+                  subject === 'step'
+                    ? t`Unique clicks ÷ recipients of this step whose clicks were tracked.`
+                    : t`Unique clicks ÷ recipients of this variation whose clicks were tracked.`
+                }
+              >
                 <span tabIndex={0} className="cursor-help">
                   {t`Click rate`}
                 </span>

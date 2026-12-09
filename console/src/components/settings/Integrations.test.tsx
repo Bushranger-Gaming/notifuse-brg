@@ -159,7 +159,7 @@ describe('Integrations — marketing rate limit', () => {
     const item = field.closest('.ant-form-item') as HTMLElement
     expect(
       within(item).getByText(
-        "Applies to the senders of this integration: broadcasts and automation emails sent from one of them go at up to this rate, each integration at its own. Keep it at or below your provider's sending limit, minus your transactional traffic."
+        "Broadcasts and automation emails sent from this integration's senders go at up to this rate. Each integration has its own limit. Keep it at or below your provider's sending limit, minus your transactional traffic."
       )
     ).toBeInTheDocument()
   })
@@ -500,7 +500,7 @@ describe('Integrations — throttle settings', () => {
       screen.getByText(/Limits each receiving provider \(Gmail, Microsoft, Yahoo, Apple, other\) independently\. Recommended for deliverability\./)
     ).toBeInTheDocument()
     expect(
-      screen.getByText("Spaces sends out with random gaps instead of sending a window's quota at once.")
+      screen.getByText("Sends go out with random gaps instead of the whole window's quota at once.")
     ).toBeInTheDocument()
     expect(screen.getByText(/none are dropped/)).toBeInTheDocument()
   })
@@ -645,13 +645,13 @@ describe('Integrations — throttle settings', () => {
     expect('destination_slowdowns' in provider).toBe(false)
   })
 
-  it('says on the Rate limit field that throttling applies on top', async () => {
+  it('says on the Rate limit field that throttling, below, applies on top', async () => {
     await openEditDrawer(sendgridIntegration())
 
     // The card behind the drawer carries the same sentence, so look inside the drawer only.
     expect(
       within(screen.getByRole('dialog')).getByText(
-        'This limit applies to the senders of this integration; throttling applies on top.'
+        'Throttling, below, applies on top of this limit.'
       )
     ).toBeInTheDocument()
   })
@@ -832,13 +832,13 @@ describe('Integrations — limits per destination group', () => {
 })
 
 describe('Integrations — throttle on the card', () => {
-  it('says on the Rate Limit for Marketing line that throttling applies on top', async () => {
+  it('says on the Rate Limit for Marketing line that throttling applies on top of it', async () => {
     renderIntegrations({ integrations: [sendgridIntegration()] })
 
     const row = (await screen.findByText('Rate Limit for Marketing')).closest('tr') as HTMLElement
     expect(
       within(row).getByText(
-        'This limit applies to the senders of this integration; throttling applies on top.'
+        'Throttling, below, applies on top of this limit.'
       )
     ).toBeInTheDocument()
   })

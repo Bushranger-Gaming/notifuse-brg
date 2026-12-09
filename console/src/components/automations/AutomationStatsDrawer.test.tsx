@@ -129,6 +129,14 @@ describe('AutomationStatsDrawer', () => {
   })
 
   // One drawer used to show 13% on the tile and 12.5% on the same flow's table row
+  it('names the drawer after the automation, in the words of the rest of the console', async () => {
+    state.statsResult = { automation_id: 'auto-1', stats: sum({ total_sent: 1 }), steps: [] }
+    renderDrawer()
+
+    expect(await screen.findByText('Stats for Welcome flow')).toBeInTheDocument()
+    expect(screen.queryByText(/Stats —/)).not.toBeInTheDocument()
+  })
+
   it('rounds a step rate the way the tiles do', async () => {
     state.statsResult = {
       automation_id: 'auto-1',
@@ -156,7 +164,7 @@ describe('AutomationStatsDrawer', () => {
     renderDrawer()
 
     await waitFor(() =>
-      expect(screen.getByText('No messages sent for this flow yet')).toBeInTheDocument()
+      expect(screen.getByText('This automation has not sent any messages yet')).toBeInTheDocument()
     )
   })
 
@@ -203,11 +211,11 @@ describe('AutomationStatsDrawer', () => {
     renderDrawer()
 
     await waitFor(() =>
-      expect(screen.getByText('Could not load the stats for this flow')).toBeInTheDocument()
+      expect(screen.getByText('Could not load the stats for this automation')).toBeInTheDocument()
     )
     expect(screen.getByText('Request failed with status code 403')).toBeInTheDocument()
     // Not a successful empty answer, so no empty state and no zeroed tiles.
-    expect(screen.queryByText('No messages sent for this flow yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('This automation has not sent any messages yet')).not.toBeInTheDocument()
     expect(screen.queryByText('Sent')).not.toBeInTheDocument()
   })
 

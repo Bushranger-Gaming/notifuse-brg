@@ -66,6 +66,7 @@ function StepLinks({
       linkStats={data?.link_stats ?? []}
       isLoading={isLoading}
       recipients={recipients}
+      subject="step"
       emptyText={t`No link clicks recorded for this step yet`}
     />
   )
@@ -228,7 +229,7 @@ export function AutomationStatsDrawer({
 
   return (
     <Drawer
-      title={t`Stats — ${automation?.name || ''}`}
+      title={t`Stats for ${automation?.name || ''}`}
       open={open}
       onClose={onClose}
       width={760}
@@ -239,7 +240,7 @@ export function AutomationStatsDrawer({
             only a successful empty answer shows the empty state. */}
         {isError ? (
           <ErrorAlert
-            title={t`Could not load the stats for this flow`}
+            title={t`Could not load the stats for this automation`}
             error={error}
             onRetry={() => void refetch()}
             retrying={isRefetching}
@@ -254,7 +255,7 @@ export function AutomationStatsDrawer({
             />
 
             {!isLoading && steps.length === 0 ? (
-              <Empty description={t`No messages sent for this flow yet`} className="py-8" />
+              <Empty description={t`This automation has not sent any messages yet`} className="py-8" />
             ) : (
               <div>
                 <Text strong className="block mb-2">
@@ -269,7 +270,7 @@ export function AutomationStatsDrawer({
                   size="small"
                   scroll={{ x: 'max-content' }}
                   locale={{
-                    emptyText: t`No messages sent for this flow yet`
+                    emptyText: t`This automation has not sent any messages yet`
                   }}
                   expandable={{
                     expandRowByClick: false,

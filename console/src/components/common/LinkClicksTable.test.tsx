@@ -47,6 +47,46 @@ describe('LinkClicksTable', () => {
     expect(screen.getByText('–')).toBeInTheDocument()
   })
 
+  // The flow drawer's tooltips used to call a step a "variation"
+  describe('worded for what the rows belong to', () => {
+    const hover = async (label: string) => userEvent.hover(screen.getAllByText(label)[0])
+
+    it('talks about a variation by default, with a colon instead of a dash', async () => {
+      renderTable([stats()])
+
+      await hover('Click rate')
+      expect(
+        await screen.findByText('Unique clicks ÷ recipients of this variation whose clicks were tracked.')
+      ).toBeInTheDocument()
+    })
+
+    it('talks about a step when the rows belong to an automation step', async () => {
+      renderTable([stats()], { subject: 'step' })
+
+      await hover('Click rate')
+      expect(
+        await screen.findByText('Unique clicks ÷ recipients of this step whose clicks were tracked.')
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/variation/)).not.toBeInTheDocument()
+    })
+
+    it('words the link column hint for a step, and for a variation', async () => {
+      const { unmount } = renderTable([stats()], { subject: 'step' })
+      await userEvent.hover(document.querySelector('.fa-circle-question') as Element)
+      expect(
+        await screen.findByText(
+          "Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this step's total number of clickers."
+        )
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the step's Clicks total."
+        )
+      ).toBeInTheDocument()
+      unmount()
+    })
+  })
+
   it('makes the column hints reachable from the keyboard', () => {
     renderTable([stats()])
 

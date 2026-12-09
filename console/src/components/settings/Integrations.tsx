@@ -2294,7 +2294,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         <Form.Item
           name="rate_limit_per_minute"
           label={t`Rate limit for marketing emails (emails per minute)`}
-          extra={t`Applies to the senders of this integration: broadcasts and automation emails sent from one of them go at up to this rate, each integration at its own. Keep it at or below your provider's sending limit, minus your transactional traffic.`}
+          extra={t`Broadcasts and automation emails sent from this integration's senders go at up to this rate. Each integration has its own limit. Keep it at or below your provider's sending limit, minus your transactional traffic.`}
           rules={[
             { required: true, message: 'Please enter a rate limit' },
             { type: 'number', min: 1, message: 'Rate limit must be at least 1' }
@@ -2308,7 +2308,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
           <div className="text-xs text-gray-600 -mt-4 mb-4">
             <div>≈ {((rateLimitPerMinute || 25) * 60).toLocaleString()} {t`emails per hour`}</div>
             <div>≈ {((rateLimitPerMinute || 25) * 60 * 24).toLocaleString()} {t`emails per day`}</div>
-            <div>{t`This limit applies to the senders of this integration; throttling applies on top.`}</div>
+            <div>{t`Throttling, below, applies on top of this limit.`}</div>
           </div>
         )}
 
@@ -2621,7 +2621,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
         <div className="text-xs text-gray-600 mt-1">
           <div>≈ {(provider.rate_limit_per_minute * 60).toLocaleString()} {t`emails per hour`}</div>
           <div>≈ {(provider.rate_limit_per_minute * 60 * 24).toLocaleString()} {t`emails per day`}</div>
-          <div>{t`This limit applies to the senders of this integration; throttling applies on top.`}</div>
+          <div>{t`Throttling, below, applies on top of this limit.`}</div>
         </div>
       </Descriptions.Item>
     )
