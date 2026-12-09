@@ -467,10 +467,13 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	// until they are resumed or deleted — a credential that stays valid for
 	// domain.WebIdentifyTokenTTL sits in the database. Only the TrackingSettings
 	// struct itself stays out of storage; the HTML it produced does not.
+	//
+	// The priority is the step's: a step marked high priority queues ahead of every
+	// marketing row, so that a welcome email does not wait behind a campaign's backlog.
 	entry := &domain.EmailQueueEntry{
 		ID:            uuid.New().String(),
 		Status:        domain.EmailQueueStatusPending,
-		Priority:      domain.EmailQueuePriorityMarketing,
+		Priority:      config.QueuePriority(),
 		SourceType:    domain.EmailQueueSourceAutomation,
 		SourceID:      params.Automation.ID,
 		IntegrationID: integrationID,
