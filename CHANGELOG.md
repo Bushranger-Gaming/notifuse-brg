@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [47.0] - 2026-12-09
+
+- **Fix**: A hard bounce no longer overwrites a contact's opt-out. It turned every list row that was not already complained or bounced into `bounced`, including an `unsubscribed` row and a `pending` one (a double opt-in the contact never confirmed), and re-enabling the bounce on the Deliverability page then made the contact `active` again. A hard bounce now turns only an `active` row into `bounced`. A complaint turns an `active`, `pending` or `bounced` row into `complained` and leaves an `unsubscribed` row as it is. This holds for the built-in provider webhooks, `messages.ingestDeliveryEvents` and the status triggers alike; the migration reinstalls them on every workspace (and the pre-42 trigger function on workspaces that still have it).
+
+  Consequence: a `pending` contact whose address hard-bounces stays `pending` (before, the bounce suppressed it). Automations whose email gate lets pending contacts through still try that address.
+
+- **Fix**: `deliverability.reenable` moves a bounced row back to the status it had before the bounce, read from the contact's timeline: `active` goes back to `active`, `pending` to `pending`. A bounced row whose prior status is anything else, or cannot be established (no timeline entry, or one without a previous status), is refused with a 409 that says why, and the console shows that message. Rows that an earlier version overwrote from `unsubscribed` stay bounced for good; they cannot be re-enabled by hand. The answer now names the status the row went back to, and the audit record shows it.
+
 ## [46.0] - 2026-12-09
 
 - **Feature**: Broadcasts and lists gain a category (one optional grouping, up to 64 characters) and tags (up to 20 lowercase labels of up to 32 characters each, trimmed and deduplicated); templates and transactional notifications gain tags. They are set through each entity's create and update endpoints — an update that names neither keeps the stored values, and a template save that omits tags keeps them on the new version. `broadcasts.list` gains the filters `category` (exact; `__none__` selects broadcasts without one), `tags` (match any) and `sender` (the sender a variation effectively sends from: its override, else its template's), its search now also matches the subjects of the templates the variations send, and it answers `categories` and `tags` aggregates alongside the rows. `transactional.list` gains a `tags` filter (match any). Tag filters ignore case and surrounding spaces. A category or tag list outside those limits is refused with a 400 on every create and update endpoint. The categories and tags are the operators' own filing: the notification center's preferences response, which lists the public lists to the contact, never carries them.
