@@ -687,7 +687,7 @@ msgstr "Acción"
 #: src/components/automations/AutomationsTable.tsx:372
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:124
+#: src/components/deliverability/SuppressedTable.tsx:128
 #: src/pages/BroadcastsPage.tsx:1045
 msgid "Actions"
 msgstr "Acciones"
@@ -2119,7 +2119,7 @@ msgstr "Tipo de rebote"
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/broadcasts/BroadcastStats.tsx:338
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:95
+#: src/components/deliverability/SuppressedTable.tsx:99
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2403,7 +2403,7 @@ msgstr "Campañas"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:136
+#: src/components/deliverability/SuppressedTable.tsx:141
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2982,7 +2982,7 @@ msgstr "Queja de correo"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:97
+#: src/components/deliverability/SuppressedTable.tsx:101
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3270,7 +3270,7 @@ msgstr "El contacto no está suscrito a esta lista"
 msgid "Contact property"
 msgstr "Propiedad del contacto"
 
-#: src/components/deliverability/SuppressedTable.tsx:62
+#: src/components/deliverability/SuppressedTable.tsx:68
 msgid "Contact re-enabled"
 msgstr "Contacto reactivado"
 
@@ -4194,7 +4194,7 @@ msgstr "Discontinuo"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:116
+#: src/components/deliverability/SuppressedTable.tsx:120
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
@@ -5233,7 +5233,7 @@ msgstr "correo electrónico"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:75
+#: src/components/deliverability/SuppressedTable.tsx:79
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6302,7 +6302,7 @@ msgstr "Error al publicar entrada"
 msgid "Failed to publish theme"
 msgstr "Error al publicar tema"
 
-#: src/components/deliverability/SuppressedTable.tsx:67
+#: src/components/deliverability/SuppressedTable.tsx:71
 msgid "Failed to re-enable the contact"
 msgstr "No se pudo reactivar el contacto"
 
@@ -8215,7 +8215,7 @@ msgstr "Bloque Liquid - Haz clic para añadir contenido MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:542
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:81
+#: src/components/deliverability/SuppressedTable.tsx:85
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8398,7 +8398,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integración LLM guardada exitosamente"
 
-#: src/components/deliverability/SuppressedTable.tsx:179
+#: src/components/deliverability/SuppressedTable.tsx:191
 msgid "Load more"
 msgstr "Cargar más"
 
@@ -9853,7 +9853,7 @@ msgstr "Inscribir solo a los contactos que cumplan estas condiciones."
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:148
+#: src/components/deliverability/SuppressedTable.tsx:157
 msgid "Only hard bounces can be re-enabled"
 msgstr "Solo los rechazos permanentes se pueden reactivar"
 
@@ -11035,14 +11035,18 @@ msgstr "JSON sin procesar"
 msgid "Raw Payload:"
 msgstr "Payload sin procesar:"
 
-#: src/components/deliverability/SuppressedTable.tsx:135
-#: src/components/deliverability/SuppressedTable.tsx:144
+#: src/components/deliverability/SuppressedTable.tsx:140
+#: src/components/deliverability/SuppressedTable.tsx:149
 msgid "Re-enable"
 msgstr "Reactivar"
 
-#: src/components/deliverability/SuppressedTable.tsx:133
+#: src/components/deliverability/SuppressedTable.tsx:138
 msgid "Re-enable this contact?"
 msgstr "¿Reactivar este contacto?"
+
+#: src/components/deliverability/SuppressedTable.tsx:156
+msgid "Re-enabling needs write access to lists and contacts"
+msgstr "Para reactivar se necesita acceso de escritura a listas y contactos"
 
 #: src/components/settings/Integrations.tsx:332
 msgid "Re-register"
@@ -11210,7 +11214,7 @@ msgstr "Listo para enviar"
 msgid "Ready to use"
 msgstr "Listo para usar"
 
-#: src/components/deliverability/SuppressedTable.tsx:109
+#: src/components/deliverability/SuppressedTable.tsx:113
 msgid "Reason"
 msgstr "Motivo"
 
@@ -12074,7 +12078,7 @@ msgstr "Buscar"
 msgid "Search automations"
 msgstr "Buscar automatizaciones"
 
-#: src/components/deliverability/SuppressedTable.tsx:159
+#: src/components/deliverability/SuppressedTable.tsx:170
 msgid "Search by email"
 msgstr "Buscar por correo electrónico"
 
@@ -13369,7 +13373,7 @@ msgstr "Estado"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:88
+#: src/components/deliverability/SuppressedTable.tsx:92
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -14295,7 +14299,7 @@ msgstr "Estos parámetros se añaden automáticamente a la URL del envío masivo
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "Se les enviará el mismo correo otra vez. Corrige primero lo que el proveedor rechazó o volverá a fallar."
 
-#: src/components/deliverability/SuppressedTable.tsx:134
+#: src/components/deliverability/SuppressedTable.tsx:139
 msgid "They will receive emails on this list again."
 msgstr "Volverán a recibir correos electrónicos de esta lista."
 
@@ -15257,7 +15261,7 @@ msgstr "Cancelar suscripción de lista"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:99
+#: src/components/deliverability/SuppressedTable.tsx:103
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376

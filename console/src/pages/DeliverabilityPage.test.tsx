@@ -43,8 +43,11 @@ vi.mock('../services/api/deliverability', () => ({
   listSuppressed: vi.fn().mockResolvedValue({ contacts: state.contacts, has_more: false })
 }))
 
-vi.mock('../services/api/contact_list', () => ({
-  contactListApi: { updateStatus: vi.fn().mockResolvedValue({ success: true, found: true }) }
+vi.mock('../contexts/AuthContext', () => ({
+  useWorkspacePermissions: () => ({
+    permissions: { lists: { read: true, write: true }, contacts: { read: true, write: true } },
+    loading: false
+  })
 }))
 
 const Wrapper = ({ children }: { children: ReactNode }) => (

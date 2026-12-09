@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button, Input, Popconfirm, Space, Table, Tag, Tooltip } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import type { ColumnsType } from 'antd/es/table'
+import { useWorkspacePermissions } from '../../contexts/AuthContext'
 import {
   listSuppressed,
   reenableSuppressed,
@@ -27,41 +28,44 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
   const { t } = useLingui()
   const { message } = App.useApp()
   const queryClient = useQueryClient()
+  const { permissions } = useWorkspacePermissions(workspaceId)
   const [enteredSearch, setEnteredSearch] = useState('')
-  const [cursor, setCursor] = useState<string | undefined>(undefined)
-  const [allContacts, setAllContacts] = useState<SuppressedContact[]>([])
   const [reEnabling, setReEnabling] = useState<string | null>(null)
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['suppressed-contacts', workspaceId, status, enteredSearch, cursor],
-    queryFn: () =>
-      listSuppressed(workspaceId, { status, search: enteredSearch, cursor, limit: PAGE_SIZE }),
+  // Re-enabling changes a contact's subscription on a list, which the endpoint
+  // gates on lists write and contacts write together. Until the permissions have
+  // loaded (null) nobody has them, so the button never flashes up for a 403.
+  const canReEnable = Boolean(permissions?.lists?.write && permissions?.contacts?.write)
+
+  // The cursor lives inside the infinite query, whose key holds the tab and the
+  // search: a new tab or search is a different query that starts at its first
+  // page, so no request can go out carrying the cursor of the one before it.
+  const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['suppressed-contacts', workspaceId, status, enteredSearch],
+    queryFn: ({ pageParam }) =>
+      listSuppressed(workspaceId, {
+        status,
+        search: enteredSearch,
+        cursor: pageParam,
+        limit: PAGE_SIZE
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && lastPage.next_cursor ? lastPage.next_cursor : undefined,
     staleTime: 5000,
     refetchOnWindowFocus: false
   })
 
-  // A new search or tab starts from the first page again.
-  useEffect(() => {
-    setAllContacts([])
-    setCursor(undefined)
-  }, [workspaceId, status, enteredSearch])
-
-  useEffect(() => {
-    if (!data?.contacts) return
-    if (!cursor) {
-      setAllContacts(data.contacts)
-    } else if (data.contacts.length > 0) {
-      setAllContacts((prev) => [...prev, ...data.contacts])
-    }
-  }, [data, cursor])
+  const allContacts = useMemo(
+    () => data?.pages.flatMap((page) => page.contacts ?? []) ?? [],
+    [data]
+  )
 
   const handleReEnable = async (contact: SuppressedContact) => {
     setReEnabling(contact.email + ':' + contact.list_id)
     try {
       await reenableSuppressed(workspaceId, contact.email, contact.list_id)
       message.success(t`Contact re-enabled`)
-      setAllContacts([])
-      setCursor(undefined)
       queryClient.invalidateQueries({ queryKey: ['suppressed-contacts', workspaceId] })
     } catch {
       message.error(t`Failed to re-enable the contact`)
@@ -127,8 +131,9 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       render: (_, record) =>
         // Only a hard bounce can be re-enabled by hand: a complaint is the
         // recipient's own verdict and an unsubscribe their own choice, so those
-        // rows get no button at all rather than a disabled one.
-        record.status === 'bounced' ? (
+        // rows get no button at all rather than a disabled one. Neither does a
+        // user who may not change list subscriptions.
+        record.status === 'bounced' && canReEnable ? (
           <Popconfirm
             title={t`Re-enable this contact?`}
             description={t`They will receive emails on this list again.`}
@@ -145,7 +150,13 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
             </Button>
           </Popconfirm>
         ) : (
-          <Tooltip title={t`Only hard bounces can be re-enabled`}>
+          <Tooltip
+            title={
+              record.status === 'bounced'
+                ? t`Re-enabling needs write access to lists and contacts`
+                : t`Only hard bounces can be re-enabled`
+            }
+          >
             <span data-testid={`no-re-enable-${record.email}`}>—</span>
           </Tooltip>
         )
@@ -170,10 +181,11 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
         pagination={false}
         size="small"
       />
-      {data?.has_more && data.next_cursor && (
+      {hasNextPage && (
         <Button
           style={{ marginTop: 12 }}
-          onClick={() => setCursor(data.next_cursor)}
+          onClick={() => fetchNextPage()}
+          loading={isFetchingNextPage}
           block
         >
           {t`Load more`}
