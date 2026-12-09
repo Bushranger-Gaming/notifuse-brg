@@ -1,8 +1,9 @@
 import type { EmailProviderKind, Integration, Sender, Workspace } from '../services/api/types'
 
 // Provider types that only support transactional emails, not marketing emails,
-// mirroring the backend's transactional-only rule (IsTransactionalOnly).
-const transactionalEmailOnly: EmailProviderKind[] = ['mailjet']
+// mirroring the backend's transactional-only rule (IsTransactionalOnly). The one list
+// the console reads: the sender pickers and the integration settings both use it.
+export const TRANSACTIONAL_ONLY_EMAIL_PROVIDERS: readonly EmailProviderKind[] = ['mailjet']
 
 // The email integrations a marketing send can draw a sender from: every email
 // integration whose provider kind may serve marketing, the marketing one first —
@@ -13,7 +14,7 @@ export const marketingSenderIntegrations = (workspace: Workspace | undefined): I
     (integration) =>
       integration.type === 'email' &&
       integration.email_provider?.kind &&
-      !transactionalEmailOnly.includes(integration.email_provider.kind)
+      !TRANSACTIONAL_ONLY_EMAIL_PROVIDERS.includes(integration.email_provider.kind)
   )
   const marketingId = workspace?.settings.marketing_email_provider_id
   return usable.sort((a, b) => (a.id === marketingId ? -1 : b.id === marketingId ? 1 : 0))

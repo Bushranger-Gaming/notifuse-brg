@@ -77,9 +77,7 @@ import { zapierProvider } from '../integrations/ZapierProviders'
 import { LLMProviderKind } from '../../services/api/types'
 import { v4 as uuidv4 } from 'uuid'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
-
-// Provider types that only support transactional emails, not marketing emails
-const transactionalEmailOnly: EmailProviderKind[] = ['mailjet']
+import { TRANSACTIONAL_ONLY_EMAIL_PROVIDERS } from '../../utils/marketingSenders'
 
 // Helper function to generate Supabase webhook URLs
 const generateSupabaseWebhookURL = (
@@ -433,7 +431,7 @@ const EmailIntegration = ({
             {isOwner && (
               <>
                 {!purposes.includes('Marketing Emails') &&
-                  !transactionalEmailOnly.includes(provider.kind) && (
+                  !TRANSACTIONAL_ONLY_EMAIL_PROVIDERS.includes(provider.kind) && (
                     <Popconfirm
                       title={t`Set as marketing email provider?`}
                       description={t`All marketing emails (broadcasts, campaigns) will be sent through this provider from now on.`}
