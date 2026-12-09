@@ -80,8 +80,18 @@ import { v4 as uuidv4 } from 'uuid'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { DestinationThrottleFields } from './DestinationThrottleFields'
 import { DestinationSlowdownsList } from './DestinationSlowdowns'
-import { useActiveSlowdowns, useThrottleWindowLabel } from './destinationThrottleHooks'
-import { buildThrottle, throttleFormValuesFrom, ThrottleFormValues } from './destinationThrottle'
+import {
+  useActiveSlowdowns,
+  useDestinationGroupLabel,
+  useThrottleWindowLabel
+} from './destinationThrottleHooks'
+import {
+  buildThrottle,
+  DESTINATION_GROUPS,
+  groupLimitEntries,
+  throttleFormValuesFrom,
+  ThrottleFormValues
+} from './destinationThrottle'
 
 // Provider types that only support transactional emails, not marketing emails
 const transactionalEmailOnly: EmailProviderKind[] = ['mailjet']
@@ -157,11 +167,22 @@ const EmailIntegration = ({
   const provider = integration.email_provider
   const activeSlowdowns = useActiveSlowdowns(provider.destination_slowdowns)
   const throttleWindowLabel = useThrottleWindowLabel()
+  const destinationGroupLabel = useDestinationGroupLabel()
   const throttle = provider.throttle?.enabled ? provider.throttle : undefined
   const limit = throttle?.max_per_window.toLocaleString()
   const period = throttle ? throttleWindowLabel(throttle.window_seconds) : ''
+  // The limits of their own are only read while the throttle is per destination.
+  const groupLimits = throttle?.per_destination ? groupLimitEntries(throttle.group_limits) : []
+  const ownLimits = groupLimits
+    .map(([group, groupLimit]) => `${destinationGroupLabel(group)} ${groupLimit.toLocaleString()}`)
+    .join(', ')
+  // With a limit for every group, the maximum is read by none of them and is not named.
   const throttleSummary = throttle?.per_destination
-    ? t`${limit} emails per ${period} for each destination`
+    ? groupLimits.length === DESTINATION_GROUPS.length
+      ? t`Emails per ${period} for each destination: ${ownLimits}`
+      : groupLimits.length > 0
+        ? t`${limit} emails per ${period} for each destination, except ${ownLimits}`
+        : t`${limit} emails per ${period} for each destination`
     : t`${limit} emails per ${period} in total`
   const purposes = getIntegrationPurpose(integration.id)
   const [webhookStatus, setWebhookStatus] = useState<WebhookRegistrationStatus | null>(null)

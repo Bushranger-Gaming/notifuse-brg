@@ -1,8 +1,12 @@
 import { Form, InputNumber, Select, Switch } from 'antd'
 import type { FormInstance } from 'antd'
 import { useLingui } from '@lingui/react/macro'
-import { DEFAULT_THROTTLE_WINDOW_SECONDS, THROTTLE_WINDOW_SECONDS } from './destinationThrottle'
-import { useThrottleWindowLabel } from './destinationThrottleHooks'
+import {
+  DEFAULT_THROTTLE_WINDOW_SECONDS,
+  DESTINATION_GROUPS,
+  THROTTLE_WINDOW_SECONDS
+} from './destinationThrottle'
+import { useDestinationGroupLabel, useThrottleWindowLabel } from './destinationThrottleHooks'
 
 interface DestinationThrottleFieldsProps {
   /** The integration drawer's form: the fields live under its `throttle` key. */
@@ -18,7 +22,15 @@ interface DestinationThrottleFieldsProps {
 export function DestinationThrottleFields({ form, isOwner }: DestinationThrottleFieldsProps) {
   const { t } = useLingui()
   const windowLabel = useThrottleWindowLabel()
+  const groupLabel = useDestinationGroupLabel()
   const enabled = Form.useWatch(['throttle', 'enabled'], form) === true
+  const perDestination = Form.useWatch(['throttle', 'per_destination'], form) === true
+  const maxPerWindow = Form.useWatch(['throttle', 'max_per_window'], form) as number | null | undefined
+  // An empty group uses the maximum, so the maximum is what the empty inputs show.
+  const groupPlaceholder =
+    typeof maxPerWindow === 'number' && Number.isInteger(maxPerWindow) && maxPerWindow >= 1
+      ? String(maxPerWindow)
+      : undefined
   // Off, the numbers below mean nothing, so they are locked rather than hidden: an owner can
   // still read what is saved before switching it back on.
   const locked = !isOwner || !enabled
@@ -67,6 +79,38 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
       >
         <InputNumber min={1} precision={0} style={{ width: '100%' }} disabled={locked} />
       </Form.Item>
+
+      {/* Hidden, not unmounted, while per destination is off: a field that is not mounted is left
+          out of what the form submits, and the server keeps the limits for when it is switched
+          back on. */}
+      <div
+        className="mb-4"
+        data-testid="throttle-group-limits"
+        style={perDestination ? undefined : { display: 'none' }}
+      >
+        <div className="font-medium text-sm">{t`Limit per destination`}</div>
+        <div className="text-xs text-gray-600 mb-2">
+          {t`Optional. A destination left empty uses the maximum above.`}
+        </div>
+        <div className="grid grid-cols-2 gap-x-4">
+          {DESTINATION_GROUPS.map((group) => (
+            <Form.Item
+              key={group}
+              name={['throttle', 'group_limits', group]}
+              label={groupLabel(group)}
+              className="mb-2"
+            >
+              <InputNumber
+                min={1}
+                precision={0}
+                style={{ width: '100%' }}
+                placeholder={groupPlaceholder}
+                disabled={locked}
+              />
+            </Form.Item>
+          ))}
+        </div>
+      </div>
 
       <Form.Item
         name={['throttle', 'window_seconds']}

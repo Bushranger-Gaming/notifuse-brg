@@ -8,7 +8,7 @@ import { I18nProvider } from '@lingui/react'
 import { Integrations } from './Integrations'
 import { LicenseContext, UNKNOWN_LICENSE } from '../../contexts/licenseState'
 import type { Entitlements } from '../../types/license'
-import type { DestinationSlowdown, EmailProvider, Integration, Workspace } from '../../services/api/types'
+import type { DestinationSlowdown, EmailProvider, Integration, ThrottleSettings, Workspace } from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
 import { getWebhookStatus, registerWebhook } from '../../services/api/webhook_registration'
 
@@ -630,6 +630,180 @@ describe('Integrations — throttle settings', () => {
   })
 })
 
+// The destination groups, in the order the form lists them, and what the inputs are called.
+const GROUP_LABELS = ['Gmail', 'Microsoft', 'Yahoo', 'Apple', 'Other']
+const groupInput = (label: string) => within(throttleItem(label)).getByRole('spinbutton')
+
+const perDestinationThrottle = (patch: Partial<ThrottleSettings> = {}): ThrottleSettings => ({
+  enabled: true,
+  per_destination: true,
+  max_per_window: 30,
+  window_seconds: 300,
+  spread_randomly: false,
+  ...patch
+})
+
+describe('Integrations — limits per destination group', () => {
+  it('offers an optional limit for each group while per destination is on', async () => {
+    await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    for (const label of GROUP_LABELS) {
+      expect(groupInput(label)).toBeEnabled()
+      expect(groupInput(label)).toHaveValue('')
+    }
+    expect(
+      screen.getByText('Optional. A destination left empty uses the maximum above.')
+    ).toBeInTheDocument()
+  })
+
+  it('shows the maximum per window as the placeholder of every empty group', async () => {
+    await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle({ max_per_window: 45 }) }))
+
+    for (const label of GROUP_LABELS) {
+      expect(groupInput(label)).toHaveAttribute('placeholder', '45')
+    }
+  })
+
+  it('follows the maximum as it is typed', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.clear(limitInput())
+    await user.type(limitInput(), '80')
+
+    expect(groupInput('Gmail')).toHaveAttribute('placeholder', '80')
+  })
+
+  it('hides them while per destination is off, and shows them again when it is on', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+    // Hidden by style and not unmounted: a field that is not mounted is not submitted, and the
+    // numbers have to survive the switch (see the test below). The test environment does not
+    // compute styles, so it is the style that is read.
+    const block = () => screen.getByTestId('throttle-group-limits')
+    expect(block().style.display).toBe('')
+
+    await user.click(throttleSwitch('Per destination'))
+    await waitFor(() => expect(block().style.display).toBe('none'))
+
+    await user.click(throttleSwitch('Per destination'))
+    await waitFor(() => expect(block().style.display).toBe(''))
+  })
+
+  it('locks them while throttling is off, like the other fields', async () => {
+    await openEditDrawer(
+      sendgridIntegration({ throttle: perDestinationThrottle({ enabled: false, group_limits: { gmail: 15 } }) })
+    )
+
+    for (const label of GROUP_LABELS) {
+      expect(groupInput(label)).toBeDisabled()
+    }
+    expect(groupInput('Gmail')).toHaveValue('15')
+  })
+
+  it('shows the saved limits', async () => {
+    await openEditDrawer(
+      sendgridIntegration({
+        throttle: perDestinationThrottle({
+          group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
+        })
+      })
+    )
+
+    expect(['Gmail', 'Microsoft', 'Yahoo', 'Apple', 'Other'].map((label) => groupInput(label).getAttribute('value'))).toEqual([
+      '15',
+      '20',
+      '10',
+      '20',
+      '50'
+    ])
+  })
+
+  it('saves the limits typed, in the contract shape, and leaves the empty groups out', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.type(groupInput('Gmail'), '15')
+    await user.type(groupInput('Other'), '50')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle).toEqual({
+      enabled: true,
+      per_destination: true,
+      max_per_window: 30,
+      window_seconds: 300,
+      spread_randomly: false,
+      group_limits: { gmail: 15, other: 50 }
+    })
+  })
+
+  it('changes and clears a saved limit', async () => {
+    const { user } = await openEditDrawer(
+      sendgridIntegration({ throttle: perDestinationThrottle({ group_limits: { gmail: 15, yahoo: 10 } }) })
+    )
+
+    await user.clear(groupInput('Gmail'))
+    await user.type(groupInput('Gmail'), '12')
+    await user.clear(groupInput('Yahoo'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle?.group_limits).toEqual({ gmail: 12 })
+  })
+
+  it('saves no group_limits for a block that has none', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const throttle = (await savedProvider()).throttle
+    expect(throttle).toBeDefined()
+    expect('group_limits' in (throttle as ThrottleSettings)).toBe(false)
+  })
+
+  it('does not show the previous integration\'s limits on the next one', async () => {
+    const user = userEvent.setup()
+    const { container } = renderIntegrations({
+      integrations: [
+        sendgridIntegration({ throttle: perDestinationThrottle({ group_limits: { gmail: 15 } }) }),
+        { ...sendgridIntegration({ throttle: perDestinationThrottle() }), id: 'int_sendgrid_2', name: 'Second' }
+      ]
+    })
+    const editButtons = () =>
+      Array.from(container.querySelectorAll('[data-icon="pen-to-square"]')).map(
+        (icon) => icon.closest('button') as HTMLElement
+      )
+
+    await user.click(editButtons()[0])
+    await screen.findByText('Throttle settings')
+    expect(groupInput('Gmail')).toHaveValue('15')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByText('Throttle settings')).not.toBeInTheDocument())
+
+    await user.click(editButtons()[1])
+    await screen.findByText('Throttle settings')
+    expect(groupInput('Gmail')).toHaveValue('')
+  })
+
+  it('keeps the limits when per destination is switched off and saved, for when it is switched back on', async () => {
+    const { user } = await openEditDrawer(
+      sendgridIntegration({ throttle: perDestinationThrottle({ group_limits: { gmail: 15 } }) })
+    )
+
+    await user.click(throttleSwitch('Per destination'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const throttle = (await savedProvider()).throttle
+    expect(throttle?.per_destination).toBe(false)
+    expect(throttle?.group_limits).toEqual({ gmail: 15 })
+  })
+
+  it('raises a limit typed below one to one, as the maximum per window is', async () => {
+    const { user } = await openEditDrawer(sendgridIntegration({ throttle: perDestinationThrottle() }))
+
+    await user.type(groupInput('Gmail'), '0')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect((await savedProvider()).throttle?.group_limits).toEqual({ gmail: 1 })
+  })
+})
+
 describe('Integrations — throttle on the card', () => {
   it('says on the Rate Limit for Marketing line that throttling applies on top', async () => {
     renderIntegrations({ integrations: [sendgridIntegration()] })
@@ -659,6 +833,51 @@ describe('Integrations — throttle on the card', () => {
 
     expect(await screen.findByText('200 emails per 5 minutes for each destination')).toBeInTheDocument()
     expect(screen.getByText('Sends are spread randomly across the window.')).toBeInTheDocument()
+  })
+
+  it('lists the limits of the groups that have one of their own', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: perDestinationThrottle({ max_per_window: 30, group_limits: { gmail: 15, other: 50 } })
+        })
+      ]
+    })
+
+    expect(
+      await screen.findByText('30 emails per 5 minutes for each destination, except Gmail 15, Other 50')
+    ).toBeInTheDocument()
+  })
+
+  it('lists every group when each has a limit, and names no maximum nobody uses', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: perDestinationThrottle({
+            group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
+          })
+        })
+      ]
+    })
+
+    expect(
+      await screen.findByText(
+        'Emails per 5 minutes for each destination: Gmail 15, Microsoft 20, Yahoo 10, Apple 20, Other 50'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('does not list limits that are not read, with the throttle in total', async () => {
+    renderIntegrations({
+      integrations: [
+        sendgridIntegration({
+          throttle: perDestinationThrottle({ per_destination: false, group_limits: { gmail: 15 } })
+        })
+      ]
+    })
+
+    expect(await screen.findByText('30 emails per 5 minutes in total')).toBeInTheDocument()
+    expect(screen.queryByText(/Gmail 15/)).not.toBeInTheDocument()
   })
 
   it('shows no throttle row when it is off', async () => {

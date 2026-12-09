@@ -109,6 +109,11 @@ export interface ThrottleSettings {
   window_seconds: ThrottleWindowSeconds
   /** Space sends within the window with random gaps instead of sending the quota at once. */
   spread_randomly: boolean
+  /**
+   * A limit per window of its own for some destination groups, in place of max_per_window. A group
+   * left out uses max_per_window. Only read while per_destination is on; kept when it is off.
+   */
+  group_limits?: Partial<Record<DestinationGroup, number>>
 }
 
 /**
