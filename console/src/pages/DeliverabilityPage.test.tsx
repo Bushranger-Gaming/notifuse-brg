@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
       delivered: 90,
       bounce_hard: 5,
       bounce_soft: 3,
+      deferred: 7,
       complaint: 2
     }
   ],
@@ -112,6 +113,7 @@ describe('DeliverabilityPage', () => {
     // (this day's 5% hard bounces and 2% complaints are at or over their red limits, and say so)
     expect(cellText('5 · 5.0%High')).toBeInTheDocument()
     expect(cellText('3 · 3.0%')).toBeInTheDocument()
+    expect(cellText('7 · 7.0%')).toBeInTheDocument()
     expect(cellText('2 · 2.0%High')).toBeInTheDocument()
     expect(screen.getByText('5.1.1 mailbox not found')).toBeInTheDocument()
     expect(await screen.findByText('hard@example.com')).toBeInTheDocument()
@@ -135,9 +137,9 @@ describe('DeliverabilityPage', () => {
   })
 
   // Eight columns of counts and rates forced a sideways scroll: each count now shares a
-  // cell with its rate, leaving Date, Sent, Delivered, Hard bounces, Soft bounces and
-  // Complaints.
-  it('shows six columns, with each count and its rate in one cell', async () => {
+  // cell with its rate, leaving Date, Sent, Delivered, Hard bounces, Soft bounces,
+  // Deferred and Complaints.
+  it('shows seven columns, with each count and its rate in one cell', async () => {
     render(<DeliverabilityPage />, { wrapper: Wrapper })
 
     await waitFor(() => expect(screen.getByText('2026-12-07')).toBeInTheDocument())
@@ -151,19 +153,22 @@ describe('DeliverabilityPage', () => {
       'Delivered',
       'Hard bounces',
       'Soft bounces',
+      'Deferred',
       'Complaints'
     ])
   })
 
   it('shows the no-data dash instead of a rate for a day that sent nothing', async () => {
     vi.mocked(getDailyStats).mockResolvedValue({
-      days: [{ date: '2026-12-06', sent: 0, delivered: 0, bounce_hard: 0, bounce_soft: 0, complaint: 0 }]
+      days: [
+        { date: '2026-12-06', sent: 0, delivered: 0, bounce_hard: 0, bounce_soft: 0, deferred: 0, complaint: 0 }
+      ]
     })
     render(<DeliverabilityPage />, { wrapper: Wrapper })
 
     await waitFor(() => expect(screen.getByText('2026-12-06')).toBeInTheDocument())
-    // Delivered, hard bounces, soft bounces and complaints
-    expect(cellsWithText('0 · –')).toHaveLength(4)
+    // Delivered, hard bounces, soft bounces, deferred and complaints
+    expect(cellsWithText('0 · –')).toHaveLength(5)
   })
 
   // The one risky figure per day is marked with a word as well as a colour
@@ -174,6 +179,7 @@ describe('DeliverabilityPage', () => {
       delivered: 950,
       bounce_hard: 0,
       bounce_soft: 0,
+      deferred: 0,
       complaint: 0,
       ...over
     })
@@ -192,9 +198,9 @@ describe('DeliverabilityPage', () => {
     }
     // 0.2% complaints and 1% hard bounces, 0.4% and 6%, and a day that sent nothing
     const threeDays = [
-      { date: '2026-12-05', sent: 1000, delivered: 980, bounce_hard: 10, bounce_soft: 0, complaint: 2 },
-      { date: '2026-12-06', sent: 1000, delivered: 900, bounce_hard: 60, bounce_soft: 0, complaint: 4 },
-      { date: '2026-12-07', sent: 0, delivered: 0, bounce_hard: 0, bounce_soft: 0, complaint: 0 }
+      { date: '2026-12-05', sent: 1000, delivered: 980, bounce_hard: 10, bounce_soft: 0, deferred: 0, complaint: 2 },
+      { date: '2026-12-06', sent: 1000, delivered: 900, bounce_hard: 60, bounce_soft: 0, deferred: 0, complaint: 4 },
+      { date: '2026-12-07', sent: 0, delivered: 0, bounce_hard: 0, bounce_soft: 0, deferred: 0, complaint: 0 }
     ]
 
     it('colours the rates by the default thresholds when the owners saved none', async () => {

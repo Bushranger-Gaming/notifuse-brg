@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { Card, Col, DatePicker, Row, Table, Tabs, Tag, Typography } from 'antd'
+import { Card, Col, DatePicker, Row, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import type { ColumnsType } from 'antd/es/table'
 import type { Dayjs } from 'dayjs'
@@ -44,6 +44,8 @@ function dayRow(day: DeliverabilityDay) {
     bounceHardPct: ratePct(day.bounce_hard, day.sent),
     bounceSoft: day.bounce_soft,
     bounceSoftRate: formatRate(day.bounce_soft, day.sent),
+    deferred: day.deferred,
+    deferredRate: formatRate(day.deferred, day.sent),
     complaint: day.complaint,
     complaintRate: formatRate(day.complaint, day.sent),
     complaintPct: ratePct(day.complaint, day.sent)
@@ -155,6 +157,18 @@ export function DeliverabilityPage() {
       key: 'bounceSoft',
       align: 'right',
       render: (_, row) => countWithRate(row.bounceSoft, row.bounceSoftRate)
+    },
+    {
+      title: (
+        <Tooltip
+          title={t`Throttling deferrals: the provider asked us to slow down. They say nothing about the recipient and are not bounces.`}
+        >
+          <span>{t`Deferred`}</span>
+        </Tooltip>
+      ),
+      key: 'deferred',
+      align: 'right',
+      render: (_, row) => countWithRate(row.deferred, row.deferredRate)
     },
     {
       title: t`Complaints`,

@@ -131,6 +131,8 @@ func (h *DeliverabilityHandler) handleTopBounceReasons(w http.ResponseWriter, r 
 		}
 		limit = parsed
 	}
+	// Deferrals are not bounces, so they join the reasons only when asked for.
+	params.IncludeDeferred = r.URL.Query().Get("include_deferred") == "true"
 
 	reasons, err := h.service.TopBounceReasons(r.Context(), workspaceID, params, limit)
 	if err != nil {

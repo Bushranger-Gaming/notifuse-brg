@@ -192,7 +192,9 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 		// kind classifies exactly as the ingest types mean them. Soft bounces are
 		// recorded only: the sync job that reports them runs its own soft-bounce
 		// rule, so the threshold the built-in providers' webhooks count must not
-		// fire under it.
+		// fire under it. A throttling deferral is not a bounce event at all
+		// (deliveryEventToStored stored it as its own type), so it takes no
+		// effects here.
 		if err := s.applyStoredEvents(ctx, workspaceID, applied, domain.EmailProviderKindSMTP, false); err != nil {
 			tracing.MarkSpanError(ctx, err)
 			return nil, err
@@ -353,7 +355,13 @@ func pickDeliveryEventCandidate(candidates []*domain.MessageHistory, sentFrom st
 // whose fields drive the shared effects: bounce_type hardbounce/softbounce (the SMTP
 // classification of those strings is the ingest's own hard/soft), the provider in
 // bounce_category so a hard bounce's status_info reads "hardbounce unione …", the
-// reason as the diagnostic, and a compact one-line JSON payload.
+// reason as the diagnostic, and a compact one-line JSON payload. A reported soft
+// bounce whose reason is a throttling deferral is stored as a deferred event
+// instead: the provider asked the sender to slow down, which says nothing about
+// the recipient, so it must not count as a bounce on the Deliverability page or
+// anywhere else. The deferral keeps its reason as the diagnostic — not a bounce
+// reading, but what topBounceReasons shows when it opts into deferrals — and no
+// bounce_type, so nothing that classifies bounces by that string picks it up.
 func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, matched *domain.MessageHistory) *domain.InboundWebhookEvent {
 	eventType := domain.EmailEventDelivered
 	var bounceType, bounceDiagnostic, complaintFeedbackType string
@@ -368,6 +376,11 @@ func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, match
 		bounceCategory = reported.Provider
 		bounceDiagnostic = reason
 	case domain.DeliveryEventBounceSoft:
+		if domain.IsThrottlingDeferral(reason) {
+			eventType = domain.EmailEventDeferred
+			bounceDiagnostic = reason
+			break
+		}
 		eventType = domain.EmailEventBounce
 		bounceType = "softbounce"
 		bounceCategory = reported.Provider

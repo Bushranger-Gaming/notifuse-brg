@@ -38,6 +38,13 @@ const (
 	// EmailEventComplaint indicates a complaint was filed for the email
 	EmailEventComplaint EmailEventType = "complaint"
 
+	// EmailEventDeferred indicates the provider deferred the send for its own pace
+	// or reputation — a throttling deferral the delivery-events ingest recognised in
+	// a reported soft bounce's reason. It is recorded like any event, but it is not
+	// a bounce: it says nothing about the recipient, so it changes no message,
+	// contact or list status and is not counted as a soft bounce.
+	EmailEventDeferred EmailEventType = "deferred"
+
 	// EmailEventUnsubscribe indicates the recipient unsubscribed through the provider,
 	// as Mailjet's "unsub" event reports. It is recorded as the email's own unsubscribe
 	// link records an opt-out.

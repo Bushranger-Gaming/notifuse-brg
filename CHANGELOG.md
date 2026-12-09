@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [49.0] - 2026-12-09
+
+- **Fix**: A throttling deferral reported by `messages.ingestDeliveryEvents` no longer counts as a soft bounce. A `bounce_soft` whose reason says the provider deferred the send for the sender's pace or reputation — Gmail's 421 rate deferrals, a relay's throttling — is stored as a `deferred` event instead of a bounce (mailbox-full and the other recipient-side soft bounces are unchanged): it says nothing about the address, and on a day the upstream throttled it filled the Deliverability page's soft-bounce column by the thousand. The event is still matched, stored and replayed like any other; only the bounce reading of it goes. Migration v49 reclassifies the deferrals the ingest already stored, judged by the same phrases in Go, so past days read correctly too. The built-in providers' webhooks are untouched.
+- **Feature**: Deferrals are shown, not hidden. `deliverability.dailyStats` returns a per-day `deferred` count beside `bounce_soft`, and the Deliverability page's daily table has a Deferred column there (with a tooltip saying what a deferral is and is not). `deliverability.topBounceReasons` accepts `include_deferred=true` (default false) and then counts the deferral reasons beside the bounce ones; a stored deferral keeps its reason as the diagnostic, so the opt-in answer says "421 …try again later" rather than "unknown".
+
 ## [48.4] - 2026-12-09
 
 - **Feature**: `deliverability.suppressedList` takes `group=email` and then answers one entry per address (`addresses`, each with its `status`, which is `mixed` when its lists differ, its `list_count`, the most recent `reason` and `date`, and its `lists`), paged by address so an address on many lists is never split across two pages. A bounced list carries `restore_status`, the status re-enabling it would restore (`active`, or `pending` for a double opt-in never confirmed), and none when its history does not show it was subscribed before the bounce. A cursor that does not belong to the kind of page asked for, or is not a cursor at all, is now a 400 instead of a 500 or a silently wrong page. Without `group` the endpoint answers as before.

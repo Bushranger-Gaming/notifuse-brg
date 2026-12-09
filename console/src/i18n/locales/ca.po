@@ -82,7 +82,7 @@ msgid "{0, plural, one {# contact} other {# contacts}}"
 msgstr "{0, plural, one {# contacte} other {# contactes}}"
 
 #. placeholder {0}: refusedTags.length
-#: src/components/common/ClassificationFields.tsx:100
+#: src/components/common/ClassificationFields.tsx:106
 msgid "{0, plural, one {# tag was not added: a tag can have at most 32 characters.} other {# tags were not added: a tag can have at most 32 characters.}}"
 msgstr "{0, plural, one {# etiqueta no s'ha afegit: una etiqueta pot tenir com a màxim 32 caràcters.} other {# etiquetes no s'han afegit: una etiqueta pot tenir com a màxim 32 caràcters.}}"
 
@@ -759,7 +759,7 @@ msgstr "Un grup de remitents pot tenir com a màxim 50 remitents"
 msgid "A sender pool needs at least 2 senders"
 msgstr "Un grup de remitents necessita almenys 2 remitents"
 
-#: src/components/common/ClassificationFields.tsx:98
+#: src/components/common/ClassificationFields.tsx:104
 msgid "A tag can have at most {MAX_TAG_LENGTH} characters, so \"{refused}\" was not added."
 msgstr "Una etiqueta pot tenir com a màxim {MAX_TAG_LENGTH} caràcters, així que no s'ha afegit «{refused}»."
 
@@ -2274,7 +2274,7 @@ msgstr "Taxa de rebot (canvi %)"
 msgid "Bounce Rate (previous)"
 msgstr "Taxa de rebot (anterior)"
 
-#: src/pages/DeliverabilityPage.tsx:172
+#: src/pages/DeliverabilityPage.tsx:186
 msgid "Bounce reason"
 msgstr "Motiu del rebuig"
 
@@ -2308,7 +2308,7 @@ msgstr "Tipus de rebot"
 msgid "Bounced"
 msgstr "Rebotat"
 
-#: src/pages/DeliverabilityPage.tsx:260
+#: src/pages/DeliverabilityPage.tsx:274
 msgid "Bounced and complained"
 msgstr "Rebuigs i queixes"
 
@@ -3232,7 +3232,7 @@ msgstr "Taxa de queixes: vermell des de"
 #: src/components/analytics/LiveFlowsTable.tsx:293
 #: src/components/common/MessageStatTiles.tsx:371
 #: src/components/lists/ListStats.tsx:158
-#: src/pages/DeliverabilityPage.tsx:160
+#: src/pages/DeliverabilityPage.tsx:174
 msgid "Complaints"
 msgstr "Queixes"
 
@@ -3686,7 +3686,7 @@ msgstr "No s'han pogut carregar les automatitzacions"
 msgid "Could not load the annotations"
 msgstr "No s'han pogut carregar les anotacions"
 
-#: src/pages/DeliverabilityPage.tsx:235
+#: src/pages/DeliverabilityPage.tsx:249
 msgid "Could not load the bounce reasons"
 msgstr "No s'han pogut carregar els motius de rebuig"
 
@@ -3694,7 +3694,7 @@ msgstr "No s'han pogut carregar els motius de rebuig"
 msgid "Could not load the contacts"
 msgstr "No s'han pogut carregar els contactes"
 
-#: src/pages/DeliverabilityPage.tsx:205
+#: src/pages/DeliverabilityPage.tsx:219
 msgid "Could not load the daily outcomes"
 msgstr "No s'han pogut carregar els resultats diaris"
 
@@ -3743,7 +3743,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:173
+#: src/pages/DeliverabilityPage.tsx:187
 msgid "Count"
 msgstr "Recompte"
 
@@ -4444,11 +4444,11 @@ msgstr "Alerta diària de taxa de rebuig"
 #~ msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 #~ msgstr "Resultats diaris de lliurament i els contactes suprimits per rebuigs i queixes"
 
-#: src/pages/DeliverabilityPage.tsx:181
+#: src/pages/DeliverabilityPage.tsx:195
 msgid "Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed."
 msgstr "Resultats diaris de lliurament i contactes que han rebutjat, s'han queixat o s'han donat de baixa."
 
-#: src/pages/DeliverabilityPage.tsx:199
+#: src/pages/DeliverabilityPage.tsx:213
 msgid "Daily outcomes"
 msgstr "Resultats diaris"
 
@@ -4479,7 +4479,7 @@ msgstr "Data"
 
 #: src/components/deliverability/SuppressedTable.tsx:227
 #: src/components/deliverability/SuppressedTable.tsx:274
-#: src/pages/DeliverabilityPage.tsx:139
+#: src/pages/DeliverabilityPage.tsx:141
 msgid "Date (UTC)"
 msgstr "Data (UTC)"
 
@@ -4575,6 +4575,10 @@ msgstr "Per defecte és el meta títol"
 #: src/pages/SetupWizard.tsx:526
 msgid "Defaults to SMTP host"
 msgstr "Per defecte, l'amfitrió SMTP"
+
+#: src/pages/DeliverabilityPage.tsx:166
+msgid "Deferred"
+msgstr ""
 
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:370
 msgid "Define UTM parameters for links in your email for better campaign tracking."
@@ -4860,7 +4864,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Si elimineu aquest webhook, el Zap que l'ha creat deixarà de funcionar. El Zap continuarà activat a Zapier i no informarà de cap error: simplement deixarà de rebre esdeveniments."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:179
+#: src/pages/DeliverabilityPage.tsx:193
 msgid "Deliverability"
 msgstr "Lliurabilitat"
 
@@ -4884,7 +4888,7 @@ msgstr "Lliurat"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:142
+#: src/pages/DeliverabilityPage.tsx:144
 #: src/pages/TransactionalNotificationsPage.tsx:228
 msgid "Delivered"
 msgstr "Lliurat"
@@ -5289,7 +5293,7 @@ msgstr "p. ex., Benvinguda — dia 1"
 msgid "Each contact enters the automation only once"
 msgstr "Cada contacte entra a l'automatització només una vegada"
 
-#: src/pages/DeliverabilityPage.tsx:225
+#: src/pages/DeliverabilityPage.tsx:239
 msgid "Each figure is a count and its share of the emails sent. A rate is marked Elevated from {complaintAmber}% of complaints or {hardBounceAmber}% of hard bounces, and High from {complaintRed}% or {hardBounceRed}%. These limits are set under Sending rules."
 msgstr "Cada xifra és un recompte i el seu percentatge dels correus enviats. Una taxa es marca com a Elevat a partir del {complaintAmber} % de queixes o del {hardBounceAmber} % de rebutjos permanents, i com a Alta a partir del {complaintRed} % o del {hardBounceRed} %. Aquests límits es fixen a Regles d'enviament."
 
@@ -5520,7 +5524,7 @@ msgstr "Transcorregut"
 msgid "Element Padding"
 msgstr "Farciment de l'element"
 
-#: src/pages/DeliverabilityPage.tsx:124
+#: src/pages/DeliverabilityPage.tsx:126
 msgid "Elevated"
 msgstr "Elevat"
 
@@ -7543,7 +7547,7 @@ msgstr "Taxa de rebuig permanent: ambre des de"
 msgid "Hard bounce rate: red from"
 msgstr "Taxa de rebuig permanent: vermell des de"
 
-#: src/pages/DeliverabilityPage.tsx:148
+#: src/pages/DeliverabilityPage.tsx:150
 msgid "Hard bounces"
 msgstr "Rebutjos permanents"
 
@@ -7624,7 +7628,7 @@ msgid "Hide Details"
 msgstr "Amagar detalls"
 
 #: src/components/integrations/LLMIntegration.tsx:233
-#: src/pages/DeliverabilityPage.tsx:124
+#: src/pages/DeliverabilityPage.tsx:126
 msgid "High"
 msgstr "Alta"
 
@@ -8941,7 +8945,7 @@ msgstr "Carregant workflows..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:168
+#: src/pages/DeliverabilityPage.tsx:182
 #: src/pages/ListsPage.tsx:325
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:280
@@ -9677,7 +9681,7 @@ msgstr "Encara no s'ha executat cap reompliment. Executeu-ne un per aplicar aque
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "Encara no hi ha informes de rebot - apareixeran quan el proveïdor d'enviament els notifiqui"
 
-#: src/pages/DeliverabilityPage.tsx:249
+#: src/pages/DeliverabilityPage.tsx:263
 msgid "No bounces in this period"
 msgstr "Cap rebuig en aquest període"
 
@@ -9827,7 +9831,7 @@ msgstr "No s'ha trobat cap columna de correu. Si us plau, assegureu-vos que el v
 msgid "No email integrations available. Please configure one in Settings."
 msgstr "No hi ha integracions de correu disponibles. Si us plau, configureu-ne una a Configuració."
 
-#: src/pages/DeliverabilityPage.tsx:220
+#: src/pages/DeliverabilityPage.tsx:234
 msgid "No emails were sent in this period"
 msgstr "No s'han enviat correus en aquest període"
 
@@ -11350,7 +11354,7 @@ msgstr "Premeu Enter o feu clic a D'acord per confirmar, Escape per cancel·lar"
 msgid "Press Enter to confirm, Escape to cancel"
 msgstr "Premeu Enter per confirmar, Escape per cancel·lar"
 
-#: src/components/common/ClassificationFields.tsx:106
+#: src/components/common/ClassificationFields.tsx:112
 msgid "Press Enter, comma or space to add a tag. Tags are saved in lowercase."
 msgstr "Premeu Retorn, coma o espai per afegir una etiqueta. Les etiquetes es desen en minúscules."
 
@@ -13438,7 +13442,7 @@ msgstr "Enviat"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1765
-#: src/pages/DeliverabilityPage.tsx:140
+#: src/pages/DeliverabilityPage.tsx:142
 #: src/pages/TransactionalNotificationsPage.tsx:211
 msgid "Sent"
 msgstr "Enviat"
@@ -14014,7 +14018,7 @@ msgstr "Títol per compartir a xarxes socials"
 #~ msgstr "Taxa de rebuig temporal"
 
 #: src/components/settings/SendingRulesSettings.tsx:364
-#: src/pages/DeliverabilityPage.tsx:154
+#: src/pages/DeliverabilityPage.tsx:156
 msgid "Soft bounces"
 msgstr "Rebuigs temporals"
 
@@ -14425,7 +14429,7 @@ msgstr "Idiomes admesos"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Suporta reply_to, cc, bcc i fitxers adjunts"
 
-#: src/pages/DeliverabilityPage.tsx:255
+#: src/pages/DeliverabilityPage.tsx:269
 msgid "Suppressed contacts"
 msgstr "Contactes suprimits"
 
@@ -15503,6 +15507,10 @@ msgstr "Limitació"
 msgid "Throttle settings"
 msgstr "Configuració de limitació"
 
+#: src/pages/DeliverabilityPage.tsx:164
+msgid "Throttling deferrals: the provider asked us to slow down. They say nothing about the recipient and are not bounces."
+msgstr ""
+
 #: src/components/settings/Integrations.tsx:2352
 #: src/components/settings/Integrations.tsx:2665
 msgid "Throttling, below, applies on top of this limit."
@@ -15741,7 +15749,7 @@ msgstr "Text de l'indicador"
 msgid "Top"
 msgstr "Superior"
 
-#: src/pages/DeliverabilityPage.tsx:231
+#: src/pages/DeliverabilityPage.tsx:245
 msgid "Top bounce reasons"
 msgstr "Principals motius de rebuig"
 
@@ -16201,7 +16209,7 @@ msgstr "Donar de baixa de la llista"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:265
+#: src/pages/DeliverabilityPage.tsx:279
 msgid "Unsubscribed"
 msgstr "Donat de baixa"
 
@@ -16218,7 +16226,7 @@ msgstr "Baixes"
 msgid "Untitled"
 msgstr "Sense títol"
 
-#: src/components/common/ClassificationFields.tsx:105
+#: src/components/common/ClassificationFields.tsx:111
 msgid "Up to {MAX_TAGS} tags: remove one to add another."
 msgstr "Fins a {MAX_TAGS} etiquetes: elimineu-ne una per afegir-ne una altra."
 

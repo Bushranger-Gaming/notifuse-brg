@@ -82,7 +82,7 @@ msgid "{0, plural, one {# contact} other {# contacts}}"
 msgstr "{0, plural, one {# Kontakt} other {# Kontakte}}"
 
 #. placeholder {0}: refusedTags.length
-#: src/components/common/ClassificationFields.tsx:100
+#: src/components/common/ClassificationFields.tsx:106
 msgid "{0, plural, one {# tag was not added: a tag can have at most 32 characters.} other {# tags were not added: a tag can have at most 32 characters.}}"
 msgstr "{0, plural, one {# Tag wurde nicht hinzugefügt: Ein Tag darf höchstens 32 Zeichen lang sein.} other {# Tags wurden nicht hinzugefügt: Ein Tag darf höchstens 32 Zeichen lang sein.}}"
 
@@ -759,7 +759,7 @@ msgstr "Ein Absender-Pool kann höchstens 50 Absender enthalten"
 msgid "A sender pool needs at least 2 senders"
 msgstr "Ein Absender-Pool braucht mindestens 2 Absender"
 
-#: src/components/common/ClassificationFields.tsx:98
+#: src/components/common/ClassificationFields.tsx:104
 msgid "A tag can have at most {MAX_TAG_LENGTH} characters, so \"{refused}\" was not added."
 msgstr "Ein Tag darf höchstens {MAX_TAG_LENGTH} Zeichen lang sein, daher wurde „{refused}“ nicht hinzugefügt."
 
@@ -2274,7 +2274,7 @@ msgstr "Absprungrate (Änderung %)"
 msgid "Bounce Rate (previous)"
 msgstr "Absprungrate (vorheriger Zeitraum)"
 
-#: src/pages/DeliverabilityPage.tsx:172
+#: src/pages/DeliverabilityPage.tsx:186
 msgid "Bounce reason"
 msgstr "Grund des Bounces"
 
@@ -2308,7 +2308,7 @@ msgstr "Rückläufer-Typ"
 msgid "Bounced"
 msgstr "Zurückgewiesen"
 
-#: src/pages/DeliverabilityPage.tsx:260
+#: src/pages/DeliverabilityPage.tsx:274
 msgid "Bounced and complained"
 msgstr "Bounces und Beschwerden"
 
@@ -3232,7 +3232,7 @@ msgstr "Beschwerdequote: Rot ab"
 #: src/components/analytics/LiveFlowsTable.tsx:293
 #: src/components/common/MessageStatTiles.tsx:371
 #: src/components/lists/ListStats.tsx:158
-#: src/pages/DeliverabilityPage.tsx:160
+#: src/pages/DeliverabilityPage.tsx:174
 msgid "Complaints"
 msgstr "Beschwerden"
 
@@ -3686,7 +3686,7 @@ msgstr "Die Automatisierungen konnten nicht geladen werden"
 msgid "Could not load the annotations"
 msgstr "Die Anmerkungen konnten nicht geladen werden"
 
-#: src/pages/DeliverabilityPage.tsx:235
+#: src/pages/DeliverabilityPage.tsx:249
 msgid "Could not load the bounce reasons"
 msgstr "Die Bounce-Gründe konnten nicht geladen werden"
 
@@ -3694,7 +3694,7 @@ msgstr "Die Bounce-Gründe konnten nicht geladen werden"
 msgid "Could not load the contacts"
 msgstr "Die Kontakte konnten nicht geladen werden"
 
-#: src/pages/DeliverabilityPage.tsx:205
+#: src/pages/DeliverabilityPage.tsx:219
 msgid "Could not load the daily outcomes"
 msgstr "Die Tagesergebnisse konnten nicht geladen werden"
 
@@ -3743,7 +3743,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:173
+#: src/pages/DeliverabilityPage.tsx:187
 msgid "Count"
 msgstr "Anzahl"
 
@@ -4444,11 +4444,11 @@ msgstr "Tägliche Bounce-Quoten-Warnung"
 #~ msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 #~ msgstr "Tägliche Zustellergebnisse und die durch Bounces und Beschwerden gesperrten Kontakte"
 
-#: src/pages/DeliverabilityPage.tsx:181
+#: src/pages/DeliverabilityPage.tsx:195
 msgid "Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed."
 msgstr "Tägliche Zustellergebnisse sowie die Kontakte, die gebounct sind, sich beschwert oder abgemeldet haben."
 
-#: src/pages/DeliverabilityPage.tsx:199
+#: src/pages/DeliverabilityPage.tsx:213
 msgid "Daily outcomes"
 msgstr "Tägliche Ergebnisse"
 
@@ -4479,7 +4479,7 @@ msgstr "Datum"
 
 #: src/components/deliverability/SuppressedTable.tsx:227
 #: src/components/deliverability/SuppressedTable.tsx:274
-#: src/pages/DeliverabilityPage.tsx:139
+#: src/pages/DeliverabilityPage.tsx:141
 msgid "Date (UTC)"
 msgstr "Datum (UTC)"
 
@@ -4575,6 +4575,10 @@ msgstr "Standard ist Meta-Titel"
 #: src/pages/SetupWizard.tsx:526
 msgid "Defaults to SMTP host"
 msgstr "Standardmäßig der SMTP-Host"
+
+#: src/pages/DeliverabilityPage.tsx:166
+msgid "Deferred"
+msgstr ""
 
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:370
 msgid "Define UTM parameters for links in your email for better campaign tracking."
@@ -4860,7 +4864,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Wenn Sie diesen Webhook löschen, funktioniert der Zap, der ihn erstellt hat, nicht mehr. Der Zap bleibt in Zapier eingeschaltet und meldet keinen Fehler — er empfängt einfach keine Ereignisse mehr."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:179
+#: src/pages/DeliverabilityPage.tsx:193
 msgid "Deliverability"
 msgstr "Zustellbarkeit"
 
@@ -4884,7 +4888,7 @@ msgstr "zugestellt"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:142
+#: src/pages/DeliverabilityPage.tsx:144
 #: src/pages/TransactionalNotificationsPage.tsx:228
 msgid "Delivered"
 msgstr "Zugestellt"
@@ -5289,7 +5293,7 @@ msgstr "z.B. Willkommen — Tag 1"
 msgid "Each contact enters the automation only once"
 msgstr "Jeder Kontakt tritt nur einmal in die Automatisierung ein"
 
-#: src/pages/DeliverabilityPage.tsx:225
+#: src/pages/DeliverabilityPage.tsx:239
 msgid "Each figure is a count and its share of the emails sent. A rate is marked Elevated from {complaintAmber}% of complaints or {hardBounceAmber}% of hard bounces, and High from {complaintRed}% or {hardBounceRed}%. These limits are set under Sending rules."
 msgstr "Jede Zahl ist eine Anzahl und ihr Anteil an den gesendeten E-Mails. Eine Rate wird ab {complaintAmber} % Beschwerden oder {hardBounceAmber} % harten Bounces als Erhöht markiert und ab {complaintRed} % oder {hardBounceRed} % als Hoch. Diese Grenzen legen Sie unter Versandregeln fest."
 
@@ -5520,7 +5524,7 @@ msgstr "Vergangen"
 msgid "Element Padding"
 msgstr "Element-Innenabstand"
 
-#: src/pages/DeliverabilityPage.tsx:124
+#: src/pages/DeliverabilityPage.tsx:126
 msgid "Elevated"
 msgstr "Erhöht"
 
@@ -7543,7 +7547,7 @@ msgstr "Quote harter Bounces: Orange ab"
 msgid "Hard bounce rate: red from"
 msgstr "Quote harter Bounces: Rot ab"
 
-#: src/pages/DeliverabilityPage.tsx:148
+#: src/pages/DeliverabilityPage.tsx:150
 msgid "Hard bounces"
 msgstr "Harte Bounces"
 
@@ -7624,7 +7628,7 @@ msgid "Hide Details"
 msgstr "Details ausblenden"
 
 #: src/components/integrations/LLMIntegration.tsx:233
-#: src/pages/DeliverabilityPage.tsx:124
+#: src/pages/DeliverabilityPage.tsx:126
 msgid "High"
 msgstr "Hoch"
 
@@ -8941,7 +8945,7 @@ msgstr "Workflows werden geladen..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:168
+#: src/pages/DeliverabilityPage.tsx:182
 #: src/pages/ListsPage.tsx:325
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:280
@@ -9677,7 +9681,7 @@ msgstr "Es wurde noch keine Nacherfassung ausgeführt. Führen Sie eine aus, um 
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "Noch kein Bounce-Feedback - es erscheint, sobald der Sendeanbieter es meldet"
 
-#: src/pages/DeliverabilityPage.tsx:249
+#: src/pages/DeliverabilityPage.tsx:263
 msgid "No bounces in this period"
 msgstr "Keine Bounces in diesem Zeitraum"
 
@@ -9827,7 +9831,7 @@ msgstr "Keine E-Mail-Spalte gefunden. Stellen Sie sicher, dass Ihre CSV eine Spa
 msgid "No email integrations available. Please configure one in Settings."
 msgstr "Keine E-Mail-Integrationen verfügbar. Bitte konfigurieren Sie eine in den Einstellungen."
 
-#: src/pages/DeliverabilityPage.tsx:220
+#: src/pages/DeliverabilityPage.tsx:234
 msgid "No emails were sent in this period"
 msgstr "In diesem Zeitraum wurden keine E-Mails gesendet"
 
@@ -11350,7 +11354,7 @@ msgstr "Drücken Sie Enter oder klicken Sie auf OK zum Bestätigen, Escape zum A
 msgid "Press Enter to confirm, Escape to cancel"
 msgstr "Drücken Sie Enter zum Bestätigen, Escape zum Abbrechen"
 
-#: src/components/common/ClassificationFields.tsx:106
+#: src/components/common/ClassificationFields.tsx:112
 msgid "Press Enter, comma or space to add a tag. Tags are saved in lowercase."
 msgstr "Mit Eingabetaste, Komma oder Leerzeichen fügen Sie ein Tag hinzu. Tags werden in Kleinbuchstaben gespeichert."
 
@@ -13438,7 +13442,7 @@ msgstr "gesendet"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1765
-#: src/pages/DeliverabilityPage.tsx:140
+#: src/pages/DeliverabilityPage.tsx:142
 #: src/pages/TransactionalNotificationsPage.tsx:211
 msgid "Sent"
 msgstr "Gesendet"
@@ -14014,7 +14018,7 @@ msgstr "Social-Teilen-Titel"
 #~ msgstr "Quote weicher Bounces"
 
 #: src/components/settings/SendingRulesSettings.tsx:364
-#: src/pages/DeliverabilityPage.tsx:154
+#: src/pages/DeliverabilityPage.tsx:156
 msgid "Soft bounces"
 msgstr "Weiche Bounces"
 
@@ -14425,7 +14429,7 @@ msgstr "Unterstützte Sprachen"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Unterstützt reply_to, cc, bcc und Anhänge"
 
-#: src/pages/DeliverabilityPage.tsx:255
+#: src/pages/DeliverabilityPage.tsx:269
 msgid "Suppressed contacts"
 msgstr "Gesperrte Kontakte"
 
@@ -15503,6 +15507,10 @@ msgstr "Drosselung"
 msgid "Throttle settings"
 msgstr "Drosselungseinstellungen"
 
+#: src/pages/DeliverabilityPage.tsx:164
+msgid "Throttling deferrals: the provider asked us to slow down. They say nothing about the recipient and are not bounces."
+msgstr ""
+
 #: src/components/settings/Integrations.tsx:2352
 #: src/components/settings/Integrations.tsx:2665
 msgid "Throttling, below, applies on top of this limit."
@@ -15741,7 +15749,7 @@ msgstr "Tooltip-Text"
 msgid "Top"
 msgstr "Oben"
 
-#: src/pages/DeliverabilityPage.tsx:231
+#: src/pages/DeliverabilityPage.tsx:245
 msgid "Top bounce reasons"
 msgstr "Häufigste Bounce-Gründe"
 
@@ -16201,7 +16209,7 @@ msgstr "Von Liste abmelden"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:265
+#: src/pages/DeliverabilityPage.tsx:279
 msgid "Unsubscribed"
 msgstr "Abgemeldet"
 
@@ -16218,7 +16226,7 @@ msgstr "Abmeldungen"
 msgid "Untitled"
 msgstr "Unbenannt"
 
-#: src/components/common/ClassificationFields.tsx:105
+#: src/components/common/ClassificationFields.tsx:111
 msgid "Up to {MAX_TAGS} tags: remove one to add another."
 msgstr "Höchstens {MAX_TAGS} Tags: Entfernen Sie eines, um ein anderes hinzuzufügen."
 

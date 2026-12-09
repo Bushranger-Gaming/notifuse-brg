@@ -26,7 +26,11 @@ type DeliverabilityDay struct {
 	Delivered  int    `json:"delivered"`
 	BounceHard int    `json:"bounce_hard"`
 	BounceSoft int    `json:"bounce_soft"`
-	Complaint  int    `json:"complaint"`
+	// Deferred counts the day's throttling deferrals: events whose provider asked
+	// the sender to slow down, which say nothing about the recipient. It is shown,
+	// not hidden, beside the soft bounces it used to be lost in.
+	Deferred  int `json:"deferred"`
+	Complaint int `json:"complaint"`
 }
 
 // BounceReasonCount is one distinct bounce explanation and how often it occurred.
@@ -56,6 +60,10 @@ type DeliverabilityStatsParams struct {
 	WorkspaceID string
 	From        time.Time
 	To          time.Time
+	// IncludeDeferred is read by TopBounceReasons only: true, and the deferral
+	// reasons count beside the bounce ones. Default false, so a plain caller's
+	// bounce reasons stay bounce reasons.
+	IncludeDeferred bool
 }
 
 // SuppressedListParams filters and pages the suppressed table.
@@ -328,7 +336,8 @@ type DeliverabilityRepository interface {
 	DailyStats(ctx context.Context, workspaceID string, params DeliverabilityStatsParams) ([]DeliverabilityDay, error)
 
 	// TopBounceReasons returns the most frequent bounce explanations of events in
-	// the range, most frequent first.
+	// the range, most frequent first, and with them the deferral explanations when
+	// params.IncludeDeferred is set.
 	TopBounceReasons(ctx context.Context, workspaceID string, params DeliverabilityStatsParams, limit int) ([]BounceReasonCount, error)
 
 	// ListSuppressed pages the suppressed contacts of the requested tab.

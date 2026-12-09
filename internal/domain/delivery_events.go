@@ -18,7 +18,10 @@ import (
 // DeliveryEventType is the type of an ingested delivery event. The provider's
 // own vocabulary is reduced to what the pipeline acts on: a bounce is either
 // hard (permanent) or soft (temporary); the classification arrives with the
-// event instead of being derived from provider-specific strings.
+// event instead of being derived from provider-specific strings. One reading of
+// the reason happens on the way in: a soft bounce whose reason says the provider
+// throttled the sender (IsThrottlingDeferral) is stored as a deferral, not a
+// bounce, because it says nothing about the recipient.
 type DeliveryEventType string
 
 const (
@@ -30,6 +33,61 @@ const (
 
 // MaxDeliveryEventsPerBatch is the most events one ingest request accepts.
 const MaxDeliveryEventsPerBatch = 1000
+
+// throttlingDeferralPhrases are what a provider says in a soft bounce's reason
+// when it deferred the send for the sender's pace or reputation rather than
+// refusing it for anything about the recipient or the message: Gmail's 421 rate
+// deferrals, the "throttling" status of a relay, the rate limits of self-hosted
+// upstreams. The phrases walk with the send-side reading of the same replies
+// (smtpThrottlePhrases in pkg/emailerror), which this package cannot import
+// because emailerror imports domain.
+var throttlingDeferralPhrases = []string{
+	"throttl",
+	"rate limit",
+	"ratelimit",
+	"rate exceeded",
+	"sending rate",
+	"submission rate",
+	"unusual rate",
+	"too many messages",
+	"too many emails",
+	"too much mail",
+	"receiving mail at a rate",
+	"receiving mail too quickly",
+}
+
+// deferralRetryCodes are the temporary reply codes a bare "try again later"
+// deferral arrives beside: Gmail's 421 and the greylisting and busy-mailbox 4xx
+// codes. A 452 (mailbox full, over quota) is deliberately not among them — that
+// one is about the recipient and stays a soft bounce.
+var deferralRetryCodes = []string{"421", "450", "451"}
+
+// IsThrottlingDeferral reports whether a reported soft bounce's reason says the
+// provider deferred the send for the sender's pace or reputation — throttling —
+// rather than refusing it for anything about the recipient or the message. Such
+// an event is recorded, but it is not a bounce: it says nothing about the
+// address, so it never counts toward the soft-bounce rate or threshold.
+func IsThrottlingDeferral(reason string) bool {
+	lower := strings.ToLower(reason)
+	if lower == "" {
+		return false
+	}
+	for _, phrase := range throttlingDeferralPhrases {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	// Gmail's plain 421 deferral often carries no rate word at all, only the
+	// code and "try again later".
+	if strings.Contains(lower, "try again later") {
+		for _, code := range deferralRetryCodes {
+			if strings.Contains(lower, code) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // deliveryEventProviders is the closed set a delivery event's provider may be:
 // the relay's upstreams the sync job downloads events from, plus "smtp" for a

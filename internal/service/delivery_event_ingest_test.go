@@ -453,6 +453,46 @@ func TestIngestDeliveryEvents_SoftBounceIsRecordedOnly(t *testing.T) {
 	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
 }
 
+// TestIngestDeliveryEvents_ThrottlingDeferralIsNotABounce: a reported soft bounce
+// whose reason says the provider deferred the send for the sender's pace or
+// reputation — Gmail's 421 rate deferrals — is stored as a deferred event, not a
+// bounce: the Deliverability page counts bounce events, so an event of its own
+// type keeps a day the upstream throttled from reading as a day of soft bounces.
+// The event is still matched, stored and marked applied: the record of what the
+// provider said stays, only the bounce reading of it goes.
+func TestIngestDeliveryEvents_ThrottlingDeferralIsNotABounce(t *testing.T) {
+	f := newIngestFixture(t, ingestMember())
+	f.noStoredEvents()
+
+	e := event(domain.DeliveryEventBounceSoft, "player@example.com", f.now)
+	e.MessageID = "msg-1"
+	e.Reason = "421 4.7.0 Our system has detected an unusual rate of unsolicited mail originating from your IP address. To protect our users, please try again later"
+
+	f.messageHistory.EXPECT().
+		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+		Return(map[string]string{"msg-1": "player@example.com"}, nil)
+	f.storeEventsReturning(func(events []*domain.InboundWebhookEvent) {
+		require.Len(t, events, 1)
+		assert.Equal(t, domain.EmailEventDeferred, events[0].Type)
+		assert.Empty(t, events[0].BounceType)
+		assert.Empty(t, events[0].BounceCategory)
+		// The reason stays as the diagnostic — not a bounce reading, but what
+		// topBounceReasons shows when a caller opts into deferrals.
+		assert.Equal(t, e.Reason, events[0].BounceDiagnostic)
+	})
+	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			// A deferral writes no message status, like a soft bounce.
+			assert.Empty(t, updates)
+			return nil
+		})
+	f.markEffectsApplied()
+
+	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+	require.NoError(t, err)
+	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+}
+
 // TestIngestDeliveryEvents_Complaint: a complaint marks the message complained
 // with the reason — the write whose database trigger sets the contact's list
 // status to complained, the same write the built-in path makes.

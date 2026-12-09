@@ -8,6 +8,8 @@ export interface DeliverabilityDay {
   delivered: number
   bounce_hard: number
   bounce_soft: number
+  /** Throttling deferrals: the provider asked us to slow down. Not bounces. */
+  deferred: number
   complaint: number
 }
 
@@ -102,18 +104,22 @@ export function getDailyStats(
   return api.get<DailyStatsResult>(`/api/deliverability.dailyStats?${queryParams.toString()}`)
 }
 
-/** The most frequent bounce explanations of the range, most frequent first. */
+/** The most frequent bounce explanations of the range, most frequent first.
+ * Deferral reasons join them only when includeDeferred is set: a deferral is not
+ * a bounce, so it is opt-in. */
 export function getTopBounceReasons(
   workspaceId: string,
   from: string,
   to: string,
-  limit?: number
+  limit?: number,
+  includeDeferred?: boolean
 ): Promise<TopBounceReasonsResult> {
   const queryParams = new URLSearchParams()
   queryParams.append('workspace_id', workspaceId)
   queryParams.append('from', from)
   queryParams.append('to', to)
   if (limit) queryParams.append('limit', String(limit))
+  if (includeDeferred) queryParams.append('include_deferred', 'true')
   return api.get<TopBounceReasonsResult>(
     `/api/deliverability.topBounceReasons?${queryParams.toString()}`
   )

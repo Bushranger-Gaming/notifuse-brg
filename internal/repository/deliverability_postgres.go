@@ -52,8 +52,9 @@ func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID s
 
 // DailyStats returns one row per UTC day in the range that sent anything. Hard
 // bounces and complaints are the message columns the webhook and ingest paths
-// set; soft bounces live only in inbound_webhook_events, so they are counted
-// from there — every bounce event naming a message that never hard-bounced.
+// set; soft bounces and deferrals live only in inbound_webhook_events, so they
+// are counted from there — every bounce event naming a message that never
+// hard-bounced, and every deferred event of the day's sending.
 //
 // $1 and $2 are the first and last UTC date. message_history has no index on
 // sent_at (only on created_at, contact_email and the campaign ids), so the day
@@ -63,6 +64,10 @@ func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID s
 // event cannot precede the send it reports on and none is reported later than the
 // window events are matched in; within that, a bounce reported after the range
 // ended still counts on the day its message was sent.
+//
+// A deferral is counted without the soft-bounce join's "never hard-bounced"
+// guard: a deferral is not a bounce reading of the message, so a later hard
+// bounce of the same message does not retire it — the day says both happened.
 func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
 	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "DailyStats")
 	defer tracing.EndSpan(span, nil)
@@ -95,11 +100,22 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 				AND mh.sent_at >= ` + dayRangeStart + `
 				AND mh.sent_at < ` + dayRangeEnd + `
 			GROUP BY 1
+		), deferred AS (
+			SELECT ` + dayExpression + ` AS day, COUNT(*)::int AS deferred
+			FROM inbound_webhook_events e
+			JOIN message_history mh ON mh.id = e.message_id
+			WHERE e.type = 'deferred'
+				AND e.timestamp >= ` + dayRangeStart + `
+				AND e.timestamp < ` + eventRangeEnd + `
+				AND mh.sent_at >= ` + dayRangeStart + `
+				AND mh.sent_at < ` + dayRangeEnd + `
+			GROUP BY 1
 		)
 		SELECT days.day, days.sent, days.delivered, days.bounce_hard,
-			COALESCE(soft.bounce_soft, 0), days.complaint
+			COALESCE(soft.bounce_soft, 0), COALESCE(deferred.deferred, 0), days.complaint
 		FROM days
 		LEFT JOIN soft ON soft.day = days.day
+		LEFT JOIN deferred ON deferred.day = days.day
 		ORDER BY days.day`
 
 	rows, err := workspaceDB.QueryContext(ctx, query, params.From, params.To)
@@ -112,7 +128,7 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 	days := []domain.DeliverabilityDay{}
 	for rows.Next() {
 		var day domain.DeliverabilityDay
-		if err := rows.Scan(&day.Date, &day.Sent, &day.Delivered, &day.BounceHard, &day.BounceSoft, &day.Complaint); err != nil {
+		if err := rows.Scan(&day.Date, &day.Sent, &day.Delivered, &day.BounceHard, &day.BounceSoft, &day.Deferred, &day.Complaint); err != nil {
 			tracing.MarkSpanError(ctx, err)
 			return nil, fmt.Errorf("failed to scan a daily deliverability row: %w", err)
 		}
@@ -127,7 +143,9 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 
 // TopBounceReasons returns the distinct bounce explanations of the events in the
 // range, most frequent first. An event without a diagnostic counts as unknown
-// rather than disappearing, so the numbers add up to the bounce events.
+// rather than disappearing, so the numbers add up to the bounce events. With
+// params.IncludeDeferred the deferral explanations count beside them, read the
+// same way out of the same column; a deferral is not a bounce, so it is opt-in.
 func (r *deliverabilityRepository) TopBounceReasons(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams, limit int) ([]domain.BounceReasonCount, error) {
 	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "TopBounceReasons")
 	defer tracing.EndSpan(span, nil)
@@ -138,10 +156,14 @@ func (r *deliverabilityRepository) TopBounceReasons(ctx context.Context, workspa
 		return nil, err
 	}
 
+	types := `e.type = 'bounce'`
+	if params.IncludeDeferred {
+		types = `e.type IN ('bounce', 'deferred')`
+	}
 	query := `
 		SELECT COALESCE(NULLIF(trim(e.bounce_diagnostic), ''), 'unknown') AS reason, COUNT(*)::int
 		FROM inbound_webhook_events e
-		WHERE e.type = 'bounce'
+		WHERE ` + types + `
 			AND e.timestamp >= $1
 			AND e.timestamp < $2
 		GROUP BY 1

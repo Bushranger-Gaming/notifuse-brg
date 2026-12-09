@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -178,6 +179,46 @@ func TestDeliverabilityHandler_Reads(t *testing.T) {
 	// an unknown group is the caller's mistake
 	assert.Equal(t, http.StatusBadRequest, requestDeliverability(t, server, http.MethodGet,
 		"/api/deliverability.suppressedList?workspace_id=ws-other&group=list", token, nil).Code)
+}
+
+// include_deferred is opt-in: without it the reasons stay bounce reasons, with it
+// the deferral reasons ride along.
+func TestDeliverabilityHandler_TopBounceReasonsIncludeDeferred(t *testing.T) {
+	for _, tc := range []struct {
+		query    string
+		expected bool
+	}{
+		{"", false},
+		{"include_deferred=false", false},
+		{"include_deferred=true", true},
+	} {
+		t.Run("query \""+tc.query+"\" passes "+strconv.FormatBool(tc.expected), func(t *testing.T) {
+			stub := &deliverabilityHTTPStub{}
+			stub.reasons = func(_ context.Context, _ string, params domain.DeliverabilityStatsParams, _ int) ([]domain.BounceReasonCount, error) {
+				assert.Equal(t, tc.expected, params.IncludeDeferred)
+				return nil, nil
+			}
+			stub.daily = func(context.Context, string, domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
+				return nil, nil
+			}
+			stub.suppressed = func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
+				return nil, nil
+			}
+			stub.byAddress = func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+				return nil, nil
+			}
+			stub.reenable = func(context.Context, string, string, []string) ([]domain.ReenableListResult, error) {
+				return nil, nil
+			}
+			server, token := newDeliverabilityTestServer(t, stub)
+
+			path := "/api/deliverability.topBounceReasons?workspace_id=ws-1&from=2026-12-01"
+			if tc.query != "" {
+				path += "&" + tc.query
+			}
+			assert.Equal(t, http.StatusOK, requestDeliverability(t, server, http.MethodGet, path, token, nil).Code)
+		})
+	}
 }
 
 func reenableStub(t *testing.T, reenable func(context.Context, string, string, []string) ([]domain.ReenableListResult, error)) *deliverabilityHTTPStub {

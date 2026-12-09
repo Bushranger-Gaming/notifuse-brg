@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -172,10 +173,11 @@ func TestDeliverabilityRepository_DailyStats(t *testing.T) {
 	to := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
 
 	// sent/delivered/hard/complaint from message_history by UTC send date, soft
-	// bounces from the bounce events of messages that never hard-bounced.
+	// bounces from the bounce events of messages that never hard-bounced, deferrals
+	// from the deferred events of the day's sending.
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
-	rows := sqlmock.NewRows([]string{"day", "sent", "delivered", "bounce_hard", "bounce_soft", "complaint"}).
-		AddRow("2026-12-07", 100, 90, 5, 3, 2)
+	rows := sqlmock.NewRows([]string{"day", "sent", "delivered", "bounce_hard", "bounce_soft", "deferred", "complaint"}).
+		AddRow("2026-12-07", 100, 90, 5, 3, 7, 2)
 	mock.ExpectQuery(`WITH days AS`).
 		WithArgs(from, to).
 		WillReturnRows(rows)
@@ -184,7 +186,7 @@ func TestDeliverabilityRepository_DailyStats(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, days, 1)
 	assert.Equal(t, domain.DeliverabilityDay{
-		Date: "2026-12-07", Sent: 100, Delivered: 90, BounceHard: 5, BounceSoft: 3, Complaint: 2,
+		Date: "2026-12-07", Sent: 100, Delivered: 90, BounceHard: 5, BounceSoft: 3, Deferred: 7, Complaint: 2,
 	}, days[0])
 }
 
@@ -206,7 +208,7 @@ func dailyStatsSQL(t *testing.T, from, to time.Time) (query string, args []inter
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
 	mock.ExpectQuery("daily").
 		WithArgs(from, to).
-		WillReturnRows(sqlmock.NewRows([]string{"day", "sent", "delivered", "bounce_hard", "bounce_soft", "complaint"}))
+		WillReturnRows(sqlmock.NewRows([]string{"day", "sent", "delivered", "bounce_hard", "bounce_soft", "deferred", "complaint"}))
 	args = []interface{}{from, to}
 
 	_, err = NewDeliverabilityRepository(mockWorkspaceRepo).
@@ -245,9 +247,9 @@ func TestDeliverabilityRepository_DailyStatsQueryShape(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(query,
 			"sent_at >= ($1::date)::timestamp AT TIME ZONE 'UTC' AND sent_at < ($2::date + 1)::timestamp AT TIME ZONE 'UTC'"),
 			"the message_history scan")
-		assert.Equal(t, 1, strings.Count(query,
+		assert.Equal(t, 2, strings.Count(query,
 			"mh.sent_at >= ($1::date)::timestamp AT TIME ZONE 'UTC' AND mh.sent_at < ($2::date + 1)::timestamp AT TIME ZONE 'UTC'"),
-			"the soft-bounce join")
+			"the soft-bounce join and the deferred join")
 	})
 
 	t.Run("does not join every bounce event ever stored", func(t *testing.T) {
@@ -258,7 +260,8 @@ func TestDeliverabilityRepository_DailyStatsQueryShape(t *testing.T) {
 		// A bounce is reported within 72 hours of its send (the window delivery
 		// events are matched in), so what a later event could add is nothing;
 		// without this bound the scan reaches every bounce stored after the range.
-		assert.Equal(t, 1, strings.Count(query,
+		// Both event joins — soft bounces and deferrals — carry the bound.
+		assert.Equal(t, 2, strings.Count(query,
 			"e.timestamp < (($2::date + 1)::timestamp AT TIME ZONE 'UTC') + interval '72 hours'"))
 	})
 }
@@ -292,6 +295,46 @@ func TestDeliverabilityRepository_TopBounceReasons(t *testing.T) {
 		{Reason: "5.1.1 mailbox not found", Count: 12},
 		{Reason: "unknown", Count: 3},
 	}, reasons)
+}
+
+// A deferral is not a bounce, so it reaches the reasons only when the caller
+// asked for it; the default answer never widens on its own.
+func TestDeliverabilityRepository_TopBounceReasonsIncludeDeferred(t *testing.T) {
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	for _, include := range []bool{false, true} {
+		t.Run(fmt.Sprintf("include_deferred=%v", include), func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+			mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+			var query string
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(
+				func(_, actual string) error {
+					query = strings.Join(strings.Fields(actual), " ")
+					return nil
+				})))
+			require.NoError(t, err)
+			defer func() { _ = db.Close() }()
+
+			mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
+			mock.ExpectQuery(`FROM inbound_webhook_events e`).
+				WithArgs(from, to.AddDate(0, 0, 1), 10).
+				WillReturnRows(sqlmock.NewRows([]string{"reason", "count"}).
+					AddRow("421 try again later", 40))
+
+			repo := NewDeliverabilityRepository(mockWorkspaceRepo)
+			_, err = repo.TopBounceReasons(context.Background(), "ws-1",
+				domain.DeliverabilityStatsParams{From: from, To: to, IncludeDeferred: include}, 10)
+			require.NoError(t, err)
+
+			if include {
+				assert.Contains(t, query, "e.type IN ('bounce', 'deferred')")
+			} else {
+				assert.Contains(t, query, "e.type = 'bounce'")
+				assert.NotContains(t, query, "'deferred'")
+			}
+		})
+	}
 }
 
 func TestDeliverabilityRepository_ListSuppressed(t *testing.T) {
