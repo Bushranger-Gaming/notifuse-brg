@@ -6,7 +6,8 @@
       for example when the group's servers start refusing mail. While the slowdown lasts, the group's limit is `ceil(limit * factor)`
       emails per throttle window, never below 1. A slowdown replaces the group's earlier one, and ones that have ended are removed.
 
-      The limit it scales is the integration's throttle limit (`throttle.max_per_window` per `throttle.window_seconds`). When the throttle
+      The limit it scales is the group's throttle limit per `throttle.window_seconds`: its own entry in `throttle.group_limits` when the throttle
+      is per destination and gives the group one, and `throttle.max_per_window` otherwise. When the throttle
       is not per destination, the slowed group is limited on its own on top of the shared limit, so a slowdown only ever holds sends back.
       When the integration has no throttle enabled, the limit scaled is its `rate_limit_per_minute`, per minute. Emails over the limit wait
       in the queue and are sent when the limit allows; none is dropped or failed.

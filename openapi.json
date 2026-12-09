@@ -7032,7 +7032,7 @@
     "/api/integrations.setDestinationSlowdown": {
       "post": {
         "summary": "Slow a destination group of an email integration down",
-        "description": "Temporarily lowers what an email integration sends to one destination group (for example Gmail) to a share of its limit,\nfor example when the group's servers start refusing mail. While the slowdown lasts, the group's limit is `ceil(limit * factor)`\nemails per throttle window, never below 1. A slowdown replaces the group's earlier one, and ones that have ended are removed.\n\nThe limit it scales is the integration's throttle limit (`throttle.max_per_window` per `throttle.window_seconds`). When the throttle\nis not per destination, the slowed group is limited on its own on top of the shared limit, so a slowdown only ever holds sends back.\nWhen the integration has no throttle enabled, the limit scaled is its `rate_limit_per_minute`, per minute. Emails over the limit wait\nin the queue and are sent when the limit allows; none is dropped or failed.\n\nIt changes only the integration's slowdowns, never another setting of it, and is recorded in the audit log.\nThe caller needs write access to broadcasts; it does not have to be a workspace owner, so an API key can use it.\n",
+        "description": "Temporarily lowers what an email integration sends to one destination group (for example Gmail) to a share of its limit,\nfor example when the group's servers start refusing mail. While the slowdown lasts, the group's limit is `ceil(limit * factor)`\nemails per throttle window, never below 1. A slowdown replaces the group's earlier one, and ones that have ended are removed.\n\nThe limit it scales is the group's throttle limit per `throttle.window_seconds`: its own entry in `throttle.group_limits` when the throttle\nis per destination and gives the group one, and `throttle.max_per_window` otherwise. When the throttle\nis not per destination, the slowed group is limited on its own on top of the shared limit, so a slowdown only ever holds sends back.\nWhen the integration has no throttle enabled, the limit scaled is its `rate_limit_per_minute`, per minute. Emails over the limit wait\nin the queue and are sent when the limit allows; none is dropped or failed.\n\nIt changes only the integration's slowdowns, never another setting of it, and is recorded in the audit log.\nThe caller needs write access to broadcasts; it does not have to be a workspace owner, so an API key can use it.\n",
         "operationId": "setDestinationSlowdown",
         "security": [
           {
@@ -13047,6 +13047,82 @@
         ],
         "description": "The receiving provider a recipient's mailbox belongs to, read from the domain of the address (case-insensitive).\n`gmail`: gmail.com, googlemail.com. `microsoft`: outlook.*, hotmail.*, live.* (country variants such as hotmail.co.uk or live.com.au included) and msn.com.\n`yahoo`: yahoo.*, ymail.com, rocketmail.com. `apple`: icloud.com, me.com, mac.com. `other`: every other domain.\n"
       },
+      "ThrottleSettings": {
+        "type": "object",
+        "description": "The throttle block of an email integration (`email_provider.throttle`). While it is enabled, the integration sends at most the\nlimit of the destination group (see `max_per_window` and `group_limits`) per window, on top of its `rate_limit_per_minute`: the\nstricter of the two wins. Emails over the limit wait in the queue and go when the window allows; none is dropped or failed.\nAn integration without the block sends as it always did.\n",
+        "required": [
+          "enabled",
+          "per_destination",
+          "max_per_window",
+          "window_seconds",
+          "spread_randomly"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the throttle is in force. A disabled block is stored but not checked or read."
+          },
+          "per_destination": {
+            "type": "boolean",
+            "description": "Limit each destination group on its own. Off, the limit is shared by every recipient of the integration and `group_limits` is not read.\n"
+          },
+          "max_per_window": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most emails sent per window: to each destination group when `per_destination` is on and `group_limits` gives the group no limit\nof its own, or in total when it is off.\n",
+            "example": 30
+          },
+          "window_seconds": {
+            "type": "integer",
+            "enum": [
+              60,
+              300,
+              900,
+              3600
+            ],
+            "description": "The length of the window, in seconds.",
+            "example": 300
+          },
+          "spread_randomly": {
+            "type": "boolean",
+            "description": "Space the sends of a window with random gaps instead of sending its quota at once. The gap after a send is about the window\ndivided by the limit of the destination group it went to.\n"
+          },
+          "group_limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "A limit per window of its own for destination groups, in place of `max_per_window`, because the receiving providers refuse mail\nat different paces. A group left out takes `max_per_window`, and an absent or empty object gives every group `max_per_window`.\nRead only when `per_destination` is on; with it off the limits are kept and ignored. A slowdown of a group scales its limit here.\nA name that is not one of the five groups, or a limit below 1, is refused.\n",
+            "properties": {
+              "gmail": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "microsoft": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "yahoo": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "apple": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "other": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "example": {
+              "gmail": 15,
+              "microsoft": 20,
+              "yahoo": 10,
+              "apple": 20,
+              "other": 50
+            }
+          }
+        }
+      },
       "DestinationSlowdown": {
         "type": "object",
         "description": "A temporary slowdown of one destination group of an email integration.",
@@ -13065,7 +13141,7 @@
             "format": "double",
             "minimum": 0.05,
             "maximum": 1,
-            "description": "The group's limit is lowered to `ceil(limit * factor)` emails per window, never below 1.",
+            "description": "The group's limit (its entry in the throttle's `group_limits`, else `max_per_window`) is lowered to `ceil(limit * factor)` emails per window, never below 1.",
             "example": 0.25
           },
           "until": {

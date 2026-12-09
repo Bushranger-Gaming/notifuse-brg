@@ -403,6 +403,8 @@ components:
       $ref: './components/schemas/user.yaml#/User'
     DestinationGroup:
       $ref: './components/schemas/integration.yaml#/DestinationGroup'
+    ThrottleSettings:
+      $ref: './components/schemas/integration.yaml#/ThrottleSettings'
     DestinationSlowdown:
       $ref: './components/schemas/integration.yaml#/DestinationSlowdown'
     SetDestinationSlowdownRequest:
