@@ -184,6 +184,21 @@ func (mr *MockMessageHistoryRepositoryMockRecorder) GetBySMTPMessageID(arg0, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetBySMTPMessageID", reflect.TypeOf((*MockMessageHistoryRepository)(nil).GetBySMTPMessageID), arg0, arg1, arg2)
 }
 
+// GetLiveAutomationsSummary mocks base method.
+func (m *MockMessageHistoryRepository) GetLiveAutomationsSummary(arg0 context.Context, arg1 string, arg2, arg3 *time.Time) ([]domain.AutomationMessageSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLiveAutomationsSummary", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]domain.AutomationMessageSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLiveAutomationsSummary indicates an expected call of GetLiveAutomationsSummary.
+func (mr *MockMessageHistoryRepositoryMockRecorder) GetLiveAutomationsSummary(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLiveAutomationsSummary", reflect.TypeOf((*MockMessageHistoryRepository)(nil).GetLiveAutomationsSummary), arg0, arg1, arg2, arg3)
+}
+
 // GetRecipientAndList mocks base method.
 func (m *MockMessageHistoryRepository) GetRecipientAndList(arg0 context.Context, arg1, arg2 string) (*domain.MessageHistory, error) {
 	m.ctrl.T.Helper()

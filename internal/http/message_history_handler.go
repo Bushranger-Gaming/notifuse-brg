@@ -68,6 +68,7 @@ func (h *MessageHistoryHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/messages.broadcastLinkStats", requireAuth(http.HandlerFunc(h.handleBroadcastLinkStats)))
 	mux.Handle("/api/messages.automationStats", requireAuth(http.HandlerFunc(h.handleAutomationStats)))
 	mux.Handle("/api/messages.automationLinkStats", requireAuth(http.HandlerFunc(h.handleAutomationLinkStats)))
+	mux.Handle("/api/messages.automationsSummary", requireAuth(http.HandlerFunc(h.handleAutomationsSummary)))
 }
 
 // handleList handles requests to list message history with pagination and filtering
@@ -360,6 +361,80 @@ func (h *MessageHistoryHandler) handleAutomationStats(w http.ResponseWriter, r *
 		"automation_id": automationID,
 		"stats":         result.Totals,
 		"steps":         result.Steps,
+	})
+}
+
+// handleAutomationsSummary answers the message totals of every live automation of the
+// workspace in one request: the numbers messages.automationStats gives one flow, for all
+// of them. workspace_id is required; from/to (RFC 3339) optionally restrict the sends
+// counted.
+func (h *MessageHistoryHandler) handleAutomationsSummary(w http.ResponseWriter, r *http.Request) {
+	// codecov:ignore:start
+	ctx, span := h.tracer.StartSpan(r.Context(), "MessageHistoryHandler.handleAutomationsSummary")
+	defer func() {
+		if span != nil {
+			h.tracer.EndSpan(span, nil)
+		}
+	}()
+	// codecov:ignore:end
+
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	workspaceID := r.URL.Query().Get("workspace_id")
+	if workspaceID == "" {
+		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
+		return
+	}
+	from, err := parseOptionalTime(r.URL.Query(), "from")
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	to, err := parseOptionalTime(r.URL.Query(), "to")
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if from != nil && to != nil && from.After(*to) {
+		WriteJSONError(w, "from must not be after to", http.StatusBadRequest)
+		return
+	}
+
+	// Authenticate against the requested workspace before anything is read: a caller
+	// who is not a member of it gets 401 here, the same answer messages.list gives.
+	// The service repeats the check, with the permission test, from the context this
+	// puts the user in.
+	ctx, _, _, err = h.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		// codecov:ignore:start
+		h.logger.Error(err.Error())
+		if span != nil {
+			h.tracer.MarkSpanError(ctx, err)
+		}
+		// codecov:ignore:end
+		WriteJSONError(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	summaries, err := h.service.GetAutomationsSummary(ctx, workspaceID, from, to)
+	if err != nil {
+		if writePermissionError(w, err) {
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to get automations summary")
+		WriteJSONError(w, "Failed to get automations summary", http.StatusInternalServerError)
+		return
+	}
+	// A workspace with no live flow answers [], never null.
+	if summaries == nil {
+		summaries = []domain.AutomationMessageSummary{}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"automations": summaries,
 	})
 }
 

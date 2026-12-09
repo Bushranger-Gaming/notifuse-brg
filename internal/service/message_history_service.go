@@ -211,6 +211,38 @@ func (s *MessageHistoryService) GetAutomationStats(ctx context.Context, workspac
 	return stats, nil
 }
 
+// GetAutomationsSummary retrieves the message totals of every live automation of the
+// workspace in one repository query. It needs the same grant GetAutomationStats does,
+// read access to message history: the totals are the same numbers, just for all live
+// flows at once.
+func (s *MessageHistoryService) GetAutomationsSummary(ctx context.Context, workspaceID string, from, to *time.Time) ([]domain.AutomationMessageSummary, error) {
+	var err error
+	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+
+	// Check permission for reading message history
+	if !userWorkspace.HasPermission(domain.PermissionResourceMessageHistory, domain.PermissionTypeRead) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceMessageHistory,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to message history required",
+		)
+	}
+
+	if from != nil && to != nil && from.After(*to) {
+		return nil, errors.New("from must not be after to")
+	}
+
+	summaries, err := s.repo.GetLiveAutomationsSummary(ctx, workspaceID, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get automations summary: %w", err)
+	}
+
+	return summaries, nil
+}
+
 // GetAutomationLinkStats retrieves per-URL click statistics for an automation.
 // When templateID is non-empty, only clicks on messages sent with that template
 // (i.e. that email step) are counted; empty templateID covers the whole flow.

@@ -194,6 +194,14 @@ type AutomationStatsResult struct {
 	Steps  []AutomationStepStats   `json:"steps"`
 }
 
+// AutomationMessageSummary is one live flow's message totals: the Totals
+// AutomationStatsResult reports for it, counted the same way, without the per-step
+// breakdown. A live flow with no message in scope is present with zero totals.
+type AutomationMessageSummary struct {
+	AutomationID string                  `json:"automation_id"`
+	Stats        MessageHistoryStatusSum `json:"stats"`
+}
+
 // MessageHistoryRepository defines methods for message history persistence
 type MessageHistoryRepository interface {
 	// Create adds a new message history record
@@ -241,6 +249,13 @@ type MessageHistoryRepository interface {
 	// all its messages plus a breakdown per email step (template). from/to, when set,
 	// restrict the rows to sends in that sent_at range.
 	GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*AutomationStatsResult, error)
+
+	// GetLiveAutomationsSummary retrieves the message totals of every live (and not
+	// deleted) automation of the workspace in one query, one entry per automation, ordered
+	// by automation id. Each entry's totals equal GetAutomationStats(...).Totals over the
+	// same rows; a live automation with no message in range reads as zeros. from/to, when
+	// set, restrict the rows to sends in that sent_at range.
+	GetLiveAutomationsSummary(ctx context.Context, workspaceID string, from, to *time.Time) ([]AutomationMessageSummary, error)
 
 	// GetAutomationLinkStats retrieves per-URL click statistics for an automation.
 	// When templateID is non-empty, only clicks on messages sent with that template
@@ -312,6 +327,12 @@ type MessageHistoryService interface {
 	// all its messages plus a breakdown per email step (template). from/to, when set,
 	// restrict the rows to sends in that sent_at range.
 	GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*AutomationStatsResult, error)
+
+	// GetAutomationsSummary retrieves the message totals of every live automation of the
+	// workspace (see MessageHistoryRepository.GetLiveAutomationsSummary), for a caller
+	// that may read the workspace's message history. from/to, when set, restrict the rows
+	// to sends in that sent_at range.
+	GetAutomationsSummary(ctx context.Context, workspaceID string, from, to *time.Time) ([]AutomationMessageSummary, error)
 
 	// GetAutomationLinkStats retrieves per-URL click statistics for an automation.
 	// When templateID is non-empty, only clicks on messages sent with that template
