@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [46.2] - 2026-12-09
+
+- **Feature**: `GET /api/messages.automationsSummary` returns the message totals of every live automation of a workspace in one request, the same numbers `messages.automationStats` gives one flow (sent, delivered, bounced, complained, failed, opened, clicked, unsubscribed and the tracked bases of the open and click rates), counted by a single query grouped by automation instead of one per flow. The optional `from` and `to` bound the sends counted; a live automation with no message in that range is listed with zero totals. It needs read access to message history, like the per-flow stats, and answers only for the workspace in the request. No migration is needed.
+- **Feature**: The console dashboard gains a "Live flows" table below the email metrics chart: one row per live automation with its enrolled and active counts and, for the selected period, sent, opens %, clicks %, bounced, complaints, unsub. % and failed, with a total row. The flow name opens the flow's stats drawer for the same period. Members who cannot read both automations and message history do not see it.
+
 ## [46.1] - 2026-12-09
 
 - **Feature**: An automation email step can be marked high priority, with `"priority": "high"` in the step's config (absent or `"normal"` is the step as it was; any other value is refused when the automation is saved, and no migration is needed). Its emails are queued with priority 3 instead of 5. The worker already takes the lowest priority number first within an integration, oldest first within a priority, so a welcome or verification email from such a step goes ahead of every broadcast and automation email waiting in the queue, instead of behind a campaign's backlog. It works with the destination throttle as any row does: a high priority email whose destination group has no place left stays queued, uncounted as an attempt, and does not hold back the other groups; it is the first of its group when the window opens. Broadcasts are unchanged, and a steady stream of high priority emails goes ahead of the rest for as long as it lasts.
