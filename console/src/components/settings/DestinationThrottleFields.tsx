@@ -52,16 +52,6 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
       </Form.Item>
 
       <Form.Item
-        name={['throttle', 'per_destination']}
-        label={t`Per destination`}
-        valuePropName="checked"
-        initialValue={true}
-        extra={t`Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability.`}
-      >
-        <Switch disabled={locked} />
-      </Form.Item>
-
-      <Form.Item
         name={['throttle', 'max_per_window']}
         label={t`Maximum emails per window`}
         dependencies={[['throttle', 'enabled']]}
@@ -78,6 +68,30 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
         ]}
       >
         <InputNumber min={1} precision={0} style={{ width: '100%' }} disabled={locked} />
+      </Form.Item>
+
+      <Form.Item
+        name={['throttle', 'window_seconds']}
+        label={t`Window size`}
+        initialValue={DEFAULT_THROTTLE_WINDOW_SECONDS}
+      >
+        <Select
+          disabled={locked}
+          options={THROTTLE_WINDOW_SECONDS.map((seconds) => ({
+            value: seconds,
+            label: windowLabel(seconds)
+          }))}
+        />
+      </Form.Item>
+
+      <Form.Item
+        name={['throttle', 'per_destination']}
+        label={t`Per destination`}
+        valuePropName="checked"
+        initialValue={true}
+        extra={t`Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability.`}
+      >
+        <Switch disabled={locked} />
       </Form.Item>
 
       {/* Hidden, not unmounted, while per destination is off: a field that is not mounted is left
@@ -111,20 +125,6 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
           ))}
         </div>
       </div>
-
-      <Form.Item
-        name={['throttle', 'window_seconds']}
-        label={t`Window size`}
-        initialValue={DEFAULT_THROTTLE_WINDOW_SECONDS}
-      >
-        <Select
-          disabled={locked}
-          options={THROTTLE_WINDOW_SECONDS.map((seconds) => ({
-            value: seconds,
-            label: windowLabel(seconds)
-          }))}
-        />
-      </Form.Item>
 
       <Form.Item
         name={['throttle', 'spread_randomly']}

@@ -443,6 +443,32 @@ const savedProvider = async (): Promise<EmailProvider> => {
 }
 
 describe('Integrations — throttle settings', () => {
+  // The window size is the unit of the maximum, and the limits per destination belong to the
+  // per-destination switch: values that belong together sit together.
+  it('lists the maximum, then its window, then per destination with its limits, then spread', async () => {
+    await openEditDrawer(sendgridIntegration())
+
+    const labels = within(screen.getByTestId('throttle-settings'))
+      .getAllByText(/./, { selector: 'label' })
+      .map((label) => label.textContent)
+    const order = [
+      'Enable throttling',
+      'Maximum emails per window',
+      'Window size',
+      'Per destination',
+      'Spread randomly'
+    ].map((label) => labels.indexOf(label))
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+
+    // The per-destination limits are revealed right under their switch
+    const perDestination = throttleItem('Per destination')
+    const groupLimits = screen.getByTestId('throttle-group-limits')
+    const spread = throttleItem('Spread randomly')
+    expect(perDestination.compareDocumentPosition(groupLimits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(groupLimits.compareDocumentPosition(spread) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('starts a new integration with throttling off and every other field locked', async () => {
     const user = userEvent.setup()
     renderIntegrations()
