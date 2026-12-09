@@ -777,7 +777,7 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 		if config.IntegrationID != nil {
 			integrationID = *config.IntegrationID
 		}
-		if senderID == "" {
+		if senderID == "" && integrationID == "" {
 			continue
 		}
 
@@ -793,7 +793,21 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 		if integrationID != "" {
 			integration := workspace.GetIntegrationByID(integrationID)
 			if integration == nil || integration.Type != domain.IntegrationTypeEmail {
+				if senderID == "" {
+					// Nothing the node chose is wrong about the sender; a missing
+					// integration is reported as it always was, when the node runs
+					continue
+				}
 				return domain.NewValidationError(fmt.Sprintf("email node %s: email integration %s not found", node.ID, integrationID))
+			}
+			// A node sends through the integration it names, and every automation email is
+			// a marketing send: a kind that cannot serve marketing is refused here, as
+			// GetEmailProviderWithIntegrationID refuses it for the workspace default
+			if integration.EmailProvider.Kind.IsTransactionalOnly() {
+				return domain.NewValidationError(fmt.Sprintf("email node %s: integration %s (%s) cannot send marketing email", node.ID, integrationID, integration.EmailProvider.Kind))
+			}
+			if senderID == "" {
+				continue
 			}
 			emailProvider = &integration.EmailProvider
 		} else {

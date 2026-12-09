@@ -170,7 +170,7 @@ func (e *EmailNodeExecutor) warnBlockedSender(workspaceID, automationID, templat
 	if senderID == "" {
 		senderID, source = templateSenderID, "template"
 	}
-	if !e.blockedSenderWarned.First(automationID + "/" + templateID + "/" + senderID) {
+	if !e.blockedSenderWarned.First(workspaceID + "/" + automationID + "/" + templateID + "/" + senderID) {
 		return
 	}
 	e.logger.WithFields(map[string]interface{}{
@@ -180,6 +180,22 @@ func (e *EmailNodeExecutor) warnBlockedSender(workspaceID, automationID, templat
 		"sender_id":     senderID,
 		"sender_source": source,
 	}).Warn("Sender is on an integration that cannot send marketing email, sending with the default sender")
+}
+
+// warnBlockedIntegration says that an email step names an integration of a kind that cannot
+// serve marketing sends, so the send goes through the marketing integration. Every contact that
+// reaches the step hits this, so it is logged once for each workspace, automation, template and
+// integration rather than once per contact.
+func (e *EmailNodeExecutor) warnBlockedIntegration(workspaceID, automationID, templateID, integrationID string) {
+	if !e.blockedSenderWarned.First(workspaceID + "/" + automationID + "/" + templateID + "/integration/" + integrationID) {
+		return
+	}
+	e.logger.WithFields(map[string]interface{}{
+		"workspace_id":   workspaceID,
+		"automation_id":  automationID,
+		"template_id":    templateID,
+		"integration_id": integrationID,
+	}).Warn("Email step names an integration that cannot send marketing email, sending through the marketing integration")
 }
 
 // NewEmailNodeExecutor creates a new email node executor
@@ -245,7 +261,14 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	var emailProvider *domain.EmailProvider
 	var integrationID string
 
-	if config.IntegrationID != nil && *config.IntegrationID != "" {
+	// A node that names an integration sends through it, unless its kind cannot serve
+	// marketing sends: every send of this node goes through the queue as marketing, and
+	// GetEmailProviderWithIntegrationID refuses such a kind for the workspace default for
+	// the same reason. The send then goes through the marketing integration as a node that
+	// names none does (a save refuses such a node, so this is an automation saved before).
+	integrationFallback := false
+	namesIntegration := config.IntegrationID != nil && *config.IntegrationID != ""
+	if namesIntegration {
 		integration := workspace.GetIntegrationByID(*config.IntegrationID)
 		if integration == nil {
 			return nil, fmt.Errorf("integration %s not found in workspace", *config.IntegrationID)
@@ -253,9 +276,16 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		if integration.Type != domain.IntegrationTypeEmail {
 			return nil, fmt.Errorf("integration %s is not an email provider", *config.IntegrationID)
 		}
-		emailProvider = &integration.EmailProvider
-		integrationID = integration.ID
-	} else {
+		if integration.EmailProvider.Kind.IsTransactionalOnly() {
+			e.warnBlockedIntegration(params.WorkspaceID, params.Automation.ID, config.TemplateID, integration.ID)
+			integrationFallback = true
+			namesIntegration = false
+		} else {
+			emailProvider = &integration.EmailProvider
+			integrationID = integration.ID
+		}
+	}
+	if !namesIntegration {
 		var err error
 		emailProvider, integrationID, err = workspace.GetEmailProviderWithIntegrationID(true)
 		if err != nil {
@@ -407,8 +437,12 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	if route.Blocked {
 		// The chosen sender lives only on an integration that cannot send marketing
 		// email: the send goes out with the default sender of the integration the
-		// node resolved to, exactly as a send without a chosen sender would.
-		e.warnBlockedSender(params.WorkspaceID, params.Automation.ID, config.TemplateID, nodeSenderID, emailContent.SenderID)
+		// node resolved to, exactly as a send without a chosen sender would. When the
+		// node's own integration was the one that could not send marketing email, that
+		// is what the warning already said, and the sender chosen from it follows.
+		if !integrationFallback {
+			e.warnBlockedSender(params.WorkspaceID, params.Automation.ID, config.TemplateID, nodeSenderID, emailContent.SenderID)
+		}
 		nodeSenderID = ""
 	}
 	sender := route.Sender
