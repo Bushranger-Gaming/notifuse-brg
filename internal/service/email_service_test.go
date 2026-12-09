@@ -1987,6 +1987,11 @@ func sendForTemplateCapturingTrackingWithRequestSettings(t *testing.T, webAnalyt
 
 // sendForTemplateCapturingTrackingAndHistory is the same send, also returning
 // the message history row the send records.
+// sendForTemplateProviderKind is the email provider kind the capture helper below
+// builds its request with; tests flip it to SMTP to cover the smtp_message_id
+// recording. Not parallel-test-safe, and neither are the helper's users.
+var sendForTemplateProviderKind = domain.EmailProviderKindSES
+
 func sendForTemplateCapturingTrackingAndHistory(t *testing.T, webAnalytics *domain.WebAnalyticsSettings, contactEmail string, secretKey string, emailOptions domain.EmailOptions, requestTracking notifuse_mjml.TrackingSettings) (notifuse_mjml.TrackingSettings, *domain.MessageHistory) {
 	t.Helper()
 
@@ -2003,14 +2008,15 @@ func sendForTemplateCapturingTrackingAndHistory(t *testing.T, webAnalytics *doma
 	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
 	mockTemplateService := mocks.NewMockTemplateService(ctrl)
 	mockMessageRepo := mocks.NewMockMessageHistoryRepository(ctrl)
-	mockSESService := mocks.NewMockEmailProviderService(ctrl)
+	mockProviderService := mocks.NewMockEmailProviderService(ctrl)
 
 	emailService := EmailService{
 		logger:          mockLogger,
 		workspaceRepo:   mockWorkspaceRepo,
 		templateService: mockTemplateService,
 		messageRepo:     mockMessageRepo,
-		sesService:      mockSESService,
+		sesService:      mockProviderService,
+		smtpService:     mockProviderService,
 		// The workspace below declares no custom endpoint, so this is what
 		// ResolveEndpoint hands the compiler and what the /r/ links are built on.
 		apiEndpoint: capturedTrackingEndpoint,
@@ -2058,9 +2064,19 @@ func sendForTemplateCapturingTrackingAndHistory(t *testing.T, webAnalytics *doma
 			history = m
 			return nil
 		})
-	mockSESService.EXPECT().
+	mockProviderService.EXPECT().
 		SendEmail(gomock.Any(), gomock.Any()).
 		Return(nil)
+
+	emailProvider := &domain.EmailProvider{
+		Kind:    sendForTemplateProviderKind,
+		Senders: []domain.EmailSender{emailSender},
+	}
+	if sendForTemplateProviderKind == domain.EmailProviderKindSMTP {
+		emailProvider.SMTP = &domain.SMTPSettings{Host: "127.0.0.1", Port: 2525}
+	} else {
+		emailProvider.SES = &domain.AmazonSESSettings{Region: "us-east-1"}
+	}
 
 	request := domain.SendEmailRequest{
 		WorkspaceID:      workspaceID,
@@ -2069,12 +2085,8 @@ func sendForTemplateCapturingTrackingAndHistory(t *testing.T, webAnalytics *doma
 		Contact:          &domain.Contact{Email: contactEmail},
 		TemplateConfig:   domain.ChannelTemplate{TemplateID: emailTemplate.ID},
 		TrackingSettings: requestTracking,
-		EmailProvider: &domain.EmailProvider{
-			Kind:    domain.EmailProviderKindSES,
-			Senders: []domain.EmailSender{emailSender},
-			SES:     &domain.AmazonSESSettings{Region: "us-east-1"},
-		},
-		EmailOptions: emailOptions,
+		EmailProvider:    emailProvider,
+		EmailOptions:     emailOptions,
 	}
 	require.NoError(t, emailService.SendEmailForTemplate(context.Background(), request))
 
@@ -2200,6 +2212,32 @@ func TestEmailService_SendEmailForTemplate_StoresResolvedSender(t *testing.T) {
 	require.NotNil(t, history)
 	require.NotNil(t, history.ChannelOptions)
 	assert.Equal(t, "sender@example.com", history.ChannelOptions.FromAddress)
+}
+
+// TestEmailService_SendEmailForTemplate_StoresSMTPMessageID covers the direct-send
+// path (transactional, double opt-in): an SMTP send records the Message-ID the
+// SMTP service stamps on the email — the bracket-free RFCMessageIDValue of the
+// same inputs — in the same Create that stores the row, so a bounce webhook that
+// reports the Message-ID header (Postal's does) matches the exact send.
+func TestEmailService_SendEmailForTemplate_StoresSMTPMessageID(t *testing.T) {
+	sendForTemplateProviderKind = domain.EmailProviderKindSMTP
+	defer func() { sendForTemplateProviderKind = domain.EmailProviderKindSES }()
+
+	_, history := sendForTemplateCapturingTrackingAndHistory(t, nil, "recipient@example.com", "workspace-secret-key-32-chars-min!", domain.EmailOptions{}, notifuse_mjml.TrackingSettings{})
+
+	require.NotNil(t, history)
+	require.NotNil(t, history.SMTPMessageID, "an SMTP send must record smtp_message_id")
+	assert.Equal(t, domain.RFCMessageIDValue("message-456", "sender@example.com"), *history.SMTPMessageID)
+}
+
+// TestEmailService_SendEmailForTemplate_NonSMTPLeavesSMTPMessageIDNil pins that the
+// recording is SMTP-only: a SES direct send keeps smtp_message_id NULL, exactly as
+// before (SES's own capture strategy applies to queued automation sends only).
+func TestEmailService_SendEmailForTemplate_NonSMTPLeavesSMTPMessageIDNil(t *testing.T) {
+	_, history := sendForTemplateCapturingTrackingAndHistory(t, nil, "recipient@example.com", "workspace-secret-key-32-chars-min!", domain.EmailOptions{}, notifuse_mjml.TrackingSettings{})
+
+	require.NotNil(t, history)
+	assert.Nil(t, history.SMTPMessageID, "a non-SMTP direct send must not record smtp_message_id")
 }
 
 func TestEmailService_SendEmailForTemplate_WebIdentityAdditionalRecipients(t *testing.T) {

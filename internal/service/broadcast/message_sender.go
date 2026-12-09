@@ -773,6 +773,16 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 		}
 		message.OpensTracked, message.ClicksTracked = decision.TrackedFlags()
 
+		// The Message-ID the SMTP provider stamped on this send (same value, same
+		// derivation as the header), recorded in the same Create that stores the row:
+		// a bounce webhook that reports the Message-ID header (Postal's does) then
+		// matches the exact send. Only when the From is known — it is what the msg-id's
+		// domain comes from. Other providers are unchanged.
+		if fromAddress != "" && domain.ProviderRecordsMessageIDOnEverySend(emailProvider.Kind) {
+			smtpMessageID := domain.RFCMessageIDValue(messageID, fromAddress)
+			message.SMTPMessageID = &smtpMessageID
+		}
+
 		if err != nil {
 			message.FailedAt = &now
 			errStr := fmt.Sprintf("%.255s", err.Error())

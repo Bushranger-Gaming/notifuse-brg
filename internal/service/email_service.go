@@ -676,6 +676,15 @@ func (s *EmailService) SendEmailForTemplate(ctx context.Context, request domain.
 		UpdatedAt:                   now,
 	}
 
+	// The Message-ID the SMTP provider will stamp on this send, recorded in the same
+	// Create that stores the row (no extra query): deterministic, so both sides derive
+	// it from the same inputs. A bounce webhook that reports the Message-ID header
+	// (Postal's does) then matches the exact send. Other providers are unchanged.
+	if domain.ProviderRecordsMessageIDOnEverySend(request.EmailProvider.Kind) {
+		smtpMessageID := domain.RFCMessageIDValue(request.MessageID, fromEmail)
+		messageHistory.SMTPMessageID = &smtpMessageID
+	}
+
 	// Save to message history
 	if err := s.messageRepo.Create(ctx, request.WorkspaceID, workspace.Settings.SecretKey, messageHistory); err != nil {
 		s.logger.WithFields(map[string]interface{}{

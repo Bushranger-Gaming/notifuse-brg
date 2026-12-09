@@ -14,6 +14,14 @@ func TestRFCMessageIDValueAndHeader(t *testing.T) {
 		{"subdomain", "id1", "news@mg.example.com", "id1@mg.example.com", "<id1@mg.example.com>"},
 		{"no at sign falls back", "id2", "not-an-address", "id2@notifuse.local", "<id2@notifuse.local>"},
 		{"trailing at falls back", "id3", "x@", "id3@notifuse.local", "<id3@notifuse.local>"},
+		// Message ids of the form "<workspace>_<uuid>" are atext throughout and pass unchanged.
+		{"workspace uuid", "kanga_3f2b8a4e-1c2d-4e5f-9a8b-7c6d5e4f3b2a", "no-reply@kanga.games",
+			"kanga_3f2b8a4e-1c2d-4e5f-9a8b-7c6d5e4f3b2a@kanga.games", "<kanga_3f2b8a4e-1c2d-4e5f-9a8b-7c6d5e4f3b2a@kanga.games>"},
+		// Anything a dot-atom may not hold becomes '.', runs of dots collapse, edge dots trim.
+		// '/' is atext and passes through; ':' and ' ' are not.
+		{"invalid chars become dots", "msg id:with/bits", "hello@example.com", "msg.id.with/bits@example.com", "<msg.id.with/bits@example.com>"},
+		{"dot runs collapse", "a::b", "hello@example.com", "a.b@example.com", "<a.b@example.com>"},
+		{"edge dots trim", " id ", "hello@example.com", "id@example.com", "<id@example.com>"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -28,11 +36,11 @@ func TestRFCMessageIDValueAndHeader(t *testing.T) {
 }
 
 func TestProviderSetsOwnMessageID(t *testing.T) {
-	setOwn := []EmailProviderKind{EmailProviderKindMailgun}
+	setOwn := []EmailProviderKind{EmailProviderKindMailgun, EmailProviderKindSMTP}
 	other := []EmailProviderKind{
 		EmailProviderKindSendGrid, EmailProviderKindSparkPost,
 		EmailProviderKindMailjet, EmailProviderKindPostmark,
-		EmailProviderKindSES, EmailProviderKindSMTP,
+		EmailProviderKindSES,
 	}
 	for _, k := range setOwn {
 		if !ProviderSetsOwnMessageID(k) {
@@ -42,6 +50,21 @@ func TestProviderSetsOwnMessageID(t *testing.T) {
 	for _, k := range other {
 		if ProviderSetsOwnMessageID(k) {
 			t.Errorf("ProviderSetsOwnMessageID(%s) = true, want false (not yet wired)", k)
+		}
+	}
+}
+
+func TestProviderRecordsMessageIDOnEverySend(t *testing.T) {
+	if !ProviderRecordsMessageIDOnEverySend(EmailProviderKindSMTP) {
+		t.Error("ProviderRecordsMessageIDOnEverySend(SMTP) = false, want true")
+	}
+	// Mailgun keeps recording it for automation sends only; other providers not at all.
+	for _, k := range []EmailProviderKind{
+		EmailProviderKindMailgun, EmailProviderKindSendGrid, EmailProviderKindSparkPost,
+		EmailProviderKindMailjet, EmailProviderKindPostmark, EmailProviderKindSES,
+	} {
+		if ProviderRecordsMessageIDOnEverySend(k) {
+			t.Errorf("ProviderRecordsMessageIDOnEverySend(%s) = true, want false", k)
 		}
 	}
 }

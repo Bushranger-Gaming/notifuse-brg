@@ -546,6 +546,17 @@ func (s *SMTPService) SetOAuth2Provider(provider OAuth2TokenProvider) {
 	s.oauth2Provider = provider
 }
 
+// setNotifuseMessageID sets the RFC 5322 Message-ID to <messageID@from-domain>,
+// the value message_history.smtp_message_id records (bracket-free, computed with
+// the same domain.RFCMessageIDValue). A Message-ID already on the message — set
+// from a template or custom header — is kept as the caller's choice.
+func setNotifuseMessageID(msg *mail.Msg, messageID, fromAddress string) {
+	if msg.GetMessageID() != "" {
+		return
+	}
+	msg.SetMessageIDWithValue(domain.RFCMessageIDValue(messageID, fromAddress))
+}
+
 // SendEmail sends an email using SMTP
 func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailProviderRequest) error {
 	// Validate the request
@@ -613,6 +624,14 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 
 	// Add message ID tracking header
 	msg.SetGenHeader("X-Message-ID", request.MessageID)
+
+	// The RFC 5322 Message-ID Notifuse itself chose, so a bounce webhook that
+	// reports the Message-ID header (Postal's does) matches the exact send:
+	// message_history.smtp_message_id stores the bracket-free value the caller
+	// derives with the same domain.RFCMessageIDValue call. Without this, go-mail
+	// stamps a random id no one can match. A Message-ID a caller already set
+	// (template/custom header) stands.
+	setNotifuseMessageID(msg, request.MessageID, request.FromAddress)
 
 	// The same id as JSON metadata: UniOne copies X-Metadata into the delivery
 	// events the sync job downloads, so the job can name the exact message

@@ -18,6 +18,7 @@ import (
 	pkglogger "github.com/Notifuse/notifuse/pkg/logger"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wneessen/go-mail"
 )
 
 // mockSMTPServer is a test SMTP server that captures commands and messages
@@ -1051,6 +1052,89 @@ func TestSMTPService_SendEmail_MessageIDHeaders(t *testing.T) {
 	var metadata map[string]string
 	require.NoError(t, json.Unmarshal([]byte(payload), &metadata))
 	assert.Equal(t, map[string]string{"notifuse_message_id": "message-123"}, metadata)
+
+	// The RFC 5322 Message-ID is the one Notifuse itself chose and records on the
+	// message (message_history.smtp_message_id holds the bracket-free value), so a
+	// bounce webhook that reports the Message-ID header (Postal's does) matches the
+	// exact send. Without an explicit header go-mail stamps a random id instead.
+	assert.Equal(t,
+		"<"+domain.RFCMessageIDValue(request.MessageID, request.FromAddress)+">",
+		messageIDHeader(t, raw),
+		"the Message-ID header must be <id@from-domain>, the value stored as smtp_message_id")
+}
+
+// messageIDHeader extracts the Message-ID header value from a raw message.
+func messageIDHeader(t *testing.T, raw string) string {
+	t.Helper()
+	match := regexp.MustCompile(`(?m)^Message-ID: (.*)\r?$`).FindStringSubmatch(raw)
+	require.NotEmpty(t, match, "the Message-ID header must be present:\n%s", raw)
+	return strings.TrimSpace(match[1])
+}
+
+// TestSMTPService_SendEmail_MessageIDWellFormedAndStoredValue pins the shape of the
+// Message-ID on a real-shaped message id ("<workspace>_<uuid>"): angle brackets,
+// the sanitized local part, the From address's domain — exactly the bracket-free
+// value the send paths store as message_history.smtp_message_id.
+func TestSMTPService_SendEmail_MessageIDWellFormedAndStoredValue(t *testing.T) {
+	server := newMockSMTPServer(t, true)
+	defer server.Close()
+
+	log := &noopLogger{}
+	service := NewSMTPService(log)
+
+	provider := &domain.EmailProvider{
+		Kind: domain.EmailProviderKindSMTP,
+		SMTP: &domain.SMTPSettings{
+			Host:   "127.0.0.1",
+			Port:   server.Port(),
+			UseTLS: false,
+		},
+	}
+
+	messageID := "kanga_3f2b8a4e-1c2d-4e5f-9a8b-7c6d5e4f3b2a"
+	request := domain.SendEmailProviderRequest{
+		WorkspaceID:   "workspace-123",
+		IntegrationID: "integration-123",
+		MessageID:     messageID,
+		FromAddress:   "no-reply@kanga.games",
+		FromName:      "Kanga",
+		To:            "player@example.com",
+		Subject:       "Test Subject",
+		Content:       "<h1>Hello</h1>",
+		Provider:      provider,
+	}
+
+	err := service.SendEmail(context.Background(), request)
+	require.NoError(t, err)
+
+	messages := server.GetMessages()
+	require.Len(t, messages, 1)
+	raw := string(messages[0].data)
+
+	header := messageIDHeader(t, raw)
+	// Well-formed msg-id: angle brackets around local@domain, the local part all atext.
+	require.Regexp(t, `^<[!#$%&'*+\-/=?^_`+"`"+`{|}~0-9A-Za-z.]+@[0-9A-Za-z.-]+>$`, header)
+	assert.Equal(t, "<"+messageID+"@kanga.games>", header)
+
+	// The stored smtp_message_id is the bracket-free value of this same header.
+	stored := domain.RFCMessageIDValue(messageID, "no-reply@kanga.games")
+	assert.Equal(t, messageID+"@kanga.games", stored)
+	assert.Equal(t, "<"+stored+">", header)
+}
+
+// TestSetNotifuseMessageID_PreSetHeaderKept pins that a Message-ID a caller already
+// set (template/custom header) survives: the helper only fills in a missing one.
+func TestSetNotifuseMessageID_PreSetHeaderKept(t *testing.T) {
+	msg := mail.NewMsg(mail.WithNoDefaultUserAgent())
+	msg.SetMessageIDWithValue("custom-id@example.org")
+
+	setNotifuseMessageID(msg, "msg-1", "sender@example.com")
+	assert.Equal(t, "<custom-id@example.org>", msg.GetMessageID(),
+		"an already-set Message-ID must be kept, not replaced")
+
+	msg2 := mail.NewMsg(mail.WithNoDefaultUserAgent())
+	setNotifuseMessageID(msg2, "msg-1", "sender@example.com")
+	assert.Equal(t, "<"+domain.RFCMessageIDValue("msg-1", "sender@example.com")+">", msg2.GetMessageID())
 }
 
 func TestSMTPService_SendEmail_InlineAttachment(t *testing.T) {

@@ -1044,6 +1044,15 @@ func (s *TransactionalNotificationService) TestTemplate(ctx context.Context, wor
 	}
 	channelOptions.FromAddress = emailSender.Email
 
+	// The Message-ID the SMTP provider stamped on the send this row records, stored in
+	// the same Create (Postal's bounce webhooks report the header). Other providers
+	// are unchanged.
+	var smtpMessageID *string
+	if domain.ProviderRecordsMessageIDOnEverySend(emailProvider.Kind) {
+		v := domain.RFCMessageIDValue(messageID, emailSender.Email)
+		smtpMessageID = &v
+	}
+
 	// record the message history
 	return s.messageHistoryRepo.Create(ctx, workspaceID, workspace.Settings.SecretKey, &domain.MessageHistory{
 		ID:              messageID,
@@ -1055,11 +1064,12 @@ func (s *TransactionalNotificationService) TestTemplate(ctx context.Context, wor
 		MessageData: domain.MessageData{
 			Data: messageData,
 		},
-		ChannelOptions: channelOptions,
-		OpensTracked:   opensTracked,
-		ClicksTracked:  clicksTracked,
-		SentAt:         time.Now().UTC(),
-		CreatedAt:      time.Now().UTC(),
-		UpdatedAt:      time.Now().UTC(),
+		ChannelOptions:  channelOptions,
+		SMTPMessageID:   smtpMessageID,
+		OpensTracked:    opensTracked,
+		ClicksTracked:   clicksTracked,
+		SentAt:          time.Now().UTC(),
+		CreatedAt:       time.Now().UTC(),
+		UpdatedAt:       time.Now().UTC(),
 	})
 }

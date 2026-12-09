@@ -107,7 +107,7 @@ func (d *MessageData) Scan(value interface{}) error {
 type MessageHistory struct {
 	ID                          string               `json:"id"`
 	ExternalID                  *string              `json:"external_id,omitempty"`     // For idempotency checks
-	SMTPMessageID               *string              `json:"smtp_message_id,omitempty"` // Recipient-visible RFC Message-ID for reply matching; set only for exit_on_reply sends
+	SMTPMessageID               *string              `json:"smtp_message_id,omitempty"` // Recipient-visible RFC Message-ID, bracket-free: for reply matching (automation sends on set_own providers) and for matching a bounce webhook's Message-ID to the exact send (every SMTP send)
 	ContactEmail                string               `json:"contact_email"`
 	BroadcastID                 *string              `json:"broadcast_id,omitempty"`
 	AutomationID                *string              `json:"automation_id,omitempty"`                 // Automation this message was sent from (nullable for broadcasts/transactional)

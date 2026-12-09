@@ -1401,8 +1401,12 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 	// where we set the Message-ID ourselves, so an inbound reply's In-Reply-To
 	// matches the exact source automation (not just exit_on_reply ones). This is
 	// what lets a reply to a non-exit_on_reply automation NOT wrongly exit a
-	// different exit_on_reply automation for the same contact.
-	if entry.SourceType == domain.EmailQueueSourceAutomation && domain.ProviderSetsOwnMessageID(entry.ProviderKind) {
+	// different exit_on_reply automation for the same contact. SMTP additionally
+	// records it for EVERY source (broadcast queue sends too): the Message-ID
+	// header is what Postal's bounce webhooks report, so storing it per send makes
+	// a bounce match the exact Notifuse email.
+	if domain.ProviderRecordsMessageIDOnEverySend(entry.ProviderKind) ||
+		(entry.SourceType == domain.EmailQueueSourceAutomation && domain.ProviderSetsOwnMessageID(entry.ProviderKind)) {
 		// set_own (e.g. Mailgun): store the bracket-free value we set as the header.
 		smtpMessageID := domain.RFCMessageIDValue(entry.MessageID, entry.Payload.FromAddress)
 		message.SMTPMessageID = &smtpMessageID
