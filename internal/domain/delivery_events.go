@@ -61,8 +61,8 @@ type DeliveryEventIngest struct {
 	// names neither a message nor an address cannot be matched at all.
 	ContactEmail string `json:"contact_email"`
 	// SentFrom is the address the email was sent from, when the job knows it.
-	// Among the messages in the match window it prefers one sent by this
-	// sender's domain.
+	// An event without a message_id matches only a message this exact
+	// address sent; with a message_id it is not read.
 	SentFrom string `json:"sent_from,omitempty"`
 	// EventTime is when the provider recorded the event.
 	EventTime time.Time         `json:"event_time"`
@@ -103,15 +103,25 @@ func (r *IngestDeliveryEventsRequest) Validate() error {
 // An event is invalid when it names no message and no address, when the address
 // is not an address, or when the type or provider is missing or unknown: the
 // provider is validated in its normalized spelling against the closed set
-// deliveryEventProviders.
+// deliveryEventProviders. The sender must be an address only when the event has no
+// message id: with one the message matches exactly and the sender is never read, so
+// a malformed sender does not cost the event (WithoutUnusableSentFrom drops it).
 func (e *DeliveryEventIngest) InvalidReason() string {
 	if e.MessageID == "" && e.ContactEmail == "" {
 		return "no message_id and no contact_email"
 	}
+	// PostgreSQL stores a NUL in neither text nor jsonb, and the identifiers go into
+	// the stored payload: one carrying a NUL would fail every retry of its batch.
+	if strings.ContainsRune(e.MessageID, 0) {
+		return "message_id contains a NUL byte"
+	}
+	if strings.ContainsRune(e.ProviderEventID, 0) {
+		return "provider_event_id contains a NUL byte"
+	}
 	if e.ContactEmail != "" && !govalidator.IsEmail(e.ContactEmail) {
 		return "invalid contact_email"
 	}
-	if e.SentFrom != "" && !govalidator.IsEmail(e.SentFrom) {
+	if e.MessageID == "" && e.SentFrom != "" && !govalidator.IsEmail(e.SentFrom) {
 		return "invalid sent_from"
 	}
 	switch e.Type {
@@ -129,6 +139,17 @@ func (e *DeliveryEventIngest) InvalidReason() string {
 		return "event_time is required"
 	}
 	return ""
+}
+
+// WithoutUnusableSentFrom returns the event with a sender that is not an address
+// cleared. InvalidReason lets such a sender through on an event that names its
+// message (the sender is never read on that path), so it is dropped before the
+// event is stored rather than kept as text nothing validated.
+func (e DeliveryEventIngest) WithoutUnusableSentFrom() DeliveryEventIngest {
+	if e.SentFrom != "" && !govalidator.IsEmail(e.SentFrom) {
+		e.SentFrom = ""
+	}
+	return e
 }
 
 // DeliveryEventCounts is the ingest response: what happened to each event.
