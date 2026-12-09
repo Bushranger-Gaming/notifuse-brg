@@ -78,6 +78,7 @@ import { Workspace, UserPermissions } from '../services/api/types'
 import { Template } from '../services/api/template'
 import { Template as BroadcastTemplate } from '../services/api/broadcast'
 import Subtitle from '../components/common/subtitle'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
 import {
   describeVariationRate,
   toVariationMetrics,
@@ -1897,17 +1898,7 @@ export function BroadcastsPage() {
           )}
         </div>
       ) : hasActiveFilter ? (
-        <div className="text-center py-12">
-          <Title level={4} type="secondary">
-            {t`No broadcasts match your filters`}
-          </Title>
-          <Paragraph type="secondary">
-            {t`Try adjusting your search or status filter`}
-          </Paragraph>
-          <div className="mt-4">
-            <Button onClick={handleClearFilters}>{t`Clear filters`}</Button>
-          </div>
-        </div>
+        <FilteredEmpty title={t`No broadcasts match these filters`} onClear={handleClearFilters} />
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">

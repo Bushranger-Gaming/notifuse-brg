@@ -34,6 +34,7 @@ import dayjs from '../lib/dayjs'
 import TemplatePreviewDrawer from '../components/templates/TemplatePreviewDrawer'
 import SendTemplateModal from '../components/templates/SendTemplateModal'
 import { useLingui } from '@lingui/react/macro'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
 
 const { Title, Paragraph, Text } = Typography
 
@@ -156,6 +157,14 @@ export function TemplatesPage() {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   }, [])
+
+  // Puts the search and the tags filter back to nothing
+  const clearFilters = () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    lastNavigatedQRef.current = ''
+    setSearchInput('')
+    navigate({ replace: true, search: (prev) => ({ ...prev, q: undefined, tags: undefined }) })
+  }
 
   // Backend categories + All
   const categories = [
@@ -514,7 +523,11 @@ export function TemplatesPage() {
           dataSource={filteredTemplates}
           rowKey="id"
           pagination={{ hideOnSinglePage: true }}
-          locale={{ emptyText: t`No templates match your search` }}
+          locale={{
+            emptyText: (
+              <FilteredEmpty title={t`No templates match these filters`} onClear={clearFilters} />
+            )
+          }}
           className="border border-gray-200 rounded-md"
         />
       ) : (

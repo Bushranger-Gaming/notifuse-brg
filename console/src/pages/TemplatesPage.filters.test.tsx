@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, waitFor, fireEvent, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { i18n } from '@lingui/core'
@@ -111,6 +112,15 @@ const renderPage = () => {
   )
 }
 
+// The search patch of the last navigation that carried one, applied to a previous state
+const lastSearchPatch = (calls: unknown[][]): Record<string, unknown> => {
+  const withSearch = calls
+    .map((call) => call[0] as { search?: (prev: Record<string, unknown>) => Record<string, unknown> })
+    .filter((arg) => typeof arg.search === 'function')
+  expect(withSearch.length).toBeGreaterThan(0)
+  return withSearch[withSearch.length - 1].search!({ keep: 'me' })
+}
+
 describe('TemplatesPage filters', () => {
   beforeEach(() => {
     currentSearch = {}
@@ -187,10 +197,20 @@ describe('TemplatesPage filters', () => {
     })
   })
 
-  it('shows the no-match empty state for a search that matches nothing', async () => {
-    currentSearch = { q: 'no-such-template' }
+  it('shows the no-match empty state for a search that matches nothing, with a way out', async () => {
+    currentSearch = { q: 'no-such-template', tags: ['vip'] }
     renderPage()
 
-    await screen.findByText('No templates match your search')
+    await screen.findByText('No templates match these filters')
+    expect(screen.getByText('Try changing or clearing the filters.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(lastSearchPatch(navigateMock.mock.calls)).toEqual({
+      keep: 'me',
+      q: undefined,
+      tags: undefined
+    })
+    // The search box is emptied with the filters, not left holding the old term
+    expect(screen.getByPlaceholderText('Search by name or subject')).toHaveValue('')
   })
 })

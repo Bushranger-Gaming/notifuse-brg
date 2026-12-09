@@ -33,6 +33,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ImportContactsToListButton } from '../components/lists/ImportContactsToListButton'
 import { ListStats } from '../components/lists/ListStats'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 
@@ -536,11 +537,17 @@ export function ListsPage() {
           ))}
         </Space>
       ) : hasActiveFilter ? (
-        <div className="text-center py-12">
-          <Title level={4} type="secondary">
-            {t`No lists match your filters`}
-          </Title>
-        </div>
+        <FilteredEmpty
+          title={t`No lists match these filters`}
+          onClear={() =>
+            setUrlSearch({
+              q: undefined,
+              category: undefined,
+              tags: undefined,
+              visibility: undefined
+            })
+          }
+        />
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">

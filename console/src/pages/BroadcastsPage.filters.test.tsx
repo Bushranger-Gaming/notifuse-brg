@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, waitFor, fireEvent, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { i18n } from '@lingui/core'
@@ -285,5 +286,42 @@ describe('BroadcastsPage filters', () => {
 
     await screen.findByText('Broadcast bc-1')
     expect(drawerProps.current?.categories).toEqual(['promo'])
+  })
+
+  it('passes the workspace tags to the create drawer, for its tags field to offer', async () => {
+    broadcastList.mockResolvedValue({
+      broadcasts: [makeBroadcast('bc-1')],
+      total_count: 1,
+      categories: [],
+      tags: [
+        { tag: 'q4', count: 2 },
+        { tag: 'vip', count: 1 }
+      ]
+    })
+    renderPage()
+
+    await screen.findByText('Broadcast bc-1')
+    expect(drawerProps.current?.tagSuggestions).toEqual(['q4', 'vip'])
+  })
+
+  it('answers filters that match nothing with the way out', async () => {
+    currentSearch = { q: 'nothing-matches' }
+    renderPage()
+
+    await screen.findByText('No broadcasts match these filters')
+    expect(screen.getByText('Try changing or clearing the filters.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    const withSearch = navigateMock.mock.calls
+      .map((call) => call[0] as { search?: (prev: Record<string, unknown>) => Record<string, unknown> })
+      .filter((arg) => typeof arg.search === 'function')
+    expect(withSearch[withSearch.length - 1].search!({ keep: 'me', q: 'nothing-matches' })).toMatchObject({
+      keep: 'me',
+      q: undefined,
+      status: undefined,
+      category: undefined,
+      tags: undefined,
+      sender: undefined
+    })
   })
 })

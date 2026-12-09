@@ -88,8 +88,8 @@ msgstr "{0, plural, one {Exported # row} other {Exported # rows}}"
 
 #. placeholder {0}: c.category
 #. placeholder {1}: c.count
-#: src/pages/AutomationsPage.tsx:289
-#: src/pages/BroadcastsPage.tsx:1781
+#: src/pages/AutomationsPage.tsx:290
+#: src/pages/BroadcastsPage.tsx:1782
 msgid "{0} ({1})"
 msgstr "{0} ({1})"
 
@@ -112,15 +112,15 @@ msgstr "{0} contacts"
 msgid "{0} does not apply to this event"
 msgstr "{0} does not apply to this event"
 
+#. placeholder {0}: formatCount(stats.total_bounced)
 #. placeholder {0}: stats.count_bounced
-#. placeholder {0}: stats.total_bounced
 #: src/components/analytics/EmailMetricsChart.tsx:437
-#: src/components/common/MessageStatTiles.tsx:302
+#: src/components/common/MessageStatTiles.tsx:298
 msgid "{0} emails bounced back"
 msgstr "{0} emails bounced back"
 
-#. placeholder {0}: stats.total_bounced
-#: src/components/common/MessageStatTiles.tsx:301
+#. placeholder {0}: formatCount(stats.total_bounced)
+#: src/components/common/MessageStatTiles.tsx:297
 msgid "{0} emails bounced back - Click to view details"
 msgstr "{0} emails bounced back - Click to view details"
 
@@ -129,15 +129,15 @@ msgstr "{0} emails bounced back - Click to view details"
 msgid "{0} emails bounced back (hidden from chart)"
 msgstr "{0} emails bounced back (hidden from chart)"
 
+#. placeholder {0}: formatCount(stats.total_failed)
 #. placeholder {0}: stats.count_failed
-#. placeholder {0}: stats.total_failed
 #: src/components/analytics/EmailMetricsChart.tsx:518
-#: src/components/common/MessageStatTiles.tsx:263
+#: src/components/common/MessageStatTiles.tsx:259
 msgid "{0} emails failed to send"
 msgstr "{0} emails failed to send"
 
-#. placeholder {0}: stats.total_failed
-#: src/components/common/MessageStatTiles.tsx:262
+#. placeholder {0}: formatCount(stats.total_failed)
+#: src/components/common/MessageStatTiles.tsx:258
 msgid "{0} emails failed to send - Click to view details"
 msgstr "{0} emails failed to send - Click to view details"
 
@@ -146,15 +146,15 @@ msgstr "{0} emails failed to send - Click to view details"
 msgid "{0} emails failed to send (hidden from chart)"
 msgstr "{0} emails failed to send (hidden from chart)"
 
+#. placeholder {0}: formatCount(stats.total_delivered)
 #. placeholder {0}: stats.count_delivered
-#. placeholder {0}: stats.total_delivered
 #: src/components/analytics/EmailMetricsChart.tsx:346
-#: src/components/common/MessageStatTiles.tsx:157
+#: src/components/common/MessageStatTiles.tsx:153
 msgid "{0} emails successfully delivered"
 msgstr "{0} emails successfully delivered"
 
-#. placeholder {0}: stats.total_delivered
-#: src/components/common/MessageStatTiles.tsx:156
+#. placeholder {0}: formatCount(stats.total_delivered)
+#: src/components/common/MessageStatTiles.tsx:152
 msgid "{0} emails successfully delivered - Click to view details"
 msgstr "{0} emails successfully delivered - Click to view details"
 
@@ -192,7 +192,7 @@ msgid "{0} of {1} rules match"
 msgstr "{0} of {1} rules match"
 
 #. placeholder {0}: requeued.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:1633
+#: src/pages/BroadcastsPage.tsx:1634
 msgid "{0} recipients queued for another attempt"
 msgstr "{0} recipients queued for another attempt"
 
@@ -206,15 +206,15 @@ msgstr "{0} rows rewritten"
 msgid "{0} seconds"
 msgstr "{0} seconds"
 
+#. placeholder {0}: formatCount(stats.total_clicked)
 #. placeholder {0}: stats.count_clicked
-#. placeholder {0}: stats.total_clicked
 #: src/components/analytics/EmailMetricsChart.tsx:407
-#: src/components/common/MessageStatTiles.tsx:230
+#: src/components/common/MessageStatTiles.tsx:226
 msgid "{0} total clicks"
 msgstr "{0} total clicks"
 
-#. placeholder {0}: stats.total_clicked
-#: src/components/common/MessageStatTiles.tsx:229
+#. placeholder {0}: formatCount(stats.total_clicked)
+#: src/components/common/MessageStatTiles.tsx:225
 msgid "{0} total clicks - Click to view details"
 msgstr "{0} total clicks - Click to view details"
 
@@ -223,15 +223,15 @@ msgstr "{0} total clicks - Click to view details"
 msgid "{0} total clicks (hidden from chart)"
 msgstr "{0} total clicks (hidden from chart)"
 
+#. placeholder {0}: formatCount(stats.total_complained)
 #. placeholder {0}: stats.count_complained
-#. placeholder {0}: stats.total_complained
 #: src/components/analytics/EmailMetricsChart.tsx:464
-#: src/components/common/MessageStatTiles.tsx:340
+#: src/components/common/MessageStatTiles.tsx:336
 msgid "{0} total complaints"
 msgstr "{0} total complaints"
 
-#. placeholder {0}: stats.total_complained
-#: src/components/common/MessageStatTiles.tsx:339
+#. placeholder {0}: formatCount(stats.total_complained)
+#: src/components/common/MessageStatTiles.tsx:335
 msgid "{0} total complaints - Click to view details"
 msgstr "{0} total complaints - Click to view details"
 
@@ -240,15 +240,15 @@ msgstr "{0} total complaints - Click to view details"
 msgid "{0} total complaints (hidden from chart)"
 msgstr "{0} total complaints (hidden from chart)"
 
+#. placeholder {0}: formatCount(stats.total_sent)
 #. placeholder {0}: stats.count_sent
-#. placeholder {0}: stats.total_sent
 #: src/components/analytics/EmailMetricsChart.tsx:319
-#: src/components/common/MessageStatTiles.tsx:125
+#: src/components/common/MessageStatTiles.tsx:121
 msgid "{0} total emails sent"
 msgstr "{0} total emails sent"
 
-#. placeholder {0}: stats.total_sent
-#: src/components/common/MessageStatTiles.tsx:124
+#. placeholder {0}: formatCount(stats.total_sent)
+#: src/components/common/MessageStatTiles.tsx:120
 msgid "{0} total emails sent - Click to view details"
 msgstr "{0} total emails sent - Click to view details"
 
@@ -257,15 +257,15 @@ msgstr "{0} total emails sent - Click to view details"
 msgid "{0} total emails sent (hidden from chart)"
 msgstr "{0} total emails sent (hidden from chart)"
 
+#. placeholder {0}: formatCount(stats.total_opened)
 #. placeholder {0}: stats.count_opened
-#. placeholder {0}: stats.total_opened
 #: src/components/analytics/EmailMetricsChart.tsx:375
-#: src/components/common/MessageStatTiles.tsx:195
+#: src/components/common/MessageStatTiles.tsx:191
 msgid "{0} total opens"
 msgstr "{0} total opens"
 
-#. placeholder {0}: stats.total_opened
-#: src/components/common/MessageStatTiles.tsx:194
+#. placeholder {0}: formatCount(stats.total_opened)
+#: src/components/common/MessageStatTiles.tsx:190
 msgid "{0} total opens - Click to view details"
 msgstr "{0} total opens - Click to view details"
 
@@ -274,15 +274,15 @@ msgstr "{0} total opens - Click to view details"
 msgid "{0} total opens (hidden from chart)"
 msgstr "{0} total opens (hidden from chart)"
 
+#. placeholder {0}: formatCount(stats.total_unsubscribed)
 #. placeholder {0}: stats.count_unsubscribed
-#. placeholder {0}: stats.total_unsubscribed
 #: src/components/analytics/EmailMetricsChart.tsx:491
-#: src/components/common/MessageStatTiles.tsx:376
+#: src/components/common/MessageStatTiles.tsx:372
 msgid "{0} total unsubscribes"
 msgstr "{0} total unsubscribes"
 
-#. placeholder {0}: stats.total_unsubscribed
-#: src/components/common/MessageStatTiles.tsx:375
+#. placeholder {0}: formatCount(stats.total_unsubscribed)
+#: src/components/common/MessageStatTiles.tsx:371
 msgid "{0} total unsubscribes - Click to view details"
 msgstr "{0} total unsubscribes - Click to view details"
 
@@ -293,13 +293,13 @@ msgstr "{0} total unsubscribes (hidden from chart)"
 
 #. placeholder {0}: range[0]
 #. placeholder {1}: range[1]
-#: src/pages/AutomationsPage.tsx:525
+#: src/pages/AutomationsPage.tsx:536
 msgid "{0}-{1} of {total} automations"
 msgstr "{0}-{1} of {total} automations"
 
 #. placeholder {0}: range[0]
 #. placeholder {1}: range[1]
-#: src/pages/BroadcastsPage.tsx:1894
+#: src/pages/BroadcastsPage.tsx:1895
 msgid "{0}-{1} of {total} broadcasts"
 msgstr "{0}-{1} of {total} broadcasts"
 
@@ -312,23 +312,23 @@ msgid "{capability} requires a Notifuse licence."
 msgstr "{capability} requires a Notifuse licence."
 
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:508
+#: src/pages/AutomationsPage.tsx:519
 msgid "{category} ({0})"
 msgstr "{category} ({0})"
 
-#: src/pages/ListsPage.tsx:282
+#: src/pages/ListsPage.tsx:283
 msgid "{category} ({count})"
 msgstr "{category} ({count})"
 
-#: src/pages/BroadcastsPage.tsx:1050
+#: src/pages/BroadcastsPage.tsx:1051
 msgid "{clicks} clicks out of {recipients} recipients"
 msgstr "{clicks} clicks out of {recipients} recipients"
 
-#: src/pages/BroadcastsPage.tsx:1051
+#: src/pages/BroadcastsPage.tsx:1052
 msgid "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 
-#: src/components/deliverability/SuppressedTable.tsx:229
+#: src/components/deliverability/SuppressedTable.tsx:228
 msgid "{count, plural, one {# list} other {# lists}}"
 msgstr "{count, plural, one {# list} other {# lists}}"
 
@@ -336,7 +336,7 @@ msgstr "{count, plural, one {# list} other {# lists}}"
 msgid "{count, plural, one {Re-enable # list} other {Re-enable # lists}}"
 msgstr "{count, plural, one {Re-enable # list} other {Re-enable # lists}}"
 
-#: src/pages/ListsPage.tsx:191
+#: src/pages/ListsPage.tsx:192
 msgid "{count, plural, one {The list \"{listName}\" can't be deleted while a live automation uses it. Ask someone with access to automations to pause it.} other {The list \"{listName}\" can't be deleted while # live automations use it. Ask someone with access to automations to pause them.}}"
 msgstr "{count, plural, one {The list \"{listName}\" can't be deleted while a live automation uses it. Ask someone with access to automations to pause it.} other {The list \"{listName}\" can't be deleted while # live automations use it. Ask someone with access to automations to pause them.}}"
 
@@ -344,7 +344,7 @@ msgstr "{count, plural, one {The list \"{listName}\" can't be deleted while a li
 #~ msgid "{count} filters applied"
 #~ msgstr "{count} filters applied"
 
-#: src/components/deliverability/SuppressedTable.tsx:95
+#: src/components/deliverability/SuppressedTable.tsx:96
 msgid "{done, plural, one {Contact re-enabled on # list} other {Contact re-enabled on # lists}}"
 msgstr "{done, plural, one {Contact re-enabled on # list} other {Contact re-enabled on # lists}}"
 
@@ -413,15 +413,15 @@ msgstr "{minutes}m {remainingSeconds}s"
 msgid "{minutes}m {seconds}s"
 msgstr "{minutes}m {seconds}s"
 
-#: src/pages/ListsPage.tsx:208
+#: src/pages/ListsPage.tsx:209
 msgid "{more, plural, one {The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\", \"{third}\" and # more use it. Pause them first, or change them to stop using the list.} other {The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\", \"{third}\" and # more use it. Pause them first, or change them to stop using the list.}}"
 msgstr "{more, plural, one {The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\", \"{third}\" and # more use it. Pause them first, or change them to stop using the list.} other {The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\", \"{third}\" and # more use it. Pause them first, or change them to stop using the list.}}"
 
-#: src/pages/BroadcastsPage.tsx:1009
+#: src/pages/BroadcastsPage.tsx:1010
 msgid "{opens} opens out of {recipients} recipients"
 msgstr "{opens} opens out of {recipients} recipients"
 
-#: src/pages/BroadcastsPage.tsx:1010
+#: src/pages/BroadcastsPage.tsx:1011
 msgid "{opens} opens out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "{opens} opens out of {tracked} tracked recipients ({recipients} sent)"
 
@@ -429,7 +429,7 @@ msgstr "{opens} opens out of {tracked} tracked recipients ({recipients} sent)"
 msgid "{pageviews} pages"
 msgstr "{pageviews} pages"
 
-#: src/components/settings/DestinationSlowdowns.tsx:56
+#: src/components/settings/DestinationSlowdowns.tsx:57
 msgid "{percent}% of the normal limit, until {until}"
 msgstr "{percent}% of the normal limit, until {until}"
 
@@ -457,7 +457,7 @@ msgstr "{selectedCount, plural, one {This will permanently delete # contact. Thi
 #~ msgid "{selectedCount} contact(s) selected"
 #~ msgstr "{selectedCount} contact(s) selected"
 
-#: src/pages/BroadcastsPage.tsx:208
+#: src/pages/BroadcastsPage.tsx:209
 msgid "{share}% tracked"
 msgstr "{share}% tracked"
 
@@ -558,7 +558,7 @@ msgstr "+{0} more"
 msgid "+{hiddenCount} more"
 msgstr "+{hiddenCount} more"
 
-#: src/pages/BroadcastsPage.tsx:1030
+#: src/pages/BroadcastsPage.tsx:1031
 msgid "0 clicks out of 0 recipients"
 msgstr "0 clicks out of 0 recipients"
 
@@ -566,7 +566,7 @@ msgstr "0 clicks out of 0 recipients"
 msgid "0 contacts"
 msgstr "0 contacts"
 
-#: src/pages/BroadcastsPage.tsx:993
+#: src/pages/BroadcastsPage.tsx:994
 msgid "0 opens out of 0 recipients"
 msgstr "0 opens out of 0 recipients"
 
@@ -718,7 +718,7 @@ msgstr "A tree is required"
 msgid "A value is required..."
 msgstr "A value is required..."
 
-#: src/pages/BroadcastsPage.tsx:299
+#: src/pages/BroadcastsPage.tsx:300
 msgid "A winner has been selected. Emails are being sent to the remaining recipients."
 msgstr "A winner has been selected. Emails are being sent to the remaining recipients."
 
@@ -726,19 +726,19 @@ msgstr "A winner has been selected. Emails are being sent to the remaining recip
 #: src/components/automations/nodes/ABTestNode.tsx:47
 #: src/components/automations/nodes/StatNode.tsx:89
 #: src/components/automations/nodes/StatNode.tsx:343
-#: src/pages/BroadcastsPage.tsx:1304
+#: src/pages/BroadcastsPage.tsx:1305
 msgid "A/B Test"
 msgstr "A/B Test"
 
-#: src/pages/BroadcastsPage.tsx:378
+#: src/pages/BroadcastsPage.tsx:379
 msgid "A/B test has completed. Select a winner to send to the remaining recipients."
 msgstr "A/B test has completed. Select a winner to send to the remaining recipients."
 
-#: src/pages/BroadcastsPage.tsx:365
+#: src/pages/BroadcastsPage.tsx:366
 msgid "A/B test is in progress. Emails are being sent to the test group."
 msgstr "A/B test is in progress. Emails are being sent to the test group."
 
-#: src/pages/BroadcastsPage.tsx:367
+#: src/pages/BroadcastsPage.tsx:368
 msgid "A/B Testing"
 msgstr "A/B Testing"
 
@@ -757,17 +757,17 @@ msgstr "Access Key"
 msgid "Action"
 msgstr "Action"
 
-#: src/components/automations/AutomationsTable.tsx:393
+#: src/components/automations/AutomationsTable.tsx:394
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:201
-#: src/components/deliverability/SuppressedTable.tsx:246
-#: src/pages/BroadcastsPage.tsx:1066
+#: src/components/deliverability/SuppressedTable.tsx:200
+#: src/components/deliverability/SuppressedTable.tsx:245
+#: src/pages/BroadcastsPage.tsx:1067
 msgid "Actions"
 msgstr "Actions"
 
 #: src/components/automations/AutomationCard.tsx:217
-#: src/components/automations/AutomationsTable.tsx:229
+#: src/components/automations/AutomationsTable.tsx:230
 msgid "Activate"
 msgstr "Activate"
 
@@ -776,11 +776,11 @@ msgid "Activate Automation"
 msgstr "Activate Automation"
 
 #: src/components/automations/AutomationCard.tsx:209
-#: src/components/automations/AutomationsTable.tsx:221
+#: src/components/automations/AutomationsTable.tsx:222
 msgid "Activate automation?"
 msgstr "Activate automation?"
 
-#: src/components/automations/AutomationsTable.tsx:348
+#: src/components/automations/AutomationsTable.tsx:349
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:48
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:60
 #: src/components/automations/nodes/StatNode.tsx:277
@@ -1087,7 +1087,7 @@ msgstr "after"
 
 #. placeholder {0}: broadcast.test_settings.test_duration_hours
 #. placeholder {1}: broadcast.test_settings.auto_send_winner_metric === 'open_rate' ? t`opens` : t`clicks`
-#: src/pages/BroadcastsPage.tsx:1322
+#: src/pages/BroadcastsPage.tsx:1323
 msgid "After {0} hours based on highest {1}"
 msgstr "After {0} hours based on highest {1}"
 
@@ -1151,8 +1151,8 @@ msgstr "Alignment"
 #: src/components/analytics/EmailMetricsChart.tsx:297
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:124
 #: src/components/web_analytics/tabs/FiltersTab.tsx:152
-#: src/pages/BroadcastsPage.tsx:1761
-#: src/pages/TemplatesPage.tsx:162
+#: src/pages/BroadcastsPage.tsx:1762
+#: src/pages/TemplatesPage.tsx:171
 msgid "All"
 msgstr "All"
 
@@ -1161,11 +1161,11 @@ msgid "ALL"
 msgstr "ALL"
 
 #. placeholder {0}: progressStats.enqueuedCount.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:337
+#: src/pages/BroadcastsPage.tsx:338
 msgid "All {0} emails have been processed."
 msgstr "All {0} emails have been processed."
 
-#: src/components/common/LinkClicksTable.tsx:147
+#: src/components/common/LinkClicksTable.tsx:141
 msgid "All click events, including repeat clicks. May be inflated by bots and prefetching."
 msgstr "All click events, including repeat clicks. May be inflated by bots and prefetching."
 
@@ -1185,7 +1185,7 @@ msgstr "All contact fields are optional except email."
 msgid "All dimensions selected"
 msgstr "All dimensions selected"
 
-#: src/pages/BroadcastsPage.tsx:338
+#: src/pages/BroadcastsPage.tsx:339
 msgid "All emails have been sent."
 msgstr "All emails have been sent."
 
@@ -1363,7 +1363,7 @@ msgid "API"
 msgstr "API"
 
 #: src/components/transactional/ApiCommandModal.tsx:1096
-#: src/pages/TransactionalNotificationsPage.tsx:199
+#: src/pages/TransactionalNotificationsPage.tsx:200
 msgid "API Command"
 msgstr "API Command"
 
@@ -1494,7 +1494,7 @@ msgid "Are you sure you want to delete \"{0}\"?"
 msgstr "Are you sure you want to delete \"{0}\"?"
 
 #. placeholder {0}: broadcastToDelete.name
-#: src/pages/BroadcastsPage.tsx:1980
+#: src/pages/BroadcastsPage.tsx:1971
 msgid "Are you sure you want to delete the broadcast \"{0}\"?"
 msgstr "Are you sure you want to delete the broadcast \"{0}\"?"
 
@@ -1508,7 +1508,7 @@ msgid "Are you sure you want to delete the invitation for {0}?"
 msgstr "Are you sure you want to delete the invitation for {0}?"
 
 #. placeholder {0}: listToDelete.name
-#: src/pages/ListsPage.tsx:583
+#: src/pages/ListsPage.tsx:590
 msgid "Are you sure you want to delete the list \"{0}\"?"
 msgstr "Are you sure you want to delete the list \"{0}\"?"
 
@@ -1529,7 +1529,7 @@ msgstr "Are you sure you want to delete this header?"
 msgid "Are you sure you want to delete this node?"
 msgstr "Are you sure you want to delete this node?"
 
-#: src/pages/TemplatesPage.tsx:403
+#: src/pages/TemplatesPage.tsx:412
 msgid "Are you sure you want to delete this template?"
 msgstr "Are you sure you want to delete this template?"
 
@@ -1570,7 +1570,7 @@ msgid "Are you sure you want to remove this variation?"
 msgstr "Are you sure you want to remove this variation?"
 
 #. placeholder {0}: record.templateName
-#: src/pages/BroadcastsPage.tsx:1124
+#: src/pages/BroadcastsPage.tsx:1125
 msgid "Are you sure you want to select \"{0}\" as the winner? The broadcast will be sent to the remaining recipients."
 msgstr "Are you sure you want to select \"{0}\" as the winner? The broadcast will be sent to the remaining recipients."
 
@@ -1648,7 +1648,7 @@ msgstr "Attribution rules"
 #~ msgid "Attribution rules saved. Run a backfill to rewrite historical data."
 #~ msgstr "Attribution rules saved. Run a backfill to rewrite historical data."
 
-#: src/pages/BroadcastsPage.tsx:1171
+#: src/pages/BroadcastsPage.tsx:1172
 msgid "Audience"
 msgstr "Audience"
 
@@ -1752,7 +1752,7 @@ msgstr "Auto-disabled"
 msgid "Auto-reply"
 msgstr "Auto-reply"
 
-#: src/pages/BroadcastsPage.tsx:1313
+#: src/pages/BroadcastsPage.tsx:1314
 msgid "Auto-send Winner"
 msgstr "Auto-send Winner"
 
@@ -1772,7 +1772,7 @@ msgstr "Automatically send winner"
 msgid "Automation"
 msgstr "Automation"
 
-#: src/pages/AutomationsPage.tsx:220
+#: src/pages/AutomationsPage.tsx:221
 msgid "Automation activated successfully"
 msgstr "Automation activated successfully"
 
@@ -1780,7 +1780,7 @@ msgstr "Automation activated successfully"
 msgid "Automation created successfully"
 msgstr "Automation created successfully"
 
-#: src/pages/AutomationsPage.tsx:254
+#: src/pages/AutomationsPage.tsx:255
 msgid "Automation deleted successfully"
 msgstr "Automation deleted successfully"
 
@@ -1788,7 +1788,7 @@ msgstr "Automation deleted successfully"
 msgid "Automation flows — their triggers, nodes and per-contact execution history."
 msgstr "Automation flows — their triggers, nodes and per-contact execution history."
 
-#: src/pages/AutomationsPage.tsx:239
+#: src/pages/AutomationsPage.tsx:240
 msgid "Automation paused successfully"
 msgstr "Automation paused successfully"
 
@@ -1806,7 +1806,7 @@ msgstr "Automation:"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
 #: src/layouts/WorkspaceLayout.tsx:430
-#: src/pages/AutomationsPage.tsx:343
+#: src/pages/AutomationsPage.tsx:354
 #: src/services/api/errors.ts:90
 msgid "Automations"
 msgstr "Automations"
@@ -2023,7 +2023,7 @@ msgstr "Block Settings Panel"
 msgid "Block type:"
 msgstr "Block type:"
 
-#: src/pages/TemplatesPage.tsx:169
+#: src/pages/TemplatesPage.tsx:178
 msgid "Blocklist"
 msgstr "Blocklist"
 
@@ -2146,7 +2146,7 @@ msgstr "bounce"
 #: src/components/timeline/ContactTimeline.tsx:715
 #: src/components/web_analytics/explore/BreakdownDrawer.tsx:219
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:72
-#: src/pages/TemplatesPage.tsx:168
+#: src/pages/TemplatesPage.tsx:177
 msgid "Bounce"
 msgstr "Bounce"
 
@@ -2183,7 +2183,7 @@ msgstr "Bounce Rate (change %)"
 msgid "Bounce Rate (previous)"
 msgstr "Bounce Rate (previous)"
 
-#: src/pages/DeliverabilityPage.tsx:146
+#: src/pages/DeliverabilityPage.tsx:141
 msgid "Bounce reason"
 msgstr "Bounce reason"
 
@@ -2201,22 +2201,22 @@ msgstr "Bounce Type"
 
 #: src/components/analytics/EmailMetricsChart.tsx:283
 #: src/components/analytics/EmailMetricsChart.tsx:452
-#: src/components/automations/AutomationStatsDrawer.tsx:201
+#: src/components/automations/AutomationStatsDrawer.tsx:205
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
-#: src/components/common/MessageStatTiles.tsx:323
+#: src/components/common/MessageStatTiles.tsx:319
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:121
+#: src/components/deliverability/SuppressedTable.tsx:122
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
 #: src/components/messages/MessageHistoryTable.tsx:360
 #: src/pages/ContactsPage.tsx:431
-#: src/pages/TransactionalNotificationsPage.tsx:269
+#: src/pages/TransactionalNotificationsPage.tsx:270
 msgid "Bounced"
 msgstr "Bounced"
 
-#: src/pages/DeliverabilityPage.tsx:232
+#: src/pages/DeliverabilityPage.tsx:227
 msgid "Bounced and complained"
 msgstr "Bounced and complained"
 
@@ -2283,27 +2283,27 @@ msgid "Broadcast"
 msgstr "Broadcast"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1667
+#: src/pages/BroadcastsPage.tsx:1668
 msgid "Broadcast \"{0}\" cancelled successfully"
 msgstr "Broadcast \"{0}\" cancelled successfully"
 
 #. placeholder {0}: broadcastToDelete.name
-#: src/pages/BroadcastsPage.tsx:1591
+#: src/pages/BroadcastsPage.tsx:1592
 msgid "Broadcast \"{0}\" deleted successfully"
 msgstr "Broadcast \"{0}\" deleted successfully"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1617
+#: src/pages/BroadcastsPage.tsx:1618
 msgid "Broadcast \"{0}\" paused successfully"
 msgstr "Broadcast \"{0}\" paused successfully"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1705
+#: src/pages/BroadcastsPage.tsx:1706
 msgid "Broadcast \"{0}\" refreshed"
 msgstr "Broadcast \"{0}\" refreshed"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1651
+#: src/pages/BroadcastsPage.tsx:1652
 msgid "Broadcast \"{0}\" resumed successfully"
 msgstr "Broadcast \"{0}\" resumed successfully"
 
@@ -2326,7 +2326,7 @@ msgstr "Broadcast created successfully"
 msgid "Broadcast ID"
 msgstr "Broadcast ID"
 
-#: src/pages/BroadcastsPage.tsx:1991
+#: src/pages/BroadcastsPage.tsx:1982
 msgid "Broadcast ID copied to clipboard"
 msgstr "Broadcast ID copied to clipboard"
 
@@ -2341,7 +2341,7 @@ msgstr "Broadcast updated successfully"
 #: src/components/analytics/EmailMetricsChart.tsx:298
 #: src/components/settings/PermissionsMatrix.tsx:136
 #: src/layouts/WorkspaceLayout.tsx:404
-#: src/pages/BroadcastsPage.tsx:1726
+#: src/pages/BroadcastsPage.tsx:1727
 #: src/services/api/errors.ts:85
 msgid "Broadcasts"
 msgstr "Broadcasts"
@@ -2460,9 +2460,9 @@ msgstr "Campaigns"
 #: src/components/automations/AutomationCard.tsx:157
 #: src/components/automations/AutomationCard.tsx:213
 #: src/components/automations/AutomationCard.tsx:237
-#: src/components/automations/AutomationsTable.tsx:225
-#: src/components/automations/AutomationsTable.tsx:239
-#: src/components/automations/AutomationsTable.tsx:257
+#: src/components/automations/AutomationsTable.tsx:226
+#: src/components/automations/AutomationsTable.tsx:240
+#: src/components/automations/AutomationsTable.tsx:258
 #: src/components/automations/config/ConditionsField.tsx:120
 #: src/components/automations/nodes/BaseNode.tsx:52
 #: src/components/automations/UpsertAutomationDrawer.tsx:113
@@ -2491,7 +2491,7 @@ msgstr "Campaigns"
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
 #: src/components/deliverability/ReenableListsModal.tsx:46
-#: src/components/deliverability/SuppressedTable.tsx:148
+#: src/components/deliverability/SuppressedTable.tsx:147
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2513,7 +2513,7 @@ msgstr "Campaigns"
 #: src/components/segment/input.tsx:403
 #: src/components/settings/BlogSettings.tsx:206
 #: src/components/settings/CustomFieldsConfiguration.tsx:291
-#: src/components/settings/DestinationSlowdowns.tsx:68
+#: src/components/settings/DestinationSlowdowns.tsx:69
 #: src/components/settings/EditPermissionsDrawer.tsx:101
 #: src/components/settings/Integrations.tsx:2669
 #: src/components/settings/Integrations.tsx:2800
@@ -2541,14 +2541,14 @@ msgstr "Campaigns"
 #: src/components/web_analytics/filters/FilterTable.tsx:292
 #: src/components/web_analytics/filters/OperationsBuilder.tsx:105
 #: src/components/web_analytics/toolbar.tsx:119
-#: src/pages/BroadcastsPage.tsx:737
-#: src/pages/BroadcastsPage.tsx:761
-#: src/pages/BroadcastsPage.tsx:783
-#: src/pages/BroadcastsPage.tsx:1127
-#: src/pages/BroadcastsPage.tsx:1964
-#: src/pages/ListsPage.tsx:567
-#: src/pages/TemplatesPage.tsx:411
-#: src/pages/TransactionalNotificationsPage.tsx:166
+#: src/pages/BroadcastsPage.tsx:738
+#: src/pages/BroadcastsPage.tsx:762
+#: src/pages/BroadcastsPage.tsx:784
+#: src/pages/BroadcastsPage.tsx:1128
+#: src/pages/BroadcastsPage.tsx:1955
+#: src/pages/ListsPage.tsx:574
+#: src/pages/TemplatesPage.tsx:420
+#: src/pages/TransactionalNotificationsPage.tsx:167
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -2564,11 +2564,11 @@ msgstr "Cancel a running backfill"
 msgid "Cancel backfill?"
 msgstr "Cancel backfill?"
 
-#: src/pages/BroadcastsPage.tsx:801
+#: src/pages/BroadcastsPage.tsx:802
 msgid "Cancel Broadcast"
 msgstr "Cancel Broadcast"
 
-#: src/pages/BroadcastsPage.tsx:805
+#: src/pages/BroadcastsPage.tsx:806
 msgid "Cancel broadcast?"
 msgstr "Cancel broadcast?"
 
@@ -2580,9 +2580,9 @@ msgstr "Cancel Operation?"
 msgid "Cancel Upload?"
 msgstr "Cancel Upload?"
 
-#: src/pages/BroadcastsPage.tsx:351
-#: src/pages/BroadcastsPage.tsx:529
-#: src/pages/BroadcastsPage.tsx:1261
+#: src/pages/BroadcastsPage.tsx:352
+#: src/pages/BroadcastsPage.tsx:530
+#: src/pages/BroadcastsPage.tsx:1262
 msgid "Cancelled"
 msgstr "Cancelled"
 
@@ -2615,7 +2615,7 @@ msgstr "Capabilities"
 msgid "Capitalize"
 msgstr "Capitalize"
 
-#: src/pages/AutomationsPage.tsx:443
+#: src/pages/AutomationsPage.tsx:454
 msgid "Cards"
 msgstr "Cards"
 
@@ -2632,10 +2632,10 @@ msgstr "Categories"
 #: src/components/lists/ListDrawer.tsx:229
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:919
-#: src/pages/AutomationsPage.tsx:397
-#: src/pages/BroadcastsPage.tsx:1771
-#: src/pages/ListsPage.tsx:373
-#: src/pages/TemplatesPage.tsx:288
+#: src/pages/AutomationsPage.tsx:408
+#: src/pages/BroadcastsPage.tsx:1772
+#: src/pages/ListsPage.tsx:374
+#: src/pages/TemplatesPage.tsx:297
 msgid "Category"
 msgstr "Category"
 
@@ -2726,8 +2726,8 @@ msgid "Change Status for {0}"
 msgstr "Change Status for {0}"
 
 #: src/pages/TransactionalNotificationsPage.tsx:570
-msgid "Change the search or the tags, or create a new notification"
-msgstr "Change the search or the tags, or create a new notification"
+#~ msgid "Change the search or the tags, or create a new notification"
+#~ msgstr "Change the search or the tags, or create a new notification"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:162
 msgid "Changes"
@@ -2805,14 +2805,14 @@ msgstr "City level (~1km precision)"
 #: src/components/filters/Filter.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:540
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:248
-#: src/components/settings/DestinationSlowdowns.tsx:67
-#: src/components/settings/DestinationSlowdowns.tsx:77
+#: src/components/settings/DestinationSlowdowns.tsx:68
+#: src/components/settings/DestinationSlowdowns.tsx:78
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:317
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:337
 msgid "Clear"
 msgstr "Clear"
 
-#: src/components/settings/DestinationSlowdowns.tsx:75
+#: src/components/settings/DestinationSlowdowns.tsx:76
 msgid "Clear {label} slowdown"
 msgstr "Clear {label} slowdown"
 
@@ -2827,11 +2827,11 @@ msgstr "Clear All"
 msgid "Clear field"
 msgstr "Clear field"
 
-#: src/pages/BroadcastsPage.tsx:1908
+#: src/components/common/FilteredEmpty.tsx:27
 msgid "Clear filters"
 msgstr "Clear filters"
 
-#: src/components/settings/DestinationSlowdowns.tsx:65
+#: src/components/settings/DestinationSlowdowns.tsx:66
 msgid "Clear the {label} slowdown?"
 msgstr "Clear the {label} slowdown?"
 
@@ -2853,7 +2853,7 @@ msgstr "Click for options"
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Click or drag a CSV file to this area to upload"
 
-#: src/components/common/LinkClicksTable.tsx:134
+#: src/components/common/LinkClicksTable.tsx:128
 msgid "Click rate"
 msgstr "Click rate"
 
@@ -2900,18 +2900,18 @@ msgstr "Clicked"
 msgid "clicked link contains"
 msgstr "clicked link contains"
 
-#: src/pages/BroadcastsPage.tsx:1322
+#: src/pages/BroadcastsPage.tsx:1323
 msgid "clicks"
 msgstr "clicks"
 
 #: src/components/analytics/EmailMetricsChart.tsx:282
 #: src/components/analytics/EmailMetricsChart.tsx:425
-#: src/components/automations/AutomationStatsDrawer.tsx:180
-#: src/components/common/MessageStatTiles.tsx:248
+#: src/components/automations/AutomationStatsDrawer.tsx:184
+#: src/components/common/MessageStatTiles.tsx:244
 #: src/components/contacts/TrackingConsent.tsx:31
 #: src/components/contacts/TrackingConsent.tsx:197
 #: src/components/contacts/TrackingConsent.tsx:201
-#: src/pages/BroadcastsPage.tsx:1023
+#: src/pages/BroadcastsPage.tsx:1024
 msgid "Clicks"
 msgstr "Clicks"
 
@@ -2965,7 +2965,7 @@ msgid "Clone email template"
 msgstr "Clone email template"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:366
+#: src/pages/TemplatesPage.tsx:375
 msgid "Clone Template"
 msgstr "Clone Template"
 
@@ -2989,7 +2989,7 @@ msgid "Closed Captions (CC)"
 msgstr "Closed Captions (CC)"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:680
-#: src/pages/TemplatesPage.tsx:272
+#: src/pages/TemplatesPage.tsx:281
 msgid "Code"
 msgstr "Code"
 
@@ -3089,7 +3089,7 @@ msgstr "Complain email"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:123
+#: src/components/deliverability/SuppressedTable.tsx:124
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3112,9 +3112,9 @@ msgstr "Complaint"
 
 #: src/components/analytics/EmailMetricsChart.tsx:284
 #: src/components/analytics/EmailMetricsChart.tsx:479
-#: src/components/common/MessageStatTiles.tsx:361
+#: src/components/common/MessageStatTiles.tsx:357
 #: src/components/lists/ListStats.tsx:158
-#: src/pages/DeliverabilityPage.tsx:134
+#: src/pages/DeliverabilityPage.tsx:129
 msgid "Complaints"
 msgstr "Complaints"
 
@@ -3122,7 +3122,7 @@ msgstr "Complaints"
 msgid "Complement, don't repeat the subject line"
 msgstr "Complement, don't repeat the subject line"
 
-#: src/pages/BroadcastsPage.tsx:342
+#: src/pages/BroadcastsPage.tsx:343
 msgid "Complete"
 msgstr "Complete"
 
@@ -3139,18 +3139,18 @@ msgid "completed"
 msgstr "completed"
 
 #: src/components/automations/AutomationCard.tsx:267
-#: src/components/automations/AutomationsTable.tsx:356
+#: src/components/automations/AutomationsTable.tsx:357
 #: src/components/automations/nodes/StatNode.tsx:135
 #: src/components/automations/nodes/StatNode.tsx:198
 #: src/components/automations/nodes/StatNode.tsx:267
 #: src/components/automations/nodes/StatNode.tsx:356
-#: src/pages/BroadcastsPage.tsx:525
-#: src/pages/BroadcastsPage.tsx:1242
+#: src/pages/BroadcastsPage.tsx:526
+#: src/pages/BroadcastsPage.tsx:1243
 msgid "Completed"
 msgstr "Completed"
 
 #. placeholder {0}: verdict.failed.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:329
+#: src/pages/BroadcastsPage.tsx:330
 msgid "Completed — {0} failed"
 msgstr "Completed — {0} failed"
 
@@ -3225,7 +3225,7 @@ msgid "Configure outgoing webhooks to receive real-time notifications when event
 msgstr "Configure outgoing webhooks to receive real-time notifications when events occur in your workspace."
 
 #: src/components/broadcasts/SendOrScheduleModal.tsx:187
-#: src/pages/BroadcastsPage.tsx:1844
+#: src/pages/BroadcastsPage.tsx:1845
 msgid "Configure Provider"
 msgstr "Configure Provider"
 
@@ -3412,7 +3412,7 @@ msgstr "Contacts matching these conditions follow the 'Yes' path. Others follow 
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 
-#: src/components/automations/AutomationsTable.tsx:367
+#: src/components/automations/AutomationsTable.tsx:368
 msgid "Contacts whose journey through this flow failed"
 msgstr "Contacts whose journey through this flow failed"
 
@@ -3525,11 +3525,11 @@ msgstr "Copy {0} Code"
 msgid "Copy link"
 msgstr "Copy link"
 
-#: src/pages/BroadcastsPage.tsx:1984
+#: src/pages/BroadcastsPage.tsx:1975
 msgid "Copy to clipboard"
 msgstr "Copy to clipboard"
 
-#: src/components/common/LinkClicksTable.tsx:90
+#: src/components/common/LinkClicksTable.tsx:84
 #: src/components/file_manager/fileManager.tsx:901
 msgid "Copy URL"
 msgstr "Copy URL"
@@ -3551,7 +3551,7 @@ msgstr "Cost"
 msgid "Could not copy the link"
 msgstr "Could not copy the link"
 
-#: src/pages/AutomationsPage.tsx:451
+#: src/pages/AutomationsPage.tsx:462
 msgid "Could not load automations"
 msgstr "Could not load automations"
 
@@ -3559,15 +3559,15 @@ msgstr "Could not load automations"
 msgid "Could not load the annotations"
 msgstr "Could not load the annotations"
 
-#: src/pages/DeliverabilityPage.tsx:208
+#: src/pages/DeliverabilityPage.tsx:203
 msgid "Could not load the bounce reasons"
 msgstr "Could not load the bounce reasons"
 
-#: src/components/deliverability/SuppressedTable.tsx:293
+#: src/components/deliverability/SuppressedTable.tsx:292
 msgid "Could not load the contacts"
 msgstr "Could not load the contacts"
 
-#: src/pages/DeliverabilityPage.tsx:179
+#: src/pages/DeliverabilityPage.tsx:174
 msgid "Could not load the daily outcomes"
 msgstr "Could not load the daily outcomes"
 
@@ -3584,7 +3584,7 @@ msgstr "Could not load the goals"
 msgid "Could not load the latest version. Please try again."
 msgstr "Could not load the latest version. Please try again."
 
-#: src/components/automations/AutomationStatsDrawer.tsx:236
+#: src/components/automations/AutomationStatsDrawer.tsx:240
 msgid "Could not load the stats for this flow"
 msgstr "Could not load the stats for this flow"
 
@@ -3608,7 +3608,7 @@ msgstr "Could not read the licence state"
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:147
+#: src/pages/DeliverabilityPage.tsx:142
 msgid "Count"
 msgstr "Count"
 
@@ -3648,7 +3648,7 @@ msgstr "Country"
 msgid "Country level (~111km precision)"
 msgstr "Country level (~111km precision)"
 
-#: src/components/common/LinkClicksTable.tsx:65
+#: src/components/common/LinkClicksTable.tsx:59
 msgid "Counts may include automated security-scanner and Apple Mail prefetch clicks; Unique clicks is the most reliable human signal."
 msgstr "Counts may include automated security-scanner and Apple Mail prefetch clicks; Unique clicks is the most reliable human signal."
 
@@ -3750,13 +3750,13 @@ msgstr "Create API Key"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:155
 #: src/components/automations/UpsertAutomationDrawer.tsx:313
-#: src/pages/AutomationsPage.tsx:361
+#: src/pages/AutomationsPage.tsx:372
 msgid "Create Automation"
 msgstr "Create Automation"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:407
-#: src/pages/BroadcastsPage.tsx:1743
-#: src/pages/BroadcastsPage.tsx:1933
+#: src/pages/BroadcastsPage.tsx:1744
+#: src/pages/BroadcastsPage.tsx:1924
 msgid "Create Broadcast"
 msgstr "Create Broadcast"
 
@@ -3808,8 +3808,8 @@ msgid "Create New Theme - {0}"
 msgstr "Create New Theme - {0}"
 
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:204
-#: src/pages/TransactionalNotificationsPage.tsx:496
-#: src/pages/TransactionalNotificationsPage.tsx:586
+#: src/pages/TransactionalNotificationsPage.tsx:497
+#: src/pages/TransactionalNotificationsPage.tsx:588
 msgid "Create Notification"
 msgstr "Create Notification"
 
@@ -3843,7 +3843,7 @@ msgstr "Create Webhook"
 msgid "Create Workspace"
 msgstr "Create Workspace"
 
-#: src/pages/AutomationsPage.tsx:476
+#: src/pages/AutomationsPage.tsx:487
 msgid "Create your first automation"
 msgstr "Create your first automation"
 
@@ -3851,7 +3851,7 @@ msgstr "Create your first automation"
 msgid "Create your first blog post to get started"
 msgstr "Create your first blog post to get started"
 
-#: src/pages/BroadcastsPage.tsx:1916
+#: src/pages/BroadcastsPage.tsx:1907
 msgid "Create your first broadcast to get started"
 msgstr "Create your first broadcast to get started"
 
@@ -3859,11 +3859,11 @@ msgstr "Create your first broadcast to get started"
 msgid "Create Your First Category"
 msgstr "Create Your First Category"
 
-#: src/pages/ListsPage.tsx:549
+#: src/pages/ListsPage.tsx:556
 msgid "Create your first list to get started"
 msgstr "Create your first list to get started"
 
-#: src/pages/TransactionalNotificationsPage.tsx:571
+#: src/pages/TransactionalNotificationsPage.tsx:574
 msgid "Create your first notification to get started"
 msgstr "Create your first notification to get started"
 
@@ -3871,7 +3871,7 @@ msgstr "Create your first notification to get started"
 msgid "Create Your First Post"
 msgstr "Create Your First Post"
 
-#: src/pages/TemplatesPage.tsx:527
+#: src/pages/TemplatesPage.tsx:540
 msgid "Create your first template to get started"
 msgstr "Create your first template to get started"
 
@@ -3881,7 +3881,7 @@ msgstr "created"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:68
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:418
-#: src/pages/TemplatesPage.tsx:318
+#: src/pages/TemplatesPage.tsx:327
 msgid "Created"
 msgstr "Created"
 
@@ -4301,11 +4301,11 @@ msgstr "Custom String Fields"
 msgid "Daily"
 msgstr "Daily"
 
-#: src/pages/DeliverabilityPage.tsx:155
+#: src/pages/DeliverabilityPage.tsx:150
 msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 msgstr "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 
-#: src/pages/DeliverabilityPage.tsx:173
+#: src/pages/DeliverabilityPage.tsx:168
 msgid "Daily outcomes"
 msgstr "Daily outcomes"
 
@@ -4329,14 +4329,14 @@ msgstr "Dashed"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:192
-#: src/components/deliverability/SuppressedTable.tsx:239
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
 msgstr "Date"
 
-#: src/pages/DeliverabilityPage.tsx:113
+#: src/components/deliverability/SuppressedTable.tsx:191
+#: src/components/deliverability/SuppressedTable.tsx:238
+#: src/pages/DeliverabilityPage.tsx:108
 msgid "Date (UTC)"
 msgstr "Date (UTC)"
 
@@ -4376,7 +4376,7 @@ msgid "Deduplication:"
 msgstr "Deduplication:"
 
 #: src/components/templates/SendTemplateModal.tsx:66
-#: src/pages/TemplatesPage.tsx:79
+#: src/pages/TemplatesPage.tsx:80
 msgid "default"
 msgstr "default"
 
@@ -4402,7 +4402,7 @@ msgstr "Default Language"
 msgid "Default retention (days)"
 msgstr "Default retention (days)"
 
-#: src/pages/BroadcastsPage.tsx:136
+#: src/pages/BroadcastsPage.tsx:137
 msgid "Default sender"
 msgstr "Default sender"
 
@@ -4467,9 +4467,9 @@ msgstr "Delay"
 #: src/components/web_analytics/filters/FilterTable.tsx:136
 #: src/components/web_analytics/filters/FilterTable.tsx:291
 #: src/components/web_analytics/filters/OperationsBuilder.tsx:104
-#: src/pages/BroadcastsPage.tsx:1974
+#: src/pages/BroadcastsPage.tsx:1965
 #: src/pages/ContactsPage.tsx:1238
-#: src/pages/ListsPage.tsx:577
+#: src/pages/ListsPage.tsx:584
 msgid "Delete"
 msgstr "Delete"
 
@@ -4556,7 +4556,7 @@ msgid "Delete Automation"
 msgstr "Delete Automation"
 
 #: src/components/automations/AutomationCard.tsx:152
-#: src/components/automations/AutomationsTable.tsx:252
+#: src/components/automations/AutomationsTable.tsx:253
 msgid "Delete automation?"
 msgstr "Delete automation?"
 
@@ -4568,8 +4568,8 @@ msgstr "Delete block"
 msgid "Delete Block"
 msgstr "Delete Block"
 
-#: src/pages/BroadcastsPage.tsx:824
-#: src/pages/BroadcastsPage.tsx:1959
+#: src/pages/BroadcastsPage.tsx:825
+#: src/pages/BroadcastsPage.tsx:1950
 msgid "Delete Broadcast"
 msgstr "Delete Broadcast"
 
@@ -4613,8 +4613,8 @@ msgstr "Delete header"
 msgid "Delete invitation"
 msgstr "Delete invitation"
 
-#: src/pages/ListsPage.tsx:444
-#: src/pages/ListsPage.tsx:562
+#: src/pages/ListsPage.tsx:445
+#: src/pages/ListsPage.tsx:569
 msgid "Delete List"
 msgstr "Delete List"
 
@@ -4631,15 +4631,15 @@ msgstr "Delete Post"
 msgid "Delete segment"
 msgstr "Delete segment"
 
-#: src/pages/TemplatesPage.tsx:390
+#: src/pages/TemplatesPage.tsx:399
 msgid "Delete Template"
 msgstr "Delete Template"
 
-#: src/pages/TemplatesPage.tsx:400
+#: src/pages/TemplatesPage.tsx:409
 msgid "Delete template?"
 msgstr "Delete template?"
 
-#: src/pages/TransactionalNotificationsPage.tsx:162
+#: src/pages/TransactionalNotificationsPage.tsx:163
 msgid "Delete the notification?"
 msgstr "Delete the notification?"
 
@@ -4709,7 +4709,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Deleting this webhook breaks the Zap that created it. The Zap stays switched on in Zapier and reports no error — it simply stops receiving events."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:153
+#: src/pages/DeliverabilityPage.tsx:148
 msgid "Deliverability"
 msgstr "Deliverability"
 
@@ -4720,7 +4720,7 @@ msgstr "delivered"
 
 #: src/components/analytics/EmailMetricsChart.tsx:280
 #: src/components/analytics/EmailMetricsChart.tsx:361
-#: src/components/common/MessageStatTiles.tsx:178
+#: src/components/common/MessageStatTiles.tsx:174
 #: src/components/messages/MessageHistoryTab.tsx:112
 #: src/components/messages/MessageHistoryTab.tsx:114
 #: src/components/messages/MessageHistoryTable.tsx:328
@@ -4729,8 +4729,8 @@ msgstr "delivered"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:116
-#: src/pages/TransactionalNotificationsPage.tsx:235
+#: src/pages/DeliverabilityPage.tsx:111
+#: src/pages/TransactionalNotificationsPage.tsx:236
 msgid "Delivered"
 msgstr "Delivered"
 
@@ -4772,8 +4772,8 @@ msgstr "Describe this image..."
 #: src/components/lists/ListDrawer.tsx:225
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:337
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:193
-#: src/pages/ListsPage.tsx:507
-#: src/pages/TransactionalNotificationsPage.tsx:284
+#: src/pages/ListsPage.tsx:508
+#: src/pages/TransactionalNotificationsPage.tsx:285
 msgid "Description"
 msgstr "Description"
 
@@ -4987,7 +4987,7 @@ msgid "Double Opt-in"
 msgstr "Double Opt-in"
 
 #: src/components/lists/ListDrawer.tsx:277
-#: src/pages/ListsPage.tsx:521
+#: src/pages/ListsPage.tsx:522
 msgid "Double Opt-in Template"
 msgstr "Double Opt-in Template"
 
@@ -5005,11 +5005,11 @@ msgid "Downloaded {0} file(s)"
 msgstr "Downloaded {0} file(s)"
 
 #: src/components/automations/AutomationCard.tsx:63
-#: src/components/automations/AutomationsTable.tsx:138
+#: src/components/automations/AutomationsTable.tsx:139
 #: src/components/blog/PostStatusTag.tsx:33
-#: src/pages/AutomationsPage.tsx:390
-#: src/pages/BroadcastsPage.tsx:260
-#: src/pages/BroadcastsPage.tsx:1762
+#: src/pages/AutomationsPage.tsx:401
+#: src/pages/BroadcastsPage.tsx:261
+#: src/pages/BroadcastsPage.tsx:1763
 msgid "Draft"
 msgstr "Draft"
 
@@ -5134,7 +5134,7 @@ msgstr "e.g., Welcome — day 1"
 msgid "Each contact enters the automation only once"
 msgstr "Each contact enters the automation only once"
 
-#: src/pages/DeliverabilityPage.tsx:198
+#: src/pages/DeliverabilityPage.tsx:193
 msgid "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
 msgstr "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
 
@@ -5146,7 +5146,7 @@ msgstr "Each figure is a count and its share of the emails sent. Complaints are 
 #~ msgid "Each Zapier connection needs its own key, so give a second one a different name."
 #~ msgstr "Each Zapier connection needs its own key, so give a second one a different name."
 
-#: src/pages/ListsPage.tsx:105
+#: src/pages/ListsPage.tsx:106
 msgid "edit"
 msgstr "edit"
 
@@ -5164,7 +5164,7 @@ msgstr "edit"
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:154
 #: src/components/web_analytics/filters/FilterTable.tsx:140
 #: src/pages/ContactsPage.tsx:1232
-#: src/pages/TransactionalNotificationsPage.tsx:174
+#: src/pages/TransactionalNotificationsPage.tsx:175
 msgid "Edit"
 msgstr "Edit"
 
@@ -5210,7 +5210,7 @@ msgid "Edit Author"
 msgstr "Edit Author"
 
 #: src/components/automations/AutomationCard.tsx:176
-#: src/components/automations/AutomationsTable.tsx:207
+#: src/components/automations/AutomationsTable.tsx:208
 #: src/components/automations/UpsertAutomationDrawer.tsx:155
 msgid "Edit Automation"
 msgstr "Edit Automation"
@@ -5220,7 +5220,7 @@ msgid "Edit broadcast"
 msgstr "Edit broadcast"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:407
-#: src/pages/BroadcastsPage.tsx:699
+#: src/pages/BroadcastsPage.tsx:700
 msgid "Edit Broadcast"
 msgstr "Edit Broadcast"
 
@@ -5258,7 +5258,7 @@ msgstr "Edit Liquid Content"
 
 #: src/components/lists/ListDrawer.tsx:173
 #: src/components/lists/ListDrawer.tsx:176
-#: src/pages/ListsPage.tsx:460
+#: src/pages/ListsPage.tsx:461
 msgid "Edit List"
 msgstr "Edit List"
 
@@ -5296,7 +5296,7 @@ msgid "Edit Sender"
 msgstr "Edit Sender"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:343
+#: src/pages/TemplatesPage.tsx:352
 msgid "Edit Template"
 msgstr "Edit Template"
 
@@ -5357,7 +5357,7 @@ msgstr "Elapsed"
 msgid "Element Padding"
 msgstr "Element Padding"
 
-#: src/pages/DeliverabilityPage.tsx:106
+#: src/pages/DeliverabilityPage.tsx:101
 msgid "Elevated"
 msgstr "Elevated"
 
@@ -5377,7 +5377,7 @@ msgstr "email"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:212
+#: src/components/deliverability/SuppressedTable.tsx:211
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -5484,15 +5484,15 @@ msgstr "Email Preview"
 msgid "Email Provider Configuration Needed"
 msgstr "Email Provider Configuration Needed"
 
-#: src/pages/BroadcastsPage.tsx:1833
+#: src/pages/BroadcastsPage.tsx:1834
 msgid "Email Provider Required"
 msgstr "Email Provider Required"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:144
+#: src/components/automations/AutomationStatsDrawer.tsx:148
 msgid "Email step"
 msgstr "Email step"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:255
+#: src/components/automations/AutomationStatsDrawer.tsx:259
 msgid "Email steps"
 msgstr "Email steps"
 
@@ -5541,7 +5541,7 @@ msgstr "Email:"
 #~ msgstr "Emails are being delivered. {0} sent, {1} remaining."
 
 #. placeholder {0}: verdict.remaining.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:309
+#: src/pages/BroadcastsPage.tsx:310
 msgid "Emails are being delivered. {0} still to go."
 msgstr "Emails are being delivered. {0} still to go."
 
@@ -5665,7 +5665,7 @@ msgid "Engagement by country and region"
 msgstr "Engagement by country and region"
 
 #: src/components/automations/AutomationCard.tsx:260
-#: src/components/automations/AutomationsTable.tsx:340
+#: src/components/automations/AutomationsTable.tsx:341
 msgid "Enrolled"
 msgstr "Enrolled"
 
@@ -5728,7 +5728,7 @@ msgstr "Enter background image URL"
 msgid "Enter BCC email addresses"
 msgstr "Enter BCC email addresses"
 
-#: src/pages/BroadcastsPage.tsx:1997
+#: src/pages/BroadcastsPage.tsx:1988
 msgid "Enter broadcast ID to confirm"
 msgstr "Enter broadcast ID to confirm"
 
@@ -5808,7 +5808,7 @@ msgstr "Enter link URL or {{ url }}"
 msgid "Enter list description"
 msgstr "Enter list description"
 
-#: src/pages/ListsPage.tsx:589
+#: src/pages/ListsPage.tsx:596
 msgid "Enter list ID to confirm"
 msgstr "Enter list ID to confirm"
 
@@ -5900,7 +5900,7 @@ msgstr "equals"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:970
 #: src/components/messages/MessageHistoryTable.tsx:152
 #: src/components/messages/MessageHistoryTable.tsx:384
-#: src/pages/BroadcastsPage.tsx:601
+#: src/pages/BroadcastsPage.tsx:602
 msgid "Error"
 msgstr "Error"
 
@@ -5911,7 +5911,7 @@ msgstr "Error"
 #: src/components/messages/MessageHistoryTab.tsx:590
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:497
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:448
-#: src/pages/TransactionalNotificationsPage.tsx:461
+#: src/pages/TransactionalNotificationsPage.tsx:462
 msgid "Error loading data"
 msgstr "Error loading data"
 
@@ -6038,7 +6038,7 @@ msgstr "Excerpt"
 msgid "Excerpt only"
 msgstr "Excerpt only"
 
-#: src/pages/BroadcastsPage.tsx:1203
+#: src/pages/BroadcastsPage.tsx:1204
 msgid "Exclude Unsubscribed"
 msgstr "Exclude Unsubscribed"
 
@@ -6067,7 +6067,7 @@ msgid "exited"
 msgstr "exited"
 
 #: src/components/automations/AutomationCard.tsx:274
-#: src/components/automations/AutomationsTable.tsx:378
+#: src/components/automations/AutomationsTable.tsx:379
 msgid "Exited"
 msgstr "Exited"
 
@@ -6169,11 +6169,11 @@ msgstr "failed"
 #: src/components/analytics/EmailMetricsChart.tsx:286
 #: src/components/analytics/EmailMetricsChart.tsx:533
 #: src/components/automations/AutomationCard.tsx:281
-#: src/components/automations/AutomationStatsDrawer.tsx:191
+#: src/components/automations/AutomationStatsDrawer.tsx:195
 #: src/components/automations/nodes/StatNode.tsx:141
 #: src/components/automations/nodes/StatNode.tsx:203
 #: src/components/automations/nodes/StatNode.tsx:362
-#: src/components/common/MessageStatTiles.tsx:278
+#: src/components/common/MessageStatTiles.tsx:274
 #: src/components/contacts/BulkActionProgressModal.tsx:106
 #: src/components/contacts/BulkActionProgressModal.tsx:146
 #: src/components/contacts/BulkUpdateDrawer.tsx:695
@@ -6184,19 +6184,19 @@ msgstr "failed"
 #: src/components/settings/WebhookCard.tsx:394
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:89
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:257
-#: src/pages/BroadcastsPage.tsx:359
-#: src/pages/BroadcastsPage.tsx:527
-#: src/pages/BroadcastsPage.tsx:594
-#: src/pages/BroadcastsPage.tsx:1766
-#: src/pages/TransactionalNotificationsPage.tsx:252
+#: src/pages/BroadcastsPage.tsx:360
+#: src/pages/BroadcastsPage.tsx:528
+#: src/pages/BroadcastsPage.tsx:595
+#: src/pages/BroadcastsPage.tsx:1767
+#: src/pages/TransactionalNotificationsPage.tsx:253
 msgid "Failed"
 msgstr "Failed"
 
-#: src/components/automations/AutomationsTable.tsx:368
+#: src/components/automations/AutomationsTable.tsx:369
 msgid "Failed journeys"
 msgstr "Failed journeys"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:190
+#: src/components/automations/AutomationStatsDrawer.tsx:194
 msgid "Failed message sends, not failed contact journeys"
 msgstr "Failed message sends, not failed contact journeys"
 
@@ -6204,7 +6204,7 @@ msgstr "Failed message sends, not failed contact journeys"
 msgid "Failed to accept invitation"
 msgstr "Failed to accept invitation"
 
-#: src/pages/AutomationsPage.tsx:228
+#: src/pages/AutomationsPage.tsx:229
 msgid "Failed to activate automation"
 msgstr "Failed to activate automation"
 
@@ -6212,7 +6212,7 @@ msgstr "Failed to activate automation"
 msgid "Failed to add to list: {error}"
 msgstr "Failed to add to list: {error}"
 
-#: src/pages/BroadcastsPage.tsx:1672
+#: src/pages/BroadcastsPage.tsx:1673
 msgid "Failed to cancel broadcast"
 msgstr "Failed to cancel broadcast"
 
@@ -6296,11 +6296,11 @@ msgstr "Failed to create template: {0}"
 msgid "Failed to create workspace"
 msgstr "Failed to create workspace"
 
-#: src/pages/AutomationsPage.tsx:258
+#: src/pages/AutomationsPage.tsx:259
 msgid "Failed to delete automation"
 msgstr "Failed to delete automation"
 
-#: src/pages/BroadcastsPage.tsx:1604
+#: src/pages/BroadcastsPage.tsx:1605
 msgid "Failed to delete broadcast"
 msgstr "Failed to delete broadcast"
 
@@ -6325,12 +6325,12 @@ msgstr "Failed to delete integration"
 msgid "Failed to delete invitation"
 msgstr "Failed to delete invitation"
 
-#: src/pages/ListsPage.tsx:238
-#: src/pages/ListsPage.tsx:242
+#: src/pages/ListsPage.tsx:239
+#: src/pages/ListsPage.tsx:243
 msgid "Failed to delete list"
 msgstr "Failed to delete list"
 
-#: src/pages/TransactionalNotificationsPage.tsx:444
+#: src/pages/TransactionalNotificationsPage.tsx:445
 msgid "Failed to delete notification"
 msgstr "Failed to delete notification"
 
@@ -6342,7 +6342,7 @@ msgstr "Failed to delete post"
 msgid "Failed to delete segment"
 msgstr "Failed to delete segment"
 
-#: src/pages/TemplatesPage.tsx:208
+#: src/pages/TemplatesPage.tsx:217
 msgid "Failed to delete template: {errorMsg}"
 msgstr "Failed to delete template: {errorMsg}"
 
@@ -6448,11 +6448,11 @@ msgstr "Failed to load settings"
 msgid "Failed to load webhook subscriptions"
 msgstr "Failed to load webhook subscriptions"
 
-#: src/pages/AutomationsPage.tsx:243
+#: src/pages/AutomationsPage.tsx:244
 msgid "Failed to pause automation"
 msgstr "Failed to pause automation"
 
-#: src/pages/BroadcastsPage.tsx:1622
+#: src/pages/BroadcastsPage.tsx:1623
 msgid "Failed to pause broadcast"
 msgstr "Failed to pause broadcast"
 
@@ -6478,7 +6478,7 @@ msgstr "Failed to publish post"
 msgid "Failed to publish theme"
 msgstr "Failed to publish theme"
 
-#: src/components/deliverability/SuppressedTable.tsx:110
+#: src/components/deliverability/SuppressedTable.tsx:111
 msgid "Failed to re-enable the contact"
 msgstr "Failed to re-enable the contact"
 
@@ -6524,11 +6524,11 @@ msgstr "Failed to resend invitation"
 msgid "Failed to resend magic code"
 msgstr "Failed to resend magic code"
 
-#: src/pages/BroadcastsPage.tsx:1656
+#: src/pages/BroadcastsPage.tsx:1657
 msgid "Failed to resume broadcast"
 msgstr "Failed to resume broadcast"
 
-#: src/pages/BroadcastsPage.tsx:1640
+#: src/pages/BroadcastsPage.tsx:1641
 msgid "Failed to retry the recipients"
 msgstr "Failed to retry the recipients"
 
@@ -6591,7 +6591,7 @@ msgstr "Failed to save Zapier integration"
 msgid "Failed to schedule broadcast"
 msgstr "Failed to schedule broadcast"
 
-#: src/pages/BroadcastsPage.tsx:512
+#: src/pages/BroadcastsPage.tsx:513
 msgid "Failed to select winner"
 msgstr "Failed to select winner"
 
@@ -7067,7 +7067,7 @@ msgstr "From Name"
 msgid "From Name (override)"
 msgstr "From Name (override)"
 
-#: src/pages/BroadcastsPage.tsx:135
+#: src/pages/BroadcastsPage.tsx:136
 msgid "From:"
 msgstr "From:"
 
@@ -7282,8 +7282,8 @@ msgstr "Group Attributes"
 #~ msgid "Group by"
 #~ msgstr "Group by"
 
-#: src/pages/AutomationsPage.tsx:428
-#: src/pages/AutomationsPage.tsx:430
+#: src/pages/AutomationsPage.tsx:439
+#: src/pages/AutomationsPage.tsx:441
 msgid "Group by category"
 msgstr "Group by category"
 
@@ -7300,7 +7300,7 @@ msgstr "happened"
 #~ msgid "Hard bounce rate"
 #~ msgstr "Hard bounce rate"
 
-#: src/pages/DeliverabilityPage.tsx:122
+#: src/pages/DeliverabilityPage.tsx:117
 msgid "Hard bounces"
 msgstr "Hard bounces"
 
@@ -7376,12 +7376,12 @@ msgstr "Helps screen readers describe the image"
 msgid "Hide"
 msgstr "Hide"
 
-#: src/pages/BroadcastsPage.tsx:893
+#: src/pages/BroadcastsPage.tsx:894
 msgid "Hide Details"
 msgstr "Hide Details"
 
 #: src/components/integrations/LLMIntegration.tsx:233
-#: src/pages/DeliverabilityPage.tsx:106
+#: src/pages/DeliverabilityPage.tsx:101
 msgid "High"
 msgstr "High"
 
@@ -7525,8 +7525,8 @@ msgstr "Icon/Favicon URL"
 #: src/components/messages/MessageHistoryTable.tsx:273
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:149
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:360
-#: src/pages/ListsPage.tsx:505
-#: src/pages/TransactionalNotificationsPage.tsx:282
+#: src/pages/ListsPage.tsx:506
+#: src/pages/TransactionalNotificationsPage.tsx:283
 msgid "ID"
 msgstr "ID"
 
@@ -7538,12 +7538,12 @@ msgstr "ID can only contain lowercase letters and numbers"
 msgid "ID can only contain lowercase letters, numbers, and underscores"
 msgstr "ID can only contain lowercase letters, numbers, and underscores"
 
-#: src/pages/BroadcastsPage.tsx:2005
-#: src/pages/ListsPage.tsx:595
+#: src/pages/BroadcastsPage.tsx:1996
+#: src/pages/ListsPage.tsx:602
 msgid "ID doesn't match"
 msgstr "ID doesn't match"
 
-#: src/pages/TemplatesPage.tsx:268
+#: src/pages/TemplatesPage.tsx:277
 msgid "ID for API:"
 msgstr "ID for API:"
 
@@ -7737,7 +7737,7 @@ msgid "in"
 msgstr "in"
 
 #. placeholder {0}: broadcast.schedule.timezone
-#: src/pages/BroadcastsPage.tsx:1229
+#: src/pages/BroadcastsPage.tsx:1230
 msgid "in {0}"
 msgstr "in {0}"
 
@@ -7746,7 +7746,7 @@ msgstr "in {0}"
 msgid "in date range"
 msgstr "in date range"
 
-#: src/pages/BroadcastsPage.tsx:1228
+#: src/pages/BroadcastsPage.tsx:1229
 msgid "in recipients timezone"
 msgstr "in recipients timezone"
 
@@ -7800,7 +7800,7 @@ msgstr "Index, but don't follow links"
 msgid "Inflight"
 msgstr "Inflight"
 
-#: src/pages/BroadcastsPage.tsx:969
+#: src/pages/BroadcastsPage.tsx:970
 msgid "Info"
 msgstr "Info"
 
@@ -8238,7 +8238,7 @@ msgstr "Learn how to enable SMTP bridge"
 msgid "Learn more"
 msgstr "Learn more"
 
-#: src/pages/AutomationsPage.tsx:297
+#: src/pages/AutomationsPage.tsx:298
 msgid "Least recently updated"
 msgstr "Least recently updated"
 
@@ -8368,7 +8368,7 @@ msgid "Line Through"
 msgstr "Line Through"
 
 #: src/components/blog_editor/toolbars/components/LinkPopover.tsx:131
-#: src/components/common/LinkClicksTable.tsx:53
+#: src/components/common/LinkClicksTable.tsx:47
 #: src/components/email_builder/blocks/MjImageBlock.tsx:57
 msgid "Link"
 msgstr "Link"
@@ -8408,7 +8408,7 @@ msgid "Liquid block - Click to add MJML + Liquid content"
 msgstr "Liquid block - Click to add MJML + Liquid content"
 
 #: src/components/automations/AutomationCard.tsx:306
-#: src/components/automations/AutomationsTable.tsx:319
+#: src/components/automations/AutomationsTable.tsx:320
 #: src/components/automations/config/AddToListConfigForm.tsx:32
 #: src/components/automations/config/RemoveFromListConfigForm.tsx:26
 #: src/components/automations/config/TriggerConfigForm.tsx:75
@@ -8417,19 +8417,19 @@ msgstr "Liquid block - Click to add MJML + Liquid content"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:559
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:173
+#: src/components/deliverability/SuppressedTable.tsx:172
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:231
 #: src/components/web_analytics/tabs/DashboardTab.tsx:220
-#: src/pages/BroadcastsPage.tsx:1195
+#: src/pages/BroadcastsPage.tsx:1196
 #: src/pages/ContactsPage.tsx:415
 msgid "List"
 msgstr "List"
 
 #. placeholder {0}: listToDelete.name
-#: src/pages/ListsPage.tsx:224
+#: src/pages/ListsPage.tsx:225
 msgid "List \"{0}\" deleted successfully"
 msgstr "List \"{0}\" deleted successfully"
 
@@ -8565,17 +8565,17 @@ msgid "List:"
 msgstr "List:"
 
 #: src/components/analytics/NewContactsTable.tsx:73
-#: src/components/deliverability/SuppressedTable.tsx:225
+#: src/components/deliverability/SuppressedTable.tsx:224
 #: src/components/settings/PermissionsMatrix.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:395
 #: src/pages/ContactsPage.tsx:472
 #: src/pages/ContactsPage.tsx:625
-#: src/pages/ListsPage.tsx:329
+#: src/pages/ListsPage.tsx:330
 #: src/services/api/errors.ts:83
 msgid "Lists"
 msgstr "Lists"
 
-#: src/pages/ListsPage.tsx:263
+#: src/pages/ListsPage.tsx:264
 msgid "Lists refreshed"
 msgstr "Lists refreshed"
 
@@ -8584,11 +8584,11 @@ msgid "Lists write also grants contact writing. Subscribing an address through `
 msgstr "Lists write also grants contact writing. Subscribing an address through `/api/lists.subscribe` creates or overwrites that contact's whole record, with every field the request carries and without needing Contacts write — so anyone holding only Lists write can still rewrite contact data. It can also subscribe someone to a list that is not public. Read is not confined to list settings either: through /api/contactLists.* it lists the addresses of a list's members, which is why those two endpoints additionally require Contacts read."
 
 #: src/components/automations/AutomationCard.tsx:65
-#: src/components/automations/AutomationsTable.tsx:140
+#: src/components/automations/AutomationsTable.tsx:141
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
 #: src/layouts/WorkspaceLayout.tsx:312
-#: src/pages/AutomationsPage.tsx:388
+#: src/pages/AutomationsPage.tsx:399
 msgid "Live"
 msgstr "Live"
 
@@ -8601,7 +8601,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "LLM integration saved successfully"
 
-#: src/components/deliverability/SuppressedTable.tsx:328
+#: src/components/deliverability/SuppressedTable.tsx:327
 msgid "Load more"
 msgstr "Load more"
 
@@ -8630,7 +8630,7 @@ msgstr "Load the workspace record, which read or write both admit"
 msgid "Loaded the latest version of this template (v{0})."
 msgstr "Loaded the latest version of this template (v{0})."
 
-#: src/pages/AutomationsPage.tsx:457
+#: src/pages/AutomationsPage.tsx:468
 msgid "Loading automations..."
 msgstr "Loading automations..."
 
@@ -8675,11 +8675,11 @@ msgstr "Loading workflows..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:142
-#: src/pages/ListsPage.tsx:323
+#: src/pages/DeliverabilityPage.tsx:137
+#: src/pages/ListsPage.tsx:324
 #: src/pages/LogsPage.tsx:29
-#: src/pages/TemplatesPage.tsx:251
-#: src/pages/TransactionalNotificationsPage.tsx:471
+#: src/pages/TemplatesPage.tsx:260
+#: src/pages/TransactionalNotificationsPage.tsx:472
 msgid "Loading..."
 msgstr "Loading..."
 
@@ -8779,7 +8779,7 @@ msgstr "managed"
 
 #. placeholder {0}: integration.name
 #. placeholder {1}: integration.type
-#: src/pages/TransactionalNotificationsPage.tsx:140
+#: src/pages/TransactionalNotificationsPage.tsx:141
 msgid "Managed by {0} ({1} integration)"
 msgstr "Managed by {0} ({1} integration)"
 
@@ -8813,7 +8813,7 @@ msgstr "Mark the dates that explain a chart — a launch, a campaign, an outage 
 msgid "Marked as spam"
 msgstr "Marked as spam"
 
-#: src/pages/TemplatesPage.tsx:163
+#: src/pages/TemplatesPage.tsx:172
 msgid "Marketing"
 msgstr "Marketing"
 
@@ -8927,7 +8927,7 @@ msgstr "Mediums"
 msgid "Member removed successfully"
 msgstr "Member removed successfully"
 
-#: src/pages/BroadcastsPage.tsx:587
+#: src/pages/BroadcastsPage.tsx:588
 msgid "Message"
 msgstr "Message"
 
@@ -9031,7 +9031,7 @@ msgstr "Missing Tags"
 msgid "Missing workspace ID or template data."
 msgstr "Missing workspace ID or template data."
 
-#: src/components/deliverability/SuppressedTable.tsx:127
+#: src/components/deliverability/SuppressedTable.tsx:128
 msgid "Mixed"
 msgstr "Mixed"
 
@@ -9190,14 +9190,14 @@ msgstr "my-custom-class"
 msgid "my-tenant"
 msgstr "my-tenant"
 
-#: src/pages/BroadcastsPage.tsx:927
-#: src/pages/BroadcastsPage.tsx:996
-#: src/pages/BroadcastsPage.tsx:1037
+#: src/pages/BroadcastsPage.tsx:928
+#: src/pages/BroadcastsPage.tsx:997
+#: src/pages/BroadcastsPage.tsx:1038
 msgid "N/A"
 msgstr "N/A"
 
 #: src/components/analytics/NewContactsTable.tsx:158
-#: src/components/automations/AutomationsTable.tsx:280
+#: src/components/automations/AutomationsTable.tsx:281
 #: src/components/automations/UpsertAutomationDrawer.tsx:193
 #: src/components/blog/AuthorsTable.tsx:143
 #: src/components/blog/CategoryDrawer.tsx:130
@@ -9219,11 +9219,11 @@ msgstr "N/A"
 msgid "Name"
 msgstr "Name"
 
-#: src/pages/AutomationsPage.tsx:294
+#: src/pages/AutomationsPage.tsx:295
 msgid "Name (A to Z)"
 msgstr "Name (A to Z)"
 
-#: src/pages/AutomationsPage.tsx:295
+#: src/pages/AutomationsPage.tsx:296
 msgid "Name (Z to A)"
 msgstr "Name (Z to A)"
 
@@ -9302,7 +9302,7 @@ msgstr "New Window"
 msgid "New workspace"
 msgstr "New workspace"
 
-#: src/pages/AutomationsPage.tsx:293
+#: src/pages/AutomationsPage.tsx:294
 msgid "Newest first"
 msgstr "Newest first"
 
@@ -9314,7 +9314,7 @@ msgstr "Newest first"
 msgid "Next"
 msgstr "Next"
 
-#: src/pages/BroadcastsPage.tsx:550
+#: src/pages/BroadcastsPage.tsx:551
 msgid "Next Run"
 msgstr "Next Run"
 
@@ -9355,7 +9355,7 @@ msgstr "Next Run"
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:160
 #: src/components/web_analytics/filters/BackfillStatus.tsx:84
 #: src/components/web_analytics/filters/FilterTable.tsx:272
-#: src/pages/BroadcastsPage.tsx:809
+#: src/pages/BroadcastsPage.tsx:810
 msgid "No"
 msgstr "No"
 
@@ -9389,12 +9389,15 @@ msgstr "No attribution rules yet. Create the first one to start shaping your tra
 msgid "No audit entries match"
 msgstr "No audit entries match"
 
-#: src/components/automations/AutomationsTable.tsx:415
-#: src/pages/AutomationsPage.tsx:481
+#: src/components/automations/AutomationsTable.tsx:416
 msgid "No automations found"
 msgstr "No automations found"
 
-#: src/pages/AutomationsPage.tsx:462
+#: src/pages/AutomationsPage.tsx:492
+msgid "No automations match these filters"
+msgstr "No automations match these filters"
+
+#: src/pages/AutomationsPage.tsx:473
 msgid "No automations yet"
 msgstr "No automations yet"
 
@@ -9402,17 +9405,21 @@ msgstr "No automations yet"
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 
-#: src/components/common/MessageStatTiles.tsx:100
+#: src/components/common/MessageStatTiles.tsx:92
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "No bounce feedback yet - it appears once the sending provider reports it"
 
-#: src/pages/BroadcastsPage.tsx:1914
+#: src/pages/BroadcastsPage.tsx:1905
 msgid "No broadcasts found"
 msgstr "No broadcasts found"
 
+#: src/pages/BroadcastsPage.tsx:1901
+msgid "No broadcasts match these filters"
+msgstr "No broadcasts match these filters"
+
 #: src/pages/BroadcastsPage.tsx:1902
-msgid "No broadcasts match your filters"
-msgstr "No broadcasts match your filters"
+#~ msgid "No broadcasts match your filters"
+#~ msgstr "No broadcasts match your filters"
 
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:193
 #: src/components/web_analytics/tabs/DashboardTab.tsx:187
@@ -9430,13 +9437,13 @@ msgstr "No category"
 
 #. placeholder {0}: c.count
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:288
-#: src/pages/AutomationsPage.tsx:507
-#: src/pages/BroadcastsPage.tsx:1780
+#: src/pages/AutomationsPage.tsx:289
+#: src/pages/AutomationsPage.tsx:518
+#: src/pages/BroadcastsPage.tsx:1781
 msgid "No category ({0})"
 msgstr "No category ({0})"
 
-#: src/pages/ListsPage.tsx:282
+#: src/pages/ListsPage.tsx:283
 msgid "No category ({count})"
 msgstr "No category ({count})"
 
@@ -9457,7 +9464,7 @@ msgstr "No city data"
 msgid "No comparison"
 msgstr "No comparison"
 
-#: src/components/common/MessageStatTiles.tsx:101
+#: src/components/common/MessageStatTiles.tsx:93
 msgid "No complaint feedback yet - it appears once the sending provider reports it"
 msgstr "No complaint feedback yet - it appears once the sending provider reports it"
 
@@ -9505,7 +9512,7 @@ msgstr "No data returned"
 msgid "No default sender configured"
 msgstr "No default sender configured"
 
-#: src/components/common/MessageStatTiles.tsx:99
+#: src/components/common/MessageStatTiles.tsx:91
 msgid "No delivery feedback yet - it appears once the sending provider reports it"
 msgstr "No delivery feedback yet - it appears once the sending provider reports it"
 
@@ -9583,7 +9590,7 @@ msgstr "No items selected"
 msgid "No licence — Community"
 msgstr "No licence — Community"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:67
+#: src/components/automations/AutomationStatsDrawer.tsx:69
 msgid "No link clicks recorded for this step yet"
 msgstr "No link clicks recorded for this step yet"
 
@@ -9596,17 +9603,21 @@ msgstr "No link clicks recorded for this variation yet"
 #~ msgstr "No link clicks recorded yet"
 
 #: src/components/automations/AutomationCard.tsx:99
-#: src/components/automations/AutomationsTable.tsx:151
+#: src/components/automations/AutomationsTable.tsx:152
 msgid "No list"
 msgstr "No list"
 
-#: src/pages/ListsPage.tsx:547
+#: src/pages/ListsPage.tsx:554
 msgid "No lists found"
 msgstr "No lists found"
 
 #: src/pages/ListsPage.tsx:541
-msgid "No lists match your filters"
-msgstr "No lists match your filters"
+msgid "No lists match these filters"
+msgstr "No lists match these filters"
+
+#: src/pages/ListsPage.tsx:541
+#~ msgid "No lists match your filters"
+#~ msgstr "No lists match your filters"
 
 #: src/components/web_analytics/filters/TestFilterModal.tsx:162
 msgid "No match"
@@ -9620,8 +9631,8 @@ msgstr "No members found"
 msgid "No messages found"
 msgstr "No messages found"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:251
-#: src/components/automations/AutomationStatsDrawer.tsx:266
+#: src/components/automations/AutomationStatsDrawer.tsx:255
+#: src/components/automations/AutomationStatsDrawer.tsx:270
 msgid "No messages sent for this flow yet"
 msgstr "No messages sent for this flow yet"
 
@@ -9746,7 +9757,7 @@ msgid "No specific details provided."
 msgstr "No specific details provided."
 
 #: src/components/templates/TemplateSelectorInput.tsx:258
-#: src/pages/TemplatesPage.tsx:525
+#: src/pages/TemplatesPage.tsx:538
 msgid "No templates found"
 msgstr "No templates found"
 
@@ -9755,12 +9766,15 @@ msgstr "No templates found"
 msgid "No templates found for {0} category"
 msgstr "No templates found for {0} category"
 
-#: src/pages/TemplatesPage.tsx:556
+#: src/pages/TemplatesPage.tsx:569
 msgid "No templates found for category \"{selectedCategory}\""
 msgstr "No templates found for category \"{selectedCategory}\""
 
-#: src/pages/TemplatesPage.tsx:517
-#: src/pages/TemplatesPage.tsx:555
+#: src/pages/TemplatesPage.tsx:528
+msgid "No templates match these filters"
+msgstr "No templates match these filters"
+
+#: src/pages/TemplatesPage.tsx:568
 msgid "No templates match your search"
 msgstr "No templates match your search"
 
@@ -9776,12 +9790,12 @@ msgstr "No timeline events found for this contact"
 msgid "No traffic in the last 24 hours"
 msgstr "No traffic in the last 24 hours"
 
-#: src/pages/TransactionalNotificationsPage.tsx:566
+#: src/pages/TransactionalNotificationsPage.tsx:572
 msgid "No transactional notifications found"
 msgstr "No transactional notifications found"
 
 #: src/components/automations/AutomationCard.tsx:302
-#: src/components/automations/AutomationsTable.tsx:155
+#: src/components/automations/AutomationsTable.tsx:156
 msgid "No trigger configured"
 msgstr "No trigger configured"
 
@@ -9913,7 +9927,7 @@ msgstr "Not-mapped channels"
 msgid "Note: mj-raw components can only be placed directly in mj-body or mj-head, not inside mj-wrapper. Consider moving the mj-raw content outside the wrapper or converting it to appropriate MJML components."
 msgstr "Note: mj-raw components can only be placed directly in mj-body or mj-head, not inside mj-wrapper. Consider moving the mj-raw content outside the wrapper or converting it to appropriate MJML components."
 
-#: src/pages/TemplatesPage.tsx:405
+#: src/pages/TemplatesPage.tsx:414
 msgid "Note: The template will be hidden from your workspace but preserved to maintain the ability to preview previously sent broadcasts and messages that used this template."
 msgstr "Note: The template will be hidden from your workspace but preserved to maintain the ability to preview previously sent broadcasts and messages that used this template."
 
@@ -9933,7 +9947,7 @@ msgstr "Nothing has been recorded over the last 24 hours. Check that this snippe
 msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 msgstr "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 
-#: src/components/deliverability/SuppressedTable.tsx:106
+#: src/components/deliverability/SuppressedTable.tsx:107
 msgid "Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state."
 msgstr "Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state."
 
@@ -10026,7 +10040,7 @@ msgid "Occurred:"
 msgstr "Occurred:"
 
 #. placeholder {0}: described.tracked
-#: src/components/automations/AutomationStatsDrawer.tsx:136
+#: src/components/automations/AutomationStatsDrawer.tsx:140
 msgid "of {0} tracked"
 msgstr "of {0} tracked"
 
@@ -10087,7 +10101,7 @@ msgstr "Only an instance administrator can view or install the licence key."
 #~ msgid "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks are still included in the Clicks total above."
 #~ msgstr "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks are still included in the Clicks total above."
 
-#: src/components/common/LinkClicksTable.tsx:62
+#: src/components/common/LinkClicksTable.tsx:56
 msgid "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total."
 msgstr "Only clicks recorded since per-link tracking was enabled appear here; earlier clicks still count toward the variation's Clicks total."
 
@@ -10107,8 +10121,8 @@ msgstr "Only enroll contacts matching these conditions."
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 
-#: src/components/deliverability/SuppressedTable.tsx:164
-#: src/components/deliverability/SuppressedTable.tsx:268
+#: src/components/deliverability/SuppressedTable.tsx:163
+#: src/components/deliverability/SuppressedTable.tsx:267
 msgid "Only hard bounces can be re-enabled"
 msgstr "Only hard bounces can be re-enabled"
 
@@ -10202,18 +10216,18 @@ msgstr "Opened"
 #~ msgid "Opened the {section} section"
 #~ msgstr "Opened the {section} section"
 
-#: src/pages/BroadcastsPage.tsx:1322
+#: src/pages/BroadcastsPage.tsx:1323
 msgid "opens"
 msgstr "opens"
 
 #: src/components/analytics/EmailMetricsChart.tsx:281
 #: src/components/analytics/EmailMetricsChart.tsx:393
-#: src/components/automations/AutomationStatsDrawer.tsx:173
-#: src/components/common/MessageStatTiles.tsx:213
+#: src/components/automations/AutomationStatsDrawer.tsx:177
+#: src/components/common/MessageStatTiles.tsx:209
 #: src/components/contacts/TrackingConsent.tsx:28
 #: src/components/contacts/TrackingConsent.tsx:187
 #: src/components/contacts/TrackingConsent.tsx:191
-#: src/pages/BroadcastsPage.tsx:986
+#: src/pages/BroadcastsPage.tsx:987
 msgid "Opens"
 msgstr "Opens"
 
@@ -10257,7 +10271,7 @@ msgstr "Operation results:"
 msgid "Operations"
 msgstr "Operations"
 
-#: src/pages/TemplatesPage.tsx:166
+#: src/pages/TemplatesPage.tsx:175
 msgid "Opt-in"
 msgstr "Opt-in"
 
@@ -10309,7 +10323,7 @@ msgstr "OS"
 #: src/components/blog_editor/menus/suggestion/SlashPopoverContent.tsx:74
 #: src/components/settings/destinationThrottleHooks.ts:59
 #: src/components/settings/WebhooksSettings.tsx:353
-#: src/pages/TemplatesPage.tsx:170
+#: src/pages/TemplatesPage.tsx:179
 msgid "Other"
 msgstr "Other"
 
@@ -10458,24 +10472,24 @@ msgid "Pause Automation"
 msgstr "Pause Automation"
 
 #: src/components/automations/AutomationCard.tsx:233
-#: src/components/automations/AutomationsTable.tsx:235
+#: src/components/automations/AutomationsTable.tsx:236
 msgid "Pause automation?"
 msgstr "Pause automation?"
 
-#: src/pages/BroadcastsPage.tsx:753
+#: src/pages/BroadcastsPage.tsx:754
 msgid "Pause Broadcast"
 msgstr "Pause Broadcast"
 
-#: src/pages/BroadcastsPage.tsx:757
+#: src/pages/BroadcastsPage.tsx:758
 msgid "Pause broadcast?"
 msgstr "Pause broadcast?"
 
 #: src/components/automations/AutomationCard.tsx:67
-#: src/components/automations/AutomationsTable.tsx:142
-#: src/pages/AutomationsPage.tsx:389
-#: src/pages/BroadcastsPage.tsx:286
-#: src/pages/BroadcastsPage.tsx:531
-#: src/pages/BroadcastsPage.tsx:1248
+#: src/components/automations/AutomationsTable.tsx:143
+#: src/pages/AutomationsPage.tsx:400
+#: src/pages/BroadcastsPage.tsx:287
+#: src/pages/BroadcastsPage.tsx:532
+#: src/pages/BroadcastsPage.tsx:1249
 msgid "Paused"
 msgstr "Paused"
 
@@ -10491,7 +10505,7 @@ msgstr "Payload:"
 #: src/components/settings/WorkspaceMembers.tsx:123
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:85
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:245
-#: src/pages/BroadcastsPage.tsx:521
+#: src/pages/BroadcastsPage.tsx:522
 #: src/pages/ContactsPage.tsx:429
 msgid "Pending"
 msgstr "Pending"
@@ -10509,7 +10523,7 @@ msgstr "Pending invitations"
 msgid "Per destination"
 msgstr "Per destination"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:57
+#: src/components/automations/AutomationStatsDrawer.tsx:59
 #: src/components/broadcasts/BroadcastLinkStats.tsx:47
 msgid "Per-link click data is not available."
 msgstr "Per-link click data is not available."
@@ -10974,11 +10988,11 @@ msgstr "Preferred URL for this content (advanced)"
 msgid "Preparing backfill..."
 msgstr "Preparing backfill..."
 
-#: src/pages/BroadcastsPage.tsx:274
+#: src/pages/BroadcastsPage.tsx:275
 msgid "Preparing emails for delivery. Contacts are being added to the sending queue."
 msgstr "Preparing emails for delivery. Contacts are being added to the sending queue."
 
-#: src/pages/BroadcastsPage.tsx:276
+#: src/pages/BroadcastsPage.tsx:277
 msgid "Preparing..."
 msgstr "Preparing..."
 
@@ -10994,8 +11008,8 @@ msgstr "Press Enter to confirm, Escape to cancel"
 msgid "Press Enter, comma or space to add a tag. Tags are saved in lowercase."
 msgstr "Press Enter, comma or space to add a tag. Tags are saved in lowercase."
 
-#: src/pages/ListsPage.tsx:89
-#: src/pages/ListsPage.tsx:98
+#: src/pages/ListsPage.tsx:90
+#: src/pages/ListsPage.tsx:99
 msgid "preview"
 msgstr "preview"
 
@@ -11034,12 +11048,12 @@ msgstr "Preview Mode Required"
 msgid "Preview Results"
 msgstr "Preview Results"
 
-#: src/pages/TransactionalNotificationsPage.tsx:86
+#: src/pages/TransactionalNotificationsPage.tsx:87
 msgid "Preview template"
 msgstr "Preview template"
 
-#: src/pages/BroadcastsPage.tsx:1091
-#: src/pages/TemplatesPage.tsx:431
+#: src/pages/BroadcastsPage.tsx:1092
+#: src/pages/TemplatesPage.tsx:440
 msgid "Preview Template"
 msgstr "Preview Template"
 
@@ -11146,8 +11160,8 @@ msgstr "Priority is required"
 msgid "Priority:"
 msgstr "Priority:"
 
-#: src/pages/ListsPage.tsx:401
-#: src/pages/ListsPage.tsx:515
+#: src/pages/ListsPage.tsx:402
+#: src/pages/ListsPage.tsx:516
 msgid "Private"
 msgstr "Private"
 
@@ -11194,7 +11208,7 @@ msgstr "Processing paused"
 msgid "Processing was stopped before completion."
 msgstr "Processing was stopped before completion."
 
-#: src/pages/BroadcastsPage.tsx:571
+#: src/pages/BroadcastsPage.tsx:572
 msgid "Progress"
 msgstr "Progress"
 
@@ -11207,8 +11221,8 @@ msgid "Provider"
 msgstr "Provider"
 
 #: src/components/lists/ListDrawer.tsx:241
-#: src/pages/ListsPage.tsx:400
-#: src/pages/ListsPage.tsx:511
+#: src/pages/ListsPage.tsx:401
+#: src/pages/ListsPage.tsx:512
 msgid "Public"
 msgstr "Public"
 
@@ -11271,7 +11285,7 @@ msgstr "Push"
 #~ msgid "Querying {what}"
 #~ msgstr "Querying {what}"
 
-#: src/pages/BroadcastsPage.tsx:806
+#: src/pages/BroadcastsPage.tsx:807
 msgid "Queued emails will not be sent. In-flight sends will complete."
 msgstr "Queued emails will not be sent. In-flight sends will complete."
 
@@ -11307,9 +11321,9 @@ msgstr "Raw JSON"
 msgid "Raw Payload:"
 msgstr "Raw Payload:"
 
-#: src/components/deliverability/SuppressedTable.tsx:147
-#: src/components/deliverability/SuppressedTable.tsx:156
-#: src/components/deliverability/SuppressedTable.tsx:261
+#: src/components/deliverability/SuppressedTable.tsx:146
+#: src/components/deliverability/SuppressedTable.tsx:155
+#: src/components/deliverability/SuppressedTable.tsx:260
 msgid "Re-enable"
 msgstr "Re-enable"
 
@@ -11318,17 +11332,17 @@ msgstr "Re-enable"
 msgid "Re-enable {0}"
 msgstr "Re-enable {0}"
 
-#: src/components/deliverability/SuppressedTable.tsx:145
+#: src/components/deliverability/SuppressedTable.tsx:144
 msgid "Re-enable this contact?"
 msgstr "Re-enable this contact?"
 
 #. placeholder {0}: listIds.length
-#: src/components/deliverability/SuppressedTable.tsx:102
+#: src/components/deliverability/SuppressedTable.tsx:103
 msgid "Re-enabled on {done} of {0} lists. The others had changed in the meantime and were left as they are."
 msgstr "Re-enabled on {done} of {0} lists. The others had changed in the meantime and were left as they are."
 
-#: src/components/deliverability/SuppressedTable.tsx:163
-#: src/components/deliverability/SuppressedTable.tsx:267
+#: src/components/deliverability/SuppressedTable.tsx:162
+#: src/components/deliverability/SuppressedTable.tsx:266
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Re-enabling needs write access to lists and contacts"
 
@@ -11498,12 +11512,12 @@ msgstr "Ready to send"
 msgid "Ready to use"
 msgstr "Ready to use"
 
-#: src/components/deliverability/SuppressedTable.tsx:186
-#: src/components/deliverability/SuppressedTable.tsx:232
+#: src/components/deliverability/SuppressedTable.tsx:185
+#: src/components/deliverability/SuppressedTable.tsx:231
 msgid "Reason"
 msgstr "Reason"
 
-#: src/pages/BroadcastsPage.tsx:1253
+#: src/pages/BroadcastsPage.tsx:1254
 msgid "Reason:"
 msgstr "Reason:"
 
@@ -11527,7 +11541,7 @@ msgstr "Recent Failed Messages"
 msgid "Recent New Contacts"
 msgstr "Recent New Contacts"
 
-#: src/pages/AutomationsPage.tsx:296
+#: src/pages/AutomationsPage.tsx:297
 msgid "Recently updated"
 msgstr "Recently updated"
 
@@ -11556,11 +11570,11 @@ msgid "recipient@example.com"
 msgstr "recipient@example.com"
 
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:98
-#: src/pages/BroadcastsPage.tsx:1331
+#: src/pages/BroadcastsPage.tsx:1332
 msgid "Recommended"
 msgstr "Recommended"
 
-#: src/pages/BroadcastsPage.tsx:1329
+#: src/pages/BroadcastsPage.tsx:1330
 msgid "Recommended Winner"
 msgstr "Recommended Winner"
 
@@ -11640,11 +11654,11 @@ msgstr "Referrers"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:434
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:429
 #: src/pages/ContactsPage.tsx:1202
-#: src/pages/ListsPage.tsx:332
+#: src/pages/ListsPage.tsx:333
 msgid "Refresh"
 msgstr "Refresh"
 
-#: src/pages/BroadcastsPage.tsx:685
+#: src/pages/BroadcastsPage.tsx:686
 msgid "Refresh Broadcast"
 msgstr "Refresh Broadcast"
 
@@ -11835,7 +11849,7 @@ msgstr "Reply forwarding is set up. Inbound replies also require your domain's M
 msgid "Reply to"
 msgstr "Reply to"
 
-#: src/pages/BroadcastsPage.tsx:976
+#: src/pages/BroadcastsPage.tsx:977
 msgid "Reply To:"
 msgstr "Reply To:"
 
@@ -11937,7 +11951,7 @@ msgstr "Reset an integration sync task so it re-runs from the start"
 msgid "Reset formatting"
 msgstr "Reset formatting"
 
-#: src/pages/TemplatesPage.tsx:561
+#: src/pages/TemplatesPage.tsx:574
 msgid "reset the filter"
 msgstr "reset the filter"
 
@@ -12015,11 +12029,11 @@ msgstr "Resume"
 msgid "Resume a paused broadcast, continuing the send"
 msgstr "Resume a paused broadcast, continuing the send"
 
-#: src/pages/BroadcastsPage.tsx:775
+#: src/pages/BroadcastsPage.tsx:776
 msgid "Resume Broadcast"
 msgstr "Resume Broadcast"
 
-#: src/pages/BroadcastsPage.tsx:779
+#: src/pages/BroadcastsPage.tsx:780
 msgid "Resume broadcast?"
 msgstr "Resume broadcast?"
 
@@ -12047,11 +12061,11 @@ msgstr "Retention"
 msgid "Retry"
 msgstr "Retry"
 
-#: src/pages/BroadcastsPage.tsx:733
+#: src/pages/BroadcastsPage.tsx:734
 msgid "Retry the failed recipients?"
 msgstr "Retry the failed recipients?"
 
-#: src/pages/BroadcastsPage.tsx:729
+#: src/pages/BroadcastsPage.tsx:730
 msgid "Retry the recipients the provider refused"
 msgstr "Retry the recipients the provider refused"
 
@@ -12175,7 +12189,7 @@ msgstr "Run test"
 msgid "Run Test"
 msgstr "Run Test"
 
-#: src/pages/BroadcastsPage.tsx:523
+#: src/pages/BroadcastsPage.tsx:524
 msgid "Running"
 msgstr "Running"
 
@@ -12210,7 +12224,7 @@ msgstr "S3 secret key"
 msgid "Same Window"
 msgstr "Same Window"
 
-#: src/pages/BroadcastsPage.tsx:1306
+#: src/pages/BroadcastsPage.tsx:1307
 msgid "Sample Percentage"
 msgstr "Sample Percentage"
 
@@ -12332,9 +12346,9 @@ msgid "Schedule or immediately send a broadcast to its entire audience"
 msgstr "Schedule or immediately send a broadcast to its entire audience"
 
 #: src/components/blog/PostStatusTag.tsx:20
-#: src/pages/BroadcastsPage.tsx:268
-#: src/pages/BroadcastsPage.tsx:1222
-#: src/pages/BroadcastsPage.tsx:1763
+#: src/pages/BroadcastsPage.tsx:269
+#: src/pages/BroadcastsPage.tsx:1223
+#: src/pages/BroadcastsPage.tsx:1764
 msgid "Scheduled"
 msgstr "Scheduled"
 
@@ -12363,11 +12377,11 @@ msgstr "Screen width below which mobile layout is activated. Common values: 480p
 msgid "Search"
 msgstr "Search"
 
-#: src/pages/AutomationsPage.tsx:373
+#: src/pages/AutomationsPage.tsx:384
 msgid "Search automations"
 msgstr "Search automations"
 
-#: src/components/deliverability/SuppressedTable.tsx:282
+#: src/components/deliverability/SuppressedTable.tsx:281
 msgid "Search by email"
 msgstr "Search by email"
 
@@ -12376,8 +12390,8 @@ msgstr "Search by email"
 #~ msgid "Search by name"
 #~ msgstr "Search by name"
 
-#: src/pages/BroadcastsPage.tsx:1816
-#: src/pages/TemplatesPage.tsx:496
+#: src/pages/BroadcastsPage.tsx:1817
+#: src/pages/TemplatesPage.tsx:505
 msgid "Search by name or subject"
 msgstr "Search by name or subject"
 
@@ -12390,11 +12404,11 @@ msgstr "Search dimensions"
 msgid "Search Engine Indexing"
 msgstr "Search Engine Indexing"
 
-#: src/pages/ListsPage.tsx:365
+#: src/pages/ListsPage.tsx:366
 msgid "Search lists"
 msgstr "Search lists"
 
-#: src/pages/TransactionalNotificationsPage.tsx:512
+#: src/pages/TransactionalNotificationsPage.tsx:513
 msgid "Search notifications"
 msgstr "Search notifications"
 
@@ -12520,7 +12534,7 @@ msgstr "Segment tree reset"
 
 #: src/components/contacts/SegmentsFilter.tsx:230
 #: src/components/settings/PermissionsMatrix.tsx:144
-#: src/pages/BroadcastsPage.tsx:1176
+#: src/pages/BroadcastsPage.tsx:1177
 #: src/pages/ContactsPage.tsx:473
 #: src/pages/ContactsPage.tsx:706
 #: src/services/api/errors.ts:93
@@ -12534,7 +12548,7 @@ msgstr "Segments"
 #: src/components/settings/BlogSettings.tsx:376
 #: src/components/templates/TemplateSelectorInput.tsx:238
 #: src/components/web_analytics/explore/ExploreTemplates.tsx:153
-#: src/pages/BroadcastsPage.tsx:1134
+#: src/pages/BroadcastsPage.tsx:1135
 msgid "Select"
 msgstr "Select"
 
@@ -12843,7 +12857,7 @@ msgstr "Select which list to remove the contact from"
 msgid "Select which segment this trigger applies to"
 msgstr "Select which segment this trigger applies to"
 
-#: src/pages/BroadcastsPage.tsx:1123
+#: src/pages/BroadcastsPage.tsx:1124
 msgid "Select Winner"
 msgstr "Select Winner"
 
@@ -12860,7 +12874,7 @@ msgstr "Select your storage provider to pre-fill the configuration:"
 msgid "Selected dimensions, in order:"
 msgstr "Selected dimensions, in order:"
 
-#: src/pages/BroadcastsPage.tsx:1340
+#: src/pages/BroadcastsPage.tsx:1341
 msgid "Selected Winner"
 msgstr "Selected Winner"
 
@@ -12923,7 +12937,7 @@ msgstr "Send Magic Code"
 msgid "Send Now"
 msgstr "Send Now"
 
-#: src/pages/BroadcastsPage.tsx:853
+#: src/pages/BroadcastsPage.tsx:854
 msgid "Send or Schedule"
 msgstr "Send or Schedule"
 
@@ -12941,8 +12955,8 @@ msgstr "Send Test"
 #: src/components/settings/Integrations.tsx:2844
 #: src/components/templates/SendTemplateModal.tsx:263
 #: src/components/templates/SendTemplateModal.tsx:277
-#: src/pages/BroadcastsPage.tsx:170
-#: src/pages/TemplatesPage.tsx:421
+#: src/pages/BroadcastsPage.tsx:171
+#: src/pages/TemplatesPage.tsx:430
 msgid "Send Test Email"
 msgstr "Send Test Email"
 
@@ -12950,13 +12964,13 @@ msgstr "Send Test Email"
 msgid "Send transactional notifications using SMTP bridge. Perfect for integrating with existing email systems or applications that support SMTP."
 msgstr "Send transactional notifications using SMTP bridge. Perfect for integrating with existing email systems or applications that support SMTP."
 
-#: src/components/automations/AutomationsTable.tsx:330
+#: src/components/automations/AutomationsTable.tsx:331
 #: src/components/automations/config/EmailConfigForm.tsx:155
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:935
 #: src/components/templates/CreateTemplateDrawer.tsx:986
 #: src/components/templates/SendTemplateModal.tsx:303
-#: src/pages/BroadcastsPage.tsx:1804
-#: src/pages/TemplatesPage.tsx:294
+#: src/pages/BroadcastsPage.tsx:1805
+#: src/pages/TemplatesPage.tsx:303
 msgid "Sender"
 msgstr "Sender"
 
@@ -12975,12 +12989,12 @@ msgstr "Sender Name"
 msgid "Senders"
 msgstr "Senders"
 
-#: src/pages/BroadcastsPage.tsx:1764
+#: src/pages/BroadcastsPage.tsx:1765
 msgid "Sending"
 msgstr "Sending"
 
 #. placeholder {0}: verdict.remaining.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:315
+#: src/pages/BroadcastsPage.tsx:316
 msgid "Sending {0} remaining"
 msgstr "Sending {0} remaining"
 
@@ -12988,7 +13002,7 @@ msgstr "Sending {0} remaining"
 msgid "Sending emails..."
 msgstr "Sending emails..."
 
-#: src/pages/BroadcastsPage.tsx:283
+#: src/pages/BroadcastsPage.tsx:284
 msgid "Sending has been paused. You can resume at any time."
 msgstr "Sending has been paused. You can resume at any time."
 
@@ -13000,7 +13014,7 @@ msgstr "Sending test webhook..."
 msgid "Sending through this integration is unaffected, and a tenant that already exists keeps being used. Switching isolation on needs a licence."
 msgstr "Sending through this integration is unaffected, and a tenant that already exists keeps being used. Switching isolation on needs a licence."
 
-#: src/components/settings/DestinationSlowdowns.tsx:66
+#: src/components/settings/DestinationSlowdowns.tsx:67
 msgid "Sending to {label} returns to its normal limit now."
 msgstr "Sending to {label} returns to its normal limit now."
 
@@ -13018,14 +13032,14 @@ msgstr "sent"
 
 #: src/components/analytics/EmailMetricsChart.tsx:279
 #: src/components/analytics/EmailMetricsChart.tsx:334
-#: src/components/automations/AutomationStatsDrawer.tsx:165
-#: src/components/common/MessageStatTiles.tsx:140
+#: src/components/automations/AutomationStatsDrawer.tsx:169
+#: src/components/common/MessageStatTiles.tsx:136
 #: src/components/messages/MessageHistoryTab.tsx:99
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
-#: src/pages/BroadcastsPage.tsx:1765
-#: src/pages/DeliverabilityPage.tsx:114
-#: src/pages/TransactionalNotificationsPage.tsx:218
+#: src/pages/BroadcastsPage.tsx:1766
+#: src/pages/DeliverabilityPage.tsx:109
+#: src/pages/TransactionalNotificationsPage.tsx:219
 msgid "Sent"
 msgstr "Sent"
 
@@ -13303,7 +13317,7 @@ msgstr "Show"
 msgid "Show Controls"
 msgstr "Show Controls"
 
-#: src/pages/BroadcastsPage.tsx:898
+#: src/pages/BroadcastsPage.tsx:899
 msgid "Show Details"
 msgstr "Show Details"
 
@@ -13324,7 +13338,7 @@ msgstr "Show More ({0} remaining)"
 #~ msgid "Showing the top 200 links by total clicks."
 #~ msgstr "Showing the top 200 links by total clicks."
 
-#: src/components/common/LinkClicksTable.tsx:170
+#: src/components/common/LinkClicksTable.tsx:166
 msgid "Showing the top 200 links by unique clicks."
 msgstr "Showing the top 200 links by unique clicks."
 
@@ -13505,15 +13519,15 @@ msgstr "SMTP Port"
 msgid "SMTP port is required"
 msgstr "SMTP port is required"
 
-#: src/components/common/MessageStatTiles.tsx:94
+#: src/components/common/MessageStatTiles.tsx:86
 msgid "SMTP provider doesn't support bounce webhooks, so bounce status cannot be tracked"
 msgstr "SMTP provider doesn't support bounce webhooks, so bounce status cannot be tracked"
 
-#: src/components/common/MessageStatTiles.tsx:95
+#: src/components/common/MessageStatTiles.tsx:87
 msgid "SMTP provider doesn't support complaint webhooks, so spam complaints cannot be tracked"
 msgstr "SMTP provider doesn't support complaint webhooks, so spam complaints cannot be tracked"
 
-#: src/components/common/MessageStatTiles.tsx:93
+#: src/components/common/MessageStatTiles.tsx:85
 msgid "SMTP provider doesn't support delivery webhooks, so delivery status cannot be tracked"
 msgstr "SMTP provider doesn't support delivery webhooks, so delivery status cannot be tracked"
 
@@ -13571,7 +13585,7 @@ msgstr "Social Share Title"
 #~ msgid "Soft bounce rate"
 #~ msgstr "Soft bounce rate"
 
-#: src/pages/DeliverabilityPage.tsx:128
+#: src/pages/DeliverabilityPage.tsx:123
 msgid "Soft bounces"
 msgstr "Soft bounces"
 
@@ -13696,7 +13710,7 @@ msgstr "Start writing..."
 msgid "started"
 msgstr "started"
 
-#: src/pages/BroadcastsPage.tsx:1236
+#: src/pages/BroadcastsPage.tsx:1237
 msgid "Started"
 msgstr "Started"
 
@@ -13714,30 +13728,30 @@ msgstr "STARTTLS required"
 msgid "State"
 msgstr "State"
 
-#: src/components/automations/AutomationsTable.tsx:192
-#: src/components/automations/AutomationsTable.tsx:196
+#: src/components/automations/AutomationsTable.tsx:193
+#: src/components/automations/AutomationsTable.tsx:197
 msgid "Stats"
 msgstr "Stats"
 
 #. placeholder {0}: automation?.name || ''
-#: src/components/automations/AutomationStatsDrawer.tsx:225
+#: src/components/automations/AutomationStatsDrawer.tsx:229
 msgid "Stats — {0}"
 msgstr "Stats — {0}"
 
-#: src/components/automations/AutomationsTable.tsx:305
+#: src/components/automations/AutomationsTable.tsx:306
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:218
+#: src/components/deliverability/SuppressedTable.tsx:178
+#: src/components/deliverability/SuppressedTable.tsx:217
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:82
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:378
-#: src/pages/AutomationsPage.tsx:298
-#: src/pages/AutomationsPage.tsx:382
-#: src/pages/BroadcastsPage.tsx:544
+#: src/pages/AutomationsPage.tsx:299
+#: src/pages/AutomationsPage.tsx:393
+#: src/pages/BroadcastsPage.tsx:545
 msgid "Status"
 msgstr "Status"
 
@@ -13802,8 +13816,8 @@ msgstr "Style Attributes"
 
 #: src/components/templates/TemplatePreviewDrawer.tsx:325
 #: src/components/templates/TemplateTranslationsTab.tsx:226
-#: src/pages/BroadcastsPage.tsx:956
-#: src/pages/TemplatesPage.tsx:301
+#: src/pages/BroadcastsPage.tsx:957
+#: src/pages/TemplatesPage.tsx:310
 msgid "Subject"
 msgstr "Subject"
 
@@ -13963,7 +13977,7 @@ msgstr "Supported Languages"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Supports reply_to, cc, bcc, and attachments"
 
-#: src/pages/DeliverabilityPage.tsx:227
+#: src/pages/DeliverabilityPage.tsx:222
 msgid "Suppressed contacts"
 msgstr "Suppressed contacts"
 
@@ -13988,7 +14002,7 @@ msgstr "System Settings"
 msgid "System SMTP"
 msgstr "System SMTP"
 
-#: src/pages/AutomationsPage.tsx:442
+#: src/pages/AutomationsPage.tsx:453
 msgid "Table"
 msgstr "Table"
 
@@ -14003,11 +14017,11 @@ msgstr "Table of Contents"
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:346
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:137
 #: src/components/web_analytics/filters/FilterTable.tsx:252
-#: src/pages/AutomationsPage.tsx:409
-#: src/pages/BroadcastsPage.tsx:1789
-#: src/pages/ListsPage.tsx:383
-#: src/pages/TemplatesPage.tsx:483
-#: src/pages/TransactionalNotificationsPage.tsx:521
+#: src/pages/AutomationsPage.tsx:420
+#: src/pages/BroadcastsPage.tsx:1790
+#: src/pages/ListsPage.tsx:384
+#: src/pages/TemplatesPage.tsx:492
+#: src/pages/TransactionalNotificationsPage.tsx:522
 msgid "Tags"
 msgstr "Tags"
 
@@ -14033,11 +14047,11 @@ msgstr "Target ID"
 msgid "Target list:"
 msgstr "Target list:"
 
-#: src/pages/BroadcastsPage.tsx:637
+#: src/pages/BroadcastsPage.tsx:638
 msgid "Task Status"
 msgstr "Task Status"
 
-#: src/pages/BroadcastsPage.tsx:606
+#: src/pages/BroadcastsPage.tsx:607
 msgid "Task type:"
 msgstr "Task type:"
 
@@ -14066,9 +14080,9 @@ msgstr "template"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:922
 #: src/components/messages/MessageHistoryTable.tsx:148
 #: src/components/messages/MessageHistoryTable.tsx:234
-#: src/pages/BroadcastsPage.tsx:951
-#: src/pages/BroadcastsPage.tsx:953
-#: src/pages/TemplatesPage.tsx:256
+#: src/pages/BroadcastsPage.tsx:952
+#: src/pages/BroadcastsPage.tsx:954
+#: src/pages/TemplatesPage.tsx:265
 msgid "Template"
 msgstr "Template"
 
@@ -14112,7 +14126,7 @@ msgstr "Template Data"
 msgid "Template Data & Liquid Templating"
 msgstr "Template Data & Liquid Templating"
 
-#: src/pages/TemplatesPage.tsx:202
+#: src/pages/TemplatesPage.tsx:211
 msgid "Template deleted successfully"
 msgstr "Template deleted successfully"
 
@@ -14185,7 +14199,7 @@ msgstr "Template:"
 
 #: src/components/settings/PermissionsMatrix.tsx:135
 #: src/layouts/WorkspaceLayout.tsx:253
-#: src/pages/TemplatesPage.tsx:449
+#: src/pages/TemplatesPage.tsx:458
 #: src/services/api/errors.ts:84
 msgid "Templates"
 msgstr "Templates"
@@ -14219,7 +14233,7 @@ msgstr "Terms"
 #: src/components/settings/Integrations.tsx:410
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:104
 #: src/components/web_analytics/tabs/FiltersTab.tsx:127
-#: src/pages/TransactionalNotificationsPage.tsx:193
+#: src/pages/TransactionalNotificationsPage.tsx:194
 msgid "Test"
 msgstr "Test"
 
@@ -14227,7 +14241,7 @@ msgstr "Test"
 msgid "Test all rules"
 msgstr "Test all rules"
 
-#: src/pages/BroadcastsPage.tsx:380
+#: src/pages/BroadcastsPage.tsx:381
 msgid "Test Completed"
 msgstr "Test Completed"
 
@@ -14385,12 +14399,12 @@ msgid "The API endpoint has changed. After restart, the console will be availabl
 msgstr "The API endpoint has changed. After restart, the console will be available at:"
 
 #: src/components/automations/AutomationCard.tsx:210
-#: src/components/automations/AutomationsTable.tsx:222
+#: src/components/automations/AutomationsTable.tsx:223
 msgid "The automation will start processing contacts that match the trigger."
 msgstr "The automation will start processing contacts that match the trigger."
 
 #: src/components/automations/AutomationCard.tsx:234
-#: src/components/automations/AutomationsTable.tsx:236
+#: src/components/automations/AutomationsTable.tsx:237
 msgid "The automation will stop processing new contacts."
 msgstr "The automation will stop processing new contacts."
 
@@ -14398,11 +14412,11 @@ msgstr "The automation will stop processing new contacts."
 msgid "The best-performing combination could not be loaded."
 msgstr "The best-performing combination could not be loaded."
 
-#: src/pages/BroadcastsPage.tsx:780
+#: src/pages/BroadcastsPage.tsx:781
 msgid "The broadcast will continue sending from where it was paused."
 msgstr "The broadcast will continue sending from where it was paused."
 
-#: src/pages/BroadcastsPage.tsx:758
+#: src/pages/BroadcastsPage.tsx:759
 msgid "The broadcast will stop sending and can be resumed later."
 msgstr "The broadcast will stop sending and can be resumed later."
 
@@ -14484,15 +14498,15 @@ msgstr "The last backfill failed"
 msgid "The licence covers this whole deployment rather than this workspace. Ask the person who runs this Notifuse instance."
 msgstr "The licence covers this whole deployment rather than this workspace. Ask the person who runs this Notifuse instance."
 
-#: src/pages/ListsPage.tsx:198
+#: src/pages/ListsPage.tsx:199
 msgid "The list \"{listName}\" can't be deleted while the live automation \"{automationName}\" uses it. Pause it first, or change it to stop using the list."
 msgstr "The list \"{listName}\" can't be deleted while the live automation \"{automationName}\" uses it. Pause it first, or change it to stop using the list."
 
-#: src/pages/ListsPage.tsx:202
+#: src/pages/ListsPage.tsx:203
 msgid "The list \"{listName}\" can't be deleted while the live automations \"{first}\" and \"{second}\" use it. Pause them first, or change them to stop using the list."
 msgstr "The list \"{listName}\" can't be deleted while the live automations \"{first}\" and \"{second}\" use it. Pause them first, or change them to stop using the list."
 
-#: src/pages/ListsPage.tsx:205
+#: src/pages/ListsPage.tsx:206
 msgid "The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\" and \"{third}\" use it. Pause them first, or change them to stop using the list."
 msgstr "The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\" and \"{third}\" use it. Pause them first, or change them to stop using the list."
 
@@ -14529,7 +14543,7 @@ msgid "The primary language for template content. Translations are stored for ot
 msgstr "The primary language for template content. Translations are stored for other languages."
 
 #. placeholder {0}: verdict.failed.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:323
+#: src/pages/BroadcastsPage.tsx:324
 msgid "The provider refused {0} recipients and every retry was used up. Open the logs to see why, then retry them."
 msgstr "The provider refused {0} recipients and every retry was used up. Open the logs to see why, then retry them."
 
@@ -14658,7 +14672,7 @@ msgstr "These contacts will be subscribed to the selected list (status: active).
 msgid "These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign."
 msgstr "These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign."
 
-#: src/pages/BroadcastsPage.tsx:734
+#: src/pages/BroadcastsPage.tsx:735
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 
@@ -14666,7 +14680,7 @@ msgstr "They will be sent the same email again. Fix whatever the provider object
 msgid "They will receive emails again on the lists you leave ticked."
 msgstr "They will receive emails again on the lists you leave ticked."
 
-#: src/components/deliverability/SuppressedTable.tsx:146
+#: src/components/deliverability/SuppressedTable.tsx:145
 msgid "They will receive emails on this list again."
 msgstr "They will receive emails on this list again."
 
@@ -14679,7 +14693,7 @@ msgid "This account is already linked to a different single sign-on identity."
 msgstr "This account is already linked to a different single sign-on identity."
 
 #: src/components/automations/AutomationCard.tsx:153
-#: src/components/automations/AutomationsTable.tsx:253
+#: src/components/automations/AutomationsTable.tsx:254
 #: src/components/blog/DeletePostModal.tsx:36
 #: src/components/contacts/DeleteContactModal.tsx:54
 #: src/components/settings/DeleteWorkspace.tsx:45
@@ -14692,11 +14706,11 @@ msgstr "This account is already linked to a different single sign-on identity."
 msgid "This action cannot be undone."
 msgstr "This action cannot be undone."
 
-#: src/pages/BroadcastsPage.tsx:1982
+#: src/pages/BroadcastsPage.tsx:1973
 msgid "This action cannot be undone. To confirm, please enter the broadcast ID:"
 msgstr "This action cannot be undone. To confirm, please enter the broadcast ID:"
 
-#: src/pages/ListsPage.tsx:585
+#: src/pages/ListsPage.tsx:592
 msgid "This action cannot be undone. To confirm, please enter the list ID:"
 msgstr "This action cannot be undone. To confirm, please enter the list ID:"
 
@@ -14722,7 +14736,7 @@ msgstr "This appears in browser tabs when viewing the email in a web browser and
 msgid "This audit entry could not be found"
 msgstr "This audit entry could not be found"
 
-#: src/pages/BroadcastsPage.tsx:357
+#: src/pages/BroadcastsPage.tsx:358
 msgid "This broadcast failed due to an error. Check the logs for details."
 msgstr "This broadcast failed due to an error. Check the logs for details."
 
@@ -14730,11 +14744,11 @@ msgstr "This broadcast failed due to an error. Check the logs for details."
 msgid "This broadcast has no UTM campaign, so its website traffic can't be identified"
 msgstr "This broadcast has no UTM campaign, so its website traffic can't be identified"
 
-#: src/pages/BroadcastsPage.tsx:258
+#: src/pages/BroadcastsPage.tsx:259
 msgid "This broadcast is a draft and has not been scheduled or sent yet."
 msgstr "This broadcast is a draft and has not been scheduled or sent yet."
 
-#: src/pages/BroadcastsPage.tsx:266
+#: src/pages/BroadcastsPage.tsx:267
 msgid "This broadcast is scheduled and will start sending at the specified time."
 msgstr "This broadcast is scheduled and will start sending at the specified time."
 
@@ -14742,11 +14756,11 @@ msgstr "This broadcast is scheduled and will start sending at the specified time
 msgid "This broadcast sets a fixed UTM content, so its variations can't be told apart in web analytics"
 msgstr "This broadcast sets a fixed UTM content, so its variations can't be told apart in web analytics"
 
-#: src/pages/BroadcastsPage.tsx:349
+#: src/pages/BroadcastsPage.tsx:350
 msgid "This broadcast was cancelled before completion."
 msgstr "This broadcast was cancelled before completion."
 
-#: src/pages/TransactionalNotificationsPage.tsx:163
+#: src/pages/TransactionalNotificationsPage.tsx:164
 msgid "This cannot be undone."
 msgstr "This cannot be undone."
 
@@ -14892,7 +14906,7 @@ msgstr "This segment uses relative date filters and will be automatically recomp
 msgid "This template is already used in another variation"
 msgstr "This template is already used in another variation"
 
-#: src/pages/TemplatesPage.tsx:387
+#: src/pages/TemplatesPage.tsx:396
 msgid "This template is managed by an integration and cannot be deleted"
 msgstr "This template is managed by an integration and cannot be deleted"
 
@@ -15234,7 +15248,7 @@ msgstr "Tooltip text"
 msgid "Top"
 msgstr "Top"
 
-#: src/pages/DeliverabilityPage.tsx:204
+#: src/pages/DeliverabilityPage.tsx:199
 msgid "Top bounce reasons"
 msgstr "Top bounce reasons"
 
@@ -15294,7 +15308,7 @@ msgstr "Total {total} posts"
 msgid "Total attachments size exceeds 10MB limit"
 msgstr "Total attachments size exceeds 10MB limit"
 
-#: src/components/common/LinkClicksTable.tsx:149
+#: src/components/common/LinkClicksTable.tsx:143
 msgid "Total clicks"
 msgstr "Total clicks"
 
@@ -15358,7 +15372,7 @@ msgstr "Traffic no filter rule has classified"
 #: src/components/settings/PermissionsMatrix.tsx:137
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:413
 #: src/layouts/WorkspaceLayout.tsx:442
-#: src/pages/TemplatesPage.tsx:164
+#: src/pages/TemplatesPage.tsx:173
 #: src/services/api/errors.ts:86
 msgid "Transactional"
 msgstr "Transactional"
@@ -15375,11 +15389,11 @@ msgstr "Transactional ID"
 msgid "Transactional notification definitions and every path that actually sends an email through the workspace's provider credentials."
 msgstr "Transactional notification definitions and every path that actually sends an email through the workspace's provider credentials."
 
-#: src/pages/TransactionalNotificationsPage.tsx:438
+#: src/pages/TransactionalNotificationsPage.tsx:439
 msgid "Transactional notification deleted successfully"
 msgstr "Transactional notification deleted successfully"
 
-#: src/pages/TransactionalNotificationsPage.tsx:477
+#: src/pages/TransactionalNotificationsPage.tsx:478
 msgid "Transactional Notifications"
 msgstr "Transactional Notifications"
 
@@ -15402,7 +15416,7 @@ msgstr "Trial"
 
 #: src/components/automations/AddNodeButton.tsx:76
 #: src/components/automations/AutomationCard.tsx:294
-#: src/components/automations/AutomationsTable.tsx:312
+#: src/components/automations/AutomationsTable.tsx:313
 #: src/components/automations/nodes/StatNode.tsx:82
 #: src/components/automations/nodes/TriggerNode.tsx:60
 msgid "Trigger"
@@ -15417,10 +15431,14 @@ msgid "Trigger on specific field changes"
 msgstr "Trigger on specific field changes"
 
 #: src/pages/BroadcastsPage.tsx:1905
-msgid "Try adjusting your search or status filter"
-msgstr "Try adjusting your search or status filter"
+#~ msgid "Try adjusting your search or status filter"
+#~ msgstr "Try adjusting your search or status filter"
 
-#: src/pages/TemplatesPage.tsx:559
+#: src/components/common/FilteredEmpty.tsx:25
+msgid "Try changing or clearing the filters."
+msgstr "Try changing or clearing the filters."
+
+#: src/pages/TemplatesPage.tsx:572
 msgid "Try selecting a different category or"
 msgstr "Try selecting a different category or"
 
@@ -15508,7 +15526,7 @@ msgstr "Undo"
 msgid "Undo (Ctrl+Z)"
 msgstr "Undo (Ctrl+Z)"
 
-#: src/components/common/LinkClicksTable.tsx:102
+#: src/components/common/LinkClicksTable.tsx:96
 msgid "Unique clicks"
 msgstr "Unique clicks"
 
@@ -15516,7 +15534,7 @@ msgstr "Unique clicks"
 #~ msgid "Unique clicks ÷ emails sent."
 #~ msgstr "Unique clicks ÷ emails sent."
 
-#: src/components/common/LinkClicksTable.tsx:133
+#: src/components/common/LinkClicksTable.tsx:127
 msgid "Unique clicks ÷ recipients of this variation whose clicks were tracked."
 msgstr "Unique clicks ÷ recipients of this variation whose clicks were tracked."
 
@@ -15528,7 +15546,7 @@ msgstr "Unique clicks ÷ recipients of this variation whose clicks were tracked.
 #~ msgid "Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to the campaign's total number of clickers."
 #~ msgstr "Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to the campaign's total number of clickers."
 
-#: src/components/common/LinkClicksTable.tsx:59
+#: src/components/common/LinkClicksTable.tsx:53
 msgid "Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers."
 msgstr "Unique clicks counts each recipient once per link — someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers."
 
@@ -15539,8 +15557,8 @@ msgstr "Unique clicks counts each recipient once per link — someone who clicks
 #: src/components/contacts/TrackingConsent.tsx:49
 #: src/components/timeline/ContactTimeline.tsx:1033
 #: src/components/web_analytics/LiveSessionMap.tsx:49
-#: src/pages/BroadcastsPage.tsx:1334
-#: src/pages/BroadcastsPage.tsx:1345
+#: src/pages/BroadcastsPage.tsx:1335
+#: src/pages/BroadcastsPage.tsx:1346
 msgid "Unknown"
 msgstr "Unknown"
 
@@ -15556,7 +15574,7 @@ msgstr "Unknown error"
 
 #: src/components/automations/nodes/AddToListNode.tsx:57
 #: src/components/automations/nodes/RemoveFromListNode.tsx:54
-#: src/pages/BroadcastsPage.tsx:1198
+#: src/pages/BroadcastsPage.tsx:1199
 msgid "Unknown list"
 msgstr "Unknown list"
 
@@ -15568,7 +15586,7 @@ msgstr "Unknown List"
 msgid "Unknown page"
 msgstr "Unknown page"
 
-#: src/pages/BroadcastsPage.tsx:1186
+#: src/pages/BroadcastsPage.tsx:1187
 msgid "Unknown segment"
 msgstr "Unknown segment"
 
@@ -15617,12 +15635,12 @@ msgid "Unsub"
 msgstr "Unsub"
 
 #: src/components/analytics/EmailMetricsChart.tsx:506
-#: src/components/automations/AutomationStatsDrawer.tsx:214
-#: src/components/common/MessageStatTiles.tsx:391
+#: src/components/automations/AutomationStatsDrawer.tsx:218
+#: src/components/common/MessageStatTiles.tsx:387
 msgid "Unsub."
 msgstr "Unsub."
 
-#: src/pages/TemplatesPage.tsx:167
+#: src/pages/TemplatesPage.tsx:176
 msgid "Unsubscribe"
 msgstr "Unsubscribe"
 
@@ -15642,14 +15660,14 @@ msgstr "Unsubscribe from list"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:125
+#: src/components/deliverability/SuppressedTable.tsx:126
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:237
+#: src/pages/DeliverabilityPage.tsx:232
 msgid "Unsubscribed"
 msgstr "Unsubscribed"
 
@@ -15662,7 +15680,7 @@ msgstr "Unsubscribed from list"
 msgid "Unsubscribes"
 msgstr "Unsubscribes"
 
-#: src/pages/BroadcastsPage.tsx:925
+#: src/pages/BroadcastsPage.tsx:926
 msgid "Untitled"
 msgstr "Untitled"
 
@@ -15708,7 +15726,7 @@ msgid "updated"
 msgstr "updated"
 
 #: src/components/automations/AutomationCard.tsx:310
-#: src/components/automations/AutomationsTable.tsx:386
+#: src/components/automations/AutomationsTable.tsx:387
 #: src/components/automations/config/TriggerConfigForm.tsx:69
 #: src/components/blog/PostsTable.tsx:290
 msgid "Updated"
@@ -15765,7 +15783,7 @@ msgstr "URL"
 #~ msgid "URL copied to clipboard"
 #~ msgstr "URL copied to clipboard"
 
-#: src/components/common/LinkClicksTable.tsx:42
+#: src/components/common/LinkClicksTable.tsx:36
 #: src/components/file_manager/fileManager.tsx:907
 msgid "URL copied to clipboard."
 msgstr "URL copied to clipboard."
@@ -15927,7 +15945,7 @@ msgstr "UTM"
 msgid "UTM campaign"
 msgstr "UTM campaign"
 
-#: src/pages/BroadcastsPage.tsx:1283
+#: src/pages/BroadcastsPage.tsx:1284
 msgid "UTM Campaign"
 msgstr "UTM Campaign"
 
@@ -15939,7 +15957,7 @@ msgstr "UTM campaigns"
 msgid "UTM content"
 msgstr "UTM content"
 
-#: src/pages/BroadcastsPage.tsx:1295
+#: src/pages/BroadcastsPage.tsx:1296
 msgid "UTM Content"
 msgstr "UTM Content"
 
@@ -15947,7 +15965,7 @@ msgstr "UTM Content"
 msgid "UTM medium"
 msgstr "UTM medium"
 
-#: src/pages/BroadcastsPage.tsx:1277
+#: src/pages/BroadcastsPage.tsx:1278
 msgid "UTM Medium"
 msgstr "UTM Medium"
 
@@ -15955,11 +15973,11 @@ msgstr "UTM Medium"
 msgid "UTM source"
 msgstr "UTM source"
 
-#: src/pages/BroadcastsPage.tsx:1271
+#: src/pages/BroadcastsPage.tsx:1272
 msgid "UTM Source"
 msgstr "UTM Source"
 
-#: src/pages/BroadcastsPage.tsx:1289
+#: src/pages/BroadcastsPage.tsx:1290
 msgid "UTM Term"
 msgstr "UTM Term"
 
@@ -15996,7 +16014,7 @@ msgid "Variant name"
 msgstr "Variant name"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:806
-#: src/pages/BroadcastsPage.tsx:907
+#: src/pages/BroadcastsPage.tsx:908
 msgid "Variations"
 msgstr "Variations"
 
@@ -16094,8 +16112,8 @@ msgstr "View website"
 #~ msgid "Views"
 #~ msgstr "Views"
 
-#: src/pages/ListsPage.tsx:394
-#: src/pages/ListsPage.tsx:508
+#: src/pages/ListsPage.tsx:395
+#: src/pages/ListsPage.tsx:509
 msgid "Visibility"
 msgstr "Visibility"
 
@@ -16156,7 +16174,7 @@ msgstr "We'll automatically detect and use your website's favicon"
 #: src/components/settings/WebAnalyticsSettings.tsx:291
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:370
 #: src/layouts/WorkspaceLayout.tsx:295
-#: src/pages/BroadcastsPage.tsx:1268
+#: src/pages/BroadcastsPage.tsx:1269
 #: src/pages/WebAnalyticsPage.tsx:94
 #: src/services/api/errors.ts:92
 msgid "Web Analytics"
@@ -16308,7 +16326,7 @@ msgstr "Weekly"
 msgid "Weight"
 msgstr "Weight"
 
-#: src/pages/TemplatesPage.tsx:165
+#: src/pages/TemplatesPage.tsx:174
 msgid "Welcome"
 msgstr "Welcome"
 
@@ -16433,15 +16451,15 @@ msgstr "Will resume from row {0}"
 msgid "Window size"
 msgstr "Window size"
 
-#: src/pages/BroadcastsPage.tsx:1342
+#: src/pages/BroadcastsPage.tsx:1343
 msgid "Winner"
 msgstr "Winner"
 
-#: src/pages/BroadcastsPage.tsx:301
+#: src/pages/BroadcastsPage.tsx:302
 msgid "Winner Selected"
 msgstr "Winner Selected"
 
-#: src/pages/BroadcastsPage.tsx:505
+#: src/pages/BroadcastsPage.tsx:506
 msgid "Winner selected successfully! The broadcast will be sent to remaining recipients."
 msgstr "Winner selected successfully! The broadcast will be sent to remaining recipients."
 
@@ -16640,12 +16658,12 @@ msgid "Yes"
 msgstr "Yes"
 
 #: src/components/automations/AutomationCard.tsx:212
-#: src/components/automations/AutomationsTable.tsx:224
+#: src/components/automations/AutomationsTable.tsx:225
 msgid "Yes, activate"
 msgstr "Yes, activate"
 
 #: src/components/web_analytics/filters/BackfillStatus.tsx:83
-#: src/pages/BroadcastsPage.tsx:808
+#: src/pages/BroadcastsPage.tsx:809
 msgid "Yes, cancel"
 msgstr "Yes, cancel"
 
@@ -16654,30 +16672,30 @@ msgid "Yes, clear it"
 msgstr "Yes, clear it"
 
 #: src/components/automations/AutomationCard.tsx:155
-#: src/components/automations/AutomationsTable.tsx:255
+#: src/components/automations/AutomationsTable.tsx:256
 msgid "Yes, delete"
 msgstr "Yes, delete"
 
-#: src/pages/TemplatesPage.tsx:409
-#: src/pages/TransactionalNotificationsPage.tsx:165
+#: src/pages/TemplatesPage.tsx:418
+#: src/pages/TransactionalNotificationsPage.tsx:166
 msgid "Yes, Delete"
 msgstr "Yes, Delete"
 
 #: src/components/automations/AutomationCard.tsx:236
-#: src/components/automations/AutomationsTable.tsx:238
-#: src/pages/BroadcastsPage.tsx:760
+#: src/components/automations/AutomationsTable.tsx:239
+#: src/pages/BroadcastsPage.tsx:761
 msgid "Yes, pause"
 msgstr "Yes, pause"
 
-#: src/pages/BroadcastsPage.tsx:782
+#: src/pages/BroadcastsPage.tsx:783
 msgid "Yes, resume"
 msgstr "Yes, resume"
 
-#: src/pages/BroadcastsPage.tsx:736
+#: src/pages/BroadcastsPage.tsx:737
 msgid "Yes, retry"
 msgstr "Yes, retry"
 
-#: src/pages/BroadcastsPage.tsx:1126
+#: src/pages/BroadcastsPage.tsx:1127
 msgid "Yes, Select Winner"
 msgstr "Yes, Select Winner"
 
@@ -16698,7 +16716,7 @@ msgid "You do not have write access to {resource}."
 msgstr "You do not have write access to {resource}."
 
 #: src/components/broadcasts/SendOrScheduleModal.tsx:177
-#: src/pages/BroadcastsPage.tsx:1834
+#: src/pages/BroadcastsPage.tsx:1835
 msgid "You don't have a marketing email provider configured. Please set up an email provider in your workspace settings to send broadcasts."
 msgstr "You don't have a marketing email provider configured. Please set up an email provider in your workspace settings to send broadcasts."
 
@@ -16708,7 +16726,7 @@ msgstr "You don't have a marketing email provider configured. Please set up an e
 msgid "You don't have permission to manage custom fields"
 msgstr "You don't have permission to manage custom fields"
 
-#: src/pages/BroadcastsPage.tsx:176
+#: src/pages/BroadcastsPage.tsx:177
 msgid "You don't have read permission for templates"
 msgstr "You don't have read permission for templates"
 
@@ -16716,20 +16734,20 @@ msgstr "You don't have read permission for templates"
 #: src/components/automations/AutomationCard.tsx:175
 #: src/components/automations/AutomationCard.tsx:204
 #: src/components/automations/AutomationCard.tsx:228
-#: src/components/automations/AutomationsTable.tsx:206
+#: src/components/automations/AutomationsTable.tsx:207
 msgid "You don't have write permission for automations"
 msgstr "You don't have write permission for automations"
 
-#: src/pages/BroadcastsPage.tsx:698
-#: src/pages/BroadcastsPage.tsx:728
-#: src/pages/BroadcastsPage.tsx:752
-#: src/pages/BroadcastsPage.tsx:774
-#: src/pages/BroadcastsPage.tsx:800
-#: src/pages/BroadcastsPage.tsx:823
-#: src/pages/BroadcastsPage.tsx:839
-#: src/pages/BroadcastsPage.tsx:1118
-#: src/pages/BroadcastsPage.tsx:1732
-#: src/pages/BroadcastsPage.tsx:1922
+#: src/pages/BroadcastsPage.tsx:699
+#: src/pages/BroadcastsPage.tsx:729
+#: src/pages/BroadcastsPage.tsx:753
+#: src/pages/BroadcastsPage.tsx:775
+#: src/pages/BroadcastsPage.tsx:801
+#: src/pages/BroadcastsPage.tsx:824
+#: src/pages/BroadcastsPage.tsx:840
+#: src/pages/BroadcastsPage.tsx:1119
+#: src/pages/BroadcastsPage.tsx:1733
+#: src/pages/BroadcastsPage.tsx:1913
 msgid "You don't have write permission for broadcasts"
 msgstr "You don't have write permission for broadcasts"
 
@@ -16740,23 +16758,23 @@ msgid "You don't have write permission for contacts"
 msgstr "You don't have write permission for contacts"
 
 #: src/components/contacts/BulkActionsBar.tsx:54
-#: src/pages/ListsPage.tsx:343
-#: src/pages/ListsPage.tsx:443
-#: src/pages/ListsPage.tsx:459
-#: src/pages/ListsPage.tsx:483
+#: src/pages/ListsPage.tsx:344
+#: src/pages/ListsPage.tsx:444
+#: src/pages/ListsPage.tsx:460
+#: src/pages/ListsPage.tsx:484
 msgid "You don't have write permission for lists"
 msgstr "You don't have write permission for lists"
 
-#: src/pages/TemplatesPage.tsx:342
-#: src/pages/TemplatesPage.tsx:365
-#: src/pages/TemplatesPage.tsx:389
-#: src/pages/TemplatesPage.tsx:454
+#: src/pages/TemplatesPage.tsx:351
+#: src/pages/TemplatesPage.tsx:374
+#: src/pages/TemplatesPage.tsx:398
+#: src/pages/TemplatesPage.tsx:463
 msgid "You don't have write permission for templates"
 msgstr "You don't have write permission for templates"
 
-#: src/pages/BroadcastsPage.tsx:174
-#: src/pages/TransactionalNotificationsPage.tsx:488
-#: src/pages/TransactionalNotificationsPage.tsx:578
+#: src/pages/BroadcastsPage.tsx:175
+#: src/pages/TransactionalNotificationsPage.tsx:489
+#: src/pages/TransactionalNotificationsPage.tsx:580
 msgid "You don't have write permission for transactional notifications"
 msgstr "You don't have write permission for transactional notifications"
 
@@ -16790,7 +16808,7 @@ msgstr "You joined {workspaceName}"
 msgid "You must configure a Custom Endpoint URL in General Settings above before enabling the blog."
 msgstr "You must configure a Custom Endpoint URL in General Settings above before enabling the blog."
 
-#: src/pages/TemplatesPage.tsx:420
+#: src/pages/TemplatesPage.tsx:429
 msgid "You need read template and write contact permissions to send test emails"
 msgstr "You need read template and write contact permissions to send test emails"
 

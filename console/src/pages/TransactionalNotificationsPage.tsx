@@ -35,6 +35,7 @@ import {
 } from '@fortawesome/free-regular-svg-icons'
 import { faTerminal, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import UpsertTransactionalNotificationDrawer from '../components/transactional/UpsertTransactionalNotificationDrawer'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
 import { useEffect, useRef, useState } from 'react'
 import dayjs from '../lib/dayjs'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
@@ -560,16 +561,17 @@ export function TransactionalNotificationsPage() {
             />
           ))}
         </div>
+      ) : filtersActive ? (
+        <FilteredEmpty
+          title={t`No notifications match these filters`}
+          onClear={() => setUrlSearch({ q: undefined, tags: undefined })}
+        />
       ) : (
         <div className="text-center py-12">
           <Title level={4} type="secondary">
-            {filtersActive ? t`No notifications match these filters` : t`No transactional notifications found`}
+            {t`No transactional notifications found`}
           </Title>
-          <Paragraph type="secondary">
-            {filtersActive
-              ? t`Change the search or the tags, or create a new notification`
-              : t`Create your first notification to get started`}
-          </Paragraph>
+          <Paragraph type="secondary">{t`Create your first notification to get started`}</Paragraph>
           <div className="mt-4">
             {currentWorkspace && (
               <Tooltip

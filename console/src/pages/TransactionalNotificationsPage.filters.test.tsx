@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, waitFor, fireEvent, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { i18n } from '@lingui/core'
@@ -118,6 +119,15 @@ const renderPageWithRerender = () => {
   )
   const view = render(tree())
   return { ...view, rerender: () => view.rerender(tree()) }
+}
+
+// The search patch of the last navigation that carried one, applied to a previous state
+const lastSearchPatch = (calls: unknown[][]): Record<string, unknown> => {
+  const withSearch = calls
+    .map((call) => call[0] as { search?: (prev: Record<string, unknown>) => Record<string, unknown> })
+    .filter((arg) => typeof arg.search === 'function')
+  expect(withSearch.length).toBeGreaterThan(0)
+  return withSearch[withSearch.length - 1].search!({ keep: 'me' })
 }
 
 describe('TransactionalNotificationsPage filters', () => {
@@ -241,6 +251,21 @@ describe('TransactionalNotificationsPage filters', () => {
     await screen.findByText('No notifications match these filters')
     expect(screen.queryByText('Create your first notification to get started')).not.toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Create Notification' }).length).toBeGreaterThan(0)
+  })
+
+  it('offers Clear filters when the filters match nothing', async () => {
+    notificationsList.mockResolvedValue({ notifications: [], total: 0 })
+    currentSearch = { q: 'nothing-matches', tags: ['vip'] }
+    renderPage()
+
+    await screen.findByText('No notifications match these filters')
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+
+    expect(lastSearchPatch(navigateMock.mock.calls)).toEqual({
+      keep: 'me',
+      q: undefined,
+      tags: undefined
+    })
   })
 
   it('keeps the first-notification invitation for a workspace with none', async () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, message } from 'antd'
 import { i18n } from '@lingui/core'
@@ -198,6 +199,15 @@ describe('ListsPage list deletion', () => {
   })
 })
 
+// The search patch of the last navigation that carried one, applied to a previous state
+const lastSearchPatch = (calls: unknown[][]): Record<string, unknown> => {
+  const withSearch = calls
+    .map((call) => call[0] as { search?: (prev: Record<string, unknown>) => Record<string, unknown> })
+    .filter((arg) => typeof arg.search === 'function')
+  expect(withSearch.length).toBeGreaterThan(0)
+  return withSearch[withSearch.length - 1].search!({ keep: 'me' })
+}
+
 describe('ListsPage filters', () => {
   beforeEach(() => {
     currentSearch = {}
@@ -311,10 +321,20 @@ describe('ListsPage filters', () => {
     })
   })
 
-  it('shows the empty state when nothing matches', async () => {
-    currentSearch = { q: 'no-such-list' }
+  it('shows the empty state when nothing matches, with a way out', async () => {
+    currentSearch = { q: 'no-such-list', category: 'promo', tags: ['vip'], visibility: 'public' }
     renderPage()
 
-    await screen.findByText('No lists match your filters')
+    await screen.findByText('No lists match these filters')
+    expect(screen.getByText('Try changing or clearing the filters.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(lastSearchPatch(navigateMock.mock.calls)).toEqual({
+      keep: 'me',
+      q: undefined,
+      category: undefined,
+      tags: undefined,
+      visibility: undefined
+    })
   })
 })

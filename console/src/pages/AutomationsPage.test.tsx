@@ -318,11 +318,24 @@ describe('AutomationsPage', () => {
     await waitFor(() => expect(drawerProps.current?.categories).toEqual(['Cross-sell']))
   })
 
-  it('shows the filtered empty state when nothing matches', async () => {
-    currentSearch = { q: 'nothing-matches' }
+  it('shows the filtered empty state when nothing matches, with a way out', async () => {
+    currentSearch = { q: 'nothing-matches', status: ['live'], category: 'Welcome', tags: ['vip'], page: 2 }
     renderPage()
 
-    await waitFor(() => expect(screen.getByText('No automations found')).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText('No automations match these filters')).toBeInTheDocument()
+    )
+    expect(screen.getByText('Try changing or clearing the filters.')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(lastPatch()).toEqual({
+      page: undefined,
+      keep: 'me',
+      q: undefined,
+      status: undefined,
+      category: undefined,
+      tags: undefined
+    })
   })
   // The query key changes on every filter, sort, page and debounced keystroke. The old
   // rows stay on screen while the next answer loads, so the table does not blink out

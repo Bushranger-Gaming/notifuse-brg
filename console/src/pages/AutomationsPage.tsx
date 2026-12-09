@@ -35,6 +35,7 @@ import { AutomationCard } from '../components/automations/AutomationCard'
 import { AutomationsTable } from '../components/automations/AutomationsTable'
 import { AutomationStatsDrawer } from '../components/automations/AutomationStatsDrawer'
 import { ErrorAlert } from '../components/common/ErrorAlert'
+import { FilteredEmpty } from '../components/common/FilteredEmpty'
 import { UpsertAutomationDrawer } from '../components/automations/UpsertAutomationDrawer'
 
 const { Title, Text } = Typography
@@ -333,6 +334,16 @@ export function AutomationsPage() {
     onStats: handleStats
   }
 
+  // Puts every filter and the page back to their defaults
+  const clearFilters = () =>
+    setUrlSearch({
+      q: undefined,
+      status: undefined,
+      category: undefined,
+      tags: undefined,
+      page: undefined
+    })
+
   const categorySuggestions = categories.map((c) => c.category).filter((c) => c !== '')
 
   return (
@@ -478,7 +489,7 @@ export function AutomationsPage() {
             )}
           </Empty>
         ) : (
-          <Empty description={t`No automations found`} className="py-12" />
+          <FilteredEmpty title={t`No automations match these filters`} onClear={clearFilters} />
         )
       ) : view === 'cards' ? (
         <>
