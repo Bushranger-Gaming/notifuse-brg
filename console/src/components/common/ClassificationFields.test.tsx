@@ -150,6 +150,22 @@ describe('TagsSelect', () => {
     expect(screen.getByTestId('tags-hint')).not.toHaveClass('text-red-600')
   })
 
+  // The automation editor hands the field back a normalised copy of what it emitted: a new array of the
+  // same tags, which must not read as another record's tags
+  it('keeps the warning when the parent hands back a new array of the same tags', async () => {
+    const tooLong = 'a'.repeat(MAX_TAG_LENGTH + 1)
+    function CopyingParent() {
+      const [tags, setTags] = useState<string[]>(['ok'])
+      return <TagsSelect value={tags} onChange={(next) => setTags([...next])} />
+    }
+    render(<CopyingParent />)
+
+    await userEvent.type(screen.getByRole('combobox'), `${tooLong}{enter}`)
+
+    expect(screen.getByTestId('tags-hint')).toHaveClass('text-red-600')
+    expect(screen.getByTestId('tags-hint')).toHaveTextContent('was not added')
+  })
+
   it('accepts a tag of exactly the limit', async () => {
     const onChange = vi.fn()
     const exact = 'b'.repeat(MAX_TAG_LENGTH)

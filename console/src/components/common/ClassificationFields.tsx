@@ -24,6 +24,10 @@ export function normalizeTags(tags: string[]): string[] {
   return normalized
 }
 
+function sameTags(a: string[], b: string[] | null): boolean {
+  return b !== null && a.length === b.length && a.every((tag, index) => tag === b[index])
+}
+
 interface CategoryInputProps {
   value?: string
   onChange?: (value: string) => void
@@ -74,11 +78,13 @@ export function TagsSelect({ value, onChange, suggestions = [], id, disabled }: 
   // The over-long tags that were just refused, so the person can see what was dropped
   const [refusedTags, setRefusedTags] = useState<string[]>([])
   const tags = value ?? []
-  // What this field last handed to its parent. A value that is anything else came from outside
-  // (another record opened in a drawer that stayed mounted): the warning about the old one goes.
+  // What this field last handed to its parent. A value with other tags came from outside (another
+  // record opened in a drawer that stayed mounted): the warning about the old one goes. Compared by
+  // the tags, not by the array: a parent that normalises or copies what it was given hands back a
+  // new array of the same tags, and that must not clear the warning the person has not read yet.
   const lastEmitted = useRef<string[] | null>(null)
   useEffect(() => {
-    if (value !== lastEmitted.current) setRefusedTags([])
+    if (!sameTags(value ?? [], lastEmitted.current)) setRefusedTags([])
   }, [value])
 
   const handleChange = (next: string[]) => {
