@@ -2,6 +2,7 @@ import { api } from './client'
 import { analyticsService } from './analytics'
 import { TreeNode } from './segment'
 import type { EmailProviderKind } from './workspace'
+import type { SenderPool } from './senderPool'
 
 // Email provider kinds that can ingest inbound replies (used to gate the automation
 // "Exit on reply" feature). Keep in sync with the backend: a provider belongs here once
@@ -149,6 +150,8 @@ export interface EmailNodeConfig extends NodeConfigBase {
   template_id: string
   integration_id?: string
   sender_id?: string
+  // Spreads the recipients across several senders; takes precedence over sender_id
+  sender_pool?: SenderPool
   subject_override?: string
   from_override?: string
   /** 'high' sends the step's emails ahead of broadcasts and other automation emails in the queue. Absent or 'normal' is the default. */

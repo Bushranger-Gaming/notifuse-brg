@@ -141,6 +141,38 @@ describe('AutomationsTable', () => {
     expect(screen.getByText('Kanga News <news@kanga.example>')).toBeInTheDocument()
   })
 
+  it('shows the sender pool of an email step in the sender column, in place of its sender', () => {
+    renderTable({
+      automations: [
+        makeAutomation({
+          nodes: [
+            {
+              id: 'node-2',
+              automation_id: 'auto-1',
+              type: 'email',
+              config: {
+                template_id: 'tpl-1',
+                sender_id: 'sender-1',
+                sender_pool: {
+                  mode: 'sticky',
+                  senders: [
+                    { sender_id: 'sender-1', weight: 60 },
+                    { sender_id: 'sender-2', weight: 40 }
+                  ]
+                }
+              },
+              position: { x: 0, y: 100 },
+              created_at: '2026-01-01T00:00:00Z'
+            }
+          ]
+        })
+      ]
+    })
+
+    expect(screen.getByText('Pool: 2 senders (sticky)')).toBeInTheDocument()
+    expect(screen.queryByText('Kanga News <news@kanga.example>')).not.toBeInTheDocument()
+  })
+
   // One row used to carry a blue trigger tag, a cyan filter tag, a neutral category and
   // geekblue tags: four near-identical blues, one of them meaning "Code" on the Templates
   // page. The trigger is the one coloured chip; the rest are plain.

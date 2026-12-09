@@ -139,9 +139,17 @@ func (h *TemplateHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]interface{}{
-		"template": template,
-	})
+	writeJSON(w, http.StatusCreated, templateSavedResponse(template))
+}
+
+// templateSavedResponse is the answer to a save: the template, and its warnings when it has any
+// (omitted otherwise, so the answer is what it always was). A warning never stops a save.
+func templateSavedResponse(template *domain.Template) map[string]interface{} {
+	response := map[string]interface{}{"template": template}
+	if warnings := template.Warnings(); len(warnings) > 0 {
+		response["warnings"] = warnings
+	}
+	return response
 }
 
 func (h *TemplateHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
@@ -190,9 +198,7 @@ func (h *TemplateHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"template": template,
-	})
+	writeJSON(w, http.StatusOK, templateSavedResponse(template))
 }
 
 func (h *TemplateHandler) handleDelete(w http.ResponseWriter, r *http.Request) {

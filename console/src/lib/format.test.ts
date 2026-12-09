@@ -11,6 +11,24 @@ describe('formatCount', () => {
   })
 })
 
+// A counter that did not arrive (a partial payload, a rolling deploy) reads as no data; it
+// must never throw and take the whole page down
+describe('missing numbers', () => {
+  it('formatCount shows the no-data dash for null, undefined, NaN and infinity', () => {
+    for (const missing of [null, undefined, NaN, Infinity, -Infinity]) {
+      expect(formatCount(missing as unknown as number)).toBe(NO_DATA)
+    }
+    expect(formatCount(0)).toBe('0')
+  })
+
+  it('formatRate shows the no-data dash when either number is missing', () => {
+    expect(formatRate(undefined, 100)).toBe(NO_DATA)
+    expect(formatRate(5, undefined)).toBe(NO_DATA)
+    expect(formatRate(null, null)).toBe(NO_DATA)
+    expect(formatRate(NaN, 100)).toBe(NO_DATA)
+  })
+})
+
 describe('formatRate', () => {
   it('rounds to whole numbers from 10% up and for zero', () => {
     expect(formatRate(13, 100)).toBe('13%')

@@ -7,6 +7,9 @@ import { App, ConfigProvider } from 'antd'
 import { ReactNode } from 'react'
 import { DeliverabilityPage } from './DeliverabilityPage'
 import { getDailyStats, getTopBounceReasons } from '../services/api/deliverability'
+import { DEFAULT_SENDING_RULES } from '../hooks/useSendingRules'
+import { workspaceService } from '../services/api/workspace'
+import type { SendingRules } from '../services/api/types'
 
 const state = vi.hoisted(() => ({
   days: [
@@ -54,6 +57,10 @@ vi.mock('../services/api/deliverability', () => ({
   listSuppressedByAddress: vi.fn().mockResolvedValue({ addresses: state.addresses, has_more: false })
 }))
 
+vi.mock('../services/api/workspace', () => ({
+  workspaceService: { getSendingRules: vi.fn() }
+}))
+
 vi.mock('../contexts/AuthContext', () => ({
   useWorkspacePermissions: () => ({
     permissions: { lists: { read: true, write: true }, contacts: { read: true, write: true } },
@@ -69,6 +76,14 @@ const Wrapper = ({ children }: { children: ReactNode }) => (
   </QueryClientProvider>
 )
 
+const sendingRulesWith = (thresholds: Partial<SendingRules['deliverability_thresholds']>) => ({
+  sending_rules: {
+    ...DEFAULT_SENDING_RULES,
+    deliverability_thresholds: { ...DEFAULT_SENDING_RULES.deliverability_thresholds, ...thresholds }
+  },
+  defaults: DEFAULT_SENDING_RULES
+})
+
 // A table cell by its whole text, so a count and its rate in one cell read as one figure.
 const cellsWithText = (text: string) =>
   screen.getAllByText((_, element) => element?.tagName === 'TD' && element.textContent === text)
@@ -80,6 +95,8 @@ const cellText = (text: string) => {
 
 describe('DeliverabilityPage', () => {
   beforeEach(() => {
+    vi.mocked(workspaceService.getSendingRules).mockReset()
+    vi.mocked(workspaceService.getSendingRules).mockResolvedValue(sendingRulesWith({}))
     vi.mocked(getDailyStats).mockReset()
     vi.mocked(getTopBounceReasons).mockReset()
     vi.mocked(getDailyStats).mockResolvedValue({ days: state.days })
@@ -92,8 +109,8 @@ describe('DeliverabilityPage', () => {
     await waitFor(() => expect(screen.getByText('2026-12-07')).toBeInTheDocument())
     // Rates are derived client-side from the counts, each beside its count in one cell.
     expect(cellText('90 · 90%')).toBeInTheDocument()
-    // (this day's 5% hard bounces and 2% complaints are over their limits, and say so)
-    expect(cellText('5 · 5.0%Elevated')).toBeInTheDocument()
+    // (this day's 5% hard bounces and 2% complaints are at or over their red limits, and say so)
+    expect(cellText('5 · 5.0%High')).toBeInTheDocument()
     expect(cellText('3 · 3.0%')).toBeInTheDocument()
     expect(cellText('2 · 2.0%High')).toBeInTheDocument()
     expect(screen.getByText('5.1.1 mailbox not found')).toBeInTheDocument()
@@ -160,40 +177,76 @@ describe('DeliverabilityPage', () => {
       complaint: 0,
       ...over
     })
+    const rowOf = (date: string) => screen.getByText(date).closest('tr') as HTMLElement
+    // The status the thresholds paint on a row's complaint and hard bounce figures
+    const statusesOf = (date: string) => {
+      const row = rowOf(date)
+      const headers = Array.from(row.closest('table')?.querySelectorAll('thead th') ?? []).map(
+        (th) => th.textContent
+      )
+      const flagged = (title: string) => {
+        const cell = row.querySelectorAll('td')[headers.indexOf(title)]
+        return cell.querySelector('[data-rate-status]')?.getAttribute('data-rate-status') ?? 'ok'
+      }
+      return { complaint: flagged('Complaints'), hardBounce: flagged('Hard bounces') }
+    }
+    // 0.2% complaints and 1% hard bounces, 0.4% and 6%, and a day that sent nothing
+    const threeDays = [
+      { date: '2026-12-05', sent: 1000, delivered: 980, bounce_hard: 10, bounce_soft: 0, complaint: 2 },
+      { date: '2026-12-06', sent: 1000, delivered: 900, bounce_hard: 60, bounce_soft: 0, complaint: 4 },
+      { date: '2026-12-07', sent: 0, delivered: 0, bounce_hard: 0, bounce_soft: 0, complaint: 0 }
+    ]
 
-    it('marks a complaint rate over 0.1% Elevated and from 0.3% High', async () => {
-      vi.mocked(getDailyStats).mockResolvedValue({
-        days: [
-          { ...dayOf({ complaint: 2 }), date: '2026-12-05' },
-          { ...dayOf({ complaint: 3 }), date: '2026-12-04' },
-          { ...dayOf({ complaint: 1 }), date: '2026-12-03' }
-        ]
-      })
+    it('colours the rates by the default thresholds when the owners saved none', async () => {
+      vi.mocked(getDailyStats).mockResolvedValue({ days: threeDays })
       render(<DeliverabilityPage />, { wrapper: Wrapper })
 
       await waitFor(() => expect(screen.getByText('2026-12-05')).toBeInTheDocument())
-      const rowOf = (date: string) => screen.getByText(date).closest('tr') as HTMLElement
-      expect(within(rowOf('2026-12-05')).getByText('Elevated')).toBeInTheDocument()
-      expect(within(rowOf('2026-12-04')).getByText('High')).toBeInTheDocument()
-      // Exactly 0.1% is not above the limit
-      expect(within(rowOf('2026-12-03')).queryByText(/Elevated|High/)).not.toBeInTheDocument()
+      await waitFor(() => expect(statusesOf('2026-12-06').complaint).toBe('red'))
+
+      // 0.2% sits between the default amber (0.1) and red (0.3) numbers; 1% is under the 2% amber
+      expect(statusesOf('2026-12-05')).toEqual({ complaint: 'amber', hardBounce: 'ok' })
+      expect(statusesOf('2026-12-06')).toEqual({ complaint: 'red', hardBounce: 'red' })
+      expect(statusesOf('2026-12-07')).toEqual({ complaint: 'ok', hardBounce: 'ok' })
     })
 
-    it('marks a hard-bounce rate over 2% Elevated and over 5% High', async () => {
-      vi.mocked(getDailyStats).mockResolvedValue({
-        days: [
-          { ...dayOf({ bounce_hard: 21 }), date: '2026-12-05' },
-          { ...dayOf({ bounce_hard: 51 }), date: '2026-12-04' },
-          { ...dayOf({ bounce_hard: 20 }), date: '2026-12-03' }
-        ]
-      })
+    it('colours the rates by the thresholds the workspace saved, not by numbers of its own', async () => {
+      vi.mocked(workspaceService.getSendingRules).mockResolvedValue(
+        sendingRulesWith({
+          complaint_amber_pct: 0.25,
+          complaint_red_pct: 0.5,
+          hard_bounce_amber_pct: 0.5,
+          hard_bounce_red_pct: 2
+        })
+      )
+      vi.mocked(getDailyStats).mockResolvedValue({ days: threeDays })
+      render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+      await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalledWith('ws-1'))
+      await waitFor(() => expect(statusesOf('2026-12-05').hardBounce).toBe('amber'))
+
+      expect(statusesOf('2026-12-05')).toEqual({ complaint: 'ok', hardBounce: 'amber' })
+      expect(statusesOf('2026-12-06')).toEqual({ complaint: 'amber', hardBounce: 'red' })
+    })
+
+    it('keeps showing the table, on the default thresholds, when the rules cannot be read', async () => {
+      vi.mocked(workspaceService.getSendingRules).mockRejectedValue(new Error('403'))
+      vi.mocked(getDailyStats).mockResolvedValue({ days: threeDays })
       render(<DeliverabilityPage />, { wrapper: Wrapper })
 
       await waitFor(() => expect(screen.getByText('2026-12-05')).toBeInTheDocument())
-      const rowOf = (date: string) => screen.getByText(date).closest('tr') as HTMLElement
-      expect(within(rowOf('2026-12-05')).getByText('Elevated')).toBeInTheDocument()
-      expect(within(rowOf('2026-12-04')).getByText('High')).toBeInTheDocument()
-      expect(within(rowOf('2026-12-03')).queryByText(/Elevated|High/)).not.toBeInTheDocument()
+      expect(statusesOf('2026-12-05')).toEqual({ complaint: 'amber', hardBounce: 'ok' })
+    })
+
+    // The colour alone is not the warning: the word is, and it says how bad
+    it('also writes the word, Elevated for amber and High for red, beside the figure', async () => {
+      vi.mocked(getDailyStats).mockResolvedValue({ days: threeDays })
+      render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+      await waitFor(() => expect(screen.getByText('2026-12-05')).toBeInTheDocument())
+      expect(within(rowOf('2026-12-05')).getAllByText(/^(Elevated|High)$/).map((tag) => tag.textContent)).toEqual(['Elevated'])
+      expect(within(rowOf('2026-12-06')).getAllByText(/^(Elevated|High)$/).map((tag) => tag.textContent)).toEqual(['High', 'High'])
+      expect(within(rowOf('2026-12-07')).queryByText(/^(Elevated|High)$/)).not.toBeInTheDocument()
     })
 
     it('puts the word in the cell of the rate it judges, and no other', async () => {
@@ -207,10 +260,15 @@ describe('DeliverabilityPage', () => {
       expect(within(table).getAllByText(/Elevated|High/)).toHaveLength(1)
     })
 
-    it('explains the limits under the table', async () => {
+    it('states the limits it uses, the workspace saved ones, under the table', async () => {
+      vi.mocked(workspaceService.getSendingRules).mockResolvedValue(
+        sendingRulesWith({ complaint_amber_pct: 0.25, complaint_red_pct: 0.5 })
+      )
       render(<DeliverabilityPage />, { wrapper: Wrapper })
 
-      expect(await screen.findByText(/Elevated above 0\.1% and High from 0\.3%/)).toBeInTheDocument()
+      expect(
+        await screen.findByText(/Elevated from 0\.25% of complaints or 2% of hard bounces, and High from 0\.5% or 5%/)
+      ).toBeInTheDocument()
     })
   })
 

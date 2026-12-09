@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, ConfigProvider } from 'antd'
 import { SuppressedTable } from './SuppressedTable'
+import { ApiError } from '../../services/api/errors'
 
 // vi.mock factories are hoisted above every top-level binding, so the fixture the
 // listSuppressedByAddress mock resolves to has to be hoisted with them.
@@ -26,12 +27,13 @@ const state = vi.hoisted(() => {
       reason: 'hardbounce unione 5.1.1 mailbox not found',
       date: '2026-12-06T09:00:00Z',
       lists: [
-        list('l1', 'VIPs', 'bounced', { reason: 'older reason', date: '2026-12-05T09:00:00Z' }),
+        list('l1', 'VIPs', 'bounced', { reason: 'older reason', date: '2026-12-05T09:00:00Z', restore_status: 'active' }),
         list('l2', 'News', 'bounced', {
           reason: 'hardbounce unione 5.1.1 mailbox not found',
-          date: '2026-12-06T09:00:00Z'
+          date: '2026-12-06T09:00:00Z',
+          restore_status: 'active'
         }),
-        list('l3', 'Promos', 'bounced', { date: '2026-12-05T10:00:00Z' })
+        list('l3', 'Promos', 'bounced', { date: '2026-12-05T10:00:00Z', restore_status: 'active' })
       ]
     },
     addresses: [] as Array<Record<string, unknown>>,
@@ -80,7 +82,7 @@ const mixed = {
   reason: 'spam report',
   date: '2026-12-06T12:00:00Z',
   lists: [
-    state.list('l1', 'VIPs', 'bounced', { date: '2026-12-05T09:00:00Z' }),
+    state.list('l1', 'VIPs', 'bounced', { date: '2026-12-05T09:00:00Z', restore_status: 'active' }),
     state.list('l2', 'News', 'complained', { reason: 'spam report', date: '2026-12-06T12:00:00Z' })
   ]
 }
@@ -396,6 +398,155 @@ describe('SuppressedTable', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Re-enable 3 lists' }))
 
       expect(await screen.findByText('Failed to re-enable the contact')).toBeInTheDocument()
+    })
+  })
+
+  // Each list comes back to the status it had before the bounce, and a list whose history does
+  // not show it was subscribed is not offered at all (the server would refuse it)
+  describe('what re-enabling restores', () => {
+    const withRestore = (restore: Record<string, 'active' | 'pending' | undefined>) => {
+      state.addresses = [
+        {
+          ...state.player,
+          lists: state.player.lists.map((list: { list_id: string }) => ({
+            ...list,
+            restore_status: restore[list.list_id]
+          }))
+        }
+      ]
+    }
+
+    it('says which lists come back as pending, in the dialog', async () => {
+      withRestore({ l1: 'active', l2: 'pending', l3: 'active' })
+      renderTable()
+
+      await userEvent.click(await screen.findByTestId('re-enable-hard@example.com'))
+      const dialog = await screen.findByRole('dialog')
+
+      expect(within(dialog).getByRole('checkbox', { name: /News/ })).toBeChecked()
+      expect(within(dialog).getAllByText('comes back as pending')).toHaveLength(1)
+      expect(within(within(dialog).getByRole('checkbox', { name: /News/ }).closest('div') as HTMLElement)
+        .getByText('comes back as pending')).toBeInTheDocument()
+    })
+
+    // A bounce used to overwrite an unsubscribe with "bounced": re-enabling such a row would
+    // subscribe someone who opted out, so the dialog shows it, locked and unticked, with why
+    it('locks a list with no sign the contact was subscribed, unticked, with the reason', async () => {
+      withRestore({ l1: 'active', l2: undefined, l3: 'pending' })
+      renderTable()
+
+      await userEvent.click(await screen.findByTestId('re-enable-hard@example.com'))
+      const dialog = await screen.findByRole('dialog')
+
+      const locked = within(dialog).getByRole('checkbox', { name: /News/ })
+      expect(locked).toBeDisabled()
+      expect(locked).not.toBeChecked()
+      expect(within(dialog).getByText(/nothing shows this contact was subscribed before the bounce/)).toBeInTheDocument()
+      // The two that can come back are ticked, and only they are counted and sent
+      expect(within(dialog).getByRole('button', { name: 'Re-enable 2 lists' })).toBeInTheDocument()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-enable 2 lists' }))
+      await waitFor(() =>
+        expect(state.reenableSuppressed).toHaveBeenCalledWith('ws-1', 'hard@example.com', ['l1', 'l3'])
+      )
+    })
+
+    it('offers no Re-enable on an address none of whose bounced lists can come back', async () => {
+      withRestore({ l1: undefined, l2: undefined, l3: undefined })
+      renderTable()
+
+      await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+      expect(screen.queryByTestId('re-enable-hard@example.com')).not.toBeInTheDocument()
+      expect(screen.getByTestId('no-re-enable-hard@example.com')).toHaveAccessibleName(
+        /nothing shows this contact was subscribed before the bounce/
+      )
+    })
+
+    it('offers the per-list Re-enable only on a list that can come back, and says pending in its confirmation', async () => {
+      withRestore({ l1: 'active', l2: 'pending', l3: undefined })
+      renderTable()
+
+      await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+      await expandRow('hard@example.com')
+      expect(await screen.findByTestId('re-enable-list-hard@example.com-l1')).toBeInTheDocument()
+      expect(screen.getByTestId('no-re-enable-list-hard@example.com-l3')).toBeInTheDocument()
+      expect(screen.queryByTestId('re-enable-list-hard@example.com-l3')).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByTestId('re-enable-list-hard@example.com-l2'))
+      expect(
+        await screen.findByText('They go back to pending on this list until they confirm their subscription.')
+      ).toBeInTheDocument()
+    })
+
+    it('says a list that went back to pending is still awaiting confirmation', async () => {
+      state.reenableSuppressed.mockResolvedValue({
+        success: true,
+        results: [
+          { list_id: 'l1', outcome: 'reenabled', status: 'active' },
+          { list_id: 'l2', outcome: 'reenabled', status: 'pending' },
+          { list_id: 'l3', outcome: 'reenabled', status: 'active' }
+        ]
+      })
+      renderTable()
+
+      await userEvent.click(await screen.findByTestId('re-enable-hard@example.com'))
+      const dialog = await screen.findByRole('dialog')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-enable 3 lists' }))
+
+      expect(await screen.findByText('Contact re-enabled on 3 lists')).toBeInTheDocument()
+      expect(
+        await screen.findByText('1 list is back as pending: the contact still has to confirm their subscription')
+      ).toBeInTheDocument()
+    })
+
+    it("shows the server's reason when every list is refused", async () => {
+      const reason = 'this contact is bounced, but its history does not show that it was subscribed, so it may have unsubscribed'
+      state.reenableSuppressed.mockResolvedValue({
+        success: false,
+        results: [{ list_id: 'l1', outcome: 'refused', status: 'bounced', reason }]
+      })
+      renderTable()
+
+      await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+      await expandRow('hard@example.com')
+      await userEvent.click(await screen.findByTestId('re-enable-list-hard@example.com-l1'))
+      const buttons = await screen.findAllByRole('button', { name: /re-enable/i })
+      await userEvent.click(buttons[buttons.length - 1])
+
+      expect(await screen.findByText(reason)).toBeInTheDocument()
+      expect(screen.queryByText(/Nothing was re-enabled/)).not.toBeInTheDocument()
+    })
+
+    // A server error is the server's: the request is answered 500, the table says it failed
+    // and reloads, instead of claiming the lists changed in the meantime
+    it('says it failed, and reloads the table, on a server error', async () => {
+      state.reenableSuppressed.mockRejectedValue(new ApiError('Failed to re-enable contact', 500))
+      renderTable()
+      await userEvent.click(await screen.findByTestId('re-enable-hard@example.com'))
+      const dialog = await screen.findByRole('dialog')
+      state.listSuppressedByAddress.mockClear()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-enable 3 lists' }))
+
+      expect(await screen.findByText('Failed to re-enable the contact')).toBeInTheDocument()
+      expect(screen.queryByText(/Nothing was re-enabled/)).not.toBeInTheDocument()
+      await waitFor(() => expect(state.listSuppressedByAddress).toHaveBeenCalled())
+    })
+
+    it('copes with an answer that has no results', async () => {
+      state.reenableSuppressed.mockResolvedValue({ success: false })
+      renderTable()
+      await userEvent.click(await screen.findByTestId('re-enable-hard@example.com'))
+      const dialog = await screen.findByRole('dialog')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Re-enable 3 lists' }))
+
+      expect(await screen.findByText(/Nothing was re-enabled/)).toBeInTheDocument()
+    })
+
+    it('copes with an address that comes without its lists', async () => {
+      state.addresses = [{ email: 'bare@example.com', status: 'bounced', list_count: 1 }]
+      renderTable()
+
+      await waitFor(() => expect(screen.getByText('bare@example.com')).toBeInTheDocument())
+      expect(screen.getByTestId('no-re-enable-bare@example.com')).toBeInTheDocument()
     })
   })
 

@@ -206,11 +206,12 @@ func TestAutomationUnsubscribeAsDelivered(t *testing.T) {
 	widgetUnsubscribe := func(t *testing.T, page url.Values) {
 		t.Helper()
 		payload, err := json.Marshal(map[string]interface{}{
-			"wid":        page.Get("wid"),
-			"email":      page.Get("email"),
-			"email_hmac": page.Get("email_hmac"),
-			"lids":       []string{page.Get("lid")},
-			"mid":        page.Get("mid"),
+			"wid":   page.Get("wid"),
+			"email": page.Get("email"),
+			// The page's credential is the list-scoped token; the link holds no email HMAC
+			"ut":   page.Get("ut"),
+			"lids": []string{page.Get("lid")},
+			"mid":  page.Get("mid"),
 		})
 		require.NoError(t, err)
 		resp, err := (&http.Client{Timeout: 10 * time.Second}).Post(serverURL+"/unsubscribe", "application/json", bytes.NewReader(payload))
@@ -307,9 +308,9 @@ func TestAutomationUnsubscribeAsDelivered(t *testing.T) {
 		assert.Equal(t, domain.ContactListStatusUnsubscribed, statusOf(t, email, automation.listID))
 	})
 
-	// The signature covers the address, not the list: someone who edits their link to
-	// name another list, such as a private one, must not end up on that list
-	t.Run("contact not on the list: a link edited to name another list records nothing", func(t *testing.T) {
+	// The token signs this one list: someone who edits their link to name another list, such
+	// as a private one, is refused and must not end up on that list
+	t.Run("contact not on the list: a link edited to name another list is refused and records nothing", func(t *testing.T) {
 		email, msg := deliver(t, automation, false)
 		other, err := factory.CreateList(workspace.ID)
 		require.NoError(t, err)
@@ -321,9 +322,37 @@ func TestAutomationUnsubscribeAsDelivered(t *testing.T) {
 
 		resp := requestListUnsubscribeURL(t, http.MethodPost, u, contentType, body)
 
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "the token was minted for another list")
 		assert.Zero(t, countRows(t, `SELECT COUNT(*) FROM contact_lists WHERE email = $1`, email))
 		assert.False(t, messageMarked(t, msg))
+	})
+
+	// The same token is not the credential of the contact's other lists either way round: the
+	// notification center's own request is refused when it names a list the token was not
+	// minted for
+	t.Run("contact on the list: the token names no other list through the widget's request either", func(t *testing.T) {
+		email, msg := deliver(t, automation, true)
+		other, err := factory.CreateList(workspace.ID)
+		require.NoError(t, err)
+		_, err = factory.CreateContactList(workspace.ID,
+			testutil.WithContactListEmail(email),
+			testutil.WithContactListListID(other.ID),
+			testutil.WithContactListStatus(domain.ContactListStatusActive))
+		require.NoError(t, err)
+		page := openDeliveredLink(t, msg, "Unsubscribe")
+
+		payload, err := json.Marshal(map[string]interface{}{
+			"wid": page.Get("wid"), "email": page.Get("email"), "ut": page.Get("ut"),
+			"lids": []string{other.ID}, "mid": page.Get("mid"),
+		})
+		require.NoError(t, err)
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Post(serverURL+"/unsubscribe", "application/json", bytes.NewReader(payload))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+		assert.Equal(t, domain.ContactListStatusActive, statusOf(t, email, other.ID))
+		assert.Equal(t, domain.ContactListStatusActive, statusOf(t, email, automation.listID), "nor does a refused request touch the list the link is for")
 	})
 
 	t.Run("contact on the list: one-click POST unsubscribes", func(t *testing.T) {

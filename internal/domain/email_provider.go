@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Notifuse/notifuse/pkg/notifuse_mjml"
 	"github.com/asaskevich/govalidator"
@@ -47,12 +48,23 @@ func (k EmailProviderKind) IsTransactionalOnly() bool {
 	return transactionalOnlyProviderKinds[k]
 }
 
+// MaxSenderNoteLength is the most characters the free-text route and purpose of an email sender
+// may hold, once trimmed.
+const MaxSenderNoteLength = 200
+
 // EmailSender represents an email sender with name and email address
 type EmailSender struct {
 	ID        string `json:"id"`
 	Email     string `json:"email"`
 	Name      string `json:"name"`
 	IsDefault bool   `json:"is_default"`
+	// Route says what the mail of this sender leaves through, in the words of the people who run
+	// it (for example "Postal, mail-dispatch.org"). Free text for the console to show; nothing
+	// reads it to send. Absent when empty.
+	Route string `json:"route,omitempty"`
+	// Purpose says what this sender is for (for example "Kanga's official domain"). Free text for
+	// the console to show; nothing reads it to send. Absent when empty.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // NewEmailSender creates a new sender with the given email and name
@@ -116,6 +128,18 @@ func (e *EmailProvider) Validate(passphrase string) error {
 		if sender.Name == "" {
 			return fmt.Errorf("sender name is required for sender at index %d", i)
 		}
+		// Route and purpose are optional notes. They are trimmed here so the stored text, and
+		// any grouping on it, never differs by stray spaces.
+		route := strings.TrimSpace(sender.Route)
+		if utf8.RuneCountInString(route) > MaxSenderNoteLength {
+			return fmt.Errorf("sender route must be at most %d characters for sender at index %d", MaxSenderNoteLength, i)
+		}
+		purpose := strings.TrimSpace(sender.Purpose)
+		if utf8.RuneCountInString(purpose) > MaxSenderNoteLength {
+			return fmt.Errorf("sender purpose must be at most %d characters for sender at index %d", MaxSenderNoteLength, i)
+		}
+		e.Senders[i].Route = route
+		e.Senders[i].Purpose = purpose
 		// If ID is set but not a valid UUID, generate a new one
 		if sender.ID != "" && !govalidator.IsUUID(sender.ID) {
 			newUUID := uuid.New().String()
@@ -212,6 +236,28 @@ func (e *EmailProvider) HasSenderEmail(email string) bool {
 		}
 	}
 	return false
+}
+
+// SenderIDForAddress returns the id of the sender that has this address, however it is cased,
+// preferring a sender whose id is one of preferred; "" when no sender has the address. A queued
+// email that moves to the provider that owns its From takes this id as its sender, so that the
+// sender it names is one the provider has.
+func (e *EmailProvider) SenderIDForAddress(address string, preferred ...string) string {
+	found := ""
+	for i := range e.Senders {
+		if !strings.EqualFold(e.Senders[i].Email, address) {
+			continue
+		}
+		for _, id := range preferred {
+			if id != "" && e.Senders[i].ID == id {
+				return id
+			}
+		}
+		if found == "" {
+			found = e.Senders[i].ID
+		}
+	}
+	return found
 }
 
 // ErrSenderNotFound is returned when a sender chosen on purpose does not exist on the email provider

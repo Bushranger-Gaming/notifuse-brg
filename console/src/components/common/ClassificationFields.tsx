@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AutoComplete, Input, Select } from 'antd'
 import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
 
 // What the server accepts (internal/domain/classification.go): one category of up to 64
 // characters, and up to 20 tags of up to 32 characters each, stored lowercase, trimmed and
@@ -42,7 +43,8 @@ export function CategoryInput({ value, onChange, suggestions = [], id, disabled 
     <AutoComplete
       id={id}
       value={value}
-      onChange={onChange}
+      // Clearing the field hands back undefined; a category that is cleared is an empty one
+      onChange={(next: string | undefined) => onChange?.(next ?? '')}
       disabled={disabled}
       allowClear
       options={suggestions.map((suggestion) => ({ value: suggestion }))}
@@ -69,18 +71,39 @@ interface TagsSelectProps {
  */
 export function TagsSelect({ value, onChange, suggestions = [], id, disabled }: TagsSelectProps) {
   const { t } = useLingui()
-  // The over-long tag that was just refused, named so the person can see what was dropped
-  const [refused, setRefused] = useState<string | null>(null)
+  // The over-long tags that were just refused, so the person can see what was dropped
+  const [refusedTags, setRefusedTags] = useState<string[]>([])
   const tags = value ?? []
+  // What this field last handed to its parent. A value that is anything else came from outside
+  // (another record opened in a drawer that stayed mounted): the warning about the old one goes.
+  const lastEmitted = useRef<string[] | null>(null)
+  useEffect(() => {
+    if (value !== lastEmitted.current) setRefusedTags([])
+  }, [value])
 
   const handleChange = (next: string[]) => {
     const normalized = normalizeTags(next)
-    const tooLong = normalized.find((tag) => Array.from(tag).length > MAX_TAG_LENGTH)
-    setRefused(tooLong ?? null)
-    onChange?.(normalized.filter((tag) => Array.from(tag).length <= MAX_TAG_LENGTH))
+    const kept = normalized.filter((tag) => Array.from(tag).length <= MAX_TAG_LENGTH)
+    setRefusedTags(normalized.filter((tag) => Array.from(tag).length > MAX_TAG_LENGTH))
+    lastEmitted.current = kept
+    onChange?.(kept)
   }
 
   const full = tags.length >= MAX_TAGS
+  // The one tag that was refused, when it was one, named in the hint
+  const refused = refusedTags[0] ?? ''
+
+  const hint =
+    refusedTags.length === 1
+      ? t`A tag can have at most ${MAX_TAG_LENGTH} characters, so "${refused}" was not added.`
+      : refusedTags.length > 1
+        ? t`${plural(refusedTags.length, {
+            one: '# tag was not added: a tag can have at most 32 characters.',
+            other: '# tags were not added: a tag can have at most 32 characters.'
+          })}`
+        : full
+          ? t`Up to ${MAX_TAGS} tags: remove one to add another.`
+          : t`Press Enter, comma or space to add a tag. Tags are saved in lowercase.`
 
   return (
     <div>
@@ -89,6 +112,7 @@ export function TagsSelect({ value, onChange, suggestions = [], id, disabled }: 
         mode="tags"
         value={tags}
         onChange={handleChange}
+        onBlur={() => setRefusedTags([])}
         disabled={disabled}
         maxCount={MAX_TAGS}
         open={suggestions.length > 0 ? undefined : false}
@@ -99,14 +123,10 @@ export function TagsSelect({ value, onChange, suggestions = [], id, disabled }: 
         style={{ width: '100%' }}
       />
       <div
-        className={`text-xs mt-1 ${refused !== null ? 'text-red-600' : 'text-gray-500'}`}
+        className={`text-xs mt-1 ${refusedTags.length > 0 ? 'text-red-600' : 'text-gray-500'}`}
         data-testid="tags-hint"
       >
-        {refused !== null
-          ? t`A tag can have at most ${MAX_TAG_LENGTH} characters, so "${refused}" was not added.`
-          : full
-            ? t`Up to ${MAX_TAGS} tags: remove one to add another.`
-            : t`Press Enter, comma or space to add a tag. Tags are saved in lowercase.`}
+        {hint}
       </div>
     </div>
   )

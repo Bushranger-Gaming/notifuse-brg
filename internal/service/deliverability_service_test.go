@@ -15,7 +15,7 @@ import (
 )
 
 type deliverabilityRepoStub struct {
-	reenable func(context.Context, string, string, string) error
+	reenable func(context.Context, string, string, string) (domain.ContactListStatus, error)
 	byEmail  func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedAddressResult, error)
 }
 
@@ -34,9 +34,9 @@ func (s *deliverabilityRepoStub) ListSuppressedByAddress(ctx context.Context, wo
 	}
 	return s.byEmail(ctx, workspaceID, params)
 }
-func (s *deliverabilityRepoStub) ReenableBounced(ctx context.Context, workspaceID, email, listID string) error {
+func (s *deliverabilityRepoStub) ReenableBounced(ctx context.Context, workspaceID, email, listID string) (domain.ContactListStatus, error) {
 	if s.reenable == nil {
-		return nil
+		return domain.ContactListStatusActive, nil
 	}
 	return s.reenable(ctx, workspaceID, email, listID)
 }
@@ -61,12 +61,12 @@ func TestDeliverabilityService_ReenableBounced(t *testing.T) {
 			})
 
 		called := false
-		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, workspaceID, email, listID string) error {
+		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, workspaceID, email, listID string) (domain.ContactListStatus, error) {
 			called = true
 			assert.Equal(t, "ws-1", workspaceID)
 			assert.Equal(t, "player@example.com", email)
 			assert.Equal(t, "list-1", listID)
-			return nil
+			return domain.ContactListStatusActive, nil
 		}}
 		svc := NewDeliverabilityService(repo, auth, pkgmocks.NewMockLogger(ctrl))
 		record := domain.NewAuditRecord("127.0.0.1", "test", "request-1")
@@ -74,7 +74,7 @@ func TestDeliverabilityService_ReenableBounced(t *testing.T) {
 
 		results, err := svc.ReenableBounced(ctx, "ws-1", "Player@Example.com", []string{"list-1"})
 		require.NoError(t, err)
-		assert.Equal(t, []domain.ReenableListResult{{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled}}, results)
+		assert.Equal(t, []domain.ReenableListResult{{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled, Status: domain.ContactListStatusActive}}, results)
 		assert.True(t, called)
 		log, skipped := record.Finalize(200)
 		assert.False(t, skipped)
@@ -100,9 +100,9 @@ func TestDeliverabilityService_ReenableBounced(t *testing.T) {
 			auth := mocks.NewMockAuthService(ctrl)
 			auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), "ws-1").
 				Return(context.Background(), &domain.User{}, &domain.UserWorkspace{Permissions: permissions}, nil)
-			repo := &deliverabilityRepoStub{reenable: func(context.Context, string, string, string) error {
+			repo := &deliverabilityRepoStub{reenable: func(context.Context, string, string, string) (domain.ContactListStatus, error) {
 				t.Fatal("repository must not be called without permission")
-				return nil
+				return "", nil
 			}}
 			svc := NewDeliverabilityService(repo, auth, pkgmocks.NewMockLogger(ctrl))
 
@@ -122,8 +122,8 @@ func TestDeliverabilityService_ReenableBounced(t *testing.T) {
 		}
 		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), "ws-1").
 			Return(context.Background(), &domain.User{}, &domain.UserWorkspace{Permissions: permissions}, nil)
-		repo := &deliverabilityRepoStub{reenable: func(context.Context, string, string, string) error {
-			return &domain.SuppressionReenableRefused{Status: domain.ContactListStatusUnsubscribed}
+		repo := &deliverabilityRepoStub{reenable: func(context.Context, string, string, string) (domain.ContactListStatus, error) {
+			return "", &domain.SuppressionReenableRefused{Status: domain.ContactListStatusUnsubscribed}
 		}}
 		svc := NewDeliverabilityService(repo, auth, pkgmocks.NewMockLogger(ctrl))
 
@@ -133,6 +133,7 @@ func TestDeliverabilityService_ReenableBounced(t *testing.T) {
 			ListID:  "list-1",
 			Outcome: domain.ReenableOutcomeRefused,
 			Status:  domain.ContactListStatusUnsubscribed,
+			Reason:  "only bounced contacts can be re-enabled; current status is unsubscribed",
 		}}, results)
 	})
 }
@@ -168,9 +169,9 @@ func TestDeliverabilityService_ReenableBouncedSeveralLists(t *testing.T) {
 
 	t.Run("re-enables only the lists it was given and leaves the others alone", func(t *testing.T) {
 		var touched []string
-		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, _, _, listID string) error {
+		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, _, _, listID string) (domain.ContactListStatus, error) {
 			touched = append(touched, listID)
-			return nil
+			return domain.ContactListStatusActive, nil
 		}}
 		svc, ctx, _ := newService(t, repo)
 
@@ -178,33 +179,88 @@ func TestDeliverabilityService_ReenableBouncedSeveralLists(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"list-1", "list-3"}, touched, "list-2 was not named, so it is never touched")
 		assert.Equal(t, []domain.ReenableListResult{
-			{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled},
-			{ListID: "list-3", Outcome: domain.ReenableOutcomeReenabled},
+			{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled, Status: domain.ContactListStatusActive},
+			{ListID: "list-3", Outcome: domain.ReenableOutcomeReenabled, Status: domain.ContactListStatusActive},
 		}, results)
 	})
 
-	t.Run("a refused list does not stop the others (per list, not all or nothing)", func(t *testing.T) {
-		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, _, _, listID string) error {
-			switch listID {
-			case "list-2":
-				return &domain.SuppressionReenableRefused{Status: domain.ContactListStatusComplained}
-			case "list-3":
-				return &domain.ErrContactListNotFound{Message: "gone"}
-			case "list-4":
-				return errors.New("connection reset")
+	// A bounce once overwrote an unsubscribe or an unconfirmed double opt-in with 'bounced',
+	// so each list comes back to the status the repository found in its own history, and a
+	// list whose history does not show it was active or pending is refused. Never a blanket
+	// "active": that would subscribe someone who opted out.
+	t.Run("each list comes back to its own recorded status, pending stays pending", func(t *testing.T) {
+		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, _, _, listID string) (domain.ContactListStatus, error) {
+			if listID == "list-2" {
+				return domain.ContactListStatusPending, nil
 			}
-			return nil
+			return domain.ContactListStatusActive, nil
 		}}
 		svc, ctx, record := newService(t, repo)
 
-		results, err := svc.ReenableBounced(ctx, "ws-1", "player@example.com", []string{"list-1", "list-2", "list-3", "list-4", "list-5"})
+		results, err := svc.ReenableBounced(ctx, "ws-1", "player@example.com", []string{"list-1", "list-2", "list-3"})
+		require.NoError(t, err)
+		assert.Equal(t, domain.ContactListStatusActive, results[0].Status)
+		assert.Equal(t, domain.ContactListStatusPending, results[1].Status)
+		assert.Equal(t, domain.ContactListStatusActive, results[2].Status)
+
+		// ...and the log says what each list became, not "active" three times
+		event, _ := record.Finalize(200)
+		siblings := record.SiblingEvents(event)
+		require.Len(t, siblings, 2)
+		assert.Equal(t, domain.ContactListStatusActive, event.Changes["status"].New)
+		assert.Equal(t, domain.ContactListStatusPending, siblings[0].Changes["status"].New)
+		assert.Equal(t, domain.ContactListStatusActive, siblings[1].Changes["status"].New)
+	})
+
+	t.Run("a list with an unknown prior status is refused with the reason, and does not stop the others", func(t *testing.T) {
+		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, _, _, listID string) (domain.ContactListStatus, error) {
+			switch listID {
+			case "list-unsubscribed-then-bounced":
+				return "", domain.SuppressionReenablePriorStatusUnknown()
+			case "list-no-history":
+				return "", domain.SuppressionReenablePriorStatusUnknown()
+			}
+			return domain.ContactListStatusActive, nil
+		}}
+		svc, ctx, record := newService(t, repo)
+
+		results, err := svc.ReenableBounced(ctx, "ws-1", "player@example.com",
+			[]string{"list-unsubscribed-then-bounced", "list-ok", "list-no-history"})
+		require.NoError(t, err)
+		require.Len(t, results, 3)
+		for _, i := range []int{0, 2} {
+			assert.Equal(t, domain.ReenableOutcomeRefused, results[i].Outcome)
+			assert.Equal(t, domain.ContactListStatusBounced, results[i].Status)
+			assert.Contains(t, results[i].Reason, "may have unsubscribed")
+		}
+		assert.Equal(t, domain.ReenableOutcomeReenabled, results[1].Outcome)
+
+		// Only the list that really changed is in the log
+		event, _ := record.Finalize(200)
+		assert.Equal(t, "list-ok", event.Metadata["list_id"])
+		assert.Empty(t, record.SiblingEvents(event))
+	})
+
+	t.Run("a refused or missing list does not stop the others (per list, not all or nothing)", func(t *testing.T) {
+		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, _, _, listID string) (domain.ContactListStatus, error) {
+			switch listID {
+			case "list-2":
+				return "", &domain.SuppressionReenableRefused{Status: domain.ContactListStatusComplained}
+			case "list-3":
+				return "", &domain.ErrContactListNotFound{Message: "gone"}
+			}
+			return domain.ContactListStatusActive, nil
+		}}
+		svc, ctx, record := newService(t, repo)
+
+		results, err := svc.ReenableBounced(ctx, "ws-1", "player@example.com", []string{"list-1", "list-2", "list-3", "list-4"})
 		require.NoError(t, err)
 		assert.Equal(t, []domain.ReenableListResult{
-			{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled},
-			{ListID: "list-2", Outcome: domain.ReenableOutcomeRefused, Status: domain.ContactListStatusComplained},
+			{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled, Status: domain.ContactListStatusActive},
+			{ListID: "list-2", Outcome: domain.ReenableOutcomeRefused, Status: domain.ContactListStatusComplained,
+				Reason: "only bounced contacts can be re-enabled; current status is complained"},
 			{ListID: "list-3", Outcome: domain.ReenableOutcomeNotFound},
-			{ListID: "list-4", Outcome: domain.ReenableOutcomeFailed},
-			{ListID: "list-5", Outcome: domain.ReenableOutcomeReenabled},
+			{ListID: "list-4", Outcome: domain.ReenableOutcomeReenabled, Status: domain.ContactListStatusActive},
 		}, results)
 
 		// The two changes that happened are the two audited ones
@@ -212,9 +268,35 @@ func TestDeliverabilityService_ReenableBouncedSeveralLists(t *testing.T) {
 		require.False(t, skipped)
 		siblings := record.SiblingEvents(event)
 		assert.Equal(t, "list-1", event.Metadata["list_id"])
-		assert.Equal(t, []string{"list-2", "list-3", "list-4"}, event.Metadata["not_reenabled"])
+		assert.Equal(t, []string{"list-2", "list-3"}, event.Metadata["not_reenabled"])
 		require.Len(t, siblings, 1)
-		assert.Equal(t, "list-5", siblings[0].Metadata["list_id"])
+		assert.Equal(t, "list-4", siblings[0].Metadata["list_id"])
+	})
+
+	// A database error is the server's failure, not a list that changed in the meantime:
+	// the call returns it (the handler answers 500), with what did go through
+	t.Run("a server error on a list is returned as an error carrying the results", func(t *testing.T) {
+		repo := &deliverabilityRepoStub{reenable: func(_ context.Context, _, _, listID string) (domain.ContactListStatus, error) {
+			if listID == "list-2" {
+				return "", errors.New("connection reset")
+			}
+			return domain.ContactListStatusActive, nil
+		}}
+		svc, ctx, record := newService(t, repo)
+
+		results, err := svc.ReenableBounced(ctx, "ws-1", "player@example.com", []string{"list-1", "list-2", "list-3"})
+
+		var failed *domain.ReenableFailedError
+		require.ErrorAs(t, err, &failed)
+		assert.Equal(t, results, failed.Results)
+		assert.Equal(t, domain.ReenableOutcomeReenabled, results[0].Outcome)
+		assert.Equal(t, domain.ReenableOutcomeFailed, results[1].Outcome)
+		assert.Equal(t, domain.ReenableOutcomeReenabled, results[2].Outcome, "the lists after a failure are still tried")
+		// the call is audited as a failure, and the two changes that did happen are kept
+		event, _ := record.Finalize(500)
+		assert.Equal(t, domain.AuditOutcomeFailure, event.Outcome)
+		assert.Equal(t, "reenable_failed", event.Metadata["reason"])
+		assert.Len(t, record.SiblingEvents(event), 1)
 	})
 
 	t.Run("audits each re-enabled list as its own row, the first in the request's row", func(t *testing.T) {
@@ -241,8 +323,8 @@ func TestDeliverabilityService_ReenableBouncedSeveralLists(t *testing.T) {
 	})
 
 	t.Run("a call that re-enabled nothing is audited as a failure", func(t *testing.T) {
-		repo := &deliverabilityRepoStub{reenable: func(context.Context, string, string, string) error {
-			return &domain.SuppressionReenableRefused{Status: domain.ContactListStatusUnsubscribed}
+		repo := &deliverabilityRepoStub{reenable: func(context.Context, string, string, string) (domain.ContactListStatus, error) {
+			return "", &domain.SuppressionReenableRefused{Status: domain.ContactListStatusUnsubscribed}
 		}}
 		svc, ctx, record := newService(t, repo)
 

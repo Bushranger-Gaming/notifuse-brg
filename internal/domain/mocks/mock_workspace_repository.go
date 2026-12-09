@@ -50,6 +50,21 @@ func (mr *MockWorkspaceRepositoryMockRecorder) AddUserToWorkspace(arg0, arg1 int
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddUserToWorkspace", reflect.TypeOf((*MockWorkspaceRepository)(nil).AddUserToWorkspace), arg0, arg1)
 }
 
+// ApplyDefaultIntegrationThrottle mocks base method.
+func (m *MockWorkspaceRepository) ApplyDefaultIntegrationThrottle(arg0 context.Context, arg1 string) (*domain.ApplyDefaultThrottleResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ApplyDefaultIntegrationThrottle", arg0, arg1)
+	ret0, _ := ret[0].(*domain.ApplyDefaultThrottleResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ApplyDefaultIntegrationThrottle indicates an expected call of ApplyDefaultIntegrationThrottle.
+func (mr *MockWorkspaceRepositoryMockRecorder) ApplyDefaultIntegrationThrottle(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ApplyDefaultIntegrationThrottle", reflect.TypeOf((*MockWorkspaceRepository)(nil).ApplyDefaultIntegrationThrottle), arg0, arg1)
+}
+
 // CountWorkspaceMembersAndInvitations mocks base method.
 func (m *MockWorkspaceRepository) CountWorkspaceMembersAndInvitations(arg0 context.Context, arg1, arg2 string) (int, error) {
 	m.ctrl.T.Helper()

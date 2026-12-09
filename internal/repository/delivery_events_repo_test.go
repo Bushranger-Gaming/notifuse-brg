@@ -483,20 +483,78 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	repo := NewDeliverabilityRepository(mockWorkspaceRepo)
 
-	t.Run("changes only a live bounced membership", func(t *testing.T) {
+	const priorQuery = `SELECT kind, changes->'status'->>'old'\s+FROM contact_timeline.*ORDER BY created_at DESC, id DESC\s+LIMIT 1`
+	expectBounced := func() {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
 		mock.ExpectBegin()
 		mock.ExpectQuery(`SELECT status\s+FROM contact_lists`).
 			WithArgs("player@example.com", "list-1").
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("bounced"))
+	}
+
+	t.Run("a bounce of an active row goes back to active", func(t *testing.T) {
+		expectBounced()
+		mock.ExpectQuery(priorQuery).
+			WithArgs("player@example.com", "list-1").
+			WillReturnRows(sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "active"))
 		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
 			WithArgs(domain.ContactListStatusActive, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
-		err := repo.ReenableBounced(context.Background(), "ws-1", "Player@Example.com", "list-1")
+		restored, err := repo.ReenableBounced(context.Background(), "ws-1", "Player@Example.com", "list-1")
 		require.NoError(t, err)
+		assert.Equal(t, domain.ContactListStatusActive, restored)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
+
+	// A double opt-in the contact never confirmed must not become active by a click.
+	t.Run("a bounce of a pending row goes back to pending", func(t *testing.T) {
+		expectBounced()
+		mock.ExpectQuery(priorQuery).
+			WithArgs("player@example.com", "list-1").
+			WillReturnRows(sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "pending"))
+		mock.ExpectExec(`UPDATE contact_lists\s+SET status = \$1`).
+			WithArgs(domain.ContactListStatusPending, sqlmock.AnyArg(), "player@example.com", "list-1", domain.ContactListStatusBounced).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		restored, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		require.NoError(t, err)
+		assert.Equal(t, domain.ContactListStatusPending, restored)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Bounces recorded before 47 could overwrite an opt-out: the timeline then says the row
+	// was unsubscribed, and no update may follow.
+	for name, prior := range map[string]*sqlmock.Rows{
+		"was unsubscribed before the bounce":   sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "unsubscribed"),
+		"was complained before the bounce":     sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "complained"),
+		"was created bounced (no old status)":  sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", nil),
+		"has no bounce entry in the timeline":  sqlmock.NewRows([]string{"kind", "old"}),
+		"was bounced by an unknown old status": sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", ""),
+		// the newest entry about the membership is something else: the bounce is stale, and the
+		// status the row holds now was set another way. Its old status is still "active".
+		"has a newer entry that is not its bounce":  sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.unsubscribed", "active"),
+		"has a newer re-subscribe after its bounce": sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.resubscribed", "bounced"),
+		"was bounced by a status of another era":    sqlmock.NewRows([]string{"kind", "old"}).AddRow("list.bounced", "removed"),
+	} {
+		t.Run("refuses a row that "+name, func(t *testing.T) {
+			expectBounced()
+			mock.ExpectQuery(priorQuery).
+				WithArgs("player@example.com", "list-1").
+				WillReturnRows(prior)
+			mock.ExpectRollback()
+
+			restored, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+			var refused *domain.SuppressionReenableRefused
+			require.ErrorAs(t, err, &refused)
+			assert.Equal(t, domain.ContactListStatusBounced, refused.Status)
+			assert.Contains(t, refused.Error(), "unsubscribed")
+			assert.Empty(t, restored)
+			require.NoError(t, mock.ExpectationsWereMet(), "no UPDATE may run")
+		})
+	}
 
 	t.Run("refuses a complaint without updating it", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
@@ -506,7 +564,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("complained"))
 		mock.ExpectRollback()
 
-		err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		_, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
 		var refused *domain.SuppressionReenableRefused
 		require.ErrorAs(t, err, &refused)
 		assert.Equal(t, domain.ContactListStatusComplained, refused.Status)
@@ -520,7 +578,7 @@ func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
 
-		err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
+		_, err := repo.ReenableBounced(context.Background(), "ws-1", "player@example.com", "list-1")
 		var notFound *domain.ErrContactListNotFound
 		require.ErrorAs(t, err, &notFound)
 	})
@@ -542,7 +600,7 @@ func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
 	ws := "ws-1"
 	older := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	newer := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
-	columns := []string{"email", "list_id", "name", "status", "updated_at", "reason"}
+	columns := []string{"email", "list_id", "name", "status", "updated_at", "reason", "restore_status"}
 
 	t.Run("one entry per address, with the lists, the shared status, the latest date and reason", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), ws).Return(db, nil)
@@ -552,10 +610,10 @@ func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
 			`.*JOIN page ON page\.email = cl\.email`).
 			WithArgs(`{"bounced","complained"}`, 21).
 			WillReturnRows(sqlmock.NewRows(columns).
-				AddRow("player@example.com", "l1", "VIPs", "bounced", older, "mailbox full").
-				AddRow("player@example.com", "l2", "News", "bounced", newer, "mailbox not found").
-				AddRow("player@example.com", "l3", nil, "bounced", older, nil).
-				AddRow("solo@example.com", "l1", "VIPs", "complained", older, nil))
+				AddRow("player@example.com", "l1", "VIPs", "bounced", older, "mailbox full", "active").
+				AddRow("player@example.com", "l2", "News", "bounced", newer, "mailbox not found", "pending").
+				AddRow("player@example.com", "l3", nil, "bounced", older, nil, nil).
+				AddRow("solo@example.com", "l1", "VIPs", "complained", older, nil, nil))
 
 		result, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 20, Group: "email"})
 		require.NoError(t, err)
@@ -573,6 +631,10 @@ func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
 		assert.Equal(t, "l1", player.Lists[0].ListID)
 		assert.Equal(t, "VIPs", player.Lists[0].ListName)
 		assert.Equal(t, "mailbox full", player.Lists[0].Reason)
+		// what re-enabling each bounced row would restore, read the way the action reads it
+		assert.Equal(t, "active", player.Lists[0].RestoreStatus)
+		assert.Equal(t, "pending", player.Lists[1].RestoreStatus)
+		assert.Empty(t, player.Lists[2].RestoreStatus, "no history that it was subscribed: the action would refuse it")
 
 		solo := result.Addresses[1]
 		assert.Equal(t, 1, solo.ListCount)
@@ -585,8 +647,8 @@ func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
 		mock.ExpectQuery(`GROUP BY cl\.email`).
 			WithArgs(`{"bounced","complained"}`, 21).
 			WillReturnRows(sqlmock.NewRows(columns).
-				AddRow("player@example.com", "l1", "VIPs", "bounced", older, nil).
-				AddRow("player@example.com", "l2", "News", "complained", newer, nil))
+				AddRow("player@example.com", "l1", "VIPs", "bounced", older, nil, nil).
+				AddRow("player@example.com", "l2", "News", "complained", newer, nil, nil))
 
 		result, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 20, Group: "email"})
 		require.NoError(t, err)
@@ -600,8 +662,8 @@ func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
 		mock.ExpectQuery(`GROUP BY cl\.email`).
 			WithArgs(`{"unsubscribed"}`, 21).
 			WillReturnRows(sqlmock.NewRows(columns).
-				AddRow("player@example.com", "l1", "VIPs", "unsubscribed", older, "one-click").
-				AddRow("player@example.com", "l2", "News", "unsubscribed", newer, nil))
+				AddRow("player@example.com", "l1", "VIPs", "unsubscribed", older, "one-click", nil).
+				AddRow("player@example.com", "l2", "News", "unsubscribed", newer, nil, nil))
 
 		result, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "unsubscribed", Limit: 20, Group: "email"})
 		require.NoError(t, err)
@@ -616,10 +678,10 @@ func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
 		mock.ExpectQuery(`GROUP BY cl\.email`).
 			WithArgs(`{"bounced","complained"}`, 2).
 			WillReturnRows(sqlmock.NewRows(columns).
-				AddRow("first~last@example.com", "l1", "VIPs", "bounced", older, nil).
-				AddRow("first~last@example.com", "l2", "News", "bounced", older, nil).
-				AddRow("first~last@example.com", "l3", "Promos", "bounced", older, nil).
-				AddRow("zed@example.com", "l1", "VIPs", "bounced", older, nil))
+				AddRow("first~last@example.com", "l1", "VIPs", "bounced", older, nil, nil).
+				AddRow("first~last@example.com", "l2", "News", "bounced", older, nil, nil).
+				AddRow("first~last@example.com", "l3", "Promos", "bounced", older, nil, nil).
+				AddRow("zed@example.com", "l1", "VIPs", "bounced", older, nil, nil))
 
 		first, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 1, Group: "email"})
 		require.NoError(t, err)
@@ -632,7 +694,7 @@ func TestDeliverabilityRepository_ListSuppressedByAddress(t *testing.T) {
 		mock.ExpectQuery(`AND cl\.email > \$2 GROUP BY cl\.email`).
 			WithArgs(`{"bounced","complained"}`, "first~last@example.com", 2).
 			WillReturnRows(sqlmock.NewRows(columns).
-				AddRow("zed@example.com", "l1", "VIPs", "bounced", older, nil))
+				AddRow("zed@example.com", "l1", "VIPs", "bounced", older, nil, nil))
 
 		second, err := repo.ListSuppressedByAddress(ctx, ws, domain.SuppressedListParams{Status: "suppressed", Limit: 1, Group: "email", Cursor: first.NextCursor})
 		require.NoError(t, err)
@@ -671,4 +733,22 @@ func TestDecodeSuppressedGroupCursor(t *testing.T) {
 		_, err := decodeSuppressedGroupCursor(bad)
 		assert.Error(t, err, "cursor %q", bad)
 	}
+}
+
+// The cursors the repository hands out are the ones the params accept, for the kind of page
+// they were issued for and for no other
+func TestSuppressedCursorsAreAcceptedByTheirPageKind(t *testing.T) {
+	flat := encodeSuppressedCursor("first~last@example.com", "list~one")
+	grouped := encodeSuppressedGroupCursor("first~last@example.com")
+
+	flatParams := domain.SuppressedListParams{WorkspaceID: "ws-1", Cursor: flat}
+	assert.NoError(t, flatParams.Validate())
+	groupedParams := domain.SuppressedListParams{WorkspaceID: "ws-1", Group: domain.SuppressedGroupByEmail, Cursor: grouped}
+	assert.NoError(t, groupedParams.Validate())
+
+	// a flat cursor never resumes a grouped page: it would skip the rest of that address
+	_, err := decodeSuppressedGroupCursor(flat)
+	assert.Error(t, err)
+	mismatched := domain.SuppressedListParams{WorkspaceID: "ws-1", Group: domain.SuppressedGroupByEmail, Cursor: flat}
+	assert.Error(t, mismatched.Validate())
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -71,6 +72,77 @@ func (r *EmailQueueRepository) Enqueue(ctx context.Context, workspaceID string, 
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	return nil
+}
+
+// EnqueueAdvancingSenderPools adds emails to the queue and moves the sequential sender pools they
+// took turns from, in one transaction, so a batch is queued exactly when its turns are taken. Each
+// move applies only while the pool is still at the position the batch read, and a pool that is
+// elsewhere, or whose row is gone, refuses the batch with domain.ErrSenderPoolPositionMoved: a
+// missing row is never taken for a pool at 0 and started over.
+//
+// The moves run before the rows are inserted, so that a batch that finds a pool moved fails on the
+// cursor row's lock and check, before it has written the HTML of its emails to be rolled back.
+//   - A batch that read 0 inserts the pool's row if there is none, and moves it only if it is at 0.
+//   - A batch that read a position above 0 only updates the row that is there, and only at that position.
+func (r *EmailQueueRepository) EnqueueAdvancingSenderPools(ctx context.Context, workspaceID string, entries []*domain.EmailQueueEntry, moves []domain.SenderPoolMove) error {
+	if len(moves) == 0 {
+		return r.Enqueue(ctx, workspaceID, entries)
+	}
+
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	for _, move := range moves {
+		if move.By <= 0 {
+			continue
+		}
+		if move.From < 0 {
+			return fmt.Errorf("cannot move sender pool %s from %d", move.Scope, move.From)
+		}
+		var result sql.Result
+		if move.From == 0 {
+			result, err = tx.ExecContext(ctx, `
+				INSERT INTO sender_pool_cursors (scope, position, updated_at)
+				VALUES ($1, $2::bigint, NOW())
+				ON CONFLICT (scope) DO UPDATE
+				SET position = sender_pool_cursors.position + EXCLUDED.position, updated_at = NOW()
+				WHERE sender_pool_cursors.position = 0
+			`, move.Scope, move.By)
+		} else {
+			result, err = tx.ExecContext(ctx, `
+				UPDATE sender_pool_cursors
+				SET position = position + $3::bigint, updated_at = NOW()
+				WHERE scope = $1 AND position = $2::bigint
+			`, move.Scope, move.From, move.By)
+		}
+		if err != nil {
+			return fmt.Errorf("failed to advance sender pool position: %w", err)
+		}
+		moved, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to advance sender pool position: %w", err)
+		}
+		if moved == 0 {
+			return fmt.Errorf("%w: %s is no longer at %d", domain.ErrSenderPoolPositionMoved, move.Scope, move.From)
+		}
+	}
+
+	if err := r.EnqueueTx(ctx, tx, entries); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
 	return nil
 }
 
@@ -210,11 +282,14 @@ var (
 
 	// A row is claimed only while the fetch would return it. Another instance can fail
 	// a row between this instance's fetch and its claim; without the conditions, the
-	// row would be sent again at once, before its retry date or after it was given up.
+	// row would be sent again at once, before its retry date or after it was given up. The
+	// integration is the one the row was fetched for: an instance that fetched it, then waited
+	// for its turn while another moved the row to the integration that owns its From, must
+	// not claim it as its own.
 	markAsProcessingSQL = `
 		UPDATE email_queue
 		SET status = 'processing', updated_at = NOW(), attempts = attempts + 1
-		WHERE id = $1 AND ` + emailQueueDue + `
+		WHERE id = $1 AND integration_id = $2 AND ` + emailQueueDue + `
 	`
 )
 
@@ -343,14 +418,15 @@ func scanEmailQueueEntries(rows *sql.Rows) ([]*domain.EmailQueueEntry, error) {
 	return entries, nil
 }
 
-// MarkAsProcessing atomically marks an entry as processing
-func (r *EmailQueueRepository) MarkAsProcessing(ctx context.Context, workspaceID string, id string) error {
+// MarkAsProcessing atomically marks an entry as processing, while it is still queued on
+// integrationID
+func (r *EmailQueueRepository) MarkAsProcessing(ctx context.Context, workspaceID string, id string, integrationID string) error {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("failed to get database connection: %w", err)
 	}
 
-	result, err := db.ExecContext(ctx, markAsProcessingSQL, id)
+	result, err := db.ExecContext(ctx, markAsProcessingSQL, id, integrationID)
 	if err != nil {
 		return fmt.Errorf("failed to mark email as processing: %w", err)
 	}
@@ -361,7 +437,7 @@ func (r *EmailQueueRepository) MarkAsProcessing(ctx context.Context, workspaceID
 	}
 
 	if rowsAffected == 0 {
-		return fmt.Errorf("email not found, already processing, or not due: %s", id)
+		return fmt.Errorf("email not found, already processing, not due, or no longer queued on %s: %s", integrationID, id)
 	}
 
 	return nil
@@ -435,6 +511,74 @@ func (r *EmailQueueRepository) ReleaseThrottled(ctx context.Context, workspaceID
 	}
 
 	return nil
+}
+
+// rebindToIntegrationSQL moves a claimed row to the integration that owns its From. The row
+// goes back to pending and is due at once; the attempt its claim counted is returned, and the
+// count is kept below max_attempts as releaseThrottledSQL keeps it. The provider kind and the
+// payload's rate limit are the target's: the row describes the integration it is queued on. A
+// row that is no longer processing on the integration it was claimed on, because a retry or
+// another instance moved it meanwhile, is left as it is.
+const rebindToIntegrationSQL = `
+		UPDATE email_queue
+		SET status = 'pending',
+		    attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0)),
+		    next_retry_at = NULL,
+		    integration_id = $3,
+		    provider_kind = $4,
+		    payload = jsonb_set(payload, '{rate_limit_per_minute}', to_jsonb($5::int))
+		        || CASE WHEN $6::text <> '' THEN jsonb_build_object('resolved_sender_id', $6::text) ELSE '{}'::jsonb END
+		        || CASE WHEN $6::text <> '' AND COALESCE(payload->>'sender_id', '') <> ''
+		                THEN jsonb_build_object('sender_id', $6::text) ELSE '{}'::jsonb END,
+		    updated_at = NOW()
+		WHERE id = $1 AND status = 'processing' AND integration_id = $2
+	`
+
+// releaseClaimSQL gives back a row the worker claimed on an integration and will not send, as
+// releaseThrottledSQL does for a row the provider refused for its pace, but only while the row
+// is still the claim of that integration: a row another instance has moved or claimed since
+// is not ours to put back.
+const releaseClaimSQL = `
+		UPDATE email_queue
+		SET status = 'pending',
+		    attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0)),
+		    next_retry_at = NULL,
+		    last_error = $3,
+		    updated_at = NOW()
+		WHERE id = $1 AND status = 'processing' AND integration_id = $2
+	`
+
+// ReleaseClaim gives back a claimed row that will not be sent. See releaseClaimSQL.
+func (r *EmailQueueRepository) ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	if _, err := db.ExecContext(ctx, releaseClaimSQL, id, integrationID, errorMsg); err != nil {
+		return fmt.Errorf("failed to release claimed email: %w", err)
+	}
+
+	return nil
+}
+
+// RebindToIntegration moves a claimed row to the integration that owns its From. See
+// rebindToIntegrationSQL; the answer says whether the row was moved.
+func (r *EmailQueueRepository) RebindToIntegration(ctx context.Context, workspaceID string, id string, fromIntegrationID string, toIntegrationID string, providerKind domain.EmailProviderKind, rateLimitPerMinute int, senderID string) (bool, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	result, err := db.ExecContext(ctx, rebindToIntegrationSQL, id, fromIntegrationID, toIntegrationID, providerKind, rateLimitPerMinute, senderID)
+	if err != nil {
+		return false, fmt.Errorf("failed to rebind email to its sender's integration: %w", err)
+	}
+	moved, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	return moved > 0, nil
 }
 
 // Delete removes a queue entry (used when max retries exhausted)
@@ -561,6 +705,40 @@ func (r *EmailQueueRepository) ListTerminallyFailedRoutes(ctx context.Context, w
 	return routes, nil
 }
 
+// resetTerminallyFailedBySourceSQL requeues the abandoned rows of the groups that have a target. The
+// rows take the target's provider kind and rate limit with them, since they describe the
+// integration a row is queued on; a group handed in without them (the caller did not say) keeps
+// what its rows carry.
+const resetTerminallyFailedBySourceSQL = `
+		UPDATE email_queue AS q
+		SET status = 'pending',
+		    attempts = 0,
+		    next_retry_at = NULL,
+		    last_error = NULL,
+		    processed_at = NULL,
+		    integration_id = r.target_integration_id,
+		    provider_kind = CASE WHEN r.target_provider_kind <> '' THEN r.target_provider_kind ELSE q.provider_kind END,
+		    payload = (CASE WHEN r.target_rate_limit_per_minute > 0
+		                    THEN jsonb_set(q.payload, '{rate_limit_per_minute}', to_jsonb(r.target_rate_limit_per_minute))
+		                    ELSE q.payload END)
+		        || CASE WHEN r.target_sender_id <> '' THEN jsonb_build_object('resolved_sender_id', r.target_sender_id) ELSE '{}'::jsonb END
+		        || CASE WHEN r.target_sender_id <> '' AND COALESCE(q.payload->>'sender_id', '') <> ''
+		                THEN jsonb_build_object('sender_id', r.target_sender_id) ELSE '{}'::jsonb END,
+		    updated_at = NOW()
+		FROM jsonb_to_recordset($3::jsonb) AS r(
+		    integration_id text, resolved_sender_id text, sender_id text,
+		    template_id text, from_address text, target_integration_id text,
+		    target_provider_kind text, target_rate_limit_per_minute int, target_sender_id text)
+		WHERE q.source_type = $1 AND q.source_id = $2
+		  AND q.status = 'failed' AND q.next_retry_at IS NULL
+		  AND q.integration_id = r.integration_id
+		  AND COALESCE(q.payload->>'resolved_sender_id', '') = r.resolved_sender_id
+		  AND COALESCE(q.payload->>'sender_id', '') = r.sender_id
+		  AND q.template_id = r.template_id
+		  AND COALESCE(q.payload->>'from_address', '') = r.from_address
+		  AND r.target_integration_id <> ''
+	`
+
 // ResetTerminallyFailedBySource requeues the entries a source gave up on, each group on the
 // integration its target names. An entry belongs to a group when it matches all five of the
 // group's fields, which is how ListTerminallyFailedRoutes grouped it; an entry of a group with
@@ -585,27 +763,7 @@ func (r *EmailQueueRepository) ResetTerminallyFailedBySource(ctx context.Context
 		return 0, fmt.Errorf("failed to encode routes: %w", err)
 	}
 
-	query := `
-		UPDATE email_queue AS q
-		SET status = 'pending',
-		    attempts = 0,
-		    next_retry_at = NULL,
-		    last_error = NULL,
-		    processed_at = NULL,
-		    integration_id = r.target_integration_id,
-		    updated_at = NOW()
-		FROM jsonb_to_recordset($3::jsonb) AS r(
-		    integration_id text, resolved_sender_id text, sender_id text,
-		    template_id text, from_address text, target_integration_id text)
-		WHERE q.source_type = $1 AND q.source_id = $2
-		  AND q.status = 'failed' AND q.next_retry_at IS NULL
-		  AND q.integration_id = r.integration_id
-		  AND COALESCE(q.payload->>'resolved_sender_id', '') = r.resolved_sender_id
-		  AND COALESCE(q.payload->>'sender_id', '') = r.sender_id
-		  AND q.template_id = r.template_id
-		  AND COALESCE(q.payload->>'from_address', '') = r.from_address
-		  AND r.target_integration_id <> ''
-	`
+	query := resetTerminallyFailedBySourceSQL
 
 	result, err := db.ExecContext(ctx, query, sourceType, sourceID, string(routesJSON))
 	if err != nil {
@@ -697,6 +855,51 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	}
 
 	return entries, rows.Err()
+}
+
+// GetSenderPoolPosition returns the position of a sequential sender pool, which is the number of
+// picks made from it so far, 0 for a pool that has made none.
+func (r *EmailQueueRepository) GetSenderPoolPosition(ctx context.Context, workspaceID, scope string) (int64, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	var position int64
+	err = db.QueryRowContext(ctx, `SELECT position FROM sender_pool_cursors WHERE scope = $1`, scope).Scan(&position)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("failed to read sender pool position: %w", err)
+	}
+	return position, nil
+}
+
+// AdvanceSenderPoolPosition moves the position of a sequential sender pool on by `by` and returns
+// where it stood before, which is the first of the `by` positions the caller now holds. It is one
+// statement, so callers running at once, in this process or another, never hold the same position.
+func (r *EmailQueueRepository) AdvanceSenderPoolPosition(ctx context.Context, workspaceID, scope string, by int64) (int64, error) {
+	if by < 0 {
+		return 0, fmt.Errorf("cannot move a sender pool position back by %d", -by)
+	}
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	var before int64
+	err = db.QueryRowContext(ctx, `
+		INSERT INTO sender_pool_cursors (scope, position, updated_at)
+		VALUES ($1, $2::bigint, NOW())
+		ON CONFLICT (scope) DO UPDATE
+		SET position = sender_pool_cursors.position + EXCLUDED.position, updated_at = NOW()
+		RETURNING position - $2::bigint
+	`, scope, by).Scan(&before)
+	if err != nil {
+		return 0, fmt.Errorf("failed to advance sender pool position: %w", err)
+	}
+	return before, nil
 }
 
 // CountBySourceAndStatus counts entries by source and status

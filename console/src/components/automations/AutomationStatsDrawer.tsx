@@ -115,7 +115,8 @@ export function AutomationStatsDrawer({
   // the same rule on that step's own messages.
   const hasFeedback = (s: { total_delivered: number; total_bounced: number; total_complained: number }) =>
     s.total_delivered + s.total_bounced + s.total_complained > 0
-  const stepFeedbackAvailable = (step: AutomationStepStats): boolean => hasFeedback(step.stats)
+  const stepFeedbackAvailable = (step: AutomationStepStats): boolean =>
+    step.stats ? hasFeedback(step.stats) : false
   const flowFeedback = hasFeedback(stats)
   const feedbackUnavailable: FeedbackUnavailable = {
     delivered: !flowFeedback,

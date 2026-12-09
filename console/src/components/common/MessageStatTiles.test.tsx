@@ -74,6 +74,25 @@ describe('MessageStatTiles per-metric feedback', () => {
 
 // The flow stats drawer is 712px wide: eight tiles across leave about 60px for a label,
 // which "Complaints" does not fit. Compact is two rows of four.
+// A payload that lacks a counter (a partial answer, a rolling deploy) used to throw from the
+// tooltip text and blank the whole page
+describe('MessageStatTiles with counters that did not arrive', () => {
+  it('renders, with the no-data dash where a figure is missing', () => {
+    expect(() => renderTiles({ stats: {} as MessageHistoryStatusSum })).not.toThrow()
+
+    expect(screen.getAllByText('–').length).toBeGreaterThan(0)
+  })
+
+  it('names the missing count in the tooltip as no data, not "undefined"', async () => {
+    renderTiles({ stats: {} as MessageHistoryStatusSum })
+
+    await hoverTile('Sent')
+    expect(await screen.findByText('– total emails sent')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('undefined')
+    expect(document.body).not.toHaveTextContent('NaN')
+  })
+})
+
 describe('MessageStatTiles layout', () => {
   it('shows eight across without wrapping by default (the broadcast view)', () => {
     const { container } = renderTiles()

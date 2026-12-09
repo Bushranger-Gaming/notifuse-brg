@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef } from 'react'
 import { useLingui } from '@lingui/react/macro'
 import {
+  Alert,
   Button,
   Drawer,
   Form,
@@ -51,6 +52,10 @@ import TemplateTranslationsTab from './TemplateTranslationsTab'
 import type { TranslationEditorState } from './TemplateTranslationsTab'
 import type { EmailTemplate, TemplateTranslation } from '../../services/api/template'
 import { TagsSelect } from '../common/ClassificationFields'
+import {
+  ALL_LISTS_CREDENTIAL_CATEGORIES,
+  findAllListsCredentialVariables
+} from './allListsCredential'
 
 /**
  * Validates liquid template tags in a string to ensure they are properly closed
@@ -278,6 +283,42 @@ export function CreateTemplateDrawer({
   const emailPreview = Form.useWatch(['email', 'subject_preview'], form)
   const watchedCategory = Form.useWatch(['category'], form)
   const categoryValue = forceCategory || watchedCategory
+
+  // A marketing email whose links hold the contact's email HMAC (the preferences page, the
+  // tracking links, the confirmation link) puts the credential that unsubscribes every list in the
+  // recipient's hands. The server warns on save; the editor says so while the author writes it.
+  const subjectValue = Form.useWatch(['email', 'subject'], form)
+  const subjectPreviewValue = Form.useWatch(['email', 'subject_preview'], form)
+  const allListsCredentialVariables = useMemo(() => {
+    if (!ALL_LISTS_CREDENTIAL_CATEGORIES.includes(categoryValue ?? '')) return []
+    const parts: Array<string | undefined> = [
+      subjectValue,
+      subjectPreviewValue,
+      editorMode === 'code' ? mjmlSource : JSON.stringify(visualEditorTree)
+    ]
+    for (const state of Object.values(translationsState)) {
+      if (!state.enabled) continue
+      parts.push(
+        state.subject,
+        state.subjectPreview,
+        editorMode === 'code'
+          ? state.mjmlSource
+          : state.visualEditorTree
+            ? JSON.stringify(state.visualEditorTree)
+            : undefined
+      )
+    }
+    return findAllListsCredentialVariables(parts)
+  }, [
+    categoryValue,
+    subjectValue,
+    subjectPreviewValue,
+    editorMode,
+    mjmlSource,
+    visualEditorTree,
+    translationsState
+  ])
+  const credentialVariableList = allListsCredentialVariables.join(', ')
 
   const emailProvider = useMemo(() => {
     const providerId =
@@ -836,6 +877,17 @@ export function CreateTemplateDrawer({
                 ]}
               />
             </div>
+            {allListsCredentialVariables.length > 0 && (
+              <div className="px-8">
+                <Alert
+                  type="warning"
+                  showIcon
+                  data-testid="all-lists-credential-warning"
+                  message={t`This email carries a link that opens every list`}
+                  description={t`${credentialVariableList} hold the contact's email HMAC, the credential that opens their whole preferences page and unsubscribes every list. For the unsubscribe link, use unsubscribe_url: it only reaches the list the email was sent for.`}
+                />
+              </div>
+            )}
             <div className="relative">
               <div style={{ display: tab === 'settings' ? 'block' : 'none' }}>
                 <div className="p-8">

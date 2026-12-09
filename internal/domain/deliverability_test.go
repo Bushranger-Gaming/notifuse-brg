@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"testing"
@@ -86,4 +87,41 @@ func TestSuppressedListParamsGroup(t *testing.T) {
 	err := invalid.FromQuery(url.Values{"workspace_id": {"ws-1"}, "group": {"list"}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid group")
+}
+
+// A cursor this table did not issue for this kind of page is the caller's mistake, found by
+// Validate so it is answered 400 rather than failing in the query as a 500
+func TestSuppressedListParamsCursor(t *testing.T) {
+	encode := func(payload string) string { return base64.RawURLEncoding.EncodeToString([]byte(payload)) }
+	flat := encode(`{"e":"alice@example.com","l":"list-1"}`)
+	grouped := encode(`{"e":"alice@example.com"}`)
+
+	for name, tc := range map[string]struct {
+		group, cursor string
+		ok            bool
+	}{
+		"no cursor":                              {"", "", true},
+		"no cursor on a grouped page":            {SuppressedGroupByEmail, "", true},
+		"a flat cursor on a flat page":           {"", flat, true},
+		"a grouped cursor on a grouped page":     {SuppressedGroupByEmail, grouped, true},
+		"a flat cursor on a grouped page":        {SuppressedGroupByEmail, flat, false},
+		"a grouped cursor on a flat page":        {"", grouped, false},
+		"not base64":                             {SuppressedGroupByEmail, "!!!", false},
+		"not JSON":                               {"", encode("alice@example.com~list-1"), false},
+		"an empty address":                       {SuppressedGroupByEmail, encode(`{"e":""}`), false},
+		"a list id with no address":              {"", encode(`{"l":"list-1"}`), false},
+		"an address containing a tilde":          {SuppressedGroupByEmail, encode(`{"e":"first~last@example.com"}`), true},
+		"a flat cursor with a tilde in its list": {"", encode(`{"e":"a@example.com","l":"list~one"}`), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			params := SuppressedListParams{WorkspaceID: "ws-1", Group: tc.group, Cursor: tc.cursor}
+			err := params.Validate()
+			if tc.ok {
+				assert.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "invalid cursor")
+			}
+		})
+	}
 }

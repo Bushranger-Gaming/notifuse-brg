@@ -9,7 +9,14 @@ import { I18nProvider } from '@lingui/react'
 import { Integrations } from './Integrations'
 import { LicenseContext, UNKNOWN_LICENSE } from '../../contexts/licenseState'
 import type { Entitlements } from '../../types/license'
-import type { DestinationSlowdown, EmailProvider, Integration, ThrottleSettings, Workspace } from '../../services/api/types'
+import type {
+  DestinationSlowdown,
+  EmailProvider,
+  GetSendingRulesResponse,
+  Integration,
+  ThrottleSettings,
+  Workspace
+} from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
 import { getWebhookStatus, registerWebhook } from '../../services/api/webhook_registration'
 
@@ -44,6 +51,7 @@ vi.mock('../../services/api/workspace', () => ({
     updateIntegration: vi.fn(),
     deleteIntegration: vi.fn(),
     clearDestinationSlowdown: vi.fn(),
+    getSendingRules: vi.fn(),
     update: vi.fn()
   }
 }))
@@ -1071,4 +1079,410 @@ describe('Integrations — active slowdowns', () => {
     expect(await screen.findByTestId('slowdown-gmail')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Clear/ })).not.toBeInTheDocument()
   })
+})
+
+describe('Integrations — senders on the card', () => {
+  const kangaSenders = [
+    {
+      id: 'sender_promo',
+      email: 'promo@kangapokies1.com',
+      name: 'Kanga',
+      is_default: true,
+      route: 'UniOne EU1',
+      purpose: "Kanga's official domain"
+    },
+    {
+      id: 'sender_rr',
+      email: 'hi@mail.royalreels.com',
+      name: 'Royal Reels',
+      is_default: false,
+      route: 'Postal, mail-dispatch.org',
+      purpose: 'Old-brand domains for archive players'
+    },
+    {
+      id: 'sender_tp',
+      email: 'hi@mail.thepokies.com',
+      name: 'The Pokies',
+      is_default: false,
+      route: 'Postal, mail-dispatch.org',
+      purpose: 'Old-brand domains for archive players'
+    },
+    { id: 'sender_plain', email: 'plain@example.com', name: 'Plain', is_default: false }
+  ]
+
+  // The senders table inside the card's "Senders" row.
+  const sendersTable = async () => {
+    await screen.findByText('Senders')
+    return screen.findByTestId('sender-groups')
+  }
+  // The card's descriptions are a table too, so a row is told by antd's own class, not by its tbody.
+  const bodyRowsOf = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole('row')
+      .filter((row) => row.classList.contains('ant-table-row'))
+
+  it('groups the senders into rows by where they leave through and what they are used for', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration({ senders: kangaSenders })] })
+
+    const table = await sendersTable()
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Sender', 'Leaves through', 'Used for'])
+    const rows = bodyRowsOf(table)
+    expect(rows).toHaveLength(3)
+
+    expect(within(rows[0]).getByText('Kanga <promo@kangapokies1.com>')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('UniOne EU1')).toBeInTheDocument()
+    expect(within(rows[0]).getByText("Kanga's official domain")).toBeInTheDocument()
+
+    expect(within(rows[1]).getByText('Royal Reels <hi@mail.royalreels.com>')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('The Pokies <hi@mail.thepokies.com>')).toBeInTheDocument()
+    expect(within(rows[1]).getAllByText('Postal, mail-dispatch.org')).toHaveLength(1)
+
+    // The senders nobody described are the last row, with an em dash in both text columns.
+    expect(within(rows[2]).getByText('Plain <plain@example.com>')).toBeInTheDocument()
+    expect(within(rows[2]).getAllByText('\u2014')).toHaveLength(2)
+  })
+
+  it('still marks the default sender', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration({ senders: kangaSenders })] })
+
+    const table = within(await sendersTable())
+    expect(table.getByText('Kanga <promo@kangapokies1.com>').closest('.ant-tag')).toHaveTextContent(
+      'Default'
+    )
+    expect(table.getAllByText('Default')).toHaveLength(1)
+  })
+
+  it('shows senders saved before the fields existed as one undescribed row', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration()] })
+
+    const rows = bodyRowsOf(await sendersTable())
+    expect(rows).toHaveLength(1)
+    expect(within(rows[0]).getByText('Acme <hello@example.com>')).toBeInTheDocument()
+    expect(within(rows[0]).getAllByText('\u2014')).toHaveLength(2)
+  })
+
+  it('says so when the integration has no sender', async () => {
+    renderIntegrations({ integrations: [sendgridIntegration({ senders: [] })] })
+
+    expect(await screen.findByText('No senders configured')).toBeInTheDocument()
+    expect(screen.queryByTestId('sender-groups')).not.toBeInTheDocument()
+  })
+})
+
+describe('Integrations — route and purpose of a sender', () => {
+  const twoSenders = () =>
+    sendgridIntegration({
+      senders: [
+        {
+          id: 'sender_1',
+          email: 'promo@example.com',
+          name: 'Promo',
+          is_default: true,
+          route: 'UniOne EU1',
+          purpose: 'Official domain'
+        },
+        { id: 'sender_2', email: 'old@example.com', name: 'Old', is_default: false }
+      ]
+    })
+
+  const drawer = () => document.querySelector('.ant-drawer') as HTMLElement
+  // The sender form is the antd modal; role and name cannot pick it out, because the test setup
+  // gives every dialog the same id for its title.
+  const senderModal = () => document.querySelector('.ant-modal') as HTMLElement
+
+  // The pencil of the drawer's sender row with this address.
+  const editSenderButton = (email: string) =>
+    (within(drawer()).getByText(email).closest('tr') as HTMLElement)
+      .querySelector('[data-icon="pen-to-square"]')
+      ?.closest('button') as HTMLElement
+
+  const openSender = async (
+    user: ReturnType<typeof userEvent.setup>,
+    email: string
+  ): Promise<HTMLElement> => {
+    await user.click(editSenderButton(email))
+    await screen.findByText('Edit Sender')
+    return senderModal()
+  }
+
+  const saveSender = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(within(senderModal()).getByRole('button', { name: 'Save' }))
+  }
+
+  it('asks for both in the sender form, with a line of help each', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'promo@example.com'))
+
+    expect(modal.getByLabelText('Leaves through')).toHaveValue('UniOne EU1')
+    expect(modal.getByLabelText('Used for')).toHaveValue('Official domain')
+    expect(modal.getByText('Free text, e.g. Postal, mail-dispatch.org')).toBeInTheDocument()
+    expect(modal.getByText('What this sender is for')).toBeInTheDocument()
+    expect(modal.getByLabelText('Leaves through')).toHaveAttribute('maxlength', '200')
+    expect(modal.getByLabelText('Used for')).toHaveAttribute('maxlength', '200')
+  })
+
+  it('does not carry the texts of one sender into the form of the next', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    await openSender(user, 'promo@example.com')
+    await user.click(within(senderModal()).getByRole('button', { name: 'Cancel' }))
+    const modal = within(await openSender(user, 'old@example.com'))
+
+    expect(modal.getByLabelText('Leaves through')).toHaveValue('')
+    expect(modal.getByLabelText('Used for')).toHaveValue('')
+  })
+
+  it('saves what was typed with the integration, trimmed', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'old@example.com'))
+    await user.type(modal.getByLabelText('Leaves through'), '  Postal, mail-dispatch.org ')
+    await user.type(modal.getByLabelText('Used for'), 'Archive players')
+    await saveSender(user)
+    await user.click(within(drawer()).getByRole('button', { name: 'Save' }))
+
+    const senders = (await savedProvider()).senders
+    expect(senders).toEqual([
+      {
+        id: 'sender_1',
+        email: 'promo@example.com',
+        name: 'Promo',
+        is_default: true,
+        route: 'UniOne EU1',
+        purpose: 'Official domain'
+      },
+      {
+        id: 'sender_2',
+        email: 'old@example.com',
+        name: 'Old',
+        is_default: false,
+        route: 'Postal, mail-dispatch.org',
+        purpose: 'Archive players'
+      }
+    ])
+  })
+
+  it('leaves both out of a sender that has none, so it saves as it did before', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'old@example.com'))
+    await user.type(modal.getByLabelText('Used for'), '   ')
+    await saveSender(user)
+    await user.click(within(drawer()).getByRole('button', { name: 'Save' }))
+
+    const old = (await savedProvider()).senders.find((sender) => sender.id === 'sender_2')
+    expect(old).toEqual({ id: 'sender_2', email: 'old@example.com', name: 'Old', is_default: false })
+    expect(Object.keys(old ?? {})).not.toContain('route')
+    expect(Object.keys(old ?? {})).not.toContain('purpose')
+  })
+
+  it('clears a text that was emptied', async () => {
+    const { user } = await openEditDrawer(twoSenders())
+
+    const modal = within(await openSender(user, 'promo@example.com'))
+    await user.clear(modal.getByLabelText('Leaves through'))
+    await saveSender(user)
+    await user.click(within(drawer()).getByRole('button', { name: 'Save' }))
+
+    const promo = (await savedProvider()).senders.find((sender) => sender.id === 'sender_1')
+    expect(promo).toEqual({
+      id: 'sender_1',
+      email: 'promo@example.com',
+      name: 'Promo',
+      is_default: true,
+      purpose: 'Official domain'
+    })
+  })
+
+  it('keeps the actions of the edit drawer: default, edit and delete', async () => {
+    await openEditDrawer(twoSenders())
+
+    const rowOf = (email: string) =>
+      within(editSenderButton(email).closest('tr') as HTMLElement)
+    // A sender that is not the default can be made it, edited and deleted.
+    expect(rowOf('old@example.com').getAllByRole('button')).toHaveLength(3)
+    // The default sender is edited or deleted; it carries the Default badge instead of the button.
+    expect(rowOf('promo@example.com').getAllByRole('button')).toHaveLength(2)
+    expect(rowOf('promo@example.com').getByText('Default')).toBeInTheDocument()
+  })
+})
+
+// A new email integration starts from the rate limit and throttle the owners set under Settings,
+// Sending rules, and what the form shows is what is saved.
+describe('Integrations — a new email integration starts from the sending rules', () => {
+  const rateLimit = () =>
+    within(throttleItem('Rate limit for marketing emails (emails per minute)')).getByRole('spinbutton')
+
+  const sendingRules = (): GetSendingRulesResponse['sending_rules'] =>
+    ({
+      default_integration_throttle: {
+        rate_limit_per_minute: 10,
+        throttle: {
+          enabled: true,
+          per_destination: true,
+          max_per_window: 80,
+          window_seconds: 900,
+          spread_randomly: true,
+          group_limits: { gmail: 12, yahoo: 8 }
+        }
+      }
+    }) as GetSendingRulesResponse['sending_rules']
+
+  // Opens the drawer that adds a SendGrid integration, from the empty-state catalogue.
+  const openAddDrawer = async () => {
+    const user = userEvent.setup()
+    renderIntegrations()
+    await user.click(await screen.findByText('SendGrid'))
+    await screen.findByText('Throttle settings')
+    return user
+  }
+
+  // A SendGrid integration needs a key and a sender before it can be saved.
+  const fillAndSave = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.type(screen.getByLabelText('API Key'), 'SG.testkey')
+    await user.click(screen.getByRole('button', { name: 'Add Sender' }))
+    await user.type(await screen.findByPlaceholderText('sender@example.com'), 'hello@example.com')
+    await user.type(screen.getByPlaceholderText('Sender Name'), 'Acme')
+    const modal = screen.getByPlaceholderText('Sender Name').closest('.ant-modal') as HTMLElement
+    await user.click(within(modal).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByText('hello@example.com')).toBeInTheDocument())
+    const footer = document.querySelector('.ant-drawer-footer') as HTMLElement
+    await user.click(within(footer).getByRole('button', { name: 'Save' }))
+  }
+
+  const createdProvider = async (): Promise<EmailProvider> => {
+    await waitFor(() => expect(workspaceService.createIntegration).toHaveBeenCalledTimes(1))
+    return vi.mocked(workspaceService.createIntegration).mock.calls[0][0].provider as EmailProvider
+  }
+
+  beforeEach(() => {
+    vi.mocked(workspaceService.getSendingRules).mockReset()
+    vi.mocked(workspaceService.createIntegration).mockReset()
+    vi.mocked(workspaceService.createIntegration).mockResolvedValue({ integration_id: 'new' })
+    vi.mocked(workspaceService.get).mockResolvedValue({ workspace: makeWorkspace([]) })
+  })
+
+  it('opens with the rate limit and throttle of the rules', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockResolvedValue({
+      sending_rules: sendingRules(),
+      defaults: sendingRules()
+    })
+
+    await openAddDrawer()
+
+    await waitFor(() => expect(rateLimit()).toHaveValue('10'))
+    expect(workspaceService.getSendingRules).toHaveBeenCalledWith('ws1')
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(limitInput()).toHaveValue('80')
+    expect(within(throttleItem('Gmail')).getByRole('spinbutton')).toHaveValue('12')
+    expect(within(throttleItem('Microsoft')).getByRole('spinbutton')).toHaveValue('')
+    expect(throttleSwitch('Spread randomly')).toBeChecked()
+  })
+
+  it('saves the integration with the throttle it was shown with', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockResolvedValue({
+      sending_rules: sendingRules(),
+      defaults: sendingRules()
+    })
+    const user = await openAddDrawer()
+    await waitFor(() => expect(rateLimit()).toHaveValue('10'))
+
+    await fillAndSave(user)
+
+    const provider = await createdProvider()
+    expect(provider.rate_limit_per_minute).toBe(10)
+    expect(provider.throttle).toEqual({
+      enabled: true,
+      per_destination: true,
+      max_per_window: 80,
+      window_seconds: 900,
+      spread_randomly: true,
+      group_limits: { gmail: 12, yahoo: 8 }
+    })
+  })
+
+  it('keeps its own starting values when the rules cannot be read', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockRejectedValue(new Error('403'))
+
+    await openAddDrawer()
+
+    await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalled())
+    expect(rateLimit()).toHaveValue('25')
+    expect(throttleSwitch('Enable throttling')).not.toBeChecked()
+  })
+
+  it('does not overwrite what the owner typed while the rules were loading', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    await user.clear(rateLimit())
+    await user.type(rateLimit(), '40')
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+    await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalled())
+
+    expect(rateLimit()).toHaveValue('40')
+    expect(throttleSwitch('Enable throttling')).not.toBeChecked()
+  })
+
+  it('saves a throttle left off with no block: a rate limit is named, so the integration stays unthrottled', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockRejectedValue(new Error('403'))
+    const user = await openAddDrawer()
+
+    await fillAndSave(user)
+
+    const provider = await createdProvider()
+    expect(provider.rate_limit_per_minute).toBe(25)
+    // The server fills a pace in only for a request that names none; this one names a rate.
+    expect('throttle' in provider).toBe(false)
+  })
+
+  it('fills the rules in although the owner started on the name before they arrived', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    // Fields that are not the pace do not stop the pace being filled in.
+    const nameInput = screen.getByPlaceholderText('Enter a name for this integration')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Marketing')
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+
+    await waitFor(() => expect(rateLimit()).toHaveValue('10'))
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(screen.getByPlaceholderText('Enter a name for this integration')).toHaveValue('Marketing')
+  })
+
+  it('leaves the pace alone when the owner touched the throttle before the rules arrived', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    await user.click(throttleSwitch('Enable throttling'))
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+    await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(rateLimit()).toHaveValue('25')
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(limitInput()).toHaveValue('')
+  })
+
 })

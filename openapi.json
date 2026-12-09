@@ -3511,6 +3511,13 @@
                   "properties": {
                     "template": {
                       "$ref": "#/components/schemas/Template"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "description": "What is worth a second look in the saved template; present only when there is something. A marketing or blog template that uses notification_center_url, tracking_preferences_url, tracking_optout_url or confirm_subscription_url gets one entry: those links carry the contact's email HMAC, which opens their whole preferences page and unsubscribes every list. A warning never stops the save.",
+                      "items": {
+                        "$ref": "#/components/schemas/TemplateWarning"
+                      }
                     }
                   }
                 }
@@ -3606,6 +3613,13 @@
                   "properties": {
                     "template": {
                       "$ref": "#/components/schemas/Template"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "description": "What is worth a second look in the saved template; present only when there is something. A marketing or blog template that uses notification_center_url, tracking_preferences_url, tracking_optout_url or confirm_subscription_url gets one entry: those links carry the contact's email HMAC, which opens their whole preferences page and unsubscribes every list. A warning never stops the save.",
+                      "items": {
+                        "$ref": "#/components/schemas/TemplateWarning"
+                      }
                     }
                   }
                 }
@@ -7073,6 +7087,230 @@
         }
       }
     },
+    "/api/workspaces.getSendingRules": {
+      "get": {
+        "summary": "Get the sending rules of a workspace",
+        "description": "Answers the sending rules in force, with the default of every field the workspace's owners never set, and the defaults themselves.\nAny member who can read the workspace may ask, and so may an API key with that access: the CRM sync reads the rules it acts on\n(the bounce and sign-up alerts, the soft bounce rule and the automatic slowdown) with its API key on every run.\n",
+        "operationId": "getSendingRules",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rules in force and the defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetSendingRulesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller cannot read the workspace, or is not a member of it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workspace not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces.updateSendingRules": {
+      "post": {
+        "summary": "Replace the sending rules of a workspace",
+        "description": "Owners only. The document replaces the saved rules whole; a field it leaves out takes its default. Every number is checked, whether\nor not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the\nautomatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the\ndefault throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled. Recorded in the audit log.\n",
+        "operationId": "updateSendingRules",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSendingRulesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rules were saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateSendingRulesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - a number cannot work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "thresholds": {
+                    "value": {
+                      "error": "deliverability_thresholds: complaint_red_pct must be greater than complaint_amber_pct"
+                    }
+                  },
+                  "factor": {
+                    "value": {
+                      "error": "auto_slowdown: factor must be between 0.05 and 1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces.applyDefaultThrottle": {
+      "post": {
+        "summary": "Apply the default throttle to every email integration",
+        "description": "Owners only. Writes the `default_integration_throttle` of the saved sending rules (the rate limit per minute and the throttle block) to\nevery configured email integration of the workspace. Only the `rate_limit_per_minute` and `throttle` keys of those integrations are\nwritten, in one patch taken under the lock of the workspace row: the name, the settings, the senders, the credentials and the\ndestination slowdowns are never rewritten, and a change committed while this waits for the row is kept. The credentials are not\nread, so one that cannot be decrypted does not stop it. Integrations that already have the default pace are left as they are and\nare not counted as updated. Recorded in the audit log with the integrations that changed.\n",
+        "operationId": "applyDefaultThrottle",
+        "tags": [
+          "Sending rules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyDefaultThrottleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The default throttle was applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyDefaultThrottleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/integrations.setDestinationSlowdown": {
       "post": {
         "summary": "Slow a destination group of an email integration down",
@@ -9441,6 +9679,9 @@
             "description": "ID of a sender of the workspace's marketing email provider that sends this variation instead of the template's sender. Omit to use the template's sender.",
             "example": "0b1e8c34-5a2f-4d7e-9c61-3f8a2d4e6b70"
           },
+          "sender_pool": {
+            "$ref": "#/components/schemas/BroadcastSenderPool"
+          },
           "metrics": {
             "$ref": "#/components/schemas/VariationMetrics"
           },
@@ -9448,6 +9689,52 @@
             "type": "object",
             "nullable": true,
             "description": "Full template object (populated when with_templates=true)"
+          }
+        }
+      },
+      "BroadcastSenderPool": {
+        "type": "object",
+        "description": "Spreads the recipients of one variation across several senders, each of which goes out through the email integration that owns it, with that integration's rate limit and throttle. When present it replaces `sender_id` (a `sender_id` sent beside a pool is dropped when the variation is saved); omit it for the single sender as before.\n\nThe weights are whole percents and add up to exactly 100; a pool has between 2 and 50 distinct senders, each of which must be on an email integration of the workspace that can send marketing email (otherwise the create or update is refused with a 400). A sender that is deleted later is skipped at send and the weights of the others carry on in proportion; when none is left the variation sends with its template's sender.\n",
+        "required": [
+          "mode",
+          "senders"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "sequential",
+              "random",
+              "sticky"
+            ],
+            "description": "How recipients are spread over the senders.\n- `sequential`: the senders take turns in proportion to their weights, so the split follows the weights within one send at any point. The position of the turns is kept in the database, stored in the same transaction as the rows of each batch, so it survives a restart and a batch that fails does not skip turns. Test sends (`broadcasts.sendToIndividual`) take turns from a sequence of their own.\n- `random`: each recipient gets a sender at random in proportion to the weights.\n- `sticky`: each recipient always gets the same sender (from a hash of the workspace and their address, lower-cased, laid over the senders in order), whatever the email or broadcast that uses the same senders. Changing the weights moves only the recipients between the old and the new boundary.\n",
+            "example": "sticky"
+          },
+          "senders": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "sender_id",
+                "weight"
+              ],
+              "properties": {
+                "sender_id": {
+                  "type": "string",
+                  "description": "ID of a sender of an email integration of the workspace that can send marketing email",
+                  "example": "0b1e8c34-5a2f-4d7e-9c61-3f8a2d4e6b70"
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "Percent of the volume. The weights of one pool add up to 100.",
+                  "example": 40
+                }
+              }
+            }
           }
         }
       },
@@ -10304,6 +10591,34 @@
             "format": "email",
             "description": "Email of the contact used for the test",
             "example": "john@example.com"
+          }
+        }
+      },
+      "TemplateWarning": {
+        "type": "object",
+        "description": "Something worth a second look about a saved template that did not stop it being saved.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable kind of warning.",
+            "enum": [
+              "all_lists_credential_link"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What is wrong and what to use instead."
+          },
+          "variables": {
+            "type": "array",
+            "description": "The template variables the warning is about.",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -13205,6 +13520,50 @@
         ],
         "description": "The receiving provider a recipient's mailbox belongs to, read from the domain of the address (case-insensitive).\n`gmail`: gmail.com, googlemail.com. `microsoft`: outlook.*, hotmail.*, live.* (country variants such as hotmail.co.uk or live.com.au included) and msn.com.\n`yahoo`: yahoo.*, ymail.com, rocketmail.com. `apple`: icloud.com, me.com, mac.com. `other`: every other domain.\n"
       },
+      "EmailSender": {
+        "type": "object",
+        "description": "One sender of an email integration (an entry of `email_provider.senders`). An update of the integration replaces the whole list,\nso a sender sent without `route` or `purpose` has them cleared.\n",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "is_default"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the sender. Templates, broadcasts and automations name a sender by it.",
+            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "The address mail from this sender goes out from.",
+            "example": "promo@kangapokies1.com"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name shown beside the address.",
+            "example": "Kanga Pokies"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "Whether this sender is the one used when a template names none."
+          },
+          "route": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Free text on what the mail of this sender leaves through (for example `Postal, mail-dispatch.org`). The console shows it as\n\"Leaves through\" and groups senders that share it; nothing reads it to send. Trimmed, at most 200 characters, and left out of the\nresponse when empty.\n",
+            "example": "UniOne EU1"
+          },
+          "purpose": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Free text on what this sender is for. The console shows it as \"Used for\" and groups senders that share it; nothing reads it to\nsend. Trimmed, at most 200 characters, and left out of the response when empty.\n",
+            "example": "Official domain of the brand"
+          }
+        }
+      },
       "ThrottleSettings": {
         "type": "object",
         "description": "The throttle block of an email integration (`email_provider.throttle`). While it is enabled, the integration sends at most the\nlimit of the destination group (see `max_per_window` and `group_limits`) per window, on top of its `rate_limit_per_minute`: the\nstricter of the two wins. Emails over the limit wait in the queue and go when the window allows; none is dropped or failed.\nAn integration without the block sends as it always did.\n",
@@ -13400,6 +13759,277 @@
             "description": "The integration's slowdowns in force after the call, in the order of the groups.",
             "items": {
               "$ref": "#/components/schemas/DestinationSlowdown"
+            }
+          }
+        }
+      },
+      "SendingRules": {
+        "type": "object",
+        "description": "How the workspace sends and what watches it, kept in the workspace settings under `sending_rules`. A workspace that never saved\nthem runs on the defaults shown here, and so does any field a saved document lacks. A document sent to\n`workspaces.updateSendingRules` is read the same way: a field it leaves out is that field's default, not what is saved now.\n`default_integration_throttle.throttle.group_limits`, when sent, replaces the default limits whole.\n",
+        "properties": {
+          "deliverability_thresholds": {
+            "$ref": "#/components/schemas/DeliverabilityThresholds"
+          },
+          "bounce_alert": {
+            "$ref": "#/components/schemas/BounceAlertRule"
+          },
+          "soft_bounce_rule": {
+            "$ref": "#/components/schemas/SoftBounceRule"
+          },
+          "signup_alert": {
+            "$ref": "#/components/schemas/SignupAlertRule"
+          },
+          "auto_slowdown": {
+            "$ref": "#/components/schemas/AutoSlowdownRule"
+          },
+          "default_integration_throttle": {
+            "$ref": "#/components/schemas/DefaultIntegrationThrottle"
+          }
+        }
+      },
+      "DeliverabilityThresholds": {
+        "type": "object",
+        "description": "The rates, in percent of the emails sent, at which the console's Deliverability page colours a day's complaint rate and hard bounce rate\namber and red. A rate at or above the amber number is amber, at or above the red number is red. For each pair: 0 < amber < red <= 100.\n",
+        "properties": {
+          "complaint_amber_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "description": "Complaint rate at which the page turns amber.",
+            "default": 0.1
+          },
+          "complaint_red_pct": {
+            "type": "number",
+            "format": "double",
+            "maximum": 100,
+            "description": "Complaint rate at which the page turns red. Greater than `complaint_amber_pct`.",
+            "default": 0.3
+          },
+          "hard_bounce_amber_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "description": "Hard bounce rate at which the page turns amber.",
+            "default": 2
+          },
+          "hard_bounce_red_pct": {
+            "type": "number",
+            "format": "double",
+            "maximum": 100,
+            "description": "Hard bounce rate at which the page turns red. Greater than `hard_bounce_amber_pct`.",
+            "default": 5
+          }
+        }
+      },
+      "BounceAlertRule": {
+        "type": "object",
+        "description": "The daily alert on the share of a day's emails that bounced. Read by the CRM sync on every run.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "rate_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The bounce rate, in percent, at which the alert is sent.",
+            "default": 3
+          },
+          "min_sent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000000,
+            "description": "The alert is only sent once at least this many emails were sent that day, so a handful of sends cannot trip it.",
+            "default": 200
+          }
+        }
+      },
+      "SoftBounceRule": {
+        "type": "object",
+        "description": "Treats a contact as bounced after repeated soft bounces. Read by the CRM sync on every run.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "The number of soft bounces that takes a contact out of the audience.",
+            "default": 3
+          },
+          "window_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "The soft bounces are counted over this many days.",
+            "default": 30
+          }
+        }
+      },
+      "SignupAlertRule": {
+        "type": "object",
+        "description": "The alert on a sign-up that arrives with a problem. Read by the CRM sync on every run.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "AutoSlowdownRule": {
+        "type": "object",
+        "description": "Slows a destination group of an email integration down when its servers start refusing mail. When the share of the group's sends of\nthe last 15 minutes that were refused with a 421 or another rate-limit soft bounce reaches `trigger_421_pct`, the CRM sync sets a\nslowdown through `integrations.setDestinationSlowdown`: the group's limit drops to `factor` of what it is, for `duration_minutes`.\n",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "trigger_421_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The share, in percent, of a group's sends in the last 15 minutes that were refused for the pace.",
+            "default": 3
+          },
+          "factor": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0.05,
+            "maximum": 1,
+            "description": "The share of the group's limit that stays in force during the slowdown. The range the slowdown API accepts.",
+            "default": 0.25
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How long the slowdown lasts, at most the 24 hours the slowdown API accepts.",
+            "default": 60
+          }
+        }
+      },
+      "DefaultIntegrationThrottle": {
+        "type": "object",
+        "description": "The pace a new email integration starts with. `workspaces.createIntegration` fills in both `rate_limit_per_minute` and `throttle`\nof an email integration when the request names neither of them (no rate limit, or zero, and no `throttle`). A request that names a\nrate limit keeps what it named and nothing is filled in around it: a rate limit with no `throttle` block means no throttle, as it\nalways did. A `throttle` block with no rate limit is refused. `workspaces.applyDefaultThrottle` writes both to every existing\nemail integration.\n\nThe numbers are checked whether or not `throttle.enabled` is on: `max_per_window` at least 1 and `window_seconds` one of 60, 300,\n900 or 3600. `throttle.group_limits` is always written, as an empty object when no group has a limit of its own. An empty object\nmeans every group takes `max_per_window` and stays that way; a document without the key reads as the default limits.\n",
+        "properties": {
+          "rate_limit_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 6
+          },
+          "throttle": {
+            "$ref": "#/components/schemas/ThrottleSettings"
+          }
+        }
+      },
+      "GetSendingRulesResponse": {
+        "type": "object",
+        "required": [
+          "sending_rules",
+          "defaults"
+        ],
+        "properties": {
+          "sending_rules": {
+            "$ref": "#/components/schemas/SendingRules"
+          },
+          "defaults": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SendingRules"
+              }
+            ],
+            "description": "The rules a workspace runs on until its owners change them."
+          }
+        }
+      },
+      "UpdateSendingRulesRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "sending_rules"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          "sending_rules": {
+            "$ref": "#/components/schemas/SendingRules"
+          }
+        }
+      },
+      "UpdateSendingRulesResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "sending_rules"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "success"
+          },
+          "sending_rules": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SendingRules"
+              }
+            ],
+            "description": "The rules now in force."
+          }
+        }
+      },
+      "ApplyDefaultThrottleRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          }
+        }
+      },
+      "ApplyDefaultThrottleResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "email_integrations",
+          "updated",
+          "integration_ids"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "success"
+          },
+          "email_integrations": {
+            "type": "integer",
+            "description": "How many configured email integrations the workspace has.",
+            "example": 3
+          },
+          "updated": {
+            "type": "integer",
+            "description": "How many of them changed. The others already had the default pace.",
+            "example": 2
+          },
+          "integration_ids": {
+            "type": "array",
+            "description": "The integrations that changed.",
+            "items": {
+              "type": "string"
             }
           }
         }

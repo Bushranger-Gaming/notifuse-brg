@@ -436,6 +436,113 @@ func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.
 	return updated, nil
 }
 
+// ApplyDefaultIntegrationThrottle writes the default pace of the saved sending rules to the
+// email integrations that do not have it, and nothing else of the workspace.
+//
+// Update would rewrite the whole row, name, settings and every integration with every credential
+// re-encrypted, from a workspace its caller read earlier, so a credential, a sender or an SES
+// setting committed in between would be written over, and a credential the secret key does not
+// open anywhere in the workspace would refuse the write. This reads the rules and the
+// integrations under the lock of the row, as UpdateIntegrationDestinationSlowdowns does, and
+// patches the rate_limit_per_minute and throttle keys of the integrations that differ.
+func (r *workspaceRepository) ApplyDefaultIntegrationThrottle(ctx context.Context, workspaceID string) (*domain.ApplyDefaultThrottleResult, error) {
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var settings, stored []byte
+	err = tx.QueryRowContext(ctx, `SELECT settings, integrations FROM workspaces WHERE id = $1 FOR UPDATE`, workspaceID).Scan(&settings, &stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &domain.ErrWorkspaceNotFound{WorkspaceID: workspaceID}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the workspace: %w", err)
+	}
+
+	// The rules in force: what the owners saved, or the defaults when they never did. Only that
+	// one key of the settings is read.
+	var held struct {
+		SendingRules *domain.SendingRules `json:"sending_rules"`
+	}
+	if len(settings) > 0 {
+		if err := json.Unmarshal(settings, &held); err != nil {
+			return nil, fmt.Errorf("failed to decode the workspace settings: %w", err)
+		}
+	}
+	rules := domain.DefaultSendingRules()
+	if held.SendingRules != nil {
+		rules = held.SendingRules.Clone()
+	}
+	if err := rules.Validate(); err != nil {
+		return nil, fmt.Errorf("the saved sending rules are not valid: %w", err)
+	}
+	defaults := rules.DefaultIntegrationThrottle
+
+	// The column is nullable: a workspace that never had an integration holds SQL NULL.
+	var integrations []struct {
+		ID            string `json:"id"`
+		Name          string `json:"name"`
+		Type          string `json:"type"`
+		EmailProvider struct {
+			Kind               string                   `json:"kind"`
+			RateLimitPerMinute int                      `json:"rate_limit_per_minute"`
+			Throttle           *domain.ThrottleSettings `json:"throttle"`
+		} `json:"email_provider"`
+	}
+	if len(stored) > 0 {
+		if err := json.Unmarshal(stored, &integrations); err != nil {
+			return nil, fmt.Errorf("failed to decode integrations: %w", err)
+		}
+	}
+
+	result := &domain.ApplyDefaultThrottleResult{IntegrationIDs: []string{}}
+	rate := []byte(strconv.Itoa(defaults.RateLimitPerMinute))
+	now := time.Now().UTC()
+	for index, integration := range integrations {
+		if integration.Type != string(domain.IntegrationTypeEmail) || integration.EmailProvider.Kind == "" {
+			continue
+		}
+		result.EmailIntegrations++
+		provider := integration.EmailProvider
+		if defaults.Matches(provider.RateLimitPerMinute, provider.Throttle) {
+			continue
+		}
+
+		throttle := defaults.NewThrottle()
+		encoded, err := json.Marshal(throttle)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encode the throttle: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE workspaces
+			SET integrations = jsonb_set(
+					jsonb_set(integrations, ARRAY[$2::text, 'email_provider', 'rate_limit_per_minute'], $3::jsonb, true),
+					ARRAY[$2::text, 'email_provider', 'throttle'], $4::jsonb, true),
+			    updated_at = $5
+			WHERE id = $1
+		`, workspaceID, strconv.Itoa(index), rate, encoded, now)
+		if err != nil {
+			return nil, fmt.Errorf("failed to write the default throttle: %w", err)
+		}
+
+		result.Updated++
+		result.IntegrationIDs = append(result.IntegrationIDs, integration.ID)
+		result.Changes = append(result.Changes, domain.IntegrationPaceChange{
+			IntegrationID: integration.ID,
+			Name:          integration.Name,
+			Before:        domain.IntegrationPace{RateLimitPerMinute: provider.RateLimitPerMinute, Throttle: provider.Throttle},
+			After:         domain.IntegrationPace{RateLimitPerMinute: defaults.RateLimitPerMinute, Throttle: &throttle},
+		})
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit the default throttle: %w", err)
+	}
+	return result, nil
+}
+
 // keepStoredDestinationSlowdowns sets the destination slowdowns of each email integration of
 // the workspace to the ones stored for it in stored (the integrations column as the database
 // holds it, nil for SQL NULL), less the ones that ran out by now. An integration the database

@@ -10,8 +10,16 @@ var (
 	// ErrRecipientSkipped is returned when a recipient is skipped due to feed error
 	ErrRecipientSkipped = errors.New("recipient skipped due to feed error")
 	// ErrBroadcastShouldPause is returned when the broadcast cannot go on until someone fixes
-	// something: a recipient feed that keeps failing, or a variation sender that was deleted
+	// something: a recipient feed that keeps failing, a variation sender that was deleted, or a
+	// sender pool whose position cannot be read
 	ErrBroadcastShouldPause = errors.New("broadcast should pause")
+	// ErrSenderPoolPositionUnavailable is what a batch returns, wrapped in ErrBroadcastShouldPause, when
+	// it could not read the position of a sequential sender pool after retrying: sending on would
+	// either guess the turn or skip it, so the broadcast pauses until the database answers
+	ErrSenderPoolPositionUnavailable = errors.New("sender pool position unavailable")
+	// ErrSenderPoolInvalid is what a batch returns, wrapped in ErrBroadcastShouldPause, when a
+	// variation's sender pool cannot pick a sender (a mode no code knows, which a saved pool never has)
+	ErrSenderPoolInvalid = errors.New("sender pool invalid")
 )
 
 // errVariationSenderMissing is what checkVariationSenders returns, before a batch sends or

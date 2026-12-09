@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { SenderPool } from './senderPool'
 
 export interface UTMParameters {
   source?: string
@@ -57,6 +58,7 @@ export interface BroadcastVariation {
   variation_name: string
   template_id: string
   sender_id?: string // Overrides the template's sender; empty keeps the template's own
+  sender_pool?: SenderPool // Spreads the recipients across several senders; takes precedence over sender_id
   metrics?: VariationMetrics
   template?: Template // Template joined from server when with_templates is true
 }

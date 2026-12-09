@@ -99,8 +99,8 @@ export function MessageStatTiles({
     if (isLoading) {
       return <Spin size="small" />
     }
-    // No data is one quiet glyph, never a figure
-    if (value === NO_DATA) {
+    // No data is one quiet glyph, never a figure (a counter that did not arrive reads the same)
+    if (value === NO_DATA || value === undefined || value === null) {
       return <span className="text-gray-500">{NO_DATA}</span>
     }
     return typeof value === 'number' ? formatCount(value) : value

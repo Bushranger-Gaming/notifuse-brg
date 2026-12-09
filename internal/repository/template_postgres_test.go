@@ -75,6 +75,12 @@ func (m *MockWorkspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx cont
 	return slowdowns, args.Error(1)
 }
 
+func (m *MockWorkspaceRepository) ApplyDefaultIntegrationThrottle(ctx context.Context, workspaceID string) (*domain.ApplyDefaultThrottleResult, error) {
+	args := m.Called(ctx, workspaceID)
+	result, _ := args.Get(0).(*domain.ApplyDefaultThrottleResult)
+	return result, args.Error(1)
+}
+
 func (m *MockWorkspaceRepository) Update(ctx context.Context, workspace *domain.Workspace) error {
 	args := m.Called(ctx, workspace)
 	return args.Error(0)

@@ -14,15 +14,22 @@ import {
 } from '../services/api/deliverability'
 import { SuppressedTable } from '../components/deliverability/SuppressedTable'
 import {
-  complaintLevel,
-  hardBounceLevel,
-  type RateLevel
-} from '../components/deliverability/rateLevels'
+  rateStatus,
+  useDeliverabilityThresholds,
+  type RateKind,
+  type RateStatus
+} from '../components/deliverability/deliverabilityThresholds'
 import { ErrorAlert } from '../components/common/ErrorAlert'
 import { Count } from '../components/common/Count'
 import { formatRate } from '../lib/format'
 
 const { Text } = Typography
+
+// The same rate as a number, for the thresholds to read; null for a day that sent nothing.
+function ratePct(part: number, whole: number): number | null {
+  if (whole <= 0) return null
+  return (part / whole) * 100
+}
 
 /** Formats a day's numbers for the table. */
 function dayRow(day: DeliverabilityDay) {
@@ -34,12 +41,12 @@ function dayRow(day: DeliverabilityDay) {
     deliveredRate: formatRate(day.delivered, day.sent),
     bounceHard: day.bounce_hard,
     bounceHardRate: formatRate(day.bounce_hard, day.sent),
+    bounceHardPct: ratePct(day.bounce_hard, day.sent),
     bounceSoft: day.bounce_soft,
     bounceSoftRate: formatRate(day.bounce_soft, day.sent),
     complaint: day.complaint,
     complaintRate: formatRate(day.complaint, day.sent),
-    bounceHardLevel: hardBounceLevel(day.bounce_hard, day.sent),
-    complaintLevel: complaintLevel(day.complaint, day.sent)
+    complaintPct: ratePct(day.complaint, day.sent)
   }
 }
 
@@ -56,6 +63,8 @@ export function DeliverabilityPage() {
     dayjs().utc().subtract(6, 'day'),
     dayjs().utc()
   ])
+  // Where the amber and red of the rates begin is the owners' to set, under Settings, Sending rules.
+  const thresholds = useDeliverabilityThresholds(workspaceId)
   const from = range[0].format('YYYY-MM-DD')
   const to = range[1].format('YYYY-MM-DD')
 
@@ -95,18 +104,36 @@ export function DeliverabilityPage() {
 
   // A count and its share of the emails sent, in one cell: eight columns of
   // counts and rates forced a sideways scroll at the width this card gets. A rate over
-  // its limit also carries a word, so the warning never rests on colour alone.
-  const countWithRate = (count: number, share: string, level: RateLevel = 'ok') => (
+  // its thresholds is coloured and also carries a word, so the warning never rests on
+  // colour alone.
+  const countWithRate = (count: number, share: string, status: RateStatus = 'ok') => (
     <span>
       <Count value={count} />
-      <span className="text-xs text-gray-500 tabular-nums">{` · ${share}`}</span>
-      {level !== 'ok' && (
-        <Tag className="ml-2 mr-0" color={level === 'high' ? 'red' : 'orange'}>
-          {level === 'high' ? t`High` : t`Elevated`}
+      <span className="text-xs tabular-nums">
+        {' · '}
+        {status === 'ok' ? (
+          <span className="text-gray-500">{share}</span>
+        ) : (
+          <Text strong type={status === 'red' ? 'danger' : 'warning'} data-rate-status={status}>
+            {share}
+          </Text>
+        )}
+      </span>
+      {status !== 'ok' && (
+        <Tag className="ml-2 mr-0" color={status === 'red' ? 'red' : 'orange'}>
+          {status === 'red' ? t`High` : t`Elevated`}
         </Tag>
       )}
     </span>
   )
+
+  const statusOf = (kind: RateKind, pct: number | null) => rateStatus(kind, pct, thresholds)
+  const {
+    complaint_amber_pct: complaintAmber,
+    complaint_red_pct: complaintRed,
+    hard_bounce_amber_pct: hardBounceAmber,
+    hard_bounce_red_pct: hardBounceRed
+  } = thresholds
 
   const dayColumns: ColumnsType<DayRow> = [
     { title: t`Date (UTC)`, dataIndex: 'date', key: 'date' },
@@ -121,7 +148,7 @@ export function DeliverabilityPage() {
       title: t`Hard bounces`,
       key: 'bounceHard',
       align: 'right',
-      render: (_, row) => countWithRate(row.bounceHard, row.bounceHardRate, row.bounceHardLevel)
+      render: (_, row) => countWithRate(row.bounceHard, row.bounceHardRate, statusOf('hard_bounce', row.bounceHardPct))
     },
     {
       title: t`Soft bounces`,
@@ -133,7 +160,7 @@ export function DeliverabilityPage() {
       title: t`Complaints`,
       key: 'complaint',
       align: 'right',
-      render: (_, row) => countWithRate(row.complaint, row.complaintRate, row.complaintLevel)
+      render: (_, row) => countWithRate(row.complaint, row.complaintRate, statusOf('complaint', row.complaintPct))
     }
   ]
 
@@ -195,7 +222,7 @@ export function DeliverabilityPage() {
             )}
             {!statsError && (
               <div className="px-4 py-2 text-xs text-gray-500">
-                {t`Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%.`}
+                {t`Each figure is a count and its share of the emails sent. A rate is marked Elevated from ${complaintAmber}% of complaints or ${hardBounceAmber}% of hard bounces, and High from ${complaintRed}% or ${hardBounceRed}%. These limits are set under Sending rules.`}
               </div>
             )}
           </Card>

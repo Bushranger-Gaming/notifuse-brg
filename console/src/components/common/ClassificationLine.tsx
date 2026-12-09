@@ -2,8 +2,9 @@ import { Tag } from 'antd'
 import { FolderOutlined } from '@ant-design/icons'
 
 interface ClassificationLineProps {
-  category?: string
-  tags?: string[]
+  category?: string | null
+  // The API sends null, not an empty list, for an item that never had tags
+  tags?: string[] | null
   className?: string
 }
 
@@ -13,8 +14,9 @@ interface ClassificationLineProps {
  * two cannot run together as one sentence ("Marketing vip promo"), and neither borrows a
  * colour that means something else on the page. Nothing renders when there is neither.
  */
-export function ClassificationLine({ category, tags = [], className = '' }: ClassificationLineProps) {
-  if (!category && tags.length === 0) return null
+export function ClassificationLine({ category, tags, className = '' }: ClassificationLineProps) {
+  const tagList = tags ?? []
+  if (!category && tagList.length === 0) return null
   return (
     <div
       className={`flex flex-wrap items-center gap-1 text-xs font-normal ${className}`}
@@ -25,7 +27,7 @@ export function ClassificationLine({ category, tags = [], className = '' }: Clas
           {category}
         </Tag>
       )}
-      {tags.map((tag) => (
+      {tagList.map((tag) => (
         <Tag key={tag} className="m-0" data-testid="classification-tag">
           {tag}
         </Tag>

@@ -7,7 +7,8 @@ import {
   ExclamationCircleOutlined,
   LineChartOutlined,
   MailOutlined,
-  SafetyCertificateOutlined
+  SafetyCertificateOutlined,
+  SlidersOutlined
 } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
 
@@ -17,6 +18,7 @@ import { useLingui } from '@lingui/react/macro'
 export const SETTINGS_SECTIONS = [
   'team',
   'integrations',
+  'sending-rules',
   'webhooks',
   'custom-fields',
   'smtp-bridge',
@@ -76,6 +78,11 @@ export function SettingsSidebar({
         </svg>
       ),
       label: t`Integrations`
+    },
+    {
+      key: 'sending-rules',
+      icon: <SlidersOutlined />,
+      label: t`Sending rules`
     },
     {
       key: 'webhooks',

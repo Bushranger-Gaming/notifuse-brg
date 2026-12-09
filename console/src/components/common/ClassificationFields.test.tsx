@@ -110,6 +110,46 @@ describe('TagsSelect', () => {
     expect(screen.getByTestId('tags-hint')).toHaveClass('text-red-600')
   })
 
+  it('reports every over-long tag it drops, not just the first', async () => {
+    const onChange = vi.fn()
+    const long1 = 'a'.repeat(MAX_TAG_LENGTH + 1)
+    const long2 = 'b'.repeat(MAX_TAG_LENGTH + 5)
+    render(<ControlledTags initial={['ok']} onChange={onChange} />)
+
+    // Pasted in one go: several tags arrive in a single change
+    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.paste(`${long1},${long2},fine`)
+
+    expect(onChange.mock.calls.at(-1)?.[0]).toEqual(['ok', 'fine'])
+    expect(screen.getByTestId('tags-hint')).toHaveTextContent('2 tags were not added')
+    expect(screen.getByTestId('tags-hint')).toHaveClass('text-red-600')
+  })
+
+  // A drawer that stays mounted while closed keeps the warning of the last record, which would
+  // greet the next one
+  it('forgets the warning when the field loses focus', async () => {
+    const tooLong = 'a'.repeat(MAX_TAG_LENGTH + 1)
+    render(<ControlledTags />)
+    await userEvent.type(screen.getByRole('combobox'), `${tooLong}{enter}`)
+    expect(screen.getByTestId('tags-hint')).toHaveClass('text-red-600')
+
+    await userEvent.tab()
+
+    expect(screen.getByTestId('tags-hint')).not.toHaveClass('text-red-600')
+    expect(screen.getByTestId('tags-hint')).toHaveTextContent('Press Enter, comma or space to add a tag.')
+  })
+
+  it('forgets the warning when another record puts its own tags in the field', async () => {
+    const tooLong = 'a'.repeat(MAX_TAG_LENGTH + 1)
+    const { rerender } = render(<TagsSelect value={['first']} onChange={() => {}} />)
+    await userEvent.type(screen.getByRole('combobox'), `${tooLong}{enter}`)
+    expect(screen.getByTestId('tags-hint')).toHaveClass('text-red-600')
+
+    rerender(<TagsSelect value={['second']} onChange={() => {}} />)
+
+    expect(screen.getByTestId('tags-hint')).not.toHaveClass('text-red-600')
+  })
+
   it('accepts a tag of exactly the limit', async () => {
     const onChange = vi.fn()
     const exact = 'b'.repeat(MAX_TAG_LENGTH)
@@ -172,6 +212,17 @@ describe('CategoryInput', () => {
     const input = screen.getByRole('combobox')
     expect(input).toHaveAttribute('maxlength', String(MAX_CATEGORY_LENGTH))
     expect(input).not.toHaveAttribute('placeholder')
+  })
+
+  // The clear icon hands back undefined; the editors trim the category on save, and an
+  // undefined one would throw there
+  it('hands back an empty string, never undefined, when the field is cleared', async () => {
+    const onChange = vi.fn()
+    render(<CategoryInput value="promo" onChange={onChange} />)
+
+    await userEvent.click(document.querySelector('.ant-select-clear') as HTMLElement)
+
+    expect(onChange).toHaveBeenLastCalledWith('')
   })
 
   it('offers the categories already in use as the person types', async () => {

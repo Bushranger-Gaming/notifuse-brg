@@ -129,6 +129,19 @@ describe('AutomationStatsDrawer', () => {
   })
 
   // One drawer used to show 13% on the tile and 12.5% on the same flow's table row
+  it('shows a step whose stats did not arrive, instead of crashing the drawer', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 5 }),
+      steps: [{ template_id: 'tpl-lost', template_name: 'Lost stats' }]
+    }
+    renderDrawer()
+
+    expect(await screen.findByText('Lost stats')).toBeInTheDocument()
+    const row = screen.getByText('Lost stats').closest('tr') as HTMLElement
+    expect(within(row).getAllByText('–').length).toBeGreaterThan(0)
+  })
+
   it('names the drawer after the automation, in the words of the rest of the console', async () => {
     state.statsResult = { automation_id: 'auto-1', stats: sum({ total_sent: 1 }), steps: [] }
     renderDrawer()

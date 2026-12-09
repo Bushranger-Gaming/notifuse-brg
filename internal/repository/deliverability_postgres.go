@@ -203,6 +203,22 @@ const suppressedReasonSQL = `
 	          ELSE mh.complained_at END DESC
 	 LIMIT 1)`
 
+// restoreStatusSQL is the status re-enabling a bounced row would restore, read the way
+// ReenableBounced reads it so the table never offers what the action would refuse: the
+// newest timeline entry about the membership must be the list.bounced one, and the status
+// it records as left must be active or pending. NULL for any other row, and for a bounced
+// row that has no such entry (a bounce overwrote an unsubscribe, or the row was created
+// already bounced).
+const restoreStatusSQL = `
+	(CASE WHEN cl.status = 'bounced' THEN
+	  (SELECT CASE WHEN t.kind = 'list.bounced' AND t.prior IN ('active', 'pending') THEN t.prior END
+	   FROM (SELECT kind, changes->'status'->>'old' AS prior
+	         FROM contact_timeline
+	         WHERE email = cl.email AND entity_type = 'contact_list' AND entity_id = cl.list_id
+	         ORDER BY created_at DESC, id DESC
+	         LIMIT 1) t)
+	END)`
+
 // ListSuppressed pages the contact-list rows a delivery outcome suppressed, in
 // (email, list) order, keyset-paginated so a contact added mid-scroll cannot
 // shift the page. Only live memberships are listed: a row a removal deleted
@@ -326,7 +342,8 @@ func (r *deliverabilityRepository) ListSuppressedByAddress(ctx context.Context, 
 	query := `
 		WITH page AS (` + pageQuery + `)
 		SELECT cl.email, cl.list_id, l.name, cl.status, cl.updated_at,
-			` + suppressedReasonSQL + `
+			` + suppressedReasonSQL + `,
+			` + restoreStatusSQL + `
 		FROM contact_lists cl
 		JOIN page ON page.email = cl.email
 		LEFT JOIN lists l ON l.id = cl.list_id AND l.deleted_at IS NULL
@@ -346,7 +363,8 @@ func (r *deliverabilityRepository) ListSuppressedByAddress(ctx context.Context, 
 		contact := &domain.SuppressedContact{}
 		var listName sql.NullString
 		var reason sql.NullString
-		if err := rows.Scan(&contact.Email, &contact.ListID, &listName, &contact.Status, &contact.Date, &reason); err != nil {
+		var restore sql.NullString
+		if err := rows.Scan(&contact.Email, &contact.ListID, &listName, &contact.Status, &contact.Date, &reason, &restore); err != nil {
 			tracing.MarkSpanError(ctx, err)
 			return nil, fmt.Errorf("failed to scan a suppressed address row: %w", err)
 		}
@@ -355,6 +373,9 @@ func (r *deliverabilityRepository) ListSuppressedByAddress(ctx context.Context, 
 		}
 		if reason.Valid {
 			contact.Reason = reason.String
+		}
+		if restore.Valid {
+			contact.RestoreStatus = restore.String
 		}
 		// The rows arrive ordered by address, so an address is one run of rows.
 		if n := len(addresses); n == 0 || addresses[n-1].Email != contact.Email {
@@ -411,35 +432,67 @@ func summarizeSuppressedAddress(address *domain.SuppressedAddress) {
 	}
 }
 
-// ReenableBounced locks the live membership and applies only bounced -> active.
-// The lock keeps a complaint or unsubscribe written concurrently from being
-// overwritten after a stale read.
-func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspaceID, email, listID string) error {
+// ReenableBounced locks the live membership and moves it from bounced back to the status
+// it had before the bounce: active, or pending for a double opt-in that was never confirmed.
+// The lock keeps a complaint or unsubscribe written concurrently from being overwritten
+// after a stale read.
+//
+// The prior status is read from the contact's timeline: the newest entry about the
+// membership at all must be the list.bounced one, which records the status the row left
+// ({"status": {"old": ..., "new": "bounced"}}). A newer entry of another kind means the row's
+// history moved on after that bounce (resubscribed, unsubscribed, removed) and the status it
+// holds now was set some other way, so nothing says what it was before.
+// A bounced row says nothing by itself about whether the contact ever wanted the mail: a
+// bounce turns an active or a pending row into bounced, and until 47 it turned an
+// unsubscribed one too. A membership whose
+// timeline has no such entry, an entry without an old status (the row was created already
+// bounced, or re-added bounced), or an old status other than active or pending, is
+// refused rather than guessed at.
+func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspaceID, email, listID string) (domain.ContactListStatus, error) {
 	workspaceDB, err := r.connection(ctx, workspaceID)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	tx, err := workspaceDB.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("failed to begin re-enable transaction: %w", err)
+		return "", fmt.Errorf("failed to begin re-enable transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	email = domain.NormalizeEmail(email)
 
 	var status domain.ContactListStatus
 	err = tx.QueryRowContext(ctx, `
 		SELECT status
 		FROM contact_lists
 		WHERE email = $1 AND list_id = $2 AND deleted_at IS NULL
-		FOR UPDATE`, domain.NormalizeEmail(email), listID).Scan(&status)
+		FOR UPDATE`, email, listID).Scan(&status)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return &domain.ErrContactListNotFound{Message: "contact list relationship not found"}
+			return "", &domain.ErrContactListNotFound{Message: "contact list relationship not found"}
 		}
-		return fmt.Errorf("failed to read contact-list status for re-enable: %w", err)
+		return "", fmt.Errorf("failed to read contact-list status for re-enable: %w", err)
 	}
 	if status != domain.ContactListStatusBounced {
-		return &domain.SuppressionReenableRefused{Status: status}
+		return "", &domain.SuppressionReenableRefused{Status: status}
+	}
+
+	var latestKind string
+	var priorStatus sql.NullString
+	err = tx.QueryRowContext(ctx, `
+		SELECT kind, changes->'status'->>'old'
+		FROM contact_timeline
+		WHERE email = $1 AND entity_type = 'contact_list' AND entity_id = $2
+		ORDER BY created_at DESC, id DESC
+		LIMIT 1`, email, listID).Scan(&latestKind, &priorStatus)
+	if err != nil && err != sql.ErrNoRows {
+		return "", fmt.Errorf("failed to read the status before the bounce: %w", err)
+	}
+	restored := domain.ContactListStatus(priorStatus.String)
+	if err == sql.ErrNoRows || latestKind != "list.bounced" || !priorStatus.Valid ||
+		(restored != domain.ContactListStatusActive && restored != domain.ContactListStatusPending) {
+		return "", domain.SuppressionReenablePriorStatusUnknown()
 	}
 
 	result, err := tx.ExecContext(ctx, `
@@ -447,21 +500,21 @@ func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspac
 		SET status = $1, updated_at = $2
 		WHERE email = $3 AND list_id = $4
 		AND deleted_at IS NULL AND status = $5`,
-		domain.ContactListStatusActive, time.Now().UTC(), domain.NormalizeEmail(email), listID, domain.ContactListStatusBounced)
+		restored, time.Now().UTC(), email, listID, domain.ContactListStatusBounced)
 	if err != nil {
-		return fmt.Errorf("failed to re-enable bounced contact: %w", err)
+		return "", fmt.Errorf("failed to re-enable bounced contact: %w", err)
 	}
 	rows, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to read re-enable result: %w", err)
+		return "", fmt.Errorf("failed to read re-enable result: %w", err)
 	}
 	if rows != 1 {
-		return fmt.Errorf("re-enable changed %d memberships, expected 1", rows)
+		return "", fmt.Errorf("re-enable changed %d memberships, expected 1", rows)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit re-enable: %w", err)
+		return "", fmt.Errorf("failed to commit re-enable: %w", err)
 	}
-	return nil
+	return restored, nil
 }
 
 // encodeSuppressedGroupCursor names the position after one address of the grouped
@@ -483,6 +536,11 @@ func decodeSuppressedGroupCursor(encoded string) (string, error) {
 	}
 	if payload.Email == "" {
 		return "", fmt.Errorf("invalid cursor format: email is required")
+	}
+	// A cursor with a list id was issued for a page of single rows; resuming a grouped page
+	// from it would skip the rest of that address's lists
+	if payload.ListID != "" {
+		return "", fmt.Errorf("invalid cursor format: not a cursor of a page grouped by address")
 	}
 	return payload.Email, nil
 }

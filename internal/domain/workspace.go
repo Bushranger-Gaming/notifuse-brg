@@ -486,9 +486,14 @@ type WorkspaceSettings struct {
 	// AuditLogs is the per-workspace audit retention; nil means the deployment
 	// default. Written only through workspaces.setAuditLogSettings and preserved
 	// across a partial workspaces.update like the other owner-only settings.
-	AuditLogs       *AuditLogSettings `json:"audit_logs,omitempty"`
-	DefaultLanguage string            `json:"default_language"`
-	Languages       []string          `json:"languages"`
+	AuditLogs *AuditLogSettings `json:"audit_logs,omitempty"`
+	// SendingRules is what the owners tuned about sending: deliverability colours, alerts,
+	// the automatic slowdown and the defaults of a new email integration. nil means they
+	// never saved it and the defaults apply; read it through EffectiveSendingRules. Written
+	// only through workspaces.updateSendingRules, so a workspaces.update never touches it.
+	SendingRules    *SendingRules `json:"sending_rules,omitempty"`
+	DefaultLanguage string        `json:"default_language"`
+	Languages       []string      `json:"languages"`
 
 	// decoded secret key, not stored in the database
 	SecretKey string `json:"-"`
@@ -1001,6 +1006,57 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 	return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID}, nil
 }
 
+// SenderOwnerOfFrom finds the integration a queued email may go out through when the one it
+// is bound to no longer owns its From: the single email integration of the workspace, other
+// than boundIntegrationID, that can serve marketing sends and has a sender with that address.
+// It answers nil when there is none, when the only owners are too transactional to serve
+// marketing (IsTransactionalOnly), and when more than one integration owns the address: the
+// workspace does not say which of them the email belongs to, so the caller leaves it as it is.
+//
+// The sender the row was queued with narrows the choice, and it is matched as ONE sender: the
+// same EmailSender must carry the recorded id (senderID, the one a variation or step chose, or
+// resolvedSenderID, the one its From was resolved from) and the From address. Exactly one
+// integration with such a sender is the owner. When the recorded id is on no sender with that
+// address anywhere (an integration split off through the console mints new sender ids), the
+// address alone decides: exactly one integration with a sender at that address is the owner.
+// The owner's sender id is then SenderIDForAddress of its provider, which the caller writes
+// onto the row so that the worker, which holds a row to its chosen sender, accepts it there.
+func (w *Workspace) SenderOwnerOfFrom(boundIntegrationID, senderID, resolvedSenderID, fromAddress string) *Integration {
+	if fromAddress == "" {
+		return nil
+	}
+	var byAddress, bySender []*Integration
+	for i := range w.Integrations {
+		integration := &w.Integrations[i]
+		if integration.ID == boundIntegrationID || integration.Type != IntegrationTypeEmail ||
+			integration.EmailProvider.Kind.IsTransactionalOnly() {
+			continue
+		}
+		provider := &integration.EmailProvider
+		if !provider.HasSenderEmail(fromAddress) {
+			continue
+		}
+		byAddress = append(byAddress, integration)
+		for j := range provider.Senders {
+			sender := &provider.Senders[j]
+			recorded := (senderID != "" && sender.ID == senderID) || (resolvedSenderID != "" && sender.ID == resolvedSenderID)
+			if recorded && strings.EqualFold(sender.Email, fromAddress) {
+				bySender = append(bySender, integration)
+				break
+			}
+		}
+	}
+	switch {
+	case len(bySender) == 1:
+		return bySender[0]
+	case len(bySender) > 1:
+		return nil
+	case len(byAddress) == 1:
+		return byAddress[0]
+	}
+	return nil
+}
+
 // RetryIntegration decides where a group of abandoned broadcast rows goes back to on a retry,
 // or that it stays failed. provider and marketingID are the marketing integration the workspace
 // resolves to now. templateSenderIDs lists the senders the group's template names today; it is
@@ -1018,6 +1074,10 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 //     (ResolveSenderRoute, so the marketing integration wins a shared id), provided that
 //     sender has the From.
 //  3. Otherwise the marketing integration, when it has the From.
+//  4. Otherwise the one other integration that can serve marketing and has the From, as the
+//     worker moves a queued row whose From left its integration (SenderOwnerOfFrom): rows
+//     queued with no recorded sender, or whose sender went to an integration the marketing
+//     one does not route to, are found by their address.
 func (w *Workspace) RetryIntegration(provider *EmailProvider, marketingID string, route EmailQueueRetryRoute, templateSenderIDs func() []string) (string, bool) {
 	if own := w.GetIntegrationByID(route.IntegrationID); own != nil &&
 		own.Type == IntegrationTypeEmail && !own.EmailProvider.Kind.IsTransactionalOnly() &&
@@ -1055,6 +1115,9 @@ func (w *Workspace) RetryIntegration(provider *EmailProvider, marketingID string
 	}
 	if provider.HasSenderEmail(route.FromAddress) {
 		return marketingID, true
+	}
+	if owner := w.SenderOwnerOfFrom(route.IntegrationID, route.SenderID, route.ResolvedSenderID, route.FromAddress); owner != nil {
+		return owner.ID, true
 	}
 	return "", false
 }
@@ -1325,6 +1388,15 @@ type WorkspaceRepository interface {
 	// It returns what was stored, and ErrIntegrationNotFound when the workspace has no such
 	// integration.
 	UpdateIntegrationDestinationSlowdowns(ctx context.Context, workspaceID string, integrationID string, change func(current []DestinationSlowdown) ([]DestinationSlowdown, error)) ([]DestinationSlowdown, error)
+
+	// ApplyDefaultIntegrationThrottle writes the default pace of the workspace's saved sending
+	// rules (the rate limit per minute and the throttle block) to every configured email
+	// integration that does not already have it, and nothing else. Like the slowdown update it
+	// reads what it needs and patches those two keys of those integrations under the lock of
+	// the workspace row, so it never rewrites the name, the settings or another integration from
+	// a snapshot read earlier, never touches a credential and has no use for the secret key. It
+	// returns ErrWorkspaceNotFound for a workspace that does not exist.
+	ApplyDefaultIntegrationThrottle(ctx context.Context, workspaceID string) (*ApplyDefaultThrottleResult, error)
 	Delete(ctx context.Context, id string) error
 
 	// User workspace management
@@ -1495,6 +1567,14 @@ type WorkspaceServiceInterface interface {
 	// (gated by web_analytics:write; recomputes the filters version).
 	SetWebAnalyticsSettings(ctx context.Context, workspaceID string, settings *WebAnalyticsSettings) error
 	SetAuditLogSettings(ctx context.Context, workspaceID string, settings *AuditLogSettings) error
+
+	// Sending rules: the owners' tuning of how the workspace sends and what watches it.
+	// GetSendingRules answers the rules in force, defaults filled in; it needs read access to
+	// the workspace, so an API key can read what the CRM sync acts on. UpdateSendingRules and
+	// ApplyDefaultThrottle are for owners only.
+	GetSendingRules(ctx context.Context, workspaceID string) (*SendingRules, error)
+	UpdateSendingRules(ctx context.Context, workspaceID string, rules *SendingRules) (*SendingRules, error)
+	ApplyDefaultThrottle(ctx context.Context, workspaceID string) (*ApplyDefaultThrottleResult, error)
 }
 
 // Request/Response types
@@ -1560,7 +1640,17 @@ func (r *CreateIntegrationRequest) Validate(passphrase string) error {
 	// Validate based on integration type
 	switch r.Type {
 	case IntegrationTypeEmail:
-		if err := r.Provider.Validate(passphrase); err != nil {
+		// A request that names no pace at all, neither a rate limit (zero) nor a throttle block,
+		// gets the workspace's sending rules when the integration is created, and the integration
+		// is validated whole there. Everything else about the provider is checked now. A request
+		// that names a throttle but no rate limit, or a negative rate, still fails as it always
+		// did. The copy shares its senders with the request, so a sender id Validate replaces
+		// lands on the request as it always did.
+		provider := r.Provider
+		if provider.RateLimitPerMinute == 0 && provider.Throttle == nil {
+			provider.RateLimitPerMinute = 1
+		}
+		if err := provider.Validate(passphrase); err != nil {
 			return fmt.Errorf("invalid provider configuration: %w", err)
 		}
 	case IntegrationTypeSupabase:

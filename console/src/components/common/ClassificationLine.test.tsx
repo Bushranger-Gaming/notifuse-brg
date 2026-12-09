@@ -27,6 +27,16 @@ describe('ClassificationLine', () => {
     expect(screen.queryAllByTestId('classification-tag')).toHaveLength(0)
   })
 
+  // The API answers "tags": null, not [], for an item that never had tags
+  it('copes with null tags and a null category, as the API sends them', () => {
+    const { container, rerender } = render(<ClassificationLine category="Marketing" tags={null} />)
+    expect(screen.getByTestId('classification-category')).toHaveTextContent('Marketing')
+    expect(screen.queryAllByTestId('classification-tag')).toHaveLength(0)
+
+    rerender(<ClassificationLine category={null} tags={null} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it('renders nothing when there is neither', () => {
     const { container } = render(<ClassificationLine category="" tags={[]} />)
     expect(container).toBeEmptyDOMElement()

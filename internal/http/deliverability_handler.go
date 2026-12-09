@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -203,6 +204,19 @@ func (h *DeliverabilityHandler) handleReenable(w http.ResponseWriter, r *http.Re
 	results, err := h.service.ReenableBounced(r.Context(), req.WorkspaceID, req.Email, req.ListIDs)
 	if err != nil {
 		if writeServiceError(w, err, "You do not have permission to re-enable contacts") {
+			return
+		}
+		// A server error on a list is a server error, not a list that "changed in the
+		// meantime": 500, with the results so the console can say which lists did go
+		// through before it.
+		var failed *domain.ReenableFailedError
+		if errors.As(err, &failed) {
+			h.logger.WithField("error", failed.Error()).Error("Failed to re-enable bounced contact")
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
+				"error":   "Failed to re-enable contact",
+				"success": false,
+				"results": failed.Results,
+			})
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to re-enable bounced contact")

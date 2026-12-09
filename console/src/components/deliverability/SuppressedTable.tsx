@@ -13,7 +13,7 @@ import {
 } from '../../services/api/deliverability'
 import { ErrorAlert } from '../common/ErrorAlert'
 import { ReenableListsModal } from './ReenableListsModal'
-import { bouncedLists } from './bouncedLists'
+import { bouncedLists, restorableLists } from './bouncedLists'
 import { NO_DATA, formatDate } from '../../lib/format'
 
 // The tabs the backend's status filter selects: the suppressed rows are the
@@ -102,7 +102,11 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
     setReEnabling(busyKey)
     try {
       const outcome = await reenableSuppressed(workspaceId, email, listIds)
-      const done = outcome.results.filter((result) => result.outcome === 'reenabled').length
+      const results = outcome?.results ?? []
+      const reenabled = results.filter((result) => result.outcome === 'reenabled')
+      const done = reenabled.length
+      // A double opt-in that never confirmed comes back as pending, not as subscribed
+      const pending = reenabled.filter((result) => result.status === 'pending').length
       if (done === listIds.length) {
         message.success(
           t`${plural(done, {
@@ -115,11 +119,25 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
           t`Re-enabled on ${done} of ${listIds.length} lists. The others had changed in the meantime and were left as they are.`
         )
       } else {
+        // Every list was declined. The server says why (no longer bounced, or no sign the
+        // contact was subscribed before the bounce): show its words rather than a guess.
+        const reason = results.find((result) => result.outcome === 'refused' && result.reason)?.reason
         message.error(
-          t`Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state.`
+          reason ||
+            t`Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state.`
+        )
+      }
+      if (pending > 0) {
+        message.info(
+          t`${plural(pending, {
+            one: '# list is back as pending: the contact still has to confirm their subscription',
+            other: '# lists are back as pending: the contact still has to confirm their subscription'
+          })}`
         )
       }
     } catch {
+      // A server error (the request is answered 500), or no answer at all: nothing is claimed
+      // about the lists, and the table below is reloaded to show where they stand
       message.error(t`Failed to re-enable the contact`)
     } finally {
       setPicking(null)
@@ -152,10 +170,14 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
   // choice, so those rows get no button at all rather than a disabled one. Neither
   // does a user who may not change list subscriptions.
   const listActions = (email: string, list: SuppressedContact) =>
-    list.status === 'bounced' && canReEnable ? (
+    list.status === 'bounced' && canReEnable && list.restore_status ? (
       <Popconfirm
         title={t`Re-enable this contact?`}
-        description={t`They will receive emails on this list again.`}
+        description={
+          list.restore_status === 'pending'
+            ? t`They go back to pending on this list until they confirm their subscription.`
+            : t`They will receive emails on this list again.`
+        }
         okText={t`Re-enable`}
         cancelText={t`Cancel`}
         onConfirm={() => reenable(email, [list.list_id], email + ':' + list.list_id)}
@@ -171,9 +193,11 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
     ) : (
       <NoReEnable
         reason={
-          list.status === 'bounced'
-            ? t`Re-enabling needs write access to lists and contacts`
-            : t`Only hard bounces can be re-enabled`
+          list.status !== 'bounced'
+            ? t`Only hard bounces can be re-enabled`
+            : !canReEnable
+              ? t`Re-enabling needs write access to lists and contacts`
+              : t`Not re-enabled automatically: nothing shows this contact was subscribed before the bounce, so they may have unsubscribed.`
         }
         testId={`no-re-enable-list-${email}-${list.list_id}`}
       />
@@ -259,10 +283,11 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       width: 120,
       render: (_, record) => {
         const bounced = bouncedLists(record)
-        // Re-enable acts on the address's bounced lists, so an address with none (only
-        // complaints, or an unsubscribe) gets no button, nor a user who may not change
-        // list subscriptions.
-        return bounced.length > 0 && canReEnable ? (
+        // Re-enable acts on the address's bounced lists the server can bring back, so an
+        // address with none (only complaints, or an unsubscribe, or bounces with no sign the
+        // contact was ever subscribed) gets no button, nor a user who may not change list
+        // subscriptions.
+        return restorableLists(record).length > 0 && canReEnable ? (
           <Button
             size="small"
             loading={reEnabling === record.email}
@@ -274,9 +299,11 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
         ) : (
           <NoReEnable
             reason={
-              bounced.length > 0
-                ? t`Re-enabling needs write access to lists and contacts`
-                : t`Only hard bounces can be re-enabled`
+              bounced.length === 0
+                ? t`Only hard bounces can be re-enabled`
+                : !canReEnable
+                  ? t`Re-enabling needs write access to lists and contacts`
+                  : t`Not re-enabled automatically: nothing shows this contact was subscribed before the bounce, so they may have unsubscribed.`
             }
             testId={`no-re-enable-${record.email}`}
           />
@@ -327,12 +354,12 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
               <Table<SuppressedContact>
                 rowKey="list_id"
                 columns={listColumns(record.email)}
-                dataSource={record.lists}
+                dataSource={record.lists ?? []}
                 pagination={false}
                 size="small"
               />
             ),
-            rowExpandable: (record) => record.lists.length > 0
+            rowExpandable: (record) => (record.lists ?? []).length > 0
           }}
         />
       )}

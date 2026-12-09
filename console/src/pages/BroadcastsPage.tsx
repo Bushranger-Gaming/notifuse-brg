@@ -87,6 +87,7 @@ import {
   type VariationRowMetrics
 } from '../components/broadcasts/variationMetrics'
 import { getVariationSender } from '../components/broadcasts/variationSender'
+import { useSenderPoolLabel } from '../hooks/useSenderPool'
 
 const { Title, Paragraph, Text } = Typography
 
@@ -132,10 +133,14 @@ export function VariationFrom({
   workspace: Workspace | undefined
 }) {
   const { t } = useLingui()
+  const poolLabel = useSenderPoolLabel()
+  // A sender pool takes precedence over the sender of the variation, so it is what the row shows
+  const from = variation.sender_pool
+    ? poolLabel(variation.sender_pool)
+    : (getVariationSender(variation, workspace) ?? t`Default sender`)
   return (
     <div>
-      <span className="font-medium text-gray-500">{t`From:`}</span>{' '}
-      {getVariationSender(variation, workspace) ?? t`Default sender`}
+      <span className="font-medium text-gray-500">{t`From:`}</span> {from}
     </div>
   )
 }

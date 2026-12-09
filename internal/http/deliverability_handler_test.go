@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -249,8 +250,9 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 	t.Run("a refused list is reported on its own and does not fail the call", func(t *testing.T) {
 		stub := reenableStub(t, func(_ context.Context, _, _ string, _ []string) ([]domain.ReenableListResult, error) {
 			return []domain.ReenableListResult{
-				{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled},
-				{ListID: "list-2", Outcome: domain.ReenableOutcomeRefused, Status: domain.ContactListStatusComplained},
+				{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled, Status: domain.ContactListStatusPending},
+				{ListID: "list-2", Outcome: domain.ReenableOutcomeRefused, Status: domain.ContactListStatusComplained,
+					Reason: "only bounced contacts can be re-enabled; current status is complained"},
 				{ListID: "list-3", Outcome: domain.ReenableOutcomeNotFound},
 			}, nil
 		})
@@ -265,7 +267,9 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 		assert.False(t, body.Success)
 		require.Len(t, body.Results, 3)
 		assert.Equal(t, domain.ReenableOutcomeReenabled, body.Results[0].Outcome)
+		assert.Equal(t, domain.ContactListStatusPending, body.Results[0].Status, "the status the list came back to")
 		assert.Equal(t, domain.ReenableOutcomeRefused, body.Results[1].Outcome)
+		assert.Contains(t, body.Results[1].Reason, "only bounced contacts can be re-enabled")
 		assert.Equal(t, domain.ContactListStatusComplained, body.Results[1].Status)
 		assert.Equal(t, domain.ReenableOutcomeNotFound, body.Results[2].Outcome)
 	})
@@ -280,6 +284,33 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 			domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "player@example.com", ListIDs: []string{"list-1"}})
 
 		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+
+	// A database error is not a list that "changed in the meantime": 500, with the results
+	// so the console can say which lists did go through before it
+	t.Run("a server error on a list is a 500 that carries the results", func(t *testing.T) {
+		results := []domain.ReenableListResult{
+			{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled, Status: domain.ContactListStatusActive},
+			{ListID: "list-2", Outcome: domain.ReenableOutcomeFailed},
+		}
+		stub := reenableStub(t, func(context.Context, string, string, []string) ([]domain.ReenableListResult, error) {
+			return results, &domain.ReenableFailedError{Results: results, Err: errors.New("connection reset")}
+		})
+		server, token := newDeliverabilityTestServer(t, stub)
+
+		w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
+			domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "player@example.com", ListIDs: []string{"list-1", "list-2"}})
+
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		var body struct {
+			Error   string                      `json:"error"`
+			Success bool                        `json:"success"`
+			Results []domain.ReenableListResult `json:"results"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		assert.Equal(t, "Failed to re-enable contact", body.Error)
+		assert.False(t, body.Success)
+		assert.Equal(t, results, body.Results)
 	})
 
 	t.Run("an unexpected error is a 500", func(t *testing.T) {
@@ -308,6 +339,43 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 
 			w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token, req)
 			assert.Equal(t, http.StatusBadRequest, w.Code)
+		})
+	}
+}
+
+// A cursor this table did not issue for this kind of page is the caller's mistake: 400, not a 500
+// from the query, and a flat cursor never resumes a page grouped by address
+func TestDeliverabilityHandler_SuppressedListCursor(t *testing.T) {
+	stub := &deliverabilityHTTPStub{
+		suppressed: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
+			return &domain.SuppressedListResult{}, nil
+		},
+		byAddress: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+			return &domain.SuppressedAddressResult{}, nil
+		},
+	}
+	server, token := newDeliverabilityTestServer(t, stub)
+	encode := func(payload string) string { return base64.RawURLEncoding.EncodeToString([]byte(payload)) }
+	flat := encode(`{"e":"alice@example.com","l":"list-1"}`)
+	grouped := encode(`{"e":"alice@example.com"}`)
+
+	for name, tc := range map[string]struct {
+		query  string
+		status int
+	}{
+		"a grouped cursor on a grouped page": {"group=email&cursor=" + grouped, http.StatusOK},
+		"a flat cursor on a flat page":       {"cursor=" + flat, http.StatusOK},
+		"a flat cursor on a grouped page":    {"group=email&cursor=" + flat, http.StatusBadRequest},
+		"a grouped cursor on a flat page":    {"cursor=" + grouped, http.StatusBadRequest},
+		"a cursor that is not base64":        {"group=email&cursor=%21%21%21", http.StatusBadRequest},
+		"a cursor that is not JSON":          {"group=email&cursor=" + encode("alice@example.com"), http.StatusBadRequest},
+		"a cursor with no address":           {"group=email&cursor=" + encode(`{"e":""}`), http.StatusBadRequest},
+		"a truncated cursor on a flat page":  {"cursor=" + flat[:len(flat)-4], http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := requestDeliverability(t, server, http.MethodGet,
+				"/api/deliverability.suppressedList?workspace_id=ws-1&status=suppressed&"+tc.query, token, nil)
+			assert.Equal(t, tc.status, w.Code, w.Body.String())
 		})
 	}
 }

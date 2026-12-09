@@ -3,7 +3,7 @@ import { Checkbox, Modal, Typography } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import type { SuppressedAddress } from '../../services/api/deliverability'
-import { bouncedLists } from './bouncedLists'
+import { bouncedLists, restorableLists } from './bouncedLists'
 
 const { Text } = Typography
 
@@ -31,9 +31,14 @@ export function ReenableListsModal({
 }: ReenableListsModalProps) {
   const { t } = useLingui()
   const lists = bouncedLists(address)
-  const [selected, setSelected] = useState<string[]>(() => lists.map((list) => list.list_id))
+  // Only the lists the server can bring back are offered as choices. A bounce once overwrote an
+  // unsubscribe with "bounced", so a list whose history does not show it was subscribed or
+  // awaiting confirmation is shown, unticked and locked, with the reason: re-enabling it would
+  // risk subscribing someone who opted out.
+  const restorable = restorableLists(address)
+  const [selected, setSelected] = useState<string[]>(() => restorable.map((list) => list.list_id))
 
-  const allSelected = selected.length === lists.length
+  const allSelected = restorable.length > 0 && selected.length === restorable.length
   const count = selected.length
 
   return (
@@ -52,23 +57,45 @@ export function ReenableListsModal({
       <Text type="secondary" className="block mb-3">
         {t`They will receive emails again on the lists you leave ticked.`}
       </Text>
-      <Checkbox
-        className="mb-2"
-        checked={allSelected}
-        indeterminate={count > 0 && !allSelected}
-        onChange={(e) => setSelected(e.target.checked ? lists.map((list) => list.list_id) : [])}
-      >
-        {t`Select all`}
-      </Checkbox>
+      {restorable.length > 0 && (
+        <Checkbox
+          className="mb-2"
+          checked={allSelected}
+          indeterminate={count > 0 && !allSelected}
+          onChange={(e) =>
+            setSelected(e.target.checked ? restorable.map((list) => list.list_id) : [])
+          }
+        >
+          {t`Select all`}
+        </Checkbox>
+      )}
       <Checkbox.Group
         className="flex flex-col gap-2 pl-6"
         value={selected}
         onChange={(values) => setSelected(values as string[])}
-        options={lists.map((list) => ({
-          value: list.list_id,
-          label: list.list_name || list.list_id
-        }))}
-      />
+      >
+        {lists.map((list) => {
+          const name = list.list_name || list.list_id
+          const canRestore = list.restore_status !== undefined
+          return (
+            <div key={list.list_id}>
+              <Checkbox value={list.list_id} disabled={!canRestore}>
+                {name}
+                {list.restore_status === 'pending' && (
+                  <Text type="secondary" className="ml-2 text-xs">
+                    {t`comes back as pending`}
+                  </Text>
+                )}
+              </Checkbox>
+              {!canRestore && (
+                <div className="ml-6 text-xs text-gray-500">
+                  {t`Not re-enabled automatically: nothing shows this contact was subscribed before the bounce, so they may have unsubscribed.`}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </Checkbox.Group>
     </Modal>
   )
 }

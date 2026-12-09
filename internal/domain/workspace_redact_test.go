@@ -373,6 +373,26 @@ func TestWorkspaceRedactForPublic_KeepsOnlyWhatAnInviteeNeeds(t *testing.T) {
 	assert.Contains(t, s, "ws-1")
 }
 
+// The sending rules are how the owners pace and watch the workspace's mail. An invitee who has
+// not joined has no claim to them, and a member reads them through their own endpoint.
+func TestWorkspaceRedactForPublic_DropsTheSendingRules(t *testing.T) {
+	rules := DefaultSendingRules()
+	w := &Workspace{ID: "ws-1", Name: "Acme", Settings: WorkspaceSettings{SendingRules: &rules}}
+
+	w.RedactForPublic()
+
+	assert.Nil(t, w.Settings.SendingRules)
+	out, err := json.Marshal(w)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "sending_rules")
+	assert.Contains(t, string(out), "Acme")
+
+	// A member's redaction keeps them: they are not credentials.
+	member := &Workspace{ID: "ws-1", Name: "Acme", Settings: WorkspaceSettings{SendingRules: &rules}}
+	member.Redact()
+	assert.NotNil(t, member.Settings.SendingRules)
+}
+
 func TestWorkspaceRedactForPublic_IsSafeOnNilAndEmpty(t *testing.T) {
 	assert.NotPanics(t, func() { (*Workspace)(nil).RedactForPublic() })
 	assert.NotPanics(t, func() { (&Workspace{}).RedactForPublic() })

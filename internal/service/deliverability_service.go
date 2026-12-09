@@ -126,12 +126,19 @@ func (s *DeliverabilityService) ListSuppressedByAddress(ctx context.Context, wor
 	return result, nil
 }
 
-// ReenableBounced re-enables the address on each of the lists, one at a time, each
-// in its own locked transaction. The lists are judged one by one, not as a unit: the
-// page the operator ticked them on can be stale, and a complaint or an unsubscribe
-// that landed on one list since must leave that list alone without taking the others
-// down with it. Every list's outcome is returned, and every change is audited as its
-// own row. The error is returned only for a refusal of the whole call (permissions).
+// ReenableBounced moves the address on each of the lists from bounced back to the status
+// it had before the bounce, one list at a time, each in its own locked transaction. Which
+// status that was is the repository's call and is never assumed to be active: a list whose
+// history does not show it was active or pending before the bounce is refused, so an
+// opt-out a bounce once overwrote is not undone. The lists are judged one by one, not as
+// a unit: the page the operator ticked them on can be stale, and a complaint or an
+// unsubscribe that landed on one list since must leave that list alone without taking the
+// others down with it. Every list's outcome is returned, and every change is audited as
+// its own row with the status that list actually came back to.
+//
+// The error is returned for a refusal of the whole call (permissions), or as a
+// *domain.ReenableFailedError, with the results, when a list failed on a server error: the
+// handler answers that 500, the lists that did go through stay re-enabled.
 func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID, email string, listIDs []string) ([]domain.ReenableListResult, error) {
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
@@ -157,37 +164,44 @@ func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID
 	audit.SetWorkspace(workspaceID)
 	audit.SetTarget(domain.AuditTargetContact, email, email)
 
-	statusChange := map[string]domain.AuditChange{
-		"status": {Old: domain.ContactListStatusBounced, New: domain.ContactListStatusActive},
-	}
 	results := make([]domain.ReenableListResult, 0, len(listIDs))
 	var notReenabled []string
+	var firstFailure error
 	reenabled := 0
 	for _, listID := range listIDs {
 		result := domain.ReenableListResult{ListID: listID}
-		err := s.repo.ReenableBounced(ctx, workspaceID, email, listID)
+		restored, err := s.repo.ReenableBounced(ctx, workspaceID, email, listID)
 
 		var refused *domain.SuppressionReenableRefused
 		var notFound *domain.ErrContactListNotFound
 		switch {
 		case err == nil:
 			result.Outcome = domain.ReenableOutcomeReenabled
-			// The request's own row carries the first change, each further one a row
-			// of its own: no list's change is folded into another's.
+			result.Status = restored
+			// The request's own row carries the first change, each further one a row of its
+			// own: no list's change is folded into another's, and each says what that list
+			// actually came back to (active, or pending), never a blanket "active".
+			change := map[string]domain.AuditChange{
+				"status": {Old: domain.ContactListStatusBounced, New: restored},
+			}
 			if reenabled == 0 {
 				audit.AddMetadata("list_id", listID)
-				audit.SetChanges(statusChange)
+				audit.SetChanges(change)
 			} else {
-				audit.AddSibling(statusChange, map[string]any{"list_id": listID})
+				audit.AddSibling(change, map[string]any{"list_id": listID})
 			}
 			reenabled++
 		case errors.As(err, &refused):
 			result.Outcome = domain.ReenableOutcomeRefused
 			result.Status = refused.Status
+			result.Reason = refused.Error()
 		case errors.As(err, &notFound):
 			result.Outcome = domain.ReenableOutcomeNotFound
 		default:
 			result.Outcome = domain.ReenableOutcomeFailed
+			if firstFailure == nil {
+				firstFailure = err
+			}
 			s.logger.WithField("workspace_id", workspaceID).
 				WithField("list_id", listID).
 				WithField("error", err.Error()).
@@ -202,10 +216,20 @@ func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID
 	if len(notReenabled) > 0 {
 		audit.AddMetadata("not_reenabled", notReenabled)
 	}
-	if reenabled == 0 {
-		// A call that changed nothing is not a success, whatever the response says
-		audit.AddMetadata("list_ids", listIDs)
-		audit.Fail("no_list_reenabled")
+	if reenabled == 0 || firstFailure != nil {
+		// A call that changed nothing, or that hit a server error, is not a success
+		// whatever the response says
+		if reenabled == 0 {
+			audit.AddMetadata("list_ids", listIDs)
+		}
+		reason := "no_list_reenabled"
+		if firstFailure != nil {
+			reason = "reenable_failed"
+		}
+		audit.Fail(reason)
+	}
+	if firstFailure != nil {
+		return results, &domain.ReenableFailedError{Results: results, Err: firstFailure}
 	}
 	return results, nil
 }

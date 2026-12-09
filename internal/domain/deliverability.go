@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -43,6 +44,11 @@ type SuppressedContact struct {
 	Status   string     `json:"status"`
 	Reason   string     `json:"reason,omitempty"`
 	Date     *time.Time `json:"date,omitempty"`
+	// RestoreStatus is set on a bounced row of a page grouped by address: the status
+	// re-enabling it would restore (active, or pending for a double opt-in never
+	// confirmed). Empty on a bounced row means its history does not show it was subscribed
+	// before the bounce, so re-enabling it is refused.
+	RestoreStatus string `json:"restore_status,omitempty"`
 }
 
 // DeliverabilityStatsParams is a date range, inclusive, in UTC dates.
@@ -101,6 +107,9 @@ func (p *SuppressedListParams) Validate() error {
 	default:
 		return fmt.Errorf("invalid group: %s", p.Group)
 	}
+	if err := validateSuppressedCursor(p.Group, p.Cursor); err != nil {
+		return err
+	}
 	if p.Limit < 0 {
 		return fmt.Errorf("limit cannot be negative")
 	}
@@ -109,6 +118,41 @@ func (p *SuppressedListParams) Validate() error {
 	}
 	if p.Limit == 0 {
 		p.Limit = 20
+	}
+	return nil
+}
+
+// suppressedCursorPayload is the JSON a cursor of the suppressed table carries, in URL-safe
+// base64: the address, and, for a page of single (address, list) rows, the list id of the
+// last row. A page grouped by address ends on an address, so its cursor has no list id.
+type suppressedCursorPayload struct {
+	Email  string `json:"e"`
+	ListID string `json:"l"`
+}
+
+// validateSuppressedCursor refuses a cursor that is not one this table issued for this
+// kind of page, so a bad cursor is a 400 from the request, not a 500 from the query: it
+// must be base64 of that JSON, name an address, and carry a list id exactly when the page
+// is not grouped by address. A flat cursor handed to a grouped page would otherwise resume
+// after the address and silently drop its remaining lists.
+func validateSuppressedCursor(group, cursor string) error {
+	if cursor == "" {
+		return nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return fmt.Errorf("invalid cursor")
+	}
+	var payload suppressedCursorPayload
+	if err := json.Unmarshal(decoded, &payload); err != nil || payload.Email == "" {
+		return fmt.Errorf("invalid cursor")
+	}
+	grouped := group == SuppressedGroupByEmail
+	if grouped && payload.ListID != "" {
+		return fmt.Errorf("invalid cursor: it belongs to a page that is not grouped by address")
+	}
+	if !grouped && payload.ListID == "" {
+		return fmt.Errorf("invalid cursor")
 	}
 	return nil
 }
@@ -153,7 +197,8 @@ const maxReenableLists = 100
 
 // ReenableSuppressedRequest is the deliberately narrow command behind the
 // Deliverability page's row action. It carries no target status because the
-// only permitted transition is bounced -> active.
+// only permitted transition is bounced -> the status the membership had before
+// the bounce, which is active or pending (a double opt-in never confirmed).
 type ReenableSuppressedRequest struct {
 	WorkspaceID string `json:"workspace_id"`
 	Email       string `json:"email"`
@@ -199,14 +244,18 @@ func (r *ReenableSuppressedRequest) Validate() error {
 type ReenableOutcome string
 
 const (
-	// ReenableOutcomeReenabled: the membership was bounced and is active again.
+	// ReenableOutcomeReenabled: the membership was bounced and is back at the status it
+	// had before the bounce (active, or pending for a double opt-in never confirmed).
 	ReenableOutcomeReenabled ReenableOutcome = "reenabled"
-	// ReenableOutcomeRefused: the membership is not bounced any more (a complaint, an
-	// unsubscribe or an earlier re-enable got there first), so it was left alone.
+	// ReenableOutcomeRefused: the membership was left alone. It is not bounced any more (a
+	// complaint, an unsubscribe or an earlier re-enable got there first), or it is bounced
+	// but its history does not show it was active or pending before the bounce, so
+	// re-enabling it could subscribe someone who opted out. Reason says which.
 	ReenableOutcomeRefused ReenableOutcome = "refused"
 	// ReenableOutcomeNotFound: the address has no live membership on the list.
 	ReenableOutcomeNotFound ReenableOutcome = "not_found"
-	// ReenableOutcomeFailed: the change could not be made; nothing was changed.
+	// ReenableOutcomeFailed: the change could not be made because of a server error;
+	// nothing was changed on this list. A request with such a list is answered 500.
 	ReenableOutcomeFailed ReenableOutcome = "failed"
 )
 
@@ -215,8 +264,11 @@ const (
 type ReenableListResult struct {
 	ListID  string          `json:"list_id"`
 	Outcome ReenableOutcome `json:"outcome"`
-	// Status is the membership's current status, given when the list was refused.
+	// Status is the status the membership came back to when it was re-enabled, or the
+	// status it has when it was refused.
 	Status ContactListStatus `json:"status,omitempty"`
+	// Reason says why a list was refused, in words an operator can act on.
+	Reason string `json:"reason,omitempty"`
 }
 
 // ReenableSuppressedResponse answers a re-enable request. Success is true only when
@@ -226,14 +278,48 @@ type ReenableSuppressedResponse struct {
 	Results []ReenableListResult `json:"results"`
 }
 
-// SuppressionReenableRefused reports a membership whose current state cannot
-// take the narrow bounced -> active transition.
+// ReenableFailedError is returned with the results of a re-enable request in which at
+// least one list failed on a server error rather than being refused. The lists that did
+// go through are in the results and stay re-enabled.
+type ReenableFailedError struct {
+	Results []ReenableListResult
+	Err     error
+}
+
+func (e *ReenableFailedError) Error() string {
+	return fmt.Sprintf("failed to re-enable a bounced contact: %v", e.Err)
+}
+
+func (e *ReenableFailedError) Unwrap() error { return e.Err }
+
+// SuppressionReenableRefused reports a membership that cannot take the narrow
+// bounced -> previous status transition: either it is not bounced, or it is
+// but the status it had before the bounce cannot be established.
 type SuppressionReenableRefused struct {
 	Status ContactListStatus
+	// Reason, when set, is the whole message. It is set for a bounced membership
+	// whose history does not say it was active or pending before the bounce.
+	Reason string
 }
 
 func (e *SuppressionReenableRefused) Error() string {
+	if e.Reason != "" {
+		return e.Reason
+	}
 	return fmt.Sprintf("only bounced contacts can be re-enabled; current status is %s", e.Status)
+}
+
+// SuppressionReenablePriorStatusUnknown is the refusal for a bounced membership
+// that has no record of having been active or pending before the bounce. Older
+// bounces overwrote an unsubscribe or an unconfirmed double opt-in with 'bounced',
+// so making such a membership active could subscribe someone who opted out.
+func SuppressionReenablePriorStatusUnknown() *SuppressionReenableRefused {
+	return &SuppressionReenableRefused{
+		Status: ContactListStatusBounced,
+		Reason: "this contact is bounced, but its history does not show that it was subscribed " +
+			"(active) or awaiting confirmation (pending) before the bounce, so it may have " +
+			"unsubscribed: it is not re-enabled automatically. Ask the contact to subscribe again.",
+	}
 }
 
 // DeliverabilityRepository reads the deliverability queries' tables.
@@ -252,8 +338,11 @@ type DeliverabilityRepository interface {
 	// address so an address is never split across two pages.
 	ListSuppressedByAddress(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedAddressResult, error)
 
-	// ReenableBounced atomically changes one live bounced membership to active.
-	ReenableBounced(ctx context.Context, workspaceID, email, listID string) error
+	// ReenableBounced atomically changes one live bounced membership back to the status
+	// it had before the bounce (active, or pending for a double opt-in never confirmed)
+	// and returns that status. It refuses a membership whose prior status it cannot
+	// establish from the contact's timeline.
+	ReenableBounced(ctx context.Context, workspaceID, email, listID string) (ContactListStatus, error)
 }
 
 // DeliverabilityServiceInterface is what the HTTP handler consumes.
@@ -271,8 +360,9 @@ type DeliverabilityServiceInterface interface {
 	// one entry per address.
 	ListSuppressedByAddress(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedAddressResult, error)
 
-	// ReenableBounced authenticates and performs the narrow bounced -> active
-	// transition on each requested list, one by one, and reports each list's outcome.
-	// An error is returned only when the call as a whole is refused (permissions).
+	// ReenableBounced authenticates and moves each requested list from bounced back to the
+	// status it had before the bounce, one by one, and reports each list's outcome. An error
+	// is returned when the call as a whole is refused (permissions), or as a
+	// *ReenableFailedError, with the results, when a list failed on a server error.
 	ReenableBounced(ctx context.Context, workspaceID, email string, listIDs []string) ([]ReenableListResult, error)
 }
