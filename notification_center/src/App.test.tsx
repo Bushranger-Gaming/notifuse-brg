@@ -609,14 +609,14 @@ describe('Notification Center App', () => {
 
       const card = await screen.findByTestId('confirm-unsubscribe-all')
       expect(
-        within(card).getByRole('button', { name: /unsubscribe from all our emails/i })
+        within(card).getByRole('button', { name: /unsubscribe from all marketing emails/i })
       ).toBeInTheDocument()
       // Opening the page unsubscribes nothing
       expect(notificationCenterApi.unsubscribeOneClick).not.toHaveBeenCalled()
       expect(screen.queryByText('Newsletter')).not.toBeInTheDocument()
 
       await user.click(
-        within(card).getByRole('button', { name: /unsubscribe from all our emails/i })
+        within(card).getByRole('button', { name: /unsubscribe from all marketing emails/i })
       )
 
       // The request carries no list ids: the server finds the contact's own
@@ -628,10 +628,41 @@ describe('Notification Center App', () => {
         all: true,
         mid: noListParams.mid,
       })
-      expect(await screen.findByText(/unsubscribed from all our emails/i)).toBeInTheDocument()
+      expect(await screen.findByText(/unsubscribed from all our marketing emails/i)).toBeInTheDocument()
       // Still nothing about any list
       expect(screen.queryByText('Newsletter')).not.toBeInTheDocument()
       expect(screen.queryByTestId('confirm-unsubscribe-all')).not.toBeInTheDocument()
+    })
+
+    // The casino sends account and payment mail itself: only marketing mail is ended
+    it('says it ends marketing emails only, and that account emails still arrive', async () => {
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe-all')
+      expect(card).toHaveTextContent(
+        'You will stop receiving marketing emails from every list you are on. Account and payment emails still reach you.'
+      )
+      expect(within(card).getByRole('button')).toHaveTextContent(
+        'Unsubscribe from all marketing emails'
+      )
+    })
+
+    it('keeps the action available after a failure, so it can be tried again', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.unsubscribeOneClick).mockRejectedValueOnce(new Error('boom'))
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe-all')
+      await user.click(within(card).getByRole('button'))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'We could not unsubscribe you. Please try again.'
+      )
+
+      await user.click(within(screen.getByTestId('confirm-unsubscribe-all')).getByRole('button'))
+      expect(notificationCenterApi.unsubscribeOneClick).toHaveBeenCalledTimes(2)
+      expect(
+        await screen.findByText('You have been unsubscribed from all our marketing emails.')
+      ).toBeInTheDocument()
     })
 
     it('asks the server for preferences scoped to no list', async () => {
