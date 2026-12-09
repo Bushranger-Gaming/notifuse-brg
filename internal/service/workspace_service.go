@@ -2112,6 +2112,8 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 	switch req.Type {
 	case domain.IntegrationTypeEmail:
 		integration.EmailProvider = req.Provider
+		// Slowdowns are set through their own API, never through the integration.
+		integration.EmailProvider.DestinationSlowdowns = nil
 	case domain.IntegrationTypeSupabase:
 		integration.SupabaseSettings = req.SupabaseSettings
 	case domain.IntegrationTypeLLM:
@@ -2531,6 +2533,7 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 			// validates clean — an empty Kind reads as "not configured" — and takes the
 			// senders, the rate limit and the encrypted credential with it.
 			updatedIntegration.EmailProvider = existingIntegration.EmailProvider
+			updatedIntegration.EmailProvider.DestinationSlowdowns = nil
 			break
 		}
 		updatedIntegration.EmailProvider = req.Provider
@@ -2540,6 +2543,12 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		// silently wipes them: the SES tenant and configuration set stop being sent, and
 		// stop-on-reply breaks because the inbound topic ARN is gone.
 		preserveDerivedSESFields(&updatedIntegration, existingIntegration)
+		// The destination slowdowns are set through their own API, and the console, like any
+		// client that saves the whole provider, does not send them back. They are not carried
+		// over from the workspace read above either: that copy is as old as this request, and a
+		// slowdown set since would be written over with it. The repository keeps the ones it
+		// holds when it saves, and drops the ones that ran out.
+		updatedIntegration.EmailProvider.DestinationSlowdowns = nil
 	case domain.IntegrationTypeSupabase:
 		// Preserve existing encrypted keys if new keys are not provided
 		if req.SupabaseSettings != nil {
@@ -2650,8 +2659,11 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		audit.SetTarget(domain.AuditTargetIntegration, req.IntegrationID, req.Name)
 		audit.AddMetadata("type", string(existingIntegration.Type))
 		// Credentials inside the provider block are redacted by AuditDiff; the
-		// fact that they changed is kept.
-		audit.SetChanges(domain.AuditDiff(auditBefore, updatedIntegration))
+		// fact that they changed is kept. Slowdowns are not this request's to change, so
+		// they are not part of what it changed.
+		auditAfter := updatedIntegration
+		auditAfter.EmailProvider.DestinationSlowdowns = auditBefore.EmailProvider.DestinationSlowdowns
+		audit.SetChanges(domain.AuditDiff(auditBefore, auditAfter))
 	}
 
 	if err := s.repo.Update(ctx, workspace); err != nil {

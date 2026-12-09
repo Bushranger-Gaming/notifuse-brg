@@ -69,6 +69,12 @@ func (m *MockWorkspaceRepository) PatchIntegrationSESSettings(ctx context.Contex
 	return args.Error(0)
 }
 
+func (m *MockWorkspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.Context, workspaceID string, integrationID string, change func([]domain.DestinationSlowdown) ([]domain.DestinationSlowdown, error)) ([]domain.DestinationSlowdown, error) {
+	args := m.Called(ctx, workspaceID, integrationID, change)
+	slowdowns, _ := args.Get(0).([]domain.DestinationSlowdown)
+	return slowdowns, args.Error(1)
+}
+
 func (m *MockWorkspaceRepository) Update(ctx context.Context, workspace *domain.Workspace) error {
 	args := m.Called(ctx, workspace)
 	return args.Error(0)

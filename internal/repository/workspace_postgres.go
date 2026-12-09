@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/lib/pq"
@@ -342,6 +343,147 @@ func (r *workspaceRepository) PatchIntegrationSESSettings(ctx context.Context, w
 	return nil
 }
 
+// UpdateIntegrationDestinationSlowdowns changes the destination slowdowns of one email
+// integration and nothing else of it.
+//
+// Like PatchIntegrationSESSettings it writes only the field it owns, so it cannot undo an
+// edit of the integration made at the same time, as a read and rewrite of the whole
+// integrations array would. The row stays locked from the read to the write, so two
+// slowdown calls cannot lose each other's change either. The slowdowns are handed to
+// change as stored, expired ones included, and what it returns is written back.
+func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.Context, workspaceID string, integrationID string, change func(current []domain.DestinationSlowdown) ([]domain.DestinationSlowdown, error)) ([]domain.DestinationSlowdown, error) {
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var stored []byte
+	err = tx.QueryRowContext(ctx, `SELECT integrations FROM workspaces WHERE id = $1 FOR UPDATE`, workspaceID).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &domain.ErrWorkspaceNotFound{WorkspaceID: workspaceID}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read integrations: %w", err)
+	}
+
+	var integrations []struct {
+		ID            string `json:"id"`
+		Type          string `json:"type"`
+		EmailProvider struct {
+			DestinationSlowdowns []domain.DestinationSlowdown `json:"destination_slowdowns"`
+		} `json:"email_provider"`
+	}
+	// The column is nullable: a workspace that never had an integration holds SQL NULL, which
+	// is no integrations, and not a document that fails to decode.
+	if len(stored) > 0 {
+		if err := json.Unmarshal(stored, &integrations); err != nil {
+			return nil, fmt.Errorf("failed to decode integrations: %w", err)
+		}
+	}
+	index := -1
+	for i := range integrations {
+		if integrations[i].ID == integrationID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return nil, domain.ErrIntegrationNotFound
+	}
+	if integrations[index].Type != string(domain.IntegrationTypeEmail) {
+		return nil, domain.ErrNotEmailIntegration
+	}
+
+	updated, err := change(integrations[index].EmailProvider.DestinationSlowdowns)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		updated = []domain.DestinationSlowdown{}
+	}
+
+	position := strconv.Itoa(index)
+	now := time.Now().UTC()
+	if len(updated) == 0 {
+		// No slowdown left: the key goes, so an integration without any stores the same
+		// JSON as one that never had any.
+		_, err = tx.ExecContext(ctx, `
+			UPDATE workspaces
+			SET integrations = integrations #- ARRAY[$2::text, 'email_provider', 'destination_slowdowns'],
+			    updated_at = $3
+			WHERE id = $1
+		`, workspaceID, position, now)
+	} else {
+		encoded, marshalErr := json.Marshal(updated)
+		if marshalErr != nil {
+			return nil, fmt.Errorf("failed to encode destination slowdowns: %w", marshalErr)
+		}
+		_, err = tx.ExecContext(ctx, `
+			UPDATE workspaces
+			SET integrations = jsonb_set(integrations, ARRAY[$2::text, 'email_provider', 'destination_slowdowns'], $3::jsonb, true),
+			    updated_at = $4
+			WHERE id = $1
+		`, workspaceID, position, encoded, now)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to write destination slowdowns: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit destination slowdowns: %w", err)
+	}
+	return updated, nil
+}
+
+// keepStoredDestinationSlowdowns sets the destination slowdowns of each email integration of
+// the workspace to the ones stored for it in stored (the integrations column as the database
+// holds it, nil for SQL NULL), less the ones that ran out by now. An integration the database
+// does not hold has none. It reports whether the workspace carried or now carries any, which
+// is when its integrations have to be marshalled again.
+func keepStoredDestinationSlowdowns(workspace *domain.Workspace, stored []byte, now time.Time) (bool, error) {
+	var current []struct {
+		ID            string `json:"id"`
+		EmailProvider struct {
+			DestinationSlowdowns []domain.DestinationSlowdown `json:"destination_slowdowns"`
+		} `json:"email_provider"`
+	}
+	// SQL NULL, which the nullable column holds for a workspace that never had an integration,
+	// is no integrations stored: nothing to keep, as for an integration the database lacks.
+	if len(stored) > 0 {
+		if err := json.Unmarshal(stored, &current); err != nil {
+			return false, fmt.Errorf("failed to decode stored integrations: %w", err)
+		}
+	}
+	storedSlowdowns := make(map[string][]domain.DestinationSlowdown, len(current))
+	for _, integration := range current {
+		storedSlowdowns[integration.ID] = integration.EmailProvider.DestinationSlowdowns
+	}
+
+	touched := false
+	for i := range workspace.Integrations {
+		integration := &workspace.Integrations[i]
+		if integration.Type != domain.IntegrationTypeEmail {
+			continue
+		}
+		keep := domain.ActiveDestinationSlowdowns(storedSlowdowns[integration.ID], now)
+		if len(keep) == 0 {
+			keep = nil
+		}
+		touched = touched || len(integration.EmailProvider.DestinationSlowdowns) > 0 || len(keep) > 0
+		integration.EmailProvider.DestinationSlowdowns = keep
+	}
+	return touched, nil
+}
+
+// Update writes the workspace's name, settings and integrations. It never writes destination
+// slowdowns: those belong to UpdateIntegrationDestinationSlowdowns, and the ones stored are
+// kept, whatever the workspace carries.
+//
+// A caller holds the workspace as it read it, and a slowdown set by the slowdown API since
+// would be written over with the stale ones if they were written back with the rest. The
+// stored ones are read under the lock of the row the write is made under, so none that has
+// been set is lost, and none that has ended is kept: those are dropped as the row is saved.
 func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Workspace) error {
 	workspace.UpdatedAt = time.Now().UTC()
 
@@ -349,9 +491,34 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 		return err
 	}
 
+	// A credential the key does not open is refused before the database is touched.
 	settings, integrations, err := r.workspaceDocuments(workspace)
 	if err != nil {
 		return err
+	}
+
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var stored []byte
+	err = tx.QueryRowContext(ctx, `SELECT integrations FROM workspaces WHERE id = $1 FOR UPDATE`, workspace.ID).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &domain.ErrWorkspaceNotFound{WorkspaceID: workspace.ID}
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read integrations: %w", err)
+	}
+	touched, err := keepStoredDestinationSlowdowns(workspace, stored, time.Now())
+	if err != nil {
+		return err
+	}
+	if touched {
+		if settings, integrations, err = r.workspaceDocuments(workspace); err != nil {
+			return err
+		}
 	}
 
 	query := `
@@ -359,7 +526,7 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 		SET name = $1, settings = $2, integrations = $3, updated_at = $4
 		WHERE id = $5
 	`
-	result, err := r.systemDB.ExecContext(ctx, query,
+	result, err := tx.ExecContext(ctx, query,
 		workspace.Name,
 		settings,
 		integrations,
@@ -375,6 +542,10 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 	}
 	if rows == 0 {
 		return &domain.ErrWorkspaceNotFound{WorkspaceID: workspace.ID}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit workspace update: %w", err)
 	}
 
 	if err := workspace.AfterLoad(r.secretKey); err != nil {

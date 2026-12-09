@@ -387,6 +387,21 @@ func (mr *MockWorkspaceRepositoryMockRecorder) Update(arg0, arg1 interface{}) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockWorkspaceRepository)(nil).Update), arg0, arg1)
 }
 
+// UpdateIntegrationDestinationSlowdowns mocks base method.
+func (m *MockWorkspaceRepository) UpdateIntegrationDestinationSlowdowns(arg0 context.Context, arg1, arg2 string, arg3 func([]domain.DestinationSlowdown) ([]domain.DestinationSlowdown, error)) ([]domain.DestinationSlowdown, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateIntegrationDestinationSlowdowns", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]domain.DestinationSlowdown)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateIntegrationDestinationSlowdowns indicates an expected call of UpdateIntegrationDestinationSlowdowns.
+func (mr *MockWorkspaceRepositoryMockRecorder) UpdateIntegrationDestinationSlowdowns(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateIntegrationDestinationSlowdowns", reflect.TypeOf((*MockWorkspaceRepository)(nil).UpdateIntegrationDestinationSlowdowns), arg0, arg1, arg2, arg3)
+}
+
 // UpdateUserWorkspacePermissions mocks base method.
 func (m *MockWorkspaceRepository) UpdateUserWorkspacePermissions(arg0 context.Context, arg1 *domain.UserWorkspace) error {
 	m.ctrl.T.Helper()

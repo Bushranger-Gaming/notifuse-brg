@@ -91,6 +91,45 @@ export interface Sender {
   is_default: boolean
 }
 
+/** The receiving providers a destination is grouped into; `other` is every address not listed. */
+export type DestinationGroup = 'gmail' | 'microsoft' | 'yahoo' | 'apple' | 'other'
+
+/** The window sizes the server accepts, in seconds: 1, 5, 15 and 60 minutes. */
+export type ThrottleWindowSeconds = 60 | 300 | 900 | 3600
+
+/**
+ * Sending limit applied on top of rate_limit_per_minute. Absent means off: only the per-minute
+ * rate applies.
+ */
+export interface ThrottleSettings {
+  enabled: boolean
+  /** Limit each destination group independently instead of the integration as a whole. */
+  per_destination: boolean
+  max_per_window: number
+  window_seconds: ThrottleWindowSeconds
+  /** Space sends within the window with random gaps instead of sending the quota at once. */
+  spread_randomly: boolean
+  /**
+   * A limit per window of its own for some destination groups, in place of max_per_window. A group
+   * left out uses max_per_window. Only read while per_destination is on; kept when it is off.
+   */
+  group_limits?: Partial<Record<DestinationGroup, number>>
+}
+
+/**
+ * A temporary slowdown of one destination group. Server-owned: set through
+ * integrations.setDestinationSlowdown, cleared through integrations.clearDestinationSlowdown, and
+ * kept by the integration update path, so a form save never sends or changes it.
+ */
+export interface DestinationSlowdown {
+  group: DestinationGroup
+  /** Share of the normal limit that still applies, 0.05 to 1.0. */
+  factor: number
+  /** RFC3339 time the slowdown ends. */
+  until: string
+  reason: string
+}
+
 export interface EmailProvider {
   kind: EmailProviderKind
   ses?: AmazonSES
@@ -102,6 +141,8 @@ export interface EmailProvider {
   sendgrid?: SendGridSettings
   senders: Sender[]
   rate_limit_per_minute: number
+  throttle?: ThrottleSettings
+  destination_slowdowns?: DestinationSlowdown[]
 }
 
 export interface AmazonSES {
@@ -378,6 +419,18 @@ export interface UpdateIntegrationRequest {
   // wipe of the minted address. Renaming a card is the whole of what an update does to one.
 }
 
+export interface ClearDestinationSlowdownRequest {
+  workspace_id: string
+  integration_id: string
+  group: DestinationGroup
+}
+
+export interface ClearDestinationSlowdownResponse {
+  success: boolean
+  /** The slowdowns still in force after the clear. */
+  slowdowns: DestinationSlowdown[]
+}
+
 export interface DeleteIntegrationRequest {
   workspace_id: string
   integration_id: string
@@ -602,6 +655,11 @@ export const workspaceService = {
 
   deleteIntegration: (data: DeleteIntegrationRequest) =>
     api.post<DeleteIntegrationResponse>('/api/workspaces.deleteIntegration', data),
+
+  // Removes one destination slowdown. The sync that sets slowdowns calls the sibling
+  // integrations.setDestinationSlowdown endpoint; the console only ever clears.
+  clearDestinationSlowdown: (data: ClearDestinationSlowdownRequest) =>
+    api.post<ClearDestinationSlowdownResponse>('/api/integrations.clearDestinationSlowdown', data),
 
   // The label is trimmed here rather than at the one screen that calls this, because the server
   // takes it verbatim as the card's name and accepts a blank-looking one: "   " would mint a real

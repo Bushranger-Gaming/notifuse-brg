@@ -1,0 +1,122 @@
+/api/integrations.setDestinationSlowdown:
+  post:
+    summary: Slow a destination group of an email integration down
+    description: |
+      Temporarily lowers what an email integration sends to one destination group (for example Gmail) to a share of its limit,
+      for example when the group's servers start refusing mail. While the slowdown lasts, the group's limit is `ceil(limit * factor)`
+      emails per throttle window, never below 1. A slowdown replaces the group's earlier one, and ones that have ended are removed.
+
+      The limit it scales is the group's throttle limit per `throttle.window_seconds`: its own entry in `throttle.group_limits` when the throttle
+      is per destination and gives the group one, and `throttle.max_per_window` otherwise. When the throttle
+      is not per destination, the slowed group is limited on its own on top of the shared limit, so a slowdown only ever holds sends back.
+      When the integration has no throttle enabled, the limit scaled is its `rate_limit_per_minute`, per minute. Emails over the limit wait
+      in the queue and are sent when the limit allows; none is dropped or failed.
+
+      It changes only the integration's slowdowns, never another setting of it, and is recorded in the audit log.
+      The caller needs write access to broadcasts; it does not have to be a workspace owner, so an API key can use it.
+    operationId: setDestinationSlowdown
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/integration.yaml#/SetDestinationSlowdownRequest'
+    responses:
+      '200':
+        description: The slowdown was set
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/integration.yaml#/DestinationSlowdownsResponse'
+      '400':
+        description: Bad request - validation failed, or the integration is not an email integration
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+            examples:
+              factor:
+                value:
+                  error: factor must be between 0.05 and 1
+              until:
+                value:
+                  error: until must be at most 24 hours ahead
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller lacks write access to broadcasts, or is not a member of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+      '404':
+        description: Workspace or integration not found
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '500':
+        description: Internal server error
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/integrations.clearDestinationSlowdown:
+  post:
+    summary: End the slowdown of a destination group
+    description: |
+      Ends the slowdown of one destination group of an email integration before its time, so the group goes back to its full limit.
+      A group with no slowdown is not an error. It needs the same permission as setting one and changes nothing else of the integration.
+    operationId: clearDestinationSlowdown
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/integration.yaml#/ClearDestinationSlowdownRequest'
+    responses:
+      '200':
+        description: The slowdown was cleared
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/integration.yaml#/DestinationSlowdownsResponse'
+      '400':
+        description: Bad request - validation failed, or the integration is not an email integration
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller lacks write access to broadcasts, or is not a member of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+      '404':
+        description: Workspace or integration not found
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '500':
+        description: Internal server error
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
