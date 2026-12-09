@@ -88,7 +88,7 @@ msgstr "{0, plural, one {#行をエクスポートしました} other {#行を�
 
 #. placeholder {0}: c.category
 #. placeholder {1}: c.count
-#: src/pages/AutomationsPage.tsx:290
+#: src/pages/AutomationsPage.tsx:288
 #: src/pages/BroadcastsPage.tsx:1776
 msgid "{0} ({1})"
 msgstr "{0} ({1})"
@@ -293,7 +293,7 @@ msgstr "合計{0}件の購読解除 (チャートでは非表示)"
 
 #. placeholder {0}: range[0]
 #. placeholder {1}: range[1]
-#: src/pages/AutomationsPage.tsx:536
+#: src/pages/AutomationsPage.tsx:532
 msgid "{0}-{1} of {total} automations"
 msgstr "{total}件のオートメーション中 {0}-{1}"
 
@@ -312,7 +312,7 @@ msgid "{capability} requires a Notifuse licence."
 msgstr ""
 
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:519
+#: src/pages/AutomationsPage.tsx:515
 msgid "{category} ({0})"
 msgstr "{category} ({0})"
 
@@ -1772,7 +1772,7 @@ msgstr "勝者を自動送信"
 msgid "Automation"
 msgstr "オートメーション"
 
-#: src/pages/AutomationsPage.tsx:221
+#: src/pages/AutomationsPage.tsx:219
 msgid "Automation activated successfully"
 msgstr "オートメーションを有効化しました"
 
@@ -1780,7 +1780,7 @@ msgstr "オートメーションを有効化しました"
 msgid "Automation created successfully"
 msgstr "オートメーションを作成しました"
 
-#: src/pages/AutomationsPage.tsx:255
+#: src/pages/AutomationsPage.tsx:253
 msgid "Automation deleted successfully"
 msgstr "オートメーションを削除しました"
 
@@ -1788,7 +1788,7 @@ msgstr "オートメーションを削除しました"
 msgid "Automation flows — their triggers, nodes and per-contact execution history."
 msgstr "オートメーションフロー — そのトリガー、ノード、コンタクトごとの実行履歴。"
 
-#: src/pages/AutomationsPage.tsx:240
+#: src/pages/AutomationsPage.tsx:238
 msgid "Automation paused successfully"
 msgstr "オートメーションを一時停止しました"
 
@@ -1806,7 +1806,7 @@ msgstr "オートメーション:"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
 #: src/layouts/WorkspaceLayout.tsx:430
-#: src/pages/AutomationsPage.tsx:354
+#: src/pages/AutomationsPage.tsx:352
 #: src/services/api/errors.ts:90
 msgid "Automations"
 msgstr "オートメーション"
@@ -2183,7 +2183,7 @@ msgstr "バウンス率 (変化率 %)"
 msgid "Bounce Rate (previous)"
 msgstr "バウンス率 (前期間)"
 
-#: src/pages/DeliverabilityPage.tsx:141
+#: src/pages/DeliverabilityPage.tsx:145
 msgid "Bounce reason"
 msgstr "バウンスの理由"
 
@@ -2216,7 +2216,7 @@ msgstr "バウンスタイプ"
 msgid "Bounced"
 msgstr "バウンス済み"
 
-#: src/pages/DeliverabilityPage.tsx:229
+#: src/pages/DeliverabilityPage.tsx:233
 msgid "Bounced and complained"
 msgstr "バウンスと苦情"
 
@@ -2619,7 +2619,7 @@ msgstr ""
 msgid "Capitalize"
 msgstr "先頭大文字"
 
-#: src/pages/AutomationsPage.tsx:454
+#: src/pages/AutomationsPage.tsx:450
 msgid "Cards"
 msgstr "カード"
 
@@ -2636,7 +2636,7 @@ msgstr "カテゴリ"
 #: src/components/lists/ListDrawer.tsx:229
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:919
-#: src/pages/AutomationsPage.tsx:408
+#: src/pages/AutomationsPage.tsx:404
 #: src/pages/BroadcastsPage.tsx:1766
 #: src/pages/ListsPage.tsx:375
 #: src/pages/TemplatesPage.tsx:309
@@ -3118,7 +3118,7 @@ msgstr "苦情"
 #: src/components/analytics/EmailMetricsChart.tsx:479
 #: src/components/common/MessageStatTiles.tsx:371
 #: src/components/lists/ListStats.tsx:158
-#: src/pages/DeliverabilityPage.tsx:129
+#: src/pages/DeliverabilityPage.tsx:133
 msgid "Complaints"
 msgstr "苦情"
 
@@ -3556,7 +3556,7 @@ msgstr "コスト"
 msgid "Could not copy the link"
 msgstr "リンクをコピーできませんでした"
 
-#: src/pages/AutomationsPage.tsx:462
+#: src/pages/AutomationsPage.tsx:458
 msgid "Could not load automations"
 msgstr "オートメーションを読み込めませんでした"
 
@@ -3564,7 +3564,7 @@ msgstr "オートメーションを読み込めませんでした"
 msgid "Could not load the annotations"
 msgstr "注釈を読み込めませんでした"
 
-#: src/pages/DeliverabilityPage.tsx:204
+#: src/pages/DeliverabilityPage.tsx:208
 msgid "Could not load the bounce reasons"
 msgstr "バウンスの理由を読み込めませんでした"
 
@@ -3572,7 +3572,7 @@ msgstr "バウンスの理由を読み込めませんでした"
 msgid "Could not load the contacts"
 msgstr "コンタクトを読み込めませんでした"
 
-#: src/pages/DeliverabilityPage.tsx:174
+#: src/pages/DeliverabilityPage.tsx:178
 msgid "Could not load the daily outcomes"
 msgstr "日別の結果を読み込めませんでした"
 
@@ -3617,7 +3617,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:142
+#: src/pages/DeliverabilityPage.tsx:146
 msgid "Count"
 msgstr "件数"
 
@@ -3759,7 +3759,7 @@ msgstr "APIキーを作成"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:155
 #: src/components/automations/UpsertAutomationDrawer.tsx:313
-#: src/pages/AutomationsPage.tsx:372
+#: src/pages/AutomationsPage.tsx:368
 msgid "Create Automation"
 msgstr "オートメーションを作成"
 
@@ -3852,7 +3852,7 @@ msgstr "Webhookを作成"
 msgid "Create Workspace"
 msgstr "ワークスペースを作成"
 
-#: src/pages/AutomationsPage.tsx:487
+#: src/pages/AutomationsPage.tsx:483
 msgid "Create your first automation"
 msgstr "最初のオートメーションを作成"
 
@@ -4314,11 +4314,11 @@ msgstr "日次"
 #~ msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 #~ msgstr "日次の配信結果と、バウンスや苦情によって抑制された連絡先"
 
-#: src/pages/DeliverabilityPage.tsx:150
+#: src/pages/DeliverabilityPage.tsx:154
 msgid "Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed."
 msgstr "日別の配信結果と、バウンス・苦情・登録解除となったコンタクト。"
 
-#: src/pages/DeliverabilityPage.tsx:168
+#: src/pages/DeliverabilityPage.tsx:172
 msgid "Daily outcomes"
 msgstr "日次の結果"
 
@@ -4349,7 +4349,7 @@ msgstr "日付"
 
 #: src/components/deliverability/SuppressedTable.tsx:203
 #: src/components/deliverability/SuppressedTable.tsx:250
-#: src/pages/DeliverabilityPage.tsx:108
+#: src/pages/DeliverabilityPage.tsx:112
 msgid "Date (UTC)"
 msgstr "日付（UTC）"
 
@@ -4726,7 +4726,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "このWebhookを削除すると、これを作成したZapが動作しなくなります。ZapはZapier上でオンのまま、エラーも報告せず、単にイベントを受信しなくなります。"
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:148
+#: src/pages/DeliverabilityPage.tsx:152
 msgid "Deliverability"
 msgstr "配信到達性"
 
@@ -4746,7 +4746,7 @@ msgstr "配信済み"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:111
+#: src/pages/DeliverabilityPage.tsx:115
 #: src/pages/TransactionalNotificationsPage.tsx:228
 msgid "Delivered"
 msgstr "配信済み"
@@ -5024,7 +5024,7 @@ msgstr "{0}件のファイルをダウンロードしました"
 #: src/components/automations/AutomationCard.tsx:63
 #: src/components/automations/AutomationsTable.tsx:140
 #: src/components/blog/PostStatusTag.tsx:33
-#: src/pages/AutomationsPage.tsx:401
+#: src/pages/AutomationsPage.tsx:397
 #: src/pages/BroadcastsPage.tsx:262
 #: src/pages/BroadcastsPage.tsx:1757
 msgid "Draft"
@@ -5151,7 +5151,7 @@ msgstr "例: ウェルカム — 1日目"
 msgid "Each contact enters the automation only once"
 msgstr "各コンタクトはオートメーションに一度だけ入ります"
 
-#: src/pages/DeliverabilityPage.tsx:194
+#: src/pages/DeliverabilityPage.tsx:198
 msgid "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
 msgstr "各数値は件数と、送信したメールに占める割合です。苦情は0.1%を超えると「やや高い」、0.3%以上で「高」と表示し、ハードバウンスは2%を超えると「やや高い」、5%を超えると「高」と表示します。"
 
@@ -5378,7 +5378,7 @@ msgstr "経過時間"
 msgid "Element Padding"
 msgstr "要素パディング"
 
-#: src/pages/DeliverabilityPage.tsx:101
+#: src/pages/DeliverabilityPage.tsx:105
 msgid "Elevated"
 msgstr "やや高い"
 
@@ -6225,7 +6225,7 @@ msgstr "失敗したメール送信数であり、失敗した連絡先ジャー
 msgid "Failed to accept invitation"
 msgstr "招待の承諾に失敗しました"
 
-#: src/pages/AutomationsPage.tsx:229
+#: src/pages/AutomationsPage.tsx:227
 msgid "Failed to activate automation"
 msgstr "オートメーションの有効化に失敗しました"
 
@@ -6317,7 +6317,7 @@ msgstr "テンプレートの作成に失敗しました: {0}"
 msgid "Failed to create workspace"
 msgstr "ワークスペースの作成に失敗しました"
 
-#: src/pages/AutomationsPage.tsx:259
+#: src/pages/AutomationsPage.tsx:257
 msgid "Failed to delete automation"
 msgstr "オートメーションの削除に失敗しました"
 
@@ -6469,7 +6469,7 @@ msgstr "設定の読み込みに失敗しました"
 msgid "Failed to load webhook subscriptions"
 msgstr "Webhookサブスクリプションの読み込みに失敗しました"
 
-#: src/pages/AutomationsPage.tsx:244
+#: src/pages/AutomationsPage.tsx:242
 msgid "Failed to pause automation"
 msgstr "オートメーションの一時停止に失敗しました"
 
@@ -7303,8 +7303,8 @@ msgstr "グループ属性"
 #~ msgid "Group by"
 #~ msgstr ""
 
-#: src/pages/AutomationsPage.tsx:439
-#: src/pages/AutomationsPage.tsx:441
+#: src/pages/AutomationsPage.tsx:435
+#: src/pages/AutomationsPage.tsx:437
 msgid "Group by category"
 msgstr "カテゴリでグループ化"
 
@@ -7321,7 +7321,7 @@ msgstr "発生"
 #~ msgid "Hard bounce rate"
 #~ msgstr "ハードバウンス率"
 
-#: src/pages/DeliverabilityPage.tsx:117
+#: src/pages/DeliverabilityPage.tsx:121
 msgid "Hard bounces"
 msgstr "ハードバウンス"
 
@@ -7402,7 +7402,7 @@ msgid "Hide Details"
 msgstr "詳細を非表示"
 
 #: src/components/integrations/LLMIntegration.tsx:233
-#: src/pages/DeliverabilityPage.tsx:101
+#: src/pages/DeliverabilityPage.tsx:105
 msgid "High"
 msgstr "高"
 
@@ -8259,7 +8259,7 @@ msgstr "SMTPリレーを有効にする方法を学ぶ"
 msgid "Learn more"
 msgstr "詳細"
 
-#: src/pages/AutomationsPage.tsx:298
+#: src/pages/AutomationsPage.tsx:296
 msgid "Least recently updated"
 msgstr "最も長く更新されていない"
 
@@ -8609,7 +8609,7 @@ msgstr "リストの書き込みは、コンタクトの書き込みも付与し
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
 #: src/layouts/WorkspaceLayout.tsx:312
-#: src/pages/AutomationsPage.tsx:399
+#: src/pages/AutomationsPage.tsx:395
 msgid "Live"
 msgstr "ライブ"
 
@@ -8651,7 +8651,7 @@ msgstr "ワークスペースのレコードを読み込む。読み取りと書
 msgid "Loaded the latest version of this template (v{0})."
 msgstr "このテンプレートの最新バージョン (v{0}) を読み込みました。"
 
-#: src/pages/AutomationsPage.tsx:468
+#: src/pages/AutomationsPage.tsx:464
 msgid "Loading automations..."
 msgstr "オートメーションを読み込み中..."
 
@@ -8696,7 +8696,7 @@ msgstr "ワークフローを読み込み中..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:137
+#: src/pages/DeliverabilityPage.tsx:141
 #: src/pages/ListsPage.tsx:325
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:280
@@ -9240,11 +9240,11 @@ msgstr "N/A"
 msgid "Name"
 msgstr "名前"
 
-#: src/pages/AutomationsPage.tsx:295
+#: src/pages/AutomationsPage.tsx:293
 msgid "Name (A to Z)"
 msgstr "名前 (AからZ)"
 
-#: src/pages/AutomationsPage.tsx:296
+#: src/pages/AutomationsPage.tsx:294
 msgid "Name (Z to A)"
 msgstr "名前 (ZからA)"
 
@@ -9323,7 +9323,7 @@ msgstr "新しいウィンドウ"
 msgid "New workspace"
 msgstr "新規ワークスペース"
 
-#: src/pages/AutomationsPage.tsx:294
+#: src/pages/AutomationsPage.tsx:292
 msgid "Newest first"
 msgstr "新しい順"
 
@@ -9414,11 +9414,11 @@ msgstr "一致する監査エントリはありません"
 msgid "No automations found"
 msgstr "オートメーションが見つかりません"
 
-#: src/pages/AutomationsPage.tsx:492
+#: src/pages/AutomationsPage.tsx:488
 msgid "No automations match these filters"
 msgstr "これらのフィルターに一致するオートメーションはありません"
 
-#: src/pages/AutomationsPage.tsx:473
+#: src/pages/AutomationsPage.tsx:469
 msgid "No automations yet"
 msgstr "オートメーションがまだありません"
 
@@ -9430,7 +9430,7 @@ msgstr "バックフィルはまだ実行されていません。過去のセッ
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "バウンスのフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
 
-#: src/pages/DeliverabilityPage.tsx:218
+#: src/pages/DeliverabilityPage.tsx:222
 msgid "No bounces in this period"
 msgstr "この期間にバウンスはありません"
 
@@ -9462,8 +9462,8 @@ msgstr "カテゴリなし"
 
 #. placeholder {0}: c.count
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:289
-#: src/pages/AutomationsPage.tsx:518
+#: src/pages/AutomationsPage.tsx:287
+#: src/pages/AutomationsPage.tsx:514
 #: src/pages/BroadcastsPage.tsx:1775
 msgid "No category ({0})"
 msgstr "カテゴリなし ({0})"
@@ -9579,7 +9579,7 @@ msgstr "メール列が見つかりません。CSVに「email」という名前�
 msgid "No email integrations available. Please configure one in Settings."
 msgstr "メール連携が利用できません。設定で連携を構成してください。"
 
-#: src/pages/DeliverabilityPage.tsx:189
+#: src/pages/DeliverabilityPage.tsx:193
 msgid "No emails were sent in this period"
 msgstr "この期間に送信されたメールはありません"
 
@@ -10535,7 +10535,7 @@ msgstr "ブロードキャストを一時停止しますか？"
 
 #: src/components/automations/AutomationCard.tsx:67
 #: src/components/automations/AutomationsTable.tsx:144
-#: src/pages/AutomationsPage.tsx:400
+#: src/pages/AutomationsPage.tsx:396
 #: src/pages/BroadcastsPage.tsx:288
 #: src/pages/BroadcastsPage.tsx:533
 #: src/pages/BroadcastsPage.tsx:1243
@@ -11590,7 +11590,7 @@ msgstr "最近の失敗したメッセージ"
 msgid "Recent New Contacts"
 msgstr "最近の新規連絡先"
 
-#: src/pages/AutomationsPage.tsx:297
+#: src/pages/AutomationsPage.tsx:295
 msgid "Recently updated"
 msgstr "最近更新されたもの"
 
@@ -12426,7 +12426,7 @@ msgstr "モバイルレイアウトが有効になる画面幅。一般的な値
 msgid "Search"
 msgstr "検索"
 
-#: src/pages/AutomationsPage.tsx:384
+#: src/pages/AutomationsPage.tsx:380
 msgid "Search automations"
 msgstr "オートメーションを検索"
 
@@ -13091,7 +13091,7 @@ msgstr "送信済み"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1760
-#: src/pages/DeliverabilityPage.tsx:109
+#: src/pages/DeliverabilityPage.tsx:113
 #: src/pages/TransactionalNotificationsPage.tsx:211
 msgid "Sent"
 msgstr "送信済み"
@@ -13638,7 +13638,7 @@ msgstr "ソーシャルシェアタイトル"
 #~ msgid "Soft bounce rate"
 #~ msgstr "ソフトバウンス率"
 
-#: src/pages/DeliverabilityPage.tsx:123
+#: src/pages/DeliverabilityPage.tsx:127
 msgid "Soft bounces"
 msgstr "ソフトバウンス"
 
@@ -13807,8 +13807,8 @@ msgstr "{0} の統計"
 #: src/components/web_analytics/filters/FilterTable.tsx:264
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:82
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:378
-#: src/pages/AutomationsPage.tsx:299
-#: src/pages/AutomationsPage.tsx:393
+#: src/pages/AutomationsPage.tsx:297
+#: src/pages/AutomationsPage.tsx:389
 #: src/pages/BroadcastsPage.tsx:546
 msgid "Status"
 msgstr "ステータス"
@@ -14035,7 +14035,7 @@ msgstr "対応言語"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "reply_to、cc、bcc、添付ファイルをサポート"
 
-#: src/pages/DeliverabilityPage.tsx:224
+#: src/pages/DeliverabilityPage.tsx:228
 msgid "Suppressed contacts"
 msgstr "抑制された連絡先"
 
@@ -14060,7 +14060,7 @@ msgstr "システム設定"
 msgid "System SMTP"
 msgstr "システムSMTP"
 
-#: src/pages/AutomationsPage.tsx:453
+#: src/pages/AutomationsPage.tsx:449
 msgid "Table"
 msgstr "テーブル"
 
@@ -14075,7 +14075,7 @@ msgstr "目次"
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:346
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:137
 #: src/components/web_analytics/filters/FilterTable.tsx:252
-#: src/pages/AutomationsPage.tsx:420
+#: src/pages/AutomationsPage.tsx:416
 #: src/pages/BroadcastsPage.tsx:1784
 #: src/pages/ListsPage.tsx:385
 #: src/pages/TemplatesPage.tsx:504
@@ -15320,7 +15320,7 @@ msgstr "ツールチップテキスト"
 msgid "Top"
 msgstr "上"
 
-#: src/pages/DeliverabilityPage.tsx:200
+#: src/pages/DeliverabilityPage.tsx:204
 msgid "Top bounce reasons"
 msgstr "主なバウンスの理由"
 
@@ -15755,7 +15755,7 @@ msgstr "リストから購読解除"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:234
+#: src/pages/DeliverabilityPage.tsx:238
 msgid "Unsubscribed"
 msgstr "購読解除済み"
 

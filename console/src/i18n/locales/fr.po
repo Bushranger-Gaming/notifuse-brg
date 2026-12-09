@@ -88,7 +88,7 @@ msgstr "{0, plural, one {# ligne exportée} other {# lignes exportées}}"
 
 #. placeholder {0}: c.category
 #. placeholder {1}: c.count
-#: src/pages/AutomationsPage.tsx:290
+#: src/pages/AutomationsPage.tsx:288
 #: src/pages/BroadcastsPage.tsx:1776
 msgid "{0} ({1})"
 msgstr "{0} ({1})"
@@ -293,7 +293,7 @@ msgstr "{0} désinscriptions au total (masqués du graphique)"
 
 #. placeholder {0}: range[0]
 #. placeholder {1}: range[1]
-#: src/pages/AutomationsPage.tsx:536
+#: src/pages/AutomationsPage.tsx:532
 msgid "{0}-{1} of {total} automations"
 msgstr "{0}-{1} sur {total} automations"
 
@@ -312,7 +312,7 @@ msgid "{capability} requires a Notifuse licence."
 msgstr "{capability} nécessite une licence Notifuse."
 
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:519
+#: src/pages/AutomationsPage.tsx:515
 msgid "{category} ({0})"
 msgstr "{category} ({0})"
 
@@ -1772,7 +1772,7 @@ msgstr "Envoyer automatiquement le gagnant"
 msgid "Automation"
 msgstr "Automation"
 
-#: src/pages/AutomationsPage.tsx:221
+#: src/pages/AutomationsPage.tsx:219
 msgid "Automation activated successfully"
 msgstr "Automation activée avec succès"
 
@@ -1780,7 +1780,7 @@ msgstr "Automation activée avec succès"
 msgid "Automation created successfully"
 msgstr "Automation créée avec succès"
 
-#: src/pages/AutomationsPage.tsx:255
+#: src/pages/AutomationsPage.tsx:253
 msgid "Automation deleted successfully"
 msgstr "Automation supprimée avec succès"
 
@@ -1788,7 +1788,7 @@ msgstr "Automation supprimée avec succès"
 msgid "Automation flows — their triggers, nodes and per-contact execution history."
 msgstr "Les flux d'automation — leurs déclencheurs, leurs nœuds et l'historique d'exécution pour chaque contact."
 
-#: src/pages/AutomationsPage.tsx:240
+#: src/pages/AutomationsPage.tsx:238
 msgid "Automation paused successfully"
 msgstr "Automation mise en pause avec succès"
 
@@ -1806,7 +1806,7 @@ msgstr "Automation :"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
 #: src/layouts/WorkspaceLayout.tsx:430
-#: src/pages/AutomationsPage.tsx:354
+#: src/pages/AutomationsPage.tsx:352
 #: src/services/api/errors.ts:90
 msgid "Automations"
 msgstr "Automations"
@@ -2183,7 +2183,7 @@ msgstr "Taux de rebond (évolution %)"
 msgid "Bounce Rate (previous)"
 msgstr "Taux de rebond (précédent)"
 
-#: src/pages/DeliverabilityPage.tsx:141
+#: src/pages/DeliverabilityPage.tsx:145
 msgid "Bounce reason"
 msgstr "Motif du rebond"
 
@@ -2216,7 +2216,7 @@ msgstr "Type de rebond"
 msgid "Bounced"
 msgstr "Rejeté"
 
-#: src/pages/DeliverabilityPage.tsx:229
+#: src/pages/DeliverabilityPage.tsx:233
 msgid "Bounced and complained"
 msgstr "Rebonds et plaintes"
 
@@ -2619,7 +2619,7 @@ msgstr "Fonctionnalités"
 msgid "Capitalize"
 msgstr "Majuscule"
 
-#: src/pages/AutomationsPage.tsx:454
+#: src/pages/AutomationsPage.tsx:450
 msgid "Cards"
 msgstr "Cartes"
 
@@ -2636,7 +2636,7 @@ msgstr "Catégories"
 #: src/components/lists/ListDrawer.tsx:229
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:919
-#: src/pages/AutomationsPage.tsx:408
+#: src/pages/AutomationsPage.tsx:404
 #: src/pages/BroadcastsPage.tsx:1766
 #: src/pages/ListsPage.tsx:375
 #: src/pages/TemplatesPage.tsx:309
@@ -3118,7 +3118,7 @@ msgstr "Plainte"
 #: src/components/analytics/EmailMetricsChart.tsx:479
 #: src/components/common/MessageStatTiles.tsx:371
 #: src/components/lists/ListStats.tsx:158
-#: src/pages/DeliverabilityPage.tsx:129
+#: src/pages/DeliverabilityPage.tsx:133
 msgid "Complaints"
 msgstr "Plaintes"
 
@@ -3556,7 +3556,7 @@ msgstr "Coût"
 msgid "Could not copy the link"
 msgstr "Impossible de copier le lien"
 
-#: src/pages/AutomationsPage.tsx:462
+#: src/pages/AutomationsPage.tsx:458
 msgid "Could not load automations"
 msgstr "Impossible de charger les automations"
 
@@ -3564,7 +3564,7 @@ msgstr "Impossible de charger les automations"
 msgid "Could not load the annotations"
 msgstr "Impossible de charger les annotations"
 
-#: src/pages/DeliverabilityPage.tsx:204
+#: src/pages/DeliverabilityPage.tsx:208
 msgid "Could not load the bounce reasons"
 msgstr "Impossible de charger les motifs de rebond"
 
@@ -3572,7 +3572,7 @@ msgstr "Impossible de charger les motifs de rebond"
 msgid "Could not load the contacts"
 msgstr "Impossible de charger les contacts"
 
-#: src/pages/DeliverabilityPage.tsx:174
+#: src/pages/DeliverabilityPage.tsx:178
 msgid "Could not load the daily outcomes"
 msgstr "Impossible de charger les résultats quotidiens"
 
@@ -3617,7 +3617,7 @@ msgstr "Impossible de lire l'état de la licence"
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:142
+#: src/pages/DeliverabilityPage.tsx:146
 msgid "Count"
 msgstr "Nombre"
 
@@ -3759,7 +3759,7 @@ msgstr "Créer une clé API"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:155
 #: src/components/automations/UpsertAutomationDrawer.tsx:313
-#: src/pages/AutomationsPage.tsx:372
+#: src/pages/AutomationsPage.tsx:368
 msgid "Create Automation"
 msgstr "Créer une automation"
 
@@ -3852,7 +3852,7 @@ msgstr "Créer un webhook"
 msgid "Create Workspace"
 msgstr "Créer un espace de travail"
 
-#: src/pages/AutomationsPage.tsx:487
+#: src/pages/AutomationsPage.tsx:483
 msgid "Create your first automation"
 msgstr "Créez votre première automation"
 
@@ -4314,11 +4314,11 @@ msgstr "Quotidien"
 #~ msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 #~ msgstr "Résultats de livraison quotidiens et contacts exclus à cause de rebonds et de plaintes"
 
-#: src/pages/DeliverabilityPage.tsx:150
+#: src/pages/DeliverabilityPage.tsx:154
 msgid "Daily delivery outcomes, and the contacts who bounced, complained or unsubscribed."
 msgstr "Résultats de livraison quotidiens, et contacts qui ont rebondi, porté plainte ou se sont désabonnés."
 
-#: src/pages/DeliverabilityPage.tsx:168
+#: src/pages/DeliverabilityPage.tsx:172
 msgid "Daily outcomes"
 msgstr "Résultats quotidiens"
 
@@ -4349,7 +4349,7 @@ msgstr "Date"
 
 #: src/components/deliverability/SuppressedTable.tsx:203
 #: src/components/deliverability/SuppressedTable.tsx:250
-#: src/pages/DeliverabilityPage.tsx:108
+#: src/pages/DeliverabilityPage.tsx:112
 msgid "Date (UTC)"
 msgstr "Date (UTC)"
 
@@ -4726,7 +4726,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Supprimer ce webhook casse le Zap qui l'a créé. Le Zap reste activé dans Zapier et ne signale aucune erreur : il cesse simplement de recevoir des événements."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:148
+#: src/pages/DeliverabilityPage.tsx:152
 msgid "Deliverability"
 msgstr "Délivrabilité"
 
@@ -4746,7 +4746,7 @@ msgstr "livré"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:111
+#: src/pages/DeliverabilityPage.tsx:115
 #: src/pages/TransactionalNotificationsPage.tsx:228
 msgid "Delivered"
 msgstr "Livré"
@@ -5024,7 +5024,7 @@ msgstr "{0} fichier(s) téléchargé(s)"
 #: src/components/automations/AutomationCard.tsx:63
 #: src/components/automations/AutomationsTable.tsx:140
 #: src/components/blog/PostStatusTag.tsx:33
-#: src/pages/AutomationsPage.tsx:401
+#: src/pages/AutomationsPage.tsx:397
 #: src/pages/BroadcastsPage.tsx:262
 #: src/pages/BroadcastsPage.tsx:1757
 msgid "Draft"
@@ -5151,7 +5151,7 @@ msgstr "ex. Bienvenue — jour 1"
 msgid "Each contact enters the automation only once"
 msgstr "Chaque contact entre dans l automation une seule fois"
 
-#: src/pages/DeliverabilityPage.tsx:194
+#: src/pages/DeliverabilityPage.tsx:198
 msgid "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
 msgstr "Chaque chiffre est un nombre et sa part des e-mails envoyés. Les plaintes sont signalées « À surveiller » au-dessus de 0,1 % et « Élevé » à partir de 0,3 % ; les rebonds durs, au-dessus de 2 % et au-dessus de 5 %."
 
@@ -5378,7 +5378,7 @@ msgstr "Écoulé"
 msgid "Element Padding"
 msgstr "Espacement de l élément"
 
-#: src/pages/DeliverabilityPage.tsx:101
+#: src/pages/DeliverabilityPage.tsx:105
 msgid "Elevated"
 msgstr "À surveiller"
 
@@ -6225,7 +6225,7 @@ msgstr "Envois d'e-mails en échec, et non des parcours de contacts échoués"
 msgid "Failed to accept invitation"
 msgstr "Échec de l acceptation de l invitation"
 
-#: src/pages/AutomationsPage.tsx:229
+#: src/pages/AutomationsPage.tsx:227
 msgid "Failed to activate automation"
 msgstr "Échec de l activation de l automation"
 
@@ -6317,7 +6317,7 @@ msgstr "Échec de la création du modèle : {0}"
 msgid "Failed to create workspace"
 msgstr "Échec de la création de l espace de travail"
 
-#: src/pages/AutomationsPage.tsx:259
+#: src/pages/AutomationsPage.tsx:257
 msgid "Failed to delete automation"
 msgstr "Échec de la suppression de l automation"
 
@@ -6469,7 +6469,7 @@ msgstr "Échec du chargement des paramètres"
 msgid "Failed to load webhook subscriptions"
 msgstr "Échec du chargement des abonnements webhook"
 
-#: src/pages/AutomationsPage.tsx:244
+#: src/pages/AutomationsPage.tsx:242
 msgid "Failed to pause automation"
 msgstr "Échec de la mise en pause de l automation"
 
@@ -7303,8 +7303,8 @@ msgstr "Attributs du groupe"
 #~ msgid "Group by"
 #~ msgstr ""
 
-#: src/pages/AutomationsPage.tsx:439
-#: src/pages/AutomationsPage.tsx:441
+#: src/pages/AutomationsPage.tsx:435
+#: src/pages/AutomationsPage.tsx:437
 msgid "Group by category"
 msgstr "Grouper par catégorie"
 
@@ -7321,7 +7321,7 @@ msgstr "s est produit"
 #~ msgid "Hard bounce rate"
 #~ msgstr "Taux de rebond dur"
 
-#: src/pages/DeliverabilityPage.tsx:117
+#: src/pages/DeliverabilityPage.tsx:121
 msgid "Hard bounces"
 msgstr "Rebonds durs"
 
@@ -7402,7 +7402,7 @@ msgid "Hide Details"
 msgstr "Masquer les détails"
 
 #: src/components/integrations/LLMIntegration.tsx:233
-#: src/pages/DeliverabilityPage.tsx:101
+#: src/pages/DeliverabilityPage.tsx:105
 msgid "High"
 msgstr "Élevé"
 
@@ -8259,7 +8259,7 @@ msgstr "Apprendre comment activer le relais SMTP"
 msgid "Learn more"
 msgstr "En savoir plus"
 
-#: src/pages/AutomationsPage.tsx:298
+#: src/pages/AutomationsPage.tsx:296
 msgid "Least recently updated"
 msgstr "Mis à jour le plus anciennement"
 
@@ -8609,7 +8609,7 @@ msgstr "L'écriture Listes accorde aussi l'écriture des contacts. Abonner une a
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
 #: src/layouts/WorkspaceLayout.tsx:312
-#: src/pages/AutomationsPage.tsx:399
+#: src/pages/AutomationsPage.tsx:395
 msgid "Live"
 msgstr "En direct"
 
@@ -8651,7 +8651,7 @@ msgstr "Charger la fiche de l'espace de travail, ce que la lecture comme l'écri
 msgid "Loaded the latest version of this template (v{0})."
 msgstr "La dernière version de ce modèle a été chargée (v{0})."
 
-#: src/pages/AutomationsPage.tsx:468
+#: src/pages/AutomationsPage.tsx:464
 msgid "Loading automations..."
 msgstr "Chargement des automations..."
 
@@ -8696,7 +8696,7 @@ msgstr "Chargement des workflows..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:137
+#: src/pages/DeliverabilityPage.tsx:141
 #: src/pages/ListsPage.tsx:325
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:280
@@ -9240,11 +9240,11 @@ msgstr "N/A"
 msgid "Name"
 msgstr "Nom"
 
-#: src/pages/AutomationsPage.tsx:295
+#: src/pages/AutomationsPage.tsx:293
 msgid "Name (A to Z)"
 msgstr "Nom (A à Z)"
 
-#: src/pages/AutomationsPage.tsx:296
+#: src/pages/AutomationsPage.tsx:294
 msgid "Name (Z to A)"
 msgstr "Nom (Z à A)"
 
@@ -9323,7 +9323,7 @@ msgstr "Nouvelle fenêtre"
 msgid "New workspace"
 msgstr "Nouvel espace de travail"
 
-#: src/pages/AutomationsPage.tsx:294
+#: src/pages/AutomationsPage.tsx:292
 msgid "Newest first"
 msgstr "Plus récents d’abord"
 
@@ -9414,11 +9414,11 @@ msgstr "Aucune entrée d'audit ne correspond"
 msgid "No automations found"
 msgstr "Aucune automatisation trouvée"
 
-#: src/pages/AutomationsPage.tsx:492
+#: src/pages/AutomationsPage.tsx:488
 msgid "No automations match these filters"
 msgstr "Aucune automation ne correspond à ces filtres"
 
-#: src/pages/AutomationsPage.tsx:473
+#: src/pages/AutomationsPage.tsx:469
 msgid "No automations yet"
 msgstr "Pas encore d automations"
 
@@ -9430,7 +9430,7 @@ msgstr "Aucun recalcul historique n'a encore été exécuté. Lancez-en un pour 
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "Aucun retour de rebond pour le moment - il apparaîtra dès que le fournisseur d'envoi le signalera"
 
-#: src/pages/DeliverabilityPage.tsx:218
+#: src/pages/DeliverabilityPage.tsx:222
 msgid "No bounces in this period"
 msgstr "Aucun rebond sur cette période"
 
@@ -9462,8 +9462,8 @@ msgstr "Pas de catégorie"
 
 #. placeholder {0}: c.count
 #. placeholder {0}: rows.length
-#: src/pages/AutomationsPage.tsx:289
-#: src/pages/AutomationsPage.tsx:518
+#: src/pages/AutomationsPage.tsx:287
+#: src/pages/AutomationsPage.tsx:514
 #: src/pages/BroadcastsPage.tsx:1775
 msgid "No category ({0})"
 msgstr "Sans catégorie ({0})"
@@ -9579,7 +9579,7 @@ msgstr "Aucune colonne email trouvée. Assurez-vous que votre CSV a une colonne 
 msgid "No email integrations available. Please configure one in Settings."
 msgstr "Aucune intégration email disponible. Veuillez en configurer une dans les paramètres."
 
-#: src/pages/DeliverabilityPage.tsx:189
+#: src/pages/DeliverabilityPage.tsx:193
 msgid "No emails were sent in this period"
 msgstr "Aucun e-mail envoyé sur cette période"
 
@@ -10535,7 +10535,7 @@ msgstr "Mettre en pause la diffusion ?"
 
 #: src/components/automations/AutomationCard.tsx:67
 #: src/components/automations/AutomationsTable.tsx:144
-#: src/pages/AutomationsPage.tsx:400
+#: src/pages/AutomationsPage.tsx:396
 #: src/pages/BroadcastsPage.tsx:288
 #: src/pages/BroadcastsPage.tsx:533
 #: src/pages/BroadcastsPage.tsx:1243
@@ -11590,7 +11590,7 @@ msgstr "Messages échoués récents"
 msgid "Recent New Contacts"
 msgstr "Nouveaux contacts récents"
 
-#: src/pages/AutomationsPage.tsx:297
+#: src/pages/AutomationsPage.tsx:295
 msgid "Recently updated"
 msgstr "Mis à jour récemment"
 
@@ -12426,7 +12426,7 @@ msgstr "Largeur d écran en dessous de laquelle la disposition mobile est activ�
 msgid "Search"
 msgstr "Rechercher"
 
-#: src/pages/AutomationsPage.tsx:384
+#: src/pages/AutomationsPage.tsx:380
 msgid "Search automations"
 msgstr "Rechercher des automatisations"
 
@@ -13091,7 +13091,7 @@ msgstr "envoyé"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1760
-#: src/pages/DeliverabilityPage.tsx:109
+#: src/pages/DeliverabilityPage.tsx:113
 #: src/pages/TransactionalNotificationsPage.tsx:211
 msgid "Sent"
 msgstr "Envoyé"
@@ -13638,7 +13638,7 @@ msgstr "Titre du partage social"
 #~ msgid "Soft bounce rate"
 #~ msgstr "Taux de rebond souple"
 
-#: src/pages/DeliverabilityPage.tsx:123
+#: src/pages/DeliverabilityPage.tsx:127
 msgid "Soft bounces"
 msgstr "Rebonds mous"
 
@@ -13807,8 +13807,8 @@ msgstr "Statistiques de {0}"
 #: src/components/web_analytics/filters/FilterTable.tsx:264
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:82
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:378
-#: src/pages/AutomationsPage.tsx:299
-#: src/pages/AutomationsPage.tsx:393
+#: src/pages/AutomationsPage.tsx:297
+#: src/pages/AutomationsPage.tsx:389
 #: src/pages/BroadcastsPage.tsx:546
 msgid "Status"
 msgstr "Statut"
@@ -14035,7 +14035,7 @@ msgstr "Langues prises en charge"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Prend en charge reply_to, cc, bcc et les pièces jointes"
 
-#: src/pages/DeliverabilityPage.tsx:224
+#: src/pages/DeliverabilityPage.tsx:228
 msgid "Suppressed contacts"
 msgstr "Contacts exclus"
 
@@ -14060,7 +14060,7 @@ msgstr "Paramètres système"
 msgid "System SMTP"
 msgstr "SMTP système"
 
-#: src/pages/AutomationsPage.tsx:453
+#: src/pages/AutomationsPage.tsx:449
 msgid "Table"
 msgstr "Tableau"
 
@@ -14075,7 +14075,7 @@ msgstr "Table des matières"
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:346
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:137
 #: src/components/web_analytics/filters/FilterTable.tsx:252
-#: src/pages/AutomationsPage.tsx:420
+#: src/pages/AutomationsPage.tsx:416
 #: src/pages/BroadcastsPage.tsx:1784
 #: src/pages/ListsPage.tsx:385
 #: src/pages/TemplatesPage.tsx:504
@@ -15320,7 +15320,7 @@ msgstr "Texte de l'info-bulle"
 msgid "Top"
 msgstr "Haut"
 
-#: src/pages/DeliverabilityPage.tsx:200
+#: src/pages/DeliverabilityPage.tsx:204
 msgid "Top bounce reasons"
 msgstr "Principaux motifs de rebond"
 
@@ -15755,7 +15755,7 @@ msgstr "Désabonner de la liste"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:234
+#: src/pages/DeliverabilityPage.tsx:238
 msgid "Unsubscribed"
 msgstr "Désabonné"
 
