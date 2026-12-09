@@ -1447,8 +1447,8 @@ func (r *MessageHistoryRepository) GetAutomationStats(ctx context.Context, works
 				)
 			END
 		WHERE mh.automation_id = $1
-		  AND ($2::timestamptz IS NULL OR mh.sent_at >= $2)
-		  AND ($3::timestamptz IS NULL OR mh.sent_at <= $3)
+		  AND ($2::timestamptz IS NULL OR mh.created_at >= $2)
+		  AND ($3::timestamptz IS NULL OR mh.created_at < $3)
 		GROUP BY mh.template_id
 		ORDER BY MIN(mh.sent_at) ASC, mh.template_id
 	`
@@ -1504,6 +1504,99 @@ func (r *MessageHistoryRepository) GetAutomationStats(ctx context.Context, works
 	return result, nil
 }
 
+// liveAutomationsSummaryQuery builds the statement that counts, for every live automation
+// of the workspace at once, the same sums GetAutomationStats totals over one automation's
+// rows (automationStepSelect is shared, so the definitions cannot drift apart), and the
+// arguments it binds: workspace id and status first, then the range bounds that are set.
+//
+// The automations table drives the join: a live flow with no message in range still gets
+// its row, with zero sums, and a paused, draft or deleted flow's messages never reach the
+// sums. The range is a half-open interval on mh.created_at, the column the dashboard's
+// email metrics chart filters on (so the table and the chart agree) and the one
+// idx_message_history_created_at_id covers; only the bounds that are set are written into
+// the statement, never `$n IS NULL OR` predicates, so the planner sees plain range
+// conditions. They sit in the join condition, not in WHERE, so they narrow the messages
+// and never drop a flow. The sums read unqualified message_history columns: the
+// automations table has none of those names (the real-database test fails with "ambiguous"
+// if it ever does).
+func liveAutomationsSummaryQuery(workspaceID string, from, to *time.Time) (string, []interface{}) {
+	args := []interface{}{workspaceID, string(domain.AutomationStatusLive)}
+	rangeConditions := ""
+	if from != nil {
+		args = append(args, *from)
+		rangeConditions += fmt.Sprintf(" AND mh.created_at >= $%d", len(args))
+	}
+	if to != nil {
+		args = append(args, *to)
+		rangeConditions += fmt.Sprintf(" AND mh.created_at < $%d", len(args))
+	}
+
+	query := `
+	SELECT a.id,` + automationStepSelect + `
+	FROM automations a
+	LEFT JOIN message_history mh ON mh.automation_id = a.id` + rangeConditions + `
+	WHERE a.workspace_id = $1
+	  AND a.status = $2
+	  AND a.deleted_at IS NULL
+	GROUP BY a.id
+	ORDER BY a.id
+`
+	return query, args
+}
+
+// GetLiveAutomationsSummary retrieves the message totals of every live automation of the
+// workspace in a single GROUP BY automation_id query (never one query per flow). Each
+// entry equals GetAutomationStats(...).Totals for that automation over the same rows. from
+// is inclusive and to exclusive, both on created_at.
+func (r *MessageHistoryRepository) GetLiveAutomationsSummary(ctx context.Context, workspaceID string, from, to *time.Time) ([]domain.AutomationMessageSummary, error) {
+	// codecov:ignore:start
+	ctx, span := tracing.StartServiceSpan(ctx, "MessageHistoryRepository", "GetLiveAutomationsSummary")
+	defer tracing.EndSpan(span, nil)
+	tracing.AddAttribute(ctx, "workspaceID", workspaceID)
+	// codecov:ignore:end
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	query, args := liveAutomationsSummaryQuery(workspaceID, from, to)
+	rows, err := workspaceDB.QueryContext(ctx, query, args...)
+	if err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to get automations summary: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	summaries := make([]domain.AutomationMessageSummary, 0)
+	for rows.Next() {
+		var summary domain.AutomationMessageSummary
+		var sums [10]sql.NullInt64
+		if err := rows.Scan(&summary.AutomationID,
+			&sums[0], &sums[1], &sums[2], &sums[3], &sums[4],
+			&sums[5], &sums[6], &sums[7], &sums[8], &sums[9],
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan automations summary: %w", err)
+		}
+		summary.Stats = statusSumFromNulls(sums)
+		summaries = append(summaries, summary)
+	}
+
+	if err := rows.Err(); err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to iterate automations summary: %w", err)
+	}
+
+	return summaries, nil
+}
+
 // GetAutomationLinkStats retrieves per-URL click statistics for an automation, the
 // same aggregation GetBroadcastLinkStats runs for a broadcast.
 func (r *MessageHistoryRepository) GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]domain.LinkClickStats, error) {
@@ -1533,8 +1626,8 @@ func (r *MessageHistoryRepository) GetAutomationLinkStats(ctx context.Context, w
 		CROSS JOIN LATERAL jsonb_each(clicked_links) AS e(key, value)
 		WHERE automation_id = $1
 		  AND ($2 = '' OR template_id = $2)
-		  AND ($3::timestamptz IS NULL OR sent_at >= $3)
-		  AND ($4::timestamptz IS NULL OR sent_at <= $4)
+		  AND ($3::timestamptz IS NULL OR created_at >= $3)
+		  AND ($4::timestamptz IS NULL OR created_at < $4)
 		  AND jsonb_typeof(clicked_links) = 'object'
 		  AND jsonb_typeof(e.value) = 'object'
 		GROUP BY e.key

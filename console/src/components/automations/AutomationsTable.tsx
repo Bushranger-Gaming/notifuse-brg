@@ -7,11 +7,11 @@ import { useLingui } from '@lingui/react/macro'
 import dayjs from '../../lib/dayjs'
 import { AutomationFlowViewer } from './AutomationFlowViewer'
 import { automationApi } from '../../services/api/automation'
+import { activeJourneys } from '../../lib/automationJourneys'
 import type {
   Automation,
   AutomationStatus,
-  AutomationNodeStats,
-  AutomationStats
+  AutomationNodeStats
 } from '../../services/api/automation'
 import type { UserPermissions, Sender } from '../../services/api/workspace'
 import type { List } from '../../services/api/list'
@@ -189,13 +189,6 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
   // of dashes says nothing.
   const anySender = automations.some((a) => automationSender(a, templates, senders, poolLabel) !== undefined)
 
-  // activeCount derives the journeys still running: active, completed, exited and
-  // failed are the complete set of journey statuses (ContactAutomationStatus), and
-  // enrolled counts every journey ever started, so the active ones are exactly the
-  // remainder. The wire stats carry no active counter of their own.
-  const activeCount = (stats?: AutomationStats): number =>
-    stats ? stats.enrolled - stats.completed - stats.exited - stats.failed : 0
-
   const rowActions = (automation: Automation) => (
     <Space size="small">
       <Tooltip title={t`Stats`}>
@@ -353,7 +346,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 70,
       align: 'right',
       responsive: ['lg'],
-      render: (_: unknown, record: Automation) => <Count value={activeCount(record.stats)} />
+      render: (_: unknown, record: Automation) => <Count value={activeJourneys(record.stats)} />
     },
     {
       title: t`Completed`,

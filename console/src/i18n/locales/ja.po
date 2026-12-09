@@ -810,7 +810,7 @@ msgstr "アクセスキー"
 msgid "Action"
 msgstr "アクション"
 
-#: src/components/automations/AutomationsTable.tsx:398
+#: src/components/automations/AutomationsTable.tsx:391
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
 #: src/components/deliverability/SuppressedTable.tsx:236
@@ -820,7 +820,7 @@ msgid "Actions"
 msgstr "アクション"
 
 #: src/components/automations/AutomationCard.tsx:217
-#: src/components/automations/AutomationsTable.tsx:239
+#: src/components/automations/AutomationsTable.tsx:232
 msgid "Activate"
 msgstr "有効化"
 
@@ -829,11 +829,12 @@ msgid "Activate Automation"
 msgstr "オートメーションを有効化"
 
 #: src/components/automations/AutomationCard.tsx:209
-#: src/components/automations/AutomationsTable.tsx:231
+#: src/components/automations/AutomationsTable.tsx:224
 msgid "Activate automation?"
 msgstr "オートメーションを有効化しますか?"
 
-#: src/components/automations/AutomationsTable.tsx:351
+#: src/components/analytics/LiveFlowsTable.tsx:250
+#: src/components/automations/AutomationsTable.tsx:344
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:48
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:60
 #: src/components/automations/nodes/StatNode.tsx:277
@@ -2291,7 +2292,8 @@ msgstr "バウンスタイプ"
 
 #: src/components/analytics/EmailMetricsChart.tsx:283
 #: src/components/analytics/EmailMetricsChart.tsx:452
-#: src/components/automations/AutomationStatsDrawer.tsx:209
+#: src/components/analytics/LiveFlowsTable.tsx:285
+#: src/components/automations/AutomationStatsDrawer.tsx:229
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:331
@@ -2554,9 +2556,9 @@ msgstr "キャンペーン"
 #: src/components/automations/AutomationCard.tsx:157
 #: src/components/automations/AutomationCard.tsx:213
 #: src/components/automations/AutomationCard.tsx:237
-#: src/components/automations/AutomationsTable.tsx:235
-#: src/components/automations/AutomationsTable.tsx:249
-#: src/components/automations/AutomationsTable.tsx:268
+#: src/components/automations/AutomationsTable.tsx:228
+#: src/components/automations/AutomationsTable.tsx:242
+#: src/components/automations/AutomationsTable.tsx:261
 #: src/components/automations/config/ConditionsField.tsx:120
 #: src/components/automations/nodes/BaseNode.tsx:52
 #: src/components/automations/UpsertAutomationDrawer.tsx:113
@@ -3005,7 +3007,7 @@ msgstr "クリック"
 
 #: src/components/analytics/EmailMetricsChart.tsx:282
 #: src/components/analytics/EmailMetricsChart.tsx:425
-#: src/components/automations/AutomationStatsDrawer.tsx:186
+#: src/components/automations/AutomationStatsDrawer.tsx:206
 #: src/components/common/MessageStatTiles.tsx:252
 #: src/components/contacts/TrackingConsent.tsx:31
 #: src/components/contacts/TrackingConsent.tsx:197
@@ -3013,6 +3015,10 @@ msgstr "クリック"
 #: src/pages/BroadcastsPage.tsx:1023
 msgid "Clicks"
 msgstr "クリック"
+
+#: src/components/analytics/LiveFlowsTable.tsx:277
+msgid "Clicks %"
+msgstr "クリック %"
 
 #: src/components/contacts/ExportContactsModal.tsx:99
 #: src/pages/ContactsPage.tsx:443
@@ -3223,6 +3229,7 @@ msgstr "苦情率：赤にする値"
 
 #: src/components/analytics/EmailMetricsChart.tsx:284
 #: src/components/analytics/EmailMetricsChart.tsx:479
+#: src/components/analytics/LiveFlowsTable.tsx:293
 #: src/components/common/MessageStatTiles.tsx:371
 #: src/components/lists/ListStats.tsx:158
 #: src/pages/DeliverabilityPage.tsx:160
@@ -3250,7 +3257,7 @@ msgid "completed"
 msgstr "完了"
 
 #: src/components/automations/AutomationCard.tsx:267
-#: src/components/automations/AutomationsTable.tsx:359
+#: src/components/automations/AutomationsTable.tsx:352
 #: src/components/automations/nodes/StatNode.tsx:135
 #: src/components/automations/nodes/StatNode.tsx:198
 #: src/components/automations/nodes/StatNode.tsx:267
@@ -3297,8 +3304,8 @@ msgstr "{nodeType}の設定はフェーズ2では利用できません"
 msgid "Configuration set"
 msgstr "コンフィギュレーションセット"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:166
-#: src/components/analytics/AnalyticsDashboard.tsx:190
+#: src/components/analytics/AnalyticsDashboard.tsx:167
+#: src/components/analytics/AnalyticsDashboard.tsx:191
 #: src/components/automations/NodeConfigPanel.tsx:187
 #: src/components/automations/nodes/ABTestNode.tsx:60
 #: src/components/automations/nodes/AddToListNode.tsx:54
@@ -3519,6 +3526,10 @@ msgstr "コンタクトを更新しました"
 msgid "Contacts"
 msgstr "コンタクト"
 
+#: src/components/analytics/LiveFlowsTable.tsx:249
+msgid "Contacts currently in the flow"
+msgstr "現在フローにいるコンタクト"
+
 #: src/components/automations/config/FilterConfigForm.tsx:29
 msgid "Contacts matching these conditions follow the 'Yes' path. Others follow 'No'."
 msgstr "これらの条件に一致するコンタクトは「はい」パスに進みます。それ以外は「いいえ」に進みます。"
@@ -3527,7 +3538,7 @@ msgstr "これらの条件に一致するコンタクトは「はい」パスに
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "これらの条件に一致するコンタクトは「はい」パスに進みます。それ以外は「いいえ」に進みます。"
 
-#: src/components/automations/AutomationsTable.tsx:370
+#: src/components/automations/AutomationsTable.tsx:363
 msgid "Contacts whose journey through this flow failed"
 msgstr "このフローでのジャーニーが失敗した連絡先"
 
@@ -3700,11 +3711,15 @@ msgstr "ゴールを読み込めませんでした"
 msgid "Could not load the latest version. Please try again."
 msgstr "最新バージョンを読み込めませんでした。もう一度お試しください。"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:244
+#: src/components/analytics/LiveFlowsTable.tsx:334
+msgid "Could not load the live flows"
+msgstr "ライブフローを読み込めませんでした"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:265
 msgid "Could not load the stats for this automation"
 msgstr "このオートメーションの統計を読み込めませんでした"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:239
+#: src/components/automations/AutomationStatsDrawer.tsx:260
 #~ msgid "Could not load the stats for this flow"
 #~ msgstr "このフローの統計を読み込めませんでした"
 
@@ -4683,7 +4698,7 @@ msgstr "注釈を削除しますか？"
 msgid "Delete anyway"
 msgstr "それでも削除"
 
-#: src/components/automations/AutomationsTable.tsx:274
+#: src/components/automations/AutomationsTable.tsx:267
 msgid "Delete automation"
 msgstr "オートメーションを削除"
 
@@ -4692,7 +4707,7 @@ msgid "Delete Automation"
 msgstr "オートメーションを削除"
 
 #: src/components/automations/AutomationCard.tsx:152
-#: src/components/automations/AutomationsTable.tsx:263
+#: src/components/automations/AutomationsTable.tsx:256
 msgid "Delete automation?"
 msgstr "オートメーションを削除しますか？"
 
@@ -5353,12 +5368,12 @@ msgstr "任意の投稿を編集する"
 msgid "Edit Author"
 msgstr "著者を編集"
 
-#: src/components/automations/AutomationsTable.tsx:222
+#: src/components/automations/AutomationsTable.tsx:215
 msgid "Edit automation"
 msgstr "オートメーションを編集"
 
 #: src/components/automations/AutomationCard.tsx:176
-#: src/components/automations/AutomationsTable.tsx:216
+#: src/components/automations/AutomationsTable.tsx:209
 #: src/components/automations/UpsertAutomationDrawer.tsx:155
 msgid "Edit Automation"
 msgstr "オートメーションを編集"
@@ -5636,11 +5651,11 @@ msgstr "メールプロバイダの設定が必要です"
 msgid "Email Provider Required"
 msgstr "メールプロバイダが必要です"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:150
+#: src/components/automations/AutomationStatsDrawer.tsx:170
 msgid "Email step"
 msgstr "メールステップ"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:263
+#: src/components/automations/AutomationStatsDrawer.tsx:284
 msgid "Email steps"
 msgstr "メールステップ"
 
@@ -5813,10 +5828,15 @@ msgstr "{label}によって制御されるエンドポイント"
 msgid "Engagement by country and region"
 msgstr "国・地域別のエンゲージメント"
 
+#: src/components/analytics/LiveFlowsTable.tsx:240
 #: src/components/automations/AutomationCard.tsx:260
-#: src/components/automations/AutomationsTable.tsx:343
+#: src/components/automations/AutomationsTable.tsx:336
 msgid "Enrolled"
 msgstr "登録済み"
+
+#: src/components/analytics/LiveFlowsTable.tsx:403
+msgid "Enrolled and Active are current counts. The other columns cover the selected period."
+msgstr "「登録済み」と「アクティブ」は現在の件数です。その他の列は選択した期間が対象です。"
 
 #. placeholder {0}: fieldInfo.label.toLowerCase()
 #. placeholder {0}: labels[key]
@@ -6260,7 +6280,7 @@ msgid "exited"
 msgstr "終了"
 
 #: src/components/automations/AutomationCard.tsx:274
-#: src/components/automations/AutomationsTable.tsx:383
+#: src/components/automations/AutomationsTable.tsx:376
 msgid "Exited"
 msgstr "終了"
 
@@ -6361,8 +6381,9 @@ msgstr "失敗"
 
 #: src/components/analytics/EmailMetricsChart.tsx:286
 #: src/components/analytics/EmailMetricsChart.tsx:533
+#: src/components/analytics/LiveFlowsTable.tsx:312
 #: src/components/automations/AutomationCard.tsx:281
-#: src/components/automations/AutomationStatsDrawer.tsx:198
+#: src/components/automations/AutomationStatsDrawer.tsx:218
 #: src/components/automations/nodes/StatNode.tsx:141
 #: src/components/automations/nodes/StatNode.tsx:203
 #: src/components/automations/nodes/StatNode.tsx:362
@@ -6385,11 +6406,12 @@ msgstr "失敗"
 msgid "Failed"
 msgstr "失敗"
 
-#: src/components/automations/AutomationsTable.tsx:372
+#: src/components/automations/AutomationsTable.tsx:365
 msgid "Failed journeys"
 msgstr "失敗したジャーニー"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:196
+#: src/components/analytics/LiveFlowsTable.tsx:311
+#: src/components/automations/AutomationStatsDrawer.tsx:216
 msgid "Failed message sends, not failed contact journeys"
 msgstr "失敗したメール送信数であり、失敗した連絡先ジャーニーではありません"
 
@@ -7129,6 +7151,10 @@ msgstr "保存する前に、強調表示されたフィールドを修正して
 #: src/components/settings/WebhookCard.tsx:309
 msgid "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
 msgstr "ZapierでZapを修正してから、このWebhookを再度有効にすると配信が再開します。"
+
+#: src/components/analytics/LiveFlowsTable.tsx:208
+msgid "Flow"
+msgstr "フロー"
 
 #. placeholder {0}: automation.name
 #: src/components/automations/AutomationCard.tsx:316
@@ -8644,7 +8670,7 @@ msgid "Liquid block - Click to add MJML + Liquid content"
 msgstr "Liquidブロック - クリックしてMJML + Liquidコンテンツを追加"
 
 #: src/components/automations/AutomationCard.tsx:306
-#: src/components/automations/AutomationsTable.tsx:322
+#: src/components/automations/AutomationsTable.tsx:315
 #: src/components/automations/config/AddToListConfigForm.tsx:32
 #: src/components/automations/config/RemoveFromListConfigForm.tsx:26
 #: src/components/automations/config/TriggerConfigForm.tsx:75
@@ -8827,6 +8853,10 @@ msgstr "リストの書き込みは、コンタクトの書き込みも付与し
 #: src/pages/AutomationsPage.tsx:395
 msgid "Live"
 msgstr "ライブ"
+
+#: src/components/analytics/LiveFlowsTable.tsx:401
+msgid "Live flows"
+msgstr "ライブフロー"
 
 #: src/components/settings/PermissionsMatrix.tsx:142
 #: src/services/api/errors.ts:91
@@ -9065,7 +9095,7 @@ msgstr "マーケティングメールプロバイダーが必要です"
 msgid "Marketing Emails"
 msgstr "マーケティングメール"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:176
+#: src/components/analytics/AnalyticsDashboard.tsx:177
 msgid "Marketing Provider"
 msgstr "マーケティングプロバイダー"
 
@@ -9434,7 +9464,7 @@ msgid "N/A"
 msgstr "N/A"
 
 #: src/components/analytics/NewContactsTable.tsx:158
-#: src/components/automations/AutomationsTable.tsx:292
+#: src/components/automations/AutomationsTable.tsx:285
 #: src/components/automations/UpsertAutomationDrawer.tsx:193
 #: src/components/blog/AuthorsTable.tsx:143
 #: src/components/blog/CategoryDrawer.tsx:130
@@ -9493,7 +9523,7 @@ msgstr "次の追加のIAM権限が必要です: ses:CreateTenant、ses:CreateTe
 msgid "New Category"
 msgstr "新規カテゴリ"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:141
+#: src/components/analytics/AnalyticsDashboard.tsx:142
 msgid "New Contacts"
 msgstr "新規コンタクト"
 
@@ -9626,7 +9656,7 @@ msgstr "アトリビューションルールはまだありません。最初の
 msgid "No audit entries match"
 msgstr "一致する監査エントリはありません"
 
-#: src/components/automations/AutomationsTable.tsx:420
+#: src/components/automations/AutomationsTable.tsx:413
 msgid "No automations found"
 msgstr "オートメーションが見つかりません"
 
@@ -9642,6 +9672,7 @@ msgstr "オートメーションがまだありません"
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "バックフィルはまだ実行されていません。過去のセッションとゴールにこれらのルールを適用するには、バックフィルを実行してください。"
 
+#: src/components/analytics/LiveFlowsTable.tsx:189
 #: src/components/common/MessageStatTiles.tsx:92
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "バウンスのフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
@@ -9705,6 +9736,7 @@ msgstr "都市のデータがありません"
 msgid "No comparison"
 msgstr "比較なし"
 
+#: src/components/analytics/LiveFlowsTable.tsx:190
 #: src/components/common/MessageStatTiles.tsx:93
 msgid "No complaint feedback yet - it appears once the sending provider reports it"
 msgstr "苦情のフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
@@ -9847,7 +9879,7 @@ msgstr "アイテムが選択されていません"
 msgid "No licence — Community"
 msgstr ""
 
-#: src/components/automations/AutomationStatsDrawer.tsx:70
+#: src/components/automations/AutomationStatsDrawer.tsx:83
 msgid "No link clicks recorded for this step yet"
 msgstr "このステップではまだリンクのクリックが記録されていません"
 
@@ -9876,6 +9908,10 @@ msgstr "これらのフィルターに一致するリストはありません"
 #~ msgid "No lists match your filters"
 #~ msgstr "フィルターに一致するリストはありません"
 
+#: src/components/analytics/LiveFlowsTable.tsx:350
+msgid "No live flows"
+msgstr "ライブフローはありません"
+
 #: src/components/web_analytics/filters/TestFilterModal.tsx:162
 msgid "No match"
 msgstr "一致なし"
@@ -9888,8 +9924,15 @@ msgstr "メンバーが見つかりません"
 msgid "No messages found"
 msgstr "メッセージが見つかりません"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:251
-#: src/components/automations/AutomationStatsDrawer.tsx:266
+#: src/components/automations/AutomationStatsDrawer.tsx:144
+msgid "No messages sent for this automation in this period"
+msgstr "この期間にこのオートメーションが送信したメッセージはありません"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:141
+#~ msgid "No messages sent for this flow in this period"
+#~ msgstr "この期間、このフローではメッセージが送信されていません"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:142
 #~ msgid "No messages sent for this flow yet"
 #~ msgstr "このフローではまだメッセージが送信されていません"
 
@@ -10113,8 +10156,8 @@ msgstr "すべての訪問者が同じ意図を持っているわけではあり
 msgid "Not assigned"
 msgstr "未割り当て"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:164
-#: src/components/analytics/AnalyticsDashboard.tsx:188
+#: src/components/analytics/AnalyticsDashboard.tsx:165
+#: src/components/analytics/AnalyticsDashboard.tsx:189
 #: src/components/settings/Integrations.tsx:1650
 #: src/components/settings/Integrations.tsx:1687
 msgid "Not configured"
@@ -10303,7 +10346,9 @@ msgid "Occurred:"
 msgstr "発生日時:"
 
 #. placeholder {0}: described.tracked
-#: src/components/automations/AutomationStatsDrawer.tsx:142
+#. placeholder {0}: formatCount(described.tracked)
+#: src/components/analytics/LiveFlowsTable.tsx:169
+#: src/components/automations/AutomationStatsDrawer.tsx:162
 msgid "of {0} tracked"
 msgstr "追跡済み {0} 件のうち"
 
@@ -10501,7 +10546,7 @@ msgstr "開封"
 
 #: src/components/analytics/EmailMetricsChart.tsx:281
 #: src/components/analytics/EmailMetricsChart.tsx:393
-#: src/components/automations/AutomationStatsDrawer.tsx:179
+#: src/components/automations/AutomationStatsDrawer.tsx:199
 #: src/components/common/MessageStatTiles.tsx:215
 #: src/components/contacts/TrackingConsent.tsx:28
 #: src/components/contacts/TrackingConsent.tsx:187
@@ -10509,6 +10554,10 @@ msgstr "開封"
 #: src/pages/BroadcastsPage.tsx:986
 msgid "Opens"
 msgstr "開封"
+
+#: src/components/analytics/LiveFlowsTable.tsx:269
+msgid "Opens %"
+msgstr "開封 %"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:868
 msgid "Opens and clicks are not tracked for this broadcast: pick the winning variation yourself."
@@ -10747,7 +10796,7 @@ msgstr "送信中のブロードキャストを一時停止する"
 msgid "Pause a live automation"
 msgstr "稼働中のオートメーションを一時停止する"
 
-#: src/components/automations/AutomationsTable.tsx:255
+#: src/components/automations/AutomationsTable.tsx:248
 msgid "Pause automation"
 msgstr "オートメーションを一時停止"
 
@@ -10756,7 +10805,7 @@ msgid "Pause Automation"
 msgstr "オートメーションを一時停止"
 
 #: src/components/automations/AutomationCard.tsx:233
-#: src/components/automations/AutomationsTable.tsx:245
+#: src/components/automations/AutomationsTable.tsx:238
 msgid "Pause automation?"
 msgstr "オートメーションを一時停止しますか？"
 
@@ -10808,7 +10857,7 @@ msgstr "保留中の招待"
 msgid "Per destination"
 msgstr "宛先ごと"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:59
+#: src/components/automations/AutomationStatsDrawer.tsx:72
 #: src/components/broadcasts/BroadcastLinkStats.tsx:47
 msgid "Per-link click data is not available."
 msgstr "リンク別のクリックデータは利用できません。"
@@ -10840,6 +10889,10 @@ msgstr "期間 — {detail}"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:334
 #~ msgid "Period set to {summary}"
 #~ msgstr ""
+
+#: src/components/automations/AutomationStatsDrawer.tsx:260
+msgid "Period: {periodLabel}"
+msgstr "期間: {periodLabel}"
 
 #: src/pages/SetupWizard.tsx:567
 msgid "Periodically check for new Notifuse versions and security updates. A popup will list new versions available."
@@ -12378,6 +12431,7 @@ msgstr "保持期間"
 #~ msgid "Retention (months)"
 #~ msgstr ""
 
+#: src/components/analytics/LiveFlowsTable.tsx:338
 #: src/components/common/ErrorAlert.tsx:41
 msgid "Retry"
 msgstr "再試行"
@@ -13290,7 +13344,7 @@ msgstr "テストメールを送信"
 msgid "Send transactional notifications using SMTP bridge. Perfect for integrating with existing email systems or applications that support SMTP."
 msgstr "SMTPリレーを使用してトランザクション通知を送信。既存のメールシステムやSMTPをサポートするアプリケーションとの統合に最適です。"
 
-#: src/components/automations/AutomationsTable.tsx:333
+#: src/components/automations/AutomationsTable.tsx:326
 #: src/components/automations/config/EmailConfigForm.tsx:180
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
 #: src/components/senders/SenderControl.tsx:239
@@ -13377,7 +13431,8 @@ msgstr "送信済み"
 
 #: src/components/analytics/EmailMetricsChart.tsx:279
 #: src/components/analytics/EmailMetricsChart.tsx:334
-#: src/components/automations/AutomationStatsDrawer.tsx:171
+#: src/components/analytics/LiveFlowsTable.tsx:260
+#: src/components/automations/AutomationStatsDrawer.tsx:191
 #: src/components/common/MessageStatTiles.tsx:138
 #: src/components/messages/MessageHistoryTab.tsx:99
 #: src/components/messages/MessageHistoryTab.tsx:101
@@ -14107,22 +14162,23 @@ msgstr "STARTTLS必須"
 msgid "State"
 msgstr "都道府県"
 
-#: src/components/automations/AutomationsTable.tsx:201
-#: src/components/automations/AutomationsTable.tsx:205
+#: src/components/analytics/LiveFlowsTable.tsx:214
+#: src/components/automations/AutomationsTable.tsx:194
+#: src/components/automations/AutomationsTable.tsx:198
 msgid "Stats"
 msgstr "統計"
 
 #. placeholder {0}: automation?.name || ''
-#: src/components/automations/AutomationStatsDrawer.tsx:226
+#: src/components/automations/AutomationStatsDrawer.tsx:246
 #~ msgid "Stats — {0}"
 #~ msgstr "統計 — {0}"
 
 #. placeholder {0}: automation?.name || ''
-#: src/components/automations/AutomationStatsDrawer.tsx:233
+#: src/components/automations/AutomationStatsDrawer.tsx:253
 msgid "Stats for {0}"
 msgstr "{0} の統計"
 
-#: src/components/automations/AutomationsTable.tsx:308
+#: src/components/automations/AutomationsTable.tsx:301
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
@@ -14791,12 +14847,12 @@ msgid "The API endpoint has changed. After restart, the console will be availabl
 msgstr "APIエンドポイントが変更されました。再起動後、コンソールは次のURLで利用できます:"
 
 #: src/components/automations/AutomationCard.tsx:210
-#: src/components/automations/AutomationsTable.tsx:232
+#: src/components/automations/AutomationsTable.tsx:225
 msgid "The automation will start processing contacts that match the trigger."
 msgstr "オートメーションがトリガーに一致するコンタクトの処理を開始します。"
 
 #: src/components/automations/AutomationCard.tsx:234
-#: src/components/automations/AutomationsTable.tsx:246
+#: src/components/automations/AutomationsTable.tsx:239
 msgid "The automation will stop processing new contacts."
 msgstr "オートメーションが新しいコンタクトの処理を停止します。"
 
@@ -15105,7 +15161,7 @@ msgid "This account is already linked to a different single sign-on identity."
 msgstr "このアカウントはすでに別のシングルサインオンのIDに紐づけられています。"
 
 #: src/components/automations/AutomationCard.tsx:153
-#: src/components/automations/AutomationsTable.tsx:264
+#: src/components/automations/AutomationsTable.tsx:257
 #: src/components/blog/DeletePostModal.tsx:36
 #: src/components/contacts/DeleteContactModal.tsx:54
 #: src/components/settings/DeleteWorkspace.tsx:45
@@ -15148,8 +15204,7 @@ msgstr "これはブラウザでメールを表示する際のブラウザタブ
 msgid "This audit entry could not be found"
 msgstr "この監査エントリは見つかりませんでした"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:259
-#: src/components/automations/AutomationStatsDrawer.tsx:274
+#: src/components/automations/AutomationStatsDrawer.tsx:145
 msgid "This automation has not sent any messages yet"
 msgstr "このオートメーションはまだメッセージを送信していません"
 
@@ -15733,6 +15788,7 @@ msgstr "上位ソース"
 msgid "Top traffic sources"
 msgstr "上位トラフィックソース"
 
+#: src/components/analytics/LiveFlowsTable.tsx:365
 #: src/components/automations/config/ABTestConfigForm.tsx:168
 #: src/components/contacts/SegmentsFilter.tsx:77
 msgid "Total"
@@ -15750,7 +15806,7 @@ msgstr "添付ファイルの合計サイズが10MBの制限を超えていま�
 msgid "Total clicks"
 msgstr "総クリック数"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:129
+#: src/components/analytics/AnalyticsDashboard.tsx:130
 msgid "Total Contacts"
 msgstr "コンタクト総数"
 
@@ -15843,7 +15899,7 @@ msgstr "トランザクション通知が正常に削除されました"
 msgid "Transactional Notifications"
 msgstr "トランザクション通知"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:152
+#: src/components/analytics/AnalyticsDashboard.tsx:153
 msgid "Transactional Provider"
 msgstr "トランザクションプロバイダー"
 
@@ -15866,7 +15922,7 @@ msgstr "トライアル"
 
 #: src/components/automations/AddNodeButton.tsx:76
 #: src/components/automations/AutomationCard.tsx:294
-#: src/components/automations/AutomationsTable.tsx:315
+#: src/components/automations/AutomationsTable.tsx:308
 #: src/components/automations/nodes/StatNode.tsx:82
 #: src/components/automations/nodes/TriggerNode.tsx:60
 msgid "Trigger"
@@ -16109,10 +16165,14 @@ msgid "Unsub"
 msgstr "解除"
 
 #: src/components/analytics/EmailMetricsChart.tsx:506
-#: src/components/automations/AutomationStatsDrawer.tsx:222
+#: src/components/automations/AutomationStatsDrawer.tsx:242
 #: src/components/common/MessageStatTiles.tsx:403
 msgid "Unsub."
 msgstr "解除"
+
+#: src/components/analytics/LiveFlowsTable.tsx:301
+msgid "Unsub. %"
+msgstr "解除 %"
 
 #: src/pages/TemplatesPage.tsx:196
 msgid "Unsubscribe"
@@ -16200,7 +16260,7 @@ msgid "updated"
 msgstr "更新済み"
 
 #: src/components/automations/AutomationCard.tsx:310
-#: src/components/automations/AutomationsTable.tsx:391
+#: src/components/automations/AutomationsTable.tsx:384
 #: src/components/automations/config/TriggerConfigForm.tsx:69
 #: src/components/blog/PostsTable.tsx:290
 msgid "Updated"
@@ -17159,7 +17219,7 @@ msgid "Yes"
 msgstr "はい"
 
 #: src/components/automations/AutomationCard.tsx:212
-#: src/components/automations/AutomationsTable.tsx:234
+#: src/components/automations/AutomationsTable.tsx:227
 msgid "Yes, activate"
 msgstr "はい、有効化"
 
@@ -17173,7 +17233,7 @@ msgid "Yes, clear it"
 msgstr "はい、クリア"
 
 #: src/components/automations/AutomationCard.tsx:155
-#: src/components/automations/AutomationsTable.tsx:266
+#: src/components/automations/AutomationsTable.tsx:259
 msgid "Yes, delete"
 msgstr "はい、削除"
 
@@ -17183,7 +17243,7 @@ msgid "Yes, Delete"
 msgstr "はい、削除"
 
 #: src/components/automations/AutomationCard.tsx:236
-#: src/components/automations/AutomationsTable.tsx:248
+#: src/components/automations/AutomationsTable.tsx:241
 #: src/pages/BroadcastsPage.tsx:760
 msgid "Yes, pause"
 msgstr "はい、一時停止"
@@ -17235,7 +17295,7 @@ msgstr "テンプレートの読み取り権限がありません"
 #: src/components/automations/AutomationCard.tsx:175
 #: src/components/automations/AutomationCard.tsx:204
 #: src/components/automations/AutomationCard.tsx:228
-#: src/components/automations/AutomationsTable.tsx:215
+#: src/components/automations/AutomationsTable.tsx:208
 msgid "You don't have write permission for automations"
 msgstr "オートメーションの書き込み権限がありません"
 

@@ -66,6 +66,21 @@ func (mr *MockMessageHistoryServiceMockRecorder) GetAutomationStats(arg0, arg1, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAutomationStats", reflect.TypeOf((*MockMessageHistoryService)(nil).GetAutomationStats), arg0, arg1, arg2, arg3, arg4)
 }
 
+// GetAutomationsSummary mocks base method.
+func (m *MockMessageHistoryService) GetAutomationsSummary(arg0 context.Context, arg1 string, arg2, arg3 *time.Time) ([]domain.AutomationMessageSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAutomationsSummary", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]domain.AutomationMessageSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAutomationsSummary indicates an expected call of GetAutomationsSummary.
+func (mr *MockMessageHistoryServiceMockRecorder) GetAutomationsSummary(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAutomationsSummary", reflect.TypeOf((*MockMessageHistoryService)(nil).GetAutomationsSummary), arg0, arg1, arg2, arg3)
+}
+
 // GetBroadcastLinkStats mocks base method.
 func (m *MockMessageHistoryService) GetBroadcastLinkStats(arg0 context.Context, arg1, arg2, arg3 string) ([]domain.LinkClickStats, error) {
 	m.ctrl.T.Helper()

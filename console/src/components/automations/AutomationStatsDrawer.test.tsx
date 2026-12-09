@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { AutomationStatsDrawer } from './AutomationStatsDrawer'
 import type { Automation } from '../../services/api/automation'
+import { getAutomationLinkStats, getAutomationStats } from '../../services/api/messages_history'
 
 const state = vi.hoisted(() => ({
   statsResult: {} as Record<string, unknown>,
@@ -44,7 +45,7 @@ const sum = (over: Record<string, number> = {}) => ({
   ...over
 })
 
-const renderDrawer = () => {
+const renderDrawer = (range?: { from: string; to: string; label: string }) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -54,6 +55,7 @@ const renderDrawer = () => {
           onClose={() => {}}
           workspaceId="ws-1"
           automation={automation}
+          range={range}
         />
       </App>
     </QueryClientProvider>
@@ -72,6 +74,8 @@ const tileStatistic = (name: string) => {
 describe('AutomationStatsDrawer', () => {
   beforeEach(() => {
     state.statsError = null
+    vi.mocked(getAutomationStats).mockClear()
+    vi.mocked(getAutomationLinkStats).mockClear()
   })
 
   it('renders the same tiles as the broadcast view and one row per email step', async () => {
@@ -302,6 +306,74 @@ describe('AutomationStatsDrawer', () => {
     const quietRow = screen.getByText('Day 3 nudge').closest('tr') as HTMLElement
     expect(within(bouncedRow).getByText('2')).toBeInTheDocument()
     expect(within(quietRow).getByText('–')).toBeInTheDocument()
+  })
+
+  it('counts every send and shows no period when opened without a range', async () => {
+    state.statsResult = { automation_id: 'auto-1', stats: sum(), steps: [] }
+    renderDrawer()
+
+    await waitFor(() =>
+      expect(screen.getByText('This automation has not sent any messages yet')).toBeInTheDocument()
+    )
+    expect(getAutomationStats).toHaveBeenCalledWith('ws-1', 'auto-1', undefined, undefined)
+    expect(screen.queryByText(/^Period:/)).not.toBeInTheDocument()
+  })
+
+  it('says "in this period" when a flow has sent nothing in the given period', async () => {
+    // A flow that has sent before but not within the period is not "yet" empty.
+    state.statsResult = { automation_id: 'auto-1', stats: sum(), steps: [] }
+    renderDrawer({
+      from: '2026-12-02T00:00:00.000Z',
+      to: '2026-12-17T00:00:00.000Z',
+      label: 'Dec 2, 2026 - Dec 16, 2026'
+    })
+
+    await waitFor(() =>
+      expect(screen.getByText('No messages sent for this automation in this period')).toBeInTheDocument()
+    )
+    expect(screen.queryByText('This automation has not sent any messages yet')).not.toBeInTheDocument()
+  })
+
+  it('counts only the given period, and says which one it is', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_clicked: 4, total_clicks_tracked: 10 }),
+      steps: [
+        {
+          template_id: 'tpl-welcome',
+          template_name: 'Welcome email',
+          stats: sum({ total_sent: 10, total_clicked: 4, total_clicks_tracked: 10 })
+        }
+      ]
+    }
+    state.linkResult = {
+      link_stats: [{ url: 'https://example.com/promo', total_clicks: 9, unique_clicks: 3 }]
+    }
+    renderDrawer({
+      from: '2026-12-02T00:00:00.000Z',
+      to: '2026-12-15T23:59:59.999Z',
+      label: 'Dec 2, 2026 – Dec 15, 2026'
+    })
+
+    await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
+    expect(getAutomationStats).toHaveBeenCalledWith(
+      'ws-1',
+      'auto-1',
+      '2026-12-02T00:00:00.000Z',
+      '2026-12-15T23:59:59.999Z'
+    )
+    expect(screen.getByText('Period: Dec 2, 2026 – Dec 15, 2026')).toBeInTheDocument()
+
+    // The per-link counts of a step follow the same period as the step rows.
+    await userEvent.click(screen.getByRole('button', { name: 'Expand row' }))
+    await waitFor(() => expect(screen.getByText('https://example.com/promo')).toBeInTheDocument())
+    expect(getAutomationLinkStats).toHaveBeenCalledWith(
+      'ws-1',
+      'auto-1',
+      'tpl-welcome',
+      '2026-12-02T00:00:00.000Z',
+      '2026-12-15T23:59:59.999Z'
+    )
   })
 
   it('loads the per-link click table when a step row is expanded', async () => {

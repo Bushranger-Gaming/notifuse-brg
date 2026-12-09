@@ -810,7 +810,7 @@ msgstr "Access Key"
 msgid "Action"
 msgstr "Action"
 
-#: src/components/automations/AutomationsTable.tsx:398
+#: src/components/automations/AutomationsTable.tsx:391
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
 #: src/components/deliverability/SuppressedTable.tsx:236
@@ -820,7 +820,7 @@ msgid "Actions"
 msgstr "Actions"
 
 #: src/components/automations/AutomationCard.tsx:217
-#: src/components/automations/AutomationsTable.tsx:239
+#: src/components/automations/AutomationsTable.tsx:232
 msgid "Activate"
 msgstr "Activate"
 
@@ -829,11 +829,12 @@ msgid "Activate Automation"
 msgstr "Activate Automation"
 
 #: src/components/automations/AutomationCard.tsx:209
-#: src/components/automations/AutomationsTable.tsx:231
+#: src/components/automations/AutomationsTable.tsx:224
 msgid "Activate automation?"
 msgstr "Activate automation?"
 
-#: src/components/automations/AutomationsTable.tsx:351
+#: src/components/analytics/LiveFlowsTable.tsx:250
+#: src/components/automations/AutomationsTable.tsx:344
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:48
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:60
 #: src/components/automations/nodes/StatNode.tsx:277
@@ -2291,7 +2292,8 @@ msgstr "Bounce Type"
 
 #: src/components/analytics/EmailMetricsChart.tsx:283
 #: src/components/analytics/EmailMetricsChart.tsx:452
-#: src/components/automations/AutomationStatsDrawer.tsx:209
+#: src/components/analytics/LiveFlowsTable.tsx:285
+#: src/components/automations/AutomationStatsDrawer.tsx:229
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:331
@@ -2554,9 +2556,9 @@ msgstr "Campaigns"
 #: src/components/automations/AutomationCard.tsx:157
 #: src/components/automations/AutomationCard.tsx:213
 #: src/components/automations/AutomationCard.tsx:237
-#: src/components/automations/AutomationsTable.tsx:235
-#: src/components/automations/AutomationsTable.tsx:249
-#: src/components/automations/AutomationsTable.tsx:268
+#: src/components/automations/AutomationsTable.tsx:228
+#: src/components/automations/AutomationsTable.tsx:242
+#: src/components/automations/AutomationsTable.tsx:261
 #: src/components/automations/config/ConditionsField.tsx:120
 #: src/components/automations/nodes/BaseNode.tsx:52
 #: src/components/automations/UpsertAutomationDrawer.tsx:113
@@ -3005,7 +3007,7 @@ msgstr "clicks"
 
 #: src/components/analytics/EmailMetricsChart.tsx:282
 #: src/components/analytics/EmailMetricsChart.tsx:425
-#: src/components/automations/AutomationStatsDrawer.tsx:186
+#: src/components/automations/AutomationStatsDrawer.tsx:206
 #: src/components/common/MessageStatTiles.tsx:252
 #: src/components/contacts/TrackingConsent.tsx:31
 #: src/components/contacts/TrackingConsent.tsx:197
@@ -3013,6 +3015,10 @@ msgstr "clicks"
 #: src/pages/BroadcastsPage.tsx:1023
 msgid "Clicks"
 msgstr "Clicks"
+
+#: src/components/analytics/LiveFlowsTable.tsx:277
+msgid "Clicks %"
+msgstr "Clicks %"
 
 #: src/components/contacts/ExportContactsModal.tsx:99
 #: src/pages/ContactsPage.tsx:443
@@ -3223,6 +3229,7 @@ msgstr "Complaint rate: red from"
 
 #: src/components/analytics/EmailMetricsChart.tsx:284
 #: src/components/analytics/EmailMetricsChart.tsx:479
+#: src/components/analytics/LiveFlowsTable.tsx:293
 #: src/components/common/MessageStatTiles.tsx:371
 #: src/components/lists/ListStats.tsx:158
 #: src/pages/DeliverabilityPage.tsx:160
@@ -3250,7 +3257,7 @@ msgid "completed"
 msgstr "completed"
 
 #: src/components/automations/AutomationCard.tsx:267
-#: src/components/automations/AutomationsTable.tsx:359
+#: src/components/automations/AutomationsTable.tsx:352
 #: src/components/automations/nodes/StatNode.tsx:135
 #: src/components/automations/nodes/StatNode.tsx:198
 #: src/components/automations/nodes/StatNode.tsx:267
@@ -3297,8 +3304,8 @@ msgstr "Configuration for {nodeType} is not available in Phase 2"
 msgid "Configuration set"
 msgstr "Configuration set"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:166
-#: src/components/analytics/AnalyticsDashboard.tsx:190
+#: src/components/analytics/AnalyticsDashboard.tsx:167
+#: src/components/analytics/AnalyticsDashboard.tsx:191
 #: src/components/automations/NodeConfigPanel.tsx:187
 #: src/components/automations/nodes/ABTestNode.tsx:60
 #: src/components/automations/nodes/AddToListNode.tsx:54
@@ -3519,6 +3526,10 @@ msgstr "Contact updated successfully"
 msgid "Contacts"
 msgstr "Contacts"
 
+#: src/components/analytics/LiveFlowsTable.tsx:249
+msgid "Contacts currently in the flow"
+msgstr "Contacts currently in the flow"
+
 #: src/components/automations/config/FilterConfigForm.tsx:29
 msgid "Contacts matching these conditions follow the 'Yes' path. Others follow 'No'."
 msgstr "Contacts matching these conditions follow the 'Yes' path. Others follow 'No'."
@@ -3527,7 +3538,7 @@ msgstr "Contacts matching these conditions follow the 'Yes' path. Others follow 
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 
-#: src/components/automations/AutomationsTable.tsx:370
+#: src/components/automations/AutomationsTable.tsx:363
 msgid "Contacts whose journey through this flow failed"
 msgstr "Contacts whose journey through this flow failed"
 
@@ -3700,11 +3711,15 @@ msgstr "Could not load the goals"
 msgid "Could not load the latest version. Please try again."
 msgstr "Could not load the latest version. Please try again."
 
-#: src/components/automations/AutomationStatsDrawer.tsx:244
+#: src/components/analytics/LiveFlowsTable.tsx:334
+msgid "Could not load the live flows"
+msgstr "Could not load the live flows"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:265
 msgid "Could not load the stats for this automation"
 msgstr "Could not load the stats for this automation"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:239
+#: src/components/automations/AutomationStatsDrawer.tsx:260
 #~ msgid "Could not load the stats for this flow"
 #~ msgstr "Could not load the stats for this flow"
 
@@ -4683,7 +4698,7 @@ msgstr "Delete annotation?"
 msgid "Delete anyway"
 msgstr "Delete anyway"
 
-#: src/components/automations/AutomationsTable.tsx:274
+#: src/components/automations/AutomationsTable.tsx:267
 msgid "Delete automation"
 msgstr "Delete automation"
 
@@ -4692,7 +4707,7 @@ msgid "Delete Automation"
 msgstr "Delete Automation"
 
 #: src/components/automations/AutomationCard.tsx:152
-#: src/components/automations/AutomationsTable.tsx:263
+#: src/components/automations/AutomationsTable.tsx:256
 msgid "Delete automation?"
 msgstr "Delete automation?"
 
@@ -5353,12 +5368,12 @@ msgstr "Edit any post"
 msgid "Edit Author"
 msgstr "Edit Author"
 
-#: src/components/automations/AutomationsTable.tsx:222
+#: src/components/automations/AutomationsTable.tsx:215
 msgid "Edit automation"
 msgstr "Edit automation"
 
 #: src/components/automations/AutomationCard.tsx:176
-#: src/components/automations/AutomationsTable.tsx:216
+#: src/components/automations/AutomationsTable.tsx:209
 #: src/components/automations/UpsertAutomationDrawer.tsx:155
 msgid "Edit Automation"
 msgstr "Edit Automation"
@@ -5636,11 +5651,11 @@ msgstr "Email Provider Configuration Needed"
 msgid "Email Provider Required"
 msgstr "Email Provider Required"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:150
+#: src/components/automations/AutomationStatsDrawer.tsx:170
 msgid "Email step"
 msgstr "Email step"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:263
+#: src/components/automations/AutomationStatsDrawer.tsx:284
 msgid "Email steps"
 msgstr "Email steps"
 
@@ -5813,10 +5828,15 @@ msgstr "Endpoints gated by {label}"
 msgid "Engagement by country and region"
 msgstr "Engagement by country and region"
 
+#: src/components/analytics/LiveFlowsTable.tsx:240
 #: src/components/automations/AutomationCard.tsx:260
-#: src/components/automations/AutomationsTable.tsx:343
+#: src/components/automations/AutomationsTable.tsx:336
 msgid "Enrolled"
 msgstr "Enrolled"
+
+#: src/components/analytics/LiveFlowsTable.tsx:403
+msgid "Enrolled and Active are current counts. The other columns cover the selected period."
+msgstr "Enrolled and Active are current counts. The other columns cover the selected period."
 
 #. placeholder {0}: fieldInfo.label.toLowerCase()
 #. placeholder {0}: labels[key]
@@ -6260,7 +6280,7 @@ msgid "exited"
 msgstr "exited"
 
 #: src/components/automations/AutomationCard.tsx:274
-#: src/components/automations/AutomationsTable.tsx:383
+#: src/components/automations/AutomationsTable.tsx:376
 msgid "Exited"
 msgstr "Exited"
 
@@ -6361,8 +6381,9 @@ msgstr "failed"
 
 #: src/components/analytics/EmailMetricsChart.tsx:286
 #: src/components/analytics/EmailMetricsChart.tsx:533
+#: src/components/analytics/LiveFlowsTable.tsx:312
 #: src/components/automations/AutomationCard.tsx:281
-#: src/components/automations/AutomationStatsDrawer.tsx:198
+#: src/components/automations/AutomationStatsDrawer.tsx:218
 #: src/components/automations/nodes/StatNode.tsx:141
 #: src/components/automations/nodes/StatNode.tsx:203
 #: src/components/automations/nodes/StatNode.tsx:362
@@ -6385,11 +6406,12 @@ msgstr "failed"
 msgid "Failed"
 msgstr "Failed"
 
-#: src/components/automations/AutomationsTable.tsx:372
+#: src/components/automations/AutomationsTable.tsx:365
 msgid "Failed journeys"
 msgstr "Failed journeys"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:196
+#: src/components/analytics/LiveFlowsTable.tsx:311
+#: src/components/automations/AutomationStatsDrawer.tsx:216
 msgid "Failed message sends, not failed contact journeys"
 msgstr "Failed message sends, not failed contact journeys"
 
@@ -7129,6 +7151,10 @@ msgstr "Fix the highlighted fields before saving"
 #: src/components/settings/WebhookCard.tsx:309
 msgid "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
 msgstr "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
+
+#: src/components/analytics/LiveFlowsTable.tsx:208
+msgid "Flow"
+msgstr "Flow"
 
 #. placeholder {0}: automation.name
 #: src/components/automations/AutomationCard.tsx:316
@@ -8644,7 +8670,7 @@ msgid "Liquid block - Click to add MJML + Liquid content"
 msgstr "Liquid block - Click to add MJML + Liquid content"
 
 #: src/components/automations/AutomationCard.tsx:306
-#: src/components/automations/AutomationsTable.tsx:322
+#: src/components/automations/AutomationsTable.tsx:315
 #: src/components/automations/config/AddToListConfigForm.tsx:32
 #: src/components/automations/config/RemoveFromListConfigForm.tsx:26
 #: src/components/automations/config/TriggerConfigForm.tsx:75
@@ -8827,6 +8853,10 @@ msgstr "Lists write also grants contact writing. Subscribing an address through 
 #: src/pages/AutomationsPage.tsx:395
 msgid "Live"
 msgstr "Live"
+
+#: src/components/analytics/LiveFlowsTable.tsx:401
+msgid "Live flows"
+msgstr "Live flows"
 
 #: src/components/settings/PermissionsMatrix.tsx:142
 #: src/services/api/errors.ts:91
@@ -9065,7 +9095,7 @@ msgstr "Marketing Email Provider Required"
 msgid "Marketing Emails"
 msgstr "Marketing Emails"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:176
+#: src/components/analytics/AnalyticsDashboard.tsx:177
 msgid "Marketing Provider"
 msgstr "Marketing Provider"
 
@@ -9434,7 +9464,7 @@ msgid "N/A"
 msgstr "N/A"
 
 #: src/components/analytics/NewContactsTable.tsx:158
-#: src/components/automations/AutomationsTable.tsx:292
+#: src/components/automations/AutomationsTable.tsx:285
 #: src/components/automations/UpsertAutomationDrawer.tsx:193
 #: src/components/blog/AuthorsTable.tsx:143
 #: src/components/blog/CategoryDrawer.tsx:130
@@ -9493,7 +9523,7 @@ msgstr "Needs these extra IAM permissions: ses:CreateTenant, ses:CreateTenantRes
 msgid "New Category"
 msgstr "New Category"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:141
+#: src/components/analytics/AnalyticsDashboard.tsx:142
 msgid "New Contacts"
 msgstr "New Contacts"
 
@@ -9626,7 +9656,7 @@ msgstr "No attribution rules yet. Create the first one to start shaping your tra
 msgid "No audit entries match"
 msgstr "No audit entries match"
 
-#: src/components/automations/AutomationsTable.tsx:420
+#: src/components/automations/AutomationsTable.tsx:413
 msgid "No automations found"
 msgstr "No automations found"
 
@@ -9642,6 +9672,7 @@ msgstr "No automations yet"
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 
+#: src/components/analytics/LiveFlowsTable.tsx:189
 #: src/components/common/MessageStatTiles.tsx:92
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "No bounce feedback yet - it appears once the sending provider reports it"
@@ -9705,6 +9736,7 @@ msgstr "No city data"
 msgid "No comparison"
 msgstr "No comparison"
 
+#: src/components/analytics/LiveFlowsTable.tsx:190
 #: src/components/common/MessageStatTiles.tsx:93
 msgid "No complaint feedback yet - it appears once the sending provider reports it"
 msgstr "No complaint feedback yet - it appears once the sending provider reports it"
@@ -9847,7 +9879,7 @@ msgstr "No items selected"
 msgid "No licence — Community"
 msgstr "No licence — Community"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:70
+#: src/components/automations/AutomationStatsDrawer.tsx:83
 msgid "No link clicks recorded for this step yet"
 msgstr "No link clicks recorded for this step yet"
 
@@ -9876,6 +9908,10 @@ msgstr "No lists match these filters"
 #~ msgid "No lists match your filters"
 #~ msgstr "No lists match your filters"
 
+#: src/components/analytics/LiveFlowsTable.tsx:350
+msgid "No live flows"
+msgstr "No live flows"
+
 #: src/components/web_analytics/filters/TestFilterModal.tsx:162
 msgid "No match"
 msgstr "No match"
@@ -9888,8 +9924,15 @@ msgstr "No members found"
 msgid "No messages found"
 msgstr "No messages found"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:251
-#: src/components/automations/AutomationStatsDrawer.tsx:266
+#: src/components/automations/AutomationStatsDrawer.tsx:144
+msgid "No messages sent for this automation in this period"
+msgstr "No messages sent for this automation in this period"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:141
+#~ msgid "No messages sent for this flow in this period"
+#~ msgstr "No messages sent for this flow in this period"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:142
 #~ msgid "No messages sent for this flow yet"
 #~ msgstr "No messages sent for this flow yet"
 
@@ -10113,8 +10156,8 @@ msgstr "Not all visitors come with the same intent. This rate should be interpre
 msgid "Not assigned"
 msgstr "Not assigned"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:164
-#: src/components/analytics/AnalyticsDashboard.tsx:188
+#: src/components/analytics/AnalyticsDashboard.tsx:165
+#: src/components/analytics/AnalyticsDashboard.tsx:189
 #: src/components/settings/Integrations.tsx:1650
 #: src/components/settings/Integrations.tsx:1687
 msgid "Not configured"
@@ -10303,7 +10346,9 @@ msgid "Occurred:"
 msgstr "Occurred:"
 
 #. placeholder {0}: described.tracked
-#: src/components/automations/AutomationStatsDrawer.tsx:142
+#. placeholder {0}: formatCount(described.tracked)
+#: src/components/analytics/LiveFlowsTable.tsx:169
+#: src/components/automations/AutomationStatsDrawer.tsx:162
 msgid "of {0} tracked"
 msgstr "of {0} tracked"
 
@@ -10501,7 +10546,7 @@ msgstr "opens"
 
 #: src/components/analytics/EmailMetricsChart.tsx:281
 #: src/components/analytics/EmailMetricsChart.tsx:393
-#: src/components/automations/AutomationStatsDrawer.tsx:179
+#: src/components/automations/AutomationStatsDrawer.tsx:199
 #: src/components/common/MessageStatTiles.tsx:215
 #: src/components/contacts/TrackingConsent.tsx:28
 #: src/components/contacts/TrackingConsent.tsx:187
@@ -10509,6 +10554,10 @@ msgstr "opens"
 #: src/pages/BroadcastsPage.tsx:986
 msgid "Opens"
 msgstr "Opens"
+
+#: src/components/analytics/LiveFlowsTable.tsx:269
+msgid "Opens %"
+msgstr "Opens %"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:868
 msgid "Opens and clicks are not tracked for this broadcast: pick the winning variation yourself."
@@ -10747,7 +10796,7 @@ msgstr "Pause a broadcast mid-send"
 msgid "Pause a live automation"
 msgstr "Pause a live automation"
 
-#: src/components/automations/AutomationsTable.tsx:255
+#: src/components/automations/AutomationsTable.tsx:248
 msgid "Pause automation"
 msgstr "Pause automation"
 
@@ -10756,7 +10805,7 @@ msgid "Pause Automation"
 msgstr "Pause Automation"
 
 #: src/components/automations/AutomationCard.tsx:233
-#: src/components/automations/AutomationsTable.tsx:245
+#: src/components/automations/AutomationsTable.tsx:238
 msgid "Pause automation?"
 msgstr "Pause automation?"
 
@@ -10808,7 +10857,7 @@ msgstr "Pending invitations"
 msgid "Per destination"
 msgstr "Per destination"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:59
+#: src/components/automations/AutomationStatsDrawer.tsx:72
 #: src/components/broadcasts/BroadcastLinkStats.tsx:47
 msgid "Per-link click data is not available."
 msgstr "Per-link click data is not available."
@@ -10840,6 +10889,10 @@ msgstr "Period — {detail}"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:334
 #~ msgid "Period set to {summary}"
 #~ msgstr "Period set to {summary}"
+
+#: src/components/automations/AutomationStatsDrawer.tsx:260
+msgid "Period: {periodLabel}"
+msgstr "Period: {periodLabel}"
 
 #: src/pages/SetupWizard.tsx:567
 msgid "Periodically check for new Notifuse versions and security updates. A popup will list new versions available."
@@ -12378,6 +12431,7 @@ msgstr "Retention"
 #~ msgid "Retention (months)"
 #~ msgstr "Retention (months)"
 
+#: src/components/analytics/LiveFlowsTable.tsx:338
 #: src/components/common/ErrorAlert.tsx:41
 msgid "Retry"
 msgstr "Retry"
@@ -13290,7 +13344,7 @@ msgstr "Send Test Email"
 msgid "Send transactional notifications using SMTP bridge. Perfect for integrating with existing email systems or applications that support SMTP."
 msgstr "Send transactional notifications using SMTP bridge. Perfect for integrating with existing email systems or applications that support SMTP."
 
-#: src/components/automations/AutomationsTable.tsx:333
+#: src/components/automations/AutomationsTable.tsx:326
 #: src/components/automations/config/EmailConfigForm.tsx:180
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
 #: src/components/senders/SenderControl.tsx:239
@@ -13377,7 +13431,8 @@ msgstr "sent"
 
 #: src/components/analytics/EmailMetricsChart.tsx:279
 #: src/components/analytics/EmailMetricsChart.tsx:334
-#: src/components/automations/AutomationStatsDrawer.tsx:171
+#: src/components/analytics/LiveFlowsTable.tsx:260
+#: src/components/automations/AutomationStatsDrawer.tsx:191
 #: src/components/common/MessageStatTiles.tsx:138
 #: src/components/messages/MessageHistoryTab.tsx:99
 #: src/components/messages/MessageHistoryTab.tsx:101
@@ -14107,22 +14162,23 @@ msgstr "STARTTLS required"
 msgid "State"
 msgstr "State"
 
-#: src/components/automations/AutomationsTable.tsx:201
-#: src/components/automations/AutomationsTable.tsx:205
+#: src/components/analytics/LiveFlowsTable.tsx:214
+#: src/components/automations/AutomationsTable.tsx:194
+#: src/components/automations/AutomationsTable.tsx:198
 msgid "Stats"
 msgstr "Stats"
 
 #. placeholder {0}: automation?.name || ''
-#: src/components/automations/AutomationStatsDrawer.tsx:226
+#: src/components/automations/AutomationStatsDrawer.tsx:246
 #~ msgid "Stats — {0}"
 #~ msgstr "Stats — {0}"
 
 #. placeholder {0}: automation?.name || ''
-#: src/components/automations/AutomationStatsDrawer.tsx:233
+#: src/components/automations/AutomationStatsDrawer.tsx:253
 msgid "Stats for {0}"
 msgstr "Stats for {0}"
 
-#: src/components/automations/AutomationsTable.tsx:308
+#: src/components/automations/AutomationsTable.tsx:301
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
@@ -14791,12 +14847,12 @@ msgid "The API endpoint has changed. After restart, the console will be availabl
 msgstr "The API endpoint has changed. After restart, the console will be available at:"
 
 #: src/components/automations/AutomationCard.tsx:210
-#: src/components/automations/AutomationsTable.tsx:232
+#: src/components/automations/AutomationsTable.tsx:225
 msgid "The automation will start processing contacts that match the trigger."
 msgstr "The automation will start processing contacts that match the trigger."
 
 #: src/components/automations/AutomationCard.tsx:234
-#: src/components/automations/AutomationsTable.tsx:246
+#: src/components/automations/AutomationsTable.tsx:239
 msgid "The automation will stop processing new contacts."
 msgstr "The automation will stop processing new contacts."
 
@@ -15105,7 +15161,7 @@ msgid "This account is already linked to a different single sign-on identity."
 msgstr "This account is already linked to a different single sign-on identity."
 
 #: src/components/automations/AutomationCard.tsx:153
-#: src/components/automations/AutomationsTable.tsx:264
+#: src/components/automations/AutomationsTable.tsx:257
 #: src/components/blog/DeletePostModal.tsx:36
 #: src/components/contacts/DeleteContactModal.tsx:54
 #: src/components/settings/DeleteWorkspace.tsx:45
@@ -15148,8 +15204,7 @@ msgstr "This appears in browser tabs when viewing the email in a web browser and
 msgid "This audit entry could not be found"
 msgstr "This audit entry could not be found"
 
-#: src/components/automations/AutomationStatsDrawer.tsx:259
-#: src/components/automations/AutomationStatsDrawer.tsx:274
+#: src/components/automations/AutomationStatsDrawer.tsx:145
 msgid "This automation has not sent any messages yet"
 msgstr "This automation has not sent any messages yet"
 
@@ -15733,6 +15788,7 @@ msgstr "Top Sources"
 msgid "Top traffic sources"
 msgstr "Top traffic sources"
 
+#: src/components/analytics/LiveFlowsTable.tsx:365
 #: src/components/automations/config/ABTestConfigForm.tsx:168
 #: src/components/contacts/SegmentsFilter.tsx:77
 msgid "Total"
@@ -15750,7 +15806,7 @@ msgstr "Total attachments size exceeds 10MB limit"
 msgid "Total clicks"
 msgstr "Total clicks"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:129
+#: src/components/analytics/AnalyticsDashboard.tsx:130
 msgid "Total Contacts"
 msgstr "Total Contacts"
 
@@ -15843,7 +15899,7 @@ msgstr "Transactional notification deleted successfully"
 msgid "Transactional Notifications"
 msgstr "Transactional Notifications"
 
-#: src/components/analytics/AnalyticsDashboard.tsx:152
+#: src/components/analytics/AnalyticsDashboard.tsx:153
 msgid "Transactional Provider"
 msgstr "Transactional Provider"
 
@@ -15866,7 +15922,7 @@ msgstr "Trial"
 
 #: src/components/automations/AddNodeButton.tsx:76
 #: src/components/automations/AutomationCard.tsx:294
-#: src/components/automations/AutomationsTable.tsx:315
+#: src/components/automations/AutomationsTable.tsx:308
 #: src/components/automations/nodes/StatNode.tsx:82
 #: src/components/automations/nodes/TriggerNode.tsx:60
 msgid "Trigger"
@@ -16109,10 +16165,14 @@ msgid "Unsub"
 msgstr "Unsub"
 
 #: src/components/analytics/EmailMetricsChart.tsx:506
-#: src/components/automations/AutomationStatsDrawer.tsx:222
+#: src/components/automations/AutomationStatsDrawer.tsx:242
 #: src/components/common/MessageStatTiles.tsx:403
 msgid "Unsub."
 msgstr "Unsub."
+
+#: src/components/analytics/LiveFlowsTable.tsx:301
+msgid "Unsub. %"
+msgstr "Unsub. %"
 
 #: src/pages/TemplatesPage.tsx:196
 msgid "Unsubscribe"
@@ -16200,7 +16260,7 @@ msgid "updated"
 msgstr "updated"
 
 #: src/components/automations/AutomationCard.tsx:310
-#: src/components/automations/AutomationsTable.tsx:391
+#: src/components/automations/AutomationsTable.tsx:384
 #: src/components/automations/config/TriggerConfigForm.tsx:69
 #: src/components/blog/PostsTable.tsx:290
 msgid "Updated"
@@ -17159,7 +17219,7 @@ msgid "Yes"
 msgstr "Yes"
 
 #: src/components/automations/AutomationCard.tsx:212
-#: src/components/automations/AutomationsTable.tsx:234
+#: src/components/automations/AutomationsTable.tsx:227
 msgid "Yes, activate"
 msgstr "Yes, activate"
 
@@ -17173,7 +17233,7 @@ msgid "Yes, clear it"
 msgstr "Yes, clear it"
 
 #: src/components/automations/AutomationCard.tsx:155
-#: src/components/automations/AutomationsTable.tsx:266
+#: src/components/automations/AutomationsTable.tsx:259
 msgid "Yes, delete"
 msgstr "Yes, delete"
 
@@ -17183,7 +17243,7 @@ msgid "Yes, Delete"
 msgstr "Yes, Delete"
 
 #: src/components/automations/AutomationCard.tsx:236
-#: src/components/automations/AutomationsTable.tsx:248
+#: src/components/automations/AutomationsTable.tsx:241
 #: src/pages/BroadcastsPage.tsx:760
 msgid "Yes, pause"
 msgstr "Yes, pause"
@@ -17235,7 +17295,7 @@ msgstr "You don't have read permission for templates"
 #: src/components/automations/AutomationCard.tsx:175
 #: src/components/automations/AutomationCard.tsx:204
 #: src/components/automations/AutomationCard.tsx:228
-#: src/components/automations/AutomationsTable.tsx:215
+#: src/components/automations/AutomationsTable.tsx:208
 msgid "You don't have write permission for automations"
 msgstr "You don't have write permission for automations"
 

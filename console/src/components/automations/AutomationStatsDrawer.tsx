@@ -21,11 +21,21 @@ import {
 
 const { Text } = Typography
 
+// The sends a drawer counts when it is opened from a view that has a period of its own
+// (the dashboard's Live flows): ISO 8601 bounds, and the label the drawer shows for them.
+// Absent, the drawer counts every send, as it does from the automations page.
+export interface AutomationStatsRange {
+  from: string
+  to: string
+  label: string
+}
+
 interface AutomationStatsDrawerProps {
   open: boolean
   onClose: () => void
   workspaceId: string
   automation: Automation | undefined
+  range?: AutomationStatsRange
 }
 
 // Per-link clicks of one email step. Mounted only when the step row is expanded
@@ -34,19 +44,22 @@ function StepLinks({
   workspaceId,
   automationId,
   templateId,
-  recipients
+  recipients,
+  range
 }: {
   workspaceId: string
   automationId: string
   templateId: string
   // The step's tracked-clicks base, the same figure its Clicks % is computed from.
   recipients: number
+  range?: AutomationStatsRange
 }) {
   const { t } = useLingui()
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['automation-link-stats', workspaceId, automationId, templateId],
-    queryFn: () => getAutomationLinkStats(workspaceId, automationId, templateId),
+    queryKey: ['automation-link-stats', workspaceId, automationId, templateId, range?.from, range?.to],
+    queryFn: () =>
+      getAutomationLinkStats(workspaceId, automationId, templateId, range?.from, range?.to),
     staleTime: 60_000,
     retry: false
   })
@@ -81,16 +94,18 @@ export function AutomationStatsDrawer({
   open,
   onClose,
   workspaceId,
-  automation
+  automation,
+  range
 }: AutomationStatsDrawerProps) {
   const { t } = useLingui()
+  const periodLabel = range?.label ?? ''
 
   const automationId = automation?.id || ''
   const enabled = open && !!automationId
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
-    queryKey: ['automation-stats', workspaceId, automationId],
-    queryFn: () => getAutomationStats(workspaceId, automationId),
+    queryKey: ['automation-stats', workspaceId, automationId, range?.from, range?.to],
+    queryFn: () => getAutomationStats(workspaceId, automationId, range?.from, range?.to),
     enabled,
     staleTime: 60_000,
     retry: false
@@ -123,6 +138,11 @@ export function AutomationStatsDrawer({
     bounced: !flowFeedback,
     complained: !flowFeedback
   }
+
+  // With a period set, an automation that has sent before but not in it is not "yet" empty.
+  const noMessagesText = range
+    ? t`No messages sent for this automation in this period`
+    : t`This automation has not sent any messages yet`
 
   // An open or click rate cell: the share of the step's tracked emails, with the
   // tracked count spelled out whenever it is not the whole step.
@@ -237,6 +257,7 @@ export function AutomationStatsDrawer({
       destroyOnHidden
     >
       <div className="space-y-6">
+        {range && <Text type="secondary" className="block">{t`Period: ${periodLabel}`}</Text>}
         {/* A failed load (403, network, server) is an error, not "no messages":
             only a successful empty answer shows the empty state. */}
         {isError ? (
@@ -256,7 +277,7 @@ export function AutomationStatsDrawer({
             />
 
             {!isLoading && steps.length === 0 ? (
-              <Empty description={t`This automation has not sent any messages yet`} className="py-8" />
+              <Empty description={noMessagesText} className="py-8" />
             ) : (
               <div>
                 <Text strong className="block mb-2">
@@ -271,7 +292,7 @@ export function AutomationStatsDrawer({
                   size="small"
                   scroll={{ x: 'max-content' }}
                   locale={{
-                    emptyText: t`This automation has not sent any messages yet`
+                    emptyText: noMessagesText
                   }}
                   expandable={{
                     expandRowByClick: false,
@@ -281,6 +302,7 @@ export function AutomationStatsDrawer({
                         automationId={automationId}
                         templateId={record.template_id}
                         recipients={toVariationMetrics(record.stats)?.clicks_tracked ?? 0}
+                        range={range}
                       />
                     )
                   }}

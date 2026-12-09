@@ -86,6 +86,8 @@ paths:
     $ref: './paths/broadcasts.yaml#/~1api~1broadcasts.refreshGlobalFeed'
   /api/broadcasts.testRecipientFeed:
     $ref: './paths/broadcasts.yaml#/~1api~1broadcasts.testRecipientFeed'
+  /api/messages.automationsSummary:
+    $ref: './paths/messages.yaml#/~1api~1messages.automationsSummary'
   /api/templates.list:
     $ref: './paths/templates.yaml#/~1api~1templates.list'
   /api/templates.get:
@@ -423,6 +425,12 @@ components:
       $ref: './components/schemas/integration.yaml#/ClearDestinationSlowdownRequest'
     DestinationSlowdownsResponse:
       $ref: './components/schemas/integration.yaml#/DestinationSlowdownsResponse'
+    MessageHistoryStatusSum:
+      $ref: './components/schemas/message-history.yaml#/MessageHistoryStatusSum'
+    AutomationMessageSummary:
+      $ref: './components/schemas/message-history.yaml#/AutomationMessageSummary'
+    AutomationsSummaryResponse:
+      $ref: './components/schemas/message-history.yaml#/AutomationsSummaryResponse'
     SendingRules:
       $ref: './components/schemas/sending-rules.yaml#/SendingRules'
     DeliverabilityThresholds:
