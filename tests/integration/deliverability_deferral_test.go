@@ -16,6 +16,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/migrations"
 	"github.com/Notifuse/notifuse/tests/testutil"
 	"github.com/google/uuid"
+	shortuuid "github.com/lithammer/shortuuid/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -70,7 +71,7 @@ func TestDeliverabilityThrottlingDeferral(t *testing.T) {
 		_, err = factory.CreateMessageHistory(workspace.ID,
 			testutil.WithMessageID(messageID),
 			testutil.WithMessageContact(email),
-			testutil.WithMessageTemplate(uuid.New().String()),
+			testutil.WithMessageTemplate(shortuuid.New()),
 			testutil.WithMessageSentAt(now))
 		require.NoError(t, err)
 		return email, messageID
