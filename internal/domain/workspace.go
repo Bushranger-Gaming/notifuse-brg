@@ -486,9 +486,14 @@ type WorkspaceSettings struct {
 	// AuditLogs is the per-workspace audit retention; nil means the deployment
 	// default. Written only through workspaces.setAuditLogSettings and preserved
 	// across a partial workspaces.update like the other owner-only settings.
-	AuditLogs       *AuditLogSettings `json:"audit_logs,omitempty"`
-	DefaultLanguage string            `json:"default_language"`
-	Languages       []string          `json:"languages"`
+	AuditLogs *AuditLogSettings `json:"audit_logs,omitempty"`
+	// SendingRules is what the owners tuned about sending: deliverability colours, alerts,
+	// the automatic slowdown and the defaults of a new email integration. nil means they
+	// never saved it and the defaults apply; read it through EffectiveSendingRules. Written
+	// only through workspaces.updateSendingRules, so a workspaces.update never touches it.
+	SendingRules    *SendingRules `json:"sending_rules,omitempty"`
+	DefaultLanguage string        `json:"default_language"`
+	Languages       []string      `json:"languages"`
 
 	// decoded secret key, not stored in the database
 	SecretKey string `json:"-"`
@@ -1495,6 +1500,14 @@ type WorkspaceServiceInterface interface {
 	// (gated by web_analytics:write; recomputes the filters version).
 	SetWebAnalyticsSettings(ctx context.Context, workspaceID string, settings *WebAnalyticsSettings) error
 	SetAuditLogSettings(ctx context.Context, workspaceID string, settings *AuditLogSettings) error
+
+	// Sending rules: the owners' tuning of how the workspace sends and what watches it.
+	// GetSendingRules answers the rules in force, defaults filled in; it needs read access to
+	// the workspace, so an API key can read what the CRM sync acts on. UpdateSendingRules and
+	// ApplyDefaultThrottle are for owners only.
+	GetSendingRules(ctx context.Context, workspaceID string) (*SendingRules, error)
+	UpdateSendingRules(ctx context.Context, workspaceID string, rules *SendingRules) (*SendingRules, error)
+	ApplyDefaultThrottle(ctx context.Context, workspaceID string) (*ApplyDefaultThrottleResult, error)
 }
 
 // Request/Response types
@@ -1560,7 +1573,16 @@ func (r *CreateIntegrationRequest) Validate(passphrase string) error {
 	// Validate based on integration type
 	switch r.Type {
 	case IntegrationTypeEmail:
-		if err := r.Provider.Validate(passphrase); err != nil {
+		// A rate limit the request leaves out (zero) is filled in from the workspace's sending
+		// rules when the integration is created, and the integration is validated whole
+		// there. Everything else about the provider is checked now; a negative rate still
+		// fails. The copy shares its senders with the request, so a sender id Validate
+		// replaces lands on the request as it always did.
+		provider := r.Provider
+		if provider.RateLimitPerMinute == 0 {
+			provider.RateLimitPerMinute = 1
+		}
+		if err := provider.Validate(passphrase); err != nil {
 			return fmt.Errorf("invalid provider configuration: %w", err)
 		}
 	case IntegrationTypeSupabase:

@@ -1325,6 +1325,159 @@ func (s *WorkspaceService) SetAuditLogSettings(ctx context.Context, workspaceID 
 	return nil
 }
 
+// GetSendingRules answers the sending rules in force for the workspace: what its owners saved,
+// with the default of every field they never set. Any member who can read the workspace may
+// ask, and so may an API key with that access, which is how the CRM sync reads the rules it
+// acts on. Like GetWorkspace, write access to the workspace counts as read access, because
+// the console shows Settings to a member who holds only that.
+func (s *WorkspaceService) GetSendingRules(ctx context.Context, workspaceID string) (*domain.SendingRules, error) {
+	var userWorkspace *domain.UserWorkspace
+	var err error
+	ctx, _, userWorkspace, err = s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if !userWorkspace.HasPermission(domain.PermissionResourceWorkspace, domain.PermissionTypeRead) &&
+		!userWorkspace.HasPermission(domain.PermissionResourceWorkspace, domain.PermissionTypeWrite) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceWorkspace,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to workspace required",
+		)
+	}
+
+	workspace, err := s.repo.GetByID(ctx, workspaceID)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to get workspace for sending rules")
+		return nil, err
+	}
+
+	rules := workspace.Settings.EffectiveSendingRules()
+	return &rules, nil
+}
+
+// UpdateSendingRules replaces the workspace's sending rules and answers the rules now in
+// force. Owners only, like the integrations the default throttle is written to, and every
+// other setting of the workspace is left as it is. The change is recorded in the audit log.
+func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID string, rules *domain.SendingRules) (*domain.SendingRules, error) {
+	var userWorkspace *domain.UserWorkspace
+	var err error
+	ctx, _, userWorkspace, err = s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if userWorkspace.Role != "owner" {
+		return nil, &domain.ErrUnauthorized{Message: "Only workspace owners can change the sending rules"}
+	}
+	if rules == nil {
+		return nil, fmt.Errorf("sending_rules is required")
+	}
+	if err := rules.Validate(); err != nil {
+		return nil, err
+	}
+
+	existingWorkspace, err := s.repo.GetByID(ctx, workspaceID)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to get existing workspace")
+		return nil, err
+	}
+
+	before := existingWorkspace.Settings.EffectiveSendingRules()
+	saved := rules.Clone()
+	existingWorkspace.Settings.SendingRules = &saved
+	if err := s.repo.Update(ctx, existingWorkspace); err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to update sending rules")
+		return nil, err
+	}
+
+	if audit := domain.AuditFromContext(ctx); audit != nil {
+		audit.SetTarget(domain.AuditTargetWorkspace, workspaceID, existingWorkspace.Name)
+		audit.SetChanges(domain.AuditDiff(before, saved))
+	}
+
+	result := saved.Clone()
+	return &result, nil
+}
+
+// ApplyDefaultThrottle writes the default integration throttle of the sending rules, the rate
+// limit per minute and the throttle block, to every email integration of the workspace. Owners
+// only. Nothing else of an integration changes, and its destination slowdowns are kept: the
+// write goes through WorkspaceRepository.Update, which reads the slowdowns stored for each
+// integration under the lock of the workspace row and keeps them, so a slowdown the CRM sync
+// sets while this runs is not lost.
+func (s *WorkspaceService) ApplyDefaultThrottle(ctx context.Context, workspaceID string) (*domain.ApplyDefaultThrottleResult, error) {
+	var userWorkspace *domain.UserWorkspace
+	var err error
+	ctx, _, userWorkspace, err = s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if userWorkspace.Role != "owner" {
+		return nil, &domain.ErrUnauthorized{Message: "Only workspace owners can apply the default throttle to the email integrations"}
+	}
+
+	workspace, err := s.repo.GetByID(ctx, workspaceID)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to get workspace")
+		return nil, err
+	}
+
+	rules := workspace.Settings.EffectiveSendingRules()
+	if err := rules.Validate(); err != nil {
+		return nil, err
+	}
+
+	// The integrations as they are, for the audit row: they are changed in place below.
+	before := make(map[string]domain.Integration, len(workspace.Integrations))
+	for _, integration := range workspace.Integrations {
+		if integration.Type == domain.IntegrationTypeEmail {
+			before[integration.ID] = integration
+		}
+	}
+	changed := workspace.ApplyDefaultIntegrationThrottle(rules.DefaultIntegrationThrottle)
+	result := &domain.ApplyDefaultThrottleResult{
+		EmailIntegrations: workspace.CountEmailIntegrations(),
+		Updated:           len(changed),
+		IntegrationIDs:    changed,
+	}
+
+	if len(changed) > 0 {
+		workspace.UpdatedAt = time.Now().UTC()
+		if err := s.repo.Update(ctx, workspace); err != nil {
+			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to apply the default throttle")
+			return nil, err
+		}
+	}
+
+	if audit := domain.AuditFromContext(ctx); audit != nil {
+		audit.SetTarget(domain.AuditTargetWorkspace, workspaceID, workspace.Name)
+		audit.AddMetadata("email_integrations", result.EmailIntegrations)
+		audit.AddMetadata("updated", result.Updated)
+		changes := make(map[string]domain.AuditChange, len(changed))
+		for _, id := range changed {
+			previous := before[id]
+			current := workspace.GetIntegrationByID(id)
+			changes["integrations."+id] = domain.AuditChange{
+				Old: map[string]any{
+					"name":                  previous.Name,
+					"rate_limit_per_minute": previous.EmailProvider.RateLimitPerMinute,
+					"throttle":              previous.EmailProvider.Throttle,
+				},
+				New: map[string]any{
+					"name":                  current.Name,
+					"rate_limit_per_minute": current.EmailProvider.RateLimitPerMinute,
+					"throttle":              current.EmailProvider.Throttle,
+				},
+			}
+		}
+		if len(changes) > 0 {
+			audit.SetChanges(changes)
+		}
+	}
+
+	return result, nil
+}
+
 // GetWorkspaceMembersWithEmail returns all users with emails for a workspace, verifying the requester has access
 func (s *WorkspaceService) GetWorkspaceMembersWithEmail(ctx context.Context, id string) ([]*domain.UserWorkspaceWithEmail, error) {
 	// Check if user has access to the workspace (platform admins get owner access via the override)
@@ -2062,6 +2215,13 @@ func (s *WorkspaceService) addIntegration(ctx context.Context, workspaceID strin
 	if err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to get workspace")
 		return err
+	}
+
+	// A new email integration starts with the pace the owners set in the sending rules for
+	// whatever the request left unset; what it named stays. Only a create comes through here,
+	// so updating an integration never takes the defaults.
+	if integration.Type == domain.IntegrationTypeEmail {
+		integration.EmailProvider.InheritSendingDefaults(workspace.Settings.EffectiveSendingRules().DefaultIntegrationThrottle)
 	}
 
 	if err := integration.Validate(s.secretKey); err != nil {

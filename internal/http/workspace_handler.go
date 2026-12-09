@@ -88,6 +88,11 @@ func (h *WorkspaceHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/workspaces.setBlogSettings", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleSetBlogSettings))))
 	mux.Handle("/api/workspaces.setWebAnalyticsSettings", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleSetWebAnalyticsSettings))))
 	mux.Handle("/api/workspaces.setAuditLogSettings", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleSetAuditLogSettings))))
+	// Sending rules: read by any member who can read the workspace (and by the CRM sync's API
+	// key); changed, and applied to the email integrations, by owners only.
+	mux.Handle("/api/workspaces.getSendingRules", requireAuth(http.HandlerFunc(h.handleGetSendingRules)))
+	mux.Handle("/api/workspaces.updateSendingRules", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleUpdateSendingRules))))
+	mux.Handle("/api/workspaces.applyDefaultThrottle", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleApplyDefaultThrottle))))
 
 	// Public invitation routes (no authentication required)
 	mux.Handle("/api/workspaces.verifyInvitationToken", http.HandlerFunc(h.handleVerifyInvitationToken))
@@ -557,6 +562,112 @@ func (h *WorkspaceHandler) handleSetAuditLogSettings(w http.ResponseWriter, r *h
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"status":  "success",
 		"message": "Audit log settings updated successfully",
+	})
+}
+
+// GET /api/workspaces.getSendingRules?workspace_id=... answers the sending rules in force,
+// with the default of every field the owners never set, and the defaults themselves so a
+// client can offer "reset to defaults" without carrying the numbers.
+func (h *WorkspaceHandler) handleGetSendingRules(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	workspaceID := r.URL.Query().Get("workspace_id")
+	if workspaceID == "" {
+		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
+		return
+	}
+
+	rules, err := h.workspaceService.GetSendingRules(r.Context(), workspaceID)
+	if err != nil {
+		if writeServiceError(w, err, "You do not have access to this workspace") {
+			return
+		}
+		h.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to get sending rules")
+		WriteJSONError(w, "Failed to get sending rules", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"sending_rules": rules,
+		"defaults":      domain.DefaultSendingRules(),
+	})
+}
+
+// POST /api/workspaces.updateSendingRules replaces the workspace's sending rules. Owners only.
+func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req domain.UpdateSendingRulesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := req.Validate(); err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	rules, err := h.workspaceService.UpdateSendingRules(r.Context(), req.WorkspaceID, req.SendingRules)
+	if err != nil {
+		if writeStaleCredential(w, err) {
+			return
+		}
+		if writeServiceError(w, err, "Failed to update sending rules") {
+			return
+		}
+		h.logger.WithField("workspace_id", req.WorkspaceID).WithField("error", err.Error()).Error("Failed to update sending rules")
+		WriteJSONError(w, "Failed to update sending rules", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":        "success",
+		"sending_rules": rules,
+	})
+}
+
+// POST /api/workspaces.applyDefaultThrottle writes the default integration throttle of the
+// sending rules to every email integration of the workspace. Owners only.
+func (h *WorkspaceHandler) handleApplyDefaultThrottle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req domain.ApplyDefaultThrottleRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := req.Validate(); err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.workspaceService.ApplyDefaultThrottle(r.Context(), req.WorkspaceID)
+	if err != nil {
+		if writeStaleCredential(w, err) {
+			return
+		}
+		if writeServiceError(w, err, "Failed to apply the default throttle") {
+			return
+		}
+		h.logger.WithField("workspace_id", req.WorkspaceID).WithField("error", err.Error()).Error("Failed to apply the default throttle")
+		WriteJSONError(w, "Failed to apply the default throttle", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":             "success",
+		"email_integrations": result.EmailIntegrations,
+		"updated":            result.Updated,
+		"integration_ids":    result.IntegrationIDs,
 	})
 }
 
