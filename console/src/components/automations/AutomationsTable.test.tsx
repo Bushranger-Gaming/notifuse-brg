@@ -118,6 +118,7 @@ const renderTable = (props: Partial<Parameters<typeof AutomationsTable>[0]> = {}
         onPause={noop}
         onDelete={noop}
         onEdit={noop}
+        onStats={noop}
         {...props}
       />
     </I18nProvider>
@@ -140,6 +141,22 @@ describe('AutomationsTable', () => {
     expect(screen.getByText('Kanga News <news@kanga.example>')).toBeInTheDocument()
   })
 
+  it('opens a flow’s stats from a row action, whatever its status and without write permission', async () => {
+    const onStats = vi.fn()
+    renderTable({
+      onStats,
+      automations: [makeAutomation({ status: 'live' })],
+      permissions: { automations: { read: true, write: false } } as never
+    })
+
+    const button = screen.getByTestId('automation-stats-button')
+    expect(button).toBeEnabled()
+    await userEvent.click(button)
+
+    expect(onStats).toHaveBeenCalledTimes(1)
+    expect(onStats).toHaveBeenCalledWith(expect.objectContaining({ id: 'auto-1' }))
+  })
+
   it('shows an Active column derived from the lifecycle counts, after Enrolled', () => {
     // active, completed, exited and failed are the complete set of journey statuses
     // (ContactAutomationStatus), and enrolled counts every journey ever started, so
@@ -157,7 +174,21 @@ describe('AutomationsTable', () => {
     expect(at('Enrolled')).toBeGreaterThan(-1)
     expect(at('Active')).toBeGreaterThan(at('Enrolled'))
     expect(at('Active')).toBeLessThan(at('Completed'))
-    expect(at('Failed')).toBeLessThan(at('Exited'))
+    expect(at('Failed journeys')).toBeGreaterThan(-1)
+    expect(at('Failed journeys')).toBeLessThan(at('Exited'))
+  })
+
+  it('labels the journey-failure column "Failed journeys" and explains it in a tooltip', async () => {
+    // The stats drawer's "Failed" counts failed message sends — a different number
+    // that must not be mistaken for this one.
+    renderTable()
+
+    // antd renders the scrolling table's header cells twice; either is the label.
+    expect(screen.getAllByText('Failed journeys').length).toBeGreaterThan(0)
+    await userEvent.hover(screen.getAllByText('Failed journeys')[0])
+    expect(
+      await screen.findByText('Contacts whose journey through this flow failed')
+    ).toBeInTheDocument()
   })
 
   it('keeps name, status and actions on a phone width and drops the secondary columns', () => {
@@ -166,7 +197,7 @@ describe('AutomationsTable', () => {
 
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
     for (const kept of ['Name', 'Status', 'Actions']) expect(headers).toContain(kept)
-    for (const dropped of ['Trigger', 'List', 'Sender', 'Enrolled', 'Active', 'Completed', 'Failed', 'Exited', 'Updated'])
+    for (const dropped of ['Trigger', 'List', 'Sender', 'Enrolled', 'Active', 'Completed', 'Failed journeys', 'Exited', 'Updated'])
       expect(headers).not.toContain(dropped)
   })
 

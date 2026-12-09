@@ -2269,6 +2269,118 @@ func TestListService_UnsubscribeFromLists_RowStates(t *testing.T) {
 // email by the rules of the email's own unsubscribe link, which
 // TestListService_UnsubscribeFromLists_RowStates covers in full; the method returns only an
 // error, and leaves marking the message to its caller.
+// TestListService_UnsubscribeFromLists_All covers the request an unsubscribe link that
+// names no list produces: the server itself finds the contact's subscriptions, so the
+// request never carries - and the caller never learns - which lists exist. The contact's
+// own rows are the scope: rows removed from a list are skipped (removal already ended
+// that membership) and lists the workspace has deleted are skipped as in any
+// unsubscribe.
+func TestListService_UnsubscribeFromLists_All(t *testing.T) {
+	ctx := context.Background()
+	workspaceID := "workspace123"
+	email := "test@example.com"
+	workspace := &domain.Workspace{
+		ID:       workspaceID,
+		Settings: domain.WorkspaceSettings{SecretKey: "test-secret-key"},
+	}
+	payload := &domain.UnsubscribeFromListsRequest{
+		WorkspaceID: workspaceID,
+		Email:       email,
+		EmailHMAC:   domain.ComputeEmailHMAC(email, "test-secret-key"),
+		All:         true,
+	}
+
+	type fixture struct {
+		service         *ListService
+		contactListRepo *mocks.MockContactListRepository
+		contactRepo     *mocks.MockContactRepository
+		logger          *pkgmocks.MockLogger
+	}
+	setup := func(t *testing.T, lists []*domain.List) fixture {
+		ctrl := gomock.NewController(t)
+		listRepo := mocks.NewMockListRepository(ctrl)
+		workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		f := fixture{
+			contactListRepo: mocks.NewMockContactListRepository(ctrl),
+			contactRepo:     mocks.NewMockContactRepository(ctrl),
+			logger:          pkgmocks.NewMockLogger(ctrl),
+		}
+		f.service = NewListService(listRepo, workspaceRepo, f.contactListRepo, f.contactRepo,
+			mocks.NewMockMessageHistoryRepository(ctrl), mocks.NewMockAuthService(ctrl),
+			mocks.NewMockEmailServiceInterface(ctrl), f.logger, "https://api.example.com", pkgmocks.NewMockCache(ctrl))
+
+		workspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+		listRepo.EXPECT().GetLists(gomock.Any(), workspaceID).Return(lists, nil)
+		return f
+	}
+
+	t.Run("unsubscribes every list the contact has a row on", func(t *testing.T) {
+		f := setup(t, []*domain.List{
+			{ID: "list123", Name: "Kanga welcome"},
+			{ID: "list456", Name: "Kanga news"},
+		})
+		// list789's row was removed (deleted), and list999 exists but the contact has
+		// no row on it: neither is unsubscribed
+		f.contactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, email).Return(&domain.Contact{
+			Email: email,
+			ContactLists: []*domain.ContactList{
+				{Email: email, ListID: "list123", Status: domain.ContactListStatusActive},
+				{Email: email, ListID: "list456", Status: domain.ContactListStatusPending},
+				{Email: email, ListID: "list789", Status: domain.ContactListStatusActive, DeletedAt: &time.Time{}},
+			},
+		}, nil)
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, "list123").Return(true, nil)
+		f.contactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, "list456").Return(true, nil)
+
+		err := f.service.UnsubscribeFromLists(ctx, payload, false)
+		assert.NoError(t, err)
+	})
+
+	t.Run("a link that outlived its contact unsubscribes nothing, successfully", func(t *testing.T) {
+		f := setup(t, []*domain.List{{ID: "list123", Name: "Kanga welcome"}})
+		f.contactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, email).
+			Return(nil, domain.ErrContactNotFound)
+		f.logger.EXPECT().WithField("email", email).Return(f.logger)
+		f.logger.EXPECT().Info(gomock.Any())
+
+		err := f.service.UnsubscribeFromLists(ctx, payload, false)
+		assert.NoError(t, err)
+	})
+
+	t.Run("a contact lookup failure is an error", func(t *testing.T) {
+		f := setup(t, []*domain.List{{ID: "list123", Name: "Kanga welcome"}})
+		f.contactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, email).
+			Return(nil, errors.New("database error"))
+
+		err := f.service.UnsubscribeFromLists(ctx, payload, false)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to get contact")
+	})
+
+	t.Run("a tampered signature is rejected before any contact read", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		listRepo := mocks.NewMockListRepository(ctrl)
+		workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		contactRepo := mocks.NewMockContactRepository(ctrl)
+		service := NewListService(listRepo, workspaceRepo, mocks.NewMockContactListRepository(ctrl), contactRepo,
+			mocks.NewMockMessageHistoryRepository(ctrl), mocks.NewMockAuthService(ctrl),
+			mocks.NewMockEmailServiceInterface(ctrl), pkgmocks.NewMockLogger(ctrl), "https://api.example.com", pkgmocks.NewMockCache(ctrl))
+		// Only the workspace lookup may happen: gomock fails the test if the lists,
+		// the contact, or any write is reached
+		workspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+		invalidPayload := &domain.UnsubscribeFromListsRequest{
+			WorkspaceID: workspaceID,
+			Email:       email,
+			EmailHMAC:   "forged",
+			All:         true,
+		}
+
+		err := service.UnsubscribeFromLists(ctx, invalidPayload, false)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid email verification")
+	})
+}
+
 func TestListService_UnsubscribeFromMessageList(t *testing.T) {
 	ctx := context.Background()
 	workspaceID := "workspace123"
@@ -2917,4 +3029,221 @@ func TestListService_SubscribeToLists_DiscardsResults(t *testing.T) {
 		ListIDs:     []string{"list123"},
 	}, true)
 	assert.NoError(t, err)
+}
+
+// The list-scoped token an unsubscribe link carries authorizes exactly one list -
+// the one it signs. These tests pin that on the service: a valid token ends that
+// one subscription, and every wider or shifted request (another list, several
+// lists, all of them, a token mixed with the legacy HMAC) is refused before any
+// write.
+func TestListService_UnsubscribeFromLists_UnsubscribeToken(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockListRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	mockContactListRepo := mocks.NewMockContactListRepository(ctrl)
+	mockContactRepo := mocks.NewMockContactRepository(ctrl)
+	mockMessageHistoryRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+	mockEmailService := mocks.NewMockEmailServiceInterface(ctrl)
+	mockCache := pkgmocks.NewMockCache(ctrl)
+
+	service := NewListService(mockRepo, mockWorkspaceRepo, mockContactListRepo, mockContactRepo,
+		mockMessageHistoryRepo, mockAuthService, mockEmailService, mockLogger, "https://api.example.com", mockCache)
+
+	ctx := context.Background()
+	workspaceID := "workspace123"
+	email := "test@example.com"
+	secretKey := "test-secret-key"
+	listA := "list-a"
+	listB := "list-b"
+
+	workspace := &domain.Workspace{
+		ID:       workspaceID,
+		Settings: domain.WorkspaceSettings{SecretKey: secretKey},
+	}
+	lists := []*domain.List{
+		{ID: listA, Name: "List A", IsPublic: false},
+		{ID: listB, Name: "List B", IsPublic: false},
+	}
+
+	tokenFor := func(email string, listID string) string {
+		return domain.UnsubscribeToken(secretKey, email, listID)
+	}
+
+	t.Run("a valid token unsubscribes exactly the list it signs", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+		mockRepo.EXPECT().GetLists(gomock.Any(), workspaceID).Return(lists, nil)
+		mockContactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, email, listA).Return(true, nil)
+		// No call for listB: gomock fails the test if it happens
+
+		err := service.UnsubscribeFromLists(ctx, &domain.UnsubscribeFromListsRequest{
+			WorkspaceID:      workspaceID,
+			Email:            email,
+			UnsubscribeToken: tokenFor(email, listA),
+			ListIDs:          []string{listA},
+		}, false)
+		assert.NoError(t, err)
+	})
+
+	t.Run("the email's case does not matter", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+		mockRepo.EXPECT().GetLists(gomock.Any(), workspaceID).Return(lists, nil)
+		mockContactListRepo.EXPECT().MarkContactListUnsubscribed(gomock.Any(), workspaceID, "Test@Example.com", listA).Return(true, nil)
+
+		err := service.UnsubscribeFromLists(ctx, &domain.UnsubscribeFromListsRequest{
+			WorkspaceID:      workspaceID,
+			Email:            "Test@Example.com",
+			UnsubscribeToken: tokenFor(email, listA),
+			ListIDs:          []string{listA},
+		}, false)
+		assert.NoError(t, err)
+	})
+
+	// Refusals: the credential check runs before any list lookup, so only the
+	// workspace read is expected - gomock fails the test if a write happens.
+	refused := func(name string, payload *domain.UnsubscribeFromListsRequest) {
+		t.Run(name, func(t *testing.T) {
+			mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+
+			err := service.UnsubscribeFromLists(ctx, payload, false)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid unsubscribe token")
+		})
+	}
+
+	refused("a token signed for another list does not reach this one", &domain.UnsubscribeFromListsRequest{
+		WorkspaceID:      workspaceID,
+		Email:            email,
+		UnsubscribeToken: tokenFor(email, listB),
+		ListIDs:          []string{listA},
+	})
+	refused("a token signed for another email is refused", &domain.UnsubscribeFromListsRequest{
+		WorkspaceID:      workspaceID,
+		Email:            email,
+		UnsubscribeToken: tokenFor("other@example.com", listA),
+		ListIDs:          []string{listA},
+	})
+	refused("a tampered token is refused", &domain.UnsubscribeFromListsRequest{
+		WorkspaceID:      workspaceID,
+		Email:            email,
+		UnsubscribeToken: tokenFor(email, listA) + "00",
+		ListIDs:          []string{listA},
+	})
+	refused("a token never ends every subscription", &domain.UnsubscribeFromListsRequest{
+		WorkspaceID:      workspaceID,
+		Email:            email,
+		UnsubscribeToken: tokenFor(email, listA),
+		All:              true,
+	})
+	refused("a token never names two lists", &domain.UnsubscribeFromListsRequest{
+		WorkspaceID:      workspaceID,
+		Email:            email,
+		UnsubscribeToken: tokenFor(email, listA),
+		ListIDs:          []string{listA, listB},
+	})
+	refused("a token is never combined with the legacy email HMAC", &domain.UnsubscribeFromListsRequest{
+		WorkspaceID:      workspaceID,
+		Email:            email,
+		UnsubscribeToken: tokenFor(email, listA),
+		EmailHMAC:        domain.ComputeEmailHMAC(email, secretKey),
+		ListIDs:          []string{listA},
+	})
+}
+
+// The unsubscribe token authenticates one unsubscribe and nothing else: offered as
+// the email HMAC of a subscribe request it must be refused, so a holder of the link
+// cannot join (or rejoin) any list - private ones included - with it.
+func TestListService_SubscribeToLists_UnsubscribeTokenNeverAuthorizes(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockListRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	mockContactListRepo := mocks.NewMockContactListRepository(ctrl)
+	mockContactRepo := mocks.NewMockContactRepository(ctrl)
+	mockMessageHistoryRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+	mockEmailService := mocks.NewMockEmailServiceInterface(ctrl)
+	mockCache := pkgmocks.NewMockCache(ctrl)
+
+	service := NewListService(mockRepo, mockWorkspaceRepo, mockContactListRepo, mockContactRepo,
+		mockMessageHistoryRepo, mockAuthService, mockEmailService, mockLogger, "https://api.example.com", mockCache)
+
+	email := "test@example.com"
+	secretKey := "test-secret-key"
+	// Only the workspace read happens before the credential check; gomock fails the
+	// test if the contact or any list is touched
+	mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "workspace123").Return(&domain.Workspace{
+		ID:       "workspace123",
+		Settings: domain.WorkspaceSettings{SecretKey: secretKey},
+	}, nil)
+
+	err := service.SubscribeToLists(context.Background(), &domain.SubscribeToListsRequest{
+		WorkspaceID: "workspace123",
+		Contact: domain.Contact{
+			Email:     email,
+			EmailHMAC: domain.UnsubscribeToken(secretKey, email, "list-a"),
+		},
+		ListIDs: []string{"list-a"},
+	}, false)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid email verification")
+}
+
+// GetListNameByID serves the public notification center, where the request is a
+// signed link and no workspace user can be authenticated: it reads through the
+// repository and returns nothing but the id and name.
+func TestListService_GetListNameByID(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockRepo := mocks.NewMockListRepository(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	mockContactListRepo := mocks.NewMockContactListRepository(ctrl)
+	mockContactRepo := mocks.NewMockContactRepository(ctrl)
+	mockMessageHistoryRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+	mockEmailService := mocks.NewMockEmailServiceInterface(ctrl)
+	mockCache := pkgmocks.NewMockCache(ctrl)
+
+	service := NewListService(mockRepo, mockWorkspaceRepo, mockContactListRepo, mockContactRepo,
+		mockMessageHistoryRepo, mockAuthService, mockEmailService, mockLogger, "https://api.example.com", mockCache)
+
+	t.Run("reads a private list's name without authenticating a user", func(t *testing.T) {
+		// No AuthenticateUserForWorkspace expectation: gomock fails the test if the
+		// service tries the authenticated path, which fails on a public request
+		mockRepo.EXPECT().GetListByID(gomock.Any(), "workspace123", "private1").Return(&domain.List{
+			ID:           "private1",
+			Name:         "Kanga Pokies news",
+			IsPublic:     false,
+			Description:  "internal notes",
+			IsDoubleOptin: true,
+		}, nil)
+
+		list, err := service.GetListNameByID(context.Background(), "workspace123", "private1")
+		require.NoError(t, err)
+		require.NotNil(t, list)
+		assert.Equal(t, "private1", list.ID)
+		assert.Equal(t, "Kanga Pokies news", list.Name)
+		// Nothing else about a private list is the link holder's to see
+		assert.Empty(t, list.Description)
+		assert.False(t, list.IsDoubleOptin)
+		assert.False(t, list.IsPublic)
+	})
+
+	t.Run("a deleted list is the repository's not-found", func(t *testing.T) {
+		mockRepo.EXPECT().GetListByID(gomock.Any(), "workspace123", "gone").Return(nil,
+			&domain.ErrListNotFound{Message: "list not found"})
+
+		list, err := service.GetListNameByID(context.Background(), "workspace123", "gone")
+		assert.Nil(t, list)
+		var notFound *domain.ErrListNotFound
+		require.True(t, errors.As(err, &notFound))
+	})
 }

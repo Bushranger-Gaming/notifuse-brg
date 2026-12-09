@@ -105,6 +105,24 @@ func (s *ListService) GetListByID(ctx context.Context, workspaceID string, id st
 	return list, nil
 }
 
+// GetListNameByID reads a list's id and name through the repository, with no
+// workspace user authenticated: its caller is a public surface reached through a
+// signed link (the notification center naming the private list an unsubscribe
+// link is about), where there is no console session to authenticate. Only the id
+// and name are returned - nothing else about a private list is the link holder's
+// to see.
+func (s *ListService) GetListNameByID(ctx context.Context, workspaceID string, id string) (*domain.List, error) {
+	list, err := s.repo.GetListByID(ctx, workspaceID, id)
+	if err != nil {
+		if _, ok := err.(*domain.ErrListNotFound); ok {
+			return nil, err
+		}
+		s.logger.WithField("list_id", id).Error(fmt.Sprintf("Failed to get list: %v", err))
+		return nil, fmt.Errorf("failed to get list: %w", err)
+	}
+	return &domain.List{ID: list.ID, Name: list.Name}, nil
+}
+
 func (s *ListService) GetLists(ctx context.Context, workspaceID string) ([]*domain.List, error) {
 	var err error
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
@@ -590,6 +608,25 @@ func (s *ListService) UnsubscribeFromLists(ctx context.Context, payload *domain.
 				"Insufficient permissions: write access to lists required",
 			)
 		}
+	} else if payload.UnsubscribeToken != "" {
+		// New unsubscribe links carry the list-scoped token instead of the email
+		// HMAC. It authorizes exactly one list - the one it signs - so anything
+		// wider is refused outright rather than narrowed: a token must never end
+		// every subscription, nor reach a second list.
+		if payload.EmailHMAC != "" {
+			return fmt.Errorf("invalid unsubscribe token")
+		}
+		if payload.All {
+			return fmt.Errorf("invalid unsubscribe token")
+		}
+		if len(payload.ListIDs) != 1 {
+			return fmt.Errorf("invalid unsubscribe token")
+		}
+
+		secretKey := workspace.Settings.SecretKey
+		if !domain.VerifyUnsubscribeToken(secretKey, payload.Email, payload.ListIDs[0], payload.UnsubscribeToken) {
+			return fmt.Errorf("invalid unsubscribe token")
+		}
 	} else {
 		// verify contact hmac
 		if payload.EmailHMAC == "" {
@@ -609,9 +646,19 @@ func (s *ListService) UnsubscribeFromLists(ctx context.Context, payload *domain.
 		return fmt.Errorf("failed to get lists: %w", err)
 	}
 
+	// An unsubscribe-all link names no list: the server finds the contact's own
+	// subscriptions, so the request never has to carry - never learns - their ids.
+	listIDs := payload.ListIDs
+	if payload.All {
+		listIDs, err = s.subscribedListIDs(ctx, workspace.ID, payload.Email)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Process each list for unsubscription
 	recorded := false
-	for _, listID := range payload.ListIDs {
+	for _, listID := range listIDs {
 		var list *domain.List
 		for _, l := range lists {
 			if l.ID == listID {
@@ -683,6 +730,31 @@ func (s *ListService) UnsubscribeFromMessageList(ctx context.Context, workspaceI
 	}
 	_, err := s.unsubscribeFromList(ctx, workspaceID, email, listID, messageID)
 	return err
+}
+
+// subscribedListIDs names the lists a contact currently has a row on, for an
+// unsubscribe request that names none of them (UnsubscribeFromListsRequest.All).
+// Rows removed from a list are skipped: removal already ended that membership, so
+// there is nothing left to opt out of. A link that outlived its contact - deleted on
+// request, for instance - has nothing to end either, and answers empty rather than
+// storing the address again.
+func (s *ListService) subscribedListIDs(ctx context.Context, workspaceID, email string) ([]string, error) {
+	contact, err := s.contactRepo.GetContactByEmail(ctx, workspaceID, email)
+	if err != nil {
+		if errors.Is(err, domain.ErrContactNotFound) {
+			s.logger.WithField("email", email).Info("Unsubscribe all skipped: contact no longer exists")
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get contact: %w", err)
+	}
+
+	listIDs := make([]string, 0, len(contact.ContactLists))
+	for _, row := range contact.ContactLists {
+		if row.DeletedAt == nil {
+			listIDs = append(listIDs, row.ListID)
+		}
+	}
+	return listIDs, nil
 }
 
 // unsubscribeFromList records a contact's opt-out from one list and reports whether it

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/logger"
@@ -174,6 +175,68 @@ func (s *MessageHistoryService) GetBroadcastVariationStats(ctx context.Context, 
 	stats, err := s.repo.GetBroadcastVariationStats(ctx, workspaceID, broadcastID, templateID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get broadcast variation stats: %w", err)
+	}
+
+	return stats, nil
+}
+
+// GetAutomationStats retrieves message statistics for an automation: totals over all
+// its messages plus the same numbers per email step (template). from/to, when set,
+// restrict the rows to sends in that sent_at range.
+func (s *MessageHistoryService) GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*domain.AutomationStatsResult, error) {
+	var err error
+	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+
+	// Check permission for reading message history
+	if !userWorkspace.HasPermission(domain.PermissionResourceMessageHistory, domain.PermissionTypeRead) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceMessageHistory,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to message history required",
+		)
+	}
+
+	if from != nil && to != nil && from.After(*to) {
+		return nil, errors.New("from must not be after to")
+	}
+
+	stats, err := s.repo.GetAutomationStats(ctx, workspaceID, automationID, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get automation stats: %w", err)
+	}
+
+	return stats, nil
+}
+
+// GetAutomationLinkStats retrieves per-URL click statistics for an automation.
+// When templateID is non-empty, only clicks on messages sent with that template
+// (i.e. that email step) are counted; empty templateID covers the whole flow.
+func (s *MessageHistoryService) GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]domain.LinkClickStats, error) {
+	var err error
+	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+
+	// Check permission for reading message history
+	if !userWorkspace.HasPermission(domain.PermissionResourceMessageHistory, domain.PermissionTypeRead) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceMessageHistory,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to message history required",
+		)
+	}
+
+	if from != nil && to != nil && from.After(*to) {
+		return nil, errors.New("from must not be after to")
+	}
+
+	stats, err := s.repo.GetAutomationLinkStats(ctx, workspaceID, automationID, templateID, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get automation link stats: %w", err)
 	}
 
 	return stats, nil

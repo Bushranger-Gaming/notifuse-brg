@@ -205,6 +205,7 @@ var AuditedActions = map[string]AuditActionSpec{
 	"annotations.delete":          {Category: AuditCategoryContacts, TargetType: AuditTargetAnnotation, TargetKey: "id"},
 	"webAnalytics.backfillStart":  {Category: AuditCategoryContacts},
 	"webAnalytics.backfillCancel": {Category: AuditCategoryContacts},
+	"deliverability.reenable":     {Category: AuditCategoryContacts, TargetType: AuditTargetContact, TargetKey: "email"},
 
 	// the audit log itself
 	"auditLogs.export": {Category: AuditCategoryAudit, TargetType: AuditTargetAuditLog},
@@ -240,6 +241,8 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"lists.subscribe":            {},
 	"contactLists.removeContact": {},
 	"contactLists.updateStatus":  {},
+	// the sync job's delivery-event batches: data plane, and frequent
+	"messages.ingestDeliveryEvents": {},
 	// utilities and tests that change nothing durable
 	"llm.chat":                     {},
 	"email.testProvider":           {},
@@ -295,11 +298,16 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"contacts.getByExternalID":         {},
 	"customEvents.get":                 {},
 	"customEvents.list":                {},
+	"deliverability.dailyStats":        {},
+	"deliverability.suppressedList":    {},
+	"deliverability.topBounceReasons":  {},
 	"inboundWebhookEvents.list":        {},
 	"licence.get":                      {},
 	"lists.get":                        {},
 	"lists.list":                       {},
 	"lists.stats":                      {},
+	"messages.automationLinkStats":     {},
+	"messages.automationStats":         {},
 	"messages.broadcastLinkStats":      {},
 	"messages.broadcastStats":          {},
 	"messages.broadcastVariationStats": {},

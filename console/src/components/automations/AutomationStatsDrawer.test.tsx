@@ -1,0 +1,251 @@
+import '../../__tests__/resizeObserverMock'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { App } from 'antd'
+import { AutomationStatsDrawer } from './AutomationStatsDrawer'
+import type { Automation } from '../../services/api/automation'
+
+const state = vi.hoisted(() => ({
+  statsResult: {} as Record<string, unknown>,
+  statsError: null as Error | null,
+  linkResult: { link_stats: [] as Record<string, unknown>[] }
+}))
+
+vi.mock('../../services/api/messages_history', () => ({
+  getAutomationStats: vi.fn(() =>
+    state.statsError ? Promise.reject(state.statsError) : Promise.resolve(state.statsResult)
+  ),
+  getAutomationLinkStats: vi.fn(() => Promise.resolve(state.linkResult))
+}))
+
+const automation = {
+  id: 'auto-1',
+  workspace_id: 'ws-1',
+  name: 'Welcome flow',
+  status: 'live',
+  list_id: 'list-1',
+  root_node_id: 'node-1',
+  nodes: [],
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z'
+} as unknown as Automation
+
+const sum = (over: Record<string, number> = {}) => ({
+  total_sent: 0,
+  total_delivered: 0,
+  total_opened: 0,
+  total_clicked: 0,
+  total_failed: 0,
+  total_bounced: 0,
+  total_complained: 0,
+  total_unsubscribed: 0,
+  ...over
+})
+
+const renderDrawer = () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <App>
+        <AutomationStatsDrawer
+          open
+          onClose={() => {}}
+          workspaceId="ws-1"
+          automation={automation}
+        />
+      </App>
+    </QueryClientProvider>
+  )
+}
+
+// One stat tile by its label: the label that sits inside an .ant-statistic, unlike
+// the step-table column that can share the name.
+const tileStatistic = (name: string) => {
+  const label = screen
+    .getAllByText(name)
+    .find((el) => el.closest('.ant-statistic')) as HTMLElement
+  return label.closest('.ant-statistic') as HTMLElement
+}
+
+describe('AutomationStatsDrawer', () => {
+  beforeEach(() => {
+    state.statsError = null
+  })
+
+  it('renders the same tiles as the broadcast view and one row per email step', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({
+        total_sent: 180,
+        total_delivered: 170,
+        total_opened: 70,
+        total_opens_tracked: 160,
+        total_unsubscribed: 2
+      }),
+      steps: [
+        {
+          template_id: 'tpl-welcome',
+          template_name: 'Welcome email',
+          template_subject: 'Welcome aboard',
+          stats: sum({
+            total_sent: 100,
+            total_opened: 40,
+            total_opens_tracked: 100,
+            total_unsubscribed: 2
+          })
+        },
+        {
+          template_id: 'tpl-day3',
+          template_name: 'Day 3 nudge',
+          template_subject: 'Still interested?',
+          stats: sum({ total_sent: 80, total_opened: 30, total_opens_tracked: 60 })
+        }
+      ]
+    }
+    renderDrawer()
+
+    // Tiles: 70/160 opens = 43.75%, at-or-above 10% rounds to an integer like the
+    // broadcast view; 2/180 unsubscribed = 1.1% keeps its decimal.
+    await waitFor(() => expect(screen.getByText('44%')).toBeInTheDocument())
+    // 'Sent' and 'Unsub.' also name step-table columns, so the tiles are two of each.
+    expect(screen.getAllByText('Sent').length).toBeGreaterThan(1)
+    expect(screen.getAllByText('Unsub.').length).toBeGreaterThan(1)
+    expect(screen.getByText('1.1%')).toBeInTheDocument()
+
+    // Step rows, in first-send order from the API.
+    expect(screen.getByText('Welcome email')).toBeInTheDocument()
+    expect(screen.getByText('Welcome aboard')).toBeInTheDocument()
+    expect(screen.getByText('Day 3 nudge')).toBeInTheDocument()
+    expect(screen.getByText('tpl-welcome')).toBeInTheDocument()
+
+    // Step rates are shares of each step's tracked emails: 40/100 = 40.0%, 30/60 = 50.0%.
+    expect(screen.getByText('40.0%')).toBeInTheDocument()
+    expect(screen.getByText('50.0%')).toBeInTheDocument()
+    // The second step is only partially tracked, so its base is spelled out.
+    expect(screen.getByText('of 60 tracked')).toBeInTheDocument()
+  })
+
+  it('shows the empty state for a flow that has sent nothing', async () => {
+    state.statsResult = { automation_id: 'auto-1', stats: sum(), steps: [] }
+    renderDrawer()
+
+    await waitFor(() =>
+      expect(screen.getByText('No messages sent for this flow yet')).toBeInTheDocument()
+    )
+  })
+
+  it('shows every feedback tile as a number when only delivered is recorded', async () => {
+    // The round-2 rule checked each metric on its own and used the workspace default:
+    // 10 delivered, 0 bounced, 0 complained showed 100% / - / -. Feedback in scope
+    // means every feedback tile is a number.
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_delivered: 10 }),
+      steps: [{ template_id: 'tpl-welcome', stats: sum({ total_sent: 10, total_delivered: 10 }) }]
+    }
+    renderDrawer()
+
+    await waitFor(() => expect(screen.getAllByText('tpl-welcome').length).toBeGreaterThan(0))
+    for (const tile of ['Delivered', 'Bounced', 'Complaints']) {
+      expect(within(tileStatistic(tile)).queryByText('-')).not.toBeInTheDocument()
+    }
+  })
+
+  it("shows '-' for provider-feedback tiles when no message has any feedback", async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10 }),
+      steps: [{ template_id: 'tpl-welcome', stats: sum({ total_sent: 10 }) }]
+    }
+    renderDrawer()
+
+    // Wait for the data itself: the section header renders while loading too. The
+    // template id shows twice (name fallback and the id line) when no name resolved.
+    await waitFor(() => expect(screen.getAllByText('tpl-welcome').length).toBeGreaterThan(0))
+    for (const tile of ['Delivered', 'Bounced', 'Complaints']) {
+      // 'Bounced' also names a step-table column; the tile is the one in a Statistic.
+      const label = screen
+        .getAllByText(tile)
+        .find((el) => el.closest('.ant-statistic')) as HTMLElement
+      const statistic = label.closest('.ant-statistic') as HTMLElement
+      expect(within(statistic).getByText('-')).toBeInTheDocument()
+    }
+  })
+
+  it("shows an error instead of the empty state when the stats request fails", async () => {
+    state.statsError = new Error('Request failed with status code 403')
+    renderDrawer()
+
+    await waitFor(() =>
+      expect(screen.getByText('Could not load the stats for this flow')).toBeInTheDocument()
+    )
+    expect(screen.getByText('Request failed with status code 403')).toBeInTheDocument()
+    // Not a successful empty answer, so no empty state and no zeroed tiles.
+    expect(screen.queryByText('No messages sent for this flow yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('Sent')).not.toBeInTheDocument()
+  })
+
+  it('shows feedback numbers the data proves, even when the workspace default is SMTP', async () => {
+    // A step can send through another integration than the workspace default, so a
+    // recorded bounce shows however the default provider is configured.
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_bounced: 2 }),
+      steps: [
+        {
+          template_id: 'tpl-welcome',
+          template_name: 'Welcome email',
+          stats: sum({ total_sent: 10, total_bounced: 2 })
+        },
+        {
+          template_id: 'tpl-day3',
+          template_name: 'Day 3 nudge',
+          stats: sum({ total_sent: 10 })
+        }
+      ]
+    }
+    renderDrawer()
+
+    await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
+
+    // Tiles: feedback exists in scope (a bounce), so all three show numbers: Bounced
+    // its rate (2/10), and Delivered / Complaints a real zero, not "-".
+    expect(within(tileStatistic('Bounced')).getByText('20%')).toBeInTheDocument()
+    expect(within(tileStatistic('Delivered')).queryByText('-')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Complaints')).queryByText('-')).not.toBeInTheDocument()
+
+    // Per step the same rule on that step's own messages: the bounced step shows
+    // its count, the quiet one keeps "-".
+    const bouncedRow = screen.getByText('Welcome email').closest('tr') as HTMLElement
+    const quietRow = screen.getByText('Day 3 nudge').closest('tr') as HTMLElement
+    expect(within(bouncedRow).getByText('2')).toBeInTheDocument()
+    expect(within(quietRow).getByText('-')).toBeInTheDocument()
+  })
+
+  it('loads the per-link click table when a step row is expanded', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_clicked: 4, total_clicks_tracked: 10 }),
+      steps: [
+        {
+          template_id: 'tpl-welcome',
+          template_name: 'Welcome email',
+          stats: sum({ total_sent: 10, total_clicked: 4, total_clicks_tracked: 10 })
+        }
+      ]
+    }
+    state.linkResult = {
+      link_stats: [{ url: 'https://example.com/promo', total_clicks: 9, unique_clicks: 3 }]
+    }
+    renderDrawer()
+
+    await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: 'Expand row' }))
+
+    await waitFor(() => expect(screen.getByText('https://example.com/promo')).toBeInTheDocument())
+    // 3 of the 10 tracked recipients clicked the top link.
+    expect(screen.getByText('30%')).toBeInTheDocument()
+  })
+})

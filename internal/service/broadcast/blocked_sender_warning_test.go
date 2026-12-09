@@ -316,3 +316,97 @@ func TestQueueMessageSender_RecordsTheSenderTheRowWasQueuedWith(t *testing.T) {
 		})
 	}
 }
+
+// The direct sender records the From of the message in its history. With senders spread over
+// several integrations that is the From of the integration the send actually went through, which
+// the marketing provider alone cannot say: asked for a template sender it does not have, it would
+// answer with its own default.
+func TestSendBatch_RecordsTheFromOfTheIntegrationTheSendWentThrough(t *testing.T) {
+	marketingDefault := domain.EmailSender{ID: "sender-default", Email: "default@example.com", Name: "Default", IsDefault: true}
+	emailProvider := &domain.EmailProvider{
+		Kind:    domain.EmailProviderKindSMTP,
+		Senders: []domain.EmailSender{marketingDefault},
+		SMTP:    &domain.SMTPSettings{Host: "smtp.example.com", Port: 587, Username: "user", Password: "pass", UseTLS: true},
+	}
+	workspace := &domain.Workspace{
+		Settings: domain.WorkspaceSettings{MarketingEmailProviderID: "integration-1"},
+		Integrations: domain.Integrations{
+			{ID: "integration-1", Type: domain.IntegrationTypeEmail, EmailProvider: *emailProvider},
+			{ID: "integration-2", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+				Kind: domain.EmailProviderKindSMTP,
+				Senders: []domain.EmailSender{
+					{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true},
+					{ID: "sender-offers", Email: "offers@example.com", Name: "Offers"},
+				},
+			}},
+			{ID: "integration-mailjet", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+				Kind:    domain.EmailProviderKindMailjet,
+				Senders: []domain.EmailSender{{ID: "sender-mailjet", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true}},
+			}},
+		},
+	}
+
+	tests := []struct {
+		name           string
+		templateSender string
+		variationSend  string
+		wantFrom       string
+		wantIntegr     string
+	}{
+		{"a template sender of a second integration", "sender-second", "", "second@example.com", "integration-2"},
+		{"a variation sender of a second integration", "sender-default", "sender-offers", "offers@example.com", "integration-2"},
+		{"a sender of the marketing integration", "sender-default", "", "default@example.com", "integration-1"},
+		{"a sender only an integration that cannot send marketing has", "sender-default", "sender-mailjet", "default@example.com", "integration-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			mockEmailService := mocks.NewMockEmailServiceInterface(ctrl)
+			mockMessageHistoryRepo := mocks.NewMockMessageHistoryRepository(ctrl)
+			mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
+				DoAndReturn(func(_ context.Context, request domain.SendEmailProviderRequest, _ bool) error {
+					assert.Equal(t, tt.wantFrom, request.FromAddress)
+					assert.Equal(t, tt.wantIntegr, request.IntegrationID)
+					return nil
+				})
+			mockMessageHistoryRepo.EXPECT().Create(gomock.Any(), "workspace-123", gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _, _ string, msg *domain.MessageHistory) error {
+					require.NotNil(t, msg.ChannelOptions)
+					assert.Equal(t, tt.wantFrom, msg.ChannelOptions.FromAddress, "the history names the From the send used")
+					return nil
+				})
+			template := &domain.Template{
+				ID: "tpl-a",
+				Email: &domain.EmailTemplate{
+					SenderID:         tt.templateSender,
+					Subject:          "Subject",
+					VisualEditorTree: createValidTestTree(createTestTextBlock("txt1", "Test content")),
+				},
+			}
+			broadcast := &domain.Broadcast{
+				ID:            "broadcast-123",
+				WorkspaceID:   "workspace-123",
+				Audience:      domain.AudienceSettings{List: "list-1"},
+				UTMParameters: &domain.UTMParameters{Source: "test", Medium: "email", Campaign: "unit-test"},
+				TestSettings: domain.BroadcastTestSettings{
+					Variations: []domain.BroadcastVariation{{VariationName: "A", TemplateID: "tpl-a", SenderID: tt.variationSend}},
+				},
+			}
+			recipients := []*domain.ContactWithList{{Contact: &domain.Contact{Email: "recipient@example.com"}, ListID: "list-1", ListName: "Test List"}}
+			mockBroadcastRepo := mocks.NewMockBroadcastRepository(ctrl)
+			mockBroadcastRepo.EXPECT().GetBroadcast(gomock.Any(), "workspace-123", "broadcast-123").Return(broadcast, nil)
+			sender := NewMessageSender(mockBroadcastRepo, mockMessageHistoryRepo, mocks.NewMockTemplateRepository(ctrl),
+				mockEmailService, nil, newWarningRecorder(), TestConfig(), "")
+
+			sent, failed, err := sender.SendBatch(context.Background(), "workspace-123", "integration-1", "secret-key-123", "https://api.example.com", "",
+				testTrackingPolicy(true), nil, "broadcast-123", recipients, map[string]*domain.Template{"tpl-a": template}, emailProvider,
+				time.Now().Add(30*time.Second), "", workspace)
+
+			require.NoError(t, err)
+			assert.Equal(t, 1, sent)
+			assert.Equal(t, 0, failed)
+		})
+	}
+}

@@ -22,6 +22,7 @@ import { BroadcastsPage } from "./pages/BroadcastsPage";
 import { AutomationsPage } from "./pages/AutomationsPage";
 import { TransactionalNotificationsPage } from "./pages/TransactionalNotificationsPage";
 import { LogsPage } from "./pages/LogsPage";
+import { DeliverabilityPage } from "./pages/DeliverabilityPage";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { WebAnalyticsPage } from "./pages/WebAnalyticsPage";
 import { WebAnalyticsLivePage } from "./pages/WebAnalyticsLivePage";
@@ -463,6 +464,12 @@ const workspaceBlogRoute = createRoute({
   }),
 });
 
+const workspaceDeliverabilityRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "/deliverability",
+  component: DeliverabilityPage,
+});
+
 // Create the router
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -479,6 +486,7 @@ const routeTree = rootRoute.addChildren([
     workspaceListsRoute,
     workspaceTransactionalNotificationsRoute,
     workspaceLogsRoute,
+    workspaceDeliverabilityRoute,
     workspaceFileManagerRoute,
     workspaceSettingsRedirectRoute,
     workspaceSettingsRoute,

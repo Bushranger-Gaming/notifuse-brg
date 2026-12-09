@@ -1060,6 +1060,11 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 		CreatedAt:       entry.CreatedAt,
 		UpdatedAt:       now,
 	}
+	message.ChannelOptions = entry.Payload.EmailOptions.ToChannelOptions()
+	if message.ChannelOptions == nil {
+		message.ChannelOptions = &domain.ChannelOptions{}
+	}
+	message.ChannelOptions.FromAddress = entry.Payload.FromAddress
 	// What the compiled HTML carries, decided when the entry was built. An entry
 	// queued before the flags existed has neither and records NULL.
 	message.OpensTracked = entry.Payload.OpensTracked

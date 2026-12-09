@@ -111,7 +111,12 @@ func TestBroadcastService_SendToIndividual_RoutesToTheIntegrationThatOwnsTheSend
 					return nil
 				},
 			)
-			d.messageHistoryRepo.EXPECT().Create(gomock.Any(), req.WorkspaceID, gomock.Any(), gomock.Any()).Return(nil)
+			d.messageHistoryRepo.EXPECT().Create(gomock.Any(), req.WorkspaceID, gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, _, _ string, message *domain.MessageHistory) error {
+					require.NotNil(t, message.ChannelOptions)
+					assert.Equal(t, tt.wantFrom, message.ChannelOptions.FromAddress, "the history names the From the send used")
+					return nil
+				})
 
 			require.NoError(t, d.svc.SendToIndividual(ctx, req))
 		})
