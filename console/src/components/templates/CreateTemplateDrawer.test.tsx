@@ -429,3 +429,53 @@ describe('CreateTemplateDrawer tags', () => {
     expect(screen.queryByText('welcome')).not.toBeInTheDocument()
   })
 })
+
+describe('CreateTemplateDrawer all-lists credential warning', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  // A visual tree holding one text block with this content, as the editor stores it
+  const treeWith = (content: string) => ({
+    id: 'root',
+    type: 'mjml',
+    children: [{ id: 'text-1', type: 'mj-text', content, children: [] }]
+  })
+  const templateWith = (category: string, content: string): Template => {
+    const base = makeTemplate(3)
+    return {
+      ...base,
+      category,
+      email: { ...base.email, visual_editor_tree: treeWith(content) }
+    } as unknown as Template
+  }
+  const open = async (template: Template) => {
+    ;(templatesApi.get as Mock).mockResolvedValue({ template })
+    renderDrawer(<CreateTemplateDrawer workspace={workspace} template={template} />)
+    await userEvent.click(screen.getByRole('button', { name: /Edit Template/i }))
+    await waitFor(() => expect(templatesApi.get).toHaveBeenCalled())
+  }
+
+  it('warns, naming the variable, when a marketing template links to the preferences page', async () => {
+    await open(templateWith('marketing', '<a href="{{ notification_center_url }}">Unsubscribe</a>'))
+
+    const alert = await screen.findByTestId('all-lists-credential-warning')
+    expect(alert).toHaveClass('ant-alert-warning')
+    expect(alert).toHaveTextContent('notification_center_url')
+    expect(alert).toHaveTextContent('unsubscribe_url')
+  })
+
+  it('does not warn about the list unsubscribe link', async () => {
+    await open(templateWith('marketing', '<a href="{{ unsubscribe_url }}">Unsubscribe</a>'))
+
+    await waitFor(() => expect(screen.getByTestId('email-ai-assistant')).toBeInTheDocument())
+    expect(screen.queryByTestId('all-lists-credential-warning')).not.toBeInTheDocument()
+  })
+
+  it('does not warn a template that is not marketing: a double opt-in email needs its confirm link', async () => {
+    await open(templateWith('opt_in', '<a href="{{ confirm_subscription_url }}">Confirm</a>'))
+
+    await waitFor(() => expect(screen.getByTestId('email-ai-assistant')).toBeInTheDocument())
+    expect(screen.queryByTestId('all-lists-credential-warning')).not.toBeInTheDocument()
+  })
+})

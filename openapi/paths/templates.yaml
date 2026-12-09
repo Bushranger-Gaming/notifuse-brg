@@ -163,6 +163,16 @@
               properties:
                 template:
                   $ref: '../components/schemas/template.yaml#/Template'
+                warnings:
+                  type: array
+                  description: >-
+                    What is worth a second look in the saved template; present only when there is something. A
+                    marketing or blog template that uses notification_center_url, tracking_preferences_url,
+                    tracking_optout_url or confirm_subscription_url gets one entry: those links carry the
+                    contact's email HMAC, which opens their whole preferences page and unsubscribes every list.
+                    A warning never stops the save.
+                  items:
+                    $ref: '../components/schemas/template.yaml#/TemplateWarning'
       '400':
         description: Bad request - validation failed
         content:
@@ -225,6 +235,16 @@
               properties:
                 template:
                   $ref: '../components/schemas/template.yaml#/Template'
+                warnings:
+                  type: array
+                  description: >-
+                    What is worth a second look in the saved template; present only when there is something. A
+                    marketing or blog template that uses notification_center_url, tracking_preferences_url,
+                    tracking_optout_url or confirm_subscription_url gets one entry: those links carry the
+                    contact's email HMAC, which opens their whole preferences page and unsubscribes every list.
+                    A warning never stops the save.
+                  items:
+                    $ref: '../components/schemas/template.yaml#/TemplateWarning'
       '400':
         description: Bad request - validation failed
         content:

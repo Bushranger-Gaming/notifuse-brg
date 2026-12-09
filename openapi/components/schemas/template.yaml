@@ -503,3 +503,24 @@ TrackingSettings:
     message_id:
       type: string
       description: Message ID for tracking
+
+TemplateWarning:
+  type: object
+  description: Something worth a second look about a saved template that did not stop it being saved.
+  required:
+    - code
+    - message
+  properties:
+    code:
+      type: string
+      description: Machine-readable kind of warning.
+      enum:
+        - all_lists_credential_link
+    message:
+      type: string
+      description: What is wrong and what to use instead.
+    variables:
+      type: array
+      description: The template variables the warning is about.
+      items:
+        type: string

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, ConfigProvider } from 'antd'
 import { SuppressedTable } from './SuppressedTable'
+import { ApiError } from '../../services/api/errors'
 
 // vi.mock factories are hoisted above every top-level binding, so the fixture the
 // listSuppressed mock resolves to has to be hoisted with them.
@@ -112,6 +113,65 @@ describe('SuppressedTable', () => {
     await waitFor(() =>
       expect(state.reenableSuppressed).toHaveBeenCalledWith('ws-1', 'hard@example.com', 'l1')
     )
+  })
+
+  // A bounced row whose history does not show it was subscribed before the bounce is
+  // refused with a 409 and a message; the operator reads why instead of "Failed".
+  // The row goes back to the status it had before the bounce: a double opt-in that never
+  // confirmed is pending again, not subscribed, and the toast must not say it is re-enabled
+  // as if it were
+  it('says a contact that went back to pending is still awaiting confirmation', async () => {
+    state.reenableSuppressed.mockResolvedValue({ success: true, status: 'pending' })
+    renderTable()
+
+    await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByTestId('re-enable-hard@example.com'))
+    const reEnableButtons = await screen.findAllByRole('button', { name: /re-enable/i })
+    await userEvent.click(reEnableButtons[reEnableButtons.length - 1])
+
+    expect(
+      await screen.findByText(/re-enabled as pending: they still have to confirm/i)
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the plain message for a contact that went back to active', async () => {
+    state.reenableSuppressed.mockResolvedValue({ success: true, status: 'active' })
+    renderTable()
+
+    await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByTestId('re-enable-hard@example.com'))
+    const reEnableButtons = await screen.findAllByRole('button', { name: /re-enable/i })
+    await userEvent.click(reEnableButtons[reEnableButtons.length - 1])
+
+    expect(await screen.findByText('Contact re-enabled')).toBeInTheDocument()
+    expect(screen.queryByText(/as pending/i)).not.toBeInTheDocument()
+  })
+
+  it("shows the server's reason when the re-enable is refused with a 409", async () => {
+    const reason =
+      'this contact is bounced, but its history does not show that it was subscribed, so it may have unsubscribed'
+    state.reenableSuppressed.mockRejectedValue(new ApiError(reason, 409))
+    renderTable()
+
+    await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByTestId('re-enable-hard@example.com'))
+    const reEnableButtons = await screen.findAllByRole('button', { name: /re-enable/i })
+    await userEvent.click(reEnableButtons[reEnableButtons.length - 1])
+
+    expect(await screen.findByText(reason)).toBeInTheDocument()
+    expect(screen.queryByText('Failed to re-enable the contact')).not.toBeInTheDocument()
+  })
+
+  it('keeps the generic message for any other failure', async () => {
+    state.reenableSuppressed.mockRejectedValue(new ApiError('Failed to re-enable contact', 500))
+    renderTable()
+
+    await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+    await userEvent.click(screen.getByTestId('re-enable-hard@example.com'))
+    const reEnableButtons = await screen.findAllByRole('button', { name: /re-enable/i })
+    await userEvent.click(reEnableButtons[reEnableButtons.length - 1])
+
+    expect(await screen.findByText('Failed to re-enable the contact')).toBeInTheDocument()
   })
 
   // The endpoint behind the button answers 403 unless the caller holds lists write

@@ -2839,8 +2839,9 @@ func TestMarkEmailsAsBounced_FlipsActiveLists(t *testing.T) {
 	at := time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC)
 	emails := []string{"a@example.com", "b@example.com"}
 
-	// Every row of the two emails flips to bounced, except a complained or bounced one
-	mock.ExpectExec(`^UPDATE contact_lists SET status = 'bounced', updated_at = \$2 WHERE email = ANY\(\$1\) AND status NOT IN \('complained', 'bounced'\)$`).
+	// Only an active or pending row of the two emails flips to bounced: an unsubscribed,
+	// complained or bounced one keeps its status
+	mock.ExpectExec(`^UPDATE contact_lists SET status = 'bounced', updated_at = \$2 WHERE email = ANY\(\$1\) AND status IN \('active', 'pending'\)$`).
 		WithArgs(sqlmock.AnyArg(), at).
 		WillReturnResult(sqlmock.NewResult(0, 4))
 
@@ -2854,13 +2855,13 @@ func TestMarkEmailsAsBounced_FlipsActiveLists(t *testing.T) {
 // removed row left active would let the list's automations keep emailing the address.
 func TestMarkEmailsAsBounced_ReachesRemovedRowsAndKeepsThemRemoved(t *testing.T) {
 	// The statement must neither filter on deleted_at nor write it, wherever in the
-	// query either would appear; the complained-row guard stays.
+	// query either would appear; the active-or-pending guard stays.
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
 		if strings.Contains(actual, "deleted_at") {
 			return fmt.Errorf("the bounce statement mentions deleted_at: %s", actual)
 		}
-		if !strings.Contains(actual, "status NOT IN ('complained', 'bounced')") {
-			return fmt.Errorf("the bounce statement lost its complained-row guard: %s", actual)
+		if !strings.Contains(actual, "status IN ('active', 'pending')") {
+			return fmt.Errorf("the bounce statement lost its active-or-pending guard: %s", actual)
 		}
 		return nil
 	})))
@@ -2885,11 +2886,13 @@ func TestMarkEmailsAsBounced_ReachesRemovedRowsAndKeepsThemRemoved(t *testing.T)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestMarkEmailsAsBounced_PreservesComplained(t *testing.T) {
-	// We can't make sqlmock evaluate the WHERE clause for real, but pinning the
-	// regex guarantees that future refactors which drop the "NOT IN ('complained', 'bounced')"
-	// guard will fail this test. The RowsAffected we return here represents only
-	// the active rows that legitimately flipped — complained rows would not be touched.
+func TestMarkEmailsAsBounced_OnlyAnActiveOrPendingRowBecomesBounced(t *testing.T) {
+	// We can't make sqlmock evaluate the WHERE clause for real (the integration test
+	// TestDeliverabilityNeverResubscribes does, on PostgreSQL), but pinning the
+	// statement guarantees that a refactor which widens the guard back to "every status
+	// but complained and bounced" fails this test: that form overwrote an unsubscribed
+	// row with bounced, and a re-enable then made it active. Narrowing it to active only
+	// fails it too: a never-confirmed (pending) row must stop being mailed after a bounce.
 	db, mock, cleanup := setupMockDB(t)
 	defer cleanup()
 
@@ -2902,7 +2905,7 @@ func TestMarkEmailsAsBounced_PreservesComplained(t *testing.T) {
 	repo := NewContactRepository(workspaceRepo)
 	at := time.Now().UTC()
 
-	mock.ExpectExec(`status NOT IN \('complained', 'bounced'\)`).
+	mock.ExpectExec(`AND status IN \('active', 'pending'\)$`).
 		WithArgs(sqlmock.AnyArg(), at).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 

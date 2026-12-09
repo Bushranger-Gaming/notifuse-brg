@@ -6624,11 +6624,36 @@ func TestWorkspace_RetryIntegration(t *testing.T) {
 			want:      "third",
 		},
 		{
-			name:      "a row queued before the sender was recorded stays failed when its template names a sender with another From",
+			// The template names a sender with another From, so the template cannot say who owns
+			// this one; the From can: "third" is the one integration with it
+			name:      "a row queued before the sender was recorded is found by its From when its template names a sender with another From",
 			mutate:    moveSecondSender,
 			route:     EmailQueueRetryRoute{IntegrationID: "second", TemplateID: "tpl", FromAddress: "second@example.com"},
 			templates: func() []string { return []string{"sender-mkt-2"} },
-			want:      "",
+			want:      "third",
+		},
+		{
+			name:   "a row with no recorded sender follows its From to the one integration that has it, as the worker moves queued rows",
+			mutate: moveSecondSender,
+			route:  EmailQueueRetryRoute{IntegrationID: "second", FromAddress: "second@example.com"},
+			want:   "third",
+		},
+		{
+			name: "a From two integrations have is nobody's to pick: it stays failed",
+			mutate: func(w *Workspace) {
+				moveSecondSender(w)
+				w.Integrations = append(w.Integrations, Integration{ID: "fourth", Type: IntegrationTypeEmail, EmailProvider: EmailProvider{Kind: EmailProviderKindSMTP, Senders: []EmailSender{{ID: "sender-copy", Email: "second@example.com", Name: "Copy", IsDefault: true}}}})
+			},
+			route: EmailQueueRetryRoute{IntegrationID: "second", FromAddress: "second@example.com"},
+			want:  "",
+		},
+		{
+			name: "a From only a transactional-only integration has stays failed",
+			mutate: func(w *Workspace) {
+				removeIntegration("second")(w)
+			},
+			route: EmailQueueRetryRoute{IntegrationID: "second", FromAddress: "mailjet@example.com"},
+			want:  "",
 		},
 		{
 			name:      "a row queued before the sender was recorded goes to the marketing integration when that has its From",
@@ -6699,6 +6724,114 @@ func TestWorkspace_RetryIntegration(t *testing.T) {
 		w.RetryIntegration(provider, "mkt", EmailQueueRetryRoute{IntegrationID: "second", FromAddress: "two@example.com"}, templates)
 		assert.Equal(t, 1, asked)
 	})
+}
+
+// SenderOwnerOfFrom is what the worker asks when a queued row's From is not a sender of the
+// integration the row is bound to: the one other integration that can serve marketing and has
+// the From, or nobody.
+func TestWorkspace_SenderOwnerOfFrom(t *testing.T) {
+	// routeFixture: "mkt" (default@, two@), "second" (second@), "mailjet" (transactional-only, mailjet@)
+	withIntegration := func(id, senderID, email string) func(w *Workspace) {
+		return func(w *Workspace) {
+			w.Integrations = append(w.Integrations, Integration{
+				ID: id, Type: IntegrationTypeEmail,
+				EmailProvider: EmailProvider{Kind: EmailProviderKindSMTP, Senders: []EmailSender{{ID: senderID, Email: email, Name: id, IsDefault: true}}},
+			})
+		}
+	}
+
+	tests := []struct {
+		name                    string
+		mutate                  func(w *Workspace)
+		bound, sender, resolved string
+		from                    string
+		want                    string // "" = nobody
+	}{
+		{name: "the one other integration that has the From", bound: "mkt", from: "second@example.com", want: "second"},
+		{name: "the From in another case", bound: "mkt", from: "Second@EXAMPLE.com", want: "second"},
+		{name: "the integration the row is bound to is never its own owner", bound: "second", from: "second@example.com", want: ""},
+		{name: "nobody has the From", bound: "mkt", from: "ghost@example.com", want: ""},
+		{name: "no From, nothing to match", bound: "mkt", from: "", want: ""},
+		{name: "only a transactional-only integration has it", bound: "mkt", from: "mailjet@example.com", want: ""},
+		{
+			name: "two integrations have it and nothing says which", mutate: withIntegration("twin", "sender-twin", "second@example.com"),
+			bound: "mkt", from: "second@example.com", want: "",
+		},
+		{
+			name: "two have the From, only one has the sender the row was queued with", mutate: withIntegration("twin", "sender-twin", "second@example.com"),
+			bound: "mkt", from: "second@example.com", resolved: "sender-second", want: "second",
+		},
+		{
+			name: "two have the sender id and the From: ambiguous", mutate: func(w *Workspace) {
+				withIntegration("twin", "sender-second", "second@example.com")(w)
+			},
+			bound: "mkt", from: "second@example.com", resolved: "sender-second", want: "",
+		},
+		{
+			name: "a recorded sender id that now has another address does not own the old From", mutate: func(w *Workspace) {
+				w.GetIntegrationByID("second").EmailProvider.Senders[0].Email = "renamed@example.com"
+				withIntegration("holder", "sender-holder", "second@example.com")(w)
+			},
+			bound: "mkt", from: "second@example.com", resolved: "sender-second", want: "holder",
+		},
+		{
+			name: "a chosen sender must be on the owner too", bound: "mkt", sender: "sender-second", from: "second@example.com", want: "second",
+		},
+		{
+			// An integration split off through the console mints new sender ids: the id the row
+			// was queued with is on no sender anywhere, and the address says who owns the From
+			name:  "a recorded sender id on no sender anywhere falls back to the address alone",
+			bound: "second", sender: "sender-not-on-any", resolved: "sender-not-on-any", from: "two@example.com", want: "mkt",
+		},
+		{
+			name:   "and still needs exactly one integration at that address",
+			mutate: withIntegration("lookalike", "sender-lookalike", "two@example.com"),
+			bound:  "second", sender: "sender-not-on-any", from: "two@example.com", want: "",
+		},
+		{
+			// The id and the address must be on the same sender: "mkt" has the id on one sender and
+			// the address on another, "twin" has both on one
+			name: "the sender that carries both the id and the address wins over an integration that has them apart",
+			mutate: func(w *Workspace) {
+				w.GetIntegrationByID("mkt").EmailProvider.Senders = []EmailSender{
+					{ID: "sender-a", Email: "other@example.com", Name: "A", IsDefault: true},
+					{ID: "sender-b", Email: "second@example.com", Name: "B"},
+				}
+				withIntegration("twin", "sender-a", "second@example.com")(w)
+			},
+			bound: "mailjet", sender: "sender-a", resolved: "sender-a", from: "second@example.com", want: "twin",
+		},
+		{
+			name: "a sender id on another address does not make its integration the owner of the From",
+			mutate: func(w *Workspace) {
+				w.GetIntegrationByID("mkt").EmailProvider.Senders = []EmailSender{
+					{ID: "sender-a", Email: "other@example.com", Name: "A", IsDefault: true},
+				}
+			},
+			// "mkt" has the id, but at another address; "second" has the address: the address decides
+			bound: "mailjet", sender: "sender-a", from: "second@example.com", want: "second",
+		},
+		{
+			name: "a non-email integration is never an owner", bound: "mkt", from: "supabase@example.com", want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := routeFixture()
+			if tt.mutate != nil {
+				tt.mutate(w)
+			}
+
+			got := w.SenderOwnerOfFrom(tt.bound, tt.sender, tt.resolved, tt.from)
+
+			if tt.want == "" {
+				assert.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			assert.Equal(t, tt.want, got.ID)
+		})
+	}
 }
 
 // A template names a sender on its default email and one on each translation: a row compiled from

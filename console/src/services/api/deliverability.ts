@@ -92,13 +92,17 @@ export function listSuppressed(
   return api.get<SuppressedListResult>(`/api/deliverability.suppressedList?${queryParams.toString()}`)
 }
 
-/** Re-activates one live membership only when its current status is bounced. */
+/**
+ * Moves one live membership from bounced back to the status it had before the bounce
+ * (active, or pending for a double opt-in never confirmed). Answers 409 when it is not
+ * bounced or when its status before the bounce cannot be established.
+ */
 export function reenableSuppressed(
   workspaceId: string,
   email: string,
   listId: string
-): Promise<{ success: boolean }> {
-  return api.post<{ success: boolean }>('/api/deliverability.reenable', {
+): Promise<{ success: boolean; status?: string }> {
+  return api.post<{ success: boolean; status?: string }>('/api/deliverability.reenable', {
     workspace_id: workspaceId,
     email,
     list_id: listId

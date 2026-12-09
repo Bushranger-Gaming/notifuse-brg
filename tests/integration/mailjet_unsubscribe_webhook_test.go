@@ -421,7 +421,9 @@ func TestMailjetUnsubscribeWebhook(t *testing.T) {
 		assert.Equal(t, &listRow{status: domain.ContactListStatusComplained}, rowOf(t, email, edgeList.ID))
 	})
 
-	t.Run("an unsubscribe, then a complaint: the complaint replaces it", func(t *testing.T) {
+	// Since 47 a complaint never touches an unsubscribe: the opt-out the contact gave is
+	// kept, and the complaint is still recorded on the message and the timeline.
+	t.Run("an unsubscribe, then a complaint: the unsubscribe is kept", func(t *testing.T) {
 		email := recipient["unsubscribed-first"]
 		messageID := edgeMessageIDs[email]
 
@@ -429,9 +431,11 @@ func TestMailjetUnsubscribeWebhook(t *testing.T) {
 		require.Equal(t, &listRow{status: domain.ContactListStatusUnsubscribed}, rowOf(t, email, edgeList.ID))
 		reportSpam(t, messageID, email)
 
-		assert.Equal(t, &listRow{status: domain.ContactListStatusComplained}, rowOf(t, email, edgeList.ID))
+		assert.Equal(t, &listRow{status: domain.ContactListStatusUnsubscribed}, rowOf(t, email, edgeList.ID),
+			"a complaint does not replace an opt-out")
 		assert.Equal(t, marks{unsubscribed: true, complained: true}, marksOf(t, messageID))
-		assert.Equal(t, []string{"email.complained", "email.unsubscribed", "list.complained", "list.unsubscribed"}, queued(t, email))
+		assert.Zero(t, timelineKindCount(t, db, email, "list.complained", edgeList.ID))
+		assert.Equal(t, []string{"email.complained", "email.unsubscribed", "list.unsubscribed"}, queued(t, email))
 	})
 
 	t.Run("a contact whose address bounced since the email: the bounce is kept", func(t *testing.T) {

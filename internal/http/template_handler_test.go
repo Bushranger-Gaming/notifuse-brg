@@ -1274,3 +1274,79 @@ func TestHandleCompile_TrackingSettingsCarryNoSigningKey(t *testing.T) {
 	assert.True(t, received.TrackingSettings.EnableTracking)
 	assert.Empty(t, received.TrackingSettings.SigningKey)
 }
+
+// A marketing template that links to a page whose URL carries the email HMAC is saved, and the
+// answer says what is wrong with it: a warning, never a refusal. Templates with nothing to warn
+// about get the answer they always did.
+func TestTemplateHandler_SaveWarnsAboutAllListsCredentialLinks(t *testing.T) {
+	mockService, _, serverURL, secretKey, cleanup := setupTemplateHandlerTest(t)
+	defer cleanup()
+
+	emailWith := func(content string) *domain.EmailTemplate {
+		email := createTestEmailTemplate()
+		email.Subject = content
+		return email
+	}
+	warning := func(t *testing.T, body map[string]interface{}) map[string]interface{} {
+		t.Helper()
+		warnings, ok := body["warnings"].([]interface{})
+		require.True(t, ok, "the answer carries warnings: %v", body)
+		require.Len(t, warnings, 1)
+		return warnings[0].(map[string]interface{})
+	}
+
+	t.Run("create", func(t *testing.T) {
+		mockService.EXPECT().CreateTemplate(gomock.Any(), "workspace123", gomock.Any()).Return(nil).Times(2)
+
+		resp := sendRequest(t, http.MethodPost, serverURL+"/api/templates.create", createTestToken(secretKey), domain.CreateTemplateRequest{
+			WorkspaceID: "workspace123", ID: "warned", Name: "Warned", Channel: "email", Category: "marketing",
+			Email: emailWith("{{ notification_center_url }}"),
+		})
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+		var body map[string]interface{}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		got := warning(t, body)
+		assert.Equal(t, domain.TemplateWarningAllListsCredentialLink, got["code"])
+		assert.Equal(t, []interface{}{"notification_center_url"}, got["variables"])
+		assert.NotNil(t, body["template"])
+
+		clean := sendRequest(t, http.MethodPost, serverURL+"/api/templates.create", createTestToken(secretKey), domain.CreateTemplateRequest{
+			WorkspaceID: "workspace123", ID: "clean", Name: "Clean", Channel: "email", Category: "marketing",
+			Email: emailWith("{{ unsubscribe_url }}"),
+		})
+		defer func() { _ = clean.Body.Close() }()
+		require.Equal(t, http.StatusCreated, clean.StatusCode)
+		var cleanBody map[string]interface{}
+		require.NoError(t, json.NewDecoder(clean.Body).Decode(&cleanBody))
+		assert.NotContains(t, cleanBody, "warnings", "nothing to warn about: the answer is what it was")
+	})
+
+	t.Run("update", func(t *testing.T) {
+		mockService.EXPECT().UpdateTemplate(gomock.Any(), "workspace123", gomock.Any()).Return(nil)
+
+		resp := sendRequest(t, http.MethodPost, serverURL+"/api/templates.update", createTestToken(secretKey), domain.UpdateTemplateRequest{
+			WorkspaceID: "workspace123", ID: "warned", Name: "Warned", Channel: "email", Category: "marketing",
+			Email: emailWith("{{ confirm_subscription_url }}"),
+		})
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var body map[string]interface{}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		assert.Equal(t, []interface{}{"confirm_subscription_url"}, warning(t, body)["variables"])
+	})
+
+	t.Run("a double opt-in template needs confirm_subscription_url and is not warned", func(t *testing.T) {
+		mockService.EXPECT().CreateTemplate(gomock.Any(), "workspace123", gomock.Any()).Return(nil)
+
+		resp := sendRequest(t, http.MethodPost, serverURL+"/api/templates.create", createTestToken(secretKey), domain.CreateTemplateRequest{
+			WorkspaceID: "workspace123", ID: "optin", Name: "Opt-in", Channel: "email", Category: "opt_in",
+			Email: emailWith("{{ confirm_subscription_url }}"),
+		})
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+		var body map[string]interface{}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		assert.NotContains(t, body, "warnings")
+	})
+}

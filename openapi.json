@@ -3620,6 +3620,13 @@
                   "properties": {
                     "template": {
                       "$ref": "#/components/schemas/Template"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "description": "What is worth a second look in the saved template; present only when there is something. A marketing or blog template that uses notification_center_url, tracking_preferences_url, tracking_optout_url or confirm_subscription_url gets one entry: those links carry the contact's email HMAC, which opens their whole preferences page and unsubscribes every list. A warning never stops the save.",
+                      "items": {
+                        "$ref": "#/components/schemas/TemplateWarning"
+                      }
                     }
                   }
                 }
@@ -3715,6 +3722,13 @@
                   "properties": {
                     "template": {
                       "$ref": "#/components/schemas/Template"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "description": "What is worth a second look in the saved template; present only when there is something. A marketing or blog template that uses notification_center_url, tracking_preferences_url, tracking_optout_url or confirm_subscription_url gets one entry: those links carry the contact's email HMAC, which opens their whole preferences page and unsubscribes every list. A warning never stops the save.",
+                      "items": {
+                        "$ref": "#/components/schemas/TemplateWarning"
+                      }
                     }
                   }
                 }
@@ -10413,6 +10427,34 @@
             "format": "email",
             "description": "Email of the contact used for the test",
             "example": "john@example.com"
+          }
+        }
+      },
+      "TemplateWarning": {
+        "type": "object",
+        "description": "Something worth a second look about a saved template that did not stop it being saved.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable kind of warning.",
+            "enum": [
+              "all_lists_credential_link"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What is wrong and what to use instead."
+          },
+          "variables": {
+            "type": "array",
+            "description": "The template variables the warning is about.",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

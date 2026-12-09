@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -177,6 +178,20 @@ type EmailQueueWorker struct {
 	orphanMu        sync.Mutex
 	lastOrphanCheck map[string]time.Time
 
+	// reboundLogged is when each (workspace, From, integration) triple last had its move of
+	// queued rows to the integration that owns the From logged at Info: one line an hour says
+	// it, and the rest of the rows of that From go at Debug. Moving the sender out and back in
+	// later is said again.
+	reboundMu     sync.Mutex
+	reboundLogged map[string]time.Time
+
+	// refusalLogged is when each (workspace, integration, sender) was last warned about
+	// emails refused because their sender is not on the integration, so a campaign of thousands
+	// of refused rows is one line an hour. now is the clock it reads, replaced by tests.
+	refusalMu     sync.Mutex
+	refusalLogged map[string]time.Time
+	now           func() time.Time
+
 	// Control. Stop cancels ctx: no new round, token or claim. A send already claimed
 	// runs on contexts the stop does not cancel. sendCtx carries what leads up to the
 	// email leaving and is cancelled only once the shutdown grace runs out; writeCtx
@@ -241,6 +256,9 @@ func NewEmailQueueWorker(
 		// during startup, for no reason — nothing has aged out in the meantime.
 		lastCleanupTime: time.Now(),
 		lastOrphanCheck: make(map[string]time.Time),
+		reboundLogged:   make(map[string]time.Time),
+		refusalLogged:   make(map[string]time.Time),
+		now:             time.Now,
 		rateLimiter:     NewIntegrationRateLimiter(),
 		destThrottle:    NewDestinationThrottle(),
 		circuitBreaker:  NewIntegrationCircuitBreaker(cbConfig),
@@ -764,16 +782,22 @@ func (w *EmailQueueWorker) orphanCheckDue(workspaceID string) bool {
 	return true
 }
 
-// failOrphan records a failed attempt for a row whose email integration is gone. It
-// spends the row's attempts like any failure, so the row ends in a terminal state
-// instead of waiting forever.
+// failOrphan deals with a row whose email integration is gone. When exactly one other
+// integration that can serve marketing owns the row's From (the integration was deleted after
+// its senders were split off to others), the row moves there like any row whose sender moved,
+// and its integration's lane sends it. Otherwise it records a failed attempt, spending the
+// row's attempts like any failure, so the row ends in a terminal state instead of waiting
+// forever.
 func (w *EmailQueueWorker) failOrphan(workspace *domain.Workspace, entry *domain.EmailQueueEntry) {
 	// Mark as processing first to increment attempts, then handle error
-	if err := w.queueRepo.MarkAsProcessing(w.ctx, workspace.ID, entry.ID); err != nil {
+	if err := w.queueRepo.MarkAsProcessing(w.ctx, workspace.ID, entry.ID, entry.IntegrationID); err != nil {
 		w.logger.WithFields(map[string]interface{}{
 			"entry_id": entry.ID,
 			"error":    err.Error(),
 		}).Warn("Failed to mark entry as processing")
+		return
+	}
+	if w.moveToSenderOwner(workspace, entry.IntegrationID, entry) {
 		return
 	}
 	w.handleError(workspace, entry, fmt.Errorf("integration not found: %s", entry.IntegrationID), nil)
@@ -837,7 +861,9 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	}
 
 	// Mark as processing (this increments attempts)
-	if err := w.queueRepo.MarkAsProcessing(w.ctx, workspace.ID, entry.ID); err != nil {
+	// The claim holds only while the row is still queued on the integration this lane fetched it
+	// for: another instance may have moved it to the integration that owns its From meanwhile.
+	if err := w.queueRepo.MarkAsProcessing(w.ctx, workspace.ID, entry.ID, integration.ID); err != nil {
 		w.logger.WithFields(map[string]interface{}{
 			"entry_id": entry.ID,
 			"error":    err.Error(),
@@ -902,6 +928,14 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		}
 	}
 
+	// A row whose From (or chosen sender) left the integration it is bound to, because the
+	// sender was moved to another integration while the row waited, goes to the integration
+	// that owns it and is sent from there. Only when no usable integration owns the From does
+	// it fall through to the refusals below.
+	if w.rebindToSenderOwner(workspace, integration, entry) {
+		return nil
+	}
+
 	// The From of this row was resolved from a sender chosen on a broadcast variation or an
 	// automation step when it was queued. That sender can be deleted while the row waits,
 	// and a retry can send it through another integration than the one that had it: the
@@ -914,6 +948,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// message_history row below, so a refused row records its failure and nothing else.
 	if entry.Payload.SenderID != "" {
 		if _, err := integration.EmailProvider.ResolveSender(entry.Payload.SenderID, ""); err != nil {
+			w.warnSenderRefusedOnce(workspace.ID, integration.ID, entry.Payload.SenderID, entry, err)
 			w.handleError(workspace, entry, err, &emailerror.ClassifiedError{
 				Original:  err,
 				Type:      emailerror.ErrorTypeUnknown,
@@ -934,6 +969,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// it owns.
 	if entry.Payload.FromAddress != "" && !integration.EmailProvider.HasSenderEmail(entry.Payload.FromAddress) {
 		err := fmt.Errorf("from address %s is not a sender of integration %s: refusing to send as an address the integration does not own", entry.Payload.FromAddress, integration.ID)
+		w.warnSenderRefusedOnce(workspace.ID, integration.ID, entry.Payload.FromAddress, entry, err)
 		w.handleError(workspace, entry, err, &emailerror.ClassifiedError{
 			Original:  err,
 			Type:      emailerror.ErrorTypeUnknown,
@@ -1076,6 +1112,147 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		w.onEmailSent(workspace.ID, entry.SourceType, entry.SourceID, entry.MessageID)
 	}
 	return nil
+}
+
+// rebindToSenderOwner moves a claimed row whose From, or chosen sender, is no longer a sender of
+// the integration it is bound to onto the one integration that owns it, and leaves it pending
+// for that integration's lane. It reports whether the row was dealt with: moved, or released
+// because it could not be moved. It reports false when the row needs no move, or when no
+// integration can take it (none owns the From, only a transactional-only one does, or several
+// do), and the caller refuses it as before.
+//
+// Moving a row is not a send and not a failure: the attempt its claim counted is returned, the
+// circuit breaker is never told, and the throttle place it holds goes back through the caller's
+// defers, as for any row that does not reach the provider. Without this, splitting an
+// integration's senders over several integrations would fail every row queued on the old one
+// whose sender moved.
+func (w *EmailQueueWorker) rebindToSenderOwner(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry) bool {
+	provider := &integration.EmailProvider
+	senderLeft := entry.Payload.SenderID != "" && !provider.HasSender(entry.Payload.SenderID)
+	fromLeft := entry.Payload.FromAddress != "" && !provider.HasSenderEmail(entry.Payload.FromAddress)
+	if !senderLeft && !fromLeft {
+		return false
+	}
+	return w.moveToSenderOwner(workspace, integration.ID, entry)
+}
+
+// moveToSenderOwner is the move itself, for a row claimed on boundID, an integration that has
+// not got its From (or that is gone): to the one integration that owns it, with the sender of
+// that integration at the From as its sender. A row that cannot be moved, because the move
+// failed or the row is no longer the claim of boundID, is released: back to pending with its
+// attempt returned, never left in processing for the stuck-row reclaim to find and count against
+// its attempts.
+func (w *EmailQueueWorker) moveToSenderOwner(workspace *domain.Workspace, boundID string, entry *domain.EmailQueueEntry) bool {
+	owner := workspace.SenderOwnerOfFrom(boundID, entry.Payload.SenderID, entry.Payload.ResolvedSenderID, entry.Payload.FromAddress)
+	if owner == nil {
+		return false
+	}
+
+	// A row that names a sender takes the owner's sender at its From: the id the sender had
+	// before the split is on no sender of the owner when the integration was split off through the
+	// console, and the worker sends a row only through an integration that has the sender it names.
+	ownerSenderID := ""
+	if entry.Payload.SenderID != "" || entry.Payload.ResolvedSenderID != "" {
+		ownerSenderID = owner.EmailProvider.SenderIDForAddress(entry.Payload.FromAddress, entry.Payload.SenderID, entry.Payload.ResolvedSenderID)
+	}
+	moved, err := w.queueRepo.RebindToIntegration(w.writeCtx, workspace.ID, entry.ID, boundID, owner.ID,
+		owner.EmailProvider.Kind, owner.EmailProvider.RateLimitPerMinute, ownerSenderID)
+	if err != nil {
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":       entry.ID,
+			"integration_id": boundID,
+			"owner_id":       owner.ID,
+			"error":          err.Error(),
+		}).Error("Failed to move an email to the integration that owns its sender")
+		w.releaseClaim(workspace.ID, boundID, entry, "claim released: moving the email to the integration that owns its sender failed: "+err.Error())
+		return true
+	}
+	if !moved {
+		w.releaseClaim(workspace.ID, boundID, entry, "claim released: the email's integration changed while it waited")
+		return true
+	}
+
+	fields := map[string]interface{}{
+		"workspace_id":     workspace.ID,
+		"from_address":     entry.Payload.FromAddress,
+		"from_integration": boundID,
+		"to_integration":   owner.ID,
+		"entry_id":         entry.ID,
+	}
+	key := workspace.ID + "|" + strings.ToLower(entry.Payload.FromAddress) + "|" + owner.ID
+	if w.onceAnHour(&w.reboundMu, w.reboundLogged, key) {
+		w.logger.WithFields(fields).Info("Moving queued emails whose sender left their integration to the integration that owns it")
+	} else {
+		w.logger.WithFields(fields).Debug("Moved a queued email to the integration that owns its sender")
+	}
+	return true
+}
+
+// releaseClaim puts a claimed row the worker will not send back to pending, with its attempt
+// returned, while it is still the claim of integrationID. A row someone else has moved or
+// claimed since is left alone by the update itself.
+func (w *EmailQueueWorker) releaseClaim(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string) {
+	if err := w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason); err != nil {
+		// The row stays processing and is reclaimed after two minutes, as a send cut by a crash is
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":       entry.ID,
+			"integration_id": integrationID,
+			"error":          err.Error(),
+		}).Error("Failed to release a claimed email that was not sent")
+	}
+}
+
+// onceAnHour reports whether key was not seen in the last hour, and records that it is seen
+// now. The entries of the past hour are all that is read: the others are dropped when the map
+// grows.
+func (w *EmailQueueWorker) onceAnHour(mu *sync.Mutex, seen map[string]time.Time, key string) bool {
+	now := w.now()
+	mu.Lock()
+	defer mu.Unlock()
+	if last, ok := seen[key]; ok && now.Sub(last) < senderRefusalLogInterval {
+		return false
+	}
+	if len(seen) >= 1024 {
+		for k, at := range seen {
+			if now.Sub(at) >= senderRefusalLogInterval {
+				delete(seen, k)
+			}
+		}
+	}
+	seen[key] = now
+	return true
+}
+
+// senderRefusalLogInterval is how long a refusal of one (workspace, integration, sender) stays quiet
+// after it has been warned about.
+const senderRefusalLogInterval = time.Hour
+
+// warnSenderRefusedOnce says, at most once an hour for each (workspace, integration, sender), that
+// queued emails are being refused for good because their sender is not on the integration they are
+// bound to. Each refused row already leaves its own failure in message history (the reason names
+// the address and the integration) and in the queue, but a sender renamed or deleted while a
+// campaign is queued refuses every remaining row one by one, and nothing said so to whoever runs
+// the instance. The line names what to check.
+func (w *EmailQueueWorker) warnSenderRefusedOnce(workspaceID, integrationID, sender string, entry *domain.EmailQueueEntry, reason error) {
+	key := workspaceID + "|" + integrationID + "|" + strings.ToLower(sender)
+	if !w.onceAnHour(&w.refusalMu, w.refusalLogged, key) {
+		return
+	}
+
+	// Only a broadcast has a retry to offer; an automation's email is gone with its journey
+	advice := "check that integration's senders"
+	if entry.SourceType == domain.EmailQueueSourceBroadcast {
+		advice += ", then retry the broadcast"
+	}
+	w.logger.WithFields(map[string]interface{}{
+		"workspace_id":   workspaceID,
+		"integration_id": integrationID,
+		"sender":         sender,
+		"source_type":    entry.SourceType,
+		"source_id":      entry.SourceID,
+		"entry_id":       entry.ID,
+		"reason":         reason.Error(),
+	}).Warn("Queued emails are refused because their sender is not on the integration they are bound to; " + advice + " (logged once an hour for each sender)")
 }
 
 // releaseThrottled gives back a row whose send the provider refused for its pace. The
