@@ -671,3 +671,110 @@ func TestEmailQueueWorker_LimitsOfTheirOwnPerGroup(t *testing.T) {
 		assert.Equal(t, 1, countDomain(sent, "example.com"))
 	})
 }
+
+// A row can be refused after it was given a place in the throttle: its From is not an address
+// its integration owns, or the sender it was queued with is gone. A refused row sends nothing, so
+// its place has to go back, or an integration full of refused rows would hold its window shut for
+// the rows that can be sent. And the other way round: a row the throttle holds back is waiting,
+// not refused, so it is never claimed, failed or counted against the integration.
+func TestEmailQueueWorker_DestinationThrottleAndTheFromGuard(t *testing.T) {
+	const key = "ws-1/intg-1"
+	workspace := throttledWorkspace(6000, enabledThrottle(true, 1, 300, false))
+	integration := workspace.GetIntegrationByID("intg-1")
+
+	reserve := func(l *throttleLane) (DestinationSlot, bool) {
+		policy := destinationPolicyFor(&integration.EmailProvider, 6000, l.clock.Now())
+		return l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, l.clock.Now())
+	}
+	// refused is a Gmail row whose From the integration does not own.
+	refused := func(email string) *domain.EmailQueueEntry {
+		row := mailRow("intg-1", email)
+		row.Payload.FromAddress = "stranger@elsewhere.example"
+		return row
+	}
+	claims := func(l *throttleLane, id string) int {
+		return l.queue.perRow(func(q *fakeQueue) map[string]int { return q.claims }, id)
+	}
+
+	t.Run("a row whose From the integration does not own gives its place back", func(t *testing.T) {
+		rows := []*domain.EmailQueueEntry{refused("a@gmail.com")}
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+		slot, ok := reserve(l)
+		require.True(t, ok)
+		_, ok = reserve(l)
+		require.False(t, ok, "the one place is held")
+
+		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+
+		assert.Nil(t, opened)
+		assert.Empty(t, l.sent(), "nothing reached the provider")
+		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, rows[0].ID), "refused for good")
+		assert.Empty(t, l.w.destThrottle.buckets, "and nothing is left of its place")
+		_, ok = reserve(l)
+		assert.True(t, ok, "the place is free for the next email")
+		assert.Zero(t, l.w.GetCircuitBreakerStats()["intg-1"].Failures, "a refused From is not a provider failure")
+	})
+
+	t.Run("so does a row whose chosen sender is gone", func(t *testing.T) {
+		row := mailRow("intg-1", "a@gmail.com")
+		row.Payload.SenderID = "sender-that-was-deleted"
+		l := newThrottleLane(t, batchOf(10), 0, row)
+		slot, ok := reserve(l)
+		require.True(t, ok)
+
+		l.w.processReservedEntry(workspace, integration, row, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+
+		assert.Empty(t, l.sent())
+		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, row.ID))
+		_, ok = reserve(l)
+		assert.True(t, ok)
+	})
+
+	t.Run("a refused place does not hold the window shut for the rows behind it", func(t *testing.T) {
+		// One Gmail email a window. The first row is refused, the second can be sent: it may wait
+		// for the first's place for a round, but it goes once the refusal has given the place back,
+		// and not a window later.
+		rows := []*domain.EmailQueueEntry{refused("a@gmail.com"), mailRow("intg-1", "b@gmail.com")}
+		refusedID, goodID := rows[0].ID, rows[1].ID
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+
+		l.round(t, workspace)
+		l.round(t, workspace)
+
+		assert.Equal(t, []string{"b@gmail.com"}, l.sent(), "sent within two rounds, with the clock where it was")
+		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, refusedID), "the refused row is refused once")
+		assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.failed }, goodID), "the other is never failed")
+	})
+
+	t.Run("a row the throttle holds back is waiting, not refused", func(t *testing.T) {
+		// Both rows are sendable; one Gmail email a window, so the second waits. It stays as it
+		// is: not claimed, not failed, no attempt used, and the integration's failure count is
+		// untouched.
+		rows := mailRows("intg-1", "a@gmail.com", "b@gmail.com")
+		// The queue removes a sent row from the slice it was given, so the IDs are read first.
+		sentID, heldID := rows[0].ID, rows[1].ID
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+
+		l.round(t, workspace)
+
+		assert.Equal(t, []string{"a@gmail.com"}, l.sent())
+		assert.Equal(t, 1, claims(l, sentID))
+		assert.Zero(t, claims(l, heldID), "never claimed")
+		assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.failed }, heldID))
+		assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, heldID))
+		assert.Equal(t, 1, l.queue.pending(), "still queued")
+		assert.Zero(t, l.w.GetCircuitBreakerStats()["intg-1"].Failures)
+	})
+
+	t.Run("a refused row in another group does not take Gmail's place", func(t *testing.T) {
+		// The refused row is Outlook's; Gmail's one place is for the Gmail row.
+		rows := []*domain.EmailQueueEntry{refused("o@outlook.com"), mailRow("intg-1", "g@gmail.com")}
+		refusedID := rows[0].ID
+		l := newThrottleLane(t, batchOf(10), 0, rows...)
+
+		l.round(t, workspace)
+
+		assert.Equal(t, []string{"g@gmail.com"}, l.sent())
+		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, refusedID))
+	})
+}
