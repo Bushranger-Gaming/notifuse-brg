@@ -1,7 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Row,
-  Col,
   Typography,
   Space,
   App,
@@ -38,7 +36,7 @@ import { ErrorAlert } from '../components/common/ErrorAlert'
 import { FilteredEmpty } from '../components/common/FilteredEmpty'
 import { UpsertAutomationDrawer } from '../components/automations/UpsertAutomationDrawer'
 
-const { Title, Text } = Typography
+const { Text } = Typography
 
 // The card/table choice is remembered per browser. The URL can still override it, so a
 // link someone shares opens the view they meant to share.
@@ -347,14 +345,12 @@ export function AutomationsPage() {
   const categorySuggestions = categories.map((c) => c.category).filter((c) => c !== '')
 
   return (
-    <div>
-      <Row justify="space-between" align="middle" gutter={[8, 8]} className="mb-6">
-        <Col>
-          <Title level={4} style={{ margin: 0, whiteSpace: 'nowrap' }}>
-            {t`Automations`}
-          </Title>
-        </Col>
-        <Col>
+    <div className="p-6">
+      {/* The same header as Lists, Broadcasts, Templates, Transactional, Deliverability and Logs:
+          a 24px title in the page's own padding, the action on the right. */}
+      <div className="flex justify-between items-center mb-6 gap-2">
+        <div className="text-2xl font-medium whitespace-nowrap">{t`Automations`}</div>
+        <div>
           <Space>
             {currentWorkspace && (
               <UpsertAutomationDrawer
@@ -373,8 +369,8 @@ export function AutomationsPage() {
               />
             )}
           </Space>
-        </Col>
-      </Row>
+        </div>
+      </div>
 
       {/* Toolbar: search, filters, sort, grouping and the view toggle. Every change is
           a URL change, so the state is shareable and survives a reload. */}

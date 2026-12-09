@@ -148,6 +148,16 @@ describe('AutomationsPage', () => {
   })
   afterEach(() => vi.useRealTimers())
 
+  // Automations was the one page with a 4-level title and no padding of its own
+  it('has the header every other list page has: a 24px title in the page padding', () => {
+    const { container } = renderPage()
+
+    const title = screen.getByText('Automations')
+    expect(title).toHaveClass('text-2xl', 'font-medium')
+    expect(container.firstElementChild?.firstElementChild).toHaveClass('p-6')
+    expect(screen.queryByRole('heading', { name: 'Automations' })).not.toBeInTheDocument()
+  })
+
   it('fetches all email templates (no category filter) so email nodes resolve any selected template', async () => {
     renderPage()
 
