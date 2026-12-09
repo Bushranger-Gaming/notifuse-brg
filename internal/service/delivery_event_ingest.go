@@ -43,20 +43,31 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 	tracing.AddAttribute(ctx, "workspaceID", workspaceID)
 	tracing.AddAttribute(ctx, "eventCount", len(events))
 
-	// The events carry recipient addresses and provider diagnostics, and writing
-	// them changes contact statuses, so the caller must be able to write webhook
-	// events. A nil membership denies: skipping the check on nil would be a silent
-	// bypass rather than a nil-pointer guard.
+	// A bounce or a complaint marks the contact bounced or complained on its lists,
+	// so the caller needs the permissions that write needs elsewhere: lists write
+	// and contacts write, as for contactLists.updateStatus. Webhook-events write
+	// is no gate: no endpoint checks it, so every saved permission set carries
+	// it, read-only API keys included. A nil membership denies: skipping the
+	// check on nil would be a silent bypass rather than a nil-pointer guard.
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
 		tracing.MarkSpanError(ctx, err)
 		return nil, fmt.Errorf("failed to authenticate user: %w", err)
 	}
-	if userWorkspace == nil || !userWorkspace.HasPermission(domain.PermissionResourceWebhookEvents, domain.PermissionTypeWrite) {
+	if userWorkspace == nil || !userWorkspace.HasPermission(domain.PermissionResourceLists, domain.PermissionTypeWrite) {
 		permErr := domain.NewPermissionError(
-			domain.PermissionResourceWebhookEvents,
+			domain.PermissionResourceLists,
 			domain.PermissionTypeWrite,
-			"Insufficient permissions: write access to webhook events required",
+			"Insufficient permissions: write access to lists required",
+		)
+		tracing.MarkSpanError(ctx, permErr)
+		return nil, permErr
+	}
+	if !userWorkspace.HasPermission(domain.PermissionResourceContacts, domain.PermissionTypeWrite) {
+		permErr := domain.NewPermissionError(
+			domain.PermissionResourceContacts,
+			domain.PermissionTypeWrite,
+			"Insufficient permissions: write access to contacts required",
 		)
 		tracing.MarkSpanError(ctx, permErr)
 		return nil, permErr

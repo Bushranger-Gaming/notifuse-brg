@@ -161,7 +161,7 @@ func TestIngestDeliveryEvents_ReturnsCounts(t *testing.T) {
 	assert.Equal(t, domain.DeliveryEventCounts{Matched: 1, Unmatched: 2}, counts)
 }
 
-// A workspace the caller cannot write webhook events into answers 403, the same
+// A workspace the caller cannot write lists into answers 403, the same
 // mapping every permission denial gets.
 func TestIngestDeliveryEvents_MapsPermissionError(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -172,7 +172,7 @@ func TestIngestDeliveryEvents_MapsPermissionError(t *testing.T) {
 	svc.EXPECT().
 		IngestDeliveryEvents(gomock.Any(), "ws-1", gomock.Any()).
 		Return(nil, domain.NewPermissionError(
-			domain.PermissionResourceWebhookEvents, domain.PermissionTypeWrite, "denied"))
+			domain.PermissionResourceLists, domain.PermissionTypeWrite, "denied"))
 
 	w := postIngest(t, server, token, map[string]interface{}{
 		"workspace_id": "ws-1",
@@ -186,4 +186,102 @@ func TestIngestDeliveryEvents_MapsPermissionError(t *testing.T) {
 	})
 
 	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+// newIngestFullStackServer wires the handler to the real service, so what the
+// caller's stored permissions decide is answered by the service's own gate and
+// not by a mock: the member the auth service resolves is the caller.
+func newIngestFullStackServer(t *testing.T, member *domain.UserWorkspace) (http.Handler, string, *mocks.MockInboundWebhookEventRepository) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+
+	log := pkgmocks.NewMockLogger(ctrl)
+	log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+	log.EXPECT().WithFields(gomock.Any()).Return(log).AnyTimes()
+	log.EXPECT().Info(gomock.Any()).AnyTimes()
+	log.EXPECT().Warn(gomock.Any()).AnyTimes()
+	log.EXPECT().Debug(gomock.Any()).AnyTimes()
+	log.EXPECT().Error(gomock.Any()).AnyTimes()
+
+	authService := mocks.NewMockAuthService(ctrl)
+	authService.EXPECT().
+		AuthenticateUserForWorkspace(gomock.Any(), "ws-1").
+		DoAndReturn(func(ctx context.Context, _ string) (context.Context, *domain.User, *domain.UserWorkspace, error) {
+			return ctx, &domain.User{ID: "test-user"}, member, nil
+		}).
+		AnyTimes()
+
+	repo := mocks.NewMockInboundWebhookEventRepository(ctrl)
+	svc := service.NewInboundWebhookEventService(
+		repo,
+		authService,
+		log,
+		mocks.NewMockWorkspaceRepository(ctrl),
+		mocks.NewMockMessageHistoryRepository(ctrl),
+		mocks.NewMockContactRepository(ctrl),
+		mocks.NewMockAutomationRepository(ctrl),
+		nil,
+	)
+	server, token := newIngestTestServer(t, svc)
+	return server, token, repo
+}
+
+func ingestBounceBody() map[string]interface{} {
+	return map[string]interface{}{
+		"workspace_id": "ws-1",
+		"events": []map[string]interface{}{{
+			"contact_email":     "player@example.com",
+			"event_time":        "2026-12-08T12:00:00Z",
+			"type":              "bounce_hard",
+			"reason":            "5.1.1 mailbox not found",
+			"provider":          "unione",
+			"provider_event_id": "evt-1",
+		}},
+	}
+}
+
+// A read-only API key answers 403 although every saved permission set holds the
+// unenforced webhook-events write: the effect of a bounce or complaint is a write
+// to contacts and their list subscriptions, and is gated like one. The repository
+// mock expects no call, so nothing was read or written for the refused caller.
+func TestIngestDeliveryEvents_ReadOnlyKeyIsForbidden(t *testing.T) {
+	readOnly := domain.NewEmptyPermissions()
+	for _, resource := range domain.AllPermissionResources {
+		readOnly[resource] = domain.ResourcePermissions{Read: true}
+	}
+	server, token, _ := newIngestFullStackServer(t, &domain.UserWorkspace{
+		UserID:      "test-user",
+		WorkspaceID: "ws-1",
+		Role:        "member",
+		Permissions: domain.GrantUnenforcedPermissions(readOnly),
+	})
+
+	w := postIngest(t, server, token, ingestBounceBody())
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+// A key holding lists write and contacts write ingests, and needs nothing else.
+func TestIngestDeliveryEvents_ListsAndContactsWriteKeyIsAllowed(t *testing.T) {
+	server, token, repo := newIngestFullStackServer(t, &domain.UserWorkspace{
+		UserID:      "test-user",
+		WorkspaceID: "ws-1",
+		Role:        "member",
+		Permissions: domain.UserPermissions{
+			domain.PermissionResourceLists:    {Read: true, Write: true},
+			domain.PermissionResourceContacts: {Read: true, Write: true},
+		},
+	})
+	// No message id and no sender: the event is unmatched, which is a 200.
+	repo.EXPECT().
+		GetEventsByIDs(gomock.Any(), "ws-1", gomock.Any()).
+		Return(map[string]*domain.InboundWebhookEvent{}, nil)
+
+	w := postIngest(t, server, token, ingestBounceBody())
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var counts domain.DeliveryEventCounts
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &counts))
+	assert.Equal(t, domain.DeliveryEventCounts{Unmatched: 1}, counts)
 }

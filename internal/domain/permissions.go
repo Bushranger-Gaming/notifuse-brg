@@ -19,6 +19,7 @@ type UnenforcedPermission struct {
 var UnenforcedPermissions = []UnenforcedPermission{
 	{Resource: PermissionResourceLLM, Type: PermissionTypeRead},
 	{Resource: PermissionResourceMessageHistory, Type: PermissionTypeWrite},
+	{Resource: PermissionResourceWebhookEvents, Type: PermissionTypeWrite},
 }
 
 // IsPermissionEnforced reports whether any endpoint gates this verb today. A caller building a

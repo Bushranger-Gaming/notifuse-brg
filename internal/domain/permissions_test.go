@@ -10,10 +10,7 @@ func TestIsPermissionEnforced(t *testing.T) {
 	t.Run("the verbs no endpoint gates are not enforced", func(t *testing.T) {
 		assert.False(t, IsPermissionEnforced(PermissionResourceLLM, PermissionTypeRead))
 		assert.False(t, IsPermissionEnforced(PermissionResourceMessageHistory, PermissionTypeWrite))
-	})
-
-	t.Run("the ingest endpoint gates webhook-events write", func(t *testing.T) {
-		assert.True(t, IsPermissionEnforced(PermissionResourceWebhookEvents, PermissionTypeWrite))
+		assert.False(t, IsPermissionEnforced(PermissionResourceWebhookEvents, PermissionTypeWrite))
 	})
 
 	t.Run("the other verb of the same resource is enforced", func(t *testing.T) {
@@ -44,6 +41,7 @@ func TestGrantUnenforcedPermissions(t *testing.T) {
 		expectedGrants := map[PermissionResource]ResourcePermissions{
 			PermissionResourceLLM:            {Read: true},
 			PermissionResourceMessageHistory: {Write: true},
+			PermissionResourceWebhookEvents:  {Write: true},
 		}
 		for resource, verbs := range input {
 			want := verbs

@@ -18,7 +18,7 @@ import (
 const ingestWorkspaceID = "ws-ingest"
 
 // ingestFixture wires the service with the repositories the ingest touches and a
-// member allowed to write webhook events.
+// member allowed to write lists and contacts.
 type ingestFixture struct {
 	service        *InboundWebhookEventService
 	repo           *mocks.MockInboundWebhookEventRepository
@@ -82,7 +82,8 @@ func ingestMember() *domain.UserWorkspace {
 		WorkspaceID: ingestWorkspaceID,
 		Role:        "member",
 		Permissions: domain.UserPermissions{
-			domain.PermissionResourceWebhookEvents: {Read: true, Write: true},
+			domain.PermissionResourceLists:    {Read: true, Write: true},
+			domain.PermissionResourceContacts: {Read: true, Write: true},
 		},
 	}
 }
@@ -500,35 +501,103 @@ func TestIngestDeliveryEvents_WorkspaceIsolation(t *testing.T) {
 	assert.Equal(t, &domain.DeliveryEventCounts{Unmatched: 1}, counts)
 }
 
-// TestIngestDeliveryEvents_PermissionEnforcement: the ingest is gated like the
-// webhook event reads — a member who cannot write webhook events is refused, and
-// a nil membership denies rather than bypasses.
+// TestIngestDeliveryEvents_PermissionEnforcement: the ingest's effects are
+// contact and list-subscription writes (a bounce or complaint marks the contact
+// bounced or complained), so it is gated on exactly the permissions those
+// writes need: lists write AND contacts write. Webhook-events write gates
+// nothing in this API and is held by every saved permission set, so it
+// must neither grant nor be required.
 func TestIngestDeliveryEvents_PermissionEnforcement(t *testing.T) {
-	t.Run("a member granted only read cannot ingest", func(t *testing.T) {
-		f := newIngestFixture(t, &domain.UserWorkspace{
+	// forceGranted is what every saved permission set carries whatever its owner
+	// chose: the unenforced verbs (domain.GrantUnenforcedPermissions).
+	forceGranted := func(permissions domain.UserPermissions) domain.UserPermissions {
+		return domain.GrantUnenforcedPermissions(permissions)
+	}
+	member := func(permissions domain.UserPermissions) *domain.UserWorkspace {
+		return &domain.UserWorkspace{
 			UserID:      "u1",
 			WorkspaceID: ingestWorkspaceID,
 			Role:        "member",
-			Permissions: domain.UserPermissions{
-				domain.PermissionResourceWebhookEvents: {Read: true},
-			},
+			Permissions: forceGranted(permissions),
+		}
+	}
+	ingestOne := func(f *ingestFixture) (*domain.DeliveryEventCounts, error) {
+		return f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
+			[]domain.DeliveryEventIngest{event(domain.DeliveryEventBounceHard, "player@example.com", time.Now())})
+	}
+	requirePermissionError := func(t *testing.T, err error, resource domain.PermissionResource) {
+		t.Helper()
+		require.Error(t, err)
+		var permErr *domain.PermissionError
+		require.True(t, errors.As(err, &permErr), "want a permission error, got %v", err)
+		assert.Equal(t, resource, permErr.Resource)
+		assert.Equal(t, domain.PermissionTypeWrite, permErr.Permission)
+	}
+
+	t.Run("a read-only member is refused although it holds the force-granted webhook-events write", func(t *testing.T) {
+		readOnly := member(domain.NewEmptyPermissions())
+		for _, resource := range domain.AllPermissionResources {
+			readOnly.Permissions[resource] = domain.ResourcePermissions{Read: true}
+		}
+		readOnly.Permissions[domain.PermissionResourceWebhookEvents] = domain.ResourcePermissions{Read: true, Write: true}
+		require.True(t, readOnly.HasPermission(domain.PermissionResourceWebhookEvents, domain.PermissionTypeWrite),
+			"the premise: every saved set holds webhook-events write")
+		f := newIngestFixture(t, readOnly)
+
+		counts, err := ingestOne(f)
+
+		assert.Nil(t, counts)
+		requirePermissionError(t, err, domain.PermissionResourceLists)
+	})
+
+	t.Run("lists write without contacts write is refused", func(t *testing.T) {
+		f := newIngestFixture(t, member(domain.UserPermissions{
+			domain.PermissionResourceLists:    {Read: true, Write: true},
+			domain.PermissionResourceContacts: {Read: true},
+		}))
+
+		counts, err := ingestOne(f)
+
+		assert.Nil(t, counts)
+		requirePermissionError(t, err, domain.PermissionResourceContacts)
+	})
+
+	t.Run("contacts write without lists write is refused", func(t *testing.T) {
+		f := newIngestFixture(t, member(domain.UserPermissions{
+			domain.PermissionResourceLists:    {Read: true},
+			domain.PermissionResourceContacts: {Read: true, Write: true},
+		}))
+
+		counts, err := ingestOne(f)
+
+		assert.Nil(t, counts)
+		requirePermissionError(t, err, domain.PermissionResourceLists)
+	})
+
+	t.Run("lists write and contacts write ingest, with no webhook-events grant at all", func(t *testing.T) {
+		writer := member(domain.UserPermissions{
+			domain.PermissionResourceLists:    {Read: true, Write: true},
+			domain.PermissionResourceContacts: {Read: true, Write: true},
 		})
+		writer.Permissions[domain.PermissionResourceWebhookEvents] = domain.ResourcePermissions{}
+		f := newIngestFixture(t, writer)
+		f.noStoredEvents()
+		f.messageHistory.EXPECT().
+			FindRecentMessagesSentToBatch(gomock.Any(), ingestWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
+			Return([][]*domain.MessageHistory{}, nil).AnyTimes()
 
 		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
 			[]domain.DeliveryEventIngest{event(domain.DeliveryEventDelivered, "player@example.com", time.Now())})
-		require.Error(t, err)
-		assert.Nil(t, counts)
-		var permErr *domain.PermissionError
-		require.True(t, errors.As(err, &permErr))
-		assert.Equal(t, domain.PermissionResourceWebhookEvents, permErr.Resource)
-		assert.Equal(t, domain.PermissionTypeWrite, permErr.Permission)
+
+		require.NoError(t, err)
+		assert.Equal(t, &domain.DeliveryEventCounts{Unmatched: 1}, counts)
 	})
 
 	t.Run("a nil membership is denied, not waved through", func(t *testing.T) {
 		f := newIngestFixture(t, nil)
 
-		counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID,
-			[]domain.DeliveryEventIngest{event(domain.DeliveryEventDelivered, "player@example.com", time.Now())})
+		counts, err := ingestOne(f)
+
 		require.Error(t, err)
 		assert.Nil(t, counts)
 		assert.IsType(t, &domain.PermissionError{}, err)

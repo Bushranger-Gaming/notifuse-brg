@@ -277,6 +277,8 @@ type InboundWebhookEventServiceInterface interface {
 	// to a sent message, stored in inbound_webhook_events idempotently on its
 	// provider_event_id, and takes the same effects a built-in provider webhook
 	// of that event type takes. Unmatched events are counted, never guessed.
+	// The caller needs lists write and contacts write: the effects are writes
+	// to contacts and their list subscriptions.
 	IngestDeliveryEvents(ctx context.Context, workspaceID string, events []DeliveryEventIngest) (*DeliveryEventCounts, error)
 }
 

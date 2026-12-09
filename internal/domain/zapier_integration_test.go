@@ -35,10 +35,8 @@ func TestZapierKeyPermissions(t *testing.T) {
 	// An expectation derived from those helpers agrees with whatever they produce — including a
 	// set with `segments` dropped, which is how that grant went missing once already.
 	//
-	// The verbs granted on resources Zapier never touches are the unenforced ones: a
-	// stored false there is permanent, since backfills only ever add the keys a row is
-	// missing. Webhook-events write left that set when the delivery-event ingest
-	// became its gate: enforced again, it is a real grant Zapier has no use for.
+	// The three verbs granted on resources Zapier never touches are the unenforced ones: a
+	// stored false there is permanent, since backfills only ever add the keys a row is missing.
 	expected := UserPermissions{
 		PermissionResourceContacts:             {Read: true, Write: true},
 		PermissionResourceSegments:             {Read: true, Write: false},
@@ -51,7 +49,7 @@ func TestZapierKeyPermissions(t *testing.T) {
 		PermissionResourceMessageHistory:       {Read: false, Write: true},
 		PermissionResourceWebAnalytics:         {Read: false, Write: false},
 		PermissionResourceWebhookSubscriptions: {Read: true, Write: true},
-		PermissionResourceWebhookEvents:        {Read: false, Write: false},
+		PermissionResourceWebhookEvents:        {Read: false, Write: true},
 		PermissionResourceLLM:                  {Read: true, Write: false},
 		PermissionResourceWorkspace:            {Read: false, Write: false},
 	}
