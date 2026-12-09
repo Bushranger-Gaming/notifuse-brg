@@ -1149,6 +1149,10 @@ type WorkspaceRepository interface {
 	GetByID(ctx context.Context, id string) (*Workspace, error)
 	GetWorkspaceByCustomDomain(ctx context.Context, hostname string) (*Workspace, error)
 	List(ctx context.Context) ([]*Workspace, error)
+	// Update writes the workspace's name, settings and integrations. It never writes the
+	// destination slowdowns of an integration: the ones stored are read under the lock of the
+	// row it writes, and kept, so a slowdown set since the workspace was read is not lost.
+	// UpdateIntegrationDestinationSlowdowns is what writes them.
 	Update(ctx context.Context, workspace *Workspace) error
 
 	// PatchIntegrationSESSettings merges patch into one integration's SES settings in a single

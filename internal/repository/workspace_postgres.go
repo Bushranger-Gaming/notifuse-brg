@@ -432,6 +432,50 @@ func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.
 	return updated, nil
 }
 
+// keepStoredDestinationSlowdowns sets the destination slowdowns of each email integration of
+// the workspace to the ones stored for it in stored (the integrations column as the database
+// holds it), less the ones that ran out by now. An integration the database does not hold has
+// none. It reports whether the workspace carried or now carries any, which is when its
+// integrations have to be marshalled again.
+func keepStoredDestinationSlowdowns(workspace *domain.Workspace, stored []byte, now time.Time) (bool, error) {
+	var current []struct {
+		ID            string `json:"id"`
+		EmailProvider struct {
+			DestinationSlowdowns []domain.DestinationSlowdown `json:"destination_slowdowns"`
+		} `json:"email_provider"`
+	}
+	if err := json.Unmarshal(stored, &current); err != nil {
+		return false, fmt.Errorf("failed to decode stored integrations: %w", err)
+	}
+	storedSlowdowns := make(map[string][]domain.DestinationSlowdown, len(current))
+	for _, integration := range current {
+		storedSlowdowns[integration.ID] = integration.EmailProvider.DestinationSlowdowns
+	}
+
+	touched := false
+	for i := range workspace.Integrations {
+		integration := &workspace.Integrations[i]
+		if integration.Type != domain.IntegrationTypeEmail {
+			continue
+		}
+		keep := domain.ActiveDestinationSlowdowns(storedSlowdowns[integration.ID], now)
+		if len(keep) == 0 {
+			keep = nil
+		}
+		touched = touched || len(integration.EmailProvider.DestinationSlowdowns) > 0 || len(keep) > 0
+		integration.EmailProvider.DestinationSlowdowns = keep
+	}
+	return touched, nil
+}
+
+// Update writes the workspace's name, settings and integrations. It never writes destination
+// slowdowns: those belong to UpdateIntegrationDestinationSlowdowns, and the ones stored are
+// kept, whatever the workspace carries.
+//
+// A caller holds the workspace as it read it, and a slowdown set by the slowdown API since
+// would be written over with the stale ones if they were written back with the rest. The
+// stored ones are read under the lock of the row the write is made under, so none that has
+// been set is lost, and none that has ended is kept: those are dropped as the row is saved.
 func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Workspace) error {
 	workspace.UpdatedAt = time.Now().UTC()
 
@@ -439,9 +483,34 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 		return err
 	}
 
+	// A credential the key does not open is refused before the database is touched.
 	settings, integrations, err := r.workspaceDocuments(workspace)
 	if err != nil {
 		return err
+	}
+
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var stored []byte
+	err = tx.QueryRowContext(ctx, `SELECT integrations FROM workspaces WHERE id = $1 FOR UPDATE`, workspace.ID).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &domain.ErrWorkspaceNotFound{WorkspaceID: workspace.ID}
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read integrations: %w", err)
+	}
+	touched, err := keepStoredDestinationSlowdowns(workspace, stored, time.Now())
+	if err != nil {
+		return err
+	}
+	if touched {
+		if settings, integrations, err = r.workspaceDocuments(workspace); err != nil {
+			return err
+		}
 	}
 
 	query := `
@@ -449,7 +518,7 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 		SET name = $1, settings = $2, integrations = $3, updated_at = $4
 		WHERE id = $5
 	`
-	result, err := r.systemDB.ExecContext(ctx, query,
+	result, err := tx.ExecContext(ctx, query,
 		workspace.Name,
 		settings,
 		integrations,
@@ -465,6 +534,10 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 	}
 	if rows == 0 {
 		return &domain.ErrWorkspaceNotFound{WorkspaceID: workspace.ID}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit workspace update: %w", err)
 	}
 
 	if err := workspace.AfterLoad(r.secretKey); err != nil {

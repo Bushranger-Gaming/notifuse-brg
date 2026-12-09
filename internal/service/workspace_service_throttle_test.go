@@ -1,6 +1,9 @@
 package service
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,8 +15,10 @@ import (
 )
 
 // Slowdowns belong to the slowdown API. The integration form saves the whole provider and
-// does not send them back, so an update must keep the stored ones; and a provider built by
-// a client can never plant one.
+// does not send them back, and the workspace this request read is as old as the request: a
+// slowdown set since is in the database and not in it. So an update writes none of its own,
+// neither the ones it read nor any a client sends, and the repository keeps the ones it holds
+// when it saves (TestWorkspaceRepository_Update_KeepsTheStoredDestinationSlowdowns).
 
 func mailgunProvider() domain.EmailProvider {
 	return domain.EmailProvider{
@@ -24,87 +29,107 @@ func mailgunProvider() domain.EmailProvider {
 	}
 }
 
-func TestWorkspaceService_UpdateIntegration_KeepsTheStoredDestinationSlowdowns(t *testing.T) {
+func TestWorkspaceService_UpdateIntegration_LeavesTheDestinationSlowdownsToTheRepository(t *testing.T) {
 	const workspaceID, integrationID = "ws1", "int-1"
 	now := time.Now()
 	running := domain.DestinationSlowdown{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: now.Add(time.Hour), Reason: "421 4.7.28"}
 	ended := domain.DestinationSlowdown{Group: domain.DestinationGroupYahoo, Factor: 0.2, Until: now.Add(-time.Minute)}
 
-	setup := func(t *testing.T, stored ...domain.DestinationSlowdown) (*workspaceAuditFixture, *domain.Workspace) {
+	setup := func(t *testing.T, stored ...domain.DestinationSlowdown) (*workspaceAuditFixture, context.Context, *domain.AuditRecord) {
 		f := newWorkspaceAuditFixture(t)
 		existing := mailgunProvider()
 		existing.DestinationSlowdowns = stored
 		workspace := &domain.Workspace{ID: workspaceID, Name: "Acme", Integrations: []domain.Integration{
 			{ID: integrationID, Name: "Mailgun", Type: domain.IntegrationTypeEmail, EmailProvider: existing},
 		}}
-		ctx, _ := auditContext()
+		ctx, record := auditContext()
 		f.auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).
 			Return(ctx, &domain.User{ID: "o"}, &domain.UserWorkspace{Role: "owner"}, nil)
 		f.repo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
-		return f, workspace
+		return f, ctx, record
 	}
 
-	update := func(t *testing.T, f *workspaceAuditFixture, provider domain.EmailProvider) *domain.Integration {
+	update := func(t *testing.T, f *workspaceAuditFixture, ctx context.Context, req domain.UpdateIntegrationRequest) *domain.Integration {
 		var saved *domain.Workspace
 		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ interface{}, workspace *domain.Workspace) error {
 			saved = workspace
 			return nil
 		})
-		ctx, _ := auditContext()
-		require.NoError(t, f.service.UpdateIntegration(ctx, domain.UpdateIntegrationRequest{
-			WorkspaceID: workspaceID, IntegrationID: integrationID, Name: "Mailgun", Provider: provider,
-		}))
+		req.WorkspaceID, req.IntegrationID, req.Name = workspaceID, integrationID, "Mailgun"
+		require.NoError(t, f.service.UpdateIntegration(ctx, req))
 		require.NotNil(t, saved)
 		return saved.GetIntegrationByID(integrationID)
 	}
 
-	t.Run("a provider that carries none keeps the ones in force, and drops the ones that ended", func(t *testing.T) {
-		f, _ := setup(t, running, ended)
+	t.Run("a provider that carries none saves none, however many the workspace read held", func(t *testing.T) {
+		f, ctx, _ := setup(t, running, ended)
 		provider := mailgunProvider()
 		provider.Throttle = &domain.ThrottleSettings{Enabled: true, PerDestination: true, MaxPerWindow: 50, WindowSeconds: 300}
 
-		saved := update(t, f, provider)
+		saved := update(t, f, ctx, domain.UpdateIntegrationRequest{Provider: provider})
 
-		assert.Equal(t, []domain.DestinationSlowdown{running}, saved.EmailProvider.DestinationSlowdowns)
+		assert.Empty(t, saved.EmailProvider.DestinationSlowdowns, "a slowdown set since the read would be written over with these")
 		assert.Equal(t, provider.Throttle, saved.EmailProvider.Throttle, "the throttle is the form's, and is saved as sent")
 	})
 
-	t.Run("a provider that carries its own cannot replace them", func(t *testing.T) {
-		f, _ := setup(t, running)
+	t.Run("a provider that carries its own saves none", func(t *testing.T) {
+		f, ctx, _ := setup(t, running)
 		provider := mailgunProvider()
 		provider.DestinationSlowdowns = []domain.DestinationSlowdown{
 			{Group: domain.DestinationGroupApple, Factor: 0.05, Until: now.Add(10 * 24 * time.Hour), Reason: "planted"},
 		}
 
-		saved := update(t, f, provider)
-
-		assert.Equal(t, []domain.DestinationSlowdown{running}, saved.EmailProvider.DestinationSlowdowns)
-	})
-
-	t.Run("an integration with none stores none, whatever the provider carries", func(t *testing.T) {
-		f, _ := setup(t)
-		provider := mailgunProvider()
-		provider.DestinationSlowdowns = []domain.DestinationSlowdown{{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: now.Add(time.Hour)}}
-
-		saved := update(t, f, provider)
+		saved := update(t, f, ctx, domain.UpdateIntegrationRequest{Provider: provider})
 
 		assert.Empty(t, saved.EmailProvider.DestinationSlowdowns)
 	})
 
-	t.Run("turning the throttle off leaves the slowdowns alone", func(t *testing.T) {
-		f, _ := setup(t, running)
+	t.Run("a rename that sends no provider keeps the provider and saves no slowdowns", func(t *testing.T) {
+		f, ctx, _ := setup(t, running)
 
-		saved := update(t, f, mailgunProvider())
+		// A body without a provider, as the API reads it.
+		var rename domain.UpdateIntegrationRequest
+		require.NoError(t, json.Unmarshal([]byte(`{"workspace_id":"ws1","integration_id":"int-1","name":"Mailgun"}`), &rename))
+		require.False(t, rename.ProviderSpecified())
+
+		saved := update(t, f, ctx, rename)
+
+		assert.Equal(t, 100, saved.EmailProvider.RateLimitPerMinute, "the rest of the provider is kept")
+		assert.Empty(t, saved.EmailProvider.DestinationSlowdowns)
+	})
+
+	t.Run("turning the throttle off leaves the slowdowns to the repository too", func(t *testing.T) {
+		f, ctx, _ := setup(t, running)
+
+		saved := update(t, f, ctx, domain.UpdateIntegrationRequest{Provider: mailgunProvider()})
 
 		assert.Nil(t, saved.EmailProvider.Throttle)
-		assert.Equal(t, []domain.DestinationSlowdown{running}, saved.EmailProvider.DestinationSlowdowns)
+		assert.Empty(t, saved.EmailProvider.DestinationSlowdowns)
+	})
+
+	t.Run("the audit record names the throttle that changed and not the slowdowns it did not", func(t *testing.T) {
+		f, ctx, record := setup(t, running)
+		provider := mailgunProvider()
+		provider.Throttle = &domain.ThrottleSettings{Enabled: true, MaxPerWindow: 10, WindowSeconds: 60}
+
+		update(t, f, ctx, domain.UpdateIntegrationRequest{Provider: provider})
+
+		event, skipped := record.Finalize(200)
+		require.False(t, skipped)
+		change, ok := event.Changes["email_provider"]
+		require.True(t, ok, "the provider changed")
+		oldProvider, _ := json.Marshal(change.Old)
+		newProvider, _ := json.Marshal(change.New)
+		assert.Contains(t, string(newProvider), `"throttle"`)
+		assert.NotContains(t, string(oldProvider), `"throttle"`)
+		assert.Equal(t, strings.Contains(string(oldProvider), "destination_slowdowns"), strings.Contains(string(newProvider), "destination_slowdowns"),
+			"a slowdown is in both or in neither, so the record does not read as if the update removed it")
 	})
 
 	t.Run("a provider that fails validation on its throttle is refused", func(t *testing.T) {
-		f, _ := setup(t, running)
+		f, ctx, _ := setup(t, running)
 		provider := mailgunProvider()
 		provider.Throttle = &domain.ThrottleSettings{Enabled: true, MaxPerWindow: 0, WindowSeconds: 300}
-		ctx, _ := auditContext()
 
 		err := f.service.UpdateIntegration(ctx, domain.UpdateIntegrationRequest{
 			WorkspaceID: workspaceID, IntegrationID: integrationID, Name: "Mailgun", Provider: provider,
