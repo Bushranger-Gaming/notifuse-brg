@@ -8,7 +8,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
-// V47Migration adds the table that keeps the position of each sequential sender pool, to
+// V48Migration adds the table that keeps the position of each sequential sender pool, to
 // workspaces that already exist. An email can spread its recipients across several senders
 // (a sender pool on a broadcast variation or an automation email step); in its sequential mode
 // the senders take turns in proportion to their weights, and the turns must carry on where they
@@ -25,22 +25,22 @@ import (
 // bytes nobody reads. New workspaces get it from internal/database/init.go. No automation trigger
 // function needs regenerating: no column of contacts, lists, contact_lists, custom_events or
 // contact_timeline is touched.
-type V47Migration struct{}
+type V48Migration struct{}
 
-func (m *V47Migration) GetMajorVersion() float64 { return 47.0 }
+func (m *V48Migration) GetMajorVersion() float64 { return 48.0 }
 
-func (m *V47Migration) HasSystemUpdate() bool { return false }
+func (m *V48Migration) HasSystemUpdate() bool { return false }
 
-func (m *V47Migration) HasWorkspaceUpdate() bool { return true }
+func (m *V48Migration) HasWorkspaceUpdate() bool { return true }
 
-func (m *V47Migration) ShouldRestartServer() bool { return false }
+func (m *V48Migration) ShouldRestartServer() bool { return false }
 
-func (m *V47Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db DBExecutor) error {
+func (m *V48Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db DBExecutor) error {
 	return nil
 }
 
-// v47WorkspaceStatements is every statement the workspace update runs, in order.
-func v47WorkspaceStatements() []string {
+// v48WorkspaceStatements is every statement the workspace update runs, in order.
+func v48WorkspaceStatements() []string {
 	return []string{
 		`CREATE TABLE IF NOT EXISTS sender_pool_cursors (
 			scope VARCHAR(255) PRIMARY KEY,
@@ -50,15 +50,15 @@ func v47WorkspaceStatements() []string {
 	}
 }
 
-func (m *V47Migration) UpdateWorkspace(ctx context.Context, cfg *config.Config, workspace *domain.Workspace, db DBExecutor) error {
-	for _, statement := range v47WorkspaceStatements() {
+func (m *V48Migration) UpdateWorkspace(ctx context.Context, cfg *config.Config, workspace *domain.Workspace, db DBExecutor) error {
+	for _, statement := range v48WorkspaceStatements() {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
-			return fmt.Errorf("v47: failed to create the sender pool positions table for workspace %s: %w", workspace.ID, err)
+			return fmt.Errorf("v48: failed to create the sender pool positions table for workspace %s: %w", workspace.ID, err)
 		}
 	}
 	return nil
 }
 
 func init() {
-	Register(&V47Migration{})
+	Register(&V48Migration{})
 }

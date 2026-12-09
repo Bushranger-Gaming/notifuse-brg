@@ -15,50 +15,50 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
-func TestV47Migration_Metadata(t *testing.T) {
-	m := &V47Migration{}
-	assert.Equal(t, 47.0, m.GetMajorVersion())
+func TestV48Migration_Metadata(t *testing.T) {
+	m := &V48Migration{}
+	assert.Equal(t, 48.0, m.GetMajorVersion())
 	assert.False(t, m.HasSystemUpdate())
 	assert.True(t, m.HasWorkspaceUpdate())
 	assert.False(t, m.ShouldRestartServer())
 	assert.NoError(t, m.UpdateSystem(context.Background(), &config.Config{}, nil))
 }
 
-func TestV47Migration_IsRegistered(t *testing.T) {
-	migration, ok := GetRegisteredMigration(47.0)
+func TestV48Migration_IsRegistered(t *testing.T) {
+	migration, ok := GetRegisteredMigration(48.0)
 	require.True(t, ok)
-	assert.IsType(t, &V47Migration{}, migration)
+	assert.IsType(t, &V48Migration{}, migration)
 }
 
-func TestV47Migration_IsWhatLetsTheStampReachFortySeven(t *testing.T) {
+func TestV48Migration_IsWhatLetsTheStampReachFortyEight(t *testing.T) {
 	var selected []float64
 	for _, m := range GetRegisteredMigrations() {
-		if v := m.GetMajorVersion(); v > 46.0 && v <= 47.0 {
+		if v := m.GetMajorVersion(); v > 47.0 && v <= 48.0 {
 			selected = append(selected, v)
 		}
 	}
-	assert.Equal(t, []float64{47.0}, selected)
+	assert.Equal(t, []float64{48.0}, selected)
 }
 
-func TestV47Migration_VersionMatchesTheCodeVersion(t *testing.T) {
-	assert.Equal(t, "47.0", config.VERSION, "the code version is the latest migration's")
+func TestV48Migration_VersionMatchesTheCodeVersion(t *testing.T) {
+	assert.Equal(t, "48.0", config.VERSION, "the code version is the latest migration's")
 }
 
-func TestV47Migration_UpdateWorkspaceRunsEveryStatement(t *testing.T) {
+func TestV48Migration_UpdateWorkspaceRunsEveryStatement(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
 
-	for _, statement := range v47WorkspaceStatements() {
+	for _, statement := range v48WorkspaceStatements() {
 		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
 	}
 
-	require.NoError(t, (&V47Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))
+	require.NoError(t, (&V48Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestV47Migration_CreatesTheCursorTableIdempotently(t *testing.T) {
-	joined := strings.Join(v47WorkspaceStatements(), "\n")
+func TestV48Migration_CreatesTheCursorTableIdempotently(t *testing.T) {
+	joined := strings.Join(v48WorkspaceStatements(), "\n")
 	assert.Contains(t, joined, "CREATE TABLE IF NOT EXISTS sender_pool_cursors", "the migration must be idempotent")
 	assert.Contains(t, joined, "scope VARCHAR(255) PRIMARY KEY", "one row per pool, found by its scope")
 	assert.Contains(t, joined, "position BIGINT NOT NULL DEFAULT 0")
@@ -68,15 +68,15 @@ func TestV47Migration_CreatesTheCursorTableIdempotently(t *testing.T) {
 	assert.NotContains(t, joined, "CREATE OR REPLACE FUNCTION")
 }
 
-func TestV47Migration_UpdateWorkspaceStopsOnError(t *testing.T) {
+func TestV48Migration_UpdateWorkspaceStopsOnError(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	defer db.Close()
 
-	statements := v47WorkspaceStatements()
+	statements := v48WorkspaceStatements()
 	mock.ExpectExec(regexp.QuoteMeta(statements[0])).WillReturnError(errors.New("boom"))
 
-	err = (&V47Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db)
+	err = (&V48Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ws1")
 	require.NoError(t, mock.ExpectationsWereMet())
