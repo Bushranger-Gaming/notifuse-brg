@@ -485,7 +485,7 @@ export function ListsPage() {
                       <ImportContactsToListButton
                         list={list}
                         workspaceId={workspaceId}
-                        lists={data.lists}
+                        lists={data?.lists ?? []}
                         disabled={!permissions?.lists?.write}
                       />
                     </div>

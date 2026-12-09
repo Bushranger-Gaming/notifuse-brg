@@ -245,7 +245,7 @@ export function TemplatesPage() {
             )}
             {(record.tags || []).length > 0 && (
               <Space size={4} wrap>
-                {record.tags.map((tag) => (
+                {(record.tags ?? []).map((tag) => (
                   <Tag key={tag} className="!mr-0">
                     {tag}
                   </Tag>

@@ -292,11 +292,13 @@ interface TransactionalSearch {
 
 const SEARCH_DEBOUNCE_MS = 300
 
+const TRANSACTIONAL_ROUTE = '/console/workspace/$workspaceId/transactional-notifications'
+
 export function TransactionalNotificationsPage() {
   const { t } = useLingui()
-  const { workspaceId } = useParams({ strict: false })
-  const search = useSearch({ strict: false }) as TransactionalSearch
-  const navigate = useNavigate({ strict: false })
+  const { workspaceId } = useParams({ from: TRANSACTIONAL_ROUTE })
+  const search = useSearch({ from: TRANSACTIONAL_ROUTE }) as TransactionalSearch
+  const navigate = useNavigate({ from: TRANSACTIONAL_ROUTE })
   const { workspaces } = useAuth()
   const { permissions } = useWorkspacePermissions(workspaceId as string)
   const queryClient = useQueryClient()
