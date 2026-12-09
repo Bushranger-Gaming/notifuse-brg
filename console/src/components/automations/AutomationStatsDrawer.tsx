@@ -12,6 +12,8 @@ import { MessageStatTiles } from '../common/MessageStatTiles'
 import type { FeedbackUnavailable } from '../common/MessageStatTiles'
 import { LinkClicksTable } from '../common/LinkClicksTable'
 import { ErrorAlert } from '../common/ErrorAlert'
+import { Count } from '../common/Count'
+import { NO_DATA, formatPercent } from '../../lib/format'
 import {
   describeVariationRate,
   toVariationMetrics
@@ -124,16 +126,18 @@ export function AutomationStatsDrawer({
   // tracked count spelled out whenever it is not the whole step.
   const rateCell = (step: AutomationStepStats, kind: 'open' | 'click') => {
     const metrics = toVariationMetrics(step.stats)
-    if (!metrics) return <span className="text-gray-400">-</span>
+    if (!metrics) return <span className="text-gray-500">{NO_DATA}</span>
     const described =
       kind === 'open'
         ? describeVariationRate(metrics.open_rate, metrics.recipients, metrics.opens_tracked)
         : describeVariationRate(metrics.click_rate, metrics.recipients, metrics.clicks_tracked)
+    // The same rounding as the tiles above: one rule for a rate on this screen
+    const rate = kind === 'open' ? metrics.open_rate : metrics.click_rate
     return (
       <span className="tabular-nums">
-        {described.text}
+        {described.text === '-' ? NO_DATA : formatPercent(rate * 100)}
         {described.trackedShare !== undefined && (
-          <span className="text-xs text-gray-400 ml-1">{t`of ${described.tracked} tracked`}</span>
+          <span className="text-xs text-gray-500 ml-1">{t`of ${described.tracked} tracked`}</span>
         )}
       </span>
     )
@@ -167,7 +171,7 @@ export function AutomationStatsDrawer({
       key: 'sent',
       width: 70,
       align: 'right',
-      render: (value: number) => <span className="tabular-nums">{value}</span>
+      render: (value: number) => <Count value={value} />
     },
     {
       title: t`Opens`,
@@ -195,7 +199,7 @@ export function AutomationStatsDrawer({
       key: 'failed',
       width: 70,
       align: 'right',
-      render: (value: number) => <span className="tabular-nums">{value}</span>
+      render: (value: number) => <Count value={value} />
     },
     {
       title: t`Bounced`,
@@ -205,9 +209,9 @@ export function AutomationStatsDrawer({
       align: 'right',
       render: (value: number, record: AutomationStepStats) =>
         stepFeedbackAvailable(record) ? (
-          <span className="tabular-nums">{value}</span>
+          <Count value={value} />
         ) : (
-          <span className="text-gray-400">-</span>
+          <span className="text-gray-500">{NO_DATA}</span>
         )
     },
     {
@@ -216,7 +220,7 @@ export function AutomationStatsDrawer({
       key: 'unsubscribed',
       width: 70,
       align: 'right',
-      render: (value: number) => <span className="tabular-nums">{value}</span>
+      render: (value: number) => <Count value={value} />
     }
   ]
 

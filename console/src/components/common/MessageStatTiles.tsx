@@ -12,6 +12,7 @@ import { faArrowPointer, faTriangleExclamation, faBan } from '@fortawesome/free-
 import type { MessageHistoryStatusSum } from '../../services/api/messages_history'
 import { isPartiallyTracked, trackedBase } from '../../lib/emailTracking'
 import { TrackedTooltipTitle } from './TrackedTooltipTitle'
+import { NO_DATA, formatCount, formatRate } from '../../lib/format'
 
 // Per-metric feedback availability: true means that tile shows "-" because no
 // message in scope has the feedback and the provider reports none.
@@ -56,15 +57,6 @@ export function MessageStatTiles({
   const opensBase = trackedBase(stats.total_sent, stats.total_opens_tracked)
   const clicksBase = trackedBase(stats.total_sent, stats.total_clicks_tracked)
 
-  const getRate = (numerator: number, denominator: number) => {
-    if (denominator === 0) return '-'
-    const percentage = (numerator / denominator) * 100
-    if (percentage === 0 || percentage >= 10) {
-      return `${Math.round(percentage)}%`
-    }
-    return `${percentage.toFixed(1)}%`
-  }
-
   const navigate = (filterType: string) => {
     if (onFilterClick) {
       onFilterClick(filterType)
@@ -107,7 +99,11 @@ export function MessageStatTiles({
     if (isLoading) {
       return <Spin size="small" />
     }
-    return value
+    // No data is one quiet glyph, never a figure
+    if (value === NO_DATA) {
+      return <span className="text-gray-500">{NO_DATA}</span>
+    }
+    return typeof value === 'number' ? formatCount(value) : value
   }
 
   // Eight across by default (the broadcast view). Compact: outcomes on the first row
@@ -121,8 +117,8 @@ export function MessageStatTiles({
         <Tooltip
           title={
             interactive
-              ? t`${stats.total_sent} total emails sent - Click to view details`
-              : t`${stats.total_sent} total emails sent`
+              ? t`${formatCount(stats.total_sent)} total emails sent - Click to view details`
+              : t`${formatCount(stats.total_sent)} total emails sent`
           }
         >
           <div
@@ -153,8 +149,8 @@ export function MessageStatTiles({
             unavailable('delivered')
               ? unavailableTitle('delivered')
               : interactive
-                ? t`${stats.total_delivered} emails successfully delivered - Click to view details`
-                : t`${stats.total_delivered} emails successfully delivered`
+                ? t`${formatCount(stats.total_delivered)} emails successfully delivered - Click to view details`
+                : t`${formatCount(stats.total_delivered)} emails successfully delivered`
           }
         >
           <div
@@ -178,7 +174,7 @@ export function MessageStatTiles({
                   {t`Delivered`}
                 </Space>
               }
-              value={unavailable('delivered') ? '-' : getRate(stats.total_delivered, stats.total_sent)}
+              value={unavailable('delivered') ? NO_DATA : formatRate(stats.total_delivered, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -191,8 +187,8 @@ export function MessageStatTiles({
             <TrackedTooltipTitle
               title={
                 interactive
-                  ? t`${stats.total_opened} total opens - Click to view details`
-                  : t`${stats.total_opened} total opens`
+                  ? t`${formatCount(stats.total_opened)} total opens - Click to view details`
+                  : t`${formatCount(stats.total_opened)} total opens`
               }
               tracked={isPartiallyTracked(stats.total_sent, stats.total_opens_tracked) ? opensBase : undefined}
             />
@@ -213,7 +209,7 @@ export function MessageStatTiles({
                   {t`Opens`}
                 </Space>
               }
-              value={getRate(stats.total_opened, opensBase)}
+              value={formatRate(stats.total_opened, opensBase)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -226,8 +222,8 @@ export function MessageStatTiles({
             <TrackedTooltipTitle
               title={
                 interactive
-                  ? t`${stats.total_clicked} total clicks - Click to view details`
-                  : t`${stats.total_clicked} total clicks`
+                  ? t`${formatCount(stats.total_clicked)} total clicks - Click to view details`
+                  : t`${formatCount(stats.total_clicked)} total clicks`
               }
               tracked={isPartiallyTracked(stats.total_sent, stats.total_clicks_tracked) ? clicksBase : undefined}
             />
@@ -248,7 +244,7 @@ export function MessageStatTiles({
                   {t`Clicks`}
                 </Space>
               }
-              value={getRate(stats.total_clicked, clicksBase)}
+              value={formatRate(stats.total_clicked, clicksBase)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -259,8 +255,8 @@ export function MessageStatTiles({
         <Tooltip
           title={
             interactive
-              ? t`${stats.total_failed} emails failed to send - Click to view details`
-              : t`${stats.total_failed} emails failed to send`
+              ? t`${formatCount(stats.total_failed)} emails failed to send - Click to view details`
+              : t`${formatCount(stats.total_failed)} emails failed to send`
           }
         >
           <div
@@ -281,8 +277,8 @@ export function MessageStatTiles({
               value={stats.total_failed}
               suffix={
                 stats.total_sent > 0 ? (
-                  <span className="text-xs text-gray-400">
-                    {getRate(stats.total_failed, stats.total_sent + stats.total_failed)}
+                  <span className="text-xs text-gray-500">
+                    {formatRate(stats.total_failed, stats.total_sent + stats.total_failed)}
                   </span>
                 ) : undefined
               }
@@ -298,8 +294,8 @@ export function MessageStatTiles({
             unavailable('bounced')
               ? unavailableTitle('bounced')
               : interactive
-                ? t`${stats.total_bounced} emails bounced back - Click to view details`
-                : t`${stats.total_bounced} emails bounced back`
+                ? t`${formatCount(stats.total_bounced)} emails bounced back - Click to view details`
+                : t`${formatCount(stats.total_bounced)} emails bounced back`
           }
         >
           <div
@@ -323,7 +319,7 @@ export function MessageStatTiles({
                   {t`Bounced`}
                 </Space>
               }
-              value={unavailable('bounced') ? '-' : getRate(stats.total_bounced, stats.total_sent)}
+              value={unavailable('bounced') ? NO_DATA : formatRate(stats.total_bounced, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -336,8 +332,8 @@ export function MessageStatTiles({
             unavailable('complained')
               ? unavailableTitle('complained')
               : interactive
-                ? t`${stats.total_complained} total complaints - Click to view details`
-                : t`${stats.total_complained} total complaints`
+                ? t`${formatCount(stats.total_complained)} total complaints - Click to view details`
+                : t`${formatCount(stats.total_complained)} total complaints`
           }
         >
           <div
@@ -361,7 +357,7 @@ export function MessageStatTiles({
                   {t`Complaints`}
                 </Space>
               }
-              value={unavailable('complained') ? '-' : getRate(stats.total_complained, stats.total_sent)}
+              value={unavailable('complained') ? NO_DATA : formatRate(stats.total_complained, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />
@@ -372,8 +368,8 @@ export function MessageStatTiles({
         <Tooltip
           title={
             interactive
-              ? t`${stats.total_unsubscribed} total unsubscribes - Click to view details`
-              : t`${stats.total_unsubscribed} total unsubscribes`
+              ? t`${formatCount(stats.total_unsubscribed)} total unsubscribes - Click to view details`
+              : t`${formatCount(stats.total_unsubscribed)} total unsubscribes`
           }
         >
           <div
@@ -391,7 +387,7 @@ export function MessageStatTiles({
                   {t`Unsub.`}
                 </Space>
               }
-              value={getRate(stats.total_unsubscribed, stats.total_sent)}
+              value={formatRate(stats.total_unsubscribed, stats.total_sent)}
               styles={{ content: { fontSize: '16px' } }}
               formatter={formatStat}
             />

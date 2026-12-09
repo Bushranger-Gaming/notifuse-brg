@@ -120,11 +120,35 @@ describe('AutomationStatsDrawer', () => {
     expect(screen.getByText('Day 3 nudge')).toBeInTheDocument()
     expect(screen.getByText('tpl-welcome')).toBeInTheDocument()
 
-    // Step rates are shares of each step's tracked emails: 40/100 = 40.0%, 30/60 = 50.0%.
-    expect(screen.getByText('40.0%')).toBeInTheDocument()
-    expect(screen.getByText('50.0%')).toBeInTheDocument()
+    // Step rates are shares of each step's tracked emails: 40/100 = 40%, 30/60 = 50%, in the
+    // same rounding as the tiles above.
+    expect(screen.getByText('40%')).toBeInTheDocument()
+    expect(screen.getByText('50%')).toBeInTheDocument()
     // The second step is only partially tracked, so its base is spelled out.
     expect(screen.getByText('of 60 tracked')).toBeInTheDocument()
+  })
+
+  // One drawer used to show 13% on the tile and 12.5% on the same flow's table row
+  it('rounds a step rate the way the tiles do', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 840, total_delivered: 800, total_opened: 105, total_opens_tracked: 840 }),
+      steps: [
+        {
+          template_id: 'tpl-welcome',
+          template_name: 'Welcome email',
+          stats: sum({ total_sent: 840, total_delivered: 800, total_opened: 105, total_opens_tracked: 840 })
+        }
+      ]
+    }
+    renderDrawer()
+
+    await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
+    // 105 / 840 = 12.5%: the tile and the row both say 13%
+    expect(within(tileStatistic('Opens')).getByText('13%')).toBeInTheDocument()
+    const row = screen.getByText('Welcome email').closest('tr') as HTMLElement
+    expect(within(row).getByText('13%')).toBeInTheDocument()
+    expect(within(row).queryByText('12.5%')).not.toBeInTheDocument()
   })
 
   it('shows the empty state for a flow that has sent nothing', async () => {
@@ -149,11 +173,11 @@ describe('AutomationStatsDrawer', () => {
 
     await waitFor(() => expect(screen.getAllByText('tpl-welcome').length).toBeGreaterThan(0))
     for (const tile of ['Delivered', 'Bounced', 'Complaints']) {
-      expect(within(tileStatistic(tile)).queryByText('-')).not.toBeInTheDocument()
+      expect(within(tileStatistic(tile)).queryByText('–')).not.toBeInTheDocument()
     }
   })
 
-  it("shows '-' for provider-feedback tiles when no message has any feedback", async () => {
+  it("shows the no-data dash for provider-feedback tiles when no message has any feedback", async () => {
     state.statsResult = {
       automation_id: 'auto-1',
       stats: sum({ total_sent: 10 }),
@@ -170,7 +194,7 @@ describe('AutomationStatsDrawer', () => {
         .getAllByText(tile)
         .find((el) => el.closest('.ant-statistic')) as HTMLElement
       const statistic = label.closest('.ant-statistic') as HTMLElement
-      expect(within(statistic).getByText('-')).toBeInTheDocument()
+      expect(within(statistic).getByText('–')).toBeInTheDocument()
     }
   })
 
@@ -246,17 +270,17 @@ describe('AutomationStatsDrawer', () => {
     await waitFor(() => expect(screen.getByText('Welcome email')).toBeInTheDocument())
 
     // Tiles: feedback exists in scope (a bounce), so all three show numbers: Bounced
-    // its rate (2/10), and Delivered / Complaints a real zero, not "-".
+    // its rate (2/10), and Delivered / Complaints a real zero, not the no-data dash.
     expect(within(tileStatistic('Bounced')).getByText('20%')).toBeInTheDocument()
-    expect(within(tileStatistic('Delivered')).queryByText('-')).not.toBeInTheDocument()
-    expect(within(tileStatistic('Complaints')).queryByText('-')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Delivered')).queryByText('–')).not.toBeInTheDocument()
+    expect(within(tileStatistic('Complaints')).queryByText('–')).not.toBeInTheDocument()
 
     // Per step the same rule on that step's own messages: the bounced step shows
-    // its count, the quiet one keeps "-".
+    // its count, the quiet one keeps the no-data dash.
     const bouncedRow = screen.getByText('Welcome email').closest('tr') as HTMLElement
     const quietRow = screen.getByText('Day 3 nudge').closest('tr') as HTMLElement
     expect(within(bouncedRow).getByText('2')).toBeInTheDocument()
-    expect(within(quietRow).getByText('-')).toBeInTheDocument()
+    expect(within(quietRow).getByText('–')).toBeInTheDocument()
   })
 
   it('loads the per-link click table when a step row is expanded', async () => {

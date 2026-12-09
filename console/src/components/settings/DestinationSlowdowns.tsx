@@ -3,6 +3,7 @@ import { Button, Popconfirm, Tag } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import type { DestinationGroup, DestinationSlowdown } from '../../services/api/types'
 import { useDestinationGroupLabel } from './destinationThrottleHooks'
+import { formatDate } from '../../lib/format'
 
 interface DestinationSlowdownsListProps {
   /** Already filtered to the active ones: see useActiveSlowdowns. */
@@ -41,7 +42,7 @@ export function DestinationSlowdownsList({
     <div data-testid="destination-slowdowns">
       {slowdowns.map((slowdown) => {
         const percent = Math.round(slowdown.factor * 100)
-        const until = new Date(slowdown.until).toLocaleString()
+        const until = formatDate(slowdown.until)
         const label = groupLabel(slowdown.group)
         return (
           <div

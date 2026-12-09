@@ -17,6 +17,7 @@ import type { UserPermissions, Sender } from '../../services/api/workspace'
 import type { List } from '../../services/api/list'
 import type { Segment } from '../../services/api/segment'
 import type { Template } from '../../services/api/types'
+import { Count } from '../common/Count'
 
 const { Text } = Typography
 
@@ -152,7 +153,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
 
   const triggerDisplay = (automation: Automation) => {
     const event = automation.trigger?.event_kind
-    if (!event) return <span className="text-gray-400">{t`No trigger configured`}</span>
+    if (!event) return <span className="text-gray-500">{t`No trigger configured`}</span>
     let filter: string | undefined
     // A list trigger on the automation's own list is already shown in the List column.
     if (
@@ -342,7 +343,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 80,
       align: 'right',
       responsive: ['sm'],
-      render: (_: unknown, record: Automation) => record.stats?.enrolled ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.enrolled ?? 0} />
     },
     {
       title: t`Active`,
@@ -350,7 +351,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 70,
       align: 'right',
       responsive: ['lg'],
-      render: (_: unknown, record: Automation) => activeCount(record.stats)
+      render: (_: unknown, record: Automation) => <Count value={activeCount(record.stats)} />
     },
     {
       title: t`Completed`,
@@ -358,7 +359,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 100,
       align: 'right',
       responsive: ['xxl'],
-      render: (_: unknown, record: Automation) => record.stats?.completed ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.completed ?? 0} />
     },
     {
       // Contact journeys that failed, not failed message sends (the stats drawer
@@ -372,7 +373,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 130,
       align: 'right',
       responsive: ['xxl'],
-      render: (_: unknown, record: Automation) => record.stats?.failed ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.failed ?? 0} />
     },
     {
       title: t`Exited`,
@@ -380,7 +381,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       width: 70,
       align: 'right',
       responsive: ['xxl'],
-      render: (_: unknown, record: Automation) => record.stats?.exited ?? 0
+      render: (_: unknown, record: Automation) => <Count value={record.stats?.exited ?? 0} />
     },
     {
       title: t`Updated`,

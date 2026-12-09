@@ -138,6 +138,17 @@ describe('SuppressedTable', () => {
       expect(screen.getByText('Unsubscribed')).toBeInTheDocument()
     })
 
+    // The daily table above is in UTC and says so: this one used to print the browser's
+    // locale with seconds and no zone
+    it('prints the date in UTC, to the minute, under a header that says so', async () => {
+      renderTable()
+
+      await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+      const row = rowOf('hard@example.com')
+      expect(within(row).getByText('2026-12-06 09:00')).toBeInTheDocument()
+      expect(screen.getAllByText('Date (UTC)').length).toBeGreaterThan(0)
+    })
+
     it('says one list for an address on one list', async () => {
       renderTable()
 

@@ -1,4 +1,5 @@
 import type React from 'react'
+import dayjs from '../../lib/dayjs'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -939,7 +940,7 @@ describe('Integrations — active slowdowns', () => {
 
     const row = await screen.findByTestId('slowdown-gmail')
     expect(within(row).getByText('Gmail')).toBeInTheDocument()
-    expect(row).toHaveTextContent(`25% of the normal limit, until ${new Date(until).toLocaleString()}`)
+    expect(row).toHaveTextContent(`25% of the normal limit, until ${dayjs(until).format('YYYY-MM-DD HH:mm')}`)
     expect(within(row).getByText('UniOne reported throttling')).toBeInTheDocument()
   })
 

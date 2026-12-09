@@ -59,9 +59,9 @@ describe('MessageStatTiles per-metric feedback', () => {
   it('gates only the metrics the data and provider leave unavailable', async () => {
     renderTiles({ feedbackUnavailable: { delivered: true, bounced: false, complained: true } })
 
-    expect(within(tileStatistic('Delivered')).getByText('-')).toBeInTheDocument()
+    expect(within(tileStatistic('Delivered')).getByText('–')).toBeInTheDocument()
     expect(within(tileStatistic('Bounced')).getByText('0%')).toBeInTheDocument()
-    expect(within(tileStatistic('Complaints')).getByText('-')).toBeInTheDocument()
+    expect(within(tileStatistic('Complaints')).getByText('–')).toBeInTheDocument()
 
     // The unavailable tile explains itself without blaming SMTP, which may not be
     // the reason a flow lacks feedback.

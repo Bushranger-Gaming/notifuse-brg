@@ -141,6 +141,22 @@ describe('AutomationsTable', () => {
     expect(screen.getByText('Kanga News <news@kanga.example>')).toBeInTheDocument()
   })
 
+  // Counts are grouped and set in digits of equal width, so a column of them lines up and
+  // 12345 reads as 12,345 here as on every other table
+  it('groups the thousands of a count and sets it in tabular digits', () => {
+    renderTable({
+      automations: [
+        makeAutomation({
+          stats: { enrolled: 12345, completed: 9000, exited: 1, failed: 2 } as Automation['stats']
+        })
+      ]
+    })
+
+    const enrolled = screen.getByText((12345).toLocaleString())
+    expect(enrolled).toHaveClass('tabular-nums')
+    expect(screen.queryByText('12345')).not.toBeInTheDocument()
+  })
+
   it('opens a flow’s stats from a row action, whatever its status and without write permission', async () => {
     const onStats = vi.fn()
     renderTable({

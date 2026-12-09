@@ -14,6 +14,7 @@ import {
 import { ErrorAlert } from '../common/ErrorAlert'
 import { ReenableListsModal } from './ReenableListsModal'
 import { bouncedLists } from './bouncedLists'
+import { NO_DATA, formatDate } from '../../lib/format'
 
 // The tabs the backend's status filter selects: the suppressed rows are the
 // bounces and the complaints together, the unsubscribed ones their own tab.
@@ -133,8 +134,6 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
     )
   }
 
-  const formatDate = (date: string | undefined) => (date ? new Date(date).toLocaleString() : '—')
-
   // One list of an address, in the expanded row. Only a hard bounce can be re-enabled
   // by hand: a complaint is the recipient's own verdict and an unsubscribe their own
   // choice, so those rows get no button at all rather than a disabled one. Neither
@@ -164,7 +163,7 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
             : t`Only hard bounces can be re-enabled`
         }
       >
-        <span data-testid={`no-re-enable-list-${email}-${list.list_id}`}>—</span>
+        <span data-testid={`no-re-enable-list-${email}-${list.list_id}`}>{NO_DATA}</span>
       </Tooltip>
     )
 
@@ -186,14 +185,14 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       title: t`Reason`,
       dataIndex: 'reason',
       key: 'reason',
-      render: (reason: string | undefined) => reason || '—'
+      render: (reason: string | undefined) => reason || NO_DATA
     },
     {
-      title: t`Date`,
+      title: t`Date (UTC)`,
       dataIndex: 'date',
       key: 'date',
       width: 180,
-      render: formatDate
+      render: (date: string | undefined) => formatDate(date, { utc: true })
     },
     ...(status === 'suppressed'
       ? [
@@ -233,14 +232,14 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
       dataIndex: 'reason',
       key: 'reason',
       ellipsis: true,
-      render: (reason: string | undefined) => reason || '—'
+      render: (reason: string | undefined) => reason || NO_DATA
     },
     {
-      title: t`Date`,
+      title: t`Date (UTC)`,
       dataIndex: 'date',
       key: 'date',
       width: 180,
-      render: formatDate
+      render: (date: string | undefined) => formatDate(date, { utc: true })
     },
     {
       title: t`Actions`,
@@ -268,7 +267,7 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
                 : t`Only hard bounces can be re-enabled`
             }
           >
-            <span data-testid={`no-re-enable-${record.email}`}>—</span>
+            <span data-testid={`no-re-enable-${record.email}`}>{NO_DATA}</span>
           </Tooltip>
         )
       }

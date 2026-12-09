@@ -91,7 +91,7 @@ describe('DeliverabilityPage', () => {
 
     await waitFor(() => expect(screen.getByText('2026-12-07')).toBeInTheDocument())
     // Rates are derived client-side from the counts, each beside its count in one cell.
-    expect(cellText('90 · 90.0%')).toBeInTheDocument()
+    expect(cellText('90 · 90%')).toBeInTheDocument()
     // (this day's 5% hard bounces and 2% complaints are over their limits, and say so)
     expect(cellText('5 · 5.0%Elevated')).toBeInTheDocument()
     expect(cellText('3 · 3.0%')).toBeInTheDocument()
@@ -120,7 +120,7 @@ describe('DeliverabilityPage', () => {
     ])
   })
 
-  it('shows a dash instead of a rate for a day that sent nothing', async () => {
+  it('shows the no-data dash instead of a rate for a day that sent nothing', async () => {
     vi.mocked(getDailyStats).mockResolvedValue({
       days: [{ date: '2026-12-06', sent: 0, delivered: 0, bounce_hard: 0, bounce_soft: 0, complaint: 0 }]
     })
@@ -128,7 +128,7 @@ describe('DeliverabilityPage', () => {
 
     await waitFor(() => expect(screen.getByText('2026-12-06')).toBeInTheDocument())
     // Delivered, hard bounces, soft bounces and complaints
-    expect(cellsWithText('0 · —')).toHaveLength(4)
+    expect(cellsWithText('0 · –')).toHaveLength(4)
   })
 
   // The one risky figure per day is marked with a word as well as a colour

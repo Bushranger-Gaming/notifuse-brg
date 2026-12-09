@@ -19,15 +19,10 @@ import {
   type RateLevel
 } from '../components/deliverability/rateLevels'
 import { ErrorAlert } from '../components/common/ErrorAlert'
+import { Count } from '../components/common/Count'
+import { formatRate } from '../lib/format'
 
 const { Text } = Typography
-
-// The rate a day's outcome is shown as, or an em dash when it sent nothing:
-// a rate over zero would read as a percentage of an unknown denominator.
-function rate(part: number, whole: number): string {
-  if (whole <= 0) return '—'
-  return ((part / whole) * 100).toFixed(1) + '%'
-}
 
 /** Formats a day's numbers for the table. */
 function dayRow(day: DeliverabilityDay) {
@@ -36,13 +31,13 @@ function dayRow(day: DeliverabilityDay) {
     date: day.date,
     sent: day.sent,
     delivered: day.delivered,
-    deliveredRate: rate(day.delivered, day.sent),
+    deliveredRate: formatRate(day.delivered, day.sent),
     bounceHard: day.bounce_hard,
-    bounceHardRate: rate(day.bounce_hard, day.sent),
+    bounceHardRate: formatRate(day.bounce_hard, day.sent),
     bounceSoft: day.bounce_soft,
-    bounceSoftRate: rate(day.bounce_soft, day.sent),
+    bounceSoftRate: formatRate(day.bounce_soft, day.sent),
     complaint: day.complaint,
-    complaintRate: rate(day.complaint, day.sent),
+    complaintRate: formatRate(day.complaint, day.sent),
     bounceHardLevel: hardBounceLevel(day.bounce_hard, day.sent),
     complaintLevel: complaintLevel(day.complaint, day.sent)
   }
@@ -98,9 +93,9 @@ export function DeliverabilityPage() {
   // counts and rates forced a sideways scroll at the width this card gets. A rate over
   // its limit also carries a word, so the warning never rests on colour alone.
   const countWithRate = (count: number, share: string, level: RateLevel = 'ok') => (
-    <span className="tabular-nums">
-      {count}
-      <span className="text-xs text-gray-500">{` · ${share}`}</span>
+    <span>
+      <Count value={count} />
+      <span className="text-xs text-gray-500 tabular-nums">{` · ${share}`}</span>
       {level !== 'ok' && (
         <Tag className="ml-2 mr-0" color={level === 'high' ? 'red' : 'orange'}>
           {level === 'high' ? t`High` : t`Elevated`}

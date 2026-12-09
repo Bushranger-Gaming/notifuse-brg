@@ -3,6 +3,8 @@ import { useLingui } from '@lingui/react/macro'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCopy, faCircleQuestion } from '@fortawesome/free-regular-svg-icons'
 import type { LinkClickStats } from '../../services/api/messages_history'
+import { formatRate } from '../../lib/format'
+import { Count } from './Count'
 
 // Single sequential hue for the magnitude bars — the brand primary at reduced opacity
 // (a solid primary reads too bright as a full bar), over a lighter tint of it as the track.
@@ -17,14 +19,6 @@ interface LinkClicksTableProps {
   recipients?: number
   // Empty-state text, worded for the source (a broadcast variation, a flow step).
   emptyText: string
-}
-
-// Percentage formatter mirroring MessageStatTiles' getRate so per-link and aggregate
-// rates round the same way.
-const formatRate = (numerator: number, denominator: number) => {
-  if (!denominator) return '-'
-  const pct = (numerator / denominator) * 100
-  return pct === 0 || pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`
 }
 
 /**
@@ -122,8 +116,8 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
                     }}
                   />
                 </div>
-                <span className="tabular-nums text-right" style={{ minWidth: 40 }}>
-                  {value.toLocaleString()}
+                <span className="text-right" style={{ minWidth: 40 }}>
+                  <Count value={value} />
                 </span>
               </div>
             )
@@ -155,7 +149,9 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
             align: 'right' as const,
             sorter: (a: LinkClickStats, b: LinkClickStats) => a.total_clicks - b.total_clicks,
             render: (value: number) => (
-              <span className="tabular-nums text-gray-500">{value.toLocaleString()}</span>
+              <span className="text-gray-500">
+                <Count value={value} />
+              </span>
             )
           }
         ]}
@@ -166,7 +162,7 @@ export function LinkClicksTable({ linkStats, isLoading = false, recipients = 0, 
         locale={{ emptyText }}
       />
       {linkStats.length >= 200 && (
-        <div className="text-xs text-gray-400 mt-1">
+        <div className="text-xs text-gray-500 mt-1">
           {t`Showing the top 200 links by unique clicks.`}
         </div>
       )}
