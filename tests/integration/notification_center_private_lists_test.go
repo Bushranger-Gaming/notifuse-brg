@@ -20,11 +20,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestNotificationCenterPrivateListsAsDelivered checks what the signature in a contact's
-// email lets the notification center do with private lists. The workspace decides who is
+// TestNotificationCenterPrivateListsAsDelivered checks what the credentials in a contact's
+// email let the notification center do with private lists. The workspace decides who is
 // on a private list, so a contact can see and leave the private lists they are on, but
-// never join one, nor rejoin one they left. The signature comes from an email Mailpit
-// received, and every request is the one the notification center sends.
+// never join one, nor rejoin one they left. That is what the preferences link's signature
+// (the email HMAC, in the "Manage preferences" link) allows; the unsubscribe link carries
+// only a token for its own list, which sees and changes nothing else. Both credentials come
+// from an email Mailpit received, and every request is the one the notification center sends.
 func TestNotificationCenterPrivateListsAsDelivered(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
@@ -84,9 +86,9 @@ func TestNotificationCenterPrivateListsAsDelivered(t *testing.T) {
 	}
 	onList(t, newsletter.ID, domain.ContactListStatusActive)
 
-	template1, err := factory.CreateTemplate(workspace.ID)
+	template1, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateEmailContent(linksTemplateContent))
 	require.NoError(t, err)
-	template2, err := factory.CreateTemplate(workspace.ID)
+	template2, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateEmailContent(linksTemplateContent))
 	require.NoError(t, err)
 	broadcast, err := factory.CreateBroadcast(workspace.ID,
 		testutil.WithBroadcastABTesting([]string{template1.ID, template2.ID}),
@@ -104,17 +106,23 @@ func TestNotificationCenterPrivateListsAsDelivered(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, "send broadcast: %s", sendBody)
 	newsletterEmail, err := waitForEmailAndGetMessage(t, email, 20*time.Second)
 	require.NoError(t, err, "the newsletter should reach Mailpit")
+	// The unsubscribe link (the List-Unsubscribe header's URL) holds the newsletter's token; the
+	// preferences link holds the email HMAC of the contact's whole page
 	signed := listUnsubscribeURL(t, newsletterEmail).Query()
+	require.NotEmpty(t, signed.Get("ut"))
+	require.Empty(t, signed.Get("email_hmac"), "the unsubscribe link holds no credential for the other lists")
+	preferencesLink := openDeliveredLink(t, newsletterEmail, "Manage preferences")
+	require.NotEmpty(t, preferencesLink.Get("email_hmac"))
 
 	httpClient := &http.Client{Timeout: 10 * time.Second}
 
 	// The notification center's requests (notification_center/src/api), built from the
-	// signed link's parameters
+	// preferences link's parameters
 	subscribe := func(t *testing.T, listID string) (int, string) {
 		t.Helper()
 		payload, err := json.Marshal(map[string]interface{}{
-			"workspace_id": signed.Get("wid"),
-			"contact":      map[string]interface{}{"id": "", "email": signed.Get("email"), "email_hmac": signed.Get("email_hmac")},
+			"workspace_id": preferencesLink.Get("wid"),
+			"contact":      map[string]interface{}{"id": "", "email": preferencesLink.Get("email"), "email_hmac": preferencesLink.Get("email_hmac")},
 			"list_ids":     []string{listID},
 		})
 		require.NoError(t, err)
@@ -127,9 +135,9 @@ func TestNotificationCenterPrivateListsAsDelivered(t *testing.T) {
 	unsubscribe := func(t *testing.T, listID string) {
 		t.Helper()
 		payload, err := json.Marshal(map[string]interface{}{
-			"wid":        signed.Get("wid"),
-			"email":      signed.Get("email"),
-			"email_hmac": signed.Get("email_hmac"),
+			"wid":        preferencesLink.Get("wid"),
+			"email":      preferencesLink.Get("email"),
+			"email_hmac": preferencesLink.Get("email_hmac"),
 			"lids":       []string{listID},
 			"mid":        signed.Get("mid"),
 		})
@@ -145,9 +153,9 @@ func TestNotificationCenterPrivateListsAsDelivered(t *testing.T) {
 	shownLists := func(t *testing.T) []string {
 		t.Helper()
 		query := url.Values{
-			"workspace_id": {signed.Get("wid")},
-			"email":        {signed.Get("email")},
-			"email_hmac":   {signed.Get("email_hmac")},
+			"workspace_id": {preferencesLink.Get("wid")},
+			"email":        {preferencesLink.Get("email")},
+			"email_hmac":   {preferencesLink.Get("email_hmac")},
 		}
 		resp, err := httpClient.Get(serverURL + "/preferences?" + query.Encode())
 		require.NoError(t, err)
@@ -250,5 +258,54 @@ func TestNotificationCenterPrivateListsAsDelivered(t *testing.T) {
 
 		// The removed row keeps its "active" status
 		assert.NotContains(t, shownLists(t), other.ID)
+	})
+
+	// The unsubscribe link's token is for the newsletter only. Held by someone else, or
+	// edited, it neither shows nor changes a private list the contact is on.
+	t.Run("the unsubscribe link's token reaches the newsletter only, never a private list", func(t *testing.T) {
+		private, err := factory.CreateList(workspace.ID)
+		require.NoError(t, err)
+		onList(t, private.ID, domain.ContactListStatusActive)
+		token := signed.Get("ut")
+
+		// Leaving the private list with the newsletter's token is refused
+		payload, err := json.Marshal(map[string]interface{}{
+			"wid": signed.Get("wid"), "email": signed.Get("email"), "ut": token,
+			"lids": []string{private.ID}, "mid": signed.Get("mid"),
+		})
+		require.NoError(t, err)
+		resp, err := httpClient.Post(serverURL+"/unsubscribe", "application/json", bytes.NewReader(payload))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+		assert.Equal(t, string(domain.ContactListStatusActive), statusOf(t, email, private.ID))
+
+		// The token is no credential for /subscribe, whatever list it is offered for
+		badSubscribe, err := json.Marshal(map[string]interface{}{
+			"workspace_id": signed.Get("wid"),
+			"contact":      map[string]interface{}{"id": "", "email": signed.Get("email"), "email_hmac": token},
+			"list_ids":     []string{newsletter.ID},
+		})
+		require.NoError(t, err)
+		resp, err = httpClient.Post(serverURL+"/subscribe", "application/json", bytes.NewReader(badSubscribe))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.NotEqual(t, http.StatusOK, resp.StatusCode, "a token is not an email HMAC")
+
+		// The preferences page opened with the token holds the newsletter and no other list
+		query := url.Values{
+			"workspace_id": {signed.Get("wid")},
+			"email":        {signed.Get("email")},
+			"ut":           {token},
+			"lid":          {newsletter.ID},
+			"action":       {"unsubscribe"},
+		}
+		resp, err = httpClient.Get(serverURL + "/preferences?" + query.Encode())
+		require.NoError(t, err)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, "preferences: %s", body)
+		assert.Contains(t, string(body), newsletter.ID)
+		assert.NotContains(t, string(body), private.ID, "a private list the contact is on is not shown to a one-list token")
 	})
 }

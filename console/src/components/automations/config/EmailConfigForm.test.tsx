@@ -646,3 +646,82 @@ describe('EmailConfigForm sender pool', () => {
     })
   })
 })
+
+describe('EmailConfigForm high priority', () => {
+  const HELP =
+    'Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails.'
+  const prioritySwitch = () => screen.getByRole('switch')
+
+  it('offers a "High priority" switch with its help text, off for a step that has no priority', () => {
+    renderForm({ template_id: 'tmpl1' })
+
+    expect(screen.getByText('High priority')).toBeInTheDocument()
+    expect(screen.getByText(HELP)).toBeInTheDocument()
+    expect(prioritySwitch()).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('shows the switch on for a step stored as high', () => {
+    renderForm({ template_id: 'tmpl1', priority: 'high' })
+    expect(prioritySwitch()).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('shows the switch off for a step stored as normal', () => {
+    renderForm({ template_id: 'tmpl1', priority: 'normal' })
+
+    expect(prioritySwitch()).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('saves "high" in the node config when the switch is turned on, keeping the rest of the config', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      integration_id: 'int-other',
+      sender_id: 'sender-ops',
+      description: 'Welcome - day 1'
+    })
+
+    await userEvent.click(prioritySwitch())
+
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      integration_id: 'int-other',
+      sender_id: 'sender-ops',
+      description: 'Welcome - day 1',
+      priority: 'high'
+    })
+  })
+
+  it('takes the key out of the node config when the switch is turned off', async () => {
+    const onChange = renderForm({ template_id: 'tmpl1', sender_id: 'sender-news', priority: 'high' })
+
+    await userEvent.click(prioritySwitch())
+
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect('priority' in lastConfig(onChange)).toBe(false)
+    expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1', sender_id: 'sender-news' })
+  })
+
+  it('turns a stored "normal" into "high" when the switch is turned on', async () => {
+    const onChange = renderForm({ template_id: 'tmpl1', priority: 'normal' })
+
+    await userEvent.click(prioritySwitch())
+
+    expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1', priority: 'high' })
+  })
+
+  it('is there when the workspace has no email integration, where the integration and sender fields are not', () => {
+    renderForm({ template_id: 'tmpl1' }, workspaceWith({ integrations: undefined }))
+
+    expect(screen.queryByText('Email Integration')).not.toBeInTheDocument()
+    expect(screen.getByText('High priority')).toBeInTheDocument()
+    expect(prioritySwitch()).toBeInTheDocument()
+  })
+
+  it('keeps the priority when the integration or the sender changes', async () => {
+    const onChange = renderForm({ template_id: 'tmpl1', priority: 'high' })
+
+    await choose('Sender', 'News <news@example.com>')
+
+    expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1', sender_id: 'sender-news', priority: 'high' })
+  })
+})

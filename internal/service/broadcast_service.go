@@ -1235,6 +1235,16 @@ func (s *BroadcastService) RetryFailedRecipients(ctx context.Context, request *d
 			continue
 		}
 		routes[i].TargetIntegrationID = target
+		// The rows take the target's provider kind and rate limit with it
+		if targetIntegration := workspace.GetIntegrationByID(target); targetIntegration != nil {
+			routes[i].TargetProviderKind = targetIntegration.EmailProvider.Kind
+			routes[i].TargetRateLimitPerMinute = targetIntegration.EmailProvider.RateLimitPerMinute
+			// Rows that name a sender take the target's sender at their From, which has another
+			// id when the integration was split off through the console
+			if route.SenderID != "" || route.ResolvedSenderID != "" {
+				routes[i].TargetSenderID = targetIntegration.EmailProvider.SenderIDForAddress(route.FromAddress, route.SenderID, route.ResolvedSenderID)
+			}
+		}
 	}
 
 	requeued, err := s.emailQueueRepo.ResetTerminallyFailedBySource(ctx, request.WorkspaceID, domain.EmailQueueSourceBroadcast, request.ID, routes)

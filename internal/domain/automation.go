@@ -492,6 +492,14 @@ func (n *AutomationNode) Validate() error {
 		}
 	}
 
+	// A priority an email step cannot be queued with is refused when the flow is saved,
+	// rather than failing the step for every contact that reaches it.
+	if n.Type == NodeTypeEmail {
+		if err := validateEmailNodeDraft(n.Config); err != nil {
+			return err
+		}
+	}
+
 	// Same for novu_message: a value that can never be sent is refused when the flow is
 	// saved, a workflow not picked yet is left to runtime.
 	if n.Type == NodeTypeNovuMessage {
@@ -713,6 +721,12 @@ func (c DelayNodeConfig) Validate() error {
 	}
 }
 
+// The values of an email node's priority. A node that sets none is normal.
+const (
+	EmailNodePriorityNormal = "normal"
+	EmailNodePriorityHigh   = "high"
+)
+
 // EmailNodeConfig configures an email node
 type EmailNodeConfig struct {
 	NodeConfigDescription
@@ -726,6 +740,9 @@ type EmailNodeConfig struct {
 	SenderPool      *SenderPool `json:"sender_pool,omitempty"`
 	SubjectOverride *string     `json:"subject_override,omitempty"`
 	FromOverride    *string     `json:"from_override,omitempty"`
+	// Priority is "high" for a step whose emails go ahead of broadcasts and of the other
+	// automation emails waiting in the queue. Absent or "normal" queues them as before.
+	Priority string `json:"priority,omitempty"`
 }
 
 // Validate validates the email node config
@@ -738,7 +755,51 @@ func (c EmailNodeConfig) Validate() error {
 			return err
 		}
 	}
+	if c.Priority != "" {
+		if err := validateEmailNodePriority(c.Priority); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// QueuePriority is the priority the emails of this step are queued with.
+func (c EmailNodeConfig) QueuePriority() int {
+	if c.Priority == EmailNodePriorityHigh {
+		return EmailQueuePriorityHigh
+	}
+	return EmailQueuePriorityMarketing
+}
+
+func validateEmailNodePriority(priority string) error {
+	switch priority {
+	case EmailNodePriorityNormal, EmailNodePriorityHigh:
+		return nil
+	default:
+		return fmt.Errorf("invalid email node priority: %q (must be %s or %s, or left out)", priority, EmailNodePriorityNormal, EmailNodePriorityHigh)
+	}
+}
+
+// validateEmailNodeDraft is the save-time check of an email node's config bag: a priority
+// that is present must be "high" or "normal"; nothing is required, so a node still being
+// set up stays savable. The bag is read as the node executor reads it (a JSON round trip
+// into EmailNodeConfig, which matches keys whatever their case), so that a key spelled
+// "PRIORITY" is checked as the priority it is sent with. A null or missing key is absent.
+func validateEmailNodeDraft(config map[string]interface{}) error {
+	data, err := json.Marshal(config)
+	if err != nil {
+		return fmt.Errorf("invalid email node config: %w", err)
+	}
+	var probe struct {
+		Priority *string `json:"priority"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return fmt.Errorf("invalid email node priority: must be a string, %s or %s", EmailNodePriorityNormal, EmailNodePriorityHigh)
+	}
+	if probe.Priority == nil {
+		return nil
+	}
+	return validateEmailNodePriority(*probe.Priority)
 }
 
 // BranchPath represents a branch path in a branch node

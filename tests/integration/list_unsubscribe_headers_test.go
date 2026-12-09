@@ -154,7 +154,16 @@ func TestListUnsubscribeHeaders(t *testing.T) {
 		assert.Equal(t, "/unsubscribe-oneclick", u.Path)
 		assert.Equal(t, email, u.Query().Get("email"))
 		assert.Equal(t, listID, u.Query().Get("lids"))
-		assert.NotEmpty(t, u.Query().Get("email_hmac"), "the endpoint authorizes the unsubscribe with this HMAC")
+		// The credential is the list-scoped token, valid for this address and this list only. The
+		// email HMAC would open the contact's whole preferences page and every list, so the email
+		// must not carry it.
+		ut := u.Query().Get("ut")
+		assert.NotEmpty(t, ut, "the endpoint authorizes the unsubscribe with the list-scoped token")
+		assert.True(t, domain.VerifyUnsubscribeToken(workspace.Settings.SecretKey, email, listID, ut),
+			"the token is the one minted for this address and list")
+		assert.False(t, domain.VerifyUnsubscribeToken(workspace.Settings.SecretKey, email, "another-list", ut),
+			"and for no other list")
+		assert.Empty(t, u.Query().Get("email_hmac"), "the header carries no credential that opens the other lists")
 
 		listUnsubscribePost := msg.Headers["List-Unsubscribe-Post"]
 		require.NotEmpty(t, listUnsubscribePost, "Email should have List-Unsubscribe-Post header")

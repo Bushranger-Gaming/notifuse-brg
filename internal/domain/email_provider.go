@@ -214,6 +214,28 @@ func (e *EmailProvider) HasSenderEmail(email string) bool {
 	return false
 }
 
+// SenderIDForAddress returns the id of the sender that has this address, however it is cased,
+// preferring a sender whose id is one of preferred; "" when no sender has the address. A queued
+// email that moves to the provider that owns its From takes this id as its sender, so that the
+// sender it names is one the provider has.
+func (e *EmailProvider) SenderIDForAddress(address string, preferred ...string) string {
+	found := ""
+	for i := range e.Senders {
+		if !strings.EqualFold(e.Senders[i].Email, address) {
+			continue
+		}
+		for _, id := range preferred {
+			if id != "" && e.Senders[i].ID == id {
+				return id
+			}
+		}
+		if found == "" {
+			found = e.Senders[i].ID
+		}
+	}
+	return found
+}
+
 // ErrSenderNotFound is returned when a sender chosen on purpose does not exist on the email provider
 var ErrSenderNotFound = errors.New("sender not found")
 

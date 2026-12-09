@@ -1,5 +1,5 @@
 import React from 'react'
-import { Form, Select } from 'antd'
+import { Form, Select, Switch } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import TemplateSelectorInput from '../../templates/TemplateSelectorInput'
 import { emailProviders } from '../../integrations/EmailProviders'
@@ -79,6 +79,18 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
       onChange(next)
     } else {
       onChange({ ...next, integration_id: value })
+    }
+  }
+
+  // "Normal" is no key at all, as for a step that never had the setting: the stored config
+  // stays free of a value that means the default.
+  const handlePriorityChange = (high: boolean) => {
+    if (high) {
+      onChange({ ...config, priority: 'high' })
+    } else {
+      const { priority, ...rest } = config
+      void priority
+      onChange(rest)
     }
   }
 
@@ -181,6 +193,13 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
           </Form.Item>
         </>
       )}
+
+      <Form.Item
+        label={t`High priority`}
+        extra={t`Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails.`}
+      >
+        <Switch checked={config.priority === 'high'} onChange={handlePriorityChange} />
+      </Form.Item>
     </Form>
   )
 }
