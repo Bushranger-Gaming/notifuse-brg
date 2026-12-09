@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [46.1] - 2026-12-09
+
+- **Feature**: An automation email step can be marked high priority, with `"priority": "high"` in the step's config (absent or `"normal"` is the step as it was; any other value is refused when the automation is saved, and no migration is needed). Its emails are queued with priority 3 instead of 5. The worker already takes the lowest priority number first within an integration, oldest first within a priority, so a welcome or verification email from such a step goes ahead of every broadcast and automation email waiting in the queue, instead of behind a campaign's backlog. It works with the destination throttle as any row does: a high priority email whose destination group has no place left stays queued, uncounted as an attempt, and does not hold back the other groups; it is the first of its group when the window opens. Broadcasts are unchanged, and a steady stream of high priority emails goes ahead of the rest for as long as it lasts.
+
+- **Feature**: The automation email step form gains a "High priority" switch, and a step that has it shows a "High priority" tag on the canvas.
+
 ## [46.0] - 2026-12-09
 
 - **Feature**: Broadcasts and lists gain a category (one optional grouping, up to 64 characters) and tags (up to 20 lowercase labels of up to 32 characters each, trimmed and deduplicated); templates and transactional notifications gain tags. They are set through each entity's create and update endpoints — an update that names neither keeps the stored values, and a template save that omits tags keeps them on the new version. `broadcasts.list` gains the filters `category` (exact; `__none__` selects broadcasts without one), `tags` (match any) and `sender` (the sender a variation effectively sends from: its override, else its template's), its search now also matches the subjects of the templates the variations send, and it answers `categories` and `tags` aggregates alongside the rows. `transactional.list` gains a `tags` filter (match any). Tag filters ignore case and surrounding spaces. A category or tag list outside those limits is refused with a 400 on every create and update endpoint. The categories and tags are the operators' own filing: the notification center's preferences response, which lists the public lists to the contact, never carries them.
