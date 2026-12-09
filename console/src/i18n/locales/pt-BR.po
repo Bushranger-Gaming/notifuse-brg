@@ -1532,7 +1532,7 @@ msgstr "Aplica-se a cada workspace que não definiu a própria retenção e às 
 #~ msgid "Applies to the senders of this integration: broadcasts and automation emails sent from one of them go at up to this rate, each integration at its own. Keep it at or below your provider's sending limit, minus your transactional traffic."
 #~ msgstr "Aplica-se aos remetentes desta integração: broadcasts e emails de automação enviados por um deles saem até esta taxa, cada integração com a sua. Mantenha-a igual ou abaixo do limite de envio do seu provedor, menos o seu tráfego transacional."
 
-#: src/components/messages/MessageHistoryTab.tsx:535
+#: src/components/messages/MessageHistoryTab.tsx:540
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:244
 #: src/components/settings/SendingRulesSettings.tsx:209
 #: src/components/web_analytics/explore/MinSessionsInput.tsx:47
@@ -2304,9 +2304,9 @@ msgstr "Tipo de Retorno"
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
 #: src/components/deliverability/SuppressedTable.tsx:152
 #: src/components/lists/ListStats.tsx:134
-#: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
-#: src/components/messages/MessageHistoryTable.tsx:360
+#: src/components/messages/MessageHistoryTab.tsx:174
+#: src/components/messages/MessageHistoryTable.tsx:378
 #: src/pages/ContactsPage.tsx:431
 #: src/pages/TransactionalNotificationsPage.tsx:262
 msgid "Bounced"
@@ -2369,8 +2369,8 @@ msgstr "Breve resumo exibido em listagens e pre-visualizacoes de postagens"
 msgid "broadcast"
 msgstr "broadcast"
 
-#: src/components/messages/MessageHistoryTable.tsx:149
-#: src/components/messages/MessageHistoryTable.tsx:247
+#: src/components/messages/MessageHistoryTable.tsx:167
+#: src/components/messages/MessageHistoryTable.tsx:265
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:63
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:123
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:126
@@ -2417,7 +2417,7 @@ msgstr "Envio do broadcast \"{0}\" iniciado"
 msgid "Broadcast created successfully"
 msgstr "Broadcast criado com sucesso"
 
-#: src/components/messages/MessageHistoryTab.tsx:227
+#: src/components/messages/MessageHistoryTab.tsx:232
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:109
 msgid "Broadcast ID"
 msgstr "ID do Broadcast"
@@ -2838,7 +2838,7 @@ msgstr "Alterações"
 msgid "Changing your domain"
 msgstr "Alterar seu domínio"
 
-#: src/components/messages/MessageHistoryTab.tsx:215
+#: src/components/messages/MessageHistoryTab.tsx:220
 #: src/components/web_analytics/explore/BreakdownModal.tsx:63
 #: src/components/web_analytics/explore/DimensionSelector.tsx:97
 #: src/components/web_analytics/FilterBuilder.tsx:55
@@ -2908,7 +2908,7 @@ msgstr "Nível de cidade (precisão de ~1km)"
 #: src/components/contacts/InlineEditableField.tsx:308
 #: src/components/email_builder/ui/ImportFontInput.tsx:169
 #: src/components/filters/Filter.tsx:193
-#: src/components/messages/MessageHistoryTab.tsx:540
+#: src/components/messages/MessageHistoryTab.tsx:545
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:248
 #: src/components/settings/DestinationSlowdowns.tsx:68
 #: src/components/settings/DestinationSlowdowns.tsx:78
@@ -2921,7 +2921,7 @@ msgstr "Limpar"
 msgid "Clear {label} slowdown"
 msgstr "Limpar a redução de velocidade de {label}"
 
-#: src/components/messages/MessageHistoryTab.tsx:578
+#: src/components/messages/MessageHistoryTab.tsx:583
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:268
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:333
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:353
@@ -2995,9 +2995,9 @@ msgid "clicked"
 msgstr "clicou"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:100
-#: src/components/messages/MessageHistoryTab.tsx:151
-#: src/components/messages/MessageHistoryTab.tsx:153
-#: src/components/messages/MessageHistoryTable.tsx:352
+#: src/components/messages/MessageHistoryTab.tsx:156
+#: src/components/messages/MessageHistoryTab.tsx:158
+#: src/components/messages/MessageHistoryTable.tsx:370
 msgid "Clicked"
 msgstr "Clicado"
 
@@ -3203,9 +3203,9 @@ msgstr "Reclamou do email"
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
 #: src/components/deliverability/SuppressedTable.tsx:154
-#: src/components/messages/MessageHistoryTab.tsx:180
-#: src/components/messages/MessageHistoryTab.tsx:182
-#: src/components/messages/MessageHistoryTable.tsx:368
+#: src/components/messages/MessageHistoryTab.tsx:185
+#: src/components/messages/MessageHistoryTab.tsx:187
+#: src/components/messages/MessageHistoryTable.tsx:386
 #: src/pages/ContactsPage.tsx:432
 msgid "Complained"
 msgstr "Reclamado"
@@ -3463,9 +3463,9 @@ msgstr "Contato excluído com sucesso"
 msgid "Contact Details"
 msgstr "Detalhes do Contato"
 
-#: src/components/messages/MessageHistoryTab.tsx:222
-#: src/components/messages/MessageHistoryTable.tsx:147
-#: src/components/messages/MessageHistoryTable.tsx:414
+#: src/components/messages/MessageHistoryTab.tsx:227
+#: src/components/messages/MessageHistoryTable.tsx:163
+#: src/components/messages/MessageHistoryTable.tsx:432
 msgid "Contact Email"
 msgstr "Email do Contato"
 
@@ -4025,8 +4025,8 @@ msgid "Created"
 msgstr "Criado"
 
 #: src/components/contacts/ContactDetailsDrawer.tsx:691
-#: src/components/messages/MessageHistoryTable.tsx:153
-#: src/components/messages/MessageHistoryTable.tsx:402
+#: src/components/messages/MessageHistoryTable.tsx:171
+#: src/components/messages/MessageHistoryTable.tsx:420
 #: src/pages/ContactsPage.tsx:483
 #: src/pages/ContactsPage.tsx:830
 msgid "Created At"
@@ -4880,9 +4880,9 @@ msgstr "entregue"
 #: src/components/analytics/EmailMetricsChart.tsx:280
 #: src/components/analytics/EmailMetricsChart.tsx:361
 #: src/components/common/MessageStatTiles.tsx:178
-#: src/components/messages/MessageHistoryTab.tsx:112
-#: src/components/messages/MessageHistoryTab.tsx:114
-#: src/components/messages/MessageHistoryTable.tsx:328
+#: src/components/messages/MessageHistoryTab.tsx:117
+#: src/components/messages/MessageHistoryTab.tsx:119
+#: src/components/messages/MessageHistoryTable.tsx:346
 #: src/components/settings/WebhookCard.tsx:391
 #: src/components/timeline/ContactTimeline.tsx:714
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
@@ -5550,7 +5550,7 @@ msgstr "email"
 #: src/components/contacts/ExportContactsModal.tsx:55
 #: src/components/deliverability/SuppressedTable.tsx:247
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
-#: src/components/messages/MessageHistoryTab.tsx:217
+#: src/components/messages/MessageHistoryTab.tsx:222
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
 #: src/components/settings/Integrations.tsx:2860
 #: src/components/settings/WorkspaceMembers.tsx:88
@@ -6111,8 +6111,8 @@ msgstr "é igual a"
 #: src/components/analytics/FailedMessagesTable.tsx:68
 #: src/components/analytics/NewContactsTable.tsx:208
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:970
-#: src/components/messages/MessageHistoryTable.tsx:152
-#: src/components/messages/MessageHistoryTable.tsx:384
+#: src/components/messages/MessageHistoryTable.tsx:170
+#: src/components/messages/MessageHistoryTable.tsx:402
 #: src/pages/BroadcastsPage.tsx:608
 msgid "Error"
 msgstr "Erro"
@@ -6121,7 +6121,7 @@ msgstr "Erro"
 #~ msgid "Error loading automations"
 #~ msgstr "Erro ao carregar automações"
 
-#: src/components/messages/MessageHistoryTab.tsx:590
+#: src/components/messages/MessageHistoryTab.tsx:595
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:497
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:448
 #: src/pages/TransactionalNotificationsPage.tsx:454
@@ -6198,8 +6198,8 @@ msgstr "Tipo de Evento"
 msgid "Event Types"
 msgstr "Tipos de Evento"
 
-#: src/components/messages/MessageHistoryTable.tsx:151
-#: src/components/messages/MessageHistoryTable.tsx:311
+#: src/components/messages/MessageHistoryTable.tsx:169
+#: src/components/messages/MessageHistoryTable.tsx:329
 msgid "Events"
 msgstr "Eventos"
 
@@ -6372,9 +6372,9 @@ msgstr "Exportando todos os contatos"
 #: src/components/contacts/ContactDetailsDrawer.tsx:458
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:90
 #: src/components/contacts/ExportContactsModal.tsx:58
-#: src/components/messages/MessageHistoryTab.tsx:224
-#: src/components/messages/MessageHistoryTable.tsx:145
-#: src/components/messages/MessageHistoryTable.tsx:172
+#: src/components/messages/MessageHistoryTab.tsx:229
+#: src/components/messages/MessageHistoryTable.tsx:161
+#: src/components/messages/MessageHistoryTable.tsx:190
 #: src/pages/ContactsPage.tsx:406
 msgid "External ID"
 msgstr "ID Externo"
@@ -6400,9 +6400,9 @@ msgstr "falhou"
 #: src/components/contacts/BulkActionProgressModal.tsx:146
 #: src/components/contacts/BulkUpdateDrawer.tsx:695
 #: src/components/contacts/BulkUpdateDrawer.tsx:734
-#: src/components/messages/MessageHistoryTab.tsx:125
-#: src/components/messages/MessageHistoryTab.tsx:127
-#: src/components/messages/MessageHistoryTable.tsx:336
+#: src/components/messages/MessageHistoryTab.tsx:130
+#: src/components/messages/MessageHistoryTab.tsx:132
+#: src/components/messages/MessageHistoryTable.tsx:354
 #: src/components/settings/WebhookCard.tsx:394
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:89
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:257
@@ -7085,7 +7085,7 @@ msgstr "Condições do Filtro"
 msgid "Filter on an event property"
 msgstr "Filtrar por uma propriedade de evento"
 
-#: src/components/messages/MessageHistoryTab.tsx:573
+#: src/components/messages/MessageHistoryTab.tsx:578
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:373
 #: src/layouts/WorkspaceLayout.tsx:345
 #: src/pages/WebAnalyticsPage.tsx:97
@@ -7777,7 +7777,7 @@ msgid "Icon/Favicon URL"
 msgstr "URL do Ícone/Favicon"
 
 #: src/components/automations/AutomationCard.tsx:293
-#: src/components/messages/MessageHistoryTable.tsx:273
+#: src/components/messages/MessageHistoryTable.tsx:291
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:149
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:360
 #: src/pages/ListsPage.tsx:498
@@ -8114,6 +8114,11 @@ msgstr ""
 msgid "Install the tracking snippet"
 msgstr "Instalar o snippet de rastreamento"
 
+#: src/components/messages/MessageHistoryTable.tsx:165
+#: src/components/messages/MessageHistoryTable.tsx:455
+msgid "Integration"
+msgstr ""
+
 #: src/components/settings/Integrations.tsx:1276
 msgid "Integration created successfully"
 msgstr "Integração criada com sucesso"
@@ -8137,6 +8142,10 @@ msgstr "Nome da Integração"
 #: src/components/settings/Integrations.tsx:1360
 msgid "Integration not found or not an email provider"
 msgstr "Integração não encontrada ou não é um provedor de email"
+
+#: src/components/messages/MessageHistoryTable.tsx:454
+msgid "Integration that owns this sender now"
+msgstr ""
 
 #: src/components/settings/Integrations.tsx:1262
 msgid "Integration updated successfully"
@@ -8688,9 +8697,9 @@ msgstr "Bloco Liquid - Clique para adicionar conteúdo MJML + Liquid"
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
 #: src/components/deliverability/SuppressedTable.tsx:208
-#: src/components/messages/MessageHistoryTable.tsx:150
-#: src/components/messages/MessageHistoryTable.tsx:277
-#: src/components/messages/MessageHistoryTable.tsx:291
+#: src/components/messages/MessageHistoryTable.tsx:168
+#: src/components/messages/MessageHistoryTable.tsx:295
+#: src/components/messages/MessageHistoryTable.tsx:309
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:231
 #: src/components/web_analytics/tabs/DashboardTab.tsx:220
 #: src/pages/BroadcastsPage.tsx:1195
@@ -8744,7 +8753,7 @@ msgid "List everything one contact is subscribed to (also needs Contacts read)"
 msgstr "Listar tudo a que um contato está inscrito (também requer leitura de Contatos)"
 
 #: src/components/lists/ListDrawer.tsx:215
-#: src/components/messages/MessageHistoryTab.tsx:225
+#: src/components/messages/MessageHistoryTab.tsx:230
 msgid "List ID"
 msgstr "ID da Lista"
 
@@ -8879,7 +8888,7 @@ msgstr "Integração LLM salva com sucesso"
 msgid "Load more"
 msgstr "Carregar mais"
 
-#: src/components/messages/MessageHistoryTable.tsx:511
+#: src/components/messages/MessageHistoryTable.tsx:562
 #: src/components/settings/audit_logs/AuditLogTable.tsx:307
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:559
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:521
@@ -8908,7 +8917,7 @@ msgstr "Carregada a versão mais recente deste template (v{0})."
 msgid "Loading automations..."
 msgstr "Carregando automações..."
 
-#: src/components/messages/MessageHistoryTable.tsx:482
+#: src/components/messages/MessageHistoryTable.tsx:533
 msgid "Loading message history..."
 msgstr "Carregando histórico de mensagens..."
 
@@ -8941,7 +8950,7 @@ msgid "Loading workflows..."
 msgstr "Carregando workflows..."
 
 #: src/components/blog_editor/NotifuseEditor.tsx:480
-#: src/components/messages/MessageHistoryTab.tsx:597
+#: src/components/messages/MessageHistoryTab.tsx:602
 #: src/components/templates/TemplateSelectorInput.tsx:145
 #: src/components/timeline/ContactTimeline.tsx:1103
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:504
@@ -9216,9 +9225,9 @@ msgstr "Histórico de Mensagens"
 msgid "Message history and webhook events will be anonymized (email addresses redacted) but retained for analytics."
 msgstr "O histórico de mensagens e eventos de webhook serão anonimizados (endereços de email removidos) mas mantidos para análise."
 
-#: src/components/messages/MessageHistoryTab.tsx:223
-#: src/components/messages/MessageHistoryTable.tsx:144
-#: src/components/messages/MessageHistoryTable.tsx:159
+#: src/components/messages/MessageHistoryTab.tsx:228
+#: src/components/messages/MessageHistoryTable.tsx:160
+#: src/components/messages/MessageHistoryTable.tsx:177
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:107
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:389
 msgid "Message ID"
@@ -9246,8 +9255,8 @@ msgstr "Meta Descrição"
 msgid "Meta Title"
 msgstr "Meta Título"
 
-#: src/components/messages/MessageHistoryTable.tsx:146
-#: src/components/messages/MessageHistoryTable.tsx:190
+#: src/components/messages/MessageHistoryTable.tsx:162
+#: src/components/messages/MessageHistoryTable.tsx:208
 #: src/components/templates/TemplatePreviewDrawer.tsx:244
 msgid "Metadata"
 msgstr "Metadados"
@@ -9604,14 +9613,14 @@ msgstr "Próxima Execução"
 #: src/components/contacts/ContactUpsertDrawer.tsx:573
 #: src/components/contacts/SegmentsFilter.tsx:150
 #: src/components/contacts/SegmentsFilter.tsx:165
-#: src/components/messages/MessageHistoryTab.tsx:106
-#: src/components/messages/MessageHistoryTab.tsx:119
-#: src/components/messages/MessageHistoryTab.tsx:132
-#: src/components/messages/MessageHistoryTab.tsx:145
-#: src/components/messages/MessageHistoryTab.tsx:158
-#: src/components/messages/MessageHistoryTab.tsx:174
-#: src/components/messages/MessageHistoryTab.tsx:187
-#: src/components/messages/MessageHistoryTab.tsx:203
+#: src/components/messages/MessageHistoryTab.tsx:111
+#: src/components/messages/MessageHistoryTab.tsx:124
+#: src/components/messages/MessageHistoryTab.tsx:137
+#: src/components/messages/MessageHistoryTab.tsx:150
+#: src/components/messages/MessageHistoryTab.tsx:163
+#: src/components/messages/MessageHistoryTab.tsx:179
+#: src/components/messages/MessageHistoryTab.tsx:192
+#: src/components/messages/MessageHistoryTab.tsx:208
 #: src/components/settings/CustomFieldsConfiguration.tsx:214
 #: src/components/settings/Integrations.tsx:361
 #: src/components/settings/Integrations.tsx:403
@@ -9928,7 +9937,7 @@ msgstr "Sem correspondência"
 msgid "No members found"
 msgstr "Nenhum membro encontrado"
 
-#: src/components/messages/MessageHistoryTable.tsx:491
+#: src/components/messages/MessageHistoryTable.tsx:542
 msgid "No messages found"
 msgstr "Nenhuma mensagem encontrada"
 
@@ -10538,9 +10547,9 @@ msgid "opened"
 msgstr "abriu"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:99
-#: src/components/messages/MessageHistoryTab.tsx:138
-#: src/components/messages/MessageHistoryTab.tsx:140
-#: src/components/messages/MessageHistoryTable.tsx:344
+#: src/components/messages/MessageHistoryTab.tsx:143
+#: src/components/messages/MessageHistoryTab.tsx:145
+#: src/components/messages/MessageHistoryTable.tsx:362
 msgid "Opened"
 msgstr "Aberto"
 
@@ -11631,7 +11640,7 @@ msgstr "Publicado"
 msgid "Purchase"
 msgstr "Compra"
 
-#: src/components/messages/MessageHistoryTab.tsx:219
+#: src/components/messages/MessageHistoryTab.tsx:224
 msgid "Push"
 msgstr "Push"
 
@@ -12023,7 +12032,7 @@ msgstr "Referenciadores"
 #: src/components/contacts/ContactDetailsDrawer.tsx:785
 #: src/components/logs/AuditLogActions.tsx:32
 #: src/components/logs/AuditLogActions.tsx:37
-#: src/components/messages/MessageHistoryTable.tsx:426
+#: src/components/messages/MessageHistoryTable.tsx:477
 #: src/components/settings/LicenseSettings.tsx:155
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:434
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:429
@@ -13355,6 +13364,8 @@ msgstr "Envie notificações transacionais usando SMTP bridge. Perfeito para int
 #: src/components/automations/AutomationsTable.tsx:326
 #: src/components/automations/config/EmailConfigForm.tsx:180
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
+#: src/components/messages/MessageHistoryTable.tsx:164
+#: src/components/messages/MessageHistoryTable.tsx:440
 #: src/components/senders/SenderControl.tsx:239
 #: src/components/settings/SenderGroupsTable.tsx:29
 #: src/components/templates/CreateTemplateDrawer.tsx:1038
@@ -13442,9 +13453,9 @@ msgstr "enviado"
 #: src/components/analytics/LiveFlowsTable.tsx:260
 #: src/components/automations/AutomationStatsDrawer.tsx:191
 #: src/components/common/MessageStatTiles.tsx:138
-#: src/components/messages/MessageHistoryTab.tsx:99
-#: src/components/messages/MessageHistoryTab.tsx:101
-#: src/components/messages/MessageHistoryTable.tsx:320
+#: src/components/messages/MessageHistoryTab.tsx:104
+#: src/components/messages/MessageHistoryTab.tsx:106
+#: src/components/messages/MessageHistoryTable.tsx:338
 #: src/pages/BroadcastsPage.tsx:1765
 #: src/pages/DeliverabilityPage.tsx:140
 #: src/pages/TransactionalNotificationsPage.tsx:211
@@ -13878,7 +13889,7 @@ msgstr "Slug deve ter menos de 100 caracteres"
 msgid "Slug must contain only lowercase letters, numbers, and hyphens"
 msgstr "Slug deve conter apenas letras minúsculas, números e hífens"
 
-#: src/components/messages/MessageHistoryTab.tsx:218
+#: src/components/messages/MessageHistoryTab.tsx:223
 msgid "SMS"
 msgstr "SMS"
 
@@ -14192,7 +14203,7 @@ msgstr "Estatísticas de {0}"
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
 #: src/components/deliverability/SuppressedTable.tsx:214
 #: src/components/deliverability/SuppressedTable.tsx:253
-#: src/components/messages/MessageHistoryTab.tsx:567
+#: src/components/messages/MessageHistoryTab.tsx:572
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:82
@@ -14534,8 +14545,8 @@ msgid "template"
 msgstr "template"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1003
-#: src/components/messages/MessageHistoryTable.tsx:148
-#: src/components/messages/MessageHistoryTable.tsx:234
+#: src/components/messages/MessageHistoryTable.tsx:166
+#: src/components/messages/MessageHistoryTable.tsx:252
 #: src/pages/BroadcastsPage.tsx:951
 #: src/pages/BroadcastsPage.tsx:953
 #: src/pages/TemplatesPage.tsx:285
@@ -14590,7 +14601,7 @@ msgstr "Template excluído com sucesso"
 msgid "Template Error"
 msgstr "Erro no Template"
 
-#: src/components/messages/MessageHistoryTab.tsx:226
+#: src/components/messages/MessageHistoryTab.tsx:231
 msgid "Template ID"
 msgstr "ID do Template"
 
@@ -16203,9 +16214,9 @@ msgstr "Cancelar assinatura da lista"
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
 #: src/components/deliverability/SuppressedTable.tsx:156
-#: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
-#: src/components/messages/MessageHistoryTable.tsx:376
+#: src/components/messages/MessageHistoryTab.tsx:203
+#: src/components/messages/MessageHistoryTable.tsx:394
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
@@ -17199,14 +17210,14 @@ msgstr "Anual"
 #: src/components/contacts/ContactUpsertDrawer.tsx:572
 #: src/components/contacts/SegmentsFilter.tsx:149
 #: src/components/contacts/SegmentsFilter.tsx:164
-#: src/components/messages/MessageHistoryTab.tsx:105
-#: src/components/messages/MessageHistoryTab.tsx:118
-#: src/components/messages/MessageHistoryTab.tsx:131
-#: src/components/messages/MessageHistoryTab.tsx:144
-#: src/components/messages/MessageHistoryTab.tsx:157
-#: src/components/messages/MessageHistoryTab.tsx:173
-#: src/components/messages/MessageHistoryTab.tsx:186
-#: src/components/messages/MessageHistoryTab.tsx:202
+#: src/components/messages/MessageHistoryTab.tsx:110
+#: src/components/messages/MessageHistoryTab.tsx:123
+#: src/components/messages/MessageHistoryTab.tsx:136
+#: src/components/messages/MessageHistoryTab.tsx:149
+#: src/components/messages/MessageHistoryTab.tsx:162
+#: src/components/messages/MessageHistoryTab.tsx:178
+#: src/components/messages/MessageHistoryTab.tsx:191
+#: src/components/messages/MessageHistoryTab.tsx:207
 #: src/components/settings/CustomFieldsConfiguration.tsx:213
 #: src/components/settings/Integrations.tsx:360
 #: src/components/settings/Integrations.tsx:402

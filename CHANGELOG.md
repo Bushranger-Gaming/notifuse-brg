@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [48.7] - 2026-12-10
+
+- **Feature**: The Logs page's message history has a **Sender** column (the message's From address, shown by default) and an **Integration** column (the name of the integration that owns that sender now, hidden by default), both in the column picker. Message ID and Metadata are now hidden by default. Column choices are stored under a new key, so the new defaults apply once for everyone.
+
 ## [48.6] - 2026-12-09
 
 - **Fix**: A queued email's message history now records as its `created_at` and `sent_at` the moment it is handed to the provider (its first attempt), not the moment it was queued, so the Logs page and the flow stats show a send when it happens instead of hours in the past with a long queue.

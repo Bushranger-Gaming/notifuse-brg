@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, ConfigProvider } from 'antd'
 import { MessageHistoryTable } from './MessageHistoryTable'
 import type { MessageHistory, MessageData } from '../../services/api/messages_history'
-import type { Workspace } from '../../services/api/types'
+import type { Workspace, Integration } from '../../services/api/types'
 
 // The preview button behind the actions column fetches a template per row. Nothing here
 // asserts on it, and letting it run would put an unmocked request in every test.
@@ -34,7 +34,11 @@ const message = (id: string, messageData: Partial<MessageData>): MessageHistory 
     updated_at: '2026-08-01T10:00:00Z'
   }) as MessageHistory
 
-const renderTable = (messages: MessageHistory[], visibleColumns?: Record<string, boolean>) => {
+const renderTable = (
+  messages: MessageHistory[],
+  visibleColumns?: Record<string, boolean>,
+  integrations?: Integration[]
+) => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -46,6 +50,7 @@ const renderTable = (messages: MessageHistory[], visibleColumns?: Record<string,
             isLoadingMore={false}
             onLoadMore={() => {}}
             workspace={workspace}
+            integrations={integrations}
             visibleColumns={visibleColumns}
           />
         </App>
@@ -176,5 +181,74 @@ describe('MessageHistoryTable error column', () => {
     renderTable([failed('m1', undefined)])
 
     expect(screen.queryByText(/rejected with code/)).not.toBeInTheDocument()
+  })
+})
+
+// The Logs page's sender columns: what address the message went out as, and which
+// integration owns that address today. Senders can move between integrations, so the
+// Integration column resolves against the workspace's integrations, not the message.
+describe('MessageHistoryTable sender and integration columns', () => {
+  const withSender = (fromAddress?: string): MessageHistory =>
+    ({
+      ...message('m1', { data: {} }),
+      channel_options: fromAddress ? { from_address: fromAddress } : undefined
+    }) as MessageHistory
+
+  const integration = (name: string, senderEmails: string[]): Integration =>
+    ({
+      id: `int-${name.toLowerCase().replace(/\s+/g, '-')}`,
+      name,
+      email_provider: { senders: senderEmails.map((email, i) => ({ id: `s${i}`, email })) }
+    }) as unknown as Integration
+
+  it('shows the from_address the message was sent with', () => {
+    renderTable([withSender('promo@shop.example')])
+
+    expect(screen.getByText('promo@shop.example')).toBeInTheDocument()
+  })
+
+  it('shows a placeholder when the message has no from_address', () => {
+    renderTable([withSender(undefined)])
+
+    expect(screen.getByText('Sender')).toBeInTheDocument()
+    // External ID and Metadata render the same placeholder, so one dash per empty column.
+    expect(screen.getAllByText('-').length).toBeGreaterThan(0)
+  })
+
+  it('names the integration whose senders contain the from_address, case-insensitively', () => {
+    renderTable(
+      [withSender('Promo@Shop.example')],
+      undefined,
+      [
+        integration('Main SMTP', ['noreply@shop.example']),
+        integration('Promo sender', ['promo@shop.example'])
+      ]
+    )
+
+    expect(screen.getByText('Promo sender')).toBeInTheDocument()
+  })
+
+  it('shows a placeholder when no integration owns the from_address', () => {
+    renderTable(
+      [withSender('gone@shop.example')],
+      undefined,
+      [integration('Main SMTP', ['noreply@shop.example'])]
+    )
+
+    expect(screen.getByText('Integration')).toBeInTheDocument()
+    expect(screen.getAllByText('-').length).toBeGreaterThan(0)
+  })
+
+  it('hides each column when visibleColumns turns it off', () => {
+    renderTable(
+      [withSender('promo@shop.example')],
+      { sender: false, integration: false },
+      [integration('Promo sender', ['promo@shop.example'])]
+    )
+
+    expect(screen.queryByText('Sender')).not.toBeInTheDocument()
+    expect(screen.queryByText('promo@shop.example')).not.toBeInTheDocument()
+    expect(screen.queryByText('Integration')).not.toBeInTheDocument()
+    expect(screen.queryByText('Promo sender')).not.toBeInTheDocument()
   })
 })

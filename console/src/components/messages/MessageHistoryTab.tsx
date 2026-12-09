@@ -23,16 +23,21 @@ import { listsApi } from '../../services/api/list'
 
 const { Title, Text } = Typography
 
-const STORAGE_KEY = 'message_columns_visibility'
+// _v2: the defaults changed (id/metadata now hidden, sender added), and a stored map from
+// the old defaults would mask that for every existing user. The old key is simply not read.
+const STORAGE_KEY = 'message_columns_visibility_v2'
 
 const DEFAULT_VISIBLE_COLUMNS = {
-  id: true,
+  id: false,
   external_id: false,
   contact_email: true,
+  sender: true,
+  integration: false,
   template_id: true,
   broadcast_id: true,
   list_id: true,
   events: true,
+  metadata: false,
   created_at: true
 }
 
@@ -616,6 +621,7 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
         size="middle"
         broadcastMap={broadcastMap}
         listMap={listMap}
+        integrations={currentWorkspace.integrations}
         visibleColumns={visibleColumns}
         onColumnVisibilityChange={handleColumnVisibilityChange}
       />

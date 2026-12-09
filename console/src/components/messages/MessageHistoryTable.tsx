@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { useLingui } from '@lingui/react/macro'
 import { Table, Tag, Tooltip, Button, Spin, Empty, Space } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -16,13 +16,13 @@ import dayjs from '../../lib/dayjs'
 import { MessageHistory } from '../../services/api/messages_history'
 import TemplatePreviewDrawer from '../templates/TemplatePreviewDrawer'
 import { templatesApi } from '../../services/api/template'
-import { Workspace } from '../../services/api/types'
+import { Workspace, Integration } from '../../services/api/types'
 import { useQuery } from '@tanstack/react-query'
 import type { Broadcast } from '../../services/api/broadcast'
 import type { List } from '../../services/api/list'
 import { MessageColumnsSelector } from './MessageColumnsSelector'
 
-const STORAGE_KEY = 'message_columns_visibility'
+const STORAGE_KEY = 'message_columns_visibility_v2'
 
 // How many metadata pairs fit inline before the rest collapse into a +N tag.
 const METADATA_TAGS_SHOWN = 2
@@ -111,6 +111,7 @@ interface MessageHistoryTableProps {
   workspace: Workspace
   broadcastMap?: Map<string, Broadcast>
   listMap?: Map<string, List>
+  integrations?: Integration[]
   visibleColumns?: Record<string, boolean>
   onColumnVisibilityChange?: (key: string, visible: boolean) => void
 }
@@ -128,6 +129,7 @@ export function MessageHistoryTable({
   workspace,
   broadcastMap = new Map(),
   listMap = new Map(),
+  integrations = [],
   visibleColumns = {},
   onColumnVisibilityChange
 }: MessageHistoryTableProps) {
@@ -139,12 +141,28 @@ export function MessageHistoryTable({
     return `${dayjs(dateString).format('lll')} in ${workspace.settings.timezone}`
   }
 
+  // Sender address (lowercased) -> owning integration's name. A sender can move between
+  // integrations, so this is "who owns it now", not who sent the message at the time.
+  const integrationNameBySender = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const integration of integrations) {
+      for (const sender of integration.email_provider?.senders || []) {
+        if (!map.has(sender.email.toLowerCase())) {
+          map.set(sender.email.toLowerCase(), integration.name)
+        }
+      }
+    }
+    return map
+  }, [integrations])
+
   // All available columns with their metadata for the selector
   const allColumns = [
     { key: 'id', title: t`Message ID` },
     { key: 'external_id', title: t`External ID` },
     { key: 'metadata', title: t`Metadata` },
     { key: 'contact_email', title: t`Contact Email` },
+    { key: 'sender', title: t`Sender` },
+    { key: 'integration', title: t`Integration` },
     { key: 'template_id', title: t`Template` },
     { key: 'broadcast_id', title: t`Broadcast` },
     { key: 'list_id', title: t`List` },
@@ -418,6 +436,39 @@ export function MessageHistoryTable({
     render: (email: string) => <span className="text-xs">{email}</span>
   }
 
+  const senderColumn = {
+    title: t`Sender`,
+    key: 'sender',
+    hidden: visibleColumns.sender === false,
+    render: (record: MessageHistory) => {
+      const fromAddress = record.channel_options?.from_address
+      if (!fromAddress) {
+        return <span className="text-xs text-gray-400">-</span>
+      }
+      return <span className="text-xs">{fromAddress}</span>
+    }
+  }
+
+  const integrationColumn = {
+    title: (
+      <Tooltip title={t`Integration that owns this sender now`}>
+        <span>{t`Integration`}</span>
+      </Tooltip>
+    ),
+    key: 'integration',
+    hidden: visibleColumns.integration === false,
+    render: (record: MessageHistory) => {
+      const fromAddress = record.channel_options?.from_address
+      const integrationName = fromAddress
+        ? integrationNameBySender.get(fromAddress.toLowerCase())
+        : undefined
+      if (!integrationName) {
+        return <span className="text-xs text-gray-400">-</span>
+      }
+      return <span className="text-xs">{integrationName}</span>
+    }
+  }
+
   // Add actions column
   const actionsColumn = {
     title: (
@@ -469,8 +520,8 @@ export function MessageHistoryTable({
 
   // Build columns array based on show_email prop and add actions column
   const allTableColumns = show_email
-    ? [emailColumn, ...baseColumns, actionsColumn]
-    : [...baseColumns, actionsColumn]
+    ? [emailColumn, senderColumn, integrationColumn, ...baseColumns, actionsColumn]
+    : [senderColumn, integrationColumn, ...baseColumns, actionsColumn]
 
   // Filter out hidden columns
   const columns = allTableColumns.filter((col) => !('hidden' in col && col.hidden))
