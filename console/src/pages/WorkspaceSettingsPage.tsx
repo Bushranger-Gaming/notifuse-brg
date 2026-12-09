@@ -8,6 +8,7 @@ import { WorkspaceMembers } from '../components/settings/WorkspaceMembers'
 import { GeneralSettings } from '../components/settings/GeneralSettings'
 import { SMTPBridgeSettings } from '../components/settings/SMTPBridgeSettings'
 import { Integrations } from '../components/settings/Integrations'
+import { SendingRulesSettings } from '../components/settings/SendingRulesSettings'
 import { CustomFieldsConfiguration } from '../components/settings/CustomFieldsConfiguration'
 import { BlogSettings } from '../components/settings/BlogSettings'
 import { WebAnalyticsSettings } from '../components/settings/WebAnalyticsSettings'
@@ -139,6 +140,14 @@ export function WorkspaceSettingsPage() {
             loading={false}
             onSave={handleWorkspaceUpdate}
             isOwner={isOwner}
+          />
+        )
+      case 'sending-rules':
+        return (
+          <SendingRulesSettings
+            workspace={workspace}
+            isOwner={isOwner}
+            onWorkspaceUpdate={handleWorkspaceUpdate}
           />
         )
       case 'webhooks':
