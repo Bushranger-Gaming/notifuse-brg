@@ -76,6 +76,25 @@ export function TemplateSender({
   if (sender) {
     return <>{`${sender.name} <${sender.email}>`}</>
   }
+  // An id that no integration has any more: the template still names it, and the send
+  // falls back to the default sender. Say so, instead of the "default" tag hiding a stale
+  // reference. An id that does exist, on an integration this template cannot send through,
+  // is a different case and keeps the default tag.
+  const isKnownSomewhere = workspace?.integrations?.some((integration) =>
+    integration.email_provider?.senders?.some((candidate) => candidate.id === senderId)
+  )
+  if (workspace && senderId && !isKnownSomewhere) {
+    return (
+      <Space size={4}>
+        <span>{senderId}</span>
+        <Tooltip title={t`This sender no longer exists; sends fall back to the integration's default sender`}>
+          <Tag variant="filled" color="orange" tabIndex={0}>
+            {t`Unknown sender`}
+          </Tag>
+        </Tooltip>
+      </Space>
+    )
+  }
   return (
     <Tag variant="filled" color="blue">
       {t`default`}

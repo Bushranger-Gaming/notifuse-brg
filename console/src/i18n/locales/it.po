@@ -328,7 +328,7 @@ msgstr "{clicks} click su {recipients} destinatari"
 msgid "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "{clicks} clic su {tracked} destinatari tracciati ({recipients} inviati)"
 
-#: src/components/deliverability/SuppressedTable.tsx:239
+#: src/components/deliverability/SuppressedTable.tsx:240
 msgid "{count, plural, one {# list} other {# lists}}"
 msgstr "{count, plural, one {# lista} other {# liste}}"
 
@@ -760,8 +760,8 @@ msgstr "Azione"
 #: src/components/automations/AutomationsTable.tsx:391
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:256
+#: src/components/deliverability/SuppressedTable.tsx:212
+#: src/components/deliverability/SuppressedTable.tsx:257
 #: src/pages/BroadcastsPage.tsx:1061
 msgid "Actions"
 msgstr "Azioni"
@@ -1152,7 +1152,7 @@ msgstr "Allineamento"
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:124
 #: src/components/web_analytics/tabs/FiltersTab.tsx:152
 #: src/pages/BroadcastsPage.tsx:1756
-#: src/pages/TemplatesPage.tsx:172
+#: src/pages/TemplatesPage.tsx:191
 msgid "All"
 msgstr "Tutti"
 
@@ -1529,7 +1529,7 @@ msgstr "Sei sicuro di voler eliminare questo header?"
 msgid "Are you sure you want to delete this node?"
 msgstr "Sei sicuro di voler eliminare questo nodo?"
 
-#: src/pages/TemplatesPage.tsx:405
+#: src/pages/TemplatesPage.tsx:424
 msgid "Are you sure you want to delete this template?"
 msgstr "Sei sicuro di voler eliminare questo template?"
 
@@ -2023,7 +2023,7 @@ msgstr "Pannello impostazioni blocco"
 msgid "Block type:"
 msgstr "Tipo di blocco:"
 
-#: src/pages/TemplatesPage.tsx:179
+#: src/pages/TemplatesPage.tsx:198
 msgid "Blocklist"
 msgstr "Blacklist"
 
@@ -2146,7 +2146,7 @@ msgstr "bounce"
 #: src/components/timeline/ContactTimeline.tsx:715
 #: src/components/web_analytics/explore/BreakdownDrawer.tsx:219
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:72
-#: src/pages/TemplatesPage.tsx:178
+#: src/pages/TemplatesPage.tsx:197
 msgid "Bounce"
 msgstr "Bounce"
 
@@ -2495,7 +2495,7 @@ msgstr "Campagne"
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
 #: src/components/deliverability/ReenableListsModal.tsx:46
-#: src/components/deliverability/SuppressedTable.tsx:159
+#: src/components/deliverability/SuppressedTable.tsx:160
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2551,7 +2551,7 @@ msgstr "Campagne"
 #: src/pages/BroadcastsPage.tsx:1122
 #: src/pages/BroadcastsPage.tsx:1949
 #: src/pages/ListsPage.tsx:566
-#: src/pages/TemplatesPage.tsx:413
+#: src/pages/TemplatesPage.tsx:432
 #: src/pages/TransactionalNotificationsPage.tsx:159
 msgid "Cancel"
 msgstr "Annulla"
@@ -2639,7 +2639,7 @@ msgstr "Categorie"
 #: src/pages/AutomationsPage.tsx:408
 #: src/pages/BroadcastsPage.tsx:1766
 #: src/pages/ListsPage.tsx:375
-#: src/pages/TemplatesPage.tsx:290
+#: src/pages/TemplatesPage.tsx:309
 msgid "Category"
 msgstr "Categoria"
 
@@ -2969,7 +2969,7 @@ msgid "Clone email template"
 msgstr "Clona template email"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:368
+#: src/pages/TemplatesPage.tsx:387
 msgid "Clone Template"
 msgstr "Clona template"
 
@@ -2993,7 +2993,7 @@ msgid "Closed Captions (CC)"
 msgstr "Sottotitoli (CC)"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:680
-#: src/pages/TemplatesPage.tsx:282
+#: src/pages/TemplatesPage.tsx:301
 msgid "Code"
 msgstr "Codice"
 
@@ -3568,7 +3568,7 @@ msgstr "Impossibile caricare le annotazioni"
 msgid "Could not load the bounce reasons"
 msgstr "Impossibile caricare i motivi di bounce"
 
-#: src/components/deliverability/SuppressedTable.tsx:302
+#: src/components/deliverability/SuppressedTable.tsx:303
 msgid "Could not load the contacts"
 msgstr "Impossibile caricare i contatti"
 
@@ -3880,7 +3880,7 @@ msgstr "Crea la tua prima notifica per iniziare"
 msgid "Create Your First Post"
 msgstr "Crea il tuo primo post"
 
-#: src/pages/TemplatesPage.tsx:533
+#: src/pages/TemplatesPage.tsx:552
 msgid "Create your first template to get started"
 msgstr "Crea il tuo primo template per iniziare"
 
@@ -3890,7 +3890,7 @@ msgstr "creato"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:68
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:418
-#: src/pages/TemplatesPage.tsx:320
+#: src/pages/TemplatesPage.tsx:339
 msgid "Created"
 msgstr "Creato"
 
@@ -4347,8 +4347,8 @@ msgstr "Tratteggiato"
 msgid "Date"
 msgstr "Data"
 
-#: src/components/deliverability/SuppressedTable.tsx:202
-#: src/components/deliverability/SuppressedTable.tsx:249
+#: src/components/deliverability/SuppressedTable.tsx:203
+#: src/components/deliverability/SuppressedTable.tsx:250
 #: src/pages/DeliverabilityPage.tsx:108
 msgid "Date (UTC)"
 msgstr "Data (UTC)"
@@ -4389,7 +4389,7 @@ msgid "Deduplication:"
 msgstr "Deduplicazione:"
 
 #: src/components/templates/SendTemplateModal.tsx:66
-#: src/pages/TemplatesPage.tsx:81
+#: src/pages/TemplatesPage.tsx:100
 msgid "default"
 msgstr "predefinito"
 
@@ -4648,11 +4648,11 @@ msgstr "Elimina post"
 msgid "Delete segment"
 msgstr "Elimina segment"
 
-#: src/pages/TemplatesPage.tsx:392
+#: src/pages/TemplatesPage.tsx:411
 msgid "Delete Template"
 msgstr "Elimina template"
 
-#: src/pages/TemplatesPage.tsx:402
+#: src/pages/TemplatesPage.tsx:421
 msgid "Delete template?"
 msgstr "Eliminare template?"
 
@@ -5317,7 +5317,7 @@ msgid "Edit Sender"
 msgstr "Modifica mittente"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:345
+#: src/pages/TemplatesPage.tsx:364
 msgid "Edit Template"
 msgstr "Modifica template"
 
@@ -5398,7 +5398,7 @@ msgstr "email"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:222
+#: src/components/deliverability/SuppressedTable.tsx:223
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6363,7 +6363,7 @@ msgstr "Impossibile eliminare il post"
 msgid "Failed to delete segment"
 msgstr "Impossibile eliminare il segmento"
 
-#: src/pages/TemplatesPage.tsx:218
+#: src/pages/TemplatesPage.tsx:237
 msgid "Failed to delete template: {errorMsg}"
 msgstr "Impossibile eliminare il template: {errorMsg}"
 
@@ -7564,7 +7564,7 @@ msgstr "L'ID può contenere solo lettere minuscole, numeri e underscore"
 msgid "ID doesn't match"
 msgstr "L'ID non corrisponde"
 
-#: src/pages/TemplatesPage.tsx:278
+#: src/pages/TemplatesPage.tsx:297
 msgid "ID for API:"
 msgstr "ID per API:"
 
@@ -8438,7 +8438,7 @@ msgstr "Blocco Liquid - Clicca per aggiungere contenuto MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:559
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:183
+#: src/components/deliverability/SuppressedTable.tsx:184
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8586,7 +8586,7 @@ msgid "List:"
 msgstr "Lista:"
 
 #: src/components/analytics/NewContactsTable.tsx:73
-#: src/components/deliverability/SuppressedTable.tsx:235
+#: src/components/deliverability/SuppressedTable.tsx:236
 #: src/components/settings/PermissionsMatrix.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:395
 #: src/pages/ContactsPage.tsx:472
@@ -8622,7 +8622,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integrazione LLM salvata con successo"
 
-#: src/components/deliverability/SuppressedTable.tsx:345
+#: src/components/deliverability/SuppressedTable.tsx:346
 msgid "Load more"
 msgstr "Carica altri"
 
@@ -8699,7 +8699,7 @@ msgstr "Caricamento dei workflow..."
 #: src/pages/DeliverabilityPage.tsx:137
 #: src/pages/ListsPage.tsx:325
 #: src/pages/LogsPage.tsx:29
-#: src/pages/TemplatesPage.tsx:261
+#: src/pages/TemplatesPage.tsx:280
 #: src/pages/TransactionalNotificationsPage.tsx:464
 msgid "Loading..."
 msgstr "Caricamento..."
@@ -8834,7 +8834,7 @@ msgstr "Segna le date che spiegano un grafico — un lancio, una campagna, un'in
 msgid "Marked as spam"
 msgstr "Contrassegnato come spam"
 
-#: src/pages/TemplatesPage.tsx:173
+#: src/pages/TemplatesPage.tsx:192
 msgid "Marketing"
 msgstr "Marketing"
 
@@ -9501,11 +9501,11 @@ msgstr "Nessuna condizione"
 msgid "No contacts found. Add some contacts to get started."
 msgstr "Nessun contatto trovato. Aggiungi alcuni contatti per iniziare."
 
-#: src/components/deliverability/SuppressedTable.tsx:322
+#: src/components/deliverability/SuppressedTable.tsx:323
 msgid "No contacts have bounced or complained"
 msgstr "Nessun contatto ha generato bounce o reclami"
 
-#: src/components/deliverability/SuppressedTable.tsx:321
+#: src/components/deliverability/SuppressedTable.tsx:322
 msgid "No contacts have unsubscribed"
 msgstr "Nessun contatto si è disiscritto"
 
@@ -9513,7 +9513,7 @@ msgstr "Nessun contatto si è disiscritto"
 msgid "No contacts match the current filters"
 msgstr "Nessun contatto corrisponde ai filtri attuali"
 
-#: src/components/deliverability/SuppressedTable.tsx:319
+#: src/components/deliverability/SuppressedTable.tsx:320
 msgid "No contacts match this search"
 msgstr "Nessun contatto corrisponde a questa ricerca"
 
@@ -9798,7 +9798,7 @@ msgid "No specific details provided."
 msgstr "Nessun dettaglio specifico fornito."
 
 #: src/components/templates/TemplateSelectorInput.tsx:258
-#: src/pages/TemplatesPage.tsx:531
+#: src/pages/TemplatesPage.tsx:550
 msgid "No templates found"
 msgstr "Nessun template trovato"
 
@@ -9807,15 +9807,15 @@ msgstr "Nessun template trovato"
 msgid "No templates found for {0} category"
 msgstr "Nessun template trovato per la categoria {0}"
 
-#: src/pages/TemplatesPage.tsx:562
+#: src/pages/TemplatesPage.tsx:581
 msgid "No templates found for category \"{selectedCategory}\""
 msgstr "Nessun template trovato per la categoria \"{selectedCategory}\""
 
-#: src/pages/TemplatesPage.tsx:521
+#: src/pages/TemplatesPage.tsx:540
 msgid "No templates match these filters"
 msgstr "Nessun template corrisponde a questi filtri"
 
-#: src/pages/TemplatesPage.tsx:561
+#: src/pages/TemplatesPage.tsx:580
 msgid "No templates match your search"
 msgstr "Nessun template corrisponde alla tua ricerca"
 
@@ -9968,7 +9968,7 @@ msgstr "Canali non mappati"
 msgid "Note: mj-raw components can only be placed directly in mj-body or mj-head, not inside mj-wrapper. Consider moving the mj-raw content outside the wrapper or converting it to appropriate MJML components."
 msgstr "Nota: i componenti mj-raw possono essere posizionati solo direttamente in mj-body o mj-head, non all'interno di mj-wrapper. Considera di spostare il contenuto mj-raw fuori dal wrapper o convertirlo in componenti MJML appropriati."
 
-#: src/pages/TemplatesPage.tsx:407
+#: src/pages/TemplatesPage.tsx:426
 msgid "Note: The template will be hidden from your workspace but preserved to maintain the ability to preview previously sent broadcasts and messages that used this template."
 msgstr "Nota: il template sarà nascosto dal tuo spazio di lavoro ma conservato per mantenere la possibilità di visualizzare in anteprima broadcast e messaggi precedentemente inviati che hanno utilizzato questo template."
 
@@ -10166,8 +10166,8 @@ msgstr "Iscrivi solo i contatti che corrispondono a queste condizioni."
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:175
-#: src/components/deliverability/SuppressedTable.tsx:278
+#: src/components/deliverability/SuppressedTable.tsx:176
+#: src/components/deliverability/SuppressedTable.tsx:279
 msgid "Only hard bounces can be re-enabled"
 msgstr "Solo i bounce permanenti possono essere riabilitati"
 
@@ -10316,7 +10316,7 @@ msgstr "Risultati dell'operazione:"
 msgid "Operations"
 msgstr "Operazioni"
 
-#: src/pages/TemplatesPage.tsx:176
+#: src/pages/TemplatesPage.tsx:195
 msgid "Opt-in"
 msgstr "Opt-in"
 
@@ -10368,7 +10368,7 @@ msgstr "OS"
 #: src/components/blog_editor/menus/suggestion/SlashPopoverContent.tsx:74
 #: src/components/settings/destinationThrottleHooks.ts:59
 #: src/components/settings/WebhooksSettings.tsx:353
-#: src/pages/TemplatesPage.tsx:180
+#: src/pages/TemplatesPage.tsx:199
 msgid "Other"
 msgstr "Altro"
 
@@ -11102,7 +11102,7 @@ msgid "Preview template"
 msgstr "Anteprima template"
 
 #: src/pages/BroadcastsPage.tsx:1086
-#: src/pages/TemplatesPage.tsx:433
+#: src/pages/TemplatesPage.tsx:452
 msgid "Preview Template"
 msgstr "Anteprima Template"
 
@@ -11370,9 +11370,9 @@ msgstr "JSON Grezzo"
 msgid "Raw Payload:"
 msgstr "Payload Grezzo:"
 
-#: src/components/deliverability/SuppressedTable.tsx:158
-#: src/components/deliverability/SuppressedTable.tsx:167
-#: src/components/deliverability/SuppressedTable.tsx:271
+#: src/components/deliverability/SuppressedTable.tsx:159
+#: src/components/deliverability/SuppressedTable.tsx:168
+#: src/components/deliverability/SuppressedTable.tsx:272
 msgid "Re-enable"
 msgstr "Riabilita"
 
@@ -11381,7 +11381,7 @@ msgstr "Riabilita"
 msgid "Re-enable {0}"
 msgstr "Riabilita {0}"
 
-#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:157
 msgid "Re-enable this contact?"
 msgstr "Riabilitare questo contatto?"
 
@@ -11390,8 +11390,8 @@ msgstr "Riabilitare questo contatto?"
 msgid "Re-enabled on {done} of {0} lists. The others had changed in the meantime and were left as they are."
 msgstr "Riabilitato su {done} liste su {0}. Le altre erano cambiate nel frattempo e sono state lasciate come sono."
 
-#: src/components/deliverability/SuppressedTable.tsx:174
-#: src/components/deliverability/SuppressedTable.tsx:277
+#: src/components/deliverability/SuppressedTable.tsx:175
+#: src/components/deliverability/SuppressedTable.tsx:278
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Per riabilitare serve l'accesso in scrittura a liste e contatti"
 
@@ -11561,8 +11561,8 @@ msgstr "Pronto per l'invio"
 msgid "Ready to use"
 msgstr "Pronto all'uso"
 
-#: src/components/deliverability/SuppressedTable.tsx:196
-#: src/components/deliverability/SuppressedTable.tsx:242
+#: src/components/deliverability/SuppressedTable.tsx:197
+#: src/components/deliverability/SuppressedTable.tsx:243
 msgid "Reason"
 msgstr "Motivo"
 
@@ -12000,7 +12000,7 @@ msgstr "Reimposta un task di sincronizzazione di un'integrazione in modo che ven
 msgid "Reset formatting"
 msgstr "Reimposta formattazione"
 
-#: src/pages/TemplatesPage.tsx:567
+#: src/pages/TemplatesPage.tsx:586
 msgid "reset the filter"
 msgstr "reimposta il filtro"
 
@@ -12430,7 +12430,7 @@ msgstr "Cerca"
 msgid "Search automations"
 msgstr "Cerca automazioni"
 
-#: src/components/deliverability/SuppressedTable.tsx:291
+#: src/components/deliverability/SuppressedTable.tsx:292
 msgid "Search by email"
 msgstr "Cerca per email"
 
@@ -12440,7 +12440,7 @@ msgstr "Cerca per email"
 #~ msgstr "Cerca per nome"
 
 #: src/pages/BroadcastsPage.tsx:1811
-#: src/pages/TemplatesPage.tsx:498
+#: src/pages/TemplatesPage.tsx:517
 msgid "Search by name or subject"
 msgstr "Cerca per nome o oggetto"
 
@@ -13005,7 +13005,7 @@ msgstr "Invia test"
 #: src/components/templates/SendTemplateModal.tsx:263
 #: src/components/templates/SendTemplateModal.tsx:277
 #: src/pages/BroadcastsPage.tsx:172
-#: src/pages/TemplatesPage.tsx:423
+#: src/pages/TemplatesPage.tsx:442
 msgid "Send Test Email"
 msgstr "Invia email di test"
 
@@ -13019,7 +13019,7 @@ msgstr "Invia notifiche transazionali utilizzando relay SMTP. Perfetto per l'int
 #: src/components/templates/CreateTemplateDrawer.tsx:986
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1799
-#: src/pages/TemplatesPage.tsx:296
+#: src/pages/TemplatesPage.tsx:315
 msgid "Sender"
 msgstr "Mittente"
 
@@ -13800,8 +13800,8 @@ msgstr "Statistiche di {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:189
-#: src/components/deliverability/SuppressedTable.tsx:228
+#: src/components/deliverability/SuppressedTable.tsx:190
+#: src/components/deliverability/SuppressedTable.tsx:229
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13875,7 +13875,7 @@ msgstr "Attributi stile"
 #: src/components/templates/TemplatePreviewDrawer.tsx:325
 #: src/components/templates/TemplateTranslationsTab.tsx:226
 #: src/pages/BroadcastsPage.tsx:951
-#: src/pages/TemplatesPage.tsx:303
+#: src/pages/TemplatesPage.tsx:322
 msgid "Subject"
 msgstr "Oggetto"
 
@@ -14078,7 +14078,7 @@ msgstr "Indice dei contenuti"
 #: src/pages/AutomationsPage.tsx:420
 #: src/pages/BroadcastsPage.tsx:1784
 #: src/pages/ListsPage.tsx:385
-#: src/pages/TemplatesPage.tsx:485
+#: src/pages/TemplatesPage.tsx:504
 #: src/pages/TransactionalNotificationsPage.tsx:514
 msgid "Tags"
 msgstr "Tag"
@@ -14140,7 +14140,7 @@ msgstr "template"
 #: src/components/messages/MessageHistoryTable.tsx:234
 #: src/pages/BroadcastsPage.tsx:946
 #: src/pages/BroadcastsPage.tsx:948
-#: src/pages/TemplatesPage.tsx:266
+#: src/pages/TemplatesPage.tsx:285
 msgid "Template"
 msgstr "Template"
 
@@ -14184,7 +14184,7 @@ msgstr "Dati template"
 msgid "Template Data & Liquid Templating"
 msgstr "Dati template e Liquid Templating"
 
-#: src/pages/TemplatesPage.tsx:212
+#: src/pages/TemplatesPage.tsx:231
 msgid "Template deleted successfully"
 msgstr "Template eliminato con successo"
 
@@ -14257,7 +14257,7 @@ msgstr "Template:"
 
 #: src/components/settings/PermissionsMatrix.tsx:135
 #: src/layouts/WorkspaceLayout.tsx:253
-#: src/pages/TemplatesPage.tsx:451
+#: src/pages/TemplatesPage.tsx:470
 #: src/services/api/errors.ts:84
 msgid "Templates"
 msgstr "Template"
@@ -14738,7 +14738,7 @@ msgstr "Verrà inviata loro di nuovo la stessa email. Correggi prima ciò che il
 msgid "They will receive emails again on the lists you leave ticked."
 msgstr "Riceveranno di nuovo email dalle liste che lasci selezionate."
 
-#: src/components/deliverability/SuppressedTable.tsx:157
+#: src/components/deliverability/SuppressedTable.tsx:158
 msgid "They will receive emails on this list again."
 msgstr "Riceveranno di nuovo email da questa lista."
 
@@ -14965,11 +14965,15 @@ msgstr "Questa sezione è vuota. Aggiungi colonne o gruppi per visualizzare il c
 msgid "This segment uses relative date filters and will be automatically recomputed daily at 5:00 AM ({timezone})"
 msgstr "Questo segmento utilizza filtri di date relative e verrà ricalcolato automaticamente ogni giorno alle 5:00 ({timezone})"
 
+#: src/pages/TemplatesPage.tsx:90
+msgid "This sender no longer exists; sends fall back to the integration's default sender"
+msgstr "Questo mittente non esiste più; gli invii usano il mittente predefinito dell'integrazione."
+
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:840
 msgid "This template is already used in another variation"
 msgstr "Questo template è già utilizzato in un'altra variante"
 
-#: src/pages/TemplatesPage.tsx:389
+#: src/pages/TemplatesPage.tsx:408
 msgid "This template is managed by an integration and cannot be deleted"
 msgstr "Questo template è gestito da un'integrazione e non può essere eliminato"
 
@@ -15440,7 +15444,7 @@ msgstr "Traffico che nessuna regola di filtro ha classificato"
 #: src/components/settings/PermissionsMatrix.tsx:137
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:413
 #: src/layouts/WorkspaceLayout.tsx:442
-#: src/pages/TemplatesPage.tsx:174
+#: src/pages/TemplatesPage.tsx:193
 #: src/services/api/errors.ts:86
 msgid "Transactional"
 msgstr "Transazionale"
@@ -15506,7 +15510,7 @@ msgstr "Attiva su modifiche di campi specifici"
 msgid "Try changing or clearing the filters."
 msgstr "Prova a modificare o azzerare i filtri."
 
-#: src/pages/TemplatesPage.tsx:565
+#: src/pages/TemplatesPage.tsx:584
 msgid "Try selecting a different category or"
 msgstr "Prova a selezionare una categoria diversa o"
 
@@ -15674,6 +15678,10 @@ msgstr "Segmento sconosciuto"
 msgid "Unknown Segment"
 msgstr "Segmento sconosciuto"
 
+#: src/pages/TemplatesPage.tsx:92
+msgid "Unknown sender"
+msgstr "Mittente sconosciuto"
+
 #: src/components/contacts/SegmentsFilter.tsx:89
 msgid "Unknown status"
 msgstr "Stato sconosciuto"
@@ -15720,7 +15728,7 @@ msgstr "Disiscritti"
 msgid "Unsub."
 msgstr "Disiscritti"
 
-#: src/pages/TemplatesPage.tsx:177
+#: src/pages/TemplatesPage.tsx:196
 msgid "Unsubscribe"
 msgstr "Disiscrizione"
 
@@ -16406,7 +16414,7 @@ msgstr "Settimanale"
 msgid "Weight"
 msgstr "Peso"
 
-#: src/pages/TemplatesPage.tsx:175
+#: src/pages/TemplatesPage.tsx:194
 msgid "Welcome"
 msgstr "Benvenuto"
 
@@ -16756,7 +16764,7 @@ msgstr "Si, cancella"
 msgid "Yes, delete"
 msgstr "Si, elimina"
 
-#: src/pages/TemplatesPage.tsx:411
+#: src/pages/TemplatesPage.tsx:430
 #: src/pages/TransactionalNotificationsPage.tsx:158
 msgid "Yes, Delete"
 msgstr "Si, elimina"
@@ -16845,10 +16853,10 @@ msgstr "Non hai i permessi di scrittura per i contatti"
 msgid "You don't have write permission for lists"
 msgstr "Non hai i permessi di scrittura per le liste"
 
-#: src/pages/TemplatesPage.tsx:344
-#: src/pages/TemplatesPage.tsx:367
-#: src/pages/TemplatesPage.tsx:391
-#: src/pages/TemplatesPage.tsx:456
+#: src/pages/TemplatesPage.tsx:363
+#: src/pages/TemplatesPage.tsx:386
+#: src/pages/TemplatesPage.tsx:410
+#: src/pages/TemplatesPage.tsx:475
 msgid "You don't have write permission for templates"
 msgstr "Non hai i permessi di scrittura per i template"
 
@@ -16888,7 +16896,7 @@ msgstr "Ora fai parte di {workspaceName}"
 msgid "You must configure a Custom Endpoint URL in General Settings above before enabling the blog."
 msgstr "Devi configurare un URL endpoint personalizzato nelle Impostazioni generali sopra prima di abilitare il blog."
 
-#: src/pages/TemplatesPage.tsx:422
+#: src/pages/TemplatesPage.tsx:441
 msgid "You need read template and write contact permissions to send test emails"
 msgstr "Hai bisogno dei permessi di lettura template e scrittura contatti per inviare email di test"
 

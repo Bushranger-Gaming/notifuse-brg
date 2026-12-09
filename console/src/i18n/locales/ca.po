@@ -328,7 +328,7 @@ msgstr "{clicks} clics de {recipients} destinataris"
 msgid "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "{clicks} clics de {tracked} destinataris amb seguiment ({recipients} enviats)"
 
-#: src/components/deliverability/SuppressedTable.tsx:239
+#: src/components/deliverability/SuppressedTable.tsx:240
 msgid "{count, plural, one {# list} other {# lists}}"
 msgstr "{count, plural, one {# llista} other {# llistes}}"
 
@@ -760,8 +760,8 @@ msgstr "Acció"
 #: src/components/automations/AutomationsTable.tsx:391
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:256
+#: src/components/deliverability/SuppressedTable.tsx:212
+#: src/components/deliverability/SuppressedTable.tsx:257
 #: src/pages/BroadcastsPage.tsx:1061
 msgid "Actions"
 msgstr "Accions"
@@ -1152,7 +1152,7 @@ msgstr "Alineació"
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:124
 #: src/components/web_analytics/tabs/FiltersTab.tsx:152
 #: src/pages/BroadcastsPage.tsx:1756
-#: src/pages/TemplatesPage.tsx:172
+#: src/pages/TemplatesPage.tsx:191
 msgid "All"
 msgstr "Tot"
 
@@ -1529,7 +1529,7 @@ msgstr "Esteu segur que voleu eliminar aquesta capçalera?"
 msgid "Are you sure you want to delete this node?"
 msgstr "Esteu segur que voleu eliminar aquest node?"
 
-#: src/pages/TemplatesPage.tsx:405
+#: src/pages/TemplatesPage.tsx:424
 msgid "Are you sure you want to delete this template?"
 msgstr "Esteu segur que voleu eliminar aquesta plantilla?"
 
@@ -2023,7 +2023,7 @@ msgstr "Panell de configuració del bloc"
 msgid "Block type:"
 msgstr "Tipus de bloc:"
 
-#: src/pages/TemplatesPage.tsx:179
+#: src/pages/TemplatesPage.tsx:198
 msgid "Blocklist"
 msgstr "Llista de bloqueig"
 
@@ -2146,7 +2146,7 @@ msgstr "Rebot"
 #: src/components/timeline/ContactTimeline.tsx:715
 #: src/components/web_analytics/explore/BreakdownDrawer.tsx:219
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:72
-#: src/pages/TemplatesPage.tsx:178
+#: src/pages/TemplatesPage.tsx:197
 msgid "Bounce"
 msgstr "Rebot"
 
@@ -2495,7 +2495,7 @@ msgstr "Campanyes"
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
 #: src/components/deliverability/ReenableListsModal.tsx:46
-#: src/components/deliverability/SuppressedTable.tsx:159
+#: src/components/deliverability/SuppressedTable.tsx:160
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2551,7 +2551,7 @@ msgstr "Campanyes"
 #: src/pages/BroadcastsPage.tsx:1122
 #: src/pages/BroadcastsPage.tsx:1949
 #: src/pages/ListsPage.tsx:566
-#: src/pages/TemplatesPage.tsx:413
+#: src/pages/TemplatesPage.tsx:432
 #: src/pages/TransactionalNotificationsPage.tsx:159
 msgid "Cancel"
 msgstr "Cancel·lar"
@@ -2639,7 +2639,7 @@ msgstr "Categories"
 #: src/pages/AutomationsPage.tsx:408
 #: src/pages/BroadcastsPage.tsx:1766
 #: src/pages/ListsPage.tsx:375
-#: src/pages/TemplatesPage.tsx:290
+#: src/pages/TemplatesPage.tsx:309
 msgid "Category"
 msgstr "Categoria"
 
@@ -2969,7 +2969,7 @@ msgid "Clone email template"
 msgstr "Clonar plantilla de correu"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:368
+#: src/pages/TemplatesPage.tsx:387
 msgid "Clone Template"
 msgstr "Clonar plantilla"
 
@@ -2993,7 +2993,7 @@ msgid "Closed Captions (CC)"
 msgstr "Subtítols (CC)"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:680
-#: src/pages/TemplatesPage.tsx:282
+#: src/pages/TemplatesPage.tsx:301
 msgid "Code"
 msgstr "Codi"
 
@@ -3568,7 +3568,7 @@ msgstr "No s'han pogut carregar les anotacions"
 msgid "Could not load the bounce reasons"
 msgstr "No s'han pogut carregar els motius de rebuig"
 
-#: src/components/deliverability/SuppressedTable.tsx:302
+#: src/components/deliverability/SuppressedTable.tsx:303
 msgid "Could not load the contacts"
 msgstr "No s'han pogut carregar els contactes"
 
@@ -3880,7 +3880,7 @@ msgstr "Creeu la vostra primera notificació per començar"
 msgid "Create Your First Post"
 msgstr "Creeu la vostra primera publicació"
 
-#: src/pages/TemplatesPage.tsx:533
+#: src/pages/TemplatesPage.tsx:552
 msgid "Create your first template to get started"
 msgstr "Creeu la vostra primera plantilla per començar"
 
@@ -3890,7 +3890,7 @@ msgstr "Creat"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:68
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:418
-#: src/pages/TemplatesPage.tsx:320
+#: src/pages/TemplatesPage.tsx:339
 msgid "Created"
 msgstr "Creat"
 
@@ -4347,8 +4347,8 @@ msgstr "Discontinu"
 msgid "Date"
 msgstr "Data"
 
-#: src/components/deliverability/SuppressedTable.tsx:202
-#: src/components/deliverability/SuppressedTable.tsx:249
+#: src/components/deliverability/SuppressedTable.tsx:203
+#: src/components/deliverability/SuppressedTable.tsx:250
 #: src/pages/DeliverabilityPage.tsx:108
 msgid "Date (UTC)"
 msgstr "Data (UTC)"
@@ -4389,7 +4389,7 @@ msgid "Deduplication:"
 msgstr "Deduplicació:"
 
 #: src/components/templates/SendTemplateModal.tsx:66
-#: src/pages/TemplatesPage.tsx:81
+#: src/pages/TemplatesPage.tsx:100
 msgid "default"
 msgstr "Per defecte"
 
@@ -4648,11 +4648,11 @@ msgstr "Eliminar publicació"
 msgid "Delete segment"
 msgstr "Eliminar segment"
 
-#: src/pages/TemplatesPage.tsx:392
+#: src/pages/TemplatesPage.tsx:411
 msgid "Delete Template"
 msgstr "Eliminar plantilla"
 
-#: src/pages/TemplatesPage.tsx:402
+#: src/pages/TemplatesPage.tsx:421
 msgid "Delete template?"
 msgstr "Eliminar plantilla?"
 
@@ -5317,7 +5317,7 @@ msgid "Edit Sender"
 msgstr "Editar remitent"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:345
+#: src/pages/TemplatesPage.tsx:364
 msgid "Edit Template"
 msgstr "Editar plantilla"
 
@@ -5398,7 +5398,7 @@ msgstr "Correu electrònic"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:222
+#: src/components/deliverability/SuppressedTable.tsx:223
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6363,7 +6363,7 @@ msgstr "No s'ha pogut eliminar la publicació"
 msgid "Failed to delete segment"
 msgstr "No s'ha pogut eliminar el segment"
 
-#: src/pages/TemplatesPage.tsx:218
+#: src/pages/TemplatesPage.tsx:237
 msgid "Failed to delete template: {errorMsg}"
 msgstr "No s'ha pogut eliminar la plantilla: {errorMsg}"
 
@@ -7564,7 +7564,7 @@ msgstr "L'ID només pot contenir lletres minúscules, números i guions baixos"
 msgid "ID doesn't match"
 msgstr "L'ID no coincideix"
 
-#: src/pages/TemplatesPage.tsx:278
+#: src/pages/TemplatesPage.tsx:297
 msgid "ID for API:"
 msgstr "ID per a API:"
 
@@ -8438,7 +8438,7 @@ msgstr "Bloc Liquid - Feu clic per afegir contingut MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:559
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:183
+#: src/components/deliverability/SuppressedTable.tsx:184
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8586,7 +8586,7 @@ msgid "List:"
 msgstr "Llista:"
 
 #: src/components/analytics/NewContactsTable.tsx:73
-#: src/components/deliverability/SuppressedTable.tsx:235
+#: src/components/deliverability/SuppressedTable.tsx:236
 #: src/components/settings/PermissionsMatrix.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:395
 #: src/pages/ContactsPage.tsx:472
@@ -8622,7 +8622,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integració LLM desada correctament"
 
-#: src/components/deliverability/SuppressedTable.tsx:345
+#: src/components/deliverability/SuppressedTable.tsx:346
 msgid "Load more"
 msgstr "Carrega'n més"
 
@@ -8699,7 +8699,7 @@ msgstr "Carregant workflows..."
 #: src/pages/DeliverabilityPage.tsx:137
 #: src/pages/ListsPage.tsx:325
 #: src/pages/LogsPage.tsx:29
-#: src/pages/TemplatesPage.tsx:261
+#: src/pages/TemplatesPage.tsx:280
 #: src/pages/TransactionalNotificationsPage.tsx:464
 msgid "Loading..."
 msgstr "Carregant..."
@@ -8834,7 +8834,7 @@ msgstr "Marqueu les dates que expliquen un gràfic — un llançament, una campa
 msgid "Marked as spam"
 msgstr "Marcat com a correu brossa"
 
-#: src/pages/TemplatesPage.tsx:173
+#: src/pages/TemplatesPage.tsx:192
 msgid "Marketing"
 msgstr "Màrqueting"
 
@@ -9501,11 +9501,11 @@ msgstr "Sense condicions"
 msgid "No contacts found. Add some contacts to get started."
 msgstr "No s'han trobat contactes. Afegiu alguns contactes per començar."
 
-#: src/components/deliverability/SuppressedTable.tsx:322
+#: src/components/deliverability/SuppressedTable.tsx:323
 msgid "No contacts have bounced or complained"
 msgstr "Cap contacte ha rebutjat ni s'ha queixat"
 
-#: src/components/deliverability/SuppressedTable.tsx:321
+#: src/components/deliverability/SuppressedTable.tsx:322
 msgid "No contacts have unsubscribed"
 msgstr "Cap contacte s'ha donat de baixa"
 
@@ -9513,7 +9513,7 @@ msgstr "Cap contacte s'ha donat de baixa"
 msgid "No contacts match the current filters"
 msgstr "No hi ha contactes que coincideixin amb els filtres actuals"
 
-#: src/components/deliverability/SuppressedTable.tsx:319
+#: src/components/deliverability/SuppressedTable.tsx:320
 msgid "No contacts match this search"
 msgstr "Cap contacte coincideix amb aquesta cerca"
 
@@ -9798,7 +9798,7 @@ msgid "No specific details provided."
 msgstr "No s'han proporcionat detalls específics."
 
 #: src/components/templates/TemplateSelectorInput.tsx:258
-#: src/pages/TemplatesPage.tsx:531
+#: src/pages/TemplatesPage.tsx:550
 msgid "No templates found"
 msgstr "No s'han trobat plantilles"
 
@@ -9807,15 +9807,15 @@ msgstr "No s'han trobat plantilles"
 msgid "No templates found for {0} category"
 msgstr "No s'han trobat plantilles per a la categoria {0}"
 
-#: src/pages/TemplatesPage.tsx:562
+#: src/pages/TemplatesPage.tsx:581
 msgid "No templates found for category \"{selectedCategory}\""
 msgstr "No s'han trobat plantilles per a la categoria \"{selectedCategory}\""
 
-#: src/pages/TemplatesPage.tsx:521
+#: src/pages/TemplatesPage.tsx:540
 msgid "No templates match these filters"
 msgstr "Cap plantilla coincideix amb aquests filtres"
 
-#: src/pages/TemplatesPage.tsx:561
+#: src/pages/TemplatesPage.tsx:580
 msgid "No templates match your search"
 msgstr "Cap plantilla coincideix amb la vostra cerca"
 
@@ -9968,7 +9968,7 @@ msgstr "Canals no assignats"
 msgid "Note: mj-raw components can only be placed directly in mj-body or mj-head, not inside mj-wrapper. Consider moving the mj-raw content outside the wrapper or converting it to appropriate MJML components."
 msgstr "Nota: els components mj-raw només es poden col·locar directament a mj-body o mj-head, no dins de mj-wrapper. Considereu moure el contingut mj-raw fora del wrapper o convertir-lo a components MJML adequats."
 
-#: src/pages/TemplatesPage.tsx:407
+#: src/pages/TemplatesPage.tsx:426
 msgid "Note: The template will be hidden from your workspace but preserved to maintain the ability to preview previously sent broadcasts and messages that used this template."
 msgstr "Nota: La plantilla s'amagarà del vostre espai de treball però es preservarà per mantenir la capacitat de previsualitzar difusions i missatges enviats anteriorment que han utilitzat aquesta plantilla."
 
@@ -10166,8 +10166,8 @@ msgstr "Inscriure només els contactes que coincideixin amb aquestes condicions.
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:175
-#: src/components/deliverability/SuppressedTable.tsx:278
+#: src/components/deliverability/SuppressedTable.tsx:176
+#: src/components/deliverability/SuppressedTable.tsx:279
 msgid "Only hard bounces can be re-enabled"
 msgstr "Només els rebuigs permanents es poden reactivar"
 
@@ -10316,7 +10316,7 @@ msgstr "Resultats de l'operació:"
 msgid "Operations"
 msgstr "Operacions"
 
-#: src/pages/TemplatesPage.tsx:176
+#: src/pages/TemplatesPage.tsx:195
 msgid "Opt-in"
 msgstr "Opt-in"
 
@@ -10368,7 +10368,7 @@ msgstr "SO"
 #: src/components/blog_editor/menus/suggestion/SlashPopoverContent.tsx:74
 #: src/components/settings/destinationThrottleHooks.ts:59
 #: src/components/settings/WebhooksSettings.tsx:353
-#: src/pages/TemplatesPage.tsx:180
+#: src/pages/TemplatesPage.tsx:199
 msgid "Other"
 msgstr "Altre"
 
@@ -11102,7 +11102,7 @@ msgid "Preview template"
 msgstr "Previsualitzar plantilla"
 
 #: src/pages/BroadcastsPage.tsx:1086
-#: src/pages/TemplatesPage.tsx:433
+#: src/pages/TemplatesPage.tsx:452
 msgid "Preview Template"
 msgstr "Previsualitzar plantilla"
 
@@ -11370,9 +11370,9 @@ msgstr "JSON en brut"
 msgid "Raw Payload:"
 msgstr "Càrrega útil en brut:"
 
-#: src/components/deliverability/SuppressedTable.tsx:158
-#: src/components/deliverability/SuppressedTable.tsx:167
-#: src/components/deliverability/SuppressedTable.tsx:271
+#: src/components/deliverability/SuppressedTable.tsx:159
+#: src/components/deliverability/SuppressedTable.tsx:168
+#: src/components/deliverability/SuppressedTable.tsx:272
 msgid "Re-enable"
 msgstr "Reactiva"
 
@@ -11381,7 +11381,7 @@ msgstr "Reactiva"
 msgid "Re-enable {0}"
 msgstr "Reactiva {0}"
 
-#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:157
 msgid "Re-enable this contact?"
 msgstr "Reactivar aquest contacte?"
 
@@ -11390,8 +11390,8 @@ msgstr "Reactivar aquest contacte?"
 msgid "Re-enabled on {done} of {0} lists. The others had changed in the meantime and were left as they are."
 msgstr "Reactivat a {done} de {0} llistes. Les altres havien canviat mentrestant i es van deixar tal com estaven."
 
-#: src/components/deliverability/SuppressedTable.tsx:174
-#: src/components/deliverability/SuppressedTable.tsx:277
+#: src/components/deliverability/SuppressedTable.tsx:175
+#: src/components/deliverability/SuppressedTable.tsx:278
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Per reactivar cal accés d'escriptura a les llistes i als contactes"
 
@@ -11561,8 +11561,8 @@ msgstr "Llest per enviar"
 msgid "Ready to use"
 msgstr "Llest per utilitzar"
 
-#: src/components/deliverability/SuppressedTable.tsx:196
-#: src/components/deliverability/SuppressedTable.tsx:242
+#: src/components/deliverability/SuppressedTable.tsx:197
+#: src/components/deliverability/SuppressedTable.tsx:243
 msgid "Reason"
 msgstr "Motiu"
 
@@ -12000,7 +12000,7 @@ msgstr "Reiniciar una tasca de sincronització d'integració perquè es torni a 
 msgid "Reset formatting"
 msgstr "Restablir format"
 
-#: src/pages/TemplatesPage.tsx:567
+#: src/pages/TemplatesPage.tsx:586
 msgid "reset the filter"
 msgstr "restablir el filtre"
 
@@ -12430,7 +12430,7 @@ msgstr "Cercar"
 msgid "Search automations"
 msgstr "Cerca automatitzacions"
 
-#: src/components/deliverability/SuppressedTable.tsx:291
+#: src/components/deliverability/SuppressedTable.tsx:292
 msgid "Search by email"
 msgstr "Cerca per correu electrònic"
 
@@ -12440,7 +12440,7 @@ msgstr "Cerca per correu electrònic"
 #~ msgstr "Cercar per nom"
 
 #: src/pages/BroadcastsPage.tsx:1811
-#: src/pages/TemplatesPage.tsx:498
+#: src/pages/TemplatesPage.tsx:517
 msgid "Search by name or subject"
 msgstr "Cerca per nom o assumpte"
 
@@ -13005,7 +13005,7 @@ msgstr "Enviar prova"
 #: src/components/templates/SendTemplateModal.tsx:263
 #: src/components/templates/SendTemplateModal.tsx:277
 #: src/pages/BroadcastsPage.tsx:172
-#: src/pages/TemplatesPage.tsx:423
+#: src/pages/TemplatesPage.tsx:442
 msgid "Send Test Email"
 msgstr "Enviar correu de prova"
 
@@ -13019,7 +13019,7 @@ msgstr "Envieu notificacions transaccionals mitjançant relay SMTP. Perfecte per
 #: src/components/templates/CreateTemplateDrawer.tsx:986
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1799
-#: src/pages/TemplatesPage.tsx:296
+#: src/pages/TemplatesPage.tsx:315
 msgid "Sender"
 msgstr "Remitent"
 
@@ -13800,8 +13800,8 @@ msgstr "Estadístiques de {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:189
-#: src/components/deliverability/SuppressedTable.tsx:228
+#: src/components/deliverability/SuppressedTable.tsx:190
+#: src/components/deliverability/SuppressedTable.tsx:229
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13875,7 +13875,7 @@ msgstr "Atributs d'estil"
 #: src/components/templates/TemplatePreviewDrawer.tsx:325
 #: src/components/templates/TemplateTranslationsTab.tsx:226
 #: src/pages/BroadcastsPage.tsx:951
-#: src/pages/TemplatesPage.tsx:303
+#: src/pages/TemplatesPage.tsx:322
 msgid "Subject"
 msgstr "Assumpte"
 
@@ -14078,7 +14078,7 @@ msgstr "Taula de continguts"
 #: src/pages/AutomationsPage.tsx:420
 #: src/pages/BroadcastsPage.tsx:1784
 #: src/pages/ListsPage.tsx:385
-#: src/pages/TemplatesPage.tsx:485
+#: src/pages/TemplatesPage.tsx:504
 #: src/pages/TransactionalNotificationsPage.tsx:514
 msgid "Tags"
 msgstr "Etiquetes"
@@ -14140,7 +14140,7 @@ msgstr "plantilla"
 #: src/components/messages/MessageHistoryTable.tsx:234
 #: src/pages/BroadcastsPage.tsx:946
 #: src/pages/BroadcastsPage.tsx:948
-#: src/pages/TemplatesPage.tsx:266
+#: src/pages/TemplatesPage.tsx:285
 msgid "Template"
 msgstr "Plantilla"
 
@@ -14184,7 +14184,7 @@ msgstr "Dades de la plantilla"
 msgid "Template Data & Liquid Templating"
 msgstr "Dades de plantilla i plantilles Liquid"
 
-#: src/pages/TemplatesPage.tsx:212
+#: src/pages/TemplatesPage.tsx:231
 msgid "Template deleted successfully"
 msgstr "Plantilla eliminada correctament"
 
@@ -14257,7 +14257,7 @@ msgstr "Plantilla:"
 
 #: src/components/settings/PermissionsMatrix.tsx:135
 #: src/layouts/WorkspaceLayout.tsx:253
-#: src/pages/TemplatesPage.tsx:451
+#: src/pages/TemplatesPage.tsx:470
 #: src/services/api/errors.ts:84
 msgid "Templates"
 msgstr "Plantilles"
@@ -14738,7 +14738,7 @@ msgstr "Se'ls tornarà a enviar el mateix correu. Corregiu primer allò que el p
 msgid "They will receive emails again on the lists you leave ticked."
 msgstr "Rebran correus electrònics de nou de les llistes que deixeu marcades."
 
-#: src/components/deliverability/SuppressedTable.tsx:157
+#: src/components/deliverability/SuppressedTable.tsx:158
 msgid "They will receive emails on this list again."
 msgstr "Rebran correus electrònics d'aquesta llista de nou."
 
@@ -14965,11 +14965,15 @@ msgstr "Aquesta secció està buida. Afegiu columnes o grups per mostrar conting
 msgid "This segment uses relative date filters and will be automatically recomputed daily at 5:00 AM ({timezone})"
 msgstr "Aquest segment utilitza filtres de data relativa i es recalcularà automàticament diàriament a les 5:00 AM ({timezone})"
 
+#: src/pages/TemplatesPage.tsx:90
+msgid "This sender no longer exists; sends fall back to the integration's default sender"
+msgstr "Aquest remitent ja no existeix; els enviaments utilitzen el remitent per defecte de la integració."
+
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:840
 msgid "This template is already used in another variation"
 msgstr "Aquesta plantilla ja s'utilitza en una altra variació"
 
-#: src/pages/TemplatesPage.tsx:389
+#: src/pages/TemplatesPage.tsx:408
 msgid "This template is managed by an integration and cannot be deleted"
 msgstr "Aquesta plantilla està gestionada per una integració i no es pot eliminar"
 
@@ -15440,7 +15444,7 @@ msgstr "Trànsit que cap regla de filtre no ha classificat"
 #: src/components/settings/PermissionsMatrix.tsx:137
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:413
 #: src/layouts/WorkspaceLayout.tsx:442
-#: src/pages/TemplatesPage.tsx:174
+#: src/pages/TemplatesPage.tsx:193
 #: src/services/api/errors.ts:86
 msgid "Transactional"
 msgstr "Transaccional"
@@ -15506,7 +15510,7 @@ msgstr "Activar amb canvis de camp específics"
 msgid "Try changing or clearing the filters."
 msgstr "Proveu de canviar o esborrar els filtres."
 
-#: src/pages/TemplatesPage.tsx:565
+#: src/pages/TemplatesPage.tsx:584
 msgid "Try selecting a different category or"
 msgstr "Proveu de seleccionar una categoria diferent o"
 
@@ -15674,6 +15678,10 @@ msgstr "Segment desconegut"
 msgid "Unknown Segment"
 msgstr "Segment desconegut"
 
+#: src/pages/TemplatesPage.tsx:92
+msgid "Unknown sender"
+msgstr "Remitent desconegut"
+
 #: src/components/contacts/SegmentsFilter.tsx:89
 msgid "Unknown status"
 msgstr "Estat desconegut"
@@ -15720,7 +15728,7 @@ msgstr "Donat de baixa"
 msgid "Unsub."
 msgstr "Donat de baixa"
 
-#: src/pages/TemplatesPage.tsx:177
+#: src/pages/TemplatesPage.tsx:196
 msgid "Unsubscribe"
 msgstr "Cancel·lar subscripció"
 
@@ -16406,7 +16414,7 @@ msgstr "Setmanal"
 msgid "Weight"
 msgstr "Pes"
 
-#: src/pages/TemplatesPage.tsx:175
+#: src/pages/TemplatesPage.tsx:194
 msgid "Welcome"
 msgstr "Benvingut"
 
@@ -16756,7 +16764,7 @@ msgstr "Sí, esborrar-ho"
 msgid "Yes, delete"
 msgstr "Sí, eliminar"
 
-#: src/pages/TemplatesPage.tsx:411
+#: src/pages/TemplatesPage.tsx:430
 #: src/pages/TransactionalNotificationsPage.tsx:158
 msgid "Yes, Delete"
 msgstr "Sí, eliminar"
@@ -16845,10 +16853,10 @@ msgstr "No teniu permís d'escriptura per a contactes"
 msgid "You don't have write permission for lists"
 msgstr "No teniu permís d'escriptura per a llistes"
 
-#: src/pages/TemplatesPage.tsx:344
-#: src/pages/TemplatesPage.tsx:367
-#: src/pages/TemplatesPage.tsx:391
-#: src/pages/TemplatesPage.tsx:456
+#: src/pages/TemplatesPage.tsx:363
+#: src/pages/TemplatesPage.tsx:386
+#: src/pages/TemplatesPage.tsx:410
+#: src/pages/TemplatesPage.tsx:475
 msgid "You don't have write permission for templates"
 msgstr "No teniu permís d'escriptura per a plantilles"
 
@@ -16888,7 +16896,7 @@ msgstr "Us heu unit a {workspaceName}"
 msgid "You must configure a Custom Endpoint URL in General Settings above before enabling the blog."
 msgstr "Heu de configurar una URL de punt final personalitzat a la Configuració general anterior abans d'habilitar el blog."
 
-#: src/pages/TemplatesPage.tsx:422
+#: src/pages/TemplatesPage.tsx:441
 msgid "You need read template and write contact permissions to send test emails"
 msgstr "Necessiteu permisos de lectura de plantilla i escriptura de contacte per enviar correus de prova"
 

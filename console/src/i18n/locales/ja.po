@@ -328,7 +328,7 @@ msgstr "{recipients}人中{clicks}クリック"
 msgid "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "トラッキング対象 {tracked} 件中 {clicks} クリック（送信 {recipients} 件）"
 
-#: src/components/deliverability/SuppressedTable.tsx:239
+#: src/components/deliverability/SuppressedTable.tsx:240
 msgid "{count, plural, one {# list} other {# lists}}"
 msgstr "{count, plural, other {#件のリスト}}"
 
@@ -760,8 +760,8 @@ msgstr "アクション"
 #: src/components/automations/AutomationsTable.tsx:391
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:256
+#: src/components/deliverability/SuppressedTable.tsx:212
+#: src/components/deliverability/SuppressedTable.tsx:257
 #: src/pages/BroadcastsPage.tsx:1061
 msgid "Actions"
 msgstr "アクション"
@@ -1152,7 +1152,7 @@ msgstr "配置"
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:124
 #: src/components/web_analytics/tabs/FiltersTab.tsx:152
 #: src/pages/BroadcastsPage.tsx:1756
-#: src/pages/TemplatesPage.tsx:172
+#: src/pages/TemplatesPage.tsx:191
 msgid "All"
 msgstr "すべて"
 
@@ -1529,7 +1529,7 @@ msgstr "このヘッダーを削除してもよろしいですか？"
 msgid "Are you sure you want to delete this node?"
 msgstr "このノードを削除してもよろしいですか?"
 
-#: src/pages/TemplatesPage.tsx:405
+#: src/pages/TemplatesPage.tsx:424
 msgid "Are you sure you want to delete this template?"
 msgstr "このテンプレートを削除してもよろしいですか?"
 
@@ -2023,7 +2023,7 @@ msgstr "ブロック設定パネル"
 msgid "Block type:"
 msgstr "ブロックタイプ:"
 
-#: src/pages/TemplatesPage.tsx:179
+#: src/pages/TemplatesPage.tsx:198
 msgid "Blocklist"
 msgstr "ブロックリスト"
 
@@ -2146,7 +2146,7 @@ msgstr "バウンス"
 #: src/components/timeline/ContactTimeline.tsx:715
 #: src/components/web_analytics/explore/BreakdownDrawer.tsx:219
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:72
-#: src/pages/TemplatesPage.tsx:178
+#: src/pages/TemplatesPage.tsx:197
 msgid "Bounce"
 msgstr "バウンス"
 
@@ -2495,7 +2495,7 @@ msgstr "キャンペーン"
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
 #: src/components/deliverability/ReenableListsModal.tsx:46
-#: src/components/deliverability/SuppressedTable.tsx:159
+#: src/components/deliverability/SuppressedTable.tsx:160
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2551,7 +2551,7 @@ msgstr "キャンペーン"
 #: src/pages/BroadcastsPage.tsx:1122
 #: src/pages/BroadcastsPage.tsx:1949
 #: src/pages/ListsPage.tsx:566
-#: src/pages/TemplatesPage.tsx:413
+#: src/pages/TemplatesPage.tsx:432
 #: src/pages/TransactionalNotificationsPage.tsx:159
 msgid "Cancel"
 msgstr "キャンセル"
@@ -2639,7 +2639,7 @@ msgstr "カテゴリ"
 #: src/pages/AutomationsPage.tsx:408
 #: src/pages/BroadcastsPage.tsx:1766
 #: src/pages/ListsPage.tsx:375
-#: src/pages/TemplatesPage.tsx:290
+#: src/pages/TemplatesPage.tsx:309
 msgid "Category"
 msgstr "カテゴリ"
 
@@ -2969,7 +2969,7 @@ msgid "Clone email template"
 msgstr "メールテンプレートを複製"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:368
+#: src/pages/TemplatesPage.tsx:387
 msgid "Clone Template"
 msgstr "テンプレートを複製"
 
@@ -2993,7 +2993,7 @@ msgid "Closed Captions (CC)"
 msgstr "字幕 (CC)"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:680
-#: src/pages/TemplatesPage.tsx:282
+#: src/pages/TemplatesPage.tsx:301
 msgid "Code"
 msgstr "コード"
 
@@ -3568,7 +3568,7 @@ msgstr "注釈を読み込めませんでした"
 msgid "Could not load the bounce reasons"
 msgstr "バウンスの理由を読み込めませんでした"
 
-#: src/components/deliverability/SuppressedTable.tsx:302
+#: src/components/deliverability/SuppressedTable.tsx:303
 msgid "Could not load the contacts"
 msgstr "コンタクトを読み込めませんでした"
 
@@ -3880,7 +3880,7 @@ msgstr "最初の通知を作成して始めましょう"
 msgid "Create Your First Post"
 msgstr "最初の投稿を作成"
 
-#: src/pages/TemplatesPage.tsx:533
+#: src/pages/TemplatesPage.tsx:552
 msgid "Create your first template to get started"
 msgstr "最初のテンプレートを作成して始めましょう"
 
@@ -3890,7 +3890,7 @@ msgstr "作成済み"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:68
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:418
-#: src/pages/TemplatesPage.tsx:320
+#: src/pages/TemplatesPage.tsx:339
 msgid "Created"
 msgstr "作成日"
 
@@ -4347,8 +4347,8 @@ msgstr "破線"
 msgid "Date"
 msgstr "日付"
 
-#: src/components/deliverability/SuppressedTable.tsx:202
-#: src/components/deliverability/SuppressedTable.tsx:249
+#: src/components/deliverability/SuppressedTable.tsx:203
+#: src/components/deliverability/SuppressedTable.tsx:250
 #: src/pages/DeliverabilityPage.tsx:108
 msgid "Date (UTC)"
 msgstr "日付（UTC）"
@@ -4389,7 +4389,7 @@ msgid "Deduplication:"
 msgstr "重複排除:"
 
 #: src/components/templates/SendTemplateModal.tsx:66
-#: src/pages/TemplatesPage.tsx:81
+#: src/pages/TemplatesPage.tsx:100
 msgid "default"
 msgstr "デフォルト"
 
@@ -4648,11 +4648,11 @@ msgstr "投稿を削除"
 msgid "Delete segment"
 msgstr "セグメントを削除"
 
-#: src/pages/TemplatesPage.tsx:392
+#: src/pages/TemplatesPage.tsx:411
 msgid "Delete Template"
 msgstr "テンプレートを削除"
 
-#: src/pages/TemplatesPage.tsx:402
+#: src/pages/TemplatesPage.tsx:421
 msgid "Delete template?"
 msgstr "テンプレートを削除しますか？"
 
@@ -5317,7 +5317,7 @@ msgid "Edit Sender"
 msgstr "送信者を編集"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:648
-#: src/pages/TemplatesPage.tsx:345
+#: src/pages/TemplatesPage.tsx:364
 msgid "Edit Template"
 msgstr "テンプレートを編集"
 
@@ -5398,7 +5398,7 @@ msgstr "メール"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:222
+#: src/components/deliverability/SuppressedTable.tsx:223
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6363,7 +6363,7 @@ msgstr "投稿の削除に失敗しました"
 msgid "Failed to delete segment"
 msgstr "セグメントの削除に失敗しました"
 
-#: src/pages/TemplatesPage.tsx:218
+#: src/pages/TemplatesPage.tsx:237
 msgid "Failed to delete template: {errorMsg}"
 msgstr "テンプレートの削除に失敗しました: {errorMsg}"
 
@@ -7564,7 +7564,7 @@ msgstr "IDは小文字の英字、数字、アンダースコアのみ使用で�
 msgid "ID doesn't match"
 msgstr "IDが一致しません"
 
-#: src/pages/TemplatesPage.tsx:278
+#: src/pages/TemplatesPage.tsx:297
 msgid "ID for API:"
 msgstr "API用ID:"
 
@@ -8438,7 +8438,7 @@ msgstr "Liquidブロック - クリックしてMJML + Liquidコンテンツを�
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:559
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:183
+#: src/components/deliverability/SuppressedTable.tsx:184
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8586,7 +8586,7 @@ msgid "List:"
 msgstr "リスト:"
 
 #: src/components/analytics/NewContactsTable.tsx:73
-#: src/components/deliverability/SuppressedTable.tsx:235
+#: src/components/deliverability/SuppressedTable.tsx:236
 #: src/components/settings/PermissionsMatrix.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:395
 #: src/pages/ContactsPage.tsx:472
@@ -8622,7 +8622,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "LLM連携を保存しました"
 
-#: src/components/deliverability/SuppressedTable.tsx:345
+#: src/components/deliverability/SuppressedTable.tsx:346
 msgid "Load more"
 msgstr "さらに読み込む"
 
@@ -8699,7 +8699,7 @@ msgstr "ワークフローを読み込み中..."
 #: src/pages/DeliverabilityPage.tsx:137
 #: src/pages/ListsPage.tsx:325
 #: src/pages/LogsPage.tsx:29
-#: src/pages/TemplatesPage.tsx:261
+#: src/pages/TemplatesPage.tsx:280
 #: src/pages/TransactionalNotificationsPage.tsx:464
 msgid "Loading..."
 msgstr "読み込み中..."
@@ -8834,7 +8834,7 @@ msgstr "チャートの動きを説明する日付 — ローンチ、キャン�
 msgid "Marked as spam"
 msgstr "スパムとしてマーク"
 
-#: src/pages/TemplatesPage.tsx:173
+#: src/pages/TemplatesPage.tsx:192
 msgid "Marketing"
 msgstr "マーケティング"
 
@@ -9501,11 +9501,11 @@ msgstr "条件なし"
 msgid "No contacts found. Add some contacts to get started."
 msgstr "コンタクトが見つかりません。開始するにはコンタクトを追加してください。"
 
-#: src/components/deliverability/SuppressedTable.tsx:322
+#: src/components/deliverability/SuppressedTable.tsx:323
 msgid "No contacts have bounced or complained"
 msgstr "バウンスまたは苦情のあったコンタクトはありません"
 
-#: src/components/deliverability/SuppressedTable.tsx:321
+#: src/components/deliverability/SuppressedTable.tsx:322
 msgid "No contacts have unsubscribed"
 msgstr "登録を解除したコンタクトはありません"
 
@@ -9513,7 +9513,7 @@ msgstr "登録を解除したコンタクトはありません"
 msgid "No contacts match the current filters"
 msgstr "現在のフィルターに一致するコンタクトがありません"
 
-#: src/components/deliverability/SuppressedTable.tsx:319
+#: src/components/deliverability/SuppressedTable.tsx:320
 msgid "No contacts match this search"
 msgstr "この検索に一致するコンタクトはありません"
 
@@ -9798,7 +9798,7 @@ msgid "No specific details provided."
 msgstr "詳細が提供されていません。"
 
 #: src/components/templates/TemplateSelectorInput.tsx:258
-#: src/pages/TemplatesPage.tsx:531
+#: src/pages/TemplatesPage.tsx:550
 msgid "No templates found"
 msgstr "テンプレートが見つかりません"
 
@@ -9807,15 +9807,15 @@ msgstr "テンプレートが見つかりません"
 msgid "No templates found for {0} category"
 msgstr "{0}カテゴリのテンプレートが見つかりません"
 
-#: src/pages/TemplatesPage.tsx:562
+#: src/pages/TemplatesPage.tsx:581
 msgid "No templates found for category \"{selectedCategory}\""
 msgstr "カテゴリ「{selectedCategory}」のテンプレートが見つかりません"
 
-#: src/pages/TemplatesPage.tsx:521
+#: src/pages/TemplatesPage.tsx:540
 msgid "No templates match these filters"
 msgstr "これらのフィルターに一致するテンプレートはありません"
 
-#: src/pages/TemplatesPage.tsx:561
+#: src/pages/TemplatesPage.tsx:580
 msgid "No templates match your search"
 msgstr "検索に一致するテンプレートはありません"
 
@@ -9968,7 +9968,7 @@ msgstr "未マッピングのチャネル"
 msgid "Note: mj-raw components can only be placed directly in mj-body or mj-head, not inside mj-wrapper. Consider moving the mj-raw content outside the wrapper or converting it to appropriate MJML components."
 msgstr "注意: mj-rawコンポーネントはmj-bodyまたはmj-headの直下にのみ配置でき、mj-wrapper内には配置できません。mj-rawコンテンツをラッパー外に移動するか、適切なMJMLコンポーネントに変換することを検討してください。"
 
-#: src/pages/TemplatesPage.tsx:407
+#: src/pages/TemplatesPage.tsx:426
 msgid "Note: The template will be hidden from your workspace but preserved to maintain the ability to preview previously sent broadcasts and messages that used this template."
 msgstr "注意: テンプレートはワークスペースから非表示になりますが、このテンプレートを使用して送信されたブロードキャストやメッセージをプレビューできるよう保持されます。"
 
@@ -10166,8 +10166,8 @@ msgstr "これらの条件に一致するコンタクトのみを登録します
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:175
-#: src/components/deliverability/SuppressedTable.tsx:278
+#: src/components/deliverability/SuppressedTable.tsx:176
+#: src/components/deliverability/SuppressedTable.tsx:279
 msgid "Only hard bounces can be re-enabled"
 msgstr "ハードバウンスのみを再有効化できます"
 
@@ -10316,7 +10316,7 @@ msgstr "操作の結果:"
 msgid "Operations"
 msgstr "操作"
 
-#: src/pages/TemplatesPage.tsx:176
+#: src/pages/TemplatesPage.tsx:195
 msgid "Opt-in"
 msgstr "オプトイン"
 
@@ -10368,7 +10368,7 @@ msgstr "OS"
 #: src/components/blog_editor/menus/suggestion/SlashPopoverContent.tsx:74
 #: src/components/settings/destinationThrottleHooks.ts:59
 #: src/components/settings/WebhooksSettings.tsx:353
-#: src/pages/TemplatesPage.tsx:180
+#: src/pages/TemplatesPage.tsx:199
 msgid "Other"
 msgstr "その他"
 
@@ -11102,7 +11102,7 @@ msgid "Preview template"
 msgstr "テンプレートをプレビュー"
 
 #: src/pages/BroadcastsPage.tsx:1086
-#: src/pages/TemplatesPage.tsx:433
+#: src/pages/TemplatesPage.tsx:452
 msgid "Preview Template"
 msgstr "テンプレートをプレビュー"
 
@@ -11370,9 +11370,9 @@ msgstr "Raw JSON"
 msgid "Raw Payload:"
 msgstr "生のペイロード:"
 
-#: src/components/deliverability/SuppressedTable.tsx:158
-#: src/components/deliverability/SuppressedTable.tsx:167
-#: src/components/deliverability/SuppressedTable.tsx:271
+#: src/components/deliverability/SuppressedTable.tsx:159
+#: src/components/deliverability/SuppressedTable.tsx:168
+#: src/components/deliverability/SuppressedTable.tsx:272
 msgid "Re-enable"
 msgstr "再有効化"
 
@@ -11381,7 +11381,7 @@ msgstr "再有効化"
 msgid "Re-enable {0}"
 msgstr "{0} を再有効化"
 
-#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:157
 msgid "Re-enable this contact?"
 msgstr "この連絡先を再有効化しますか？"
 
@@ -11390,8 +11390,8 @@ msgstr "この連絡先を再有効化しますか？"
 msgid "Re-enabled on {done} of {0} lists. The others had changed in the meantime and were left as they are."
 msgstr "{0}件中{done}件のリストで再有効化しました。残りは途中で状態が変わっていたため、そのままにしています。"
 
-#: src/components/deliverability/SuppressedTable.tsx:174
-#: src/components/deliverability/SuppressedTable.tsx:277
+#: src/components/deliverability/SuppressedTable.tsx:175
+#: src/components/deliverability/SuppressedTable.tsx:278
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "再有効化にはリストと連絡先への書き込み権限が必要です"
 
@@ -11561,8 +11561,8 @@ msgstr "送信準備完了"
 msgid "Ready to use"
 msgstr "使用可能"
 
-#: src/components/deliverability/SuppressedTable.tsx:196
-#: src/components/deliverability/SuppressedTable.tsx:242
+#: src/components/deliverability/SuppressedTable.tsx:197
+#: src/components/deliverability/SuppressedTable.tsx:243
 msgid "Reason"
 msgstr "理由"
 
@@ -12000,7 +12000,7 @@ msgstr "インテグレーションの同期タスクをリセットし、最初
 msgid "Reset formatting"
 msgstr "書式をリセット"
 
-#: src/pages/TemplatesPage.tsx:567
+#: src/pages/TemplatesPage.tsx:586
 msgid "reset the filter"
 msgstr "フィルターをリセット"
 
@@ -12430,7 +12430,7 @@ msgstr "検索"
 msgid "Search automations"
 msgstr "オートメーションを検索"
 
-#: src/components/deliverability/SuppressedTable.tsx:291
+#: src/components/deliverability/SuppressedTable.tsx:292
 msgid "Search by email"
 msgstr "メールアドレスで検索"
 
@@ -12440,7 +12440,7 @@ msgstr "メールアドレスで検索"
 #~ msgstr "名前で検索"
 
 #: src/pages/BroadcastsPage.tsx:1811
-#: src/pages/TemplatesPage.tsx:498
+#: src/pages/TemplatesPage.tsx:517
 msgid "Search by name or subject"
 msgstr "名前または件名で検索"
 
@@ -13005,7 +13005,7 @@ msgstr "テストを送信"
 #: src/components/templates/SendTemplateModal.tsx:263
 #: src/components/templates/SendTemplateModal.tsx:277
 #: src/pages/BroadcastsPage.tsx:172
-#: src/pages/TemplatesPage.tsx:423
+#: src/pages/TemplatesPage.tsx:442
 msgid "Send Test Email"
 msgstr "テストメールを送信"
 
@@ -13019,7 +13019,7 @@ msgstr "SMTPリレーを使用してトランザクション通知を送信。�
 #: src/components/templates/CreateTemplateDrawer.tsx:986
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1799
-#: src/pages/TemplatesPage.tsx:296
+#: src/pages/TemplatesPage.tsx:315
 msgid "Sender"
 msgstr "送信者"
 
@@ -13800,8 +13800,8 @@ msgstr "{0} の統計"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:189
-#: src/components/deliverability/SuppressedTable.tsx:228
+#: src/components/deliverability/SuppressedTable.tsx:190
+#: src/components/deliverability/SuppressedTable.tsx:229
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13875,7 +13875,7 @@ msgstr "スタイル属性"
 #: src/components/templates/TemplatePreviewDrawer.tsx:325
 #: src/components/templates/TemplateTranslationsTab.tsx:226
 #: src/pages/BroadcastsPage.tsx:951
-#: src/pages/TemplatesPage.tsx:303
+#: src/pages/TemplatesPage.tsx:322
 msgid "Subject"
 msgstr "件名"
 
@@ -14078,7 +14078,7 @@ msgstr "目次"
 #: src/pages/AutomationsPage.tsx:420
 #: src/pages/BroadcastsPage.tsx:1784
 #: src/pages/ListsPage.tsx:385
-#: src/pages/TemplatesPage.tsx:485
+#: src/pages/TemplatesPage.tsx:504
 #: src/pages/TransactionalNotificationsPage.tsx:514
 msgid "Tags"
 msgstr "タグ"
@@ -14140,7 +14140,7 @@ msgstr "テンプレート"
 #: src/components/messages/MessageHistoryTable.tsx:234
 #: src/pages/BroadcastsPage.tsx:946
 #: src/pages/BroadcastsPage.tsx:948
-#: src/pages/TemplatesPage.tsx:266
+#: src/pages/TemplatesPage.tsx:285
 msgid "Template"
 msgstr "テンプレート"
 
@@ -14184,7 +14184,7 @@ msgstr "テンプレートデータ"
 msgid "Template Data & Liquid Templating"
 msgstr "テンプレートデータとLiquidテンプレート"
 
-#: src/pages/TemplatesPage.tsx:212
+#: src/pages/TemplatesPage.tsx:231
 msgid "Template deleted successfully"
 msgstr "テンプレートが正常に削除されました"
 
@@ -14257,7 +14257,7 @@ msgstr "テンプレート:"
 
 #: src/components/settings/PermissionsMatrix.tsx:135
 #: src/layouts/WorkspaceLayout.tsx:253
-#: src/pages/TemplatesPage.tsx:451
+#: src/pages/TemplatesPage.tsx:470
 #: src/services/api/errors.ts:84
 msgid "Templates"
 msgstr "テンプレート"
@@ -14738,7 +14738,7 @@ msgstr "同じメールがもう一度送信されます。プロバイダーが
 msgid "They will receive emails again on the lists you leave ticked."
 msgstr "チェックを入れたままのリストのメールを再び受信します。"
 
-#: src/components/deliverability/SuppressedTable.tsx:157
+#: src/components/deliverability/SuppressedTable.tsx:158
 msgid "They will receive emails on this list again."
 msgstr "このリストのメールを再び受信します。"
 
@@ -14965,11 +14965,15 @@ msgstr "このセクションは空です。コンテンツを表示するには
 msgid "This segment uses relative date filters and will be automatically recomputed daily at 5:00 AM ({timezone})"
 msgstr "このセグメントは相対日付フィルターを使用しており、毎日午前5時（{timezone}）に自動的に再計算されます"
 
+#: src/pages/TemplatesPage.tsx:90
+msgid "This sender no longer exists; sends fall back to the integration's default sender"
+msgstr "この送信元は存在しなくなりました。送信には連携のデフォルトの送信元が使われます。"
+
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:840
 msgid "This template is already used in another variation"
 msgstr "このテンプレートは既に別のバリエーションで使用されています"
 
-#: src/pages/TemplatesPage.tsx:389
+#: src/pages/TemplatesPage.tsx:408
 msgid "This template is managed by an integration and cannot be deleted"
 msgstr "このテンプレートは連携によって管理されており、削除できません"
 
@@ -15440,7 +15444,7 @@ msgstr "どのフィルタールールも分類していないトラフィック
 #: src/components/settings/PermissionsMatrix.tsx:137
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:413
 #: src/layouts/WorkspaceLayout.tsx:442
-#: src/pages/TemplatesPage.tsx:174
+#: src/pages/TemplatesPage.tsx:193
 #: src/services/api/errors.ts:86
 msgid "Transactional"
 msgstr "トランザクション"
@@ -15506,7 +15510,7 @@ msgstr "特定のフィールド変更でトリガー"
 msgid "Try changing or clearing the filters."
 msgstr "フィルターを変更するか、クリアしてみてください。"
 
-#: src/pages/TemplatesPage.tsx:565
+#: src/pages/TemplatesPage.tsx:584
 msgid "Try selecting a different category or"
 msgstr "別のカテゴリを選択するか、"
 
@@ -15674,6 +15678,10 @@ msgstr "不明なセグメント"
 msgid "Unknown Segment"
 msgstr "不明なセグメント"
 
+#: src/pages/TemplatesPage.tsx:92
+msgid "Unknown sender"
+msgstr "不明な送信元"
+
 #: src/components/contacts/SegmentsFilter.tsx:89
 msgid "Unknown status"
 msgstr "不明なステータス"
@@ -15720,7 +15728,7 @@ msgstr "解除"
 msgid "Unsub."
 msgstr "解除"
 
-#: src/pages/TemplatesPage.tsx:177
+#: src/pages/TemplatesPage.tsx:196
 msgid "Unsubscribe"
 msgstr "購読解除"
 
@@ -16406,7 +16414,7 @@ msgstr "週次"
 msgid "Weight"
 msgstr "太さ"
 
-#: src/pages/TemplatesPage.tsx:175
+#: src/pages/TemplatesPage.tsx:194
 msgid "Welcome"
 msgstr "ようこそ"
 
@@ -16756,7 +16764,7 @@ msgstr "はい、クリア"
 msgid "Yes, delete"
 msgstr "はい、削除"
 
-#: src/pages/TemplatesPage.tsx:411
+#: src/pages/TemplatesPage.tsx:430
 #: src/pages/TransactionalNotificationsPage.tsx:158
 msgid "Yes, Delete"
 msgstr "はい、削除"
@@ -16845,10 +16853,10 @@ msgstr "コンタクトの書き込み権限がありません"
 msgid "You don't have write permission for lists"
 msgstr "リストの書き込み権限がありません"
 
-#: src/pages/TemplatesPage.tsx:344
-#: src/pages/TemplatesPage.tsx:367
-#: src/pages/TemplatesPage.tsx:391
-#: src/pages/TemplatesPage.tsx:456
+#: src/pages/TemplatesPage.tsx:363
+#: src/pages/TemplatesPage.tsx:386
+#: src/pages/TemplatesPage.tsx:410
+#: src/pages/TemplatesPage.tsx:475
 msgid "You don't have write permission for templates"
 msgstr "テンプレートの書き込み権限がありません"
 
@@ -16888,7 +16896,7 @@ msgstr "{workspaceName} に参加しました"
 msgid "You must configure a Custom Endpoint URL in General Settings above before enabling the blog."
 msgstr "ブログを有効にする前に、上の一般設定でカスタムエンドポイントURLを設定する必要があります。"
 
-#: src/pages/TemplatesPage.tsx:422
+#: src/pages/TemplatesPage.tsx:441
 msgid "You need read template and write contact permissions to send test emails"
 msgstr "テストメールを送信するには、テンプレートの読み取りとコンタクトの書き込み権限が必要です"
 
