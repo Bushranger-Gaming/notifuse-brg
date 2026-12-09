@@ -60,7 +60,10 @@ func TestV48Migration_UpdateWorkspaceRunsEveryStatement(t *testing.T) {
 func TestV48Migration_CreatesTheCursorTableIdempotently(t *testing.T) {
 	joined := strings.Join(v48WorkspaceStatements(), "\n")
 	assert.Contains(t, joined, "CREATE TABLE IF NOT EXISTS sender_pool_cursors", "the migration must be idempotent")
-	assert.Contains(t, joined, "scope VARCHAR(255) PRIMARY KEY", "one row per pool, found by its scope")
+	// TEXT, not VARCHAR(255): the scope holds a broadcast, automation or node id, which the schema lets
+	// run to 255 characters or more on its own, and a longer scope would fail every send of the pool
+	assert.Contains(t, joined, "scope TEXT PRIMARY KEY", "one row per pool, found by its scope")
+	assert.NotContains(t, joined, "VARCHAR")
 	assert.Contains(t, joined, "position BIGINT NOT NULL DEFAULT 0")
 	// Nothing else is touched: no existing table is altered, so no lock is taken on a busy one
 	assert.NotContains(t, joined, "ALTER TABLE")

@@ -69,7 +69,13 @@ func NewQueueMessageSender(
 	}
 }
 
-// SendToRecipient enqueues a message for a single recipient
+// singleSendAttempts is how many times SendToRecipient builds an email again when another writer
+// took turns from its sender pool in between: it takes its turn from the position it read, and the
+// turn is stored with the email, so a pool that has moved on is read again.
+const singleSendAttempts = 3
+
+// SendToRecipient enqueues a message for a single recipient. A turn taken from a sequential sender
+// pool is stored in the transaction that queues the email, so an email that is not queued takes no turn.
 func (s *queueMessageSender) SendToRecipient(
 	ctx context.Context,
 	workspaceID string,
@@ -89,35 +95,46 @@ func (s *queueMessageSender) SendToRecipient(
 	workspaceDefaultLanguage string,
 	senderRouter domain.SenderRouter,
 ) error {
-	// The sender override is the one of the variation that carries the template, or the one its
-	// sender pool picks for this recipient
-	var senderID string
-	if template != nil {
-		var err error
-		senderID, err = s.poolSenderFor(ctx, workspaceID, integrationID, emailProvider, senderRouter, broadcast, template.ID, email)
-		if err != nil {
-			return NewBroadcastError(ErrCodeSendFailed, "failed to pick the sender of the sender pool", true, err)
+	for attempt := 1; ; attempt++ {
+		// The sender override is the one of the variation that carries the template, or the one its
+		// sender pool picks for this recipient, with the turn that pick took
+		var senderID string
+		var turn *domain.SenderPoolMove
+		if template != nil {
+			var err error
+			senderID, turn, err = s.poolSenderFor(ctx, workspaceID, integrationID, emailProvider, senderRouter, broadcast, template.ID, email)
+			if err != nil {
+				return NewBroadcastError(ErrCodeSendFailed, "failed to pick the sender of the sender pool", true, err)
+			}
 		}
-	}
 
-	// Build the email payload
-	entry, err := s.buildQueueEntry(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, email, template, data, emailProvider, contactLanguage, workspaceDefaultLanguage, senderID, senderRouter)
-	if err != nil {
-		return err
-	}
+		// Build the email payload
+		entry, err := s.buildQueueEntry(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, email, template, data, emailProvider, contactLanguage, workspaceDefaultLanguage, senderID, senderRouter)
+		if err != nil {
+			return err
+		}
 
-	// Enqueue the email
-	if err := s.queueRepo.Enqueue(ctx, workspaceID, []*domain.EmailQueueEntry{entry}); err != nil {
-		s.logger.WithFields(map[string]interface{}{
-			"broadcast_id": broadcast.ID,
-			"workspace_id": workspaceID,
-			"recipient":    email,
-			"error":        err.Error(),
-		}).Error("Failed to enqueue email")
-		return NewBroadcastError(ErrCodeSendFailed, "failed to enqueue email", true, err)
-	}
+		// Enqueue the email, with its turn in the same transaction
+		if turn != nil {
+			err = s.queueRepo.EnqueueAdvancingSenderPools(ctx, workspaceID, []*domain.EmailQueueEntry{entry}, []domain.SenderPoolMove{*turn})
+			if errors.Is(err, domain.ErrSenderPoolPositionMoved) && attempt < singleSendAttempts {
+				continue
+			}
+		} else {
+			err = s.queueRepo.Enqueue(ctx, workspaceID, []*domain.EmailQueueEntry{entry})
+		}
+		if err != nil {
+			s.logger.WithFields(map[string]interface{}{
+				"broadcast_id": broadcast.ID,
+				"workspace_id": workspaceID,
+				"recipient":    email,
+				"error":        err.Error(),
+			}).Error("Failed to enqueue email")
+			return NewBroadcastError(ErrCodeSendFailed, "failed to enqueue email", true, err)
+		}
 
-	return nil
+		return nil
+	}
 }
 
 // SendBatch enqueues messages for a batch of recipients

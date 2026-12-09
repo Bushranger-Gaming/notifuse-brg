@@ -199,8 +199,9 @@ type EmailQueueRepository interface {
 	// EnqueueAdvancingSenderPools adds the emails and, in the same transaction, moves each
 	// sequential sender pool on by the turns the batch took from it: a batch is queued if and only if
 	// its turns are taken. A move applies only while the pool is still at the position the batch
-	// started from; when another writer took turns in between, nothing is written and the error is
-	// ErrSenderPoolPositionMoved, for the batch to be built again from the new position.
+	// started from, and a pool that is elsewhere, or whose row is gone, refuses the batch: nothing is
+	// written and the error is ErrSenderPoolPositionMoved, for the batch to be built again from the
+	// new position. The moves are applied before the rows are inserted.
 	EnqueueAdvancingSenderPools(ctx context.Context, workspaceID string, entries []*EmailQueueEntry, moves []SenderPoolMove) error
 
 	// FetchPendingForIntegration returns up to limit rows of one integration that are

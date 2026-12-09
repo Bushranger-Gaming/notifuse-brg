@@ -114,7 +114,7 @@ func (b *batchSenderPools) senderFor(ctx context.Context, templateID, email stri
 	tookTurn := false
 	picked, err := pool.resolved.Choose(b.workspaceID, email, func() (int64, error) {
 		if !pool.loaded {
-			start, err := b.readPosition(ctx, pool.scope)
+			start, err := b.sender.readPosition(ctx, b.workspaceID, pool.scope)
 			if err != nil {
 				return 0, err
 			}
@@ -138,15 +138,28 @@ func (b *batchSenderPools) senderFor(ctx context.Context, templateID, email stri
 	return picked, giveBack, nil
 }
 
+// moves lists the turns the batch took from each sequential pool, to be stored with the rows. They are
+// ordered by scope, so that two writers updating several pools never wait for each other in a circle.
+func (b *batchSenderPools) moves() []domain.SenderPoolMove {
+	var moves []domain.SenderPoolMove
+	for _, pool := range b.pools {
+		if pool != nil && pool.used > 0 {
+			moves = append(moves, domain.SenderPoolMove{Scope: pool.scope, From: pool.start, By: pool.used})
+		}
+	}
+	sort.Slice(moves, func(i, j int) bool { return moves[i].Scope < moves[j].Scope })
+	return moves
+}
+
 // readPosition reads the position of a sequential pool, trying again after a failed read: the
 // database is asked up to senderPoolPositionReadAttempts times, a little longer apart each time,
 // within the context of the run. When it still does not answer the error says so, for the broadcast
 // to pause with that reason.
-func (b *batchSenderPools) readPosition(ctx context.Context, scope string) (int64, error) {
-	delay := b.sender.positionRetryDelay
+func (s *queueMessageSender) readPosition(ctx context.Context, workspaceID, scope string) (int64, error) {
+	delay := s.positionRetryDelay
 	var lastErr error
 	for attempt := 1; attempt <= senderPoolPositionReadAttempts; attempt++ {
-		position, err := b.sender.queueRepo.GetSenderPoolPosition(ctx, b.workspaceID, scope)
+		position, err := s.queueRepo.GetSenderPoolPosition(ctx, workspaceID, scope)
 		if err == nil {
 			return position, nil
 		}
@@ -164,36 +177,31 @@ func (b *batchSenderPools) readPosition(ctx context.Context, scope string) (int6
 	return 0, fmt.Errorf("%w: %v", ErrSenderPoolPositionUnavailable, lastErr)
 }
 
-// moves lists the turns the batch took from each sequential pool, to be stored with the rows. They are
-// ordered by scope, so that two writers updating several pools never wait for each other in a circle.
-func (b *batchSenderPools) moves() []domain.SenderPoolMove {
-	var moves []domain.SenderPoolMove
-	for _, pool := range b.pools {
-		if pool != nil && pool.used > 0 {
-			moves = append(moves, domain.SenderPoolMove{Scope: pool.scope, From: pool.start, By: pool.used})
-		}
-	}
-	sort.Slice(moves, func(i, j int) bool { return moves[i].Scope < moves[j].Scope })
-	return moves
-}
-
-// poolSenderFor is batchSenderPools.senderFor for a single recipient: a sequential pool takes its
-// position from the database in one atomic step, so that sends from other workers never hold the same one.
-func (s *queueMessageSender) poolSenderFor(ctx context.Context, workspaceID, integrationID string, emailProvider *domain.EmailProvider, router domain.SenderRouter, broadcast *domain.Broadcast, templateID, email string) (string, error) {
+// poolSenderFor is batchSenderPools.senderFor for a single recipient. A sequential pool's turn is
+// not taken here: it is returned, as a move from the position the pool was read at, for the caller to
+// store in the transaction that queues the email, so an email that is not queued takes no turn. It is
+// nil for a pick that took none.
+func (s *queueMessageSender) poolSenderFor(ctx context.Context, workspaceID, integrationID string, emailProvider *domain.EmailProvider, router domain.SenderRouter, broadcast *domain.Broadcast, templateID, email string) (string, *domain.SenderPoolMove, error) {
 	config := broadcast.SenderPoolForTemplate(templateID)
 	if config == nil {
-		return broadcast.SenderIDForTemplate(templateID), nil
+		return broadcast.SenderIDForTemplate(templateID), nil, nil
 	}
 	resolved := domain.ResolveSenderPoolRoutes(config, router, emailProvider, integrationID)
 	warnSenderPool(s.logger, &s.blockedSenderWarned, workspaceID, broadcast.ID, templateID, resolved)
 	scope := domain.BroadcastSenderPoolScope(broadcast.ID, templateID)
+	var turn *domain.SenderPoolMove
 	picked, err := resolved.Choose(workspaceID, email, func() (int64, error) {
-		return s.queueRepo.AdvanceSenderPoolPosition(ctx, workspaceID, scope, 1)
+		position, err := s.readPosition(ctx, workspaceID, scope)
+		if err != nil {
+			return 0, err
+		}
+		turn = &domain.SenderPoolMove{Scope: scope, From: position, By: 1}
+		return position, nil
 	}, s.randomIntn())
 	if err != nil {
-		return "", fmt.Errorf("sender pool of template %s: %w", templateID, err)
+		return "", nil, fmt.Errorf("sender pool of template %s: %w", templateID, err)
 	}
-	return picked, nil
+	return picked, turn, nil
 }
 
 // warnSenderPool says what is wrong with a pool at send time: a sender that is gone, or that only

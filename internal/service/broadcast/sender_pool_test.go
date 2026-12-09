@@ -784,24 +784,109 @@ func TestQueueSenderPool_PrecedenceAndNoPool(t *testing.T) {
 }
 
 func TestQueueSenderPool_SendToRecipient(t *testing.T) {
-	h := newPoolHarness(t, domain.BroadcastVariation{
-		VariationName: "A", TemplateID: "tpl-a",
-		SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-second", 50), entry("sender-third", 50)),
-	})
-	sender := h.newSender()
+	newSingle := func(t *testing.T) (*poolHarness, *queueMessageSender, func(i int) error) {
+		h := newPoolHarness(t, domain.BroadcastVariation{
+			VariationName: "A", TemplateID: "tpl-a",
+			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-second", 50), entry("sender-third", 50)),
+		})
+		sender := h.newSender()
+		return h, sender, func(i int) error {
+			return sender.SendToRecipient(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
+				testTrackingDecision(true), nil, h.broadcast, fmt.Sprintf("msg-%d", i), fmt.Sprintf("user%d@example.com", i), h.fixture.templates["tpl-a"],
+				map[string]interface{}{}, h.fixture.provider, time.Now().Add(5*time.Minute), "", "", h.fixture.workspace)
+		}
+	}
 
-	for i := 0; i < 6; i++ {
+	t.Run("each email's turn is stored in the transaction that queues it", func(t *testing.T) {
+		h, _, send := newSingle(t)
+
+		for i := 0; i < 6; i++ {
+			require.NoError(t, send(i))
+		}
+		assert.Equal(t, map[string]int{"second@example.com": 3, "third@example.com": 3}, h.fromCounts())
+		assert.Empty(t, h.advances, "no turn is taken ahead of its email")
+		require.Len(t, h.moves, 6)
+		for i, moved := range h.moves {
+			assert.Equal(t, []domain.SenderPoolMove{{Scope: poolScope, From: int64(i), By: 1}}, moved)
+		}
+		assert.Equal(t, int64(6), h.positions[poolScope])
+	})
+
+	t.Run("an email that cannot be built takes no turn", func(t *testing.T) {
+		h, _, send := newSingle(t)
+		broken := *h.fixture.templates["tpl-a"].Email
+		broken.Subject = "{% unknown_tag %}"
+		h.fixture.templates["tpl-a"].Translations = map[string]domain.TemplateTranslation{"xx": {Email: &broken}}
+		sender := h.newSender()
+
 		err := sender.SendToRecipient(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
-			testTrackingDecision(true), nil, h.broadcast, fmt.Sprintf("msg-%d", i), fmt.Sprintf("user%d@example.com", i), h.fixture.templates["tpl-a"],
-			map[string]interface{}{}, h.fixture.provider, time.Now().Add(5*time.Minute), "", "", h.fixture.workspace)
-		require.NoError(t, err)
-	}
-	assert.Equal(t, map[string]int{"second@example.com": 3, "third@example.com": 3}, h.fromCounts())
-	require.Len(t, h.advances, 6, "a single send takes its turn from the database in one step")
-	for _, taken := range h.advances {
-		assert.Equal(t, advance{scope: poolScope, by: 1}, taken)
-	}
-	assert.Equal(t, int64(6), h.positions[poolScope])
+			testTrackingDecision(true), nil, h.broadcast, "msg-bad", "bad@example.com", h.fixture.templates["tpl-a"],
+			map[string]interface{}{}, h.fixture.provider, time.Now().Add(5*time.Minute), "xx", "", h.fixture.workspace)
+		require.Error(t, err)
+		assert.Empty(t, h.entries)
+		assert.Empty(t, h.moves)
+		assert.Equal(t, int64(0), h.positions[poolScope], "the turn was never taken")
+
+		require.NoError(t, send(0))
+		assert.Equal(t, "second@example.com", h.entries[0].Payload.FromAddress, "the next email takes turn 0")
+	})
+
+	t.Run("an email that cannot be queued takes no turn", func(t *testing.T) {
+		h, _, send := newSingle(t)
+		h.enqueue = errors.New("database is down")
+
+		err := send(0)
+		require.Error(t, err)
+		var broadcastErr *BroadcastError
+		require.ErrorAs(t, err, &broadcastErr)
+		assert.True(t, broadcastErr.Retryable)
+		assert.Equal(t, int64(0), h.positions[poolScope])
+		assert.Empty(t, h.moves)
+
+		h.enqueue = nil
+		require.NoError(t, send(0))
+		assert.Equal(t, int64(1), h.positions[poolScope])
+	})
+
+	t.Run("another writer taking a turn in between: the email is built again from the pool's new position", func(t *testing.T) {
+		h, _, send := newSingle(t)
+		h.beforeCommit = func() {
+			h.positions[poolScope] += 2
+			h.beforeCommit = nil
+		}
+
+		require.NoError(t, send(0))
+		require.Len(t, h.entries, 1)
+		assert.Equal(t, "second@example.com", h.entries[0].Payload.FromAddress, "turn 2, after the other writer's turns 0 and 1")
+		assert.Equal(t, [][]domain.SenderPoolMove{{{Scope: poolScope, From: 2, By: 1}}}, h.moves)
+		assert.Equal(t, int64(3), h.positions[poolScope])
+		assert.Equal(t, 2, h.reads, "the position was read again")
+	})
+
+	t.Run("a pool that keeps moving gives up after three tries, with nothing queued", func(t *testing.T) {
+		h, _, send := newSingle(t)
+		h.beforeCommit = func() { h.positions[poolScope]++ }
+
+		err := send(0)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, domain.ErrSenderPoolPositionMoved)
+		var broadcastErr *BroadcastError
+		require.ErrorAs(t, err, &broadcastErr)
+		assert.True(t, broadcastErr.Retryable)
+		assert.Empty(t, h.entries)
+		assert.Equal(t, 3, h.reads)
+	})
+
+	t.Run("an email of a variation without a pool is queued as before, with no turn", func(t *testing.T) {
+		h := newPoolHarness(t, domain.BroadcastVariation{VariationName: "A", TemplateID: "tpl-a", SenderID: "sender-three"})
+		sender := h.newSender()
+
+		require.NoError(t, sender.SendToRecipient(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
+			testTrackingDecision(true), nil, h.broadcast, "msg-0", "user0@example.com", h.fixture.templates["tpl-a"],
+			map[string]interface{}{}, h.fixture.provider, time.Now().Add(5*time.Minute), "", "", h.fixture.workspace))
+		assert.Equal(t, map[string]int{"three@example.com": 1}, h.fromCounts())
+		assert.Zero(t, h.stateCalls())
+	})
 }
 
 func TestCheckVariationSenders_WithAPool(t *testing.T) {

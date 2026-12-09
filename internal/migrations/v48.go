@@ -43,7 +43,7 @@ func (m *V48Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db 
 func v48WorkspaceStatements() []string {
 	return []string{
 		`CREATE TABLE IF NOT EXISTS sender_pool_cursors (
-			scope VARCHAR(255) PRIMARY KEY,
+			scope TEXT PRIMARY KEY,
 			position BIGINT NOT NULL DEFAULT 0,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
