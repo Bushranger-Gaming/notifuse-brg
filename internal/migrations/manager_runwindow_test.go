@@ -97,14 +97,14 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 		sentinel := errors.New("cannot set local")
 		expectWorkspaceHoldsTables(wsMock, true)
 		wsMock.ExpectBegin()
-		wsMock.ExpectExec("CREATE OR REPLACE FUNCTION apply_message_status_to_contact_lists").WillReturnError(sentinel)
+		wsMock.ExpectExec("CREATE TABLE IF NOT EXISTS sender_pool_cursors").WillReturnError(sentinel)
 		wsMock.ExpectRollback()
 		mock.ExpectRollback() // the migration lock
 
 		err = manager.RunMigrations(ctx, cfg, db)
 		require.ErrorContains(t, err, fmt.Sprintf("migration failed for version %.0f:", codeVersion))
 		require.ErrorContains(t, err, "workspace migration failed for workspace ws-1:")
-		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to install the guarded status function for workspace ws-1:", codeVersion))
+		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to create the sender pool positions table for workspace ws-1:", codeVersion))
 		assert.ErrorIs(t, err, sentinel)
 		require.NoError(t, mock.ExpectationsWereMet())
 		require.NoError(t, wsMock.ExpectationsWereMet())

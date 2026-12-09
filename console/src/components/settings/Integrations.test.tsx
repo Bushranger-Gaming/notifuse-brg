@@ -8,7 +8,14 @@ import { I18nProvider } from '@lingui/react'
 import { Integrations } from './Integrations'
 import { LicenseContext, UNKNOWN_LICENSE } from '../../contexts/licenseState'
 import type { Entitlements } from '../../types/license'
-import type { DestinationSlowdown, EmailProvider, Integration, ThrottleSettings, Workspace } from '../../services/api/types'
+import type {
+  DestinationSlowdown,
+  EmailProvider,
+  GetSendingRulesResponse,
+  Integration,
+  ThrottleSettings,
+  Workspace
+} from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
 import { getWebhookStatus, registerWebhook } from '../../services/api/webhook_registration'
 
@@ -43,6 +50,7 @@ vi.mock('../../services/api/workspace', () => ({
     updateIntegration: vi.fn(),
     deleteIntegration: vi.fn(),
     clearDestinationSlowdown: vi.fn(),
+    getSendingRules: vi.fn(),
     update: vi.fn()
   }
 }))
@@ -1249,4 +1257,179 @@ describe('Integrations — route and purpose of a sender', () => {
     expect(rowOf('promo@example.com').getAllByRole('button')).toHaveLength(2)
     expect(rowOf('promo@example.com').getByText('Default')).toBeInTheDocument()
   })
+})
+
+// A new email integration starts from the rate limit and throttle the owners set under Settings,
+// Sending rules, and what the form shows is what is saved.
+describe('Integrations — a new email integration starts from the sending rules', () => {
+  const rateLimit = () =>
+    within(throttleItem('Rate limit for marketing emails (emails per minute)')).getByRole('spinbutton')
+
+  const sendingRules = (): GetSendingRulesResponse['sending_rules'] =>
+    ({
+      default_integration_throttle: {
+        rate_limit_per_minute: 10,
+        throttle: {
+          enabled: true,
+          per_destination: true,
+          max_per_window: 80,
+          window_seconds: 900,
+          spread_randomly: true,
+          group_limits: { gmail: 12, yahoo: 8 }
+        }
+      }
+    }) as GetSendingRulesResponse['sending_rules']
+
+  // Opens the drawer that adds a SendGrid integration, from the empty-state catalogue.
+  const openAddDrawer = async () => {
+    const user = userEvent.setup()
+    renderIntegrations()
+    await user.click(await screen.findByText('SendGrid'))
+    await screen.findByText('Throttle settings')
+    return user
+  }
+
+  // A SendGrid integration needs a key and a sender before it can be saved.
+  const fillAndSave = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.type(screen.getByLabelText('API Key'), 'SG.testkey')
+    await user.click(screen.getByRole('button', { name: 'Add Sender' }))
+    await user.type(await screen.findByPlaceholderText('sender@example.com'), 'hello@example.com')
+    await user.type(screen.getByPlaceholderText('Sender Name'), 'Acme')
+    const modal = screen.getByPlaceholderText('Sender Name').closest('.ant-modal') as HTMLElement
+    await user.click(within(modal).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByText('hello@example.com')).toBeInTheDocument())
+    const footer = document.querySelector('.ant-drawer-footer') as HTMLElement
+    await user.click(within(footer).getByRole('button', { name: 'Save' }))
+  }
+
+  const createdProvider = async (): Promise<EmailProvider> => {
+    await waitFor(() => expect(workspaceService.createIntegration).toHaveBeenCalledTimes(1))
+    return vi.mocked(workspaceService.createIntegration).mock.calls[0][0].provider as EmailProvider
+  }
+
+  beforeEach(() => {
+    vi.mocked(workspaceService.getSendingRules).mockReset()
+    vi.mocked(workspaceService.createIntegration).mockReset()
+    vi.mocked(workspaceService.createIntegration).mockResolvedValue({ integration_id: 'new' })
+    vi.mocked(workspaceService.get).mockResolvedValue({ workspace: makeWorkspace([]) })
+  })
+
+  it('opens with the rate limit and throttle of the rules', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockResolvedValue({
+      sending_rules: sendingRules(),
+      defaults: sendingRules()
+    })
+
+    await openAddDrawer()
+
+    await waitFor(() => expect(rateLimit()).toHaveValue('10'))
+    expect(workspaceService.getSendingRules).toHaveBeenCalledWith('ws1')
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(limitInput()).toHaveValue('80')
+    expect(within(throttleItem('Gmail')).getByRole('spinbutton')).toHaveValue('12')
+    expect(within(throttleItem('Microsoft')).getByRole('spinbutton')).toHaveValue('')
+    expect(throttleSwitch('Spread randomly')).toBeChecked()
+  })
+
+  it('saves the integration with the throttle it was shown with', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockResolvedValue({
+      sending_rules: sendingRules(),
+      defaults: sendingRules()
+    })
+    const user = await openAddDrawer()
+    await waitFor(() => expect(rateLimit()).toHaveValue('10'))
+
+    await fillAndSave(user)
+
+    const provider = await createdProvider()
+    expect(provider.rate_limit_per_minute).toBe(10)
+    expect(provider.throttle).toEqual({
+      enabled: true,
+      per_destination: true,
+      max_per_window: 80,
+      window_seconds: 900,
+      spread_randomly: true,
+      group_limits: { gmail: 12, yahoo: 8 }
+    })
+  })
+
+  it('keeps its own starting values when the rules cannot be read', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockRejectedValue(new Error('403'))
+
+    await openAddDrawer()
+
+    await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalled())
+    expect(rateLimit()).toHaveValue('25')
+    expect(throttleSwitch('Enable throttling')).not.toBeChecked()
+  })
+
+  it('does not overwrite what the owner typed while the rules were loading', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    await user.clear(rateLimit())
+    await user.type(rateLimit(), '40')
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+    await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalled())
+
+    expect(rateLimit()).toHaveValue('40')
+    expect(throttleSwitch('Enable throttling')).not.toBeChecked()
+  })
+
+  it('saves a throttle left off with no block: a rate limit is named, so the integration stays unthrottled', async () => {
+    vi.mocked(workspaceService.getSendingRules).mockRejectedValue(new Error('403'))
+    const user = await openAddDrawer()
+
+    await fillAndSave(user)
+
+    const provider = await createdProvider()
+    expect(provider.rate_limit_per_minute).toBe(25)
+    // The server fills a pace in only for a request that names none; this one names a rate.
+    expect('throttle' in provider).toBe(false)
+  })
+
+  it('fills the rules in although the owner started on the name before they arrived', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    // Fields that are not the pace do not stop the pace being filled in.
+    const nameInput = screen.getByPlaceholderText('Enter a name for this integration')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Marketing')
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+
+    await waitFor(() => expect(rateLimit()).toHaveValue('10'))
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(screen.getByPlaceholderText('Enter a name for this integration')).toHaveValue('Marketing')
+  })
+
+  it('leaves the pace alone when the owner touched the throttle before the rules arrived', async () => {
+    let answer: (value: GetSendingRulesResponse) => void = () => {}
+    vi.mocked(workspaceService.getSendingRules).mockReturnValue(
+      new Promise<GetSendingRulesResponse>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openAddDrawer()
+
+    await user.click(throttleSwitch('Enable throttling'))
+    answer({ sending_rules: sendingRules(), defaults: sendingRules() })
+    await waitFor(() => expect(workspaceService.getSendingRules).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(rateLimit()).toHaveValue('25')
+    expect(throttleSwitch('Enable throttling')).toBeChecked()
+    expect(limitInput()).toHaveValue('')
+  })
+
 })

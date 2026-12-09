@@ -17,6 +17,8 @@ import type { UserPermissions, Sender } from '../../services/api/workspace'
 import type { List } from '../../services/api/list'
 import type { Segment } from '../../services/api/segment'
 import type { Template } from '../../services/api/types'
+import type { SenderPool } from '../../services/api/senderPool'
+import { useSenderPoolLabel } from '../../hooks/useSenderPool'
 
 const { Text } = Typography
 
@@ -26,7 +28,8 @@ const { Text } = Typography
 const automationSender = (
   automation: Automation,
   templates: Template[],
-  senders: Sender[]
+  senders: Sender[],
+  poolLabel: (pool: SenderPool) => string
 ): string | undefined => {
   const resolve = (senderID: string): string | undefined => {
     if (!senderID) return undefined
@@ -36,6 +39,9 @@ const automationSender = (
   for (const node of automation.nodes || []) {
     if (node.type !== 'email') continue
     const config = node.config as Record<string, unknown>
+    // A sender pool takes precedence over the sender of the node
+    const pool = config.sender_pool as SenderPool | undefined
+    if (pool) return poolLabel(pool)
     const fromOverride = typeof config.from_override === 'string' ? config.from_override : ''
     if (fromOverride) return fromOverride
     const senderID = typeof config.sender_id === 'string' ? config.sender_id : ''
@@ -129,6 +135,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
   onStats
 }) => {
   const { t } = useLingui()
+  const poolLabel = useSenderPoolLabel()
 
   const canWrite = !!permissions?.automations?.write
 
@@ -178,7 +185,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
 
   // The sender column is omitted when no automation on the page resolves one: a column
   // of dashes says nothing.
-  const anySender = automations.some((a) => automationSender(a, templates, senders) !== undefined)
+  const anySender = automations.some((a) => automationSender(a, templates, senders, poolLabel) !== undefined)
 
   // activeCount derives the journeys still running: active, completed, exited and
   // failed are the complete set of journey statuses (ContactAutomationStatus), and
@@ -332,7 +339,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
             width: 200,
             ellipsis: true,
             responsive: ['xxl'],
-            render: (_: unknown, record: Automation) => automationSender(record, templates, senders)
+            render: (_: unknown, record: Automation) => automationSender(record, templates, senders, poolLabel)
           } as ColumnsType<Automation>[number]
         ]
       : []),

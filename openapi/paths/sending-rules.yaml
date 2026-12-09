@@ -1,0 +1,146 @@
+/api/workspaces.getSendingRules:
+  get:
+    summary: Get the sending rules of a workspace
+    description: |
+      Answers the sending rules in force, with the default of every field the workspace's owners never set, and the defaults themselves.
+      Any member who can read the workspace may ask, and so may an API key with that access: the CRM sync reads the rules it acts on
+      (the bounce and sign-up alerts, the soft bounce rule and the automatic slowdown) with its API key on every run.
+    operationId: getSendingRules
+    tags: [Sending rules]
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+    responses:
+      '200':
+        description: The rules in force and the defaults
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/sending-rules.yaml#/GetSendingRulesResponse'
+      '400':
+        description: workspace_id is missing
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller cannot read the workspace, or is not a member of it
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+      '404':
+        description: Workspace not found
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/workspaces.updateSendingRules:
+  post:
+    summary: Replace the sending rules of a workspace
+    description: |
+      Owners only. The document replaces the saved rules whole; a field it leaves out takes its default. Every number is checked, whether
+      or not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the
+      automatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the
+      default throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled. Recorded in the audit log.
+    operationId: updateSendingRules
+    tags: [Sending rules]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/sending-rules.yaml#/UpdateSendingRulesRequest'
+    responses:
+      '200':
+        description: The rules were saved
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/sending-rules.yaml#/UpdateSendingRulesResponse'
+      '400':
+        description: Bad request - a number cannot work
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+            examples:
+              thresholds:
+                value:
+                  error: 'deliverability_thresholds: complaint_red_pct must be greater than complaint_amber_pct'
+              factor:
+                value:
+                  error: 'auto_slowdown: factor must be between 0.05 and 1'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller is not an owner of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/workspaces.applyDefaultThrottle:
+  post:
+    summary: Apply the default throttle to every email integration
+    description: |
+      Owners only. Writes the `default_integration_throttle` of the saved sending rules (the rate limit per minute and the throttle block) to
+      every configured email integration of the workspace. Only the `rate_limit_per_minute` and `throttle` keys of those integrations are
+      written, in one patch taken under the lock of the workspace row: the name, the settings, the senders, the credentials and the
+      destination slowdowns are never rewritten, and a change committed while this waits for the row is kept. The credentials are not
+      read, so one that cannot be decrypted does not stop it. Integrations that already have the default pace are left as they are and
+      are not counted as updated. Recorded in the audit log with the integrations that changed.
+    operationId: applyDefaultThrottle
+    tags: [Sending rules]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/sending-rules.yaml#/ApplyDefaultThrottleRequest'
+    responses:
+      '200':
+        description: The default throttle was applied
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/sending-rules.yaml#/ApplyDefaultThrottleResponse'
+      '400':
+        description: Bad request - workspace_id is missing
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller is not an owner of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'

@@ -2055,6 +2055,32 @@ func TestBroadcastRepository_ListBroadcasts_ClassificationFilters(t *testing.T) 
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	// A variation with a sender pool sends from the pool's senders, so the filter reads them in
+	// place of its override and its template's sender, and a variation without one reads as before.
+	t.Run("the sender filter matches the senders of a variation's sender pool", func(t *testing.T) {
+		repo, mock, cleanup := newTest(t)
+		defer cleanup()
+
+		poolPredicate := `(?s)WHEN jsonb_typeof\(v -> 'sender_pool' -> 'senders'\) = 'array'(.+)jsonb_array_elements\(v -> 'sender_pool' -> 'senders'\) AS pool_sender(.+)pool_sender ->> 'sender_id' = \$2(.+)ELSE COALESCE\(NULLIF\(v ->> 'sender_id', ''\), t\.sender_id\) = \$2`
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT COUNT(.+)` + poolPredicate).
+			WithArgs("ws-1", "sender-1").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mock.ExpectQuery("FROM broadcasts").
+			WithArgs("ws-1", "sender-1", 10, 0).
+			WillReturnRows(sqlmock.NewRows(broadcastListColumnNames))
+		expectAggregates(mock)
+		mock.ExpectCommit()
+
+		_, err := repo.ListBroadcasts(context.Background(), domain.ListBroadcastsParams{
+			WorkspaceID: "ws-1",
+			Sender:      "sender-1",
+			Limit:       10,
+		})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("the sender filter resolves the latest template version", func(t *testing.T) {
 		repo, mock, cleanup := newTest(t)
 		defer cleanup()

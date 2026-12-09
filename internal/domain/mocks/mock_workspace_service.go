@@ -64,6 +64,21 @@ func (mr *MockWorkspaceServiceInterfaceMockRecorder) AddUserToWorkspace(arg0, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddUserToWorkspace", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).AddUserToWorkspace), arg0, arg1, arg2, arg3, arg4)
 }
 
+// ApplyDefaultThrottle mocks base method.
+func (m *MockWorkspaceServiceInterface) ApplyDefaultThrottle(arg0 context.Context, arg1 string) (*domain.ApplyDefaultThrottleResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ApplyDefaultThrottle", arg0, arg1)
+	ret0, _ := ret[0].(*domain.ApplyDefaultThrottleResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ApplyDefaultThrottle indicates an expected call of ApplyDefaultThrottle.
+func (mr *MockWorkspaceServiceInterfaceMockRecorder) ApplyDefaultThrottle(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ApplyDefaultThrottle", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).ApplyDefaultThrottle), arg0, arg1)
+}
+
 // ConnectZapier mocks base method.
 func (m *MockWorkspaceServiceInterface) ConnectZapier(arg0 context.Context, arg1, arg2 string) (string, string, string, error) {
 	m.ctrl.T.Helper()
@@ -182,6 +197,21 @@ func (m *MockWorkspaceServiceInterface) GetInvitationByID(arg0 context.Context, 
 func (mr *MockWorkspaceServiceInterfaceMockRecorder) GetInvitationByID(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetInvitationByID", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).GetInvitationByID), arg0, arg1)
+}
+
+// GetSendingRules mocks base method.
+func (m *MockWorkspaceServiceInterface) GetSendingRules(arg0 context.Context, arg1 string) (*domain.SendingRules, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSendingRules", arg0, arg1)
+	ret0, _ := ret[0].(*domain.SendingRules)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSendingRules indicates an expected call of GetSendingRules.
+func (mr *MockWorkspaceServiceInterfaceMockRecorder) GetSendingRules(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSendingRules", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).GetSendingRules), arg0, arg1)
 }
 
 // GetWorkspace mocks base method.
@@ -399,6 +429,21 @@ func (m *MockWorkspaceServiceInterface) UpdateIntegration(arg0 context.Context, 
 func (mr *MockWorkspaceServiceInterfaceMockRecorder) UpdateIntegration(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateIntegration", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).UpdateIntegration), arg0, arg1)
+}
+
+// UpdateSendingRules mocks base method.
+func (m *MockWorkspaceServiceInterface) UpdateSendingRules(arg0 context.Context, arg1 string, arg2 *domain.SendingRules) (*domain.SendingRules, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateSendingRules", arg0, arg1, arg2)
+	ret0, _ := ret[0].(*domain.SendingRules)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateSendingRules indicates an expected call of UpdateSendingRules.
+func (mr *MockWorkspaceServiceInterfaceMockRecorder) UpdateSendingRules(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateSendingRules", reflect.TypeOf((*MockWorkspaceServiceInterface)(nil).UpdateSendingRules), arg0, arg1, arg2)
 }
 
 // UpdateWorkspace mocks base method.

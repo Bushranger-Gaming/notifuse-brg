@@ -115,6 +115,7 @@ var AuditedActions = map[string]AuditActionSpec{
 	"workspaces.setCustomFieldLabels":    {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
 	"workspaces.setWebAnalyticsSettings": {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
 	"workspaces.setAuditLogSettings":     {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
+	"workspaces.updateSendingRules":      {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
 
 	// members
 	"workspaces.inviteMember":       {Category: AuditCategoryMembers, TargetType: AuditTargetUser, TargetKey: "email"},
@@ -134,6 +135,9 @@ var AuditedActions = map[string]AuditActionSpec{
 	"workspaces.deleteIntegration": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 	"ses.enableTenantIsolation":    {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 	"webhooks.register":            {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+
+	// applying the default throttle of the sending rules rewrites the pace of every email integration
+	"workspaces.applyDefaultThrottle": {Category: AuditCategoryIntegrations, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
 
 	// email throttling: the slowdown API writes only the integration's destination slowdowns
 	"integrations.setDestinationSlowdown":   {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
@@ -339,6 +343,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"webhookSubscriptions.get":         {},
 	"webhookSubscriptions.list":        {},
 	"workspaces.get":                   {},
+	"workspaces.getSendingRules":       {},
 	"workspaces.list":                  {},
 	"workspaces.members":               {},
 	"workspaces.pendingInvitations":    {},
