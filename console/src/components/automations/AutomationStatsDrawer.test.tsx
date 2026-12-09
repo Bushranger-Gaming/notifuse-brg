@@ -187,6 +187,41 @@ describe('AutomationStatsDrawer', () => {
     expect(screen.queryByText('Sent')).not.toBeInTheDocument()
   })
 
+  it('offers Retry on a failed stats request, and shows the stats when it succeeds', async () => {
+    state.statsError = new Error('Request failed with status code 500')
+    renderDrawer()
+
+    const retry = await screen.findByRole('button', { name: /retry/i })
+    expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status code 500')
+
+    state.statsError = null
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_delivered: 9 }),
+      steps: []
+    }
+    await userEvent.click(retry)
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getAllByText('Sent').length).toBeGreaterThan(0)
+  })
+
+  it('shows the eight tiles as two rows of four in the drawer', async () => {
+    state.statsResult = {
+      automation_id: 'auto-1',
+      stats: sum({ total_sent: 10, total_delivered: 9 }),
+      steps: []
+    }
+    renderDrawer()
+
+    await waitFor(() => expect(screen.getAllByText('Sent').length).toBeGreaterThan(0))
+    const columns = document.querySelectorAll('.ant-statistic')
+    expect(columns).toHaveLength(8)
+    columns.forEach((statistic) => {
+      expect(statistic.closest('.ant-col')).toHaveClass('ant-col-6')
+    })
+  })
+
   it('shows feedback numbers the data proves, even when the workspace default is SMTP', async () => {
     // A step can send through another integration than the workspace default, so a
     // recorded bounce shows however the default provider is configured.

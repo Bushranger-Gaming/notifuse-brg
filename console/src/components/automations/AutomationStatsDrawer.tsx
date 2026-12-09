@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Drawer, Empty, Table, Tooltip, Typography } from 'antd'
+import { Drawer, Empty, Table, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useLingui } from '@lingui/react/macro'
 import {
@@ -11,6 +11,7 @@ import type { Automation } from '../../services/api/automation'
 import { MessageStatTiles } from '../common/MessageStatTiles'
 import type { FeedbackUnavailable } from '../common/MessageStatTiles'
 import { LinkClicksTable } from '../common/LinkClicksTable'
+import { ErrorAlert } from '../common/ErrorAlert'
 import {
   describeVariationRate,
   toVariationMetrics
@@ -84,7 +85,7 @@ export function AutomationStatsDrawer({
   const automationId = automation?.id || ''
   const enabled = open && !!automationId
 
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
     queryKey: ['automation-stats', workspaceId, automationId],
     queryFn: () => getAutomationStats(workspaceId, automationId),
     enabled,
@@ -118,8 +119,6 @@ export function AutomationStatsDrawer({
     bounced: !flowFeedback,
     complained: !flowFeedback
   }
-
-  const errorMessage = error instanceof Error ? error.message : error ? String(error) : ''
 
   // An open or click rate cell: the share of the step's tracked emails, with the
   // tracked count spelled out whenever it is not the whole step.
@@ -233,11 +232,11 @@ export function AutomationStatsDrawer({
         {/* A failed load (403, network, server) is an error, not "no messages":
             only a successful empty answer shows the empty state. */}
         {isError ? (
-          <Alert
-            type="error"
-            showIcon
+          <ErrorAlert
             title={t`Could not load the stats for this flow`}
-            description={errorMessage || undefined}
+            error={error}
+            onRetry={() => void refetch()}
+            retrying={isRefetching}
           />
         ) : (
           <>
