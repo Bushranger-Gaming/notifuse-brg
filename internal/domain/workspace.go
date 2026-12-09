@@ -901,6 +901,164 @@ func (w *Workspace) GetEmailProviderWithIntegrationID(isMarketing bool) (*EmailP
 	return &integration.EmailProvider, integrationID, nil
 }
 
+// SenderRouter decides which email integration a marketing send goes out through
+// once the sender it uses is known: a sender may live in an integration of its
+// own, with its own rate limit, rather than the marketing one. Implemented by
+// *Workspace, so a send path can be handed the routing decision without the
+// workspace itself.
+type SenderRouter interface {
+	// ResolveSenderRoute resolves the sender of the send and the integration that
+	// owns it, as Workspace.ResolveSenderRoute documents.
+	ResolveSenderRoute(provider *EmailProvider, integrationID, overrideSenderID, templateSenderID string) (SenderRoute, error)
+}
+
+// SenderRoute is the integration a marketing send goes out through once the
+// sender it uses is known.
+type SenderRoute struct {
+	// Sender is the address the email is sent from.
+	Sender *EmailSender
+	// Provider and IntegrationID name the integration the send is queued on:
+	// its connection, its rate limit, its circuit breaker lane.
+	Provider      *EmailProvider
+	IntegrationID string
+	// Blocked says the chosen sender lives only on integrations that cannot
+	// serve marketing sends: the route stays on the integration the send had
+	// resolved to and uses its default sender, and the caller logs a warning.
+	Blocked bool
+}
+
+// ResolveSenderRoute decides which integration a marketing send goes out through
+// and the sender it uses. provider and integrationID are what the send resolved
+// to before the sender was known: the workspace's marketing integration
+// (GetEmailProviderWithIntegrationID), or the integration an automation node
+// names. overrideSenderID is the sender chosen on a broadcast variation or an
+// automation step, templateSenderID the template's own; the override wins, as
+// ResolveSender resolves it.
+//
+// When the send resolved to the marketing integration, a chosen sender that
+// another email integration of the workspace owns routes the send there, so each
+// sender (or group of senders) can live in its own integration with its own rate
+// limit. The marketing integration keeps the senders it owns itself, and it wins
+// a sender id two integrations abnormally share. A sender that lives only on
+// integrations too transactional to serve marketing (IsTransactionalOnly, the
+// kinds GetEmailProviderWithIntegrationID refuses) is never routed to: the send
+// falls back to the marketing integration's default sender and Blocked says so.
+// A chosen override that no integration owns is an error, never a silent fall
+// back, as ResolveSender makes it.
+//
+// When the send resolved to an integration an automation node names, no routing
+// happens: the node chose where the send goes, so the sender is resolved on that
+// integration alone, byte for byte as ResolveSender resolves it.
+func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, overrideSenderID, templateSenderID string) (SenderRoute, error) {
+	if provider == nil {
+		return SenderRoute{}, fmt.Errorf("no email provider configured for workspace")
+	}
+
+	chosenSenderID := overrideSenderID
+	if chosenSenderID == "" {
+		chosenSenderID = templateSenderID
+	}
+
+	blocked := false
+	// Routing to the integration that owns the sender starts from the marketing
+	// integration alone; a node-named integration is an explicit choice of where
+	// the send goes.
+	if integrationID == w.Settings.MarketingEmailProviderID &&
+		chosenSenderID != "" && !provider.HasSender(chosenSenderID) {
+		for i := range w.Integrations {
+			integration := &w.Integrations[i]
+			if integration.ID == integrationID || integration.Type != IntegrationTypeEmail {
+				continue
+			}
+			if !integration.EmailProvider.HasSender(chosenSenderID) {
+				continue
+			}
+			if integration.EmailProvider.Kind.IsTransactionalOnly() {
+				// Never routed to; a marketing-usable owner may still appear later in the list.
+				blocked = true
+				continue
+			}
+			sender, err := integration.EmailProvider.ResolveSender(overrideSenderID, templateSenderID)
+			if err != nil {
+				return SenderRoute{}, err
+			}
+			return SenderRoute{Sender: sender, Provider: &integration.EmailProvider, IntegrationID: integration.ID}, nil
+		}
+	}
+
+	if blocked {
+		sender := provider.GetSender("")
+		if sender == nil {
+			return SenderRoute{}, fmt.Errorf("no sender configured for email provider")
+		}
+		return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID, Blocked: true}, nil
+	}
+
+	sender, err := provider.ResolveSender(overrideSenderID, templateSenderID)
+	if err != nil {
+		return SenderRoute{}, err
+	}
+	return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID}, nil
+}
+
+// RetryIntegration decides where a group of abandoned broadcast rows goes back to on a retry,
+// or that it stays failed. provider and marketingID are the marketing integration the workspace
+// resolves to now. templateSenderIDs lists the senders the group's template names today; it is
+// asked for only when the rows themselves do not say which sender they were queued with.
+//
+// A row carries the From of the sender it was queued with, and only the integration that owns
+// that address may send as it: a row sent through any other would go out as an address its
+// connection never owned. So every answer here is an integration that has the row's From as a
+// sender, and a group nothing owns stays failed instead of being sent somewhere.
+//
+//  1. The integration the rows were queued on keeps them while it still exists, can serve
+//     marketing sends and has the From.
+//  2. Otherwise the sender the rows were queued with (the recorded one, the one a variation or
+//     step chose, else the template's sender today) goes where a fresh send of it would
+//     (ResolveSenderRoute, so the marketing integration wins a shared id), provided that
+//     sender has the From.
+//  3. Otherwise the marketing integration, when it has the From.
+func (w *Workspace) RetryIntegration(provider *EmailProvider, marketingID string, route EmailQueueRetryRoute, templateSenderIDs func() []string) (string, bool) {
+	if own := w.GetIntegrationByID(route.IntegrationID); own != nil &&
+		own.Type == IntegrationTypeEmail && !own.EmailProvider.Kind.IsTransactionalOnly() &&
+		(route.FromAddress == "" || own.EmailProvider.HasSenderEmail(route.FromAddress)) {
+		return own.ID, true
+	}
+	if route.FromAddress == "" || provider == nil {
+		return "", false
+	}
+
+	tried := map[string]bool{"": true}
+	routeOf := func(senderID string) (string, bool) {
+		if tried[senderID] {
+			return "", false
+		}
+		tried[senderID] = true
+		sender, err := w.ResolveSenderRoute(provider, marketingID, senderID, "")
+		if err != nil || sender.Blocked || !strings.EqualFold(sender.Sender.Email, route.FromAddress) {
+			return "", false
+		}
+		return sender.IntegrationID, true
+	}
+	for _, senderID := range []string{route.ResolvedSenderID, route.SenderID} {
+		if id, ok := routeOf(senderID); ok {
+			return id, true
+		}
+	}
+	// Rows queued before the sender was recorded: the template says who owns the From today
+	if route.ResolvedSenderID == "" && route.SenderID == "" && templateSenderIDs != nil {
+		for _, senderID := range templateSenderIDs() {
+			if id, ok := routeOf(senderID); ok {
+				return id, true
+			}
+		}
+	}
+	if provider.HasSenderEmail(route.FromAddress) {
+		return marketingID, true
+	}
+	return "", false
+}
+
 func (w *Workspace) MarshalJSON() ([]byte, error) {
 	type Alias Workspace
 	if w.Integrations == nil {

@@ -1,31 +1,30 @@
 import type { BroadcastVariation } from '../../services/api/broadcast'
 import type { Integration, Sender, Workspace } from '../../services/api/types'
+import { findMarketingSender } from '../../utils/marketingSenders'
 
 // The sender a variation sends from: the one it overrides its template's with, else the
-// template's own, both resolved on the marketing provider, which every broadcast goes through
-// whatever the category of its template. An override the provider no longer has is shown by its
-// id, because the send fails on it rather than falling back. Undefined when neither names a
-// sender the workspace knows.
+// template's own, each resolved across every integration a marketing send can use — the
+// send goes out through the integration that owns the sender. An override no integration
+// has is shown by its id, because the send fails on it rather than falling back.
+// Undefined when neither names a sender the workspace knows.
 export const getVariationSender = (
   variation: BroadcastVariation,
   workspace: Workspace | undefined
 ): string | undefined => {
-  const marketingProviderId = workspace?.settings.marketing_email_provider_id
-  const senders = workspace?.integrations?.find((i: Integration) => i.id === marketingProviderId)
-    ?.email_provider?.senders
   const format = (sender: Sender) => `${sender.name} <${sender.email}>`
 
   if (variation.sender_id) {
-    const override = senders?.find((s: Sender) => s.id === variation.sender_id)
-    return override ? format(override) : variation.sender_id
+    const override = findMarketingSender(workspace, variation.sender_id)
+    return override ? format(override.sender) : variation.sender_id
   }
 
-  const templateSender = senders?.find((s: Sender) => s.id === variation.template?.email?.sender_id)
-  return templateSender ? format(templateSender) : undefined
+  const templateSender = findMarketingSender(workspace, variation.template?.email?.sender_id)
+  return templateSender ? format(templateSender.sender) : undefined
 }
 
-// What a test email of a variation is sent with: `ready` names the marketing provider and the sender
-// the broadcast would send the variation from, and `source` says where that sender comes from.
+// What a test email of a variation is sent with: `ready` names the integration that owns
+// the sender the broadcast would send the variation from, and `source` says where that
+// sender comes from.
 export type VariationTestSender =
   | {
       status: 'ready'
@@ -40,47 +39,58 @@ export type VariationTestSender =
   // Neither the variation nor its template names a sender the provider has, and the provider flags
   // none as default, which is the only sender the send falls back to
   | { status: 'no-default' }
-  // The sender the variation overrides its template's with is no longer on the marketing provider
+  // The sender the variation overrides its template's with is gone from every integration a
+  // marketing send can use
   | { status: 'override-missing'; senderId: string }
 
-// Resolves the sender of a test email the way the broadcast does, on the marketing provider: the
-// override of the variation, else the sender of its template, else the provider's default (the one
-// flagged as default: a provider that flags none has no default, and the send fails rather than
-// taking its first sender). The test endpoint falls back to the default sender for an id it does not
-// know, so an override the provider no longer has is reported here, where the broadcast would pause,
-// rather than sent from another sender. A template sender the provider does not have falls back to
-// the default, as it does for the broadcast.
+// Resolves the sender of a test email the way the broadcast does: the override of the
+// variation, else the sender of its template, else the marketing provider's default (the
+// one flagged as default: a provider that flags none has no default, and the send fails
+// rather than taking its first sender). The override and the template's sender are looked
+// up across every integration a marketing send can use, and the test goes through the
+// integration that owns the sender the broadcast would send from. The test endpoint falls
+// back to the default sender for an id it does not know, so an override no integration has
+// is reported here, where the broadcast would pause, rather than sent from another
+// sender. A template sender no integration has falls back to the default, as it does for
+// the broadcast.
 export const resolveVariationTestSender = (
   variation: BroadcastVariation,
   workspace: Workspace | undefined
 ): VariationTestSender => {
   const marketingProviderId = workspace?.settings.marketing_email_provider_id
-  const integration = workspace?.integrations?.find((i: Integration) => i.id === marketingProviderId)
-  if (!integration?.email_provider) return { status: 'no-provider' }
-
-  const integrationId = integration.id
-  const senders = integration.email_provider.senders ?? []
+  const marketingIntegration: Integration | undefined = workspace?.integrations?.find(
+    (i: Integration) => i.id === marketingProviderId
+  )
+  if (!marketingIntegration?.email_provider) return { status: 'no-provider' }
 
   if (variation.sender_id) {
-    const override = senders.find((s: Sender) => s.id === variation.sender_id)
+    const override = findMarketingSender(workspace, variation.sender_id)
     return override
-      ? { status: 'ready', integrationId, sender: override, source: 'variation' }
+      ? {
+          status: 'ready',
+          integrationId: override.integration.id,
+          sender: override.sender,
+          source: 'variation'
+        }
       : { status: 'override-missing', senderId: variation.sender_id }
   }
 
-  const templateSenderId = variation.template?.email?.sender_id
-  const templateSender = templateSenderId
-    ? senders.find((s: Sender) => s.id === templateSenderId)
-    : undefined
+  const templateSender = findMarketingSender(workspace, variation.template?.email?.sender_id)
   if (templateSender) {
-    return { status: 'ready', integrationId, sender: templateSender, source: 'template' }
+    return {
+      status: 'ready',
+      integrationId: templateSender.integration.id,
+      sender: templateSender.sender,
+      source: 'template'
+    }
   }
 
+  const senders = marketingIntegration.email_provider.senders ?? []
   if (senders.length === 0) return { status: 'no-sender' }
 
   // Only a sender flagged as default is one the send falls back to
   const defaultSender = senders.find((s: Sender) => s.is_default)
   return defaultSender
-    ? { status: 'ready', integrationId, sender: defaultSender, source: 'default' }
+    ? { status: 'ready', integrationId: marketingIntegration.id, sender: defaultSender, source: 'default' }
     : { status: 'no-default' }
 }

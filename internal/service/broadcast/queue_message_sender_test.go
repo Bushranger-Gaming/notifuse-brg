@@ -227,7 +227,7 @@ func TestQueueMessageSender_SendToRecipient(t *testing.T) {
 			map[string]interface{}{"contact": map[string]interface{}{"email": "recipient@example.com"}},
 			emailProvider,
 			time.Now().Add(5*time.Minute),
-			"", "",
+			"", "", &domain.Workspace{},
 		)
 
 		assert.NoError(t, err)
@@ -294,7 +294,7 @@ func TestQueueMessageSender_SendToRecipient(t *testing.T) {
 			map[string]interface{}{},
 			emailProvider,
 			time.Now().Add(5*time.Minute),
-			"", "",
+			"", "", &domain.Workspace{},
 		)
 
 		assert.Error(t, err)
@@ -354,7 +354,7 @@ func TestQueueMessageSender_SendToRecipient(t *testing.T) {
 			map[string]interface{}{},
 			emailProvider,
 			time.Now().Add(5*time.Minute),
-			"", "",
+			"", "", &domain.Workspace{},
 		)
 
 		assert.Error(t, err)
@@ -442,7 +442,7 @@ func TestQueueMessageSender_SendBatch(t *testing.T) {
 			map[string]*domain.Template{"template-1": template},
 			emailProvider,
 			time.Now().Add(5*time.Minute),
-			"",
+			"", &domain.Workspace{},
 		)
 
 		assert.NoError(t, err)
@@ -484,7 +484,7 @@ func TestQueueMessageSender_SendBatch(t *testing.T) {
 			nil,
 			nil,
 			time.Now().Add(5*time.Minute),
-			"",
+			"", &domain.Workspace{},
 		)
 
 		assert.NoError(t, err)
@@ -561,7 +561,7 @@ func TestQueueMessageSender_SendBatch(t *testing.T) {
 			map[string]*domain.Template{"template-1": template},
 			emailProvider,
 			time.Now().Add(5*time.Minute),
-			"",
+			"", &domain.Workspace{},
 		)
 
 		assert.Error(t, err)
@@ -678,7 +678,7 @@ func TestQueueMessageSender_SendBatch(t *testing.T) {
 			map[string]*domain.Template{"template-1": template},
 			emailProvider,
 			time.Now().Add(5*time.Minute),
-			"",
+			"", &domain.Workspace{},
 		)
 
 		assert.NoError(t, err)
@@ -773,7 +773,7 @@ func TestQueueMessageSender_SendBatch(t *testing.T) {
 			map[string]*domain.Template{"template-1": template},
 			emailProvider,
 			time.Now().Add(5*time.Minute),
-			"",
+			"", &domain.Workspace{},
 		)
 
 		assert.NoError(t, err)
@@ -890,7 +890,7 @@ func TestQueueSendBatch_WithRecipientFeed_Success(t *testing.T) {
 		map[string]*domain.Template{"template-1": template},
 		emailProvider,
 		time.Now().Add(5*time.Minute),
-		"",
+		"", &domain.Workspace{},
 	)
 
 	assert.NoError(t, err)
@@ -986,7 +986,7 @@ func TestQueueSendBatch_WithRecipientFeed_FetchError_PausesBroadcast(t *testing.
 		map[string]*domain.Template{"template-1": template},
 		emailProvider,
 		time.Now().Add(5*time.Minute),
-		"",
+		"", &domain.Workspace{},
 	)
 
 	require.Error(t, err)
@@ -1083,7 +1083,7 @@ func TestQueueSendBatch_WithRecipientFeed_Disabled(t *testing.T) {
 		map[string]*domain.Template{"template-1": template},
 		emailProvider,
 		time.Now().Add(5*time.Minute),
-		"",
+		"", &domain.Workspace{},
 	)
 
 	assert.NoError(t, err)
@@ -1174,7 +1174,7 @@ func TestQueueSendBatch_WithRecipientFeed_NilFetcher(t *testing.T) {
 		map[string]*domain.Template{"template-1": template},
 		emailProvider,
 		time.Now().Add(5*time.Minute),
-		"",
+		"", &domain.Workspace{},
 	)
 
 	assert.NoError(t, err)
@@ -1432,7 +1432,7 @@ func TestQueueMessageSender_VariationSender(t *testing.T) {
 				})
 			}
 
-			sent, failed, err := sender.SendBatch(context.Background(), "workspace-1", "integration-1", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, "broadcast-1", recipients, held, emailProvider, time.Now().Add(5*time.Minute), "")
+			sent, failed, err := sender.SendBatch(context.Background(), "workspace-1", "integration-1", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil, "broadcast-1", recipients, held, emailProvider, time.Now().Add(5*time.Minute), "", &domain.Workspace{})
 
 			if tt.wantPause {
 				// Counting the recipients as failed builds would let the orchestrator advance
@@ -1486,7 +1486,7 @@ func TestQueueMessageSender_BuildQueueEntry_SenderOverride(t *testing.T) {
 	build := func(senderID string) (*domain.EmailQueueEntry, error) {
 		return qms.buildQueueEntry(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
 			testTrackingDecision(true), nil, broadcast, "msg-1", "user@example.com", templates["tpl-a"],
-			map[string]interface{}{}, emailProvider, "", "", senderID)
+			map[string]interface{}{}, emailProvider, "", "", senderID, &domain.Workspace{})
 	}
 
 	t.Run("override sender wins over the template sender", func(t *testing.T) {
@@ -1511,6 +1511,102 @@ func TestQueueMessageSender_BuildQueueEntry_SenderOverride(t *testing.T) {
 		assert.Nil(t, entry)
 		assert.ErrorIs(t, err, domain.ErrSenderNotFound)
 		assert.Contains(t, err.Error(), "sender-gone")
+	})
+}
+
+// TestQueueMessageSender_BuildQueueEntry_SenderInSecondIntegration covers a
+// variation's sender that lives in another email integration of the workspace:
+// the row is queued on that integration — so its lane serves it, at its rate
+// limit, through its connection — with the sender it owns. A sender only an
+// integration too transactional for marketing owns falls back to the marketing
+// integration's default sender.
+func TestQueueMessageSender_BuildQueueEntry_SenderInSecondIntegration(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+	mockLogger.EXPECT().WithFields(gomock.Any()).Return(mockLogger).AnyTimes()
+	mockLogger.EXPECT().Warn(gomock.Any()).AnyTimes()
+
+	sender := NewQueueMessageSender(
+		mocks.NewMockEmailQueueRepository(ctrl),
+		mocks.NewMockBroadcastRepository(ctrl),
+		mocks.NewMockMessageHistoryRepository(ctrl),
+		mocks.NewMockTemplateRepository(ctrl),
+		nil,
+		mockLogger,
+		nil,
+		"https://api.example.com",
+	)
+	qms := sender.(*queueMessageSender)
+
+	emailProvider, templates := newVariationSenderFixture()
+	secondTemplate := *templates["tpl-a"]
+	secondTemplate.Email.SenderID = "sender-second"
+
+	// The workspace the router resolves against: the marketing integration the
+	// batch was handed, a second SMTP integration with a sender and a rate of its
+	// own, and a Mailjet one (transactional-only).
+	routingWorkspace := &domain.Workspace{
+		Settings: domain.WorkspaceSettings{MarketingEmailProviderID: "integration-1"},
+		Integrations: domain.Integrations{
+			{ID: "integration-1", Type: domain.IntegrationTypeEmail, EmailProvider: *emailProvider},
+			{ID: "integration-2", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+				Kind:               domain.EmailProviderKindSMTP,
+				RateLimitPerMinute: 15,
+				Senders:            []domain.EmailSender{{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true}},
+			}},
+			{ID: "integration-mailjet", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+				Kind:    domain.EmailProviderKindMailjet,
+				Senders: []domain.EmailSender{{ID: "sender-mailjet", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true}},
+			}},
+		},
+	}
+	broadcast := &domain.Broadcast{ID: "broadcast-1", WorkspaceID: "workspace-1", UTMParameters: &domain.UTMParameters{}}
+
+	build := func(template *domain.Template, senderID string) (*domain.EmailQueueEntry, error) {
+		return qms.buildQueueEntry(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
+			testTrackingDecision(true), nil, broadcast, "msg-1", "user@example.com", template,
+			map[string]interface{}{}, emailProvider, "", "", senderID, routingWorkspace)
+	}
+
+	t.Run("variation sender owned by a second integration queues the row on it", func(t *testing.T) {
+		entry, err := build(templates["tpl-a"], "sender-second")
+		require.NoError(t, err)
+		assert.Equal(t, "integration-2", entry.IntegrationID)
+		assert.Equal(t, domain.EmailProviderKindSMTP, entry.ProviderKind)
+		assert.Equal(t, 15, entry.Payload.RateLimitPerMinute)
+		assert.Equal(t, "second@example.com", entry.Payload.FromAddress)
+		assert.Equal(t, "Second", entry.Payload.FromName)
+		// The worker checks the sender is still on the row's integration before it sends
+		assert.Equal(t, "sender-second", entry.Payload.SenderID)
+	})
+
+	t.Run("template sender owned by a second integration queues the row on it", func(t *testing.T) {
+		entry, err := build(&secondTemplate, "")
+		require.NoError(t, err)
+		assert.Equal(t, "integration-2", entry.IntegrationID)
+		assert.Equal(t, 15, entry.Payload.RateLimitPerMinute)
+		assert.Equal(t, "second@example.com", entry.Payload.FromAddress)
+		assert.Empty(t, entry.Payload.SenderID, "the template's sender is not an override for the worker to check")
+	})
+
+	t.Run("sender owned only by a transactional-only integration falls back to the marketing default", func(t *testing.T) {
+		entry, err := build(templates["tpl-a"], "sender-mailjet")
+		require.NoError(t, err)
+		assert.Equal(t, "integration-1", entry.IntegrationID)
+		assert.Equal(t, 100, entry.Payload.RateLimitPerMinute)
+		assert.Equal(t, "default@example.com", entry.Payload.FromAddress)
+		// The row carries no override: the worker would check it against the wrong provider
+		assert.Empty(t, entry.Payload.SenderID)
+	})
+
+	t.Run("sender of the marketing integration keeps the row there", func(t *testing.T) {
+		entry, err := build(templates["tpl-a"], "sender-two")
+		require.NoError(t, err)
+		assert.Equal(t, "integration-1", entry.IntegrationID)
+		assert.Equal(t, 100, entry.Payload.RateLimitPerMinute)
+		assert.Equal(t, "two@example.com", entry.Payload.FromAddress)
 	})
 }
 
@@ -1549,7 +1645,7 @@ func TestQueueMessageSender_SendToRecipient_VariationSender(t *testing.T) {
 
 	err := sender.SendToRecipient(context.Background(), "workspace-1", "integration-1", "", "https://api.test.com",
 		testTrackingDecision(true), nil, broadcast, "msg-1", "user@example.com", templates["tpl-a"],
-		map[string]interface{}{}, emailProvider, time.Now().Add(5*time.Minute), "", "")
+		map[string]interface{}{}, emailProvider, time.Now().Add(5*time.Minute), "", "", &domain.Workspace{})
 	require.NoError(t, err)
 }
 
@@ -1624,7 +1720,7 @@ func TestQueueMessageSender_BuildQueueEntry(t *testing.T) {
 			emailProvider,
 			"",
 			"",
-			"",
+			"", &domain.Workspace{},
 		)
 
 		require.NoError(t, err)
@@ -1688,7 +1784,7 @@ func TestQueueMessageSender_BuildQueueEntry(t *testing.T) {
 			emailProvider,
 			"",
 			"",
-			"",
+			"", &domain.Workspace{},
 		)
 
 		require.NoError(t, err)
@@ -1728,7 +1824,7 @@ func TestQueueMessageSender_BuildQueueEntry(t *testing.T) {
 			emailProvider,
 			"",
 			"",
-			"",
+			"", &domain.Workspace{},
 		)
 
 		assert.Error(t, err)
@@ -1772,7 +1868,7 @@ func TestQueueMessageSender_BuildQueueEntry(t *testing.T) {
 			emailProvider,
 			"",
 			"",
-			"",
+			"", &domain.Workspace{},
 		)
 
 		require.NoError(t, err)
@@ -1830,11 +1926,11 @@ func TestQueueMessageSender_ABVariantsPerRecipientUTMContent(t *testing.T) {
 
 	entryA, err := qms.buildQueueEntry(context.Background(), "workspace-1", "integration-1", "",
 		endpoint, testTrackingDecision(true), nil, broadcast, "msg-1", "recipient1@example.com", templateA,
-		map[string]interface{}{}, emailProvider, "", "", "")
+		map[string]interface{}{}, emailProvider, "", "", "", &domain.Workspace{})
 	require.NoError(t, err)
 	entryB, err := qms.buildQueueEntry(context.Background(), "workspace-1", "integration-1", "",
 		endpoint, testTrackingDecision(true), nil, broadcast, "msg-2", "recipient2@example.com", templateB,
-		map[string]interface{}{}, emailProvider, "", "", "")
+		map[string]interface{}{}, emailProvider, "", "", "", &domain.Workspace{})
 	require.NoError(t, err)
 
 	// Each recipient's queued HTML must carry their own variant ID in the
@@ -1889,7 +1985,7 @@ func TestQueueMessageSender_BuildQueueEntry_NilUTMParameters(t *testing.T) {
 
 	entry, err := qms.buildQueueEntry(context.Background(), "workspace-1", "integration-1", "",
 		"https://api.test.com", testTrackingDecision(true), nil, broadcast, "msg-1", "recipient@example.com", template,
-		map[string]interface{}{}, emailProvider, "", "", "")
+		map[string]interface{}{}, emailProvider, "", "", "", &domain.Workspace{})
 	require.NoError(t, err)
 	require.NotNil(t, entry)
 	assert.Nil(t, broadcast.UTMParameters, "nil UTM parameters must stay nil on the shared broadcast")
@@ -1977,7 +2073,7 @@ func enqueueBatchTrackedLinks(t *testing.T, secretKey string, webAnalytics *doma
 		templates,
 		emailProvider,
 		time.Now().Add(5*time.Minute),
-		"",
+		"", &domain.Workspace{},
 	)
 	require.NoError(t, err)
 	require.Equal(t, len(emails), sent)
@@ -2109,7 +2205,7 @@ func TestQueueMessageSender_SendToRecipient_SignsTrackedLinks(t *testing.T) {
 		map[string]interface{}{"contact": map[string]interface{}{"email": "recipient@example.com"}},
 		emailProvider,
 		time.Now().Add(5*time.Minute),
-		"", "",
+		"", "", &domain.Workspace{},
 	)
 	require.NoError(t, err)
 
@@ -2176,7 +2272,7 @@ func TestQueueMessageSender_ListUnsubscribeHeaderFollowsExcludeUnsubscribed(t *t
 				entry, err := sender.buildQueueEntry(
 					context.Background(), "workspace-1", "integration-1", "", "https://api.example.com",
 					testTrackingDecision(true), nil, broadcastFor(tc.excludeUnsubscribed), "msg-1", "user@example.com",
-					template, data, emailProvider, "", "", "",
+					template, data, emailProvider, "", "", "", &domain.Workspace{},
 				)
 
 				require.NoError(t, err)
@@ -2237,7 +2333,7 @@ func TestQueueMessageSender_ListUnsubscribeHeaderFollowsExcludeUnsubscribed(t *t
 					context.Background(), "workspace-1", "integration-1", "test-secret-key",
 					"https://api.example.com", "", testTrackingPolicy(true), nil, "broadcast-1", recipients,
 					map[string]*domain.Template{"template-1": template}, emailProvider,
-					time.Now().Add(5*time.Minute), "",
+					time.Now().Add(5*time.Minute), "", &domain.Workspace{},
 				)
 
 				require.NoError(t, err)

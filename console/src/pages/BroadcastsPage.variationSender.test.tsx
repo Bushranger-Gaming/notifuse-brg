@@ -88,12 +88,13 @@ describe('variation row sender', () => {
     expect(screen.queryByText(/template@example.com/)).not.toBeInTheDocument()
   })
 
-  it('looks the override up on the marketing provider only', () => {
-    // sender-billing belongs to the transactional provider, which the broadcast does not use
+  it('resolves the override on the integration that owns it, outside the marketing provider', () => {
+    // sender-billing belongs to the transactional provider, whose kind can serve marketing:
+    // the send is routed through it, so the From line resolves there
     renderFrom(variation('sender-billing'))
 
-    expect(screen.getByText(/sender-billing/)).toBeInTheDocument()
-    expect(screen.queryByText(/billing@example.com/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Billing <billing@example.com>/)).toBeInTheDocument()
+    expect(screen.queryByText(/template@example.com/)).not.toBeInTheDocument()
   })
 })
 

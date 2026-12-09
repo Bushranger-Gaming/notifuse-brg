@@ -811,6 +811,19 @@ func TestBroadcastService_VariationSenderValidation(t *testing.T) {
 			{ID: "mkt", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, Senders: []domain.EmailSender{sender}}},
 		},
 	}
+	withSecond := &domain.Workspace{
+		ID:       "w1",
+		Settings: domain.WorkspaceSettings{MarketingEmailProviderID: "mkt"},
+		Integrations: domain.Integrations{
+			{ID: "mkt", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, Senders: []domain.EmailSender{sender}}},
+			{ID: "second", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, Senders: []domain.EmailSender{
+				{ID: "sender-2", Email: "two@example.com", Name: "Two", IsDefault: true},
+			}}},
+			{ID: "mailjet", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindMailjet, Senders: []domain.EmailSender{
+				{ID: "sender-mailjet", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true},
+			}}},
+		},
+	}
 	noProvider := &domain.Workspace{ID: "w1"}
 
 	tests := []struct {
@@ -820,6 +833,8 @@ func TestBroadcastService_VariationSenderValidation(t *testing.T) {
 		wantErr   string
 	}{
 		{name: "sender of the marketing provider is accepted", senderID: sender.ID, workspace: marketing},
+		{name: "sender of another email integration is accepted", senderID: "sender-2", workspace: withSecond},
+		{name: "sender owned only by a transactional-only integration is rejected", senderID: "sender-mailjet", workspace: withSecond, wantErr: "cannot send marketing email"},
 		{name: "unknown sender is rejected naming the sender", senderID: "sender-gone", workspace: marketing, wantErr: "sender-gone"},
 		{name: "sender is rejected when no marketing provider is configured", senderID: sender.ID, workspace: noProvider, wantErr: "no marketing email provider"},
 	}
@@ -4099,7 +4114,8 @@ func TestBroadcastService_RetryFailedRecipients(t *testing.T) {
 		d.emailQueueRepo.EXPECT().GetSourceCounts(gomock.Any(), req.WorkspaceID, domain.EmailQueueSourceBroadcast, req.ID).
 			Return(&domain.EmailQueueSourceCounts{FailedTerminal: 23}, nil)
 		d.workspaceRepo.EXPECT().GetByID(gomock.Any(), req.WorkspaceID).Return(retryWorkspace("w1"), nil)
-		d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), req.WorkspaceID, domain.EmailQueueSourceBroadcast, req.ID, "integration-1").
+		expectRetryRoutes(d, req.WorkspaceID, req.ID, []domain.EmailQueueRetryRoute{{IntegrationID: "integration-1", FromAddress: "a@b.com", Count: 23}})
+		d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), req.WorkspaceID, domain.EmailQueueSourceBroadcast, req.ID, allTargeted("integration-1")).
 			Return(int64(23), nil)
 
 		requeued, err := d.svc.RetryFailedRecipients(ctx, req)

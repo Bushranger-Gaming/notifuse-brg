@@ -22,20 +22,23 @@ import (
 //
 // The senders never see the workspace, so the two values the web analytics
 // identity needs travel with the send: workspaceSecretKey encrypts the token
-// and webAnalytics decides whether there is one to mint at all.
+// and webAnalytics decides whether there is one to mint at all. senderRouter is
+// the one piece of the workspace they do see, to route each send to the
+// integration that owns its sender (domain.SenderRouter, implemented by
+// *domain.Workspace).
 type MessageSender interface {
 	// SendToRecipient sends a message to a single recipient
 	//
 	// decision is what this email to this recipient tracks, resolved by the
 	// caller from the workspace policy and the recipient's consent.
 	SendToRecipient(ctx context.Context, workspaceID string, integrationID string, workspaceSecretKey string, endpoint string, decision domain.EmailTrackingDecision, webAnalytics *domain.WebAnalyticsSettings, broadcast *domain.Broadcast, messageID string, email string,
-		template *domain.Template, data map[string]interface{}, emailProvider *domain.EmailProvider, timeoutAt time.Time, contactLanguage string, workspaceDefaultLanguage string) error
+		template *domain.Template, data map[string]interface{}, emailProvider *domain.EmailProvider, timeoutAt time.Time, contactLanguage string, workspaceDefaultLanguage string, senderRouter domain.SenderRouter) error
 
 	// SendBatch sends messages to a batch of recipients. trackingPolicy is the
 	// workspace half of the tracking decision; each recipient's consent and the
 	// broadcast's tracking mode complete it.
 	SendBatch(ctx context.Context, workspaceID string, integrationID string, workspaceSecretKey string, endpoint string, websiteURL string, trackingPolicy domain.EmailTrackingPolicy, webAnalytics *domain.WebAnalyticsSettings, broadcastID string, recipients []*domain.ContactWithList,
-		templates map[string]*domain.Template, emailProvider *domain.EmailProvider, timeoutAt time.Time, workspaceDefaultLanguage string) (sent int, failed int, err error)
+		templates map[string]*domain.Template, emailProvider *domain.EmailProvider, timeoutAt time.Time, workspaceDefaultLanguage string, senderRouter domain.SenderRouter) (sent int, failed int, err error)
 }
 
 // mintIdentifyToken builds the web analytics identity of ONE recipient — the
@@ -163,6 +166,10 @@ type messageSender struct {
 	lastSendTime       time.Time
 	sendMutex          sync.Mutex
 	apiEndpoint        string
+
+	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
+	// once per broadcast, template and sender instead of once per recipient
+	blockedSenderWarned logger.Once
 }
 
 // NewMessageSender creates a new message sender
@@ -248,7 +255,7 @@ func (s *messageSender) enforceRateLimit(ctx context.Context, integrationRateLim
 
 // SendToRecipient sends a message to a single recipient
 func (s *messageSender) SendToRecipient(ctx context.Context, workspaceID string, integrationID string, workspaceSecretKey string, endpoint string, decision domain.EmailTrackingDecision, webAnalytics *domain.WebAnalyticsSettings, broadcast *domain.Broadcast, messageID string, email string,
-	template *domain.Template, data map[string]interface{}, emailProvider *domain.EmailProvider, timeoutAt time.Time, contactLanguage string, workspaceDefaultLanguage string) error {
+	template *domain.Template, data map[string]interface{}, emailProvider *domain.EmailProvider, timeoutAt time.Time, contactLanguage string, workspaceDefaultLanguage string, senderRouter domain.SenderRouter) error {
 
 	// Ensure UTM parameters object is present to avoid nil dereference
 	if broadcast.UTMParameters == nil {
@@ -269,18 +276,6 @@ func (s *messageSender) SendToRecipient(ctx context.Context, workspaceID string,
 		}
 		s.logger.WithFields(logFields).Warn("Circuit breaker open, skipping send")
 		return NewBroadcastError(ErrCodeCircuitOpen, "circuit breaker is open", true, lastError)
-	}
-
-	// Apply rate limiting
-	if err := s.enforceRateLimit(ctx, emailProvider.RateLimitPerMinute); err != nil {
-		s.logger.WithFields(map[string]interface{}{
-			"broadcast_id":           broadcast.ID,
-			"workspace_id":           workspaceID,
-			"recipient":              email,
-			"integration_rate_limit": emailProvider.RateLimitPerMinute,
-			"error":                  err.Error(),
-		}).Warn("Rate limiting interrupted by context cancellation")
-		return NewBroadcastError(ErrCodeRateLimitExceeded, "rate limiting interrupted", true, err)
 	}
 
 	// Default utm_content on a per-recipient copy: the broadcast is shared across
@@ -368,9 +363,11 @@ func (s *messageSender) SendToRecipient(ctx context.Context, workspaceID string,
 		return NewBroadcastError(ErrCodeTemplateCompile, errMsg, true, nil)
 	}
 
-	// The sender override is the one of the variation that carries the template
+	// The sender override is the one of the variation that carries the template,
+	// and the send goes out through the integration that owns the sender it
+	// resolves to, which may be another integration than the marketing one.
 	senderID := broadcast.SenderIDForTemplate(template.ID)
-	emailSender, err := emailProvider.ResolveSender(senderID, emailContent.SenderID)
+	route, err := senderRouter.ResolveSenderRoute(emailProvider, integrationID, senderID, emailContent.SenderID)
 	if err != nil {
 		s.logger.WithFields(map[string]interface{}{
 			"broadcast_id": broadcast.ID,
@@ -381,6 +378,23 @@ func (s *messageSender) SendToRecipient(ctx context.Context, workspaceID string,
 			"error":        err.Error(),
 		}).Error("Sender not found")
 		return NewBroadcastError(ErrCodeSenderNotFound, "sender not found", true, err)
+	}
+	if route.Blocked {
+		warnBlockedSender(s.logger, &s.blockedSenderWarned, workspaceID, broadcast, template.ID, senderID, emailContent.SenderID)
+	}
+	emailSender := route.Sender
+	emailProvider, integrationID = route.Provider, route.IntegrationID
+
+	// Apply rate limiting, at the pace of the integration the send goes through
+	if err := s.enforceRateLimit(ctx, emailProvider.RateLimitPerMinute); err != nil {
+		s.logger.WithFields(map[string]interface{}{
+			"broadcast_id":           broadcast.ID,
+			"workspace_id":           workspaceID,
+			"recipient":              email,
+			"integration_rate_limit": emailProvider.RateLimitPerMinute,
+			"error":                  err.Error(),
+		}).Warn("Rate limiting interrupted by context cancellation")
+		return NewBroadcastError(ErrCodeRateLimitExceeded, "rate limiting interrupted", true, err)
 	}
 
 	// Process subject line through Liquid templating if it contains Liquid tags
@@ -461,7 +475,7 @@ func (s *messageSender) SendToRecipient(ctx context.Context, workspaceID string,
 
 // SendBatch sends messages to a batch of recipients
 func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integrationID string, workspaceSecretKey string, endpoint string, websiteURL string, trackingPolicy domain.EmailTrackingPolicy, webAnalytics *domain.WebAnalyticsSettings, broadcastID string, recipients []*domain.ContactWithList,
-	templates map[string]*domain.Template, emailProvider *domain.EmailProvider, timeoutAt time.Time, workspaceDefaultLanguage string) (sent int, failed int, err error) {
+	templates map[string]*domain.Template, emailProvider *domain.EmailProvider, timeoutAt time.Time, workspaceDefaultLanguage string, senderRouter domain.SenderRouter) (sent int, failed int, err error) {
 
 	// Track specific error types for better reporting
 	errorCounts := map[string]int{
@@ -532,7 +546,7 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 	// A variation whose sender is gone pauses the broadcast before any recipient is sent: found
 	// on a later recipient, the ones before it would have gone out without being recorded as
 	// progress and be sent again on resume
-	if err := checkVariationSenders(broadcast, emailProvider); err != nil {
+	if err := checkVariationSenders(broadcast, emailProvider, integrationID, senderRouter); err != nil {
 		s.logger.WithFields(map[string]interface{}{
 			"broadcast_id": broadcastID,
 			"workspace_id": workspaceID,
@@ -719,7 +733,7 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 		}
 
 		// Send to the recipient
-		err = s.SendToRecipient(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, contact.Email, templates[templateID], recipientData, emailProvider, timeoutAt, contactLanguage, workspaceDefaultLanguage)
+		err = s.SendToRecipient(ctx, workspaceID, integrationID, workspaceSecretKey, endpoint, decision, webAnalytics, broadcast, messageID, contact.Email, templates[templateID], recipientData, emailProvider, timeoutAt, contactLanguage, workspaceDefaultLanguage, senderRouter)
 		if err != nil {
 			// SendToRecipient already logs errors
 			failed++
@@ -733,10 +747,12 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 
 		now := time.Now().UTC()
 		listID := broadcast.Audience.List
+		// The From the send used: resolved through the integration that owns the sender, as the
+		// send itself was, which may be another integration than the marketing one
 		fromAddress := ""
 		if emailContent := templates[templateID].ResolveEmailContent(contactLanguage, workspaceDefaultLanguage); emailContent != nil {
-			if resolvedSender, resolveErr := emailProvider.ResolveSender(broadcast.SenderIDForTemplate(templateID), emailContent.SenderID); resolveErr == nil {
-				fromAddress = resolvedSender.Email
+			if route, routeErr := senderRouter.ResolveSenderRoute(emailProvider, integrationID, broadcast.SenderIDForTemplate(templateID), emailContent.SenderID); routeErr == nil {
+				fromAddress = route.Sender.Email
 			}
 		}
 		message := &domain.MessageHistory{

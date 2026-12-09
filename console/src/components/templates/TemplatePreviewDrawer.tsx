@@ -8,6 +8,7 @@ import type { EmailBlock } from '../email_builder/types'
 import { Highlight, themes } from 'prism-react-renderer'
 import type { MessageHistory } from '../../services/api/messages_history'
 import { SUPPORTED_LANGUAGES } from '../../lib/languages'
+import { findMarketingSender } from '../../utils/marketingSenders'
 
 const { Text } = Typography
 
@@ -253,8 +254,14 @@ const TemplatePreviewDrawer: React.FC<TemplatePreviewDrawerProps> = ({
         : workspace.settings?.transactional_email_provider_id)
   )?.email_provider
 
+  // A marketing template's sender may live in any integration a marketing send can
+  // use — the send is routed to the one that owns it — so it is resolved across
+  // them; the default it falls back to stays the marketing provider's own.
+  const templateSender =
+    record.category === 'marketing'
+      ? findMarketingSender(workspace, record.email?.sender_id)?.sender
+      : emailProvider?.senders.find((s) => s.id === record.email?.sender_id)
   const defaultSender = emailProvider?.senders.find((s) => s.is_default)
-  const templateSender = emailProvider?.senders.find((s) => s.id === record.email?.sender_id)
 
   const drawerContent = (
     <div>
