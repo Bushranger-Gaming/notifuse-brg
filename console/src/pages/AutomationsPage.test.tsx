@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, waitFor, fireEvent, screen } from '@testing-library/react'
+import { render, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from 'antd'
 import { i18n } from '@lingui/core'
@@ -365,6 +366,40 @@ describe('AutomationsPage', () => {
       resolveNext({ automations: [makeAutomation('a2')], total: 1, categories: [] })
       await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a2'))
       expect(screen.getByTestId('automations-table')).toHaveAttribute('data-loading', 'false')
+    })
+  })
+
+  // A failed load used to replace the whole page, header and toolbar included, with a
+  // title and the raw error in red, and no way to try again.
+  describe('when the list cannot be loaded', () => {
+    it('shows the error with Retry and keeps the header and the toolbar', async () => {
+      automationList.mockRejectedValueOnce(new Error('upstream unavailable'))
+      renderPage()
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Could not load automations')
+      expect(alert).toHaveTextContent('upstream unavailable')
+      expect(screen.getByText('Automations')).toBeInTheDocument()
+      expect(screen.getByTestId('automations-search')).toBeInTheDocument()
+      expect(screen.getByTestId('automations-status-filter')).toBeInTheDocument()
+      expect(screen.queryByTestId('automations-table')).not.toBeInTheDocument()
+      expect(screen.queryByText('No automations yet')).not.toBeInTheDocument()
+    })
+
+    it('loads the list when Retry succeeds', async () => {
+      automationList.mockRejectedValueOnce(new Error('upstream unavailable'))
+      renderPage()
+
+      automationList.mockResolvedValueOnce({
+        automations: [makeAutomation('a1')],
+        total: 1,
+        categories: []
+      })
+      await userEvent.click(await within(await screen.findByRole('alert')).findByRole('button', { name: /retry/i }))
+
+      await waitFor(() => expect(screen.getByTestId('automations-table')).toHaveTextContent('a1'))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(automationList).toHaveBeenCalledTimes(2)
     })
   })
 })

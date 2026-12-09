@@ -34,6 +34,7 @@ import { workspaceAutomationsRoute } from '../router'
 import { AutomationCard } from '../components/automations/AutomationCard'
 import { AutomationsTable } from '../components/automations/AutomationsTable'
 import { AutomationStatsDrawer } from '../components/automations/AutomationStatsDrawer'
+import { ErrorAlert } from '../components/common/ErrorAlert'
 import { UpsertAutomationDrawer } from '../components/automations/UpsertAutomationDrawer'
 
 const { Title, Text } = Typography
@@ -139,7 +140,8 @@ export function AutomationsPage() {
     data: automationsData,
     isLoading: isLoadingAutomations,
     isFetching: isFetchingAutomations,
-    error: automationsError
+    error: automationsError,
+    refetch: refetchAutomations
   } = useQuery({
     queryKey: ['automations', workspaceId, q, statusFilter, categoryFilter, tagsFilter, sort, currentPage, pageSize],
     queryFn: () =>
@@ -333,15 +335,6 @@ export function AutomationsPage() {
 
   const categorySuggestions = categories.map((c) => c.category).filter((c) => c !== '')
 
-  if (automationsError) {
-    return (
-      <div className="p-6">
-        <Title level={4}>{t`Error loading automations`}</Title>
-        <p className="text-red-500">{String(automationsError)}</p>
-      </div>
-    )
-  }
-
   return (
     <div>
       <Row justify="space-between" align="middle" gutter={[8, 8]} className="mb-6">
@@ -452,7 +445,14 @@ export function AutomationsPage() {
         />
       </div>
 
-      {isLoadingAutomations ? (
+      {automationsError ? (
+        <ErrorAlert
+          title={t`Could not load automations`}
+          error={automationsError}
+          onRetry={() => void refetchAutomations()}
+          retrying={isFetchingAutomations}
+        />
+      ) : isLoadingAutomations ? (
         <div role="status" aria-label={t`Loading automations...`} className="py-4">
           <Skeleton active title={false} paragraph={{ rows: 6 }} />
         </div>
