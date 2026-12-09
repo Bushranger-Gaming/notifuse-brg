@@ -191,6 +191,10 @@ type EmailQueueRetryRoute struct {
 	// integration it is queued on. Set by the caller together with TargetIntegrationID.
 	TargetProviderKind       EmailProviderKind `json:"target_provider_kind"`
 	TargetRateLimitPerMinute int               `json:"target_rate_limit_per_minute"`
+	// TargetSenderID is the sender of the target that has the group's From, set when the rows
+	// name a sender (a variation's or step's, or the one their From was resolved from): they
+	// take it, so the sender they name is one the target has. Empty leaves the rows' as they are.
+	TargetSenderID string `json:"target_sender_id"`
 }
 
 // EmailQueueStats provides queue statistics for a workspace
@@ -228,8 +232,10 @@ type EmailQueueRepository interface {
 
 	// MarkAsProcessing atomically claims an entry for sending: it marks it processing
 	// and counts the attempt, but only while the fetches would return it (due pending or
-	// failed, or stuck in processing). Otherwise it returns an error and changes nothing.
-	MarkAsProcessing(ctx context.Context, workspaceID string, id string) error
+	// failed, or stuck in processing) and it is still queued on integrationID, the one the
+	// caller fetched it for. A row another instance moved to another integration in between
+	// is not the caller's to send. Otherwise it returns an error and changes nothing.
+	MarkAsProcessing(ctx context.Context, workspaceID string, id string, integrationID string) error
 
 	// MarkAsSent deletes the entry after successful send
 	// (entries are removed immediately rather than marked with a "sent" status)
@@ -243,13 +249,21 @@ type EmailQueueRepository interface {
 	// a row still processing is changed.
 	ReleaseThrottled(ctx context.Context, workspaceID string, id string, errorMsg string) error
 
+	// ReleaseClaim gives back a row the worker claimed on integrationID and will not send:
+	// it is pending and due again at once, and the attempt its claim counted is returned. Only
+	// a row still processing on integrationID is changed, so a row another instance has since
+	// moved or claimed is left alone.
+	ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error
+
 	// RebindToIntegration moves a row the worker has claimed to the integration that owns
 	// its From, and leaves it pending for that integration's lane: the integration, the
 	// provider kind and the rate limit on the payload become the target's, the row is due
 	// at once, and the attempt its claim counted is returned, since nothing was sent and
-	// no provider refused it. Only a row still processing on fromIntegrationID is changed;
-	// the answer says whether it was.
-	RebindToIntegration(ctx context.Context, workspaceID string, id string, fromIntegrationID string, toIntegrationID string, providerKind EmailProviderKind, rateLimitPerMinute int) (bool, error)
+	// no provider refused it. senderID, when not empty, is the sender of the target that has
+	// the From: it becomes the row's recorded sender (and its chosen one, when it had one), so
+	// that the sender the row names is one the target has. Only a row still processing on
+	// fromIntegrationID is changed; the answer says whether it was.
+	RebindToIntegration(ctx context.Context, workspaceID string, id string, fromIntegrationID string, toIntegrationID string, providerKind EmailProviderKind, rateLimitPerMinute int, senderID string) (bool, error)
 
 	// Delete removes a queue entry
 	Delete(ctx context.Context, workspaceID string, entryID string) error

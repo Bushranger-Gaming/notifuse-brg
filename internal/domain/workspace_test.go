@@ -6778,9 +6778,38 @@ func TestWorkspace_SenderOwnerOfFrom(t *testing.T) {
 			name: "a chosen sender must be on the owner too", bound: "mkt", sender: "sender-second", from: "second@example.com", want: "second",
 		},
 		{
-			name:   "an integration with the From but not the chosen sender is no owner",
+			// An integration split off through the console mints new sender ids: the id the row
+			// was queued with is on no sender anywhere, and the address says who owns the From
+			name:  "a recorded sender id on no sender anywhere falls back to the address alone",
+			bound: "second", sender: "sender-not-on-any", resolved: "sender-not-on-any", from: "two@example.com", want: "mkt",
+		},
+		{
+			name:   "and still needs exactly one integration at that address",
 			mutate: withIntegration("lookalike", "sender-lookalike", "two@example.com"),
 			bound:  "second", sender: "sender-not-on-any", from: "two@example.com", want: "",
+		},
+		{
+			// The id and the address must be on the same sender: "mkt" has the id on one sender and
+			// the address on another, "twin" has both on one
+			name: "the sender that carries both the id and the address wins over an integration that has them apart",
+			mutate: func(w *Workspace) {
+				w.GetIntegrationByID("mkt").EmailProvider.Senders = []EmailSender{
+					{ID: "sender-a", Email: "other@example.com", Name: "A", IsDefault: true},
+					{ID: "sender-b", Email: "second@example.com", Name: "B"},
+				}
+				withIntegration("twin", "sender-a", "second@example.com")(w)
+			},
+			bound: "mailjet", sender: "sender-a", resolved: "sender-a", from: "second@example.com", want: "twin",
+		},
+		{
+			name: "a sender id on another address does not make its integration the owner of the From",
+			mutate: func(w *Workspace) {
+				w.GetIntegrationByID("mkt").EmailProvider.Senders = []EmailSender{
+					{ID: "sender-a", Email: "other@example.com", Name: "A", IsDefault: true},
+				}
+			},
+			// "mkt" has the id, but at another address; "second" has the address: the address decides
+			bound: "mailjet", sender: "sender-a", from: "second@example.com", want: "second",
 		},
 		{
 			name: "a non-email integration is never an owner", bound: "mkt", from: "supabase@example.com", want: "",

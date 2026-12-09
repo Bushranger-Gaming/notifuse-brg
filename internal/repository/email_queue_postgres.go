@@ -210,11 +210,14 @@ var (
 
 	// A row is claimed only while the fetch would return it. Another instance can fail
 	// a row between this instance's fetch and its claim; without the conditions, the
-	// row would be sent again at once, before its retry date or after it was given up.
+	// row would be sent again at once, before its retry date or after it was given up. The
+	// integration is the one the row was fetched for: an instance that fetched it, then waited
+	// for its turn while another moved the row to the integration that owns its From, must
+	// not claim it as its own.
 	markAsProcessingSQL = `
 		UPDATE email_queue
 		SET status = 'processing', updated_at = NOW(), attempts = attempts + 1
-		WHERE id = $1 AND ` + emailQueueDue + `
+		WHERE id = $1 AND integration_id = $2 AND ` + emailQueueDue + `
 	`
 )
 
@@ -343,14 +346,15 @@ func scanEmailQueueEntries(rows *sql.Rows) ([]*domain.EmailQueueEntry, error) {
 	return entries, nil
 }
 
-// MarkAsProcessing atomically marks an entry as processing
-func (r *EmailQueueRepository) MarkAsProcessing(ctx context.Context, workspaceID string, id string) error {
+// MarkAsProcessing atomically marks an entry as processing, while it is still queued on
+// integrationID
+func (r *EmailQueueRepository) MarkAsProcessing(ctx context.Context, workspaceID string, id string, integrationID string) error {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("failed to get database connection: %w", err)
 	}
 
-	result, err := db.ExecContext(ctx, markAsProcessingSQL, id)
+	result, err := db.ExecContext(ctx, markAsProcessingSQL, id, integrationID)
 	if err != nil {
 		return fmt.Errorf("failed to mark email as processing: %w", err)
 	}
@@ -361,7 +365,7 @@ func (r *EmailQueueRepository) MarkAsProcessing(ctx context.Context, workspaceID
 	}
 
 	if rowsAffected == 0 {
-		return fmt.Errorf("email not found, already processing, or not due: %s", id)
+		return fmt.Errorf("email not found, already processing, not due, or no longer queued on %s: %s", integrationID, id)
 	}
 
 	return nil
@@ -450,20 +454,51 @@ const rebindToIntegrationSQL = `
 		    next_retry_at = NULL,
 		    integration_id = $3,
 		    provider_kind = $4,
-		    payload = jsonb_set(payload, '{rate_limit_per_minute}', to_jsonb($5::int)),
+		    payload = jsonb_set(payload, '{rate_limit_per_minute}', to_jsonb($5::int))
+		        || CASE WHEN $6::text <> '' THEN jsonb_build_object('resolved_sender_id', $6::text) ELSE '{}'::jsonb END
+		        || CASE WHEN $6::text <> '' AND COALESCE(payload->>'sender_id', '') <> ''
+		                THEN jsonb_build_object('sender_id', $6::text) ELSE '{}'::jsonb END,
 		    updated_at = NOW()
 		WHERE id = $1 AND status = 'processing' AND integration_id = $2
 	`
 
+// releaseClaimSQL gives back a row the worker claimed on an integration and will not send, as
+// releaseThrottledSQL does for a row the provider refused for its pace, but only while the row
+// is still the claim of that integration: a row another instance has moved or claimed since
+// is not ours to put back.
+const releaseClaimSQL = `
+		UPDATE email_queue
+		SET status = 'pending',
+		    attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0)),
+		    next_retry_at = NULL,
+		    last_error = $3,
+		    updated_at = NOW()
+		WHERE id = $1 AND status = 'processing' AND integration_id = $2
+	`
+
+// ReleaseClaim gives back a claimed row that will not be sent. See releaseClaimSQL.
+func (r *EmailQueueRepository) ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	if _, err := db.ExecContext(ctx, releaseClaimSQL, id, integrationID, errorMsg); err != nil {
+		return fmt.Errorf("failed to release claimed email: %w", err)
+	}
+
+	return nil
+}
+
 // RebindToIntegration moves a claimed row to the integration that owns its From. See
 // rebindToIntegrationSQL; the answer says whether the row was moved.
-func (r *EmailQueueRepository) RebindToIntegration(ctx context.Context, workspaceID string, id string, fromIntegrationID string, toIntegrationID string, providerKind domain.EmailProviderKind, rateLimitPerMinute int) (bool, error) {
+func (r *EmailQueueRepository) RebindToIntegration(ctx context.Context, workspaceID string, id string, fromIntegrationID string, toIntegrationID string, providerKind domain.EmailProviderKind, rateLimitPerMinute int, senderID string) (bool, error) {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return false, fmt.Errorf("failed to get database connection: %w", err)
 	}
 
-	result, err := db.ExecContext(ctx, rebindToIntegrationSQL, id, fromIntegrationID, toIntegrationID, providerKind, rateLimitPerMinute)
+	result, err := db.ExecContext(ctx, rebindToIntegrationSQL, id, fromIntegrationID, toIntegrationID, providerKind, rateLimitPerMinute, senderID)
 	if err != nil {
 		return false, fmt.Errorf("failed to rebind email to its sender's integration: %w", err)
 	}
@@ -611,14 +646,17 @@ const resetTerminallyFailedBySourceSQL = `
 		    processed_at = NULL,
 		    integration_id = r.target_integration_id,
 		    provider_kind = CASE WHEN r.target_provider_kind <> '' THEN r.target_provider_kind ELSE q.provider_kind END,
-		    payload = CASE WHEN r.target_rate_limit_per_minute > 0
-		                   THEN jsonb_set(q.payload, '{rate_limit_per_minute}', to_jsonb(r.target_rate_limit_per_minute))
-		                   ELSE q.payload END,
+		    payload = (CASE WHEN r.target_rate_limit_per_minute > 0
+		                    THEN jsonb_set(q.payload, '{rate_limit_per_minute}', to_jsonb(r.target_rate_limit_per_minute))
+		                    ELSE q.payload END)
+		        || CASE WHEN r.target_sender_id <> '' THEN jsonb_build_object('resolved_sender_id', r.target_sender_id) ELSE '{}'::jsonb END
+		        || CASE WHEN r.target_sender_id <> '' AND COALESCE(q.payload->>'sender_id', '') <> ''
+		                THEN jsonb_build_object('sender_id', r.target_sender_id) ELSE '{}'::jsonb END,
 		    updated_at = NOW()
 		FROM jsonb_to_recordset($3::jsonb) AS r(
 		    integration_id text, resolved_sender_id text, sender_id text,
 		    template_id text, from_address text, target_integration_id text,
-		    target_provider_kind text, target_rate_limit_per_minute int)
+		    target_provider_kind text, target_rate_limit_per_minute int, target_sender_id text)
 		WHERE q.source_type = $1 AND q.source_id = $2
 		  AND q.status = 'failed' AND q.next_retry_at IS NULL
 		  AND q.integration_id = r.integration_id

@@ -274,13 +274,19 @@ func TestEmailQueueWorker_AMoveThatCannotBeRecordedFailsNothing(t *testing.T) {
 	workspace := movedSenderWorkspace()
 	row := rowQueuedOnOld("a@example.com")
 
-	queueRepo.EXPECT().RebindToIntegration(gomock.Any(), "ws-1", row.ID, "old", "new", domain.EmailProviderKindSMTP, 30).
+	// The move fails: the row is not failed, and its claim is released at once rather than left
+	// in processing for the stuck-row reclaim to find
+	queueRepo.EXPECT().RebindToIntegration(gomock.Any(), "ws-1", row.ID, "old", "new", domain.EmailProviderKindSMTP, 30, "sender-moved").
 		Return(false, assert.AnError)
+	queueRepo.EXPECT().ReleaseClaim(gomock.Any(), "ws-1", row.ID, "old", gomock.Any()).Return(nil)
 	assert.True(t, w.rebindToSenderOwner(workspace, workspace.GetIntegrationByID("old"), row), "dealt with: not refused")
 
-	queueRepo.EXPECT().RebindToIntegration(gomock.Any(), "ws-1", row.ID, "old", "new", domain.EmailProviderKindSMTP, 30).
+	// The row is no longer the claim of the old integration (another instance moved it): the
+	// release is asked for all the same, and the update leaves a row that is not ours alone
+	queueRepo.EXPECT().RebindToIntegration(gomock.Any(), "ws-1", row.ID, "old", "new", domain.EmailProviderKindSMTP, 30, "sender-moved").
 		Return(false, nil)
-	assert.True(t, w.rebindToSenderOwner(workspace, workspace.GetIntegrationByID("old"), row), "already moved by someone else: left alone")
+	queueRepo.EXPECT().ReleaseClaim(gomock.Any(), "ws-1", row.ID, "old", gomock.Any()).Return(nil)
+	assert.True(t, w.rebindToSenderOwner(workspace, workspace.GetIntegrationByID("old"), row), "already moved by someone else: nothing is left in processing")
 }
 
 // A row that needs no move is not touched.
@@ -326,7 +332,11 @@ func refusalLogger(ctrl *gomock.Controller, log *refusalLog) *pkgmocks.MockLogge
 			if strings.HasPrefix(message, "Queued emails are refused because their sender") {
 				log.mu.Lock()
 				defer log.mu.Unlock()
-				log.lines = append(log.lines, fields)
+				line := map[string]interface{}{"message": message}
+				for k, v := range fields {
+					line[k] = v
+				}
+				log.lines = append(log.lines, line)
 			}
 		}).AnyTimes()
 		return scoped
@@ -410,4 +420,164 @@ func TestEmailQueueWorker_RefusedSenderIsWarnedAboutOncePerHour(t *testing.T) {
 	clock = clock.Add(2 * time.Minute)
 	refuse("ws-1", "ghost@example.com")
 	assert.Equal(t, 4, log.count(), "an hour on, the refusal is still happening and is said again")
+}
+
+// The advice in the refusal warning is for the row it is about: a broadcast can be retried, an
+// automation's email has no retry to offer.
+func TestEmailQueueWorker_RefusalAdviceMatchesTheSource(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	log := &refusalLog{}
+	queue := newFakeQueue()
+	queueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+	queue.wire(queueRepo)
+	history := mocks.NewMockMessageHistoryRepository(ctrl)
+	history.EXPECT().Upsert(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	w := NewEmailQueueWorker(queueRepo, mocks.NewMockWorkspaceRepository(ctrl), mocks.NewMockEmailServiceInterface(ctrl),
+		history, DefaultWorkerConfig(), refusalLogger(ctrl, log))
+	w.initContexts(context.Background())
+	workspace := movedSenderWorkspace()
+
+	for i, source := range []domain.EmailQueueSourceType{domain.EmailQueueSourceBroadcast, domain.EmailQueueSourceAutomation} {
+		row := rowQueuedOnOld(fmt.Sprintf("advice%d@example.com", i))
+		row.ID = fmt.Sprintf("old-row-advice-%d", i)
+		row.SourceType = source
+		row.Payload.FromAddress = fmt.Sprintf("ghost%d@example.com", i)
+		row.Payload.SenderID = ""
+		row.Payload.ResolvedSenderID = ""
+		queue.rows = append(queue.rows, row)
+		processOne(w, workspace, row)
+	}
+
+	require.Equal(t, 2, log.count())
+	assert.Contains(t, log.lines[0]["message"], "then retry the broadcast")
+	assert.NotContains(t, log.lines[1]["message"], "retry the broadcast", "an automation's email cannot be retried")
+	assert.Contains(t, log.lines[1]["message"], "check that integration's senders")
+}
+
+// The line that says rows are being moved is said again an hour on: moving the sender out and back
+// in later in the life of one worker is not silenced by the first time.
+func TestEmailQueueWorker_MovingRowsIsSaidAgainAnHourLater(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	var infos int
+	var mu sync.Mutex
+	queue := newFakeQueue()
+	queueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+	queue.wire(queueRepo)
+	w := NewEmailQueueWorker(queueRepo, mocks.NewMockWorkspaceRepository(ctrl), mocks.NewMockEmailServiceInterface(ctrl),
+		mocks.NewMockMessageHistoryRepository(ctrl), DefaultWorkerConfig(), countingLogger(ctrl, &infos, &mu))
+	w.initContexts(context.Background())
+	clock := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	w.now = func() time.Time { return clock }
+	workspace := movedSenderWorkspace()
+	move := func(email string) {
+		row := rowQueuedOnOld(email)
+		queue.rows = append(queue.rows, row)
+		queue.mu.Lock()
+		row.Status = domain.EmailQueueStatusProcessing
+		queue.mu.Unlock()
+		require.True(t, w.rebindToSenderOwner(workspace, workspace.GetIntegrationByID("old"), row))
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return infos }
+
+	move("a@example.com")
+	move("b@example.com")
+	assert.Equal(t, 1, count())
+	clock = clock.Add(59 * time.Minute)
+	move("c@example.com")
+	assert.Equal(t, 1, count())
+	clock = clock.Add(2 * time.Minute)
+	move("d@example.com")
+	assert.Equal(t, 2, count(), "an hour on, the move is said again")
+}
+
+// Another instance fetched the same row, waited for its turn, and meanwhile the first moved it to
+// the integration that owns its From. The claim names the integration the row was fetched for, so
+// the stale instance neither claims it (an attempt counted for a send that is not its to make) nor
+// sends it through the integration that no longer owns the sender.
+func TestEmailQueueWorker_ARowMovedWhileItWaitedIsNotClaimedByTheOldLane(t *testing.T) {
+	workspace := movedSenderWorkspace()
+	moved := rowQueuedOnOld("a@example.com")
+	stale := *moved // what the slower instance fetched: still queued on "old"
+	l := newThrottleLane(t, batchOf(10), 0, moved)
+	// the faster instance claimed it and moved it
+	require.NoError(t, l.w.queueRepo.MarkAsProcessing(context.Background(), "ws-1", moved.ID, "old"))
+	moved = l.queue.rows[0]
+	changed, err := l.w.queueRepo.RebindToIntegration(context.Background(), "ws-1", moved.ID, "old", "new", domain.EmailProviderKindSMTP, 30, "sender-moved")
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	opened := processOne(l.w, workspace, &stale)
+
+	assert.Nil(t, opened)
+	assert.Empty(t, l.sent(), "not sent through the old integration")
+	assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.claims }, moved.ID), "only the faster instance's claim: no second one")
+	assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, moved.ID))
+	assert.Equal(t, domain.EmailQueueStatusPending, l.queue.rows[0].Status, "left for the lane that owns it")
+	assert.Equal(t, "new", l.queue.rows[0].IntegrationID)
+	assert.Zero(t, l.queue.rows[0].Attempts)
+}
+
+// A row whose integration was deleted after its sender moved is not failed with "integration not
+// found": the orphan pass hands it to the integration that owns the From, which sends it. A row no
+// integration owns still ends in a terminal state.
+func TestEmailQueueWorker_OrphanRowsFindTheOwnerOfTheirSender(t *testing.T) {
+	// "old" is gone: only the integration the sender moved to is left
+	workspace := movedSenderWorkspace()
+	workspace.Integrations = workspace.Integrations[1:]
+	require.Equal(t, "new", workspace.Integrations[0].ID)
+
+	t.Run("a row of a deleted integration moves to the owner of its From and is sent", func(t *testing.T) {
+		row := rowQueuedOnOld("orphan@example.com")
+		rowID := row.ID
+		l := newThrottleLane(t, batchOf(10), 0, row)
+
+		l.w.failOrphan(workspace, l.queue.rows[0])
+
+		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.rebound }, rowID))
+		assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.failed }, rowID), "not failed")
+		assert.Equal(t, "new", l.queue.rows[0].IntegrationID)
+		assert.Zero(t, l.queue.rows[0].Attempts, "the claim's attempt is given back")
+
+		l.w.processLane(workspace, workspace.GetIntegrationByID("new"))
+		assert.Equal(t, []string{"orphan@example.com"}, l.sent())
+	})
+
+	t.Run("a row nobody owns is failed as before", func(t *testing.T) {
+		row := rowQueuedOnOld("nobody@example.com")
+		row.Payload.FromAddress = "ghost@example.com"
+		row.Payload.SenderID = ""
+		row.Payload.ResolvedSenderID = ""
+		rowID := row.ID
+		l := newThrottleLane(t, batchOf(10), 0, row)
+
+		l.w.failOrphan(workspace, l.queue.rows[0])
+
+		assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.rebound }, rowID))
+		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.failed }, rowID))
+	})
+}
+
+// An integration split off through the console mints new sender ids: a row queued with the id the
+// sender had before names a sender the owner does not have. Its address finds the owner, and the
+// row takes the owner's sender, which the worker then accepts.
+func TestEmailQueueWorker_ARowWhoseSenderIdChangedWithTheSplitIsStillSent(t *testing.T) {
+	workspace := movedSenderWorkspace()
+	row := rowQueuedOnOld("a@example.com")
+	row.Payload.SenderID = "sender-before-the-split"
+	row.Payload.ResolvedSenderID = "sender-before-the-split"
+	l := newThrottleLane(t, batchOf(10), 0, row)
+
+	l.w.processLane(workspace, workspace.GetIntegrationByID("old"))
+
+	require.Len(t, l.queue.rows, 1)
+	assert.Equal(t, "new", l.queue.rows[0].IntegrationID)
+	assert.Equal(t, "sender-moved", l.queue.rows[0].Payload.SenderID, "the sender the row names is one the owner has")
+	assert.Equal(t, "sender-moved", l.queue.rows[0].Payload.ResolvedSenderID)
+
+	l.w.processLane(workspace, workspace.GetIntegrationByID("new"))
+
+	assert.Equal(t, []string{"a@example.com"}, l.sent(), "sent, not refused for a sender the integration does not have")
+	assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, "old-row-a@example.com"))
 }

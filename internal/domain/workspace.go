@@ -1008,17 +1008,19 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 // marketing (IsTransactionalOnly), and when more than one integration owns the address: the
 // workspace does not say which of them the email belongs to, so the caller leaves it as it is.
 //
-// The sender the row was queued with narrows the choice. resolvedSenderID (the sender its From
-// was resolved from) is tried first: when exactly one integration has a sender with that id
-// and the From, that is the owner. Otherwise the From address alone decides. A row queued
-// with a sender chosen on a variation or step (senderID) is only ever given to an integration
-// that has that sender, which is what the worker holds it to when it sends.
+// The sender the row was queued with narrows the choice, and it is matched as ONE sender: the
+// same EmailSender must carry the recorded id (senderID, the one a variation or step chose, or
+// resolvedSenderID, the one its From was resolved from) and the From address. Exactly one
+// integration with such a sender is the owner. When the recorded id is on no sender with that
+// address anywhere (an integration split off through the console mints new sender ids), the
+// address alone decides: exactly one integration with a sender at that address is the owner.
+// The owner's sender id is then SenderIDForAddress of its provider, which the caller writes
+// onto the row so that the worker, which holds a row to its chosen sender, accepts it there.
 func (w *Workspace) SenderOwnerOfFrom(boundIntegrationID, senderID, resolvedSenderID, fromAddress string) *Integration {
 	if fromAddress == "" {
 		return nil
 	}
-	var owners []*Integration
-	var ownersOfSender []*Integration
+	var byAddress, bySender []*Integration
 	for i := range w.Integrations {
 		integration := &w.Integrations[i]
 		if integration.ID == boundIntegrationID || integration.Type != IntegrationTypeEmail ||
@@ -1026,24 +1028,26 @@ func (w *Workspace) SenderOwnerOfFrom(boundIntegrationID, senderID, resolvedSend
 			continue
 		}
 		provider := &integration.EmailProvider
-		if !provider.HasSenderEmail(fromAddress) || (senderID != "" && !provider.HasSender(senderID)) {
+		if !provider.HasSenderEmail(fromAddress) {
 			continue
 		}
-		owners = append(owners, integration)
-		if resolvedSenderID != "" {
-			for j := range provider.Senders {
-				if provider.Senders[j].ID == resolvedSenderID && strings.EqualFold(provider.Senders[j].Email, fromAddress) {
-					ownersOfSender = append(ownersOfSender, integration)
-					break
-				}
+		byAddress = append(byAddress, integration)
+		for j := range provider.Senders {
+			sender := &provider.Senders[j]
+			recorded := (senderID != "" && sender.ID == senderID) || (resolvedSenderID != "" && sender.ID == resolvedSenderID)
+			if recorded && strings.EqualFold(sender.Email, fromAddress) {
+				bySender = append(bySender, integration)
+				break
 			}
 		}
 	}
-	if len(ownersOfSender) == 1 {
-		return ownersOfSender[0]
-	}
-	if len(ownersOfSender) == 0 && len(owners) == 1 {
-		return owners[0]
+	switch {
+	case len(bySender) == 1:
+		return bySender[0]
+	case len(bySender) > 1:
+		return nil
+	case len(byAddress) == 1:
+		return byAddress[0]
 	}
 	return nil
 }

@@ -303,17 +303,17 @@ func (mr *MockEmailQueueRepositoryMockRecorder) MarkAsPermanentlyFailed(arg0, ar
 }
 
 // MarkAsProcessing mocks base method.
-func (m *MockEmailQueueRepository) MarkAsProcessing(arg0 context.Context, arg1, arg2 string) error {
+func (m *MockEmailQueueRepository) MarkAsProcessing(arg0 context.Context, arg1, arg2, arg3 string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "MarkAsProcessing", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "MarkAsProcessing", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // MarkAsProcessing indicates an expected call of MarkAsProcessing.
-func (mr *MockEmailQueueRepositoryMockRecorder) MarkAsProcessing(arg0, arg1, arg2 interface{}) *gomock.Call {
+func (mr *MockEmailQueueRepositoryMockRecorder) MarkAsProcessing(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkAsProcessing", reflect.TypeOf((*MockEmailQueueRepository)(nil).MarkAsProcessing), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkAsProcessing", reflect.TypeOf((*MockEmailQueueRepository)(nil).MarkAsProcessing), arg0, arg1, arg2, arg3)
 }
 
 // MarkAsSent mocks base method.
@@ -361,18 +361,32 @@ func (mr *MockEmailQueueRepositoryMockRecorder) PauseBySourceTx(arg0, arg1, arg2
 }
 
 // RebindToIntegration mocks base method.
-func (m *MockEmailQueueRepository) RebindToIntegration(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 domain.EmailProviderKind, arg6 int) (bool, error) {
+func (m *MockEmailQueueRepository) RebindToIntegration(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 domain.EmailProviderKind, arg6 int, arg7 string) (bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "RebindToIntegration", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	ret := m.ctrl.Call(m, "RebindToIntegration", arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
 	ret0, _ := ret[0].(bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // RebindToIntegration indicates an expected call of RebindToIntegration.
-func (mr *MockEmailQueueRepositoryMockRecorder) RebindToIntegration(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
+func (mr *MockEmailQueueRepositoryMockRecorder) RebindToIntegration(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RebindToIntegration", reflect.TypeOf((*MockEmailQueueRepository)(nil).RebindToIntegration), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RebindToIntegration", reflect.TypeOf((*MockEmailQueueRepository)(nil).RebindToIntegration), arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
+}
+
+// ReleaseClaim mocks base method.
+func (m *MockEmailQueueRepository) ReleaseClaim(arg0 context.Context, arg1, arg2, arg3, arg4 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseClaim", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseClaim indicates an expected call of ReleaseClaim.
+func (mr *MockEmailQueueRepositoryMockRecorder) ReleaseClaim(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseClaim", reflect.TypeOf((*MockEmailQueueRepository)(nil).ReleaseClaim), arg0, arg1, arg2, arg3, arg4)
 }
 
 // ReleaseThrottled mocks base method.
