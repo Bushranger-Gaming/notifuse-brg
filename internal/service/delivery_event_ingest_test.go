@@ -581,58 +581,60 @@ func TestIngestDeliveryEvents_MalformedSentFromDoesNotSinkAnEventWithAMessageID(
 	})
 }
 
-// TestIngestDeliveryEvents_BroadcastStatsFeed pins requirement D4: the ingest's
-// delivered/bounced/complained updates go through SetStatusesIfNotSet — the very
-// writes GetBroadcastStats counts and the per-contact message log reads.
-func TestIngestDeliveryEvents_BroadcastStatsFeed(t *testing.T) {
-	f := newIngestFixture(t, ingestMember())
-	f.userWorkspace.Permissions[domain.PermissionResourceMessageHistory] = domain.ResourcePermissions{Read: true}
-	f.noStoredEvents()
-	observedStats := &domain.MessageHistoryStatusSum{}
-
-	events := []domain.DeliveryEventIngest{
-		{MessageID: "msg-d", ContactEmail: "a@example.com", EventTime: f.now, Type: domain.DeliveryEventDelivered, Provider: "unione", ProviderEventID: "e1"},
-		{MessageID: "msg-b", ContactEmail: "b@example.com", EventTime: f.now, Type: domain.DeliveryEventBounceHard, Provider: "unione", ProviderEventID: "e2"},
-		{MessageID: "msg-c", ContactEmail: "c@example.com", EventTime: f.now, Type: domain.DeliveryEventComplaint, Provider: "unione", ProviderEventID: "e3"},
+// TestIngestDeliveryEvents_EffectsSetExactlyTheStatsEvents: what the broadcast stats
+// and the per-contact message log show comes from the message's delivered_at,
+// bounced_at and complained_at, which the shared effects path sets through
+// SetStatusesIfNotSet for the delivered, bounced and complained message events. So
+// each ingested outcome must produce exactly its own event on the message it names
+// and no other: a delivered event is not a bounce, a soft bounce changes no
+// message column at all, and nothing the ingest reports touches opened, clicked,
+// failed or unsubscribed. Which column each event writes, and that GetBroadcastStats
+// sums those same columns, is pinned against the real SQL in the repository package
+// (TestIngestedOutcomesLandInTheColumnsBroadcastStatsSums).
+func TestIngestDeliveryEvents_EffectsSetExactlyTheStatsEvents(t *testing.T) {
+	cases := []struct {
+		eventType domain.DeliveryEventType
+		want      []domain.MessageEvent
+	}{
+		{domain.DeliveryEventDelivered, []domain.MessageEvent{domain.MessageEventDelivered}},
+		{domain.DeliveryEventBounceHard, []domain.MessageEvent{domain.MessageEventBounced}},
+		{domain.DeliveryEventBounceSoft, nil},
+		{domain.DeliveryEventComplaint, []domain.MessageEvent{domain.MessageEventComplained}},
 	}
-	f.messageHistory.EXPECT().
-		GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-d", "msg-b", "msg-c"}).
-		Return(map[string]string{"msg-d": "a@example.com", "msg-b": "b@example.com", "msg-c": "c@example.com"}, nil)
-	f.storeEventsReturning(nil)
-	f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
-			byID := map[string]domain.MessageEvent{}
-			for _, update := range updates {
-				byID[update.ID] = update.Event
-				switch update.Event {
-				case domain.MessageEventDelivered:
-					observedStats.TotalDelivered++
-				case domain.MessageEventBounced:
-					observedStats.TotalBounced++
-				case domain.MessageEventComplained:
-					observedStats.TotalComplained++
-				}
+	for _, tc := range cases {
+		t.Run(string(tc.eventType), func(t *testing.T) {
+			f := newIngestFixture(t, ingestMember())
+			f.noStoredEvents()
+			e := event(tc.eventType, "player@example.com", f.now)
+			e.MessageID = "msg-1"
+
+			f.messageHistory.EXPECT().
+				GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+				Return(map[string]string{"msg-1": "player@example.com"}, nil)
+			f.storeEventsReturning(nil)
+			var got []domain.MessageEventUpdate
+			f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+					got = updates
+					return nil
+				})
+			if tc.eventType == domain.DeliveryEventBounceHard {
+				f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"player@example.com"}, gomock.Any()).Return(nil)
 			}
-			assert.Equal(t, domain.MessageEventDelivered, byID["msg-d"])
-			assert.Equal(t, domain.MessageEventBounced, byID["msg-b"])
-			assert.Equal(t, domain.MessageEventComplained, byID["msg-c"])
-			return nil
+			f.markEffectsApplied()
+
+			counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+
+			require.NoError(t, err)
+			assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+			require.Len(t, got, len(tc.want))
+			for i, update := range got {
+				assert.Equal(t, tc.want[i], update.Event)
+				assert.Equal(t, "msg-1", update.ID)
+				assert.Equal(t, e.EventTime, update.Timestamp, "the column takes the provider's event time")
+			}
 		})
-	f.contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), ingestWorkspaceID, []string{"b@example.com"}, gomock.Any()).Return(nil)
-	f.markEffectsApplied()
-
-	counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, events)
-	require.NoError(t, err)
-	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 3}, counts)
-
-	f.messageHistory.EXPECT().GetBroadcastStats(gomock.Any(), ingestWorkspaceID, "broadcast-1").Return(observedStats, nil)
-	statsService := NewMessageHistoryService(f.messageHistory, f.workspaceRepo, f.log, f.authService, nil)
-	stats, err := statsService.GetBroadcastStats(context.Background(), ingestWorkspaceID, "broadcast-1")
-	require.NoError(t, err)
-	require.NotNil(t, stats.Stats)
-	assert.Equal(t, 1, stats.Stats.TotalDelivered)
-	assert.Equal(t, 1, stats.Stats.TotalBounced)
-	assert.Equal(t, 1, stats.Stats.TotalComplained)
+	}
 }
 
 // TestIngestDeliveryEvents_WorkspaceIsolation pins the workspace scoping at the
