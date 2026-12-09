@@ -7,8 +7,29 @@ import { nodeTypeColors, getNodeDescription } from './constants'
 import { useAutomation } from '../context'
 import type { AutomationFlowNode, Structural } from '../utils/flowConverter'
 import type { EmailNodeConfig } from '../../../services/api/automation'
+import type { Workspace } from '../../../services/api/types'
+import { findMarketingSender } from '../../../utils/marketingSenders'
 
 type EmailNodeProps = NodeProps<AutomationFlowNode>
+
+const nodeSenderEmail = (
+  workspace: Workspace,
+  integrationId: string | undefined,
+  senderId: string
+): string | undefined => {
+  if (integrationId) {
+    return workspace.integrations
+      ?.find((integration) => integration.id === integrationId)
+      ?.email_provider?.senders?.find((sender) => sender.id === senderId)?.email
+  }
+  // Without a marketing provider the workspace has nowhere to send through, so there is
+  // nothing to route to either
+  const marketingId = workspace.settings.marketing_email_provider_id
+  if (!workspace.integrations?.some((integration) => integration.id === marketingId)) {
+    return undefined
+  }
+  return findMarketingSender(workspace, senderId)?.sender.email
+}
 
 export const EmailNode: React.FC<EmailNodeProps> = ({ data, selected }) => {
   const { t } = useLingui()
@@ -17,14 +38,12 @@ export const EmailNode: React.FC<EmailNodeProps> = ({ data, selected }) => {
   const hasTemplate = !!config?.template_id
   const templateName = config?.template_id ? templates.find(tmpl => tmpl.id === config.template_id)?.name : undefined
   // The sender chosen on the node, looked up among the senders of the provider the node sends
-  // through: its own integration, or the marketing provider the workspace default stands for.
-  // A sender the provider no longer has is shown by its id, because the send fails on it.
-  const providerId = config?.integration_id || workspace.settings.marketing_email_provider_id
+  // through. A node that names an integration sends through it, so its senders are the ones to
+  // look in. A node that names none sends through the marketing provider, and a sender that
+  // another integration usable for marketing owns routes the send there: it is looked up across
+  // them. A sender no such integration has is shown by its id, because the send fails on it.
   const senderLabel = config?.sender_id
-    ? (workspace.integrations
-        ?.find((integration) => integration.id === providerId)
-        ?.email_provider?.senders?.find((sender) => sender.id === config.sender_id)?.email ??
-      config.sender_id)
+    ? (nodeSenderEmail(workspace, config.integration_id, config.sender_id) ?? config.sender_id)
     : undefined
   const connection = useConnection()
   const isConnecting = connection.inProgress

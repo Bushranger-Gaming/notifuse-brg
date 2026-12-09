@@ -449,27 +449,96 @@ func (r *EmailQueueRepository) MarkAsPermanentlyFailed(ctx context.Context, work
 	return nil
 }
 
-// ResetTerminallyFailedBySource requeues the entries a source gave up on.
-func (r *EmailQueueRepository) ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, integrationID string) (int64, error) {
+// ListTerminallyFailedRoutes groups the entries a source gave up on by how they were queued:
+// the integration, the sender recorded and the one chosen, the template and the From. The
+// groups are few, and the payloads, which hold the compiled emails, are never read out.
+func (r *EmailQueueRepository) ListTerminallyFailedRoutes(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string) ([]domain.EmailQueueRetryRoute, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	query := `
+		SELECT integration_id,
+		       COALESCE(payload->>'resolved_sender_id', ''),
+		       COALESCE(payload->>'sender_id', ''),
+		       template_id,
+		       COALESCE(payload->>'from_address', ''),
+		       COUNT(*)
+		FROM email_queue
+		WHERE source_type = $1 AND source_id = $2
+		  AND status = 'failed' AND next_retry_at IS NULL
+		GROUP BY 1, 2, 3, 4, 5
+		ORDER BY 1, 2, 3, 4, 5
+	`
+
+	rows, err := db.QueryContext(ctx, query, sourceType, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list terminally failed routes: %w", err)
+	}
+	defer rows.Close()
+
+	var routes []domain.EmailQueueRetryRoute
+	for rows.Next() {
+		var route domain.EmailQueueRetryRoute
+		if err := rows.Scan(&route.IntegrationID, &route.ResolvedSenderID, &route.SenderID, &route.TemplateID, &route.FromAddress, &route.Count); err != nil {
+			return nil, fmt.Errorf("failed to scan terminally failed route: %w", err)
+		}
+		routes = append(routes, route)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating terminally failed routes: %w", err)
+	}
+	return routes, nil
+}
+
+// ResetTerminallyFailedBySource requeues the entries a source gave up on, each group on the
+// integration its target names. An entry belongs to a group when it matches all five of the
+// group's fields, which is how ListTerminallyFailedRoutes grouped it; an entry of a group with
+// no target, or of no group handed in, is left as it is.
+func (r *EmailQueueRepository) ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, routes []domain.EmailQueueRetryRoute) (int64, error) {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get database connection: %w", err)
 	}
 
+	targeted := make([]domain.EmailQueueRetryRoute, 0, len(routes))
+	for _, route := range routes {
+		if route.TargetIntegrationID != "" {
+			targeted = append(targeted, route)
+		}
+	}
+	if len(targeted) == 0 {
+		return 0, nil
+	}
+	routesJSON, err := json.Marshal(targeted)
+	if err != nil {
+		return 0, fmt.Errorf("failed to encode routes: %w", err)
+	}
+
 	query := `
-		UPDATE email_queue
+		UPDATE email_queue AS q
 		SET status = 'pending',
 		    attempts = 0,
 		    next_retry_at = NULL,
 		    last_error = NULL,
 		    processed_at = NULL,
-		    integration_id = $3,
+		    integration_id = r.target_integration_id,
 		    updated_at = NOW()
-		WHERE source_type = $1 AND source_id = $2
-		  AND status = 'failed' AND next_retry_at IS NULL
+		FROM jsonb_to_recordset($3::jsonb) AS r(
+		    integration_id text, resolved_sender_id text, sender_id text,
+		    template_id text, from_address text, target_integration_id text)
+		WHERE q.source_type = $1 AND q.source_id = $2
+		  AND q.status = 'failed' AND q.next_retry_at IS NULL
+		  AND q.integration_id = r.integration_id
+		  AND COALESCE(q.payload->>'resolved_sender_id', '') = r.resolved_sender_id
+		  AND COALESCE(q.payload->>'sender_id', '') = r.sender_id
+		  AND q.template_id = r.template_id
+		  AND COALESCE(q.payload->>'from_address', '') = r.from_address
+		  AND r.target_integration_id <> ''
 	`
 
-	result, err := db.ExecContext(ctx, query, sourceType, sourceID, integrationID)
+	result, err := db.ExecContext(ctx, query, sourceType, sourceID, string(routesJSON))
 	if err != nil {
 		return 0, fmt.Errorf("failed to requeue terminally failed entries: %w", err)
 	}

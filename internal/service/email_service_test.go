@@ -2194,6 +2194,14 @@ func TestEmailService_SendEmailForTemplate_WebIdentity(t *testing.T) {
 // a working credential for the recipient — and CC/BCC arrive verbatim from the
 // transactional.send request, which means a single misconfigured notification
 // hands the token out automatically, to people neither party can see.
+func TestEmailService_SendEmailForTemplate_StoresResolvedSender(t *testing.T) {
+	_, history := sendForTemplateCapturingTrackingAndHistory(t, nil, "recipient@example.com", "workspace-secret-key-32-chars-min!", domain.EmailOptions{}, notifuse_mjml.TrackingSettings{})
+
+	require.NotNil(t, history)
+	require.NotNil(t, history.ChannelOptions)
+	assert.Equal(t, "sender@example.com", history.ChannelOptions.FromAddress)
+}
+
 func TestEmailService_SendEmailForTemplate_WebIdentityAdditionalRecipients(t *testing.T) {
 	const secretKey = "workspace-secret-key-32-chars-min!"
 	const contactEmail = "test@example.com"

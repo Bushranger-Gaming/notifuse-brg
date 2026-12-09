@@ -759,7 +759,7 @@ func TestBroadcastOrchestrator_Process(t *testing.T) {
 					gomock.Any(),
 					gomock.Any(),
 					gomock.Any(),
-					gomock.Any(),
+					gomock.Any(), gomock.Any(),
 				).Return(2, 0, nil)
 
 				// Mock task state saving
@@ -891,7 +891,7 @@ func TestBroadcastOrchestrator_Process(t *testing.T) {
 					gomock.Any(),
 					gomock.Any(),
 					gomock.Any(),
-					gomock.Any(),
+					gomock.Any(), gomock.Any(),
 				).Return(1, 0, nil)
 
 				// Mock task state saving
@@ -1334,7 +1334,7 @@ func TestBroadcastOrchestrator_Process(t *testing.T) {
 					gomock.Any(),
 					gomock.Any(),
 					gomock.Any(),
-					gomock.Any(),
+					gomock.Any(), gomock.Any(),
 				).Return(1, 0, nil)
 
 				// Mock task state saving
@@ -1497,7 +1497,7 @@ func TestBroadcastOrchestrator_Process_ABTestStartSetsTestingAndCompletesTestPha
 	mockContactRepo.EXPECT().GetContactsForBroadcast(gomock.Any(), "workspace-123", bcast.Audience, 1, "").Return(recipients, nil)
 
 	// Send batch
-	mockMessageSender.EXPECT().SendBatch(gomock.Any(), "workspace-123", "marketing-provider-id", "secret-key", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "broadcast-123", recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(1, 0, nil)
+	mockMessageSender.EXPECT().SendBatch(gomock.Any(), "workspace-123", "marketing-provider-id", "secret-key", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "broadcast-123", recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(1, 0, nil)
 
 	// Save state
 	mockTaskRepo.EXPECT().SaveState(gomock.Any(), "workspace-123", "task-123", gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -1853,7 +1853,7 @@ func TestBroadcastOrchestrator_Process_AutoWinnerEvaluationPath(t *testing.T) {
 	mockContactRepo.EXPECT().GetContactsForBroadcast(gomock.Any(), "w", bcast.Audience, 1, "").Return([]*domain.ContactWithList{{Contact: &domain.Contact{Email: "w@x.com"}}}, nil)
 
 	// Send
-	mockMessageSender.EXPECT().SendBatch(gomock.Any(), "w", "pid", "k", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "b", gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(1, 0, nil)
+	mockMessageSender.EXPECT().SendBatch(gomock.Any(), "w", "pid", "k", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "b", gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(1, 0, nil)
 
 	// Save state
 	mockTaskRepo.EXPECT().SaveState(gomock.Any(), "w", "t", gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -1996,8 +1996,8 @@ func TestBroadcastOrchestrator_Process_ABTestWinnerPhaseProcessesRemainingRecipi
 		gomock.Any(), // templates
 		gomock.Any(), // email provider
 		gomock.Any(), // timeout
-		gomock.Any(), // workspaceDefaultLanguage
-	).Return(1, 0, nil) // 1 sent, 0 failed
+		gomock.Any(), // workspaceDefaultLanguage,
+		gomock.Any()).Return(1, 0, nil) // 1 sent, 0 failed
 
 	// Mock task state saving
 	mockTaskRepo.EXPECT().SaveState(gomock.Any(), "workspace-123", "task-123", gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -2955,8 +2955,8 @@ func TestBroadcastOrchestrator_Process_PartialBatchCursorUpdate(t *testing.T) {
 		gomock.Any(),
 		gomock.Any(),
 		gomock.Any(),
-		gomock.Any(),
-	).DoAndReturn(func(_ context.Context, _, _, _, _, _ interface{}, _ domain.EmailTrackingPolicy, _ interface{}, _ string, _ []*domain.ContactWithList, _, _, _, _ interface{}) (int, int, error) {
+		gomock.Any(), gomock.Any(),
+	).DoAndReturn(func(_ context.Context, _, _, _, _, _ interface{}, _ domain.EmailTrackingPolicy, _ interface{}, _ string, _ []*domain.ContactWithList, _, _, _, _, _ interface{}) (int, int, error) {
 		sendBatchCalled = true
 		return 3, 0, nil // Only 3 sent due to internal timeout
 	})
@@ -2974,7 +2974,7 @@ func TestBroadcastOrchestrator_Process_PartialBatchCursorUpdate(t *testing.T) {
 		gomock.Any(),
 		gomock.Any(),
 		gomock.Any(),
-		gomock.Any(),
+		gomock.Any(), gomock.Any(),
 	).Return(2, 0, nil)
 
 	// Capture the saved state to verify cursor
@@ -3121,7 +3121,7 @@ func TestProcessBroadcastTask_RecipientFeedFailure_PausesBroadcast(t *testing.T)
 	// SendBatch returns ErrBroadcastShouldPause
 	mockMessageSender.EXPECT().SendBatch(
 		gomock.Any(), "workspace-123", "marketing-provider-id", "secret-key", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "broadcast-123",
-		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
 	).Return(0, 0, fmt.Errorf("%w: recipient feed failed for user1@test.com: server error", broadcast.ErrBroadcastShouldPause))
 
 	// UpdateBroadcast should set status to paused
@@ -3234,7 +3234,7 @@ func TestProcessBroadcastTask_RecipientFeedFailure_NotMarkedAsFailed(t *testing.
 	// SendBatch returns ErrBroadcastShouldPause
 	mockMessageSender.EXPECT().SendBatch(
 		gomock.Any(), "workspace-123", "marketing-provider-id", "secret-key", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "broadcast-123",
-		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
 	).Return(0, 0, fmt.Errorf("%w: recipient feed failed for user1@test.com: server error", broadcast.ErrBroadcastShouldPause))
 
 	// UpdateBroadcast should be called exactly ONCE (for pause), NOT for failed
@@ -3336,7 +3336,7 @@ func TestProcessBroadcastTask_VariationSenderMissing_PausesBroadcast(t *testing.
 	senderGone := fmt.Errorf("%w: sender-gone", domain.ErrSenderNotFound)
 	mockMessageSender.EXPECT().SendBatch(
 		gomock.Any(), "workspace-123", "marketing-provider-id", "secret-key", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "broadcast-123",
-		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
 	).Return(0, 0, fmt.Errorf("%w: the sender of the variation with template template-1: %w", broadcast.ErrBroadcastShouldPause, senderGone))
 
 	// Paused with the sender named in the reason, and not marked processed or failed
@@ -3470,8 +3470,8 @@ func processMissingSender(t *testing.T, s missingSenderScenario) error {
 	senderGone := fmt.Errorf("%w: sender-gone", domain.ErrSenderNotFound)
 	mockMessageSender.EXPECT().SendBatch(
 		gomock.Any(), "workspace-123", "marketing-provider-id", "secret-key", gomock.Any(), gomock.Any(), domain.EmailTrackingPolicy{OpensEnabled: true, ClicksEnabled: true, UnknownConsent: domain.UnknownConsentTrack}, gomock.Any(), "broadcast-123",
-		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
-	).DoAndReturn(func(context.Context, string, string, string, string, string, domain.EmailTrackingPolicy, *domain.WebAnalyticsSettings, string, []*domain.ContactWithList, map[string]*domain.Template, *domain.EmailProvider, time.Time, string) (int, int, error) {
+		recipients, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).DoAndReturn(func(context.Context, string, string, string, string, string, domain.EmailTrackingPolicy, *domain.WebAnalyticsSettings, string, []*domain.ContactWithList, map[string]*domain.Template, *domain.EmailProvider, time.Time, string, domain.SenderRouter) (int, int, error) {
 		sendStopped = true
 		return 0, 0, fmt.Errorf("%w: the sender of the variation with template template-1: %w", broadcast.ErrBroadcastShouldPause, senderGone)
 	})

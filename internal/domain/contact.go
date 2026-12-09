@@ -300,6 +300,28 @@ func ComputeEmailHMAC(email string, secretKey string) string {
 	return crypto.ComputeHMAC256([]byte(email), secretKey)
 }
 
+// unsubscribeTokenPrefix domains and versions the string an unsubscribe link token
+// signs, so a token is never a valid HMAC over a bare email (or vice versa).
+const unsubscribeTokenPrefix = "unsub:v1|"
+
+// UnsubscribeToken computes the list-scoped credential an unsubscribe link carries:
+// hex(HMAC-SHA256(secretKey, "unsub:v1|" + lower(email) + "|" + listID)). Unlike the
+// email HMAC, which authenticates the address alone, this one names the single list
+// the link was minted for, so a holder of it can read and change that list only. The
+// email is lowercased so two spellings of one address share one token.
+func UnsubscribeToken(secretKey string, email string, listID string) string {
+	signed := unsubscribeTokenPrefix + strings.ToLower(email) + "|" + listID
+	return crypto.ComputeHMAC256([]byte(signed), secretKey)
+}
+
+// VerifyUnsubscribeToken reports whether token is the unsubscribe link token for
+// (email, listID) under secretKey, compared in constant time.
+func VerifyUnsubscribeToken(secretKey string, email string, listID string, token string) bool {
+	computed := UnsubscribeToken(secretKey, email, listID)
+	// Constant time, so the comparison does not reveal how much of a guess matches.
+	return hmac.Equal([]byte(computed), []byte(token))
+}
+
 // For database scanning
 type dbContact struct {
 	Email      string

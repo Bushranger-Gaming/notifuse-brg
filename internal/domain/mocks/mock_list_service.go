@@ -78,6 +78,21 @@ func (mr *MockListServiceMockRecorder) GetListByID(arg0, arg1, arg2 interface{})
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetListByID", reflect.TypeOf((*MockListService)(nil).GetListByID), arg0, arg1, arg2)
 }
 
+// GetListNameByID mocks base method.
+func (m *MockListService) GetListNameByID(arg0 context.Context, arg1, arg2 string) (*domain.List, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetListNameByID", arg0, arg1, arg2)
+	ret0, _ := ret[0].(*domain.List)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetListNameByID indicates an expected call of GetListNameByID.
+func (mr *MockListServiceMockRecorder) GetListNameByID(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetListNameByID", reflect.TypeOf((*MockListService)(nil).GetListNameByID), arg0, arg1, arg2)
+}
+
 // GetListStats mocks base method.
 func (m *MockListService) GetListStats(arg0 context.Context, arg1, arg2 string) (*domain.ListStats, error) {
 	m.ctrl.T.Helper()

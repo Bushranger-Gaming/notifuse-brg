@@ -157,6 +157,7 @@ type App struct {
 	inboundWebhookEventService       *service.InboundWebhookEventService
 	webhookRegistrationService       *service.WebhookRegistrationService
 	messageHistoryService            *service.MessageHistoryService
+	deliverabilityService            *service.DeliverabilityService
 	notificationCenterService        *service.NotificationCenterService
 	demoService                      *service.DemoService
 	telemetryService                 *service.TelemetryService
@@ -1067,6 +1068,13 @@ func (a *App) InitServices() error {
 	// Initialize message history service
 	a.messageHistoryService = service.NewMessageHistoryService(a.messageHistoryRepo, a.workspaceRepo, a.logger, a.authService, a.emailQueueRepo)
 
+	// Initialize deliverability service (the console Deliverability page's reads)
+	a.deliverabilityService = service.NewDeliverabilityService(
+		repository.NewDeliverabilityRepository(a.workspaceRepo),
+		a.authService,
+		a.logger,
+	)
+
 	// Initialize notification center service
 	a.notificationCenterService = service.NewNotificationCenterService(
 		a.contactRepo,
@@ -1659,6 +1667,11 @@ func (a *App) InitHandlers() error {
 		getJWTSecret,
 		a.logger,
 	)
+	deliverabilityHandler := httpHandler.NewDeliverabilityHandler(
+		a.deliverabilityService,
+		getJWTSecret,
+		a.logger,
+	)
 	notificationCenterHandler := httpHandler.NewNotificationCenterHandler(
 		a.notificationCenterService,
 		a.listService,
@@ -1747,6 +1760,7 @@ func (a *App) InitHandlers() error {
 	sesHandler.RegisterRoutes(a.mux)
 	supabaseWebhookHandler.RegisterRoutes(a.mux)
 	messageHistoryHandler.RegisterRoutes(a.mux)
+	deliverabilityHandler.RegisterRoutes(a.mux)
 	notificationCenterHandler.RegisterRoutes(a.mux)
 	analyticsHandler.RegisterRoutes(a.mux)
 	webAnalyticsHandler.RegisterRoutes(a.mux)

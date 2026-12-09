@@ -35,6 +35,21 @@ func (m *MockInboundWebhookEventServiceInterface) EXPECT() *MockInboundWebhookEv
 	return m.recorder
 }
 
+// IngestDeliveryEvents mocks base method.
+func (m *MockInboundWebhookEventServiceInterface) IngestDeliveryEvents(arg0 context.Context, arg1 string, arg2 []domain.DeliveryEventIngest) (*domain.DeliveryEventCounts, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IngestDeliveryEvents", arg0, arg1, arg2)
+	ret0, _ := ret[0].(*domain.DeliveryEventCounts)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IngestDeliveryEvents indicates an expected call of IngestDeliveryEvents.
+func (mr *MockInboundWebhookEventServiceInterfaceMockRecorder) IngestDeliveryEvents(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IngestDeliveryEvents", reflect.TypeOf((*MockInboundWebhookEventServiceInterface)(nil).IngestDeliveryEvents), arg0, arg1, arg2)
+}
+
 // ListEvents mocks base method.
 func (m *MockInboundWebhookEventServiceInterface) ListEvents(arg0 context.Context, arg1 string, arg2 domain.InboundWebhookEventListParams) (*domain.InboundWebhookEventListResult, error) {
 	m.ctrl.T.Helper()

@@ -32,7 +32,7 @@ const news = { id: 'sender-news', name: 'News', email: 'news@example.com' }
 const ops = { id: 'sender-ops', name: 'Ops', email: 'ops@example.com' }
 
 // The workspace default is the marketing provider. "Other" lists a sender the marketing provider
-// does not have; "Mirror" lists one it has too.
+// does not have; "Mirror" repeats one it has, so the marketing provider must win that id.
 const workspace = {
   id: 'ws1',
   settings: { marketing_email_provider_id: 'int-marketing' },
@@ -86,7 +86,7 @@ const lastConfig = (onChange: { mock: { calls: unknown[][] } }) =>
   onChange.mock.calls[onChange.mock.calls.length - 1][0] as EmailNodeConfig
 
 describe('EmailConfigForm sender', () => {
-  it('lists the template sender first, then the senders of the workspace default provider', async () => {
+  it('lists the senders of every integration a marketing send can use, grouped by integration', async () => {
     renderForm({ template_id: 'tmpl1' })
 
     const options = await openOptions('Sender')
@@ -94,8 +94,13 @@ describe('EmailConfigForm sender', () => {
     expect(options.map((option) => option.textContent)).toEqual([
       'Template sender',
       'Hello <hello@example.com>',
-      'News <news@example.com>'
+      'News <news@example.com>',
+      'Ops <ops@example.com>'
     ])
+    // Each group names the integration its senders send through. Mirror is omitted:
+    // its only sender id already belongs to the marketing integration, which wins.
+    const groups = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-item-group'))
+    expect(groups.map((group) => group.textContent)).toEqual(['Marketing', 'Other'])
   })
 
   it('lists the senders of the integration chosen on the node instead', async () => {
@@ -172,11 +177,24 @@ describe('EmailConfigForm sender', () => {
     })
   })
 
-  it('clears a sender the workspace default provider does not list when going back to the default', async () => {
+  it('keeps a sender another usable integration owns when going back to the default', async () => {
     const onChange = renderForm({
       template_id: 'tmpl1',
       integration_id: 'int-other',
       sender_id: 'sender-ops'
+    })
+
+    await choose('Email Integration', 'Use workspace default')
+
+    expect('integration_id' in lastConfig(onChange)).toBe(false)
+    expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1', sender_id: 'sender-ops' })
+  })
+
+  it('clears a sender no integration of the workspace has when going back to the default', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      integration_id: 'int-other',
+      sender_id: 'sender-gone'
     })
 
     await choose('Email Integration', 'Use workspace default')

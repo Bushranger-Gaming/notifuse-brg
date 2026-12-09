@@ -157,6 +157,54 @@ describe('EmailNode', () => {
     expect(screen.queryByText('hello@example.com')).not.toBeInTheDocument()
   })
 
+  // A node that names no integration sends through the marketing one, and a sender that another
+  // marketing-usable integration owns routes the send there: the card shows that sender's email
+  describe('a sender another integration owns, on a node that names no integration', () => {
+    it('shows the email of the sender, found on the integration that owns it', () => {
+      mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+      renderNode({ template_id: 'welcome-pdf', sender_id: 'sender-ops' })
+
+      expect(screen.getByText('ops@example.com')).toBeInTheDocument()
+      expect(screen.queryByText('sender-ops')).not.toBeInTheDocument()
+    })
+
+    it('shows the email of the marketing integration when two integrations share the sender id', () => {
+      mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+      mockWorkspace = workspaceWith({
+        integrations: [
+          makeIntegration('int-other', { id: 'sender-shared', email: 'other@example.com' }),
+          makeIntegration('int-marketing', { id: 'sender-shared', email: 'marketing@example.com' })
+        ]
+      })
+      renderNode({ template_id: 'welcome-pdf', sender_id: 'sender-shared' })
+
+      expect(screen.getByText('marketing@example.com')).toBeInTheDocument()
+      expect(screen.queryByText('other@example.com')).not.toBeInTheDocument()
+    })
+
+    it('shows the id of a sender only an integration that cannot send marketing has', () => {
+      mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+      mockWorkspace = workspaceWith({
+        integrations: [
+          ...(senderWorkspace.integrations ?? []),
+          {
+            id: 'int-mailjet',
+            name: 'Mailjet',
+            type: 'email',
+            email_provider: {
+              kind: 'mailjet',
+              senders: [{ id: 'sender-mailjet', name: 'Mailjet', email: 'mailjet@example.com' }]
+            }
+          }
+        ]
+      })
+      renderNode({ template_id: 'welcome-pdf', sender_id: 'sender-mailjet' })
+
+      expect(screen.getByText('sender-mailjet')).toBeInTheDocument()
+      expect(screen.queryByText('mailjet@example.com')).not.toBeInTheDocument()
+    })
+  })
+
   // Each of these keeps the marketing provider's senders somewhere in the workspace, so a lookup
   // that ignored the provider id would find 'sender-hello'.
   it.each([

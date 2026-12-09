@@ -43,6 +43,7 @@ type MessageEventUpdate struct {
 // This structure allows future extension for SMS/push without breaking changes
 type ChannelOptions struct {
 	// Email-specific options
+	FromAddress    string   `json:"from_address,omitempty"`
 	FromName       *string  `json:"from_name,omitempty"`
 	Subject        *string  `json:"subject,omitempty"`
 	SubjectPreview *string  `json:"subject_preview,omitempty"`
@@ -164,6 +165,35 @@ type LinkClickStats struct {
 	UniqueClicks int64  `json:"unique_clicks"` // messages that clicked this URL at least once
 }
 
+// MessageWindowLookup pairs the address a delivery event reports with the
+// moment it happened: the window of the messages that may match it ends there.
+// SentFrom, when set, restricts the window to messages sent from that address
+// (compared case-insensitively); empty reads every sender's messages.
+type MessageWindowLookup struct {
+	Email    string
+	NotAfter time.Time
+	SentFrom string
+}
+
+// AutomationStepStats aggregates the messages one email step of an automation sent.
+// message_history records no node id (node executions live in their own table,
+// unlinked to messages), so the step is the template: each email step sends its
+// own template, and messages are grouped by template_id. Two steps that share a
+// template merge into one row.
+type AutomationStepStats struct {
+	TemplateID      string                 `json:"template_id"`
+	TemplateName    string                 `json:"template_name,omitempty"`    // from the templates table; empty when it no longer exists
+	TemplateSubject string                 `json:"template_subject,omitempty"` // subject of the version the messages were sent with; when message_history recorded no version (automation queue sends), the newest non-deleted version's
+	Stats           MessageHistoryStatusSum `json:"stats"`
+}
+
+// AutomationStatsResult is a flow's delivery statistics: the totals over all its
+// messages plus the same numbers per email step. Steps are ordered by first send.
+type AutomationStatsResult struct {
+	Totals MessageHistoryStatusSum `json:"totals"`
+	Steps  []AutomationStepStats   `json:"steps"`
+}
+
 // MessageHistoryRepository defines methods for message history persistence
 type MessageHistoryRepository interface {
 	// Create adds a new message history record
@@ -207,6 +237,17 @@ type MessageHistoryRepository interface {
 	// (i.e. that A/B variation) are counted; empty templateID covers the whole broadcast.
 	GetBroadcastLinkStats(ctx context.Context, workspaceID, broadcastID, templateID string) ([]LinkClickStats, error)
 
+	// GetAutomationStats retrieves message statistics for an automation: totals over
+	// all its messages plus a breakdown per email step (template). from/to, when set,
+	// restrict the rows to sends in that sent_at range.
+	GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*AutomationStatsResult, error)
+
+	// GetAutomationLinkStats retrieves per-URL click statistics for an automation.
+	// When templateID is non-empty, only clicks on messages sent with that template
+	// (i.e. that email step) are counted; empty templateID covers the whole flow.
+	// from/to restrict the rows to sends in that sent_at range.
+	GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]LinkClickStats, error)
+
 	// WasSentForList reports whether message messageID was sent to email for listID: by
 	// the list stored on the message, or, for an older automation message stored without
 	// one, by the automation's current list
@@ -223,6 +264,16 @@ type MessageHistoryRepository interface {
 	// to. Ids that name no message are absent from the map, as are the messages whose
 	// address an erasure redacted: they name no one.
 	GetRecipients(ctx context.Context, workspaceID string, ids []string) (map[string]string, error)
+
+	// FindRecentMessagesSentToBatch resolves, for a whole batch of delivery
+	// events at once, up to limit messages sent to each lookup's address inside
+	// the window ending at its moment, newest first, in the lookups' order (an
+	// empty slice for a lookup nothing matches). The address is compared as
+	// stored — contacts are normalized to lowercase on write — with the
+	// lookup's address lowercased, so the index on contact_email serves the
+	// query. Only id, contact_email, sent_at and channel_options.from_address
+	// are populated; the message data stays unread, so no secret key is needed.
+	FindRecentMessagesSentToBatch(ctx context.Context, workspaceID string, lookups []MessageWindowLookup, window time.Duration, limit int) ([][]*MessageHistory, error)
 
 	// DeleteForEmail deletes all message history records for a specific email
 	DeleteForEmail(ctx context.Context, workspaceID, email string) error
@@ -256,6 +307,16 @@ type MessageHistoryService interface {
 	// When templateID is non-empty, only clicks on messages sent with that template
 	// (i.e. that A/B variation) are counted; empty templateID covers the whole broadcast.
 	GetBroadcastLinkStats(ctx context.Context, workspaceID, broadcastID, templateID string) ([]LinkClickStats, error)
+
+	// GetAutomationStats retrieves message statistics for an automation: totals over
+	// all its messages plus a breakdown per email step (template). from/to, when set,
+	// restrict the rows to sends in that sent_at range.
+	GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*AutomationStatsResult, error)
+
+	// GetAutomationLinkStats retrieves per-URL click statistics for an automation.
+	// When templateID is non-empty, only clicks on messages sent with that template
+	// (i.e. that email step) are counted; empty templateID covers the whole flow.
+	GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]LinkClickStats, error)
 }
 
 // MessageListParams contains parameters for listing messages with pagination and filtering

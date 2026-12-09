@@ -35,6 +35,11 @@ import { faQuestion } from '@fortawesome/free-solid-svg-icons'
 import { Tour } from 'antd'
 import { ImportExportButton } from './ImportExportButton'
 import { useAuth } from '../../contexts/AuthContext'
+import {
+  findMarketingSender,
+  marketingSenderOptionGroups,
+  type SenderSelectOption
+} from '../../utils/marketingSenders'
 import { EmailAIAssistant } from '../email_builder/EmailAIAssistant'
 import { EmailBlockClass } from '../email_builder/EmailBlockClass'
 import type { MJMLComponentType } from '../email_builder/types'
@@ -279,12 +284,29 @@ export function CreateTemplateDrawer({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Provider IDs are part of workspace settings
   }, [workspace.integrations, categoryValue])
 
+  // A marketing template's sender may live in any integration a marketing send can
+  // use — the send is routed to the one that owns it — so the preview resolves it
+  // across them. Transactional templates keep resolving on the transactional provider.
   const emailSender = useMemo(() => {
+    if (categoryValue === 'marketing') {
+      return findMarketingSender(workspace, senderID)?.sender ?? null
+    }
     if (emailProvider) {
-      return emailProvider.email_provider?.senders.find((sender) => sender.id === senderID)
+      return emailProvider.email_provider?.senders.find((sender) => sender.id === senderID) ?? null
     }
     return null
-  }, [emailProvider, senderID])
+  }, [categoryValue, emailProvider, senderID, workspace])
+
+  // The custom sender picker: a marketing template draws from every integration a marketing
+  // send can use (grouped when there are several), a transactional one from the
+  // transactional provider alone.
+  const senderOptions: SenderSelectOption[] =
+    categoryValue === 'marketing'
+      ? marketingSenderOptionGroups(workspace, (sender) => `${sender.name} <${sender.email}>`)
+      : (emailProvider?.email_provider?.senders ?? []).map((sender) => ({
+          value: sender.id,
+          label: `${sender.name} <${sender.email}>`
+        }))
 
   const createTemplateMutation = useMutation({
     mutationFn: (values: Record<string, unknown>) => {
@@ -1015,16 +1037,10 @@ export function CreateTemplateDrawer({
                         <Col span={12}>
                           <Form.Item
                             name={['email', 'sender_id']}
-                            label={categoryValue === 'marketing' ? t`Custom sender (marketing email provider)` : t`Custom sender (transactional email provider)`}
+                            label={categoryValue === 'marketing' ? t`Custom sender (marketing email providers)` : t`Custom sender (transactional email provider)`}
                             rules={[{ required: false, type: 'string' }]}
                           >
-                            <Select
-                              options={emailProvider?.email_provider?.senders.map((sender) => ({
-                                value: sender.id,
-                                label: `${sender.name} <${sender.email}>`
-                              }))}
-                              allowClear={true}
-                            />
+                            <Select options={senderOptions} allowClear={true} />
                           </Form.Item>
                         </Col>
                       </Row>

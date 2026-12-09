@@ -57,6 +57,50 @@ const workspace = {
   integrations: []
 } as unknown as Workspace
 
+const marketingWorkspace = {
+  ...workspace,
+  settings: {
+    ...workspace.settings,
+    marketing_email_provider_id: 'int-marketing'
+  },
+  integrations: [
+    {
+      id: 'int-marketing',
+      name: 'Marketing',
+      type: 'email',
+      email_provider: {
+        kind: 'smtp',
+        rate_limit_per_minute: 60,
+        senders: [
+          {
+            id: 'sender-marketing',
+            name: 'Marketing',
+            email: 'marketing@example.com',
+            is_default: true
+          }
+        ]
+      }
+    },
+    {
+      id: 'int-second',
+      name: 'Second',
+      type: 'email',
+      email_provider: {
+        kind: 'smtp',
+        rate_limit_per_minute: 15,
+        senders: [
+          {
+            id: 'sender-second',
+            name: 'Second',
+            email: 'second@example.com',
+            is_default: true
+          }
+        ]
+      }
+    }
+  ]
+} as unknown as Workspace
+
 const makeTemplate = (version: number): Template =>
   ({
     id: 'tmpl1',
@@ -181,6 +225,37 @@ describe('CreateTemplateDrawer AI assistant context', () => {
         'marketing'
       )
     })
+  })
+})
+
+describe('CreateTemplateDrawer marketing sender', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('lists senders from every marketing-usable integration, grouped by integration', async () => {
+    renderDrawer(
+      <CreateTemplateDrawer workspace={marketingWorkspace} forceCategory="marketing" />
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: /Create Template/i }))
+
+    const item = screen
+      .getByText('Custom sender (marketing email providers)')
+      .closest('.ant-form-item') as HTMLElement
+    await userEvent.click(within(item).getByRole('combobox'))
+
+    await waitFor(() => {
+      const options = Array.from(
+        document.querySelectorAll<HTMLElement>('.ant-select-item-option-content')
+      )
+      expect(options.map((option) => option.textContent)).toEqual([
+        'Marketing <marketing@example.com>',
+        'Second <second@example.com>'
+      ])
+    })
+    const groups = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-item-group'))
+    expect(groups.map((group) => group.textContent)).toEqual(['Marketing', 'Second'])
   })
 })
 

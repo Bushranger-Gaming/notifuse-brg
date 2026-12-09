@@ -353,6 +353,21 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 		return fmt.Errorf("failed to store inbound webhook events: %w", err)
 	}
 
+	return s.applyStoredEvents(ctx, workspaceID, events, integration.EmailProvider.Kind, true)
+}
+
+// applyStoredEvents takes events already stored in inbound_webhook_events and applies
+// their effects: message status timestamps and status_info, the contact-list bounce and
+// complaint statuses, and provider-reported unsubscribes. Both delivery paths end
+// here — the built-in provider webhooks and the ingested delivery events of the sync
+// job — so an event takes the same effects whichever way it arrived. providerKind
+// drives ClassifyBounce for the stored bounce strings. countSoftBounces decides
+// whether soft bounces also run the consecutive-soft-bounce threshold: the
+// built-in providers' webhooks count (a provider retry schedule is the only
+// soft-bounce policy those sends have), while the ingest path records them only —
+// the sync job that reports them runs its own soft-bounce rule and must not have
+// this one fire under it.
+func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, workspaceID string, events []*domain.InboundWebhookEvent, providerKind domain.EmailProviderKind, countSoftBounces bool) error {
 	updates := []domain.MessageEventUpdate{}
 	var hardEmails []string
 	var softCountEmails []string
@@ -371,7 +386,7 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 
 		case domain.EmailEventBounce:
 			class := domain.ClassifyBounce(domain.BounceInput{
-				Provider:   integration.EmailProvider.Kind,
+				Provider:   providerKind,
 				Type:       event.BounceType,
 				Subtype:    event.BounceCategory,
 				Diagnostic: event.BounceDiagnostic,
@@ -381,9 +396,9 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 				hardEmails = append(hardEmails, event.RecipientEmail)
 				if event.MessageID != nil && *event.MessageID != "" {
 					reason := fmt.Sprintf("%s %s %s", event.BounceType, event.BounceCategory, event.BounceDiagnostic)
-					if len(reason) > 255 {
-						reason = reason[:255]
-					}
+					// Cut at a character: half of one is not UTF-8, which
+					// PostgreSQL refuses, and that fails the whole batch update.
+					reason = domain.TruncateUTF8(reason, 255)
 					updates = append(updates, domain.MessageEventUpdate{
 						ID:         *event.MessageID,
 						Event:      domain.MessageEventBounced,
@@ -408,10 +423,7 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 
 		case domain.EmailEventComplaint:
 			if event.MessageID != nil && *event.MessageID != "" {
-				reason := event.ComplaintFeedbackType
-				if len(reason) > 255 {
-					reason = reason[:255]
-				}
+				reason := domain.TruncateUTF8(event.ComplaintFeedbackType, 255)
 				updates = append(updates, domain.MessageEventUpdate{
 					ID:         *event.MessageID,
 					Event:      domain.MessageEventComplained,
@@ -432,7 +444,7 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 		return fmt.Errorf("failed to update message status: %w", err)
 	}
 
-	if len(softCountEmails) > 0 {
+	if countSoftBounces && len(softCountEmails) > 0 {
 		threshold := domain.DefaultSoftBounceThreshold
 		counts, err := s.repo.CountConsecutiveSoftBounces(ctx, workspaceID, softCountEmails)
 		if err != nil {

@@ -2914,6 +2914,7 @@ func TestTransactionalNotificationService_TestTemplate_WithChannelOptions(t *tes
 		DoAndReturn(func(ctx context.Context, workspaceID string, secretKey string, message *domain.MessageHistory) error {
 			// Verify ChannelOptions are set
 			require.NotNil(t, message.ChannelOptions)
+			assert.Equal(t, "sender@example.com", message.ChannelOptions.FromAddress)
 			require.NotNil(t, message.ChannelOptions.FromName)
 			assert.Equal(t, "Custom Sender", *message.ChannelOptions.FromName)
 			require.NotNil(t, message.ChannelOptions.Subject)

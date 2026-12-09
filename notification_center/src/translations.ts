@@ -267,6 +267,58 @@ export const translations: TranslationObject = {
     ja: '正常に登録解除されました。',
     pl: 'Zostałeś pomyślnie wypisany.'
   },
+  unsubscribeSuccessList: {
+    en: 'You have been unsubscribed from {list}.',
+    fr: 'Vous avez été désabonné de {list}.',
+    es: 'Se ha dado de baja de {list}.',
+    de: 'Sie wurden von {list} abgemeldet.',
+    zh: '您已取消订阅{list}。',
+    hi: 'आप {list} से अनसब्सक्राइब हो गए हैं।',
+    ar: 'تم إلغاء اشتراكك في {list}.',
+    pt: 'Você cancelou a assinatura de {list}.',
+    ru: 'Вы отписаны от {list}.',
+    ja: '{list}の登録を解除しました。',
+    pl: 'Zostałeś wypisany z {list}.'
+  },
+  unsubscribeAll: {
+    en: 'Unsubscribe from all our emails',
+    fr: 'Se désabonner de tous nos e-mails',
+    es: 'Darse de baja de todos nuestros correos',
+    de: 'Von allen unseren E-Mails abmelden',
+    zh: '取消订阅我们的所有邮件',
+    hi: 'हमारे सभी ईमेल से सदस्यता समाप्त करें',
+    ar: 'إلغاء الاشتراك في جميع رسائلنا الإلكترونية',
+    pt: 'Cancelar a assinatura de todos os nossos e-mails',
+    ru: 'Отписаться от всех наших писем',
+    ja: 'すべてのメール配信を停止する',
+    pl: 'Wypisz się ze wszystkich naszych e-maili'
+  },
+  unsubscribeAllPrompt: {
+    en: 'Stop receiving any emails from us.',
+    fr: 'Ne plus recevoir aucun e-mail de notre part.',
+    es: 'Dejar de recibir correos electrónicos nuestros.',
+    de: 'Keine E-Mails mehr von uns erhalten.',
+    zh: '停止接收我们的任何邮件。',
+    hi: 'हमारे किसी भी ईमेल को प्राप्त करना बंद करें।',
+    ar: 'التوقف عن تلقي أي رسائل إلكترونية منا.',
+    pt: 'Deixar de receber qualquer e-mail nosso.',
+    ru: 'Перестать получать от нас любые письма.',
+    ja: '当社からのメール受信をすべて停止します。',
+    pl: 'Przestań otrzymywać od nas jakiekolwiek e-maile.'
+  },
+  unsubscribeAllSuccess: {
+    en: 'You have been unsubscribed from all our emails.',
+    fr: 'Vous avez été désabonné de tous nos e-mails.',
+    es: 'Se ha dado de baja de todos nuestros correos.',
+    de: 'Sie wurden von allen unseren E-Mails abgemeldet.',
+    zh: '您已取消订阅我们的所有邮件。',
+    hi: 'आप हमारे सभी ईमेल से अनसब्सक्राइब हो गए हैं।',
+    ar: 'تم إلغاء اشتراكك في جميع رسائلنا الإلكترونية.',
+    pt: 'Você cancelou a assinatura de todos os nossos e-mails.',
+    ru: 'Вы отписаны от всех наших писем.',
+    ja: 'すべてのメール配信を停止しました。',
+    pl: 'Zostałeś wypisany ze wszystkich naszych e-maili.'
+  },
   unsubscribeFailed: {
     en: 'Failed to unsubscribe',
     fr: 'Échec du désabonnement',

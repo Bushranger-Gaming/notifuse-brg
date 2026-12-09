@@ -16,7 +16,8 @@ import {
 } from 'antd'
 import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
 import { templatesApi } from '../services/api/template'
-import type { Template, Workspace } from '../services/api/types'
+import type { Sender, Template, Workspace } from '../services/api/types'
+import { findMarketingSender } from '../utils/marketingSenders'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faPenToSquare,
@@ -44,6 +45,40 @@ const getIntegrationIcon = (integrationType: string) => {
     default:
       return <FontAwesomeIcon icon={faTerminal} className="text-gray-600" />
   }
+}
+
+// The sender a template sends from. A marketing template's sender may live in any email
+// integration a marketing send can use — the send goes out through the one that owns it — so
+// it is looked up across them; any other template's sender lives on the transactional
+// provider. A template that names no sender, or one no such integration has, sends from the
+// default sender.
+export function TemplateSender({
+  template,
+  workspace
+}: {
+  template: Template
+  workspace: Workspace | null
+}) {
+  const { t } = useLingui()
+  const senderId = template.email?.sender_id
+  let sender: Sender | undefined
+  if (workspace && senderId) {
+    if (template.category === 'marketing') {
+      sender = findMarketingSender(workspace, senderId)?.sender
+    } else {
+      sender = workspace.integrations
+        ?.find((integration) => integration.id === workspace.settings.transactional_email_provider_id)
+        ?.email_provider?.senders?.find((candidate) => candidate.id === senderId)
+    }
+  }
+  if (sender) {
+    return <>{`${sender.name} <${sender.email}>`}</>
+  }
+  return (
+    <Tag variant="filled" color="blue">
+      {t`default`}
+    </Tag>
+  )
 }
 
 // Define search params interface
@@ -212,13 +247,6 @@ export function TemplatesPage() {
     setTestModalOpen(true)
   }
 
-  const marketingEmailProvider = workspace?.integrations?.find(
-    (integration) => integration.id === workspace.settings.marketing_email_provider_id
-  )
-  const transactionalEmailProvider = workspace?.integrations?.find(
-    (integration) => integration.id === workspace.settings.transactional_email_provider_id
-  )
-
   if (!workspace) {
     return <div>{t`Loading...`}</div>
   }
@@ -265,23 +293,9 @@ export function TemplatesPage() {
     {
       title: t`Sender`,
       key: 'sender',
-      render: (_: unknown, record: Template) => {
-        if (workspace && record.email?.sender_id) {
-          const isMarketing = record.category === 'marketing'
-          const emailProvider = isMarketing ? marketingEmailProvider : transactionalEmailProvider
-          if (emailProvider?.email_provider) {
-            const sender = emailProvider.email_provider.senders.find(
-              (sender) => sender.id === record.email?.sender_id
-            )
-            return `${sender?.name} <${sender?.email}>`
-          }
-        }
-        return (
-          <Tag variant="filled" color="blue">
-            {t`default`}
-          </Tag>
-        )
-      }
+      render: (_: unknown, record: Template) => (
+        <TemplateSender template={record} workspace={workspace} />
+      )
     },
     {
       title: t`Subject`,
