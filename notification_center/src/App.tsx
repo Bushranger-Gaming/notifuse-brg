@@ -1014,7 +1014,6 @@ function App() {
                     size="lg"
                     onClick={confirmUnsubscribeAll}
                     disabled={processingAllUnsubscribe}
-                    aria-label={t('unsubscribeAll')}
                     className="mt-4 w-full cursor-pointer sm:w-auto"
                   >
                     {processingAllUnsubscribe ? t('processing') : t('unsubscribeAll')}

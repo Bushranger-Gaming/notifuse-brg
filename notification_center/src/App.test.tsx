@@ -1427,5 +1427,31 @@ describe('Unsubscribe page presentation', () => {
       expect(button).toHaveClass('bg-destructive', 'text-white', 'h-10', 'w-full', 'sm:w-auto', 'mt-4')
       expect(button).not.toHaveClass('border-red-500')
     })
+
+    // WCAG 2.5.3: the accessible name must contain the visible label. A fixed aria-label
+    // kept saying "Unsubscribe from all marketing emails" while the button read "Processing...".
+    it('is named by its visible text while it works', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(noListParams)
+      mockURLSearchParams(noListParams)
+      let finish: (value: { success: boolean }) => void = () => {}
+      vi.mocked(notificationCenterApi.unsubscribeOneClick).mockReturnValue(
+        new Promise((resolve) => (finish = resolve))
+      )
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-unsubscribe-all')
+      const button = within(card).getByRole('button')
+      expect(button).toHaveAccessibleName('Unsubscribe from all marketing emails')
+      expect(button).not.toHaveAttribute('aria-label')
+
+      await user.click(button)
+      expect(within(card).getByRole('button')).toHaveAccessibleName('Processing...')
+      expect(within(card).getByRole('button')).toHaveTextContent('Processing...')
+
+      finish({ success: true })
+      await screen.findByText('You have been unsubscribed from all our marketing emails.')
+    })
   })
 })
+
