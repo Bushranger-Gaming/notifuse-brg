@@ -120,7 +120,7 @@ describe('BroadcastLinkStats', () => {
     renderComponent({ recipients: 0 })
 
     await screen.findByText('https://example.com/pricing')
-    expect(screen.getByText('-')).toBeInTheDocument()
+    expect(screen.getByText('–')).toBeInTheDocument()
   })
 
   it('never renders recorded URLs as clickable links', async () => {

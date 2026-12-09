@@ -148,11 +148,11 @@ describe('BroadcastStats tracked rates', () => {
     }
     renderStats()
 
-    await waitFor(() => expect(screen.getAllByText('-').length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByText('–').length).toBeGreaterThan(0))
     expect(within(await tooltipOf('Opens')).getByText('of 0 tracked')).toBeInTheDocument()
     for (const tile of ['Opens', 'Clicks']) {
       const statistic = screen.getByText(tile).closest('.ant-statistic') as HTMLElement
-      expect(within(statistic).getByText('-')).toBeInTheDocument()
+      expect(within(statistic).getByText('–')).toBeInTheDocument()
     }
   })
 })
