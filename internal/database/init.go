@@ -650,6 +650,12 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		`CREATE INDEX IF NOT EXISTS idx_email_queue_retry ON email_queue(next_retry_at) WHERE status = 'failed' AND attempts < max_attempts`,
 		`CREATE INDEX IF NOT EXISTS idx_email_queue_source ON email_queue(source_type, source_id, status)`,
 		`CREATE INDEX IF NOT EXISTS idx_email_queue_integration ON email_queue(integration_id, status)`,
+		// Position of each sequential sender pool (V47 migration)
+		`CREATE TABLE IF NOT EXISTS sender_pool_cursors (
+			scope VARCHAR(255) PRIMARY KEY,
+			position BIGINT NOT NULL DEFAULT 0,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`,
 	}
 
 	// The current and next monthly web analytics partitions, so ingestion works

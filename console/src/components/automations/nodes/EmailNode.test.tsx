@@ -257,3 +257,56 @@ describe('EmailNode', () => {
     expect(screen.getByText('Select')).toBeInTheDocument()
   })
 })
+
+// A node with a sender pool shows the pool where it shows a sender: how many senders share the
+// email and how they take turns
+describe('EmailNode with a sender pool', () => {
+  const pool = (mode: 'sequential' | 'random' | 'sticky', count: number) => ({
+    mode,
+    senders: Array.from({ length: count }, (_, index) => ({
+      sender_id: `sender-${index}`,
+      weight: index === 0 ? 100 - 10 * (count - 1) : 10
+    }))
+  })
+  const welcome = () => {
+    mockTemplates = [makeTemplate('welcome-pdf', 'Send Checklist PDF', 'welcome')]
+  }
+
+  it('shows "Pool: 3 senders (sticky)" under the template name', () => {
+    welcome()
+    renderNode({ template_id: 'welcome-pdf', sender_pool: pool('sticky', 3) })
+
+    expect(screen.getByText('Pool: 3 senders (sticky)')).toBeInTheDocument()
+    expect(screen.getByText('Send Checklist PDF').parentElement?.children).toHaveLength(2)
+  })
+
+  it.each([
+    ['sequential', 'Pool: 2 senders (sequential)'],
+    ['random', 'Pool: 2 senders (random)'],
+    ['sticky', 'Pool: 2 senders (sticky)']
+  ] as const)('says how the %s pool takes turns', (mode, label) => {
+    welcome()
+    renderNode({ template_id: 'welcome-pdf', sender_pool: pool(mode, 2) })
+
+    expect(screen.getByText(label)).toHaveAttribute('title', label)
+  })
+
+  it('counts a pool of one sender in the singular', () => {
+    welcome()
+    renderNode({ template_id: 'welcome-pdf', sender_pool: pool('random', 1) })
+
+    expect(screen.getByText('Pool: 1 sender (random)')).toBeInTheDocument()
+  })
+
+  it('shows the pool in place of the sender of the node, which the pool takes precedence over', () => {
+    welcome()
+    renderNode({
+      template_id: 'welcome-pdf',
+      sender_id: 'sender-hello',
+      sender_pool: pool('sequential', 4)
+    })
+
+    expect(screen.getByText('Pool: 4 senders (sequential)')).toBeInTheDocument()
+    expect(screen.queryByText('hello@example.com')).not.toBeInTheDocument()
+  })
+})

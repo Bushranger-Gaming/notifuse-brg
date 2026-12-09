@@ -457,3 +457,68 @@ describe('validateFlow: webhook targets', () => {
     expect(urlErrors('')).toHaveLength(0)
   })
 })
+
+describe('validateFlow: email node sender pools', () => {
+  const emailNode = (config: Record<string, unknown>): Node<AutomationNodeData> => ({
+    id: 'email-1',
+    type: 'email',
+    position: { x: 0, y: 0 },
+    data: { nodeType: 'email', label: 'Email', config: { template_id: 'tmpl-1', ...config } }
+  })
+  const poolErrors = (config: Record<string, unknown>) =>
+    validateFlow([emailNode(config)], [], 'list-1').filter((error) => error.field === 'sender_pool')
+  const pool = (weights: number[], extra: Record<string, unknown> = {}) => ({
+    mode: 'sticky',
+    senders: weights.map((weight, index) => ({ sender_id: `sender-${index}`, weight })),
+    ...extra
+  })
+
+  it('says nothing about a node without a pool, or with one the server accepts', () => {
+    expect(poolErrors({})).toHaveLength(0)
+    expect(poolErrors({ sender_id: 'sender-1' })).toHaveLength(0)
+    expect(poolErrors({ sender_pool: pool([40, 60]) })).toHaveLength(0)
+    expect(poolErrors({ sender_pool: pool([34, 33, 33]) })).toHaveLength(0)
+  })
+
+  it('blocks weights that do not add up to 100, on the node that has them', () => {
+    const errors = poolErrors({ sender_pool: pool([40, 50]) })
+
+    expect(errors).toHaveLength(1)
+    expect(errors[0].nodeId).toBe('email-1')
+    expect(errors[0].message).toBe('Sender pool weights must sum to 100 (currently 90)')
+    // Not a "Warning:" message: those are offered as "Save anyway".
+    expect(errors[0].message.startsWith('Warning:')).toBe(false)
+  })
+
+  it('blocks a pool of fewer than two senders', () => {
+    expect(poolErrors({ sender_pool: pool([]) })[0].message).toBe(
+      'Sender pool needs at least 2 senders'
+    )
+    expect(poolErrors({ sender_pool: pool([100]) })[0].message).toBe(
+      'Sender pool needs at least 2 senders'
+    )
+  })
+
+  it('blocks a sender listed twice and a weight that is not a whole number from 1 to 100', () => {
+    const twice = {
+      mode: 'random',
+      senders: [
+        { sender_id: 'sender-1', weight: 50 },
+        { sender_id: 'sender-1', weight: 50 }
+      ]
+    }
+    expect(poolErrors({ sender_pool: twice })[0].message).toBe(
+      'Sender pool lists a sender more than once'
+    )
+    expect(poolErrors({ sender_pool: pool([0, 100]) })[0].message).toBe(
+      'Sender pool weights must be whole numbers from 1 to 100'
+    )
+  })
+
+  it('reports the first thing to fix, the senders before the weights', () => {
+    expect(poolErrors({ sender_pool: pool([30]) })).toHaveLength(1)
+    expect(poolErrors({ sender_pool: pool([30]) })[0].message).toBe(
+      'Sender pool needs at least 2 senders'
+    )
+  })
+})

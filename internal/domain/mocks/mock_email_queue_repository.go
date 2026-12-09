@@ -37,6 +37,21 @@ func (m *MockEmailQueueRepository) EXPECT() *MockEmailQueueRepositoryMockRecorde
 	return m.recorder
 }
 
+// AdvanceSenderPoolPosition mocks base method.
+func (m *MockEmailQueueRepository) AdvanceSenderPoolPosition(arg0 context.Context, arg1, arg2 string, arg3 int64) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdvanceSenderPoolPosition", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AdvanceSenderPoolPosition indicates an expected call of AdvanceSenderPoolPosition.
+func (mr *MockEmailQueueRepositoryMockRecorder) AdvanceSenderPoolPosition(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdvanceSenderPoolPosition", reflect.TypeOf((*MockEmailQueueRepository)(nil).AdvanceSenderPoolPosition), arg0, arg1, arg2, arg3)
+}
+
 // CountBySourceAndStatus mocks base method.
 func (m *MockEmailQueueRepository) CountBySourceAndStatus(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string, arg4 domain.EmailQueueStatus) (int64, error) {
 	m.ctrl.T.Helper()
@@ -212,6 +227,21 @@ func (m *MockEmailQueueRepository) GetBySourceID(arg0 context.Context, arg1 stri
 func (mr *MockEmailQueueRepositoryMockRecorder) GetBySourceID(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetBySourceID", reflect.TypeOf((*MockEmailQueueRepository)(nil).GetBySourceID), arg0, arg1, arg2, arg3)
+}
+
+// GetSenderPoolPosition mocks base method.
+func (m *MockEmailQueueRepository) GetSenderPoolPosition(arg0 context.Context, arg1, arg2 string) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSenderPoolPosition", arg0, arg1, arg2)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSenderPoolPosition indicates an expected call of GetSenderPoolPosition.
+func (mr *MockEmailQueueRepositoryMockRecorder) GetSenderPoolPosition(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSenderPoolPosition", reflect.TypeOf((*MockEmailQueueRepository)(nil).GetSenderPoolPosition), arg0, arg1, arg2)
 }
 
 // GetSourceCounts mocks base method.

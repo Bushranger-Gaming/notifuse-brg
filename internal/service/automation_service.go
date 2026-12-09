@@ -760,6 +760,11 @@ func decodeEmailNodeConfig(node *domain.AutomationNode) (*domain.EmailNodeConfig
 // is read only when a node carries a sender, so automations that never choose one cost no
 // extra lookup. The config is decoded as the executor decodes it, so the sender and the
 // integration the node names must each be a string, whether or not the other is set.
+//
+// A node with a sender pool is checked on the pool in place of its own sender, which the pool
+// replaces: the pool's shape, then each of its senders as a sender of the node would be, so each
+// must exist where the node's send resolves them, which is the node's integration when it names one
+// and any marketing-usable integration of the workspace when it names none.
 func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, workspaceID string, nodes []*domain.AutomationNode) error {
 	var workspace *domain.Workspace
 	for _, node := range nodes {
@@ -770,14 +775,24 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 		if err != nil {
 			return err
 		}
-		var senderID, integrationID string
-		if config.SenderID != nil {
-			senderID = *config.SenderID
-		}
+		var integrationID string
 		if config.IntegrationID != nil {
 			integrationID = *config.IntegrationID
 		}
-		if senderID == "" && integrationID == "" {
+		pooled := config.SenderPool != nil
+		var senderIDs []string
+		if pooled {
+			// The shape is the node's own to get right, before the workspace is looked at
+			if err := config.SenderPool.Validate(); err != nil {
+				return domain.NewValidationError(fmt.Sprintf("email node %s: %v", node.ID, err))
+			}
+			for _, entry := range config.SenderPool.Senders {
+				senderIDs = append(senderIDs, entry.SenderID)
+			}
+		} else if config.SenderID != nil && *config.SenderID != "" {
+			senderIDs = []string{*config.SenderID}
+		}
+		if len(senderIDs) == 0 && integrationID == "" {
 			continue
 		}
 
@@ -793,7 +808,7 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 		if integrationID != "" {
 			integration := workspace.GetIntegrationByID(integrationID)
 			if integration == nil || integration.Type != domain.IntegrationTypeEmail {
-				if senderID == "" {
+				if len(senderIDs) == 0 {
 					// Nothing the node chose is wrong about the sender; a missing
 					// integration is reported as it always was, when the node runs
 					continue
@@ -806,7 +821,7 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 			if integration.EmailProvider.Kind.IsTransactionalOnly() {
 				return domain.NewValidationError(fmt.Sprintf("email node %s: integration %s (%s) cannot send marketing email", node.ID, integrationID, integration.EmailProvider.Kind))
 			}
-			if senderID == "" {
+			if len(senderIDs) == 0 {
 				continue
 			}
 			emailProvider = &integration.EmailProvider
@@ -817,18 +832,29 @@ func (s *AutomationService) validateEmailNodeSenders(ctx context.Context, worksp
 				return domain.NewValidationError(fmt.Sprintf("email node %s: %v", node.ID, err))
 			}
 			if emailProvider == nil {
-				return domain.NewValidationError(fmt.Sprintf("email node %s: sender %s cannot be used, no marketing email provider is configured", node.ID, senderID))
+				if pooled {
+					return domain.NewValidationError(fmt.Sprintf("email node %s: the sender pool cannot be used, no marketing email provider is configured", node.ID))
+				}
+				return domain.NewValidationError(fmt.Sprintf("email node %s: sender %s cannot be used, no marketing email provider is configured", node.ID, senderIDs[0]))
 			}
 		}
 
 		// The send goes out through the integration that owns the sender, which may be
 		// another email integration of the workspace than the one the node resolved to.
-		route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
-		if err != nil {
-			return domain.NewValidationError(fmt.Sprintf("email node %s: %v", node.ID, err))
-		}
-		if route.Blocked {
-			return domain.NewValidationError(fmt.Sprintf("email node %s: sender %s is on an integration that cannot send marketing email", node.ID, senderID))
+		for _, senderID := range senderIDs {
+			route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
+			if err != nil {
+				if pooled {
+					return domain.NewValidationError(fmt.Sprintf("email node %s: sender_pool: %v", node.ID, err))
+				}
+				return domain.NewValidationError(fmt.Sprintf("email node %s: %v", node.ID, err))
+			}
+			if route.Blocked {
+				if pooled {
+					return domain.NewValidationError(fmt.Sprintf("email node %s: sender_pool: sender %s is on an integration that cannot send marketing email", node.ID, senderID))
+				}
+				return domain.NewValidationError(fmt.Sprintf("email node %s: sender %s is on an integration that cannot send marketing email", node.ID, senderID))
+			}
 		}
 	}
 	return nil

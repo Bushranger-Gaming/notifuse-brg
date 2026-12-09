@@ -716,11 +716,15 @@ func (c DelayNodeConfig) Validate() error {
 // EmailNodeConfig configures an email node
 type EmailNodeConfig struct {
 	NodeConfigDescription
-	TemplateID      string  `json:"template_id"`
-	IntegrationID   *string `json:"integration_id,omitempty"`
-	SenderID        *string `json:"sender_id,omitempty"` // Overrides the template's sender
-	SubjectOverride *string `json:"subject_override,omitempty"`
-	FromOverride    *string `json:"from_override,omitempty"`
+	TemplateID    string  `json:"template_id"`
+	IntegrationID *string `json:"integration_id,omitempty"`
+	SenderID      *string `json:"sender_id,omitempty"` // Overrides the template's sender
+	// SenderPool spreads the contacts that reach this step across several senders and takes
+	// precedence over SenderID; its senders are resolved as SenderID is, on the step's
+	// integration when it names one and on any marketing-usable integration when it names none
+	SenderPool      *SenderPool `json:"sender_pool,omitempty"`
+	SubjectOverride *string     `json:"subject_override,omitempty"`
+	FromOverride    *string     `json:"from_override,omitempty"`
 }
 
 // Validate validates the email node config

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -697,6 +698,51 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	}
 
 	return entries, rows.Err()
+}
+
+// GetSenderPoolPosition returns the position of a sequential sender pool, which is the number of
+// picks made from it so far, 0 for a pool that has made none.
+func (r *EmailQueueRepository) GetSenderPoolPosition(ctx context.Context, workspaceID, scope string) (int64, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	var position int64
+	err = db.QueryRowContext(ctx, `SELECT position FROM sender_pool_cursors WHERE scope = $1`, scope).Scan(&position)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("failed to read sender pool position: %w", err)
+	}
+	return position, nil
+}
+
+// AdvanceSenderPoolPosition moves the position of a sequential sender pool on by `by` and returns
+// where it stood before, which is the first of the `by` positions the caller now holds. It is one
+// statement, so callers running at once, in this process or another, never hold the same position.
+func (r *EmailQueueRepository) AdvanceSenderPoolPosition(ctx context.Context, workspaceID, scope string, by int64) (int64, error) {
+	if by < 0 {
+		return 0, fmt.Errorf("cannot move a sender pool position back by %d", -by)
+	}
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	var before int64
+	err = db.QueryRowContext(ctx, `
+		INSERT INTO sender_pool_cursors (scope, position, updated_at)
+		VALUES ($1, $2::bigint, NOW())
+		ON CONFLICT (scope) DO UPDATE
+		SET position = sender_pool_cursors.position + EXCLUDED.position, updated_at = NOW()
+		RETURNING position - $2::bigint
+	`, scope, by).Scan(&before)
+	if err != nil {
+		return 0, fmt.Errorf("failed to advance sender pool position: %w", err)
+	}
+	return before, nil
 }
 
 // CountBySourceAndStatus counts entries by source and status

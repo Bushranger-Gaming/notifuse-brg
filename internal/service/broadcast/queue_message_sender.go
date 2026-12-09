@@ -5,6 +5,7 @@ import (
 	crand "crypto/rand"
 	"fmt"
 	"math/big"
+	mrand "math/rand/v2"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -29,6 +30,9 @@ type queueMessageSender struct {
 	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
 	// once per broadcast, template and sender instead of once per recipient
 	blockedSenderWarned logger.Once
+
+	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool
+	randIntn func(n int) int
 }
 
 // NewQueueMessageSender creates a new message sender that enqueues to the email queue
@@ -55,6 +59,7 @@ func NewQueueMessageSender(
 		logger:             logger,
 		config:             config,
 		apiEndpoint:        apiEndpoint,
+		randIntn:           mrand.IntN,
 	}
 }
 
@@ -78,10 +83,15 @@ func (s *queueMessageSender) SendToRecipient(
 	workspaceDefaultLanguage string,
 	senderRouter domain.SenderRouter,
 ) error {
-	// The sender override is the one of the variation that carries the template
+	// The sender override is the one of the variation that carries the template, or the one its
+	// sender pool picks for this recipient
 	var senderID string
 	if template != nil {
-		senderID = broadcast.SenderIDForTemplate(template.ID)
+		var err error
+		senderID, err = s.poolSenderFor(ctx, workspaceID, integrationID, emailProvider, senderRouter, broadcast, template.ID, email)
+		if err != nil {
+			return NewBroadcastError(ErrCodeSendFailed, "failed to pick the sender of the sender pool", true, err)
+		}
 	}
 
 	// Build the email payload
@@ -145,6 +155,7 @@ func (s *queueMessageSender) SendBatch(
 	// Build queue entries
 	var entries []*domain.EmailQueueEntry
 	var buildErrors int
+	senderPools := s.newBatchSenderPools(workspaceID, integrationID, emailProvider, senderRouter, broadcast)
 
 	for _, recipient := range recipients {
 		// Check timeout
@@ -163,8 +174,18 @@ func (s *queueMessageSender) SendBatch(
 			continue
 		}
 
-		// The sender override is the one of the variation that carries the template
-		senderID := broadcast.SenderIDForTemplate(template.ID)
+		// The sender override is the one of the variation that carries the template, or the one its
+		// sender pool picks for this recipient
+		senderID, err := senderPools.senderFor(ctx, template.ID, recipient.Contact.Email)
+		if err != nil {
+			s.logger.WithFields(map[string]interface{}{
+				"broadcast_id": broadcastID,
+				"workspace_id": workspaceID,
+				"error":        err.Error(),
+			}).Error("Failed to pick the sender of the sender pool, pausing broadcast")
+			// Nothing was enqueued (batch Enqueue happens after loop): the batch is re-processed on resume
+			return 0, 0, fmt.Errorf("%w: %v", ErrBroadcastShouldPause, err)
+		}
 
 		// Generate message ID
 		messageID := fmt.Sprintf("%s_%s", workspaceID, uuid.New().String())
@@ -295,6 +316,7 @@ func (s *queueMessageSender) SendBatch(
 		// declared itself processed.
 		return 0, 0, NewBroadcastError(ErrCodeSendFailed, "failed to enqueue batch", true, err)
 	}
+	senderPools.commit(ctx)
 
 	s.logger.WithFields(map[string]interface{}{
 		"broadcast_id": broadcastID,

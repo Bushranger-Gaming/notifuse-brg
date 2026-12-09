@@ -15,7 +15,10 @@ import (
 // while the orchestrator has not recorded them, so they are sent again when the broadcast resumes.
 // A sender another email integration owns is fine — the send is routed there — and so is one only
 // an integration too transactional for marketing owns: the send falls back to the default sender,
-// as it does on each recipient. It returns the pause error for the first such variation, or nil.
+// as it does on each recipient. A variation with a sender pool is not stopped by its own sender
+// override, which the pool replaces, nor by a pool sender that is gone: those are skipped at
+// send. Only a pool none of whose senders can send falls back to the override, which is then
+// checked like any other. It returns the pause error for the first such variation, or nil.
 func checkVariationSenders(broadcast *domain.Broadcast, emailProvider *domain.EmailProvider, integrationID string, senderRouter domain.SenderRouter) error {
 	if emailProvider == nil {
 		return nil
@@ -25,6 +28,9 @@ func checkVariationSenders(broadcast *domain.Broadcast, emailProvider *domain.Em
 			continue
 		}
 		if broadcast.WinningTemplate != nil && variation.TemplateID != *broadcast.WinningTemplate {
+			continue
+		}
+		if variation.SenderPool != nil && domain.ResolveSenderPoolRoutes(variation.SenderPool, senderRouter, emailProvider, integrationID).LiveCount() > 0 {
 			continue
 		}
 		// Only the override is looked up: a variation without one sends with its template's sender,

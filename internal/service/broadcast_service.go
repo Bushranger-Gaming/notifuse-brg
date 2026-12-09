@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -144,15 +145,16 @@ func (s *BroadcastService) CreateBroadcast(ctx context.Context, request *domain.
 
 // validateVariationSenders checks that the sender a variation overrides its template's with
 // is usable: it exists on the workspace's marketing email provider, or on another email
-// integration of the workspace, which the send is then routed through. The workspace is
-// read only when a variation carries a sender, so broadcasts that never choose one cost no
-// extra lookup.
+// integration of the workspace, which the send is then routed through. The senders of a
+// variation's sender pool, which replaces its override, must each be usable the same way.
+// The workspace is read only when a variation carries a sender or a pool, so broadcasts that
+// never choose one cost no extra lookup.
 func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspaceID string, variations []domain.BroadcastVariation) error {
 	var workspace *domain.Workspace
 	var emailProvider *domain.EmailProvider
 	var integrationID string
 	for i, variation := range variations {
-		if variation.SenderID == "" {
+		if variation.SenderID == "" && variation.SenderPool == nil {
 			continue
 		}
 
@@ -167,8 +169,27 @@ func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspa
 				return domain.NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))
 			}
 			if emailProvider == nil {
+				if variation.SenderPool != nil {
+					return domain.NewValidationError(fmt.Sprintf("variation %d: the sender pool cannot be used, no marketing email provider is configured", i+1))
+				}
 				return domain.NewValidationError(fmt.Sprintf("variation %d: sender %s cannot be used, no marketing email provider is configured", i+1, variation.SenderID))
 			}
+		}
+
+		// The pool replaces the override: each of its senders goes out through the integration
+		// that owns it, and one that no integration of the workspace can send marketing email
+		// from is refused here, whereas one that vanishes later is skipped at send.
+		if variation.SenderPool != nil {
+			for _, entry := range variation.SenderPool.Senders {
+				route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, entry.SenderID, "")
+				if err != nil {
+					return domain.NewValidationError(fmt.Sprintf("variation %d: sender_pool: %v", i+1, err))
+				}
+				if route.Blocked {
+					return domain.NewValidationError(fmt.Sprintf("variation %d: sender_pool: sender %s is on an integration that cannot send marketing email", i+1, entry.SenderID))
+				}
+			}
+			continue
 		}
 
 		// The send goes out through the integration that owns the sender, which may be
@@ -182,6 +203,44 @@ func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspa
 		}
 	}
 	return nil
+}
+
+// variationSenderID returns the sender a send of the variation to email overrides its template's
+// sender with: the variation's own, or, when it has a sender pool, the one the pool picks for this
+// recipient (a sequential pool takes the next turn). It is the variation's own again when no sender
+// of the pool can send marketing email any more. A pool sender that cannot is skipped and the
+// weights of the others carry on in proportion.
+func (s *BroadcastService) variationSenderID(ctx context.Context, workspaceID string, workspace *domain.Workspace, emailProvider *domain.EmailProvider, integrationID string, broadcast *domain.Broadcast, variation *domain.BroadcastVariation, email string) (string, error) {
+	if variation.SenderPool == nil {
+		return variation.SenderID, nil
+	}
+
+	resolved := domain.ResolveSenderPoolRoutes(variation.SenderPool, workspace, emailProvider, integrationID)
+	for _, senderID := range resolved.Skipped() {
+		s.logger.WithFields(map[string]interface{}{
+			"broadcast_id": broadcast.ID,
+			"workspace_id": workspaceID,
+			"template_id":  variation.TemplateID,
+			"sender_id":    senderID,
+		}).Warn("Sender of the sender pool cannot send marketing email, skipping it and sharing its volume among the others")
+	}
+	if resolved.LiveCount() == 0 {
+		s.logger.WithFields(map[string]interface{}{
+			"broadcast_id": broadcast.ID,
+			"workspace_id": workspaceID,
+			"template_id":  variation.TemplateID,
+		}).Warn("No sender of the sender pool can send marketing email, sending with the variation's own sender")
+		return variation.SenderID, nil
+	}
+
+	scope := domain.BroadcastSenderPoolScope(broadcast.ID, variation.TemplateID)
+	picked, err := resolved.Choose(workspaceID, email, func() (int64, error) {
+		return s.emailQueueRepo.AdvanceSenderPoolPosition(ctx, workspaceID, scope, 1)
+	}, mrand.IntN)
+	if err != nil {
+		return "", err
+	}
+	return picked, nil
 }
 
 // GetBroadcast retrieves a broadcast by ID
@@ -1293,9 +1352,17 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 		return fmt.Errorf("email content not available after language resolution")
 	}
 
+	// The sender the variation overrides its template's with: its own, or, with a sender pool, the
+	// one the pool picks for this recipient
+	overrideSenderID, err := s.variationSenderID(ctx, request.WorkspaceID, workspace, emailProvider, integrationID, broadcast, variation, request.RecipientEmail)
+	if err != nil {
+		s.logger.Error("Failed to pick the sender of the sender pool")
+		return fmt.Errorf("failed to get sender for broadcast: %w", err)
+	}
+
 	// The test send goes out as the broadcast does: through the integration that owns the
 	// sender it uses, which may be another email integration than the marketing one.
-	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, variation.SenderID, emailContent.SenderID)
+	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, overrideSenderID, emailContent.SenderID)
 	if err != nil {
 		s.logger.Error("Failed to get sender for broadcast")
 		return fmt.Errorf("failed to get sender for broadcast: %w", err)
@@ -1303,7 +1370,7 @@ func (s *BroadcastService) SendToIndividual(ctx context.Context, request *domain
 	if route.Blocked {
 		// One operator action, so it is logged as it happens; the sender it names is the
 		// one the variation chose, or the template's own when the variation chose none
-		blockedSenderID := variation.SenderID
+		blockedSenderID := overrideSenderID
 		if blockedSenderID == "" {
 			blockedSenderID = emailContent.SenderID
 		}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	"net/http"
 	"time"
 
@@ -158,6 +159,52 @@ type EmailNodeExecutor struct {
 	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
 	// once per automation, template and sender instead of once per contact
 	blockedSenderWarned logger.Once
+
+	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool; the
+	// zero value uses math/rand
+	randIntn func(n int) int
+}
+
+// pickPoolSender returns the sender override an email step with a sender pool sends this contact's
+// email with: the one the pool picks (a sequential pool takes its next turn, which the database
+// keeps), or the step's own sender when no sender of the pool can send marketing email any more.
+// A pool sender that cannot is skipped and the weights of the others carry on in proportion. Each
+// is logged once for each automation and step instead of once per contact.
+func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool, ownSenderID string) (string, error) {
+	resolved := domain.ResolveSenderPoolRoutes(pool, router, emailProvider, integrationID)
+	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID
+	fields := func(extra map[string]interface{}) map[string]interface{} {
+		extra["workspace_id"] = params.WorkspaceID
+		extra["automation_id"] = params.Automation.ID
+		extra["node_id"] = params.Node.ID
+		return extra
+	}
+	for _, senderID := range resolved.Skipped() {
+		if e.blockedSenderWarned.First(key + "/pool-skipped/" + senderID) {
+			e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID})).
+				Warn("Sender of the sender pool cannot send marketing email, skipping it and sharing its volume among the others")
+		}
+	}
+	if resolved.LiveCount() == 0 {
+		if e.blockedSenderWarned.First(key + "/pool-empty") {
+			e.logger.WithFields(fields(map[string]interface{}{})).
+				Warn("No sender of the sender pool can send marketing email, sending with the step's own sender")
+		}
+		return ownSenderID, nil
+	}
+
+	intn := e.randIntn
+	if intn == nil {
+		intn = mrand.IntN
+	}
+	scope := domain.AutomationSenderPoolScope(params.Automation.ID, params.Node.ID)
+	picked, err := resolved.Choose(params.WorkspaceID, params.ContactData.Email, func() (int64, error) {
+		return e.emailQueueRepo.AdvanceSenderPoolPosition(ctx, params.WorkspaceID, scope, 1)
+	}, intn)
+	if err != nil {
+		return "", fmt.Errorf("failed to pick the sender of the sender pool: %w", err)
+	}
+	return picked, nil
 }
 
 // warnBlockedSender says that the sender chosen for an email step lives only on an integration
@@ -429,6 +476,15 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	var nodeSenderID string
 	if config.SenderID != nil {
 		nodeSenderID = *config.SenderID
+	}
+	if config.SenderPool != nil {
+		// The pool takes precedence over the step's own sender, which only stands in for it when
+		// none of the pool's senders can send. The row is then built as for a step that chose the
+		// picked sender, so it goes out through the integration that owns it.
+		nodeSenderID, err = e.pickPoolSender(ctx, params, emailProvider, integrationID, workspace, config.SenderPool, nodeSenderID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, nodeSenderID, emailContent.SenderID)
 	if err != nil {

@@ -30,7 +30,7 @@ export type VariationTestSender =
       status: 'ready'
       integrationId: string
       sender: Sender
-      source: 'variation' | 'template' | 'default'
+      source: 'variation' | 'pool' | 'template' | 'default'
     }
   // The workspace has no marketing provider, which every broadcast goes through
   | { status: 'no-provider' }
@@ -62,6 +62,22 @@ export const resolveVariationTestSender = (
     (i: Integration) => i.id === marketingProviderId
   )
   if (!marketingIntegration?.email_provider) return { status: 'no-provider' }
+
+  // A sender pool takes precedence over the sender of the variation. A test email goes out
+  // from one sender, so it goes from the first sender of the pool that is still there. A
+  // pool with none left is not an error: the broadcast falls back to the sender it would
+  // have without the pool, and so does this.
+  for (const member of variation.sender_pool?.senders ?? []) {
+    const found = findMarketingSender(workspace, member.sender_id)
+    if (found) {
+      return {
+        status: 'ready',
+        integrationId: found.integration.id,
+        sender: found.sender,
+        source: 'pool'
+      }
+    }
+  }
 
   if (variation.sender_id) {
     const override = findMarketingSender(workspace, variation.sender_id)

@@ -186,6 +186,10 @@ type EmailQueueStats struct {
 
 // EmailQueueRepository defines data access for the email queue
 type EmailQueueRepository interface {
+	// The position of each sequential sender pool lives in the workspace database next to the
+	// queue its rows go to, so the turns of a pool carry on after a restart
+	SenderPoolCursors
+
 	// Enqueue adds emails to the queue
 	Enqueue(ctx context.Context, workspaceID string, entries []*EmailQueueEntry) error
 

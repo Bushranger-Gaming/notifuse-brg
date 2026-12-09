@@ -19,6 +19,8 @@ import type { TreeNode } from '../../../services/api/segment'
 import { HasLeaf } from '../../segment/tree_completeness'
 import { i18n } from '../../../i18n'
 import { refusedWebhookHost } from './webhookTarget'
+import type { SenderPool } from '../../../services/api/senderPool'
+import { describeSenderPoolIssue, senderPoolIssues } from '../../../utils/senderPool'
 
 // Node data stored in ReactFlow nodes.
 // Declared as a type alias rather than an interface on purpose: ReactFlow constrains node data to
@@ -412,6 +414,20 @@ export function validateFlow(
         nodeId: emailNode.id,
         field: 'template_id',
         message: 'Email node must have a template selected'
+      })
+    }
+  })
+
+  // Check email nodes' sender pools have a shape the server accepts: 2..50 senders, no
+  // sender twice, whole weights that add up to 100
+  emailNodes.forEach((emailNode) => {
+    const pool = (emailNode.data.config as { sender_pool?: SenderPool }).sender_pool
+    const [issue] = senderPoolIssues(pool)
+    if (issue) {
+      errors.push({
+        nodeId: emailNode.id,
+        field: 'sender_pool',
+        message: describeSenderPoolIssue(issue)
       })
     }
   })

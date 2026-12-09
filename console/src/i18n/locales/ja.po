@@ -89,7 +89,7 @@ msgstr "{0, plural, one {#行をエクスポートしました} other {#行を�
 #. placeholder {0}: c.category
 #. placeholder {1}: c.count
 #: src/pages/AutomationsPage.tsx:281
-#: src/pages/BroadcastsPage.tsx:1775
+#: src/pages/BroadcastsPage.tsx:1780
 msgid "{0} ({1})"
 msgstr "{0} ({1})"
 
@@ -192,7 +192,7 @@ msgid "{0} of {1} rules match"
 msgstr "{1}件中{0}件のルールが一致"
 
 #. placeholder {0}: requeued.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:1630
+#: src/pages/BroadcastsPage.tsx:1635
 msgid "{0} recipients queued for another attempt"
 msgstr "{0} 件の宛先を再送のためキューに追加しました"
 
@@ -299,7 +299,7 @@ msgstr "{total}件のオートメーション中 {0}-{1}"
 
 #. placeholder {0}: range[0]
 #. placeholder {1}: range[1]
-#: src/pages/BroadcastsPage.tsx:1887
+#: src/pages/BroadcastsPage.tsx:1892
 msgid "{0}-{1} of {total} broadcasts"
 msgstr "{total}件のブロードキャスト中 {0}-{1}"
 
@@ -320,13 +320,25 @@ msgstr "{category} ({0})"
 msgid "{category} ({count})"
 msgstr "{category} ({count})"
 
-#: src/pages/BroadcastsPage.tsx:1047
+#: src/pages/BroadcastsPage.tsx:1052
 msgid "{clicks} clicks out of {recipients} recipients"
 msgstr "{recipients}人中{clicks}クリック"
 
-#: src/pages/BroadcastsPage.tsx:1048
+#: src/pages/BroadcastsPage.tsx:1053
 msgid "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "トラッキング対象 {tracked} 件中 {clicks} クリック（送信 {recipients} 件）"
+
+#: src/hooks/useSenderPool.ts:15
+msgid "{count, plural, one {Pool: # sender (random)} other {Pool: # senders (random)}}"
+msgstr "{count, plural, one {プール: #件の送信者 (ランダム)} other {プール: #件の送信者 (ランダム)}}"
+
+#: src/hooks/useSenderPool.ts:25
+msgid "{count, plural, one {Pool: # sender (sequential)} other {Pool: # senders (sequential)}}"
+msgstr "{count, plural, one {プール: #件の送信者 (順番)} other {プール: #件の送信者 (順番)}}"
+
+#: src/hooks/useSenderPool.ts:20
+msgid "{count, plural, one {Pool: # sender (sticky)} other {Pool: # senders (sticky)}}"
+msgstr "{count, plural, one {プール: #件の送信者 (プレイヤー固定)} other {プール: #件の送信者 (プレイヤー固定)}}"
 
 #: src/pages/ListsPage.tsx:191
 msgid "{count, plural, one {The list \"{listName}\" can't be deleted while a live automation uses it. Ask someone with access to automations to pause it.} other {The list \"{listName}\" can't be deleted while # live automations use it. Ask someone with access to automations to pause them.}}"
@@ -405,11 +417,11 @@ msgstr "{minutes}分{seconds}秒"
 msgid "{more, plural, one {The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\", \"{third}\" and # more use it. Pause them first, or change them to stop using the list.} other {The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\", \"{third}\" and # more use it. Pause them first, or change them to stop using the list.}}"
 msgstr "{more, plural, one {ライブ状態のオートメーション\"{first}\"、\"{second}\"、\"{third}\"ほか#件が使用しているため、リスト\"{listName}\"は削除できません。先にそれらを一時停止するか、このリストを使用しないように変更してください。} other {ライブ状態のオートメーション\"{first}\"、\"{second}\"、\"{third}\"ほか#件が使用しているため、リスト\"{listName}\"は削除できません。先にそれらを一時停止するか、このリストを使用しないように変更してください。}}"
 
-#: src/pages/BroadcastsPage.tsx:1006
+#: src/pages/BroadcastsPage.tsx:1011
 msgid "{opens} opens out of {recipients} recipients"
 msgstr "{recipients}人中{opens}回開封"
 
-#: src/pages/BroadcastsPage.tsx:1007
+#: src/pages/BroadcastsPage.tsx:1012
 msgid "{opens} opens out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "トラッキング対象 {tracked} 件中 {opens} 開封（送信 {recipients} 件）"
 
@@ -445,7 +457,7 @@ msgstr "{selectedCount, plural, one {#件のコンタクトを完全に削除し
 #~ msgid "{selectedCount} contact(s) selected"
 #~ msgstr ""
 
-#: src/pages/BroadcastsPage.tsx:208
+#: src/pages/BroadcastsPage.tsx:213
 msgid "{share}% tracked"
 msgstr "{share}% をトラッキング"
 
@@ -533,7 +545,7 @@ msgstr "+ 差出人名、CC、BCC、返信先、添付ファイルを追加"
 msgid "+ Add property filter"
 msgstr "+ プロパティフィルターを追加"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:914
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:981
 msgid "+ Add variation"
 msgstr "+ バリエーションを追加"
 
@@ -546,7 +558,7 @@ msgstr "+他{0}件"
 msgid "+{hiddenCount} more"
 msgstr "+他{hiddenCount}件"
 
-#: src/pages/BroadcastsPage.tsx:1027
+#: src/pages/BroadcastsPage.tsx:1032
 msgid "0 clicks out of 0 recipients"
 msgstr "0人中0クリック"
 
@@ -554,7 +566,7 @@ msgstr "0人中0クリック"
 msgid "0 contacts"
 msgstr "0件のコンタクト"
 
-#: src/pages/BroadcastsPage.tsx:990
+#: src/pages/BroadcastsPage.tsx:995
 msgid "0 opens out of 0 recipients"
 msgstr "0人中0回開封"
 
@@ -570,7 +582,7 @@ msgstr "1分"
 msgid "1 page"
 msgstr "1ページ"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:519
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:586
 msgid "1. Audience"
 msgstr "1. オーディエンス"
 
@@ -595,7 +607,7 @@ msgstr "2. テンプレート"
 msgid "2. Template ({0})"
 msgstr "2. テンプレート ({0})"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:523
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:590
 msgid "2. Web Analytics"
 msgstr "2. Web Analytics"
 
@@ -603,7 +615,7 @@ msgstr "2. Web Analytics"
 msgid "200 - Extra Light"
 msgstr "200 - 超細"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:527
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:594
 msgid "3. Data Feeds"
 msgstr "3. データフィード"
 
@@ -615,7 +627,7 @@ msgstr "3. 翻訳"
 msgid "300 - Light"
 msgstr "300 - 細"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:531
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:598
 msgid "4. Content"
 msgstr "4. コンテンツ"
 
@@ -694,6 +706,18 @@ msgstr "ID「{id}」のセグメントはすでに存在します"
 msgid "A send-only key really is send-only, and this is new in 39.0: /api/transactional.send still creates the recipient contact, but without Contacts write it stores nothing beyond the email address, and without Contacts read it refuses cc and bcc outright — the subject line is rendered against each recipient's whole record. The SMTP bridge is a second front door to the same switch, so this is also exactly what the SMTP username can do. Note that the write verb sends real mail from three separate endpoints, including one that only claims to \"test\" a provider."
 msgstr "送信専用キーは本当に送信専用です。これは39.0からの新しい挙動です: /api/transactional.send は引き続き受信者のコンタクトを作成しますが、コンタクトの書き込みがなければメールアドレス以外は一切保存せず、コンタクトの読み取りがなければ cc と bcc を完全に拒否します — 件名は各受信者のレコード全体を使ってレンダリングされるためです。SMTPブリッジは同じスイッチへのもう一つの入り口であり、SMTPユーザー名にできることもまさにこれと同じです。書き込みの動詞は3つの異なるエンドポイントから実際のメールを送信することにご注意ください。そのうち1つはプロバイダーを「テスト」すると称しているだけのものです。"
 
+#: src/hooks/useSenderPool.ts:43
+msgid "A sender can be in a pool only once"
+msgstr "同じ送信者をプールに複数回追加することはできません"
+
+#: src/hooks/useSenderPool.ts:41
+msgid "A sender pool can have at most 50 senders"
+msgstr "送信者プールに含められる送信者は最大 50 件です"
+
+#: src/hooks/useSenderPool.ts:39
+msgid "A sender pool needs at least 2 senders"
+msgstr "送信者プールには 2 件以上の送信者が必要です"
+
 #: src/components/segment/button_upsert.tsx:759
 msgid "A tree is required"
 msgstr "ツリーが必要です"
@@ -702,7 +726,7 @@ msgstr "ツリーが必要です"
 msgid "A value is required..."
 msgstr "値が必要です..."
 
-#: src/pages/BroadcastsPage.tsx:299
+#: src/pages/BroadcastsPage.tsx:304
 msgid "A winner has been selected. Emails are being sent to the remaining recipients."
 msgstr "勝者が選択されました。残りの受信者にメールを送信しています。"
 
@@ -710,19 +734,19 @@ msgstr "勝者が選択されました。残りの受信者にメールを送信
 #: src/components/automations/nodes/ABTestNode.tsx:47
 #: src/components/automations/nodes/StatNode.tsx:89
 #: src/components/automations/nodes/StatNode.tsx:343
-#: src/pages/BroadcastsPage.tsx:1301
+#: src/pages/BroadcastsPage.tsx:1306
 msgid "A/B Test"
 msgstr "A/Bテスト"
 
-#: src/pages/BroadcastsPage.tsx:378
+#: src/pages/BroadcastsPage.tsx:383
 msgid "A/B test has completed. Select a winner to send to the remaining recipients."
 msgstr "A/Bテストが完了しました。残りの受信者に送信する勝者を選択してください。"
 
-#: src/pages/BroadcastsPage.tsx:365
+#: src/pages/BroadcastsPage.tsx:370
 msgid "A/B test is in progress. Emails are being sent to the test group."
 msgstr "A/Bテストを実行中です。テストグループにメールを送信しています。"
 
-#: src/pages/BroadcastsPage.tsx:367
+#: src/pages/BroadcastsPage.tsx:372
 msgid "A/B Testing"
 msgstr "A/Bテスト"
 
@@ -741,16 +765,16 @@ msgstr "アクセスキー"
 msgid "Action"
 msgstr "アクション"
 
-#: src/components/automations/AutomationsTable.tsx:393
+#: src/components/automations/AutomationsTable.tsx:400
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
 #: src/components/deliverability/SuppressedTable.tsx:128
-#: src/pages/BroadcastsPage.tsx:1063
+#: src/pages/BroadcastsPage.tsx:1068
 msgid "Actions"
 msgstr "アクション"
 
 #: src/components/automations/AutomationCard.tsx:217
-#: src/components/automations/AutomationsTable.tsx:229
+#: src/components/automations/AutomationsTable.tsx:236
 msgid "Activate"
 msgstr "有効化"
 
@@ -759,11 +783,11 @@ msgid "Activate Automation"
 msgstr "オートメーションを有効化"
 
 #: src/components/automations/AutomationCard.tsx:209
-#: src/components/automations/AutomationsTable.tsx:221
+#: src/components/automations/AutomationsTable.tsx:228
 msgid "Activate automation?"
 msgstr "オートメーションを有効化しますか?"
 
-#: src/components/automations/AutomationsTable.tsx:348
+#: src/components/automations/AutomationsTable.tsx:355
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:48
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:60
 #: src/components/automations/nodes/StatNode.tsx:277
@@ -839,6 +863,14 @@ msgstr "キャプションを追加..."
 #: src/components/segment/input_dimension_filters.tsx:176
 msgid "Add a filter"
 msgstr "フィルターを追加"
+
+#: src/components/senders/SenderControl.tsx:178
+msgid "Add a sender to the pool"
+msgstr "プールに送信者を追加"
+
+#: src/components/senders/SenderControl.tsx:179
+msgid "Add a sender..."
+msgstr "送信者を追加..."
 
 #: src/services/api/permissions.ts:776
 msgid "Add an annotation to the analytics timeline"
@@ -1070,7 +1102,7 @@ msgstr "以降"
 
 #. placeholder {0}: broadcast.test_settings.test_duration_hours
 #. placeholder {1}: broadcast.test_settings.auto_send_winner_metric === 'open_rate' ? t`opens` : t`clicks`
-#: src/pages/BroadcastsPage.tsx:1319
+#: src/pages/BroadcastsPage.tsx:1324
 msgid "After {0} hours based on highest {1}"
 msgstr "{0}時間後、最も高い{1}に基づいて"
 
@@ -1134,7 +1166,7 @@ msgstr "配置"
 #: src/components/analytics/EmailMetricsChart.tsx:297
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:124
 #: src/components/web_analytics/tabs/FiltersTab.tsx:152
-#: src/pages/BroadcastsPage.tsx:1755
+#: src/pages/BroadcastsPage.tsx:1760
 #: src/pages/TemplatesPage.tsx:162
 msgid "All"
 msgstr "すべて"
@@ -1144,7 +1176,7 @@ msgid "ALL"
 msgstr "すべて"
 
 #. placeholder {0}: progressStats.enqueuedCount.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:337
+#: src/pages/BroadcastsPage.tsx:342
 msgid "All {0} emails have been processed."
 msgstr "{0}件すべてのメールが処理されました。"
 
@@ -1168,7 +1200,7 @@ msgstr "メール以外のすべてのコンタクトフィールドはオプシ
 msgid "All dimensions selected"
 msgstr "すべてのディメンションを選択済み"
 
-#: src/pages/BroadcastsPage.tsx:338
+#: src/pages/BroadcastsPage.tsx:343
 msgid "All emails have been sent."
 msgstr "すべてのメールが送信されました。"
 
@@ -1477,7 +1509,7 @@ msgid "Are you sure you want to delete \"{0}\"?"
 msgstr "\"{0}\"を削除してもよろしいですか?"
 
 #. placeholder {0}: broadcastToDelete.name
-#: src/pages/BroadcastsPage.tsx:1972
+#: src/pages/BroadcastsPage.tsx:1977
 msgid "Are you sure you want to delete the broadcast \"{0}\"?"
 msgstr "ブロードキャスト\"{0}\"を削除してもよろしいですか?"
 
@@ -1548,12 +1580,12 @@ msgstr "このカスタムフィールドラベルを削除してもよろしい
 msgid "Are you sure you want to remove this field?"
 msgstr "このフィールドを削除してもよろしいですか?"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:884
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:941
 msgid "Are you sure you want to remove this variation?"
 msgstr "このバリエーションを削除してもよろしいですか?"
 
 #. placeholder {0}: record.templateName
-#: src/pages/BroadcastsPage.tsx:1121
+#: src/pages/BroadcastsPage.tsx:1126
 msgid "Are you sure you want to select \"{0}\" as the winner? The broadcast will be sent to the remaining recipients."
 msgstr "\"{0}\"を勝者として選択しますか?残りの受信者にブロードキャストが送信されます。"
 
@@ -1631,7 +1663,7 @@ msgstr "アトリビューションルール"
 #~ msgid "Attribution rules saved. Run a backfill to rewrite historical data."
 #~ msgstr ""
 
-#: src/pages/BroadcastsPage.tsx:1168
+#: src/pages/BroadcastsPage.tsx:1173
 msgid "Audience"
 msgstr "オーディエンス"
 
@@ -1735,7 +1767,7 @@ msgstr "自動的に無効化"
 msgid "Auto-reply"
 msgstr "自動返信"
 
-#: src/pages/BroadcastsPage.tsx:1310
+#: src/pages/BroadcastsPage.tsx:1315
 msgid "Auto-send Winner"
 msgstr "勝者を自動送信"
 
@@ -1747,7 +1779,7 @@ msgstr "リストへ自動登録"
 msgid "Automatically add new users to the selected lists"
 msgstr "新規ユーザーを選択したリストに自動追加"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:778
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:845
 msgid "Automatically send winner"
 msgstr "勝者を自動送信"
 
@@ -1959,7 +1991,7 @@ msgstr "日付以前"
 msgid "Before User Created Hook"
 msgstr "ユーザー作成前フック"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:590
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:657
 msgid "Belonging to at least one of the following segments"
 msgstr "以下のセグメントの少なくとも1つに属する"
 
@@ -2266,27 +2298,27 @@ msgid "Broadcast"
 msgstr "ブロードキャスト"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1664
+#: src/pages/BroadcastsPage.tsx:1669
 msgid "Broadcast \"{0}\" cancelled successfully"
 msgstr "ブロードキャスト\"{0}\"をキャンセルしました"
 
 #. placeholder {0}: broadcastToDelete.name
-#: src/pages/BroadcastsPage.tsx:1588
+#: src/pages/BroadcastsPage.tsx:1593
 msgid "Broadcast \"{0}\" deleted successfully"
 msgstr "ブロードキャスト\"{0}\"を削除しました"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1614
+#: src/pages/BroadcastsPage.tsx:1619
 msgid "Broadcast \"{0}\" paused successfully"
 msgstr "ブロードキャスト\"{0}\"を一時停止しました"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1702
+#: src/pages/BroadcastsPage.tsx:1707
 msgid "Broadcast \"{0}\" refreshed"
 msgstr "ブロードキャスト\"{0}\"を更新しました"
 
 #. placeholder {0}: broadcast.name
-#: src/pages/BroadcastsPage.tsx:1648
+#: src/pages/BroadcastsPage.tsx:1653
 msgid "Broadcast \"{0}\" resumed successfully"
 msgstr "ブロードキャスト\"{0}\"を再開しました"
 
@@ -2300,7 +2332,7 @@ msgstr "ブロードキャスト\"{0}\"を予約しました"
 msgid "Broadcast \"{0}\" sending started"
 msgstr "ブロードキャスト\"{0}\"の送信を開始しました"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:172
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:239
 msgid "Broadcast created successfully"
 msgstr "ブロードキャストを作成しました"
 
@@ -2309,22 +2341,22 @@ msgstr "ブロードキャストを作成しました"
 msgid "Broadcast ID"
 msgstr "ブロードキャストID"
 
-#: src/pages/BroadcastsPage.tsx:1983
+#: src/pages/BroadcastsPage.tsx:1988
 msgid "Broadcast ID copied to clipboard"
 msgstr "ブロードキャストIDをクリップボードにコピーしました"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:540
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:607
 msgid "Broadcast name"
 msgstr "ブロードキャスト名"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:172
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:239
 msgid "Broadcast updated successfully"
 msgstr "ブロードキャストを更新しました"
 
 #: src/components/analytics/EmailMetricsChart.tsx:298
 #: src/components/settings/PermissionsMatrix.tsx:136
 #: src/layouts/WorkspaceLayout.tsx:404
-#: src/pages/BroadcastsPage.tsx:1721
+#: src/pages/BroadcastsPage.tsx:1726
 #: src/services/api/errors.ts:85
 msgid "Broadcasts"
 msgstr "ブロードキャスト"
@@ -2443,9 +2475,9 @@ msgstr "キャンペーン"
 #: src/components/automations/AutomationCard.tsx:157
 #: src/components/automations/AutomationCard.tsx:213
 #: src/components/automations/AutomationCard.tsx:237
-#: src/components/automations/AutomationsTable.tsx:225
-#: src/components/automations/AutomationsTable.tsx:239
-#: src/components/automations/AutomationsTable.tsx:257
+#: src/components/automations/AutomationsTable.tsx:232
+#: src/components/automations/AutomationsTable.tsx:246
+#: src/components/automations/AutomationsTable.tsx:264
 #: src/components/automations/config/ConditionsField.tsx:120
 #: src/components/automations/nodes/BaseNode.tsx:52
 #: src/components/automations/UpsertAutomationDrawer.tsx:110
@@ -2461,7 +2493,7 @@ msgstr "キャンペーン"
 #: src/components/broadcasts/HeadersEditor.tsx:103
 #: src/components/broadcasts/SendOrScheduleModal.tsx:301
 #: src/components/broadcasts/SendVariationTestModal.tsx:93
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:350
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:417
 #: src/components/contacts/BulkActionProgressModal.tsx:60
 #: src/components/contacts/BulkUpdateDrawer.tsx:576
 #: src/components/contacts/ContactDetailsDrawer.tsx:1278
@@ -2522,11 +2554,11 @@ msgstr "キャンペーン"
 #: src/components/web_analytics/filters/FilterTable.tsx:292
 #: src/components/web_analytics/filters/OperationsBuilder.tsx:105
 #: src/components/web_analytics/toolbar.tsx:119
-#: src/pages/BroadcastsPage.tsx:734
-#: src/pages/BroadcastsPage.tsx:758
-#: src/pages/BroadcastsPage.tsx:780
-#: src/pages/BroadcastsPage.tsx:1124
-#: src/pages/BroadcastsPage.tsx:1956
+#: src/pages/BroadcastsPage.tsx:739
+#: src/pages/BroadcastsPage.tsx:763
+#: src/pages/BroadcastsPage.tsx:785
+#: src/pages/BroadcastsPage.tsx:1129
+#: src/pages/BroadcastsPage.tsx:1961
 #: src/pages/ListsPage.tsx:564
 #: src/pages/TemplatesPage.tsx:409
 #: src/pages/TransactionalNotificationsPage.tsx:163
@@ -2545,11 +2577,11 @@ msgstr "実行中のバックフィルをキャンセルする"
 msgid "Cancel backfill?"
 msgstr "バックフィルをキャンセルしますか？"
 
-#: src/pages/BroadcastsPage.tsx:798
+#: src/pages/BroadcastsPage.tsx:803
 msgid "Cancel Broadcast"
 msgstr "ブロードキャストをキャンセル"
 
-#: src/pages/BroadcastsPage.tsx:802
+#: src/pages/BroadcastsPage.tsx:807
 msgid "Cancel broadcast?"
 msgstr "ブロードキャストをキャンセルしますか？"
 
@@ -2561,9 +2593,9 @@ msgstr "操作をキャンセルしますか?"
 msgid "Cancel Upload?"
 msgstr "アップロードをキャンセルしますか?"
 
-#: src/pages/BroadcastsPage.tsx:351
-#: src/pages/BroadcastsPage.tsx:527
-#: src/pages/BroadcastsPage.tsx:1258
+#: src/pages/BroadcastsPage.tsx:356
+#: src/pages/BroadcastsPage.tsx:532
+#: src/pages/BroadcastsPage.tsx:1263
 msgid "Cancelled"
 msgstr "キャンセル済み"
 
@@ -2610,14 +2642,14 @@ msgstr "カテゴリ"
 #: src/components/blog/PostsTable.tsx:236
 #: src/components/blog/ThemeEditorDrawer.tsx:428
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:75
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:547
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:549
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:614
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:616
 #: src/components/lists/ListDrawer.tsx:226
 #: src/components/lists/ListDrawer.tsx:228
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:915
 #: src/pages/AutomationsPage.tsx:396
-#: src/pages/BroadcastsPage.tsx:1765
+#: src/pages/BroadcastsPage.tsx:1770
 #: src/pages/ListsPage.tsx:372
 #: src/pages/TemplatesPage.tsx:288
 msgid "Category"
@@ -2810,7 +2842,7 @@ msgstr "すべてクリア"
 msgid "Clear field"
 msgstr "フィールドをクリア"
 
-#: src/pages/BroadcastsPage.tsx:1901
+#: src/pages/BroadcastsPage.tsx:1906
 msgid "Clear filters"
 msgstr "フィルターをクリア"
 
@@ -2836,7 +2868,7 @@ msgstr "CSVファイルをクリックまたはドラッグしてアップロー
 msgid "Click rate"
 msgstr "クリック率"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:59
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:62
 msgid "Click Rate"
 msgstr "クリック率"
 
@@ -2879,7 +2911,7 @@ msgstr "クリック済み"
 msgid "clicked link contains"
 msgstr "クリックされたリンクに次を含む"
 
-#: src/pages/BroadcastsPage.tsx:1319
+#: src/pages/BroadcastsPage.tsx:1324
 msgid "clicks"
 msgstr "クリック"
 
@@ -2890,7 +2922,7 @@ msgstr "クリック"
 #: src/components/contacts/TrackingConsent.tsx:31
 #: src/components/contacts/TrackingConsent.tsx:197
 #: src/components/contacts/TrackingConsent.tsx:201
-#: src/pages/BroadcastsPage.tsx:1020
+#: src/pages/BroadcastsPage.tsx:1025
 msgid "Clicks"
 msgstr "クリック"
 
@@ -3101,7 +3133,7 @@ msgstr "苦情"
 msgid "Complement, don't repeat the subject line"
 msgstr "件名を繰り返さず、補足的な内容にしてください"
 
-#: src/pages/BroadcastsPage.tsx:342
+#: src/pages/BroadcastsPage.tsx:347
 msgid "Complete"
 msgstr "完了"
 
@@ -3118,18 +3150,18 @@ msgid "completed"
 msgstr "完了"
 
 #: src/components/automations/AutomationCard.tsx:267
-#: src/components/automations/AutomationsTable.tsx:356
+#: src/components/automations/AutomationsTable.tsx:363
 #: src/components/automations/nodes/StatNode.tsx:135
 #: src/components/automations/nodes/StatNode.tsx:198
 #: src/components/automations/nodes/StatNode.tsx:267
 #: src/components/automations/nodes/StatNode.tsx:356
-#: src/pages/BroadcastsPage.tsx:523
-#: src/pages/BroadcastsPage.tsx:1239
+#: src/pages/BroadcastsPage.tsx:528
+#: src/pages/BroadcastsPage.tsx:1244
 msgid "Completed"
 msgstr "完了"
 
 #. placeholder {0}: verdict.failed.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:329
+#: src/pages/BroadcastsPage.tsx:334
 msgid "Completed — {0} failed"
 msgstr "完了 — {0} 件失敗"
 
@@ -3204,7 +3236,7 @@ msgid "Configure outgoing webhooks to receive real-time notifications when event
 msgstr "ワークスペースでイベントが発生した際にリアルタイム通知を受け取るための送信Webhookを設定します。"
 
 #: src/components/broadcasts/SendOrScheduleModal.tsx:187
-#: src/pages/BroadcastsPage.tsx:1838
+#: src/pages/BroadcastsPage.tsx:1843
 msgid "Configure Provider"
 msgstr "プロバイダーを設定"
 
@@ -3391,7 +3423,7 @@ msgstr "これらの条件に一致するコンタクトは「はい」パスに
 #~ msgid "Contacts matching these conditions will follow the 'Yes' path. Others will follow 'No'."
 #~ msgstr "これらの条件に一致するコンタクトは「はい」パスに進みます。それ以外は「いいえ」に進みます。"
 
-#: src/components/automations/AutomationsTable.tsx:367
+#: src/components/automations/AutomationsTable.tsx:374
 msgid "Contacts whose journey through this flow failed"
 msgstr "このフローでのジャーニーが失敗した連絡先"
 
@@ -3504,7 +3536,7 @@ msgstr "{0}コードをコピー"
 msgid "Copy link"
 msgstr "リンクをコピー"
 
-#: src/pages/BroadcastsPage.tsx:1976
+#: src/pages/BroadcastsPage.tsx:1981
 msgid "Copy to clipboard"
 msgstr "クリップボードにコピー"
 
@@ -3636,7 +3668,7 @@ msgstr "作成"
 msgid "Create a blog category"
 msgstr "ブログのカテゴリを作成する"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:409
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:476
 #: src/services/api/permissions.ts:535
 msgid "Create a broadcast"
 msgstr "ブロードキャストを作成"
@@ -3717,9 +3749,9 @@ msgstr "APIキーを作成"
 msgid "Create Automation"
 msgstr "オートメーションを作成"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:405
-#: src/pages/BroadcastsPage.tsx:1737
-#: src/pages/BroadcastsPage.tsx:1925
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:472
+#: src/pages/BroadcastsPage.tsx:1742
+#: src/pages/BroadcastsPage.tsx:1930
 msgid "Create Broadcast"
 msgstr "ブロードキャストを作成"
 
@@ -3814,7 +3846,7 @@ msgstr "最初のオートメーションを作成"
 msgid "Create your first blog post to get started"
 msgstr "最初のブログ投稿を作成して始めましょう"
 
-#: src/pages/BroadcastsPage.tsx:1909
+#: src/pages/BroadcastsPage.tsx:1914
 msgid "Create your first broadcast to get started"
 msgstr "最初のブロードキャストを作成して始めましょう"
 
@@ -4364,7 +4396,7 @@ msgstr "デフォルト言語"
 msgid "Default retention (days)"
 msgstr "デフォルトの保持期間（日）"
 
-#: src/pages/BroadcastsPage.tsx:136
+#: src/pages/BroadcastsPage.tsx:138
 msgid "Default sender"
 msgstr "デフォルト送信者"
 
@@ -4429,7 +4461,7 @@ msgstr "遅延"
 #: src/components/web_analytics/filters/FilterTable.tsx:136
 #: src/components/web_analytics/filters/FilterTable.tsx:291
 #: src/components/web_analytics/filters/OperationsBuilder.tsx:104
-#: src/pages/BroadcastsPage.tsx:1966
+#: src/pages/BroadcastsPage.tsx:1971
 #: src/pages/ContactsPage.tsx:1238
 #: src/pages/ListsPage.tsx:574
 msgid "Delete"
@@ -4518,7 +4550,7 @@ msgid "Delete Automation"
 msgstr "オートメーションを削除"
 
 #: src/components/automations/AutomationCard.tsx:152
-#: src/components/automations/AutomationsTable.tsx:252
+#: src/components/automations/AutomationsTable.tsx:259
 msgid "Delete automation?"
 msgstr "オートメーションを削除しますか？"
 
@@ -4530,8 +4562,8 @@ msgstr "ブロックを削除"
 msgid "Delete Block"
 msgstr "ブロックを削除"
 
-#: src/pages/BroadcastsPage.tsx:821
-#: src/pages/BroadcastsPage.tsx:1951
+#: src/pages/BroadcastsPage.tsx:826
+#: src/pages/BroadcastsPage.tsx:1956
 msgid "Delete Broadcast"
 msgstr "ブロードキャストを削除"
 
@@ -4925,7 +4957,7 @@ msgstr "インデックスせず、リンクもフォローしない"
 msgid "Don't index, but follow links"
 msgstr "インデックスしないが、リンクはフォローする"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:705
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:772
 msgid "Don't track opens and clicks for this broadcast"
 msgstr "このブロードキャストでは開封とクリックをトラッキングしない"
 
@@ -4967,11 +4999,11 @@ msgid "Downloaded {0} file(s)"
 msgstr "{0}件のファイルをダウンロードしました"
 
 #: src/components/automations/AutomationCard.tsx:63
-#: src/components/automations/AutomationsTable.tsx:138
+#: src/components/automations/AutomationsTable.tsx:145
 #: src/components/blog/PostStatusTag.tsx:33
 #: src/pages/AutomationsPage.tsx:389
-#: src/pages/BroadcastsPage.tsx:260
-#: src/pages/BroadcastsPage.tsx:1756
+#: src/pages/BroadcastsPage.tsx:265
+#: src/pages/BroadcastsPage.tsx:1761
 msgid "Draft"
 msgstr "下書き"
 
@@ -5040,7 +5072,7 @@ msgstr "例: Google Ads のチャネルを設定"
 msgid "e.g. sku"
 msgstr "例: sku"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:543
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:610
 msgid "E.g. Weekly Newsletter - May 2023"
 msgstr "例: ウィークリーニュースレター - 2023年5月"
 
@@ -5095,6 +5127,10 @@ msgstr "例: ウェルカム — 1日目"
 #: src/components/automations/config/TriggerConfigForm.tsx:390
 msgid "Each contact enters the automation only once"
 msgstr "各コンタクトはオートメーションに一度だけ入ります"
+
+#: src/hooks/useSenderPool.ts:45
+msgid "Each weight must be a whole number from 1 to 100"
+msgstr "重みは 1 から 100 までの整数で指定してください"
 
 #: src/components/settings/ZapierSettings.tsx:188
 #~ msgid "Each Zapier connection needs its own key, and names are unique across this whole Notifuse installation, not just this workspace."
@@ -5168,17 +5204,17 @@ msgid "Edit Author"
 msgstr "著者を編集"
 
 #: src/components/automations/AutomationCard.tsx:176
-#: src/components/automations/AutomationsTable.tsx:207
+#: src/components/automations/AutomationsTable.tsx:214
 #: src/components/automations/UpsertAutomationDrawer.tsx:152
 msgid "Edit Automation"
 msgstr "オートメーションを編集"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:409
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:476
 msgid "Edit broadcast"
 msgstr "ブロードキャストを編集"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:405
-#: src/pages/BroadcastsPage.tsx:697
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:472
+#: src/pages/BroadcastsPage.tsx:702
 msgid "Edit Broadcast"
 msgstr "ブロードキャストを編集"
 
@@ -5315,14 +5351,14 @@ msgstr "経過時間"
 msgid "Element Padding"
 msgstr "要素パディング"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:673
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:740
 msgid "email"
 msgstr "メール"
 
 #: src/components/analytics/NewContactsTable.tsx:67
 #: src/components/automations/AddNodeButton.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:97
-#: src/components/automations/nodes/EmailNode.tsx:68
+#: src/components/automations/nodes/EmailNode.tsx:73
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:89
@@ -5381,12 +5417,12 @@ msgstr "クリックトラッキング"
 msgid "Email field mapping is required"
 msgstr "メールフィールドのマッピングが必要です"
 
-#: src/components/automations/config/EmailConfigForm.tsx:129
+#: src/components/automations/config/EmailConfigForm.tsx:148
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "メール連携"
 
-#: src/components/broadcasts/SendVariationTestModal.tsx:153
+#: src/components/broadcasts/SendVariationTestModal.tsx:158
 #: src/components/contacts/ContactUpsertDrawer.tsx:550
 msgid "Email is required"
 msgstr "メールは必須です"
@@ -5438,7 +5474,7 @@ msgstr "メールプレビュー"
 msgid "Email Provider Configuration Needed"
 msgstr "メールプロバイダの設定が必要です"
 
-#: src/pages/BroadcastsPage.tsx:1827
+#: src/pages/BroadcastsPage.tsx:1832
 msgid "Email Provider Required"
 msgstr "メールプロバイダが必要です"
 
@@ -5465,7 +5501,7 @@ msgstr "メール件名"
 msgid "Email subject ({0})"
 msgstr "メールの件名 ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:114
+#: src/components/automations/config/EmailConfigForm.tsx:133
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:317
 msgid "Email Template"
 msgstr "メールテンプレート"
@@ -5495,7 +5531,7 @@ msgstr "メール:"
 #~ msgstr "メールを配信中です。{0}件送信済み、残り{1}件。"
 
 #. placeholder {0}: verdict.remaining.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:309
+#: src/pages/BroadcastsPage.tsx:314
 msgid "Emails are being delivered. {0} still to go."
 msgstr "メールを配信中です。残り {0} 件。"
 
@@ -5521,7 +5557,7 @@ msgstr "絵文字候補"
 msgid "Empty column. Add text, button, or image content."
 msgstr "空のカラムです。テキスト、ボタン、または画像を追加してください。"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:745
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:812
 msgid "Enable A/B Testing"
 msgstr "A/Bテストを有効化"
 
@@ -5619,7 +5655,7 @@ msgid "Engagement by country and region"
 msgstr "国・地域別のエンゲージメント"
 
 #: src/components/automations/AutomationCard.tsx:260
-#: src/components/automations/AutomationsTable.tsx:340
+#: src/components/automations/AutomationsTable.tsx:347
 msgid "Enrolled"
 msgstr "登録済み"
 
@@ -5682,7 +5718,7 @@ msgstr "背景画像URLを入力"
 msgid "Enter BCC email addresses"
 msgstr "BCCメールアドレスを入力"
 
-#: src/pages/BroadcastsPage.tsx:1989
+#: src/pages/BroadcastsPage.tsx:1994
 msgid "Enter broadcast ID to confirm"
 msgstr "確認のためブロードキャストIDを入力"
 
@@ -5854,7 +5890,7 @@ msgstr "等しい"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:970
 #: src/components/messages/MessageHistoryTable.tsx:152
 #: src/components/messages/MessageHistoryTable.tsx:384
-#: src/pages/BroadcastsPage.tsx:599
+#: src/pages/BroadcastsPage.tsx:604
 msgid "Error"
 msgstr "エラー"
 
@@ -5992,11 +6028,11 @@ msgstr "抜粋"
 msgid "Excerpt only"
 msgstr "抜粋のみ"
 
-#: src/pages/BroadcastsPage.tsx:1200
+#: src/pages/BroadcastsPage.tsx:1205
 msgid "Exclude Unsubscribed"
 msgstr "配信停止者を除外"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:648
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:715
 msgid "Exclude unsubscribed recipients"
 msgstr "購読解除した受信者を除外"
 
@@ -6021,7 +6057,7 @@ msgid "exited"
 msgstr "終了"
 
 #: src/components/automations/AutomationCard.tsx:274
-#: src/components/automations/AutomationsTable.tsx:378
+#: src/components/automations/AutomationsTable.tsx:385
 msgid "Exited"
 msgstr "終了"
 
@@ -6138,15 +6174,15 @@ msgstr "失敗"
 #: src/components/settings/WebhookCard.tsx:394
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:89
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:257
-#: src/pages/BroadcastsPage.tsx:359
-#: src/pages/BroadcastsPage.tsx:525
-#: src/pages/BroadcastsPage.tsx:592
-#: src/pages/BroadcastsPage.tsx:1760
+#: src/pages/BroadcastsPage.tsx:364
+#: src/pages/BroadcastsPage.tsx:530
+#: src/pages/BroadcastsPage.tsx:597
+#: src/pages/BroadcastsPage.tsx:1765
 #: src/pages/TransactionalNotificationsPage.tsx:248
 msgid "Failed"
 msgstr "失敗"
 
-#: src/components/automations/AutomationsTable.tsx:368
+#: src/components/automations/AutomationsTable.tsx:375
 msgid "Failed journeys"
 msgstr "失敗したジャーニー"
 
@@ -6166,7 +6202,7 @@ msgstr "オートメーションの有効化に失敗しました"
 msgid "Failed to add to list: {error}"
 msgstr "リストへの追加に失敗しました: {error}"
 
-#: src/pages/BroadcastsPage.tsx:1669
+#: src/pages/BroadcastsPage.tsx:1674
 msgid "Failed to cancel broadcast"
 msgstr "ブロードキャストのキャンセルに失敗しました"
 
@@ -6205,7 +6241,7 @@ msgid "Failed to create automation: {0}"
 msgstr "オートメーションの作成に失敗しました: {0}"
 
 #. placeholder {0}: error.message
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:178
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:245
 msgid "Failed to create broadcast: {0}"
 msgstr "ブロードキャストの作成に失敗しました: {0}"
 
@@ -6254,7 +6290,7 @@ msgstr "ワークスペースの作成に失敗しました"
 msgid "Failed to delete automation"
 msgstr "オートメーションの削除に失敗しました"
 
-#: src/pages/BroadcastsPage.tsx:1601
+#: src/pages/BroadcastsPage.tsx:1606
 msgid "Failed to delete broadcast"
 msgstr "ブロードキャストの削除に失敗しました"
 
@@ -6406,7 +6442,7 @@ msgstr "Webhookサブスクリプションの読み込みに失敗しました"
 msgid "Failed to pause automation"
 msgstr "オートメーションの一時停止に失敗しました"
 
-#: src/pages/BroadcastsPage.tsx:1619
+#: src/pages/BroadcastsPage.tsx:1624
 msgid "Failed to pause broadcast"
 msgstr "ブロードキャストの一時停止に失敗しました"
 
@@ -6478,11 +6514,11 @@ msgstr "招待の再送信に失敗しました"
 msgid "Failed to resend magic code"
 msgstr "マジックコードの再送信に失敗しました"
 
-#: src/pages/BroadcastsPage.tsx:1653
+#: src/pages/BroadcastsPage.tsx:1658
 msgid "Failed to resume broadcast"
 msgstr "ブロードキャストの再開に失敗しました"
 
-#: src/pages/BroadcastsPage.tsx:1637
+#: src/pages/BroadcastsPage.tsx:1642
 msgid "Failed to retry the recipients"
 msgstr "宛先の再送に失敗しました"
 
@@ -6545,7 +6581,7 @@ msgstr "Zapier連携の保存に失敗しました"
 msgid "Failed to schedule broadcast"
 msgstr "ブロードキャストのスケジュールに失敗しました"
 
-#: src/pages/BroadcastsPage.tsx:510
+#: src/pages/BroadcastsPage.tsx:515
 msgid "Failed to select winner"
 msgstr "勝者の選択に失敗しました"
 
@@ -6603,7 +6639,7 @@ msgid "Failed to update blog settings"
 msgstr "ブログ設定の更新に失敗しました"
 
 #. placeholder {0}: error.message
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:178
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:245
 msgid "Failed to update broadcast: {0}"
 msgstr "ブロードキャストの更新に失敗しました: {0}"
 
@@ -7021,7 +7057,7 @@ msgstr "差出人名"
 msgid "From Name (override)"
 msgstr "差出人名（上書き）"
 
-#: src/pages/BroadcastsPage.tsx:135
+#: src/pages/BroadcastsPage.tsx:141
 msgid "From:"
 msgstr "差出人:"
 
@@ -7132,7 +7168,7 @@ msgstr "グローバルフィードのレスポンス"
 msgid "Global feed URL"
 msgstr "グローバルフィードのURL"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:425
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:492
 msgid "Global feed URL is required when enabled"
 msgstr "有効時はグローバルフィードのURLが必須です"
 
@@ -7326,7 +7362,7 @@ msgstr "スクリーンリーダーが画像を説明するのに役立ちます
 msgid "Hide"
 msgstr "非表示"
 
-#: src/pages/BroadcastsPage.tsx:890
+#: src/pages/BroadcastsPage.tsx:895
 msgid "Hide Details"
 msgstr "詳細を非表示"
 
@@ -7482,7 +7518,7 @@ msgstr "IDは小文字の英字と数字のみ使用できます"
 msgid "ID can only contain lowercase letters, numbers, and underscores"
 msgstr "IDは小文字の英字、数字、アンダースコアのみ使用できます"
 
-#: src/pages/BroadcastsPage.tsx:1997
+#: src/pages/BroadcastsPage.tsx:2002
 #: src/pages/ListsPage.tsx:592
 msgid "ID doesn't match"
 msgstr "IDが一致しません"
@@ -7681,7 +7717,7 @@ msgid "in"
 msgstr "いずれかに一致"
 
 #. placeholder {0}: broadcast.schedule.timezone
-#: src/pages/BroadcastsPage.tsx:1226
+#: src/pages/BroadcastsPage.tsx:1231
 msgid "in {0}"
 msgstr "{0}で"
 
@@ -7690,7 +7726,7 @@ msgstr "{0}で"
 msgid "in date range"
 msgstr "日付範囲内"
 
-#: src/pages/BroadcastsPage.tsx:1225
+#: src/pages/BroadcastsPage.tsx:1230
 msgid "in recipients timezone"
 msgstr "受信者のタイムゾーンで"
 
@@ -7744,7 +7780,7 @@ msgstr "インデックスするがリンクはフォローしない"
 msgid "Inflight"
 msgstr "処理中"
 
-#: src/pages/BroadcastsPage.tsx:966
+#: src/pages/BroadcastsPage.tsx:971
 msgid "Info"
 msgstr "情報"
 
@@ -8177,7 +8213,7 @@ msgstr "リード"
 msgid "Learn how to enable SMTP bridge"
 msgstr "SMTPリレーを有効にする方法を学ぶ"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:691
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:758
 #: src/components/settings/GeneralSettings.tsx:318
 msgid "Learn more"
 msgstr "詳細"
@@ -8352,13 +8388,13 @@ msgid "Liquid block - Click to add MJML + Liquid content"
 msgstr "Liquidブロック - クリックしてMJML + Liquidコンテンツを追加"
 
 #: src/components/automations/AutomationCard.tsx:306
-#: src/components/automations/AutomationsTable.tsx:319
+#: src/components/automations/AutomationsTable.tsx:326
 #: src/components/automations/config/AddToListConfigForm.tsx:32
 #: src/components/automations/config/RemoveFromListConfigForm.tsx:26
 #: src/components/automations/config/TriggerConfigForm.tsx:75
 #: src/components/automations/config/TriggerConfigForm.tsx:310
 #: src/components/automations/UpsertAutomationDrawer.tsx:201
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:635
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
 #: src/components/deliverability/SuppressedTable.tsx:85
@@ -8367,7 +8403,7 @@ msgstr "Liquidブロック - クリックしてMJML + Liquidコンテンツを�
 #: src/components/messages/MessageHistoryTable.tsx:291
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:231
 #: src/components/web_analytics/tabs/DashboardTab.tsx:220
-#: src/pages/BroadcastsPage.tsx:1192
+#: src/pages/BroadcastsPage.tsx:1197
 #: src/pages/ContactsPage.tsx:415
 msgid "List"
 msgstr "リスト"
@@ -8527,7 +8563,7 @@ msgid "Lists write also grants contact writing. Subscribing an address through `
 msgstr "リストの書き込みは、コンタクトの書き込みも付与します。`/api/lists.subscribe` でアドレスを購読させると、そのコンタクトのレコード全体が、リクエストが含むすべてのフィールドとともに、コンタクトの書き込みなしで作成または上書きされます — つまりリストの書き込みしか持たない人でも、コンタクトのデータを書き換えられます。公開されていないリストに誰かを購読させることも可能です。読み取りもリストの設定に限られません: /api/contactLists.* を通じてリストのメンバーのアドレスを一覧表示できます。これら2つのエンドポイントが追加でコンタクトの読み取りを必要とするのはそのためです。"
 
 #: src/components/automations/AutomationCard.tsx:65
-#: src/components/automations/AutomationsTable.tsx:140
+#: src/components/automations/AutomationsTable.tsx:147
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
 #: src/layouts/WorkspaceLayout.tsx:312
@@ -8870,7 +8906,7 @@ msgstr "メディア"
 msgid "Member removed successfully"
 msgstr "メンバーを削除しました"
 
-#: src/pages/BroadcastsPage.tsx:585
+#: src/pages/BroadcastsPage.tsx:590
 msgid "Message"
 msgstr "メッセージ"
 
@@ -9129,14 +9165,14 @@ msgstr "my-custom-class"
 msgid "my-tenant"
 msgstr "my-tenant"
 
-#: src/pages/BroadcastsPage.tsx:924
-#: src/pages/BroadcastsPage.tsx:993
-#: src/pages/BroadcastsPage.tsx:1034
+#: src/pages/BroadcastsPage.tsx:929
+#: src/pages/BroadcastsPage.tsx:998
+#: src/pages/BroadcastsPage.tsx:1039
 msgid "N/A"
 msgstr "N/A"
 
 #: src/components/analytics/NewContactsTable.tsx:158
-#: src/components/automations/AutomationsTable.tsx:280
+#: src/components/automations/AutomationsTable.tsx:287
 #: src/components/automations/UpsertAutomationDrawer.tsx:190
 #: src/components/blog/AuthorsTable.tsx:143
 #: src/components/blog/CategoryDrawer.tsx:130
@@ -9245,15 +9281,15 @@ msgstr "新規ワークスペース"
 msgid "Newest first"
 msgstr "新しい順"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:355
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:365
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:376
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:422
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:432
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:443
 #: src/components/templates/CreateTemplateDrawer.tsx:673
 #: src/components/templates/CreateTemplateDrawer.tsx:694
 msgid "Next"
 msgstr "次へ"
 
-#: src/pages/BroadcastsPage.tsx:548
+#: src/pages/BroadcastsPage.tsx:553
 msgid "Next Run"
 msgstr "次回実行"
 
@@ -9263,8 +9299,8 @@ msgstr "次回実行"
 #: src/components/blog/PostDrawer.tsx:560
 #: src/components/blog/PostsTable.tsx:319
 #: src/components/broadcasts/HeadersEditor.tsx:66
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:272
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:887
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:339
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:944
 #: src/components/contacts/ContactUpsertDrawer.tsx:573
 #: src/components/contacts/SegmentsFilter.tsx:150
 #: src/components/contacts/SegmentsFilter.tsx:165
@@ -9294,7 +9330,7 @@ msgstr "次回実行"
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:156
 #: src/components/web_analytics/filters/BackfillStatus.tsx:84
 #: src/components/web_analytics/filters/FilterTable.tsx:272
-#: src/pages/BroadcastsPage.tsx:806
+#: src/pages/BroadcastsPage.tsx:811
 msgid "No"
 msgstr "いいえ"
 
@@ -9328,7 +9364,7 @@ msgstr "アトリビューションルールはまだありません。最初の
 msgid "No audit entries match"
 msgstr "一致する監査エントリはありません"
 
-#: src/components/automations/AutomationsTable.tsx:415
+#: src/components/automations/AutomationsTable.tsx:422
 #: src/pages/AutomationsPage.tsx:470
 msgid "No automations found"
 msgstr "オートメーションが見つかりません"
@@ -9345,11 +9381,11 @@ msgstr "バックフィルはまだ実行されていません。過去のセッ
 msgid "No bounce feedback yet - it appears once the sending provider reports it"
 msgstr "バウンスのフィードバックはまだありません - 送信プロバイダーが報告すると表示されます"
 
-#: src/pages/BroadcastsPage.tsx:1907
+#: src/pages/BroadcastsPage.tsx:1912
 msgid "No broadcasts found"
 msgstr "ブロードキャストが見つかりません"
 
-#: src/pages/BroadcastsPage.tsx:1895
+#: src/pages/BroadcastsPage.tsx:1900
 msgid "No broadcasts match your filters"
 msgstr "フィルターに一致するブロードキャストはありません"
 
@@ -9371,7 +9407,7 @@ msgstr "カテゴリなし"
 #. placeholder {0}: rows.length
 #: src/pages/AutomationsPage.tsx:280
 #: src/pages/AutomationsPage.tsx:496
-#: src/pages/BroadcastsPage.tsx:1774
+#: src/pages/BroadcastsPage.tsx:1779
 msgid "No category ({0})"
 msgstr "カテゴリなし ({0})"
 
@@ -9535,7 +9571,7 @@ msgstr "このバリエーションではまだリンクのクリックが記録
 #~ msgstr ""
 
 #: src/components/automations/AutomationCard.tsx:99
-#: src/components/automations/AutomationsTable.tsx:151
+#: src/components/automations/AutomationsTable.tsx:158
 msgid "No list"
 msgstr "リストなし"
 
@@ -9632,7 +9668,7 @@ msgstr "テスト用のプロバイダーが設定されていません"
 msgid "No published posts"
 msgstr "公開済みの投稿がありません"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:689
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:756
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "どの受信者にも開封ピクセルやトラッキングリンクは含まれず、UTM パラメータは保持されます。それ以外の場合は各連絡先のトラッキング同意が適用されます。"
 
@@ -9720,7 +9756,7 @@ msgid "No transactional notifications found"
 msgstr "トランザクション通知が見つかりません"
 
 #: src/components/automations/AutomationCard.tsx:302
-#: src/components/automations/AutomationsTable.tsx:155
+#: src/components/automations/AutomationsTable.tsx:162
 msgid "No trigger configured"
 msgstr "トリガーが設定されていません"
 
@@ -10006,6 +10042,10 @@ msgstr "コンタクトごとに1回"
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "エンドポイントは1つですが、それがアシスタント全体です: /api/llm.chat はワークスペース自身のプロバイダーインテグレーションを通じて、ワークスペース自身の課金でストリーミングします。Firecrawlのインテグレーションが設定されている場合は、アシスタントがサーバーからスクレイピングと検索のツールを実行することも可能になります。つまりこの付与は、あなたの認証情報を通じてオープンなWebにまで及びます。"
 
+#: src/components/senders/SenderControl.tsx:226
+msgid "One sender"
+msgstr "1 つの送信者"
+
 #: src/components/settings/WebhookCard.tsx:342
 msgid "Only a workspace owner can view or rotate the signing secret"
 msgstr "署名シークレットを閲覧またはローテーションできるのはワークスペースのオーナーのみです"
@@ -10060,7 +10100,7 @@ msgstr "メールテンプレートごとに1つのブレークポイントの�
 msgid "Only workspace owners can modify integrations"
 msgstr "ワークスペースオーナーのみが連携を変更できます"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:681
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:748
 msgid "Open and click tracking"
 msgstr "開封とクリックのトラッキング"
 
@@ -10101,7 +10141,7 @@ msgstr "Webで開く"
 msgid "Open one audit entry with its before/after changes"
 msgstr "変更前後を含む監査エントリを 1 件開く"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:58
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:61
 msgid "Open Rate"
 msgstr "開封率"
 
@@ -10136,7 +10176,7 @@ msgstr "開封済み"
 #~ msgid "Opened the {section} section"
 #~ msgstr ""
 
-#: src/pages/BroadcastsPage.tsx:1319
+#: src/pages/BroadcastsPage.tsx:1324
 msgid "opens"
 msgstr "開封"
 
@@ -10147,11 +10187,11 @@ msgstr "開封"
 #: src/components/contacts/TrackingConsent.tsx:28
 #: src/components/contacts/TrackingConsent.tsx:187
 #: src/components/contacts/TrackingConsent.tsx:191
-#: src/pages/BroadcastsPage.tsx:983
+#: src/pages/BroadcastsPage.tsx:988
 msgid "Opens"
 msgstr "開封"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:796
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:863
 msgid "Opens and clicks are not tracked for this broadcast: pick the winning variation yourself."
 msgstr "このブロードキャストでは開封とクリックをトラッキングしません。勝者のバリエーションはご自身で選んでください。"
 
@@ -10221,7 +10261,7 @@ msgstr "任意。OpenAI互換のプロバイダー (Ollama、vLLM、LiteLLM、Az
 msgid "Optional. If provided, sent as Authorization: Bearer <secret>"
 msgstr "任意。指定すると Authorization: Bearer <secret> として送信"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:592
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:659
 msgid "Optionally filter contacts by segments within the selected lists"
 msgstr "選択したリスト内のコンタクトをセグメントでフィルタリング（任意）"
 
@@ -10278,11 +10318,11 @@ msgstr "上線"
 msgid "Override the default sender name for this test email"
 msgstr "このテストメールのデフォルト送信者名を上書き"
 
-#: src/components/automations/config/EmailConfigForm.tsx:144
+#: src/components/automations/config/EmailConfigForm.tsx:163
 msgid "Override the sender of the template for this node"
 msgstr "このノードでテンプレートの送信者を上書きする"
 
-#: src/components/automations/config/EmailConfigForm.tsx:130
+#: src/components/automations/config/EmailConfigForm.tsx:149
 msgid "Override the workspace default email provider for this node"
 msgstr "このノードでワークスペースのデフォルトメールプロバイダーを上書きする"
 
@@ -10392,24 +10432,24 @@ msgid "Pause Automation"
 msgstr "オートメーションを一時停止"
 
 #: src/components/automations/AutomationCard.tsx:233
-#: src/components/automations/AutomationsTable.tsx:235
+#: src/components/automations/AutomationsTable.tsx:242
 msgid "Pause automation?"
 msgstr "オートメーションを一時停止しますか？"
 
-#: src/pages/BroadcastsPage.tsx:750
+#: src/pages/BroadcastsPage.tsx:755
 msgid "Pause Broadcast"
 msgstr "ブロードキャストを一時停止"
 
-#: src/pages/BroadcastsPage.tsx:754
+#: src/pages/BroadcastsPage.tsx:759
 msgid "Pause broadcast?"
 msgstr "ブロードキャストを一時停止しますか？"
 
 #: src/components/automations/AutomationCard.tsx:67
-#: src/components/automations/AutomationsTable.tsx:142
+#: src/components/automations/AutomationsTable.tsx:149
 #: src/pages/AutomationsPage.tsx:388
-#: src/pages/BroadcastsPage.tsx:286
-#: src/pages/BroadcastsPage.tsx:529
-#: src/pages/BroadcastsPage.tsx:1245
+#: src/pages/BroadcastsPage.tsx:291
+#: src/pages/BroadcastsPage.tsx:534
+#: src/pages/BroadcastsPage.tsx:1250
 msgid "Paused"
 msgstr "一時停止中"
 
@@ -10425,7 +10465,7 @@ msgstr "ペイロード:"
 #: src/components/settings/WorkspaceMembers.tsx:123
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:85
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:245
-#: src/pages/BroadcastsPage.tsx:519
+#: src/pages/BroadcastsPage.tsx:524
 #: src/pages/ContactsPage.tsx:429
 msgid "Pending"
 msgstr "保留中"
@@ -10460,7 +10500,7 @@ msgstr "受信者別データフィード"
 msgid "Per-recipient feed URL"
 msgstr "受信者別フィードURL"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:430
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:497
 msgid "Per-recipient feed URL is required when enabled"
 msgstr "有効時は受信者別フィードのURLが必須です"
 
@@ -10564,7 +10604,7 @@ msgid "Please check the form for errors"
 msgstr "フォームにエラーがないか確認してください"
 
 #: src/components/blog/PostDrawer.tsx:702
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:501
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:258
 msgid "Please check the form for errors."
 msgstr "フォームにエラーがないか確認してください。"
@@ -10577,7 +10617,7 @@ msgstr "別のセグメント名を選択してください"
 msgid "Please enter a bounce threshold"
 msgstr "バウンスのしきい値を入力してください"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:541
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:608
 msgid "Please enter a broadcast name"
 msgstr "ブロードキャスト名を入力してください"
 
@@ -10646,7 +10686,7 @@ msgstr "URLを入力してください"
 msgid "Please enter a valid 6-digit code!"
 msgstr "有効な6桁のコードを入力してください！"
 
-#: src/components/broadcasts/SendVariationTestModal.tsx:154
+#: src/components/broadcasts/SendVariationTestModal.tsx:159
 #: src/components/contacts/ContactUpsertDrawer.tsx:551
 msgid "Please enter a valid email"
 msgstr "有効なメールアドレスを入力してください"
@@ -10750,7 +10790,7 @@ msgstr "ゴールタイプを選択してください"
 msgid "Please select a JSON file"
 msgstr "JSONファイルを選択してください"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:573
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:640
 #: src/components/contacts/ContactDetailsDrawer.tsx:1295
 #: src/components/segment/form_leaf.tsx:238
 msgid "Please select a list"
@@ -10833,6 +10873,10 @@ msgstr "モデルを選択または入力してください"
 msgid "Please upload a CSV file with email addresses"
 msgstr "メールアドレスを含むCSVファイルをアップロードしてください"
 
+#: src/components/senders/SenderControl.tsx:121
+msgid "Pool mode"
+msgstr "プールモード"
+
 #: src/components/transactional/ApiCommandModal.tsx:593
 #: src/pages/SetupWizard.tsx:619
 msgid "Port"
@@ -10908,11 +10952,11 @@ msgstr "このコンテンツの優先URL（上級）"
 msgid "Preparing backfill..."
 msgstr "バックフィルを準備中..."
 
-#: src/pages/BroadcastsPage.tsx:274
+#: src/pages/BroadcastsPage.tsx:279
 msgid "Preparing emails for delivery. Contacts are being added to the sending queue."
 msgstr "配信するメールを準備中です。コンタクトを送信キューに追加しています。"
 
-#: src/pages/BroadcastsPage.tsx:276
+#: src/pages/BroadcastsPage.tsx:281
 msgid "Preparing..."
 msgstr "準備中..."
 
@@ -10968,7 +11012,7 @@ msgstr "結果をプレビュー"
 msgid "Preview template"
 msgstr "テンプレートをプレビュー"
 
-#: src/pages/BroadcastsPage.tsx:1088
+#: src/pages/BroadcastsPage.tsx:1093
 #: src/pages/TemplatesPage.tsx:429
 msgid "Preview Template"
 msgstr "テンプレートをプレビュー"
@@ -10998,9 +11042,9 @@ msgstr "コンパイル後、ここにプレビューが表示されます"
 msgid "Preview Your Email"
 msgstr "メールをプレビュー"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:362
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:373
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:384
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:429
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:440
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:451
 #: src/components/templates/CreateTemplateDrawer.tsx:678
 #: src/components/templates/CreateTemplateDrawer.tsx:699
 msgid "Previous"
@@ -11124,7 +11168,7 @@ msgstr "処理を一時停止中"
 msgid "Processing was stopped before completion."
 msgstr "処理は完了前に停止されました。"
 
-#: src/pages/BroadcastsPage.tsx:569
+#: src/pages/BroadcastsPage.tsx:574
 msgid "Progress"
 msgstr "進捗"
 
@@ -11201,9 +11245,17 @@ msgstr "プッシュ"
 #~ msgid "Querying {what}"
 #~ msgstr ""
 
-#: src/pages/BroadcastsPage.tsx:803
+#: src/pages/BroadcastsPage.tsx:808
 msgid "Queued emails will not be sent. In-flight sends will complete."
 msgstr "キューに入っているメールは送信されません。送信中のものは完了します。"
+
+#: src/components/senders/SenderControl.tsx:95
+msgid "Random"
+msgstr "ランダム"
+
+#: src/components/senders/SenderControl.tsx:100
+msgid "Random - picks at random in proportion to the weights"
+msgstr "ランダム - 重みに比例してランダムに選択します"
 
 #: src/components/settings/Integrations.tsx:2619
 msgid "Rate Limit for Marketing"
@@ -11420,7 +11472,7 @@ msgstr "使用可能"
 msgid "Reason"
 msgstr "理由"
 
-#: src/pages/BroadcastsPage.tsx:1250
+#: src/pages/BroadcastsPage.tsx:1255
 msgid "Reason:"
 msgstr "理由:"
 
@@ -11457,7 +11509,7 @@ msgstr "最近使用した色"
 msgid "Recipient"
 msgstr "受信者"
 
-#: src/components/broadcasts/SendVariationTestModal.tsx:151
+#: src/components/broadcasts/SendVariationTestModal.tsx:156
 #: src/components/templates/SendTemplateModal.tsx:316
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:106
 msgid "Recipient Email"
@@ -11467,17 +11519,17 @@ msgstr "受信者メールアドレス"
 msgid "Recipient feed test completed successfully"
 msgstr "受信者フィードのテストが正常に完了しました"
 
-#: src/components/broadcasts/SendVariationTestModal.tsx:157
+#: src/components/broadcasts/SendVariationTestModal.tsx:162
 #: src/components/templates/SendTemplateModal.tsx:318
 msgid "recipient@example.com"
 msgstr "recipient@example.com"
 
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:98
-#: src/pages/BroadcastsPage.tsx:1328
+#: src/pages/BroadcastsPage.tsx:1333
 msgid "Recommended"
 msgstr "おすすめ"
 
-#: src/pages/BroadcastsPage.tsx:1326
+#: src/pages/BroadcastsPage.tsx:1331
 msgid "Recommended Winner"
 msgstr "推奨の勝者"
 
@@ -11561,7 +11613,7 @@ msgstr "リファラー"
 msgid "Refresh"
 msgstr "更新"
 
-#: src/pages/BroadcastsPage.tsx:683
+#: src/pages/BroadcastsPage.tsx:688
 msgid "Refresh Broadcast"
 msgstr "ブロードキャストを更新"
 
@@ -11633,6 +11685,10 @@ msgstr "最新を再読み込み"
 msgid "Remove"
 msgstr "削除"
 
+#: src/components/senders/SenderControl.tsx:164
+msgid "Remove {label} from the pool"
+msgstr "{label} をプールから削除"
+
 #: src/services/api/permissions.ts:355
 msgid "Remove a contact from a list (also needs Contacts write)"
 msgstr "コンタクトをリストから削除する (コンタクトの書き込みも必要)"
@@ -11683,7 +11739,7 @@ msgstr "メンバーを削除"
 msgid "Remove this author?"
 msgstr "この著者を削除しますか？"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:883
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:940
 msgid "Remove variation"
 msgstr "バリエーションを削除"
 
@@ -11752,7 +11808,7 @@ msgstr "返信転送が設定されました。受信返信には、ドメイン
 msgid "Reply to"
 msgstr "返信先"
 
-#: src/pages/BroadcastsPage.tsx:973
+#: src/pages/BroadcastsPage.tsx:978
 msgid "Reply To:"
 msgstr "返信先:"
 
@@ -11932,11 +11988,11 @@ msgstr "再開"
 msgid "Resume a paused broadcast, continuing the send"
 msgstr "一時停止したブロードキャストを再開し、送信を続行する"
 
-#: src/pages/BroadcastsPage.tsx:772
+#: src/pages/BroadcastsPage.tsx:777
 msgid "Resume Broadcast"
 msgstr "ブロードキャストを再開"
 
-#: src/pages/BroadcastsPage.tsx:776
+#: src/pages/BroadcastsPage.tsx:781
 msgid "Resume broadcast?"
 msgstr "ブロードキャストを再開しますか？"
 
@@ -11960,11 +12016,11 @@ msgstr "保持期間"
 #~ msgid "Retention (months)"
 #~ msgstr ""
 
-#: src/pages/BroadcastsPage.tsx:730
+#: src/pages/BroadcastsPage.tsx:735
 msgid "Retry the failed recipients?"
 msgstr "失敗した宛先を再送しますか？"
 
-#: src/pages/BroadcastsPage.tsx:726
+#: src/pages/BroadcastsPage.tsx:731
 msgid "Retry the recipients the provider refused"
 msgstr "プロバイダーが拒否した宛先を再送する"
 
@@ -12088,7 +12144,7 @@ msgstr "テストを実行"
 msgid "Run Test"
 msgstr "テストを実行"
 
-#: src/pages/BroadcastsPage.tsx:521
+#: src/pages/BroadcastsPage.tsx:526
 msgid "Running"
 msgstr "実行中"
 
@@ -12123,7 +12179,7 @@ msgstr "S3シークレットキー"
 msgid "Same Window"
 msgstr "同じウィンドウ"
 
-#: src/pages/BroadcastsPage.tsx:1303
+#: src/pages/BroadcastsPage.tsx:1308
 msgid "Sample Percentage"
 msgstr "サンプル割合"
 
@@ -12143,7 +12199,7 @@ msgstr "サンドボックスモード"
 #: src/components/blog/PostDrawer.tsx:690
 #: src/components/blog/ThemeEditorDrawer.tsx:318
 #: src/components/blog/ThemeEditorDrawer.tsx:468
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:393
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:460
 #: src/components/contacts/ContactUpsertDrawer.tsx:535
 #: src/components/contacts/InlineEditableField.tsx:318
 #: src/components/contacts/TrackingConsent.tsx:214
@@ -12245,9 +12301,9 @@ msgid "Schedule or immediately send a broadcast to its entire audience"
 msgstr "ブロードキャストをオーディエンス全体に予約送信または即時送信する"
 
 #: src/components/blog/PostStatusTag.tsx:20
-#: src/pages/BroadcastsPage.tsx:268
-#: src/pages/BroadcastsPage.tsx:1219
-#: src/pages/BroadcastsPage.tsx:1757
+#: src/pages/BroadcastsPage.tsx:273
+#: src/pages/BroadcastsPage.tsx:1224
+#: src/pages/BroadcastsPage.tsx:1762
 msgid "Scheduled"
 msgstr "予約済み"
 
@@ -12289,7 +12345,7 @@ msgstr "メールアドレスで検索"
 #~ msgid "Search by name"
 #~ msgstr "名前で検索"
 
-#: src/pages/BroadcastsPage.tsx:1810
+#: src/pages/BroadcastsPage.tsx:1815
 #: src/pages/TemplatesPage.tsx:493
 msgid "Search by name or subject"
 msgstr "名前または件名で検索"
@@ -12433,21 +12489,21 @@ msgstr "セグメントツリーをリセット"
 
 #: src/components/contacts/SegmentsFilter.tsx:230
 #: src/components/settings/PermissionsMatrix.tsx:144
-#: src/pages/BroadcastsPage.tsx:1173
+#: src/pages/BroadcastsPage.tsx:1178
 #: src/pages/ContactsPage.tsx:473
 #: src/pages/ContactsPage.tsx:706
 #: src/services/api/errors.ts:93
 msgid "Segments"
 msgstr "セグメント"
 
-#: src/components/automations/nodes/EmailNode.tsx:85
+#: src/components/automations/nodes/EmailNode.tsx:90
 #: src/components/automations/nodes/NovuMessageNode.tsx:57
 #: src/components/file_manager/fileManager.tsx:976
 #: src/components/settings/BlogSettings.tsx:360
 #: src/components/settings/BlogSettings.tsx:376
 #: src/components/templates/TemplateSelectorInput.tsx:238
 #: src/components/web_analytics/explore/ExploreTemplates.tsx:153
-#: src/pages/BroadcastsPage.tsx:1131
+#: src/pages/BroadcastsPage.tsx:1136
 msgid "Select"
 msgstr "選択"
 
@@ -12482,7 +12538,7 @@ msgid "Select a field"
 msgstr "フィールドを選択"
 
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:51
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:578
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:645
 #: src/components/contacts/BulkActionsBar.tsx:203
 #: src/components/contacts/ContactDetailsDrawer.tsx:1302
 #: src/components/segment/form_leaf.tsx:240
@@ -12606,7 +12662,7 @@ msgstr "ディメンションを選択"
 msgid "Select email template"
 msgstr "メールテンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:122
+#: src/components/automations/config/EmailConfigForm.tsx:141
 msgid "Select email template..."
 msgstr "メールテンプレートを選択..."
 
@@ -12681,7 +12737,7 @@ msgstr "OAuth2プロバイダーを選択"
 msgid "Select page size"
 msgstr "ページサイズを選択"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:602
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:669
 msgid "Select segments (optional)"
 msgstr "セグメントを選択（任意）"
 
@@ -12697,8 +12753,8 @@ msgstr "ストレージプロバイダーを選択"
 msgid "Select supported languages"
 msgstr "対応言語を選択"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:861
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:936
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:928
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1003
 msgid "Select template"
 msgstr "テンプレートを選択"
 
@@ -12706,7 +12762,7 @@ msgstr "テンプレートを選択"
 msgid "Select Template"
 msgstr "テンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:116
+#: src/components/automations/config/EmailConfigForm.tsx:135
 msgid "Select the email template to send"
 msgstr "送信するメールテンプレートを選択"
 
@@ -12755,7 +12811,7 @@ msgstr "連絡先を削除するリストを選択"
 msgid "Select which segment this trigger applies to"
 msgstr "このトリガーを適用するセグメントを選択"
 
-#: src/pages/BroadcastsPage.tsx:1120
+#: src/pages/BroadcastsPage.tsx:1125
 msgid "Select Winner"
 msgstr "勝者を選択"
 
@@ -12772,7 +12828,7 @@ msgstr "設定を事前入力するストレージプロバイダーを選択:"
 msgid "Selected dimensions, in order:"
 msgstr "選択したディメンション (順序どおり):"
 
-#: src/pages/BroadcastsPage.tsx:1337
+#: src/pages/BroadcastsPage.tsx:1342
 msgid "Selected Winner"
 msgstr "選択された勝者"
 
@@ -12835,7 +12891,7 @@ msgstr "マジックコードを送信"
 msgid "Send Now"
 msgstr "今すぐ送信"
 
-#: src/pages/BroadcastsPage.tsx:850
+#: src/pages/BroadcastsPage.tsx:855
 msgid "Send or Schedule"
 msgstr "送信または予約"
 
@@ -12853,7 +12909,7 @@ msgstr "テストを送信"
 #: src/components/settings/Integrations.tsx:2844
 #: src/components/templates/SendTemplateModal.tsx:263
 #: src/components/templates/SendTemplateModal.tsx:277
-#: src/pages/BroadcastsPage.tsx:170
+#: src/pages/BroadcastsPage.tsx:175
 #: src/pages/TemplatesPage.tsx:419
 msgid "Send Test Email"
 msgstr "テストメールを送信"
@@ -12862,18 +12918,19 @@ msgstr "テストメールを送信"
 msgid "Send transactional notifications using SMTP bridge. Perfect for integrating with existing email systems or applications that support SMTP."
 msgstr "SMTPリレーを使用してトランザクション通知を送信。既存のメールシステムやSMTPをサポートするアプリケーションとの統合に最適です。"
 
-#: src/components/automations/AutomationsTable.tsx:330
-#: src/components/automations/config/EmailConfigForm.tsx:143
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:944
+#: src/components/automations/AutomationsTable.tsx:337
+#: src/components/automations/config/EmailConfigForm.tsx:162
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1012
+#: src/components/senders/SenderControl.tsx:235
 #: src/components/templates/CreateTemplateDrawer.tsx:987
 #: src/components/templates/SendTemplateModal.tsx:303
-#: src/pages/BroadcastsPage.tsx:1798
+#: src/pages/BroadcastsPage.tsx:1803
 #: src/pages/TemplatesPage.tsx:294
 msgid "Sender"
 msgstr "送信者"
 
 #. placeholder {0}: index + 1
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:870
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:961
 msgid "Sender {0}"
 msgstr "送信者 {0}"
 
@@ -12882,17 +12939,21 @@ msgstr "送信者 {0}"
 msgid "Sender Name"
 msgstr "送信者名"
 
+#: src/components/senders/SenderControl.tsx:227
+msgid "Sender pool"
+msgstr "送信者プール"
+
 #: src/components/settings/Integrations.tsx:425
 #: src/components/settings/Integrations.tsx:2482
 msgid "Senders"
 msgstr "送信者"
 
-#: src/pages/BroadcastsPage.tsx:1758
+#: src/pages/BroadcastsPage.tsx:1763
 msgid "Sending"
 msgstr "送信中"
 
 #. placeholder {0}: verdict.remaining.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:315
+#: src/pages/BroadcastsPage.tsx:320
 msgid "Sending {0} remaining"
 msgstr "残り{0}件を送信中"
 
@@ -12900,7 +12961,7 @@ msgstr "残り{0}件を送信中"
 msgid "Sending emails..."
 msgstr "メールを送信中..."
 
-#: src/pages/BroadcastsPage.tsx:283
+#: src/pages/BroadcastsPage.tsx:288
 msgid "Sending has been paused. You can resume at any time."
 msgstr "送信は一時停止されています。いつでも再開できます。"
 
@@ -12927,7 +12988,7 @@ msgstr "送信済み"
 #: src/components/messages/MessageHistoryTab.tsx:99
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
-#: src/pages/BroadcastsPage.tsx:1759
+#: src/pages/BroadcastsPage.tsx:1764
 #: src/pages/DeliverabilityPage.tsx:77
 #: src/pages/TransactionalNotificationsPage.tsx:214
 msgid "Sent"
@@ -12953,6 +13014,14 @@ msgstr "検索エンジン用のSEOタイトル（推奨: 50-60文字）"
 #: src/components/email_builder/ui/BorderInput.tsx:352
 msgid "Separate sides"
 msgstr "各辺を個別設定"
+
+#: src/components/senders/SenderControl.tsx:94
+msgid "Sequential"
+msgstr "順番"
+
+#: src/components/senders/SenderControl.tsx:99
+msgid "Sequential - takes turns in proportion to the weights"
+msgstr "順番 - 重みに比例して順番に切り替えます"
 
 #: src/pages/SetupWizard.tsx:211
 msgid "Server is restarting with new configuration..."
@@ -13207,7 +13276,7 @@ msgstr "表示"
 msgid "Show Controls"
 msgstr "コントロールを表示"
 
-#: src/pages/BroadcastsPage.tsx:895
+#: src/pages/BroadcastsPage.tsx:900
 msgid "Show Details"
 msgstr "詳細を表示"
 
@@ -13530,6 +13599,10 @@ msgstr "SparkPost APIキー"
 msgid "Split"
 msgstr "分割"
 
+#: src/components/senders/SenderControl.tsx:203
+msgid "Split evenly"
+msgstr "均等に分割"
+
 #: src/components/settings/DestinationThrottleFields.tsx:131
 msgid "Spread randomly"
 msgstr "ランダムに分散"
@@ -13596,7 +13669,7 @@ msgstr "書き始める..."
 msgid "started"
 msgstr "開始"
 
-#: src/pages/BroadcastsPage.tsx:1233
+#: src/pages/BroadcastsPage.tsx:1238
 msgid "Started"
 msgstr "開始済み"
 
@@ -13614,8 +13687,8 @@ msgstr "STARTTLS必須"
 msgid "State"
 msgstr "都道府県"
 
-#: src/components/automations/AutomationsTable.tsx:192
-#: src/components/automations/AutomationsTable.tsx:196
+#: src/components/automations/AutomationsTable.tsx:199
+#: src/components/automations/AutomationsTable.tsx:203
 msgid "Stats"
 msgstr "統計"
 
@@ -13624,7 +13697,7 @@ msgstr "統計"
 msgid "Stats — {0}"
 msgstr "統計 — {0}"
 
-#: src/components/automations/AutomationsTable.tsx:305
+#: src/components/automations/AutomationsTable.tsx:312
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
@@ -13636,7 +13709,7 @@ msgstr "統計 — {0}"
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:378
 #: src/pages/AutomationsPage.tsx:290
 #: src/pages/AutomationsPage.tsx:381
-#: src/pages/BroadcastsPage.tsx:542
+#: src/pages/BroadcastsPage.tsx:547
 msgid "Status"
 msgstr "ステータス"
 
@@ -13648,6 +13721,14 @@ msgstr "ステータス変更"
 #: src/pages/ContactsPage.tsx:666
 msgid "Status unknown"
 msgstr "ステータス不明"
+
+#: src/components/senders/SenderControl.tsx:96
+msgid "Sticky per player"
+msgstr "プレイヤー固定"
+
+#: src/components/senders/SenderControl.tsx:101
+msgid "Sticky per player - each player always gets the same sender; best for reputation"
+msgstr "プレイヤー固定 - 各プレイヤーには常に同じ送信者が使われます。評判管理に最適です"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:249
 msgid "Stops this automation for a contact as soon as they reply to one of its emails. This requires inbound reply forwarding to be configured at your email provider (ESP): replies to your sending domain must be routed to the provider, which forwards them to Notifuse. Without that setup, replies aren't detected and the sequence won't stop."
@@ -13701,7 +13782,7 @@ msgstr "スタイル属性"
 
 #: src/components/templates/TemplatePreviewDrawer.tsx:325
 #: src/components/templates/TemplateTranslationsTab.tsx:226
-#: src/pages/BroadcastsPage.tsx:953
+#: src/pages/BroadcastsPage.tsx:958
 #: src/pages/TemplatesPage.tsx:301
 msgid "Subject"
 msgstr "件名"
@@ -13897,8 +13978,8 @@ msgstr "目次"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:230
 #: src/components/automations/UpsertAutomationDrawer.tsx:235
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:556
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:559
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:623
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:626
 #: src/components/lists/ListDrawer.tsx:234
 #: src/components/lists/ListDrawer.tsx:235
 #: src/components/templates/CreateTemplateDrawer.tsx:957
@@ -13908,7 +13989,7 @@ msgstr "目次"
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:137
 #: src/components/web_analytics/filters/FilterTable.tsx:252
 #: src/pages/AutomationsPage.tsx:408
-#: src/pages/BroadcastsPage.tsx:1783
+#: src/pages/BroadcastsPage.tsx:1788
 #: src/pages/ListsPage.tsx:382
 #: src/pages/TemplatesPage.tsx:480
 #: src/pages/TransactionalNotificationsPage.tsx:511
@@ -13937,11 +14018,11 @@ msgstr "対象 ID"
 msgid "Target list:"
 msgstr "対象リスト:"
 
-#: src/pages/BroadcastsPage.tsx:635
+#: src/pages/BroadcastsPage.tsx:640
 msgid "Task Status"
 msgstr "タスクステータス"
 
-#: src/pages/BroadcastsPage.tsx:604
+#: src/pages/BroadcastsPage.tsx:609
 msgid "Task type:"
 msgstr "タスクタイプ:"
 
@@ -13967,17 +14048,17 @@ msgstr "テレメトリー"
 msgid "template"
 msgstr "テンプレート"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:931
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:998
 #: src/components/messages/MessageHistoryTable.tsx:148
 #: src/components/messages/MessageHistoryTable.tsx:234
-#: src/pages/BroadcastsPage.tsx:948
-#: src/pages/BroadcastsPage.tsx:950
+#: src/pages/BroadcastsPage.tsx:953
+#: src/pages/BroadcastsPage.tsx:955
 #: src/pages/TemplatesPage.tsx:256
 msgid "Template"
 msgstr "テンプレート"
 
 #. placeholder {0}: index + 1
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:828
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:895
 msgid "Template {0}"
 msgstr "テンプレート {0}"
 
@@ -14052,12 +14133,12 @@ msgstr "テンプレート名"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "テンプレート名は{TEMPLATE_NAME_MAX_LENGTH}文字以内にしてください"
 
-#: src/components/automations/config/EmailConfigForm.tsx:85
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:130
+#: src/components/automations/config/EmailConfigForm.tsx:112
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:205
 msgid "Template sender"
 msgstr "テンプレートの送信者"
 
-#: src/components/automations/nodes/EmailNode.tsx:77
+#: src/components/automations/nodes/EmailNode.tsx:82
 msgid "Template set"
 msgstr "テンプレート設定済み"
 
@@ -14131,7 +14212,7 @@ msgstr "テスト"
 msgid "Test all rules"
 msgstr "すべてのルールをテスト"
 
-#: src/pages/BroadcastsPage.tsx:380
+#: src/pages/BroadcastsPage.tsx:385
 msgid "Test Completed"
 msgstr "テストが完了しました"
 
@@ -14156,7 +14237,7 @@ msgstr "テストデータが正常に更新されました"
 msgid "Test deliveries are unavailable here: Zapier's hook URLs always answer with success, so a test would report a green tick even for a Zap that no longer exists."
 msgstr "ここではテスト配信を利用できません。ZapierのフックURLは常に成功を返すため、すでに存在しないZapであってもテストは緑のチェックを表示してしまいます。"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:67
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:70
 msgid "Test duration (hours)"
 msgstr "テスト期間（時間）"
 
@@ -14195,7 +14276,7 @@ msgstr "受信者フィードをテスト"
 msgid "Test rule"
 msgstr "ルールをテスト"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:769
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:836
 msgid "Test sample size (%)"
 msgstr "テストサンプルサイズ（%）"
 
@@ -14289,12 +14370,12 @@ msgid "The API endpoint has changed. After restart, the console will be availabl
 msgstr "APIエンドポイントが変更されました。再起動後、コンソールは次のURLで利用できます:"
 
 #: src/components/automations/AutomationCard.tsx:210
-#: src/components/automations/AutomationsTable.tsx:222
+#: src/components/automations/AutomationsTable.tsx:229
 msgid "The automation will start processing contacts that match the trigger."
 msgstr "オートメーションがトリガーに一致するコンタクトの処理を開始します。"
 
 #: src/components/automations/AutomationCard.tsx:234
-#: src/components/automations/AutomationsTable.tsx:236
+#: src/components/automations/AutomationsTable.tsx:243
 msgid "The automation will stop processing new contacts."
 msgstr "オートメーションが新しいコンタクトの処理を停止します。"
 
@@ -14302,11 +14383,11 @@ msgstr "オートメーションが新しいコンタクトの処理を停止し
 msgid "The best-performing combination could not be loaded."
 msgstr "最も成績の良い組み合わせを読み込めませんでした。"
 
-#: src/pages/BroadcastsPage.tsx:777
+#: src/pages/BroadcastsPage.tsx:782
 msgid "The broadcast will continue sending from where it was paused."
 msgstr "ブロードキャストは一時停止した場所から送信を続行します。"
 
-#: src/pages/BroadcastsPage.tsx:755
+#: src/pages/BroadcastsPage.tsx:760
 msgid "The broadcast will stop sending and can be resumed later."
 msgstr "ブロードキャストは送信を停止し、後で再開できます。"
 
@@ -14433,7 +14514,7 @@ msgid "The primary language for template content. Translations are stored for ot
 msgstr "テンプレートコンテンツの主要言語。他の言語については翻訳が保存されます。"
 
 #. placeholder {0}: verdict.failed.toLocaleString()
-#: src/pages/BroadcastsPage.tsx:323
+#: src/pages/BroadcastsPage.tsx:328
 msgid "The provider refused {0} recipients and every retry was used up. Open the logs to see why, then retry them."
 msgstr "プロバイダーが {0} 件の宛先を拒否し、再試行の回数をすべて使い切りました。ログで理由を確認してから再送してください。"
 
@@ -14490,13 +14571,17 @@ msgid "The user_metadata field in Supabase will be saved to this custom JSON fie
 msgstr "Supabaseのuser_metadataフィールドはこのカスタムJSONフィールドに保存されます"
 
 #: src/components/automations/config/WebhookConfigForm.tsx:36
-#: src/components/automations/utils/flowConverter.ts:559
+#: src/components/automations/utils/flowConverter.ts:575
 msgid "The webhook URL points at a private or internal address ({host}), which Notifuse does not connect to. Use a public URL, or set WEBHOOK_DELIVERY_ALLOW_PRIVATE_HOSTS=true on a self-hosted install that delivers to its own network."
 msgstr "Webhook URLがプライベートまたは内部アドレス（{host}）を指しています。Notifuseはこのアドレスに接続しません。公開URLを使用するか、自社ネットワークに配信するセルフホスト環境ではWEBHOOK_DELIVERY_ALLOW_PRIVATE_HOSTS=trueを設定してください。"
 
 #: src/components/settings/WebhookCard.tsx:215
 msgid "The webhook will stop receiving events."
 msgstr "Webhookはイベントの受信を停止します。"
+
+#: src/hooks/useSenderPool.ts:48
+msgid "The weights must add up to 100% (now {total}%)"
+msgstr "重みの合計は 100% にしてください (現在 {total}%)"
 
 #: src/components/automations/config/ConditionsField.tsx:117
 msgid "The whole condition tree will be deleted."
@@ -14558,11 +14643,11 @@ msgstr "これらのコンタクトは、選択したリストから削除され
 msgid "These contacts will be subscribed to the selected list (status: active)."
 msgstr "これらのコンタクトは、選択したリストに購読登録されます (ステータス: active)。"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:661
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:728
 msgid "These parameters are automatically added to the URL of the broadcast. They are used by web analytics tools to analyze the performance of your campaign."
 msgstr "これらのパラメータはブロードキャストのURLに自動的に追加されます。Webアナリティクスツールがキャンペーンのパフォーマンスを分析するために使用されます。"
 
-#: src/pages/BroadcastsPage.tsx:731
+#: src/pages/BroadcastsPage.tsx:736
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "同じメールがもう一度送信されます。プロバイダーが拒否した原因を先に解消しないと、再び失敗します。"
 
@@ -14579,7 +14664,7 @@ msgid "This account is already linked to a different single sign-on identity."
 msgstr "このアカウントはすでに別のシングルサインオンのIDに紐づけられています。"
 
 #: src/components/automations/AutomationCard.tsx:153
-#: src/components/automations/AutomationsTable.tsx:253
+#: src/components/automations/AutomationsTable.tsx:260
 #: src/components/blog/DeletePostModal.tsx:36
 #: src/components/contacts/DeleteContactModal.tsx:54
 #: src/components/settings/DeleteWorkspace.tsx:45
@@ -14592,7 +14677,7 @@ msgstr "このアカウントはすでに別のシングルサインオンのID�
 msgid "This action cannot be undone."
 msgstr "この操作は元に戻せません。"
 
-#: src/pages/BroadcastsPage.tsx:1974
+#: src/pages/BroadcastsPage.tsx:1979
 msgid "This action cannot be undone. To confirm, please enter the broadcast ID:"
 msgstr "この操作は元に戻せません。確認のため、ブロードキャストIDを入力してください:"
 
@@ -14622,7 +14707,7 @@ msgstr "これはブラウザでメールを表示する際のブラウザタブ
 msgid "This audit entry could not be found"
 msgstr "この監査エントリは見つかりませんでした"
 
-#: src/pages/BroadcastsPage.tsx:357
+#: src/pages/BroadcastsPage.tsx:362
 msgid "This broadcast failed due to an error. Check the logs for details."
 msgstr "このブロードキャストはエラーにより失敗しました。詳細はログを確認してください。"
 
@@ -14630,11 +14715,11 @@ msgstr "このブロードキャストはエラーにより失敗しました。
 msgid "This broadcast has no UTM campaign, so its website traffic can't be identified"
 msgstr "このブロードキャストにはUTMキャンペーンが設定されていないため、Webサイトのトラフィックを識別できません"
 
-#: src/pages/BroadcastsPage.tsx:258
+#: src/pages/BroadcastsPage.tsx:263
 msgid "This broadcast is a draft and has not been scheduled or sent yet."
 msgstr "このブロードキャストは下書きで、まだ予約も送信もされていません。"
 
-#: src/pages/BroadcastsPage.tsx:266
+#: src/pages/BroadcastsPage.tsx:271
 msgid "This broadcast is scheduled and will start sending at the specified time."
 msgstr "このブロードキャストは予約済みで、指定した時刻に送信を開始します。"
 
@@ -14642,7 +14727,7 @@ msgstr "このブロードキャストは予約済みで、指定した時刻に
 msgid "This broadcast sets a fixed UTM content, so its variations can't be told apart in web analytics"
 msgstr "このブロードキャストは固定のUTMコンテンツを設定しているため、Webアナリティクスでバリエーションを区別できません"
 
-#: src/pages/BroadcastsPage.tsx:349
+#: src/pages/BroadcastsPage.tsx:354
 msgid "This broadcast was cancelled before completion."
 msgstr "このブロードキャストは完了前にキャンセルされました。"
 
@@ -14788,7 +14873,7 @@ msgstr "このセクションは空です。コンテンツを表示するには
 msgid "This segment uses relative date filters and will be automatically recomputed daily at 5:00 AM ({timezone})"
 msgstr "このセグメントは相対日付フィルターを使用しており、毎日午前5時（{timezone}）に自動的に再計算されます"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:849
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:916
 msgid "This template is already used in another variation"
 msgstr "このテンプレートは既に別のバリエーションで使用されています"
 
@@ -14816,9 +14901,13 @@ msgstr "このトークンは一度だけ表示され、再度取得すること
 msgid "This token will only be displayed once. Please save it in a secure location. It cannot be retrieved again."
 msgstr "このトークンは一度だけ表示されます。安全な場所に保存してください。再度取得することはできません。"
 
-#: src/components/broadcasts/SendVariationTestModal.tsx:144
+#: src/components/broadcasts/SendVariationTestModal.tsx:149
 msgid "This variation names no sender on the marketing email provider, so the test is sent from the default sender"
 msgstr "このバリエーションにはマーケティングメールプロバイダー上の送信者が指定されていないため、テストはデフォルト送信者から送信されます"
+
+#: src/components/broadcasts/SendVariationTestModal.tsx:144
+msgid "This variation sends from a pool of senders, so the test is sent from the first sender in the pool"
+msgstr "このバリエーションは送信者プールから送信するため、テストはプールの最初の送信者から送信されます"
 
 #: src/components/broadcasts/SendVariationTestModal.tsx:136
 msgid "This variation's sender is no longer on the marketing email provider; the broadcast would pause"
@@ -14885,7 +14974,7 @@ msgstr "このワークフローはブリッジの有効なワークフローに
 msgid "This workspace"
 msgstr "このワークスペース"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:805
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:872
 msgid "This workspace does not track contacts whose consent is unknown, so only recipients who agreed to tracking count in the test results."
 msgstr "このワークスペースは同意が不明な連絡先をトラッキングしないため、テスト結果に含まれるのはトラッキングに同意した受信者のみです。"
 
@@ -15206,6 +15295,14 @@ msgstr "コンタクト総数"
 msgid "Total Value"
 msgstr "合計値"
 
+#: src/components/senders/SenderControl.tsx:194
+msgid "Total: {total}%"
+msgstr "合計: {total}%"
+
+#: src/components/senders/SenderControl.tsx:191
+msgid "Total: {total}%. The weights must add up to 100%."
+msgstr "合計: {total}%。重みの合計は 100% にしてください。"
+
 #: src/components/settings/GeneralSettings.tsx:324
 msgid "Track"
 msgstr "トラッキングする"
@@ -15226,11 +15323,11 @@ msgstr "トラッキング済み"
 msgid "Tracking"
 msgstr "トラッキング"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:736
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:803
 msgid "Tracking (opens & clicks) must be enabled in workspace settings to use A/B testing features."
 msgstr "A/Bテスト機能を使用するには、ワークスペース設定でトラッキング（開封＆クリック）を有効にする必要があります。"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:782
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:849
 msgid "Tracking (opens & clicks) should be enabled in your workspace settings to use this feature"
 msgstr "この機能を使用するには、ワークスペース設定でトラッキング（開封＆クリック）を有効にする必要があります"
 
@@ -15302,7 +15399,7 @@ msgstr "トライアル"
 
 #: src/components/automations/AddNodeButton.tsx:76
 #: src/components/automations/AutomationCard.tsx:294
-#: src/components/automations/AutomationsTable.tsx:312
+#: src/components/automations/AutomationsTable.tsx:319
 #: src/components/automations/nodes/StatNode.tsx:82
 #: src/components/automations/nodes/TriggerNode.tsx:60
 msgid "Trigger"
@@ -15316,7 +15413,7 @@ msgstr "トリガーイベント"
 msgid "Trigger on specific field changes"
 msgstr "特定のフィールド変更でトリガー"
 
-#: src/pages/BroadcastsPage.tsx:1898
+#: src/pages/BroadcastsPage.tsx:1903
 msgid "Try adjusting your search or status filter"
 msgstr "検索条件やステータスフィルターを調整してみてください"
 
@@ -15333,7 +15430,7 @@ msgstr "変換"
 msgid "Turn Into"
 msgstr "変換"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:649
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:716
 msgid "Turn off for notices every member must receive, such as security or legal notices: the list's unsubscribed contacts receive it too, and its emails carry no List-Unsubscribe header, so mail clients show no Unsubscribe button. The unsubscribe link in your template is not affected."
 msgstr "セキュリティや法的なお知らせなど、全メンバーに届ける必要がある通知ではオフにしてください。リストの購読解除済みの連絡先にも送信され、メールには List-Unsubscribe ヘッダーが付かないため、メールクライアントに購読解除ボタンは表示されません。テンプレート内の購読解除リンクには影響しません。"
 
@@ -15439,8 +15536,8 @@ msgstr "ユニーククリックは、リンクごとに各受信者を1回だ�
 #: src/components/contacts/TrackingConsent.tsx:49
 #: src/components/timeline/ContactTimeline.tsx:1033
 #: src/components/web_analytics/LiveSessionMap.tsx:49
-#: src/pages/BroadcastsPage.tsx:1331
-#: src/pages/BroadcastsPage.tsx:1342
+#: src/pages/BroadcastsPage.tsx:1336
+#: src/pages/BroadcastsPage.tsx:1347
 msgid "Unknown"
 msgstr "不明"
 
@@ -15456,7 +15553,7 @@ msgstr "不明なエラー"
 
 #: src/components/automations/nodes/AddToListNode.tsx:57
 #: src/components/automations/nodes/RemoveFromListNode.tsx:54
-#: src/pages/BroadcastsPage.tsx:1195
+#: src/pages/BroadcastsPage.tsx:1200
 msgid "Unknown list"
 msgstr "不明なリスト"
 
@@ -15468,7 +15565,7 @@ msgstr "不明なリスト"
 msgid "Unknown page"
 msgstr "不明なページ"
 
-#: src/pages/BroadcastsPage.tsx:1183
+#: src/pages/BroadcastsPage.tsx:1188
 msgid "Unknown segment"
 msgstr "不明なセグメント"
 
@@ -15494,7 +15591,7 @@ msgstr "投稿を非公開"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:155
 #: src/components/blog/PostDrawer.tsx:557
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:269
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:336
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:153
 msgid "Unsaved changes"
 msgstr "未保存の変更"
@@ -15562,7 +15659,7 @@ msgstr "リストから購読解除済み"
 msgid "Unsubscribes"
 msgstr "購読解除"
 
-#: src/pages/BroadcastsPage.tsx:922
+#: src/pages/BroadcastsPage.tsx:927
 msgid "Untitled"
 msgstr "無題"
 
@@ -15604,7 +15701,7 @@ msgid "updated"
 msgstr "更新済み"
 
 #: src/components/automations/AutomationCard.tsx:310
-#: src/components/automations/AutomationsTable.tsx:386
+#: src/components/automations/AutomationsTable.tsx:393
 #: src/components/automations/config/TriggerConfigForm.tsx:69
 #: src/components/blog/PostsTable.tsx:290
 msgid "Updated"
@@ -15761,7 +15858,7 @@ msgstr "このテーマを使用"
 msgid "Use TLS"
 msgstr "TLSを使用"
 
-#: src/components/automations/config/EmailConfigForm.tsx:137
+#: src/components/automations/config/EmailConfigForm.tsx:156
 msgid "Use workspace default"
 msgstr "ワークスペースのデフォルトを使用"
 
@@ -15823,7 +15920,7 @@ msgstr "UTM"
 msgid "UTM campaign"
 msgstr "UTMキャンペーン"
 
-#: src/pages/BroadcastsPage.tsx:1280
+#: src/pages/BroadcastsPage.tsx:1285
 msgid "UTM Campaign"
 msgstr "UTMキャンペーン"
 
@@ -15835,7 +15932,7 @@ msgstr "UTMキャンペーン"
 msgid "UTM content"
 msgstr "UTMコンテンツ"
 
-#: src/pages/BroadcastsPage.tsx:1292
+#: src/pages/BroadcastsPage.tsx:1297
 msgid "UTM Content"
 msgstr "UTMコンテンツ"
 
@@ -15843,7 +15940,7 @@ msgstr "UTMコンテンツ"
 msgid "UTM medium"
 msgstr "UTMメディア"
 
-#: src/pages/BroadcastsPage.tsx:1274
+#: src/pages/BroadcastsPage.tsx:1279
 msgid "UTM Medium"
 msgstr "UTMメディア"
 
@@ -15851,11 +15948,11 @@ msgstr "UTMメディア"
 msgid "UTM source"
 msgstr "UTMソース"
 
-#: src/pages/BroadcastsPage.tsx:1268
+#: src/pages/BroadcastsPage.tsx:1273
 msgid "UTM Source"
 msgstr "UTMソース"
 
-#: src/pages/BroadcastsPage.tsx:1286
+#: src/pages/BroadcastsPage.tsx:1291
 msgid "UTM Term"
 msgstr "UTMタグ"
 
@@ -15891,8 +15988,8 @@ msgstr "値:"
 msgid "Variant name"
 msgstr "バリアント名"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:815
-#: src/pages/BroadcastsPage.tsx:904
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:882
+#: src/pages/BroadcastsPage.tsx:909
 msgid "Variations"
 msgstr "バリエーション"
 
@@ -16052,7 +16149,7 @@ msgstr "ウェブサイトのファビコンを自動検出して使用します
 #: src/components/settings/WebAnalyticsSettings.tsx:291
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:370
 #: src/layouts/WorkspaceLayout.tsx:295
-#: src/pages/BroadcastsPage.tsx:1265
+#: src/pages/BroadcastsPage.tsx:1270
 #: src/pages/WebAnalyticsPage.tsx:94
 #: src/services/api/errors.ts:92
 msgid "Web Analytics"
@@ -16204,6 +16301,10 @@ msgstr "週次"
 msgid "Weight"
 msgstr "太さ"
 
+#: src/components/senders/SenderControl.tsx:149
+msgid "Weight of {label}"
+msgstr "{label} の重み"
+
 #: src/pages/TemplatesPage.tsx:165
 msgid "Welcome"
 msgstr "ようこそ"
@@ -16329,19 +16430,19 @@ msgstr "行 {0} から再開します"
 msgid "Window size"
 msgstr "ウィンドウのサイズ"
 
-#: src/pages/BroadcastsPage.tsx:1339
+#: src/pages/BroadcastsPage.tsx:1344
 msgid "Winner"
 msgstr "優勝"
 
-#: src/pages/BroadcastsPage.tsx:301
+#: src/pages/BroadcastsPage.tsx:306
 msgid "Winner Selected"
 msgstr "勝者が選択されました"
 
-#: src/pages/BroadcastsPage.tsx:503
+#: src/pages/BroadcastsPage.tsx:508
 msgid "Winner selected successfully! The broadcast will be sent to remaining recipients."
 msgstr "優勝者が正常に選択されました！ブロードキャストは残りの受信者に送信されます。"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:53
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:56
 msgid "Winning metric"
 msgstr "勝利指標"
 
@@ -16503,8 +16604,8 @@ msgstr "年次"
 #: src/components/blog/PostDrawer.tsx:559
 #: src/components/blog/PostsTable.tsx:318
 #: src/components/broadcasts/HeadersEditor.tsx:65
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:271
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:886
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:338
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:943
 #: src/components/contacts/ContactUpsertDrawer.tsx:572
 #: src/components/contacts/SegmentsFilter.tsx:149
 #: src/components/contacts/SegmentsFilter.tsx:164
@@ -16536,12 +16637,12 @@ msgid "Yes"
 msgstr "はい"
 
 #: src/components/automations/AutomationCard.tsx:212
-#: src/components/automations/AutomationsTable.tsx:224
+#: src/components/automations/AutomationsTable.tsx:231
 msgid "Yes, activate"
 msgstr "はい、有効化"
 
 #: src/components/web_analytics/filters/BackfillStatus.tsx:83
-#: src/pages/BroadcastsPage.tsx:805
+#: src/pages/BroadcastsPage.tsx:810
 msgid "Yes, cancel"
 msgstr "はい、キャンセルします"
 
@@ -16550,7 +16651,7 @@ msgid "Yes, clear it"
 msgstr "はい、クリア"
 
 #: src/components/automations/AutomationCard.tsx:155
-#: src/components/automations/AutomationsTable.tsx:255
+#: src/components/automations/AutomationsTable.tsx:262
 msgid "Yes, delete"
 msgstr "はい、削除"
 
@@ -16560,20 +16661,20 @@ msgid "Yes, Delete"
 msgstr "はい、削除"
 
 #: src/components/automations/AutomationCard.tsx:236
-#: src/components/automations/AutomationsTable.tsx:238
-#: src/pages/BroadcastsPage.tsx:757
+#: src/components/automations/AutomationsTable.tsx:245
+#: src/pages/BroadcastsPage.tsx:762
 msgid "Yes, pause"
 msgstr "はい、一時停止"
 
-#: src/pages/BroadcastsPage.tsx:779
+#: src/pages/BroadcastsPage.tsx:784
 msgid "Yes, resume"
 msgstr "はい、再開"
 
-#: src/pages/BroadcastsPage.tsx:733
+#: src/pages/BroadcastsPage.tsx:738
 msgid "Yes, retry"
 msgstr "はい、再送します"
 
-#: src/pages/BroadcastsPage.tsx:1123
+#: src/pages/BroadcastsPage.tsx:1128
 msgid "Yes, Select Winner"
 msgstr "はい、優勝者を選択"
 
@@ -16594,7 +16695,7 @@ msgid "You do not have write access to {resource}."
 msgstr "{resource}への書き込みアクセス権がありません。"
 
 #: src/components/broadcasts/SendOrScheduleModal.tsx:177
-#: src/pages/BroadcastsPage.tsx:1828
+#: src/pages/BroadcastsPage.tsx:1833
 msgid "You don't have a marketing email provider configured. Please set up an email provider in your workspace settings to send broadcasts."
 msgstr "マーケティングメールプロバイダーが設定されていません。ブロードキャストを送信するには、ワークスペース設定でメールプロバイダーを設定してください。"
 
@@ -16604,7 +16705,7 @@ msgstr "マーケティングメールプロバイダーが設定されていま
 msgid "You don't have permission to manage custom fields"
 msgstr "カスタムフィールドを管理する権限がありません"
 
-#: src/pages/BroadcastsPage.tsx:176
+#: src/pages/BroadcastsPage.tsx:181
 msgid "You don't have read permission for templates"
 msgstr "テンプレートの読み取り権限がありません"
 
@@ -16612,20 +16713,20 @@ msgstr "テンプレートの読み取り権限がありません"
 #: src/components/automations/AutomationCard.tsx:175
 #: src/components/automations/AutomationCard.tsx:204
 #: src/components/automations/AutomationCard.tsx:228
-#: src/components/automations/AutomationsTable.tsx:206
+#: src/components/automations/AutomationsTable.tsx:213
 msgid "You don't have write permission for automations"
 msgstr "オートメーションの書き込み権限がありません"
 
-#: src/pages/BroadcastsPage.tsx:696
-#: src/pages/BroadcastsPage.tsx:725
-#: src/pages/BroadcastsPage.tsx:749
-#: src/pages/BroadcastsPage.tsx:771
-#: src/pages/BroadcastsPage.tsx:797
-#: src/pages/BroadcastsPage.tsx:820
-#: src/pages/BroadcastsPage.tsx:836
-#: src/pages/BroadcastsPage.tsx:1115
-#: src/pages/BroadcastsPage.tsx:1727
-#: src/pages/BroadcastsPage.tsx:1915
+#: src/pages/BroadcastsPage.tsx:701
+#: src/pages/BroadcastsPage.tsx:730
+#: src/pages/BroadcastsPage.tsx:754
+#: src/pages/BroadcastsPage.tsx:776
+#: src/pages/BroadcastsPage.tsx:802
+#: src/pages/BroadcastsPage.tsx:825
+#: src/pages/BroadcastsPage.tsx:841
+#: src/pages/BroadcastsPage.tsx:1120
+#: src/pages/BroadcastsPage.tsx:1732
+#: src/pages/BroadcastsPage.tsx:1920
 msgid "You don't have write permission for broadcasts"
 msgstr "ブロードキャストの書き込み権限がありません"
 
@@ -16650,7 +16751,7 @@ msgstr "リストの書き込み権限がありません"
 msgid "You don't have write permission for templates"
 msgstr "テンプレートの書き込み権限がありません"
 
-#: src/pages/BroadcastsPage.tsx:174
+#: src/pages/BroadcastsPage.tsx:179
 #: src/pages/TransactionalNotificationsPage.tsx:479
 #: src/pages/TransactionalNotificationsPage.tsx:567
 msgid "You don't have write permission for transactional notifications"
@@ -16661,7 +16762,7 @@ msgid "You have unsaved changes"
 msgstr "保存されていない変更があります"
 
 #: src/components/blog/PostDrawer.tsx:558
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:270
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:337
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:154
 msgid "You have unsaved changes. Are you sure you want to close this drawer?"
 msgstr "未保存の変更があります。このドロワーを閉じてもよろしいですか？"
@@ -16735,7 +16836,7 @@ msgstr ""
 msgid "Your web analytics settings have not been saved. Leaving this page discards them."
 msgstr "Webアナリティクス設定は保存されていません。このページを離れると破棄されます。"
 
-#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:666
+#: src/components/broadcasts/UpsertBroadcastDrawer.tsx:733
 msgid "Your website or company name"
 msgstr "ウェブサイトまたは会社名"
 

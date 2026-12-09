@@ -36,7 +36,10 @@ import type { List } from '../../services/api/list'
 import { DataFeedSettings } from './DataFeedSettings'
 import type { GlobalFeedSettings, RecipientFeedSettings } from '../../services/api/broadcast'
 import { getEmailTrackingPolicy, TRACKING_DOCS_URL } from '../../lib/emailTracking'
-import { marketingSenderOptionGroups } from '../../utils/marketingSenders'
+import { marketingSenderOptionGroups, type SenderSelectOption } from '../../utils/marketingSenders'
+import type { SenderPool } from '../../services/api/senderPool'
+import { SenderControl } from '../senders/SenderControl'
+import { useSenderPoolValidationMessage } from '../../hooks/useSenderPool'
 
 // Custom component to handle A/B testing configuration
 const ABTestingConfig = ({ form }: { form: ReturnType<typeof Form.useForm>[0] }) => {
@@ -71,6 +74,74 @@ const ABTestingConfig = ({ form }: { form: ReturnType<typeof Form.useForm>[0] })
         </Form.Item>
       </Col>
     </Row>
+  )
+}
+
+// A form control that shows nothing: it registers a value with the form, so that
+// validateFields hands it to onFinish, while a control elsewhere edits it.
+const FieldRegistration = (_props: { value?: unknown; onChange?: unknown }) => null
+
+interface VariationSenderFieldProps {
+  // Where the variation's fields are, as the Form.Items around it name them (relative to a
+  // Form.List when inside one) and as the form as a whole does
+  namePrefix: (string | number)[]
+  valuePrefix: (string | number)[]
+  label: string
+  oneSenderOptions: SenderSelectOption[]
+  poolSenderOptions: SenderSelectOption[]
+  onEdit: () => void
+}
+
+// The sender of a variation: one sender or a pool of senders, both held by the form as the
+// variation's `sender_id` and `sender_pool` (never both: a pool takes precedence on the
+// server). The control edits the two together, so they are written to the form directly,
+// and registered through fields of their own. The pool field carries the rule that blocks
+// the save while the pool is not one the server accepts.
+function VariationSenderField({
+  namePrefix,
+  valuePrefix,
+  label,
+  oneSenderOptions,
+  poolSenderOptions,
+  onEdit
+}: VariationSenderFieldProps) {
+  const form = Form.useFormInstance()
+  const senderId = Form.useWatch([...valuePrefix, 'sender_id'], form) as string | undefined
+  const senderPool = Form.useWatch([...valuePrefix, 'sender_pool'], form) as SenderPool | undefined
+  const poolMessage = useSenderPoolValidationMessage()
+
+  return (
+    <>
+      <Form.Item name={[...namePrefix, 'sender_id']} noStyle>
+        <FieldRegistration />
+      </Form.Item>
+      <Form.Item
+        name={[...namePrefix, 'sender_pool']}
+        noStyle
+        rules={[
+          {
+            validator: (_, pool?: SenderPool) => {
+              const message = poolMessage(pool)
+              return message ? Promise.reject(new Error(message)) : Promise.resolve()
+            }
+          }
+        ]}
+      >
+        <FieldRegistration />
+      </Form.Item>
+      <Form.Item label={label}>
+        <SenderControl
+          value={{ sender_id: senderId, sender_pool: senderPool }}
+          onChange={(next) => {
+            form.setFieldValue([...valuePrefix, 'sender_id'], next.sender_id)
+            form.setFieldValue([...valuePrefix, 'sender_pool'], next.sender_pool)
+            onEdit()
+          }}
+          oneSenderOptions={oneSenderOptions}
+          poolSenderOptions={poolSenderOptions}
+        />
+      </Form.Item>
+    </>
   )
 }
 
@@ -123,21 +194,17 @@ export function UpsertBroadcastDrawer({
 
   // A variation may send from one of the senders a marketing send can use — any
   // email integration whose kind may serve marketing, grouped by integration — in
-  // place of the sender its template names. The empty value is "no override": the
+  // place of the sender its template names, or spread its recipients over several of
+  // them in a pool. The empty value of the single picker is "no override": the
   // template's sender is used.
-  const senderOptions = useMemo(
-    () => [
-      { value: '', label: t`Template sender` },
-      ...marketingSenderOptionGroups(workspace, (sender) => `${sender.name} <${sender.email}>`)
-    ],
-    [workspace, t]
+  const poolSenderOptions = useMemo(
+    () => marketingSenderOptionGroups(workspace, (sender) => `${sender.name} <${sender.email}>`),
+    [workspace]
   )
-  // The form keeps "no override" as an absent sender_id, so it is not sent at all; the select
-  // shows it as the "Template sender" option.
-  const senderFieldProps = {
-    normalize: (value?: string) => value || undefined,
-    getValueProps: (value?: string) => ({ value: value ?? '' })
-  }
+  const senderOptions = useMemo(
+    () => [{ value: '', label: t`Template sender` }, ...poolSenderOptions],
+    [poolSenderOptions, t]
+  )
 
   // Update utm_campaign when campaign name changes
   useEffect(() => {
@@ -821,7 +888,7 @@ export function UpsertBroadcastDrawer({
                                     {fields.map((field, index) => (
                                       <div key={field.key} className="">
                                         <Row gutter={24}>
-                                          <Col span={12}>
+                                          <Col span={fields.length > 1 ? 22 : 24}>
                                             <Form.Item
                                               key={`template-${field.key}`}
                                               name={[field.name, 'template_id']}
@@ -863,16 +930,6 @@ export function UpsertBroadcastDrawer({
                                               />
                                             </Form.Item>
                                           </Col>
-                                          <Col span={10}>
-                                            <Form.Item
-                                              key={`sender-${field.key}`}
-                                              name={[field.name, 'sender_id']}
-                                              label={t`Sender ${index + 1}`}
-                                              {...senderFieldProps}
-                                            >
-                                              <Select options={senderOptions} />
-                                            </Form.Item>
-                                          </Col>
                                           {fields.length > 1 && (
                                             <Col
                                               span={2}
@@ -896,6 +953,16 @@ export function UpsertBroadcastDrawer({
                                             </Col>
                                           )}
                                         </Row>
+                                        {/* The sender has a row to itself: a pool of senders needs the width */}
+                                        <VariationSenderField
+                                          key={`sender-${field.key}`}
+                                          namePrefix={[field.name]}
+                                          valuePrefix={['test_settings', 'variations', field.name]}
+                                          label={t`Sender ${index + 1}`}
+                                          oneSenderOptions={senderOptions}
+                                          poolSenderOptions={poolSenderOptions}
+                                          onEdit={() => setFormTouched(true)}
+                                        />
                                       </div>
                                     ))}
 
@@ -925,7 +992,7 @@ export function UpsertBroadcastDrawer({
                         return (
                           <div>
                             <Row gutter={24}>
-                              <Col span={12}>
+                              <Col span={24}>
                                 <Form.Item
                                   name={['test_settings', 'variations', 0, 'template_id']}
                                   label={t`Template`}
@@ -938,14 +1005,15 @@ export function UpsertBroadcastDrawer({
                                   />
                                 </Form.Item>
                               </Col>
-                              <Col span={12}>
-                                <Form.Item
-                                  name={['test_settings', 'variations', 0, 'sender_id']}
+                              <Col span={24}>
+                                <VariationSenderField
+                                  namePrefix={['test_settings', 'variations', 0]}
+                                  valuePrefix={['test_settings', 'variations', 0]}
                                   label={t`Sender`}
-                                  {...senderFieldProps}
-                                >
-                                  <Select options={senderOptions} />
-                                </Form.Item>
+                                  oneSenderOptions={senderOptions}
+                                  poolSenderOptions={poolSenderOptions}
+                                  onEdit={() => setFormTouched(true)}
+                                />
                               </Col>
                             </Row>
                           </div>

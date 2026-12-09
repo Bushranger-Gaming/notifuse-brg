@@ -107,10 +107,13 @@ func (b *BroadcastTestSettings) Scan(value interface{}) error {
 
 // BroadcastVariation represents a single variation in an A/B test
 type BroadcastVariation struct {
-	VariationName string            `json:"variation_name"`
-	TemplateID    string            `json:"template_id"`
-	SenderID      string            `json:"sender_id,omitempty"` // Overrides the template's sender
-	Metrics       *VariationMetrics `json:"metrics,omitempty"`
+	VariationName string `json:"variation_name"`
+	TemplateID    string `json:"template_id"`
+	SenderID      string `json:"sender_id,omitempty"` // Overrides the template's sender
+	// SenderPool spreads the recipients of this variation across several senders and takes
+	// precedence over SenderID
+	SenderPool *SenderPool       `json:"sender_pool,omitempty"`
+	Metrics    *VariationMetrics `json:"metrics,omitempty"`
 	// joined servers-side
 	Template *Template `json:"template,omitempty"`
 }
@@ -148,6 +151,35 @@ func (b *Broadcast) SenderIDForTemplate(templateID string) string {
 		}
 	}
 	return ""
+}
+
+// SenderPoolForTemplate returns the sender pool of the variation that sends templateID, or nil
+// when it has none and sends with its sender override or its template's sender.
+func (b *Broadcast) SenderPoolForTemplate(templateID string) *SenderPool {
+	if b == nil {
+		return nil
+	}
+	for _, v := range b.TestSettings.Variations {
+		if v.TemplateID == templateID {
+			return v.SenderPool
+		}
+	}
+	return nil
+}
+
+// validateVariationPools checks the shape of the sender pool of each submitted variation that has
+// one. Whether the pool's senders exist and can serve marketing needs the workspace, so the
+// broadcast service checks that on top (validateVariationSenders).
+func validateVariationPools(variations []BroadcastVariation) error {
+	for i, variation := range variations {
+		if variation.SenderPool == nil {
+			continue
+		}
+		if err := variation.SenderPool.Validate(); err != nil {
+			return NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))
+		}
+	}
+	return nil
 }
 
 // validateVariationTemplates checks that no two submitted variations send the same
@@ -600,6 +632,10 @@ func (r *CreateBroadcastRequest) Validate() (*Broadcast, error) {
 		return nil, err
 	}
 
+	if err := validateVariationPools(r.TestSettings.Variations); err != nil {
+		return nil, err
+	}
+
 	return broadcast, nil
 }
 
@@ -820,6 +856,9 @@ func (r *UpdateBroadcastRequest) Validate(existingBroadcast *Broadcast) (*Broadc
 	// shared template must not be blocked from an unrelated edit such as a rename.
 	if !r.testSettingsOmitted {
 		if err := validateVariationTemplates(r.TestSettings.Variations); err != nil {
+			return nil, err
+		}
+		if err := validateVariationPools(r.TestSettings.Variations); err != nil {
 			return nil, err
 		}
 	}
