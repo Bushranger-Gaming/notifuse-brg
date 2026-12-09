@@ -2536,8 +2536,8 @@ msgstr "Categories"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:75
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:549
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:551
-#: src/components/lists/ListDrawer.tsx:221
-#: src/components/lists/ListDrawer.tsx:223
+#: src/components/lists/ListDrawer.tsx:226
+#: src/components/lists/ListDrawer.tsx:228
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:893
 #: src/pages/AutomationsPage.tsx:386
@@ -2632,6 +2632,10 @@ msgstr "Canviar estat"
 #: src/components/contacts/ContactDetailsDrawer.tsx:1260
 msgid "Change Status for {0}"
 msgstr "Canviar estat per a {0}"
+
+#: src/pages/TransactionalNotificationsPage.tsx:559
+msgid "Change the search or the tags, or create a new notification"
+msgstr "Canvieu la cerca o les etiquetes, o creeu una notificació nova"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:162
 msgid "Changes"
@@ -3522,7 +3526,7 @@ msgstr "Abasta més que les plantilles: els blocs reutilitzables responen al mat
 #: src/components/blog/CategoryDrawer.tsx:114
 #: src/components/blog/PostDrawer.tsx:690
 #: src/components/file_manager/fileManager.tsx:1029
-#: src/components/lists/ListDrawer.tsx:181
+#: src/components/lists/ListDrawer.tsx:186
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:109
 msgid "Create"
 msgstr "Crear"
@@ -3622,7 +3626,7 @@ msgstr "Crear difusió"
 msgid "Create First Theme"
 msgstr "Crear primer tema"
 
-#: src/components/lists/ListDrawer.tsx:165
+#: src/components/lists/ListDrawer.tsx:170
 msgid "Create List"
 msgstr "Crear llista"
 
@@ -3643,7 +3647,7 @@ msgstr "Crear nova categoria"
 msgid "Create new folder"
 msgstr "Crear nova carpeta"
 
-#: src/components/lists/ListDrawer.tsx:168
+#: src/components/lists/ListDrawer.tsx:173
 msgid "Create New List"
 msgstr "Crear nova llista"
 
@@ -3666,8 +3670,8 @@ msgid "Create New Theme - {0}"
 msgstr "Crear nou tema - {0}"
 
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:200
-#: src/pages/TransactionalNotificationsPage.tsx:469
-#: src/pages/TransactionalNotificationsPage.tsx:553
+#: src/pages/TransactionalNotificationsPage.tsx:486
+#: src/pages/TransactionalNotificationsPage.tsx:574
 msgid "Create Notification"
 msgstr "Crear notificació"
 
@@ -3721,7 +3725,7 @@ msgstr "Creeu la vostra primera categoria"
 msgid "Create your first list to get started"
 msgstr "Creeu la vostra primera llista per començar"
 
-#: src/pages/TransactionalNotificationsPage.tsx:540
+#: src/pages/TransactionalNotificationsPage.tsx:560
 msgid "Create your first notification to get started"
 msgstr "Creeu la vostra primera notificació per començar"
 
@@ -4599,7 +4603,7 @@ msgstr "Descriviu aquesta imatge..."
 
 #: src/components/automations/NodeConfigPanel.tsx:206
 #: src/components/blog/CategoryDrawer.tsx:155
-#: src/components/lists/ListDrawer.tsx:217
+#: src/components/lists/ListDrawer.tsx:222
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:333
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:193
 #: src/pages/ListsPage.tsx:504
@@ -4812,11 +4816,11 @@ msgstr "De punts"
 msgid "Double"
 msgstr "Doble"
 
-#: src/components/lists/ListDrawer.tsx:252
+#: src/components/lists/ListDrawer.tsx:257
 msgid "Double Opt-in"
 msgstr "Doble opt-in"
 
-#: src/components/lists/ListDrawer.tsx:273
+#: src/components/lists/ListDrawer.tsx:278
 #: src/pages/ListsPage.tsx:518
 msgid "Double Opt-in Template"
 msgstr "Plantilla de doble opt-in"
@@ -5082,8 +5086,8 @@ msgstr "Editar contingut HTML"
 msgid "Edit Liquid Content"
 msgstr "Editar contingut Liquid"
 
-#: src/components/lists/ListDrawer.tsx:165
-#: src/components/lists/ListDrawer.tsx:168
+#: src/components/lists/ListDrawer.tsx:170
+#: src/components/lists/ListDrawer.tsx:173
 #: src/pages/ListsPage.tsx:458
 msgid "Edit List"
 msgstr "Editar llista"
@@ -5501,7 +5505,7 @@ msgstr "Introduïu un nom per a aquesta integració"
 msgid "Enter a name for your workspace"
 msgstr "Introduïu un nom per al vostre espai de treball"
 
-#: src/components/lists/ListDrawer.tsx:214
+#: src/components/lists/ListDrawer.tsx:219
 msgid "Enter a unique alphanumeric ID"
 msgstr "Introduïu un ID alfanumèric únic"
 
@@ -5605,7 +5609,7 @@ msgstr "Introduïu JSON..."
 msgid "Enter link URL or {{ url }}"
 msgstr "Introduïu URL de l'enllaç o {{ url }}"
 
-#: src/components/lists/ListDrawer.tsx:218
+#: src/components/lists/ListDrawer.tsx:223
 msgid "Enter list description"
 msgstr "Introduïu descripció de la llista"
 
@@ -5613,7 +5617,7 @@ msgstr "Introduïu descripció de la llista"
 msgid "Enter list ID to confirm"
 msgstr "Introduïu l'ID de la llista per confirmar"
 
-#: src/components/lists/ListDrawer.tsx:202
+#: src/components/lists/ListDrawer.tsx:207
 msgid "Enter list name"
 msgstr "Introduïu el nom de la llista"
 
@@ -5712,7 +5716,7 @@ msgstr "Error en carregar les automatitzacions"
 #: src/components/messages/MessageHistoryTab.tsx:590
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:497
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:448
-#: src/pages/TransactionalNotificationsPage.tsx:435
+#: src/pages/TransactionalNotificationsPage.tsx:452
 msgid "Error loading data"
 msgstr "Error en carregar les dades"
 
@@ -6119,7 +6123,7 @@ msgstr "No s'ha pogut eliminar la invitació"
 msgid "Failed to delete list"
 msgstr "No s'ha pogut eliminar la llista"
 
-#: src/pages/TransactionalNotificationsPage.tsx:418
+#: src/pages/TransactionalNotificationsPage.tsx:435
 msgid "Failed to delete notification"
 msgstr "No s'ha pogut eliminar la notificació"
 
@@ -7314,11 +7318,11 @@ msgstr "ID per a API:"
 msgid "ID is automatically generated but can be modified if needed"
 msgstr "L'ID es genera automàticament però es pot modificar si cal"
 
-#: src/components/lists/ListDrawer.tsx:210
+#: src/components/lists/ListDrawer.tsx:215
 msgid "ID must be alphanumeric"
 msgstr "L'ID ha de ser alfanumèric"
 
-#: src/components/lists/ListDrawer.tsx:211
+#: src/components/lists/ListDrawer.tsx:216
 msgid "ID must be less than 32 characters"
 msgstr "L'ID ha de tenir menys de 32 caràcters"
 
@@ -8223,7 +8227,7 @@ msgstr "Llistar totes les llistes i la seva configuració, inclosos el doble opt
 msgid "List everything one contact is subscribed to (also needs Contacts read)"
 msgstr "Llistar tot allò a què està subscrit un contacte (també necessita lectura de Contactes)"
 
-#: src/components/lists/ListDrawer.tsx:207
+#: src/components/lists/ListDrawer.tsx:212
 #: src/components/messages/MessageHistoryTab.tsx:225
 msgid "List ID"
 msgstr "ID de llista"
@@ -8423,7 +8427,7 @@ msgstr ""
 #: src/pages/ListsPage.tsx:322
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:223
-#: src/pages/TransactionalNotificationsPage.tsx:445
+#: src/pages/TransactionalNotificationsPage.tsx:462
 msgid "Loading..."
 msgstr "Carregant..."
 
@@ -8934,7 +8938,7 @@ msgstr "N/D"
 #: src/components/blog/AuthorsTable.tsx:143
 #: src/components/blog/CategoryDrawer.tsx:130
 #: src/components/file_manager/fileManager.tsx:868
-#: src/components/lists/ListDrawer.tsx:196
+#: src/components/lists/ListDrawer.tsx:201
 #: src/components/segment/button_upsert.tsx:442
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:125
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:154
@@ -8964,7 +8968,7 @@ msgid "Name is required"
 msgstr "El nom és obligatori"
 
 #: src/components/blog/CategoryDrawer.tsx:133
-#: src/components/lists/ListDrawer.tsx:199
+#: src/components/lists/ListDrawer.tsx:204
 msgid "Name must be less than 255 characters"
 msgstr "El nom ha de tenir menys de 255 caràcters"
 
@@ -9352,6 +9356,10 @@ msgstr "No hi ha nodes a aquesta automatització"
 msgid "No notes"
 msgstr "Sense notes"
 
+#: src/pages/TransactionalNotificationsPage.tsx:555
+msgid "No notifications match these filters"
+msgstr "Cap notificació coincideix amb aquests filtres"
+
 #: src/pages/SignInPage.tsx:97
 #~ msgid "No Notifuse account is linked to that identity. Ask an administrator to invite you first."
 #~ msgstr "No hi ha cap compte de Notifuse vinculat a aquesta identitat. Demaneu a un administrador que us convidi primer."
@@ -9483,7 +9491,7 @@ msgstr "No s'han trobat esdeveniments de cronologia per a aquest contacte"
 msgid "No traffic in the last 24 hours"
 msgstr "No hi ha trànsit en les darreres 24 hores"
 
-#: src/pages/TransactionalNotificationsPage.tsx:538
+#: src/pages/TransactionalNotificationsPage.tsx:555
 msgid "No transactional notifications found"
 msgstr "No s'han trobat notificacions transaccionals"
 
@@ -10350,11 +10358,11 @@ msgstr "Si us plau, introduïu una etiqueta personalitzada"
 msgid "Please enter a label for this connection"
 msgstr "Si us plau, introduïu una etiqueta per a aquesta connexió"
 
-#: src/components/lists/ListDrawer.tsx:209
+#: src/components/lists/ListDrawer.tsx:214
 msgid "Please enter a list ID"
 msgstr "Si us plau, introduïu un ID de llista"
 
-#: src/components/lists/ListDrawer.tsx:198
+#: src/components/lists/ListDrawer.tsx:203
 msgid "Please enter a list name"
 msgstr "Si us plau, introduïu un nom de llista"
 
@@ -10531,7 +10539,7 @@ msgstr "Si us plau, seleccioneu un estat"
 msgid "Please select a template"
 msgstr "Si us plau, seleccioneu una plantilla"
 
-#: src/components/lists/ListDrawer.tsx:275
+#: src/components/lists/ListDrawer.tsx:280
 msgid "Please select a template for double opt-in"
 msgstr "Si us plau, seleccioneu una plantilla per al doble opt-in"
 
@@ -10889,13 +10897,13 @@ msgstr "Nom de la propietat"
 msgid "Provider"
 msgstr "Proveïdor"
 
-#: src/components/lists/ListDrawer.tsx:237
+#: src/components/lists/ListDrawer.tsx:242
 #: src/pages/ListsPage.tsx:398
 #: src/pages/ListsPage.tsx:508
 msgid "Public"
 msgstr "Públic"
 
-#: src/components/lists/ListDrawer.tsx:238
+#: src/components/lists/ListDrawer.tsx:243
 msgid "Public lists are visible in the Notification Center for users to subscribe to"
 msgstr "Les llistes públiques són visibles al Centre de notificacions perquè els usuaris s'hi subscriguin"
 
@@ -11887,7 +11895,7 @@ msgstr "Mode de caixa de proves"
 #: src/components/email_builder/ui/BlockToolbar.tsx:209
 #: src/components/email_builder/ui/StringPopoverInput.tsx:100
 #: src/components/file_manager/buttonSettings.tsx:312
-#: src/components/lists/ListDrawer.tsx:181
+#: src/components/lists/ListDrawer.tsx:186
 #: src/components/settings/CustomFieldsConfiguration.tsx:293
 #: src/components/settings/Integrations.tsx:2565
 #: src/components/settings/Integrations.tsx:2696
@@ -12017,9 +12025,10 @@ msgid "Search automations"
 msgstr "Cerca automatitzacions"
 
 #: src/pages/BroadcastsPage.tsx:1810
-msgid "Search by name"
-msgstr "Cercar per nom"
+#~ msgid "Search by name"
+#~ msgstr "Cercar per nom"
 
+#: src/pages/BroadcastsPage.tsx:1810
 #: src/pages/TemplatesPage.tsx:479
 msgid "Search by name or subject"
 msgstr "Cerca per nom o assumpte"
@@ -12037,7 +12046,7 @@ msgstr "Indexació de motors de cerca"
 msgid "Search lists"
 msgstr "Cerca llistes"
 
-#: src/pages/TransactionalNotificationsPage.tsx:485
+#: src/pages/TransactionalNotificationsPage.tsx:502
 msgid "Search notifications"
 msgstr "Cerca notificacions"
 
@@ -12300,7 +12309,7 @@ msgstr "Seleccionar categoria"
 msgid "Select columns"
 msgstr "Seleccionar columnes"
 
-#: src/components/lists/ListDrawer.tsx:281
+#: src/components/lists/ListDrawer.tsx:286
 msgid "Select confirmation email template"
 msgstr "Seleccionar plantilla de correu de confirmació"
 
@@ -13584,8 +13593,8 @@ msgstr "Taula de continguts"
 #: src/components/automations/UpsertAutomationDrawer.tsx:235
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:558
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:561
-#: src/components/lists/ListDrawer.tsx:229
-#: src/components/lists/ListDrawer.tsx:230
+#: src/components/lists/ListDrawer.tsx:234
+#: src/components/lists/ListDrawer.tsx:235
 #: src/components/templates/CreateTemplateDrawer.tsx:935
 #: src/components/templates/CreateTemplateDrawer.tsx:940
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:342
@@ -13596,7 +13605,7 @@ msgstr "Taula de continguts"
 #: src/pages/BroadcastsPage.tsx:1783
 #: src/pages/ListsPage.tsx:381
 #: src/pages/TemplatesPage.tsx:466
-#: src/pages/TransactionalNotificationsPage.tsx:494
+#: src/pages/TransactionalNotificationsPage.tsx:511
 msgid "Tags"
 msgstr "Etiquetes"
 
@@ -14935,11 +14944,11 @@ msgstr "ID transaccional"
 msgid "Transactional notification definitions and every path that actually sends an email through the workspace's provider credentials."
 msgstr "Definicions de notificacions transaccionals i tots els camins que realment envien un correu amb les credencials de proveïdor de l'espai de treball."
 
-#: src/pages/TransactionalNotificationsPage.tsx:412
+#: src/pages/TransactionalNotificationsPage.tsx:429
 msgid "Transactional notification deleted successfully"
 msgstr "Notificació transaccional eliminada correctament"
 
-#: src/pages/TransactionalNotificationsPage.tsx:451
+#: src/pages/TransactionalNotificationsPage.tsx:468
 msgid "Transactional Notifications"
 msgstr "Notificacions transaccionals"
 
@@ -15908,7 +15917,7 @@ msgstr "Activat, els enllaços dels emails passen per una redirecció que regist
 #~ msgid "When enabled, links in the email will be tracked for opens and clicks"
 #~ msgstr "Quan està habilitat, els enllaços del correu es rastrejaran per obertures i clics"
 
-#: src/components/lists/ListDrawer.tsx:253
+#: src/components/lists/ListDrawer.tsx:258
 msgid "When enabled, subscribers must confirm their subscription via email before being added to the list"
 msgstr "Quan està habilitat, els subscriptors han de confirmar la seva subscripció per correu abans de ser afegits a la llista"
 
@@ -16300,8 +16309,8 @@ msgid "You don't have write permission for templates"
 msgstr "No teniu permís d'escriptura per a plantilles"
 
 #: src/pages/BroadcastsPage.tsx:174
-#: src/pages/TransactionalNotificationsPage.tsx:462
-#: src/pages/TransactionalNotificationsPage.tsx:546
+#: src/pages/TransactionalNotificationsPage.tsx:479
+#: src/pages/TransactionalNotificationsPage.tsx:567
 msgid "You don't have write permission for transactional notifications"
 msgstr "No teniu permís d'escriptura per a notificacions transaccionals"
 

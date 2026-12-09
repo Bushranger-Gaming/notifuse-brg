@@ -2536,8 +2536,8 @@ msgstr "カテゴリ"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:75
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:549
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:551
-#: src/components/lists/ListDrawer.tsx:221
-#: src/components/lists/ListDrawer.tsx:223
+#: src/components/lists/ListDrawer.tsx:226
+#: src/components/lists/ListDrawer.tsx:228
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:893
 #: src/pages/AutomationsPage.tsx:386
@@ -2632,6 +2632,10 @@ msgstr "ステータスを変更"
 #: src/components/contacts/ContactDetailsDrawer.tsx:1260
 msgid "Change Status for {0}"
 msgstr "{0}のステータスを変更"
+
+#: src/pages/TransactionalNotificationsPage.tsx:559
+msgid "Change the search or the tags, or create a new notification"
+msgstr "検索またはタグを変更するか、新しい通知を作成してください"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:162
 msgid "Changes"
@@ -3522,7 +3526,7 @@ msgstr "テンプレート以外にも及びます: 再利用可能なブロッ�
 #: src/components/blog/CategoryDrawer.tsx:114
 #: src/components/blog/PostDrawer.tsx:690
 #: src/components/file_manager/fileManager.tsx:1029
-#: src/components/lists/ListDrawer.tsx:181
+#: src/components/lists/ListDrawer.tsx:186
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:109
 msgid "Create"
 msgstr "作成"
@@ -3622,7 +3626,7 @@ msgstr "ブロードキャストを作成"
 msgid "Create First Theme"
 msgstr "最初のテーマを作成"
 
-#: src/components/lists/ListDrawer.tsx:165
+#: src/components/lists/ListDrawer.tsx:170
 msgid "Create List"
 msgstr "リストを作成"
 
@@ -3643,7 +3647,7 @@ msgstr "新規カテゴリを作成"
 msgid "Create new folder"
 msgstr "新規フォルダを作成"
 
-#: src/components/lists/ListDrawer.tsx:168
+#: src/components/lists/ListDrawer.tsx:173
 msgid "Create New List"
 msgstr "新規リストを作成"
 
@@ -3666,8 +3670,8 @@ msgid "Create New Theme - {0}"
 msgstr "新規テーマを作成 - {0}"
 
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:200
-#: src/pages/TransactionalNotificationsPage.tsx:469
-#: src/pages/TransactionalNotificationsPage.tsx:553
+#: src/pages/TransactionalNotificationsPage.tsx:486
+#: src/pages/TransactionalNotificationsPage.tsx:574
 msgid "Create Notification"
 msgstr "通知を作成"
 
@@ -3721,7 +3725,7 @@ msgstr "最初のカテゴリを作成"
 msgid "Create your first list to get started"
 msgstr "最初のリストを作成して始めましょう"
 
-#: src/pages/TransactionalNotificationsPage.tsx:540
+#: src/pages/TransactionalNotificationsPage.tsx:560
 msgid "Create your first notification to get started"
 msgstr "最初の通知を作成して始めましょう"
 
@@ -4599,7 +4603,7 @@ msgstr "この画像を説明..."
 
 #: src/components/automations/NodeConfigPanel.tsx:206
 #: src/components/blog/CategoryDrawer.tsx:155
-#: src/components/lists/ListDrawer.tsx:217
+#: src/components/lists/ListDrawer.tsx:222
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:333
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:193
 #: src/pages/ListsPage.tsx:504
@@ -4812,11 +4816,11 @@ msgstr "点線"
 msgid "Double"
 msgstr "二重線"
 
-#: src/components/lists/ListDrawer.tsx:252
+#: src/components/lists/ListDrawer.tsx:257
 msgid "Double Opt-in"
 msgstr "ダブルオプトイン"
 
-#: src/components/lists/ListDrawer.tsx:273
+#: src/components/lists/ListDrawer.tsx:278
 #: src/pages/ListsPage.tsx:518
 msgid "Double Opt-in Template"
 msgstr "ダブルオプトインテンプレート"
@@ -5082,8 +5086,8 @@ msgstr "HTMLコンテンツを編集"
 msgid "Edit Liquid Content"
 msgstr "Liquidコンテンツを編集"
 
-#: src/components/lists/ListDrawer.tsx:165
-#: src/components/lists/ListDrawer.tsx:168
+#: src/components/lists/ListDrawer.tsx:170
+#: src/components/lists/ListDrawer.tsx:173
 #: src/pages/ListsPage.tsx:458
 msgid "Edit List"
 msgstr "リストを編集"
@@ -5501,7 +5505,7 @@ msgstr "この連携の名前を入力"
 msgid "Enter a name for your workspace"
 msgstr "ワークスペース名を入力"
 
-#: src/components/lists/ListDrawer.tsx:214
+#: src/components/lists/ListDrawer.tsx:219
 msgid "Enter a unique alphanumeric ID"
 msgstr "一意の英数字IDを入力"
 
@@ -5605,7 +5609,7 @@ msgstr "JSONを入力..."
 msgid "Enter link URL or {{ url }}"
 msgstr "リンクURLまたは{{ url }}を入力"
 
-#: src/components/lists/ListDrawer.tsx:218
+#: src/components/lists/ListDrawer.tsx:223
 msgid "Enter list description"
 msgstr "リストの説明を入力"
 
@@ -5613,7 +5617,7 @@ msgstr "リストの説明を入力"
 msgid "Enter list ID to confirm"
 msgstr "確認のためリストIDを入力"
 
-#: src/components/lists/ListDrawer.tsx:202
+#: src/components/lists/ListDrawer.tsx:207
 msgid "Enter list name"
 msgstr "リスト名を入力"
 
@@ -5712,7 +5716,7 @@ msgstr "オートメーションの読み込みエラー"
 #: src/components/messages/MessageHistoryTab.tsx:590
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:497
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:448
-#: src/pages/TransactionalNotificationsPage.tsx:435
+#: src/pages/TransactionalNotificationsPage.tsx:452
 msgid "Error loading data"
 msgstr "データの読み込みエラー"
 
@@ -6119,7 +6123,7 @@ msgstr "招待の削除に失敗しました"
 msgid "Failed to delete list"
 msgstr "リストの削除に失敗しました"
 
-#: src/pages/TransactionalNotificationsPage.tsx:418
+#: src/pages/TransactionalNotificationsPage.tsx:435
 msgid "Failed to delete notification"
 msgstr "通知の削除に失敗しました"
 
@@ -7314,11 +7318,11 @@ msgstr "API用ID:"
 msgid "ID is automatically generated but can be modified if needed"
 msgstr "IDは自動生成されますが、必要に応じて変更できます"
 
-#: src/components/lists/ListDrawer.tsx:210
+#: src/components/lists/ListDrawer.tsx:215
 msgid "ID must be alphanumeric"
 msgstr "IDは英数字である必要があります"
 
-#: src/components/lists/ListDrawer.tsx:211
+#: src/components/lists/ListDrawer.tsx:216
 msgid "ID must be less than 32 characters"
 msgstr "IDは32文字未満である必要があります"
 
@@ -8223,7 +8227,7 @@ msgstr "ダブルオプトインやテンプレート設定を含め、すべて
 msgid "List everything one contact is subscribed to (also needs Contacts read)"
 msgstr "1件のコンタクトが購読しているものをすべて一覧表示する (コンタクトの読み取りも必要)"
 
-#: src/components/lists/ListDrawer.tsx:207
+#: src/components/lists/ListDrawer.tsx:212
 #: src/components/messages/MessageHistoryTab.tsx:225
 msgid "List ID"
 msgstr "リストID"
@@ -8423,7 +8427,7 @@ msgstr ""
 #: src/pages/ListsPage.tsx:322
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:223
-#: src/pages/TransactionalNotificationsPage.tsx:445
+#: src/pages/TransactionalNotificationsPage.tsx:462
 msgid "Loading..."
 msgstr "読み込み中..."
 
@@ -8934,7 +8938,7 @@ msgstr "N/A"
 #: src/components/blog/AuthorsTable.tsx:143
 #: src/components/blog/CategoryDrawer.tsx:130
 #: src/components/file_manager/fileManager.tsx:868
-#: src/components/lists/ListDrawer.tsx:196
+#: src/components/lists/ListDrawer.tsx:201
 #: src/components/segment/button_upsert.tsx:442
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:125
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:154
@@ -8964,7 +8968,7 @@ msgid "Name is required"
 msgstr "名前は必須です"
 
 #: src/components/blog/CategoryDrawer.tsx:133
-#: src/components/lists/ListDrawer.tsx:199
+#: src/components/lists/ListDrawer.tsx:204
 msgid "Name must be less than 255 characters"
 msgstr "名前は255文字未満である必要があります"
 
@@ -9352,6 +9356,10 @@ msgstr "このオートメーションにノードがありません"
 msgid "No notes"
 msgstr "メモなし"
 
+#: src/pages/TransactionalNotificationsPage.tsx:555
+msgid "No notifications match these filters"
+msgstr "これらのフィルターに一致する通知はありません"
+
 #: src/pages/SignInPage.tsx:97
 #~ msgid "No Notifuse account is linked to that identity. Ask an administrator to invite you first."
 #~ msgstr "そのIDに紐づくNotifuseアカウントはありません。まず管理者に招待を依頼してください。"
@@ -9483,7 +9491,7 @@ msgstr "このコンタクトのタイムラインイベントが見つかりま
 msgid "No traffic in the last 24 hours"
 msgstr "過去24時間のトラフィックはありません"
 
-#: src/pages/TransactionalNotificationsPage.tsx:538
+#: src/pages/TransactionalNotificationsPage.tsx:555
 msgid "No transactional notifications found"
 msgstr "トランザクション通知が見つかりません"
 
@@ -10350,11 +10358,11 @@ msgstr "カスタムラベルを入力してください"
 msgid "Please enter a label for this connection"
 msgstr "この接続のラベルを入力してください"
 
-#: src/components/lists/ListDrawer.tsx:209
+#: src/components/lists/ListDrawer.tsx:214
 msgid "Please enter a list ID"
 msgstr "リストIDを入力してください"
 
-#: src/components/lists/ListDrawer.tsx:198
+#: src/components/lists/ListDrawer.tsx:203
 msgid "Please enter a list name"
 msgstr "リスト名を入力してください"
 
@@ -10531,7 +10539,7 @@ msgstr "ステータスを選択してください"
 msgid "Please select a template"
 msgstr "テンプレートを選択してください"
 
-#: src/components/lists/ListDrawer.tsx:275
+#: src/components/lists/ListDrawer.tsx:280
 msgid "Please select a template for double opt-in"
 msgstr "ダブルオプトイン用テンプレートを選択してください"
 
@@ -10889,13 +10897,13 @@ msgstr "プロパティ名"
 msgid "Provider"
 msgstr "プロバイダー"
 
-#: src/components/lists/ListDrawer.tsx:237
+#: src/components/lists/ListDrawer.tsx:242
 #: src/pages/ListsPage.tsx:398
 #: src/pages/ListsPage.tsx:508
 msgid "Public"
 msgstr "公開"
 
-#: src/components/lists/ListDrawer.tsx:238
+#: src/components/lists/ListDrawer.tsx:243
 msgid "Public lists are visible in the Notification Center for users to subscribe to"
 msgstr "公開リストは通知センターでユーザーが購読できるように表示されます"
 
@@ -11887,7 +11895,7 @@ msgstr "サンドボックスモード"
 #: src/components/email_builder/ui/BlockToolbar.tsx:209
 #: src/components/email_builder/ui/StringPopoverInput.tsx:100
 #: src/components/file_manager/buttonSettings.tsx:312
-#: src/components/lists/ListDrawer.tsx:181
+#: src/components/lists/ListDrawer.tsx:186
 #: src/components/settings/CustomFieldsConfiguration.tsx:293
 #: src/components/settings/Integrations.tsx:2565
 #: src/components/settings/Integrations.tsx:2696
@@ -12017,9 +12025,10 @@ msgid "Search automations"
 msgstr "オートメーションを検索"
 
 #: src/pages/BroadcastsPage.tsx:1810
-msgid "Search by name"
-msgstr "名前で検索"
+#~ msgid "Search by name"
+#~ msgstr "名前で検索"
 
+#: src/pages/BroadcastsPage.tsx:1810
 #: src/pages/TemplatesPage.tsx:479
 msgid "Search by name or subject"
 msgstr "名前または件名で検索"
@@ -12037,7 +12046,7 @@ msgstr "検索エンジンインデックス"
 msgid "Search lists"
 msgstr "リストを検索"
 
-#: src/pages/TransactionalNotificationsPage.tsx:485
+#: src/pages/TransactionalNotificationsPage.tsx:502
 msgid "Search notifications"
 msgstr "通知を検索"
 
@@ -12300,7 +12309,7 @@ msgstr "カテゴリを選択"
 msgid "Select columns"
 msgstr "列を選択"
 
-#: src/components/lists/ListDrawer.tsx:281
+#: src/components/lists/ListDrawer.tsx:286
 msgid "Select confirmation email template"
 msgstr "確認メールテンプレートを選択"
 
@@ -13584,8 +13593,8 @@ msgstr "目次"
 #: src/components/automations/UpsertAutomationDrawer.tsx:235
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:558
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:561
-#: src/components/lists/ListDrawer.tsx:229
-#: src/components/lists/ListDrawer.tsx:230
+#: src/components/lists/ListDrawer.tsx:234
+#: src/components/lists/ListDrawer.tsx:235
 #: src/components/templates/CreateTemplateDrawer.tsx:935
 #: src/components/templates/CreateTemplateDrawer.tsx:940
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:342
@@ -13596,7 +13605,7 @@ msgstr "目次"
 #: src/pages/BroadcastsPage.tsx:1783
 #: src/pages/ListsPage.tsx:381
 #: src/pages/TemplatesPage.tsx:466
-#: src/pages/TransactionalNotificationsPage.tsx:494
+#: src/pages/TransactionalNotificationsPage.tsx:511
 msgid "Tags"
 msgstr "タグ"
 
@@ -14935,11 +14944,11 @@ msgstr "トランザクションID"
 msgid "Transactional notification definitions and every path that actually sends an email through the workspace's provider credentials."
 msgstr "トランザクション通知の定義と、ワークスペースのプロバイダー認証情報を使って実際にメールを送信するすべての経路。"
 
-#: src/pages/TransactionalNotificationsPage.tsx:412
+#: src/pages/TransactionalNotificationsPage.tsx:429
 msgid "Transactional notification deleted successfully"
 msgstr "トランザクション通知が正常に削除されました"
 
-#: src/pages/TransactionalNotificationsPage.tsx:451
+#: src/pages/TransactionalNotificationsPage.tsx:468
 msgid "Transactional Notifications"
 msgstr "トランザクション通知"
 
@@ -15908,7 +15917,7 @@ msgstr "有効にすると、メール内のリンクはクリックを記録す
 #~ msgid "When enabled, links in the email will be tracked for opens and clicks"
 #~ msgstr "有効にすると、メール内のリンクが開封とクリックで追跡されます"
 
-#: src/components/lists/ListDrawer.tsx:253
+#: src/components/lists/ListDrawer.tsx:258
 msgid "When enabled, subscribers must confirm their subscription via email before being added to the list"
 msgstr "有効にすると、購読者はリストに追加される前にメールで購読を確認する必要があります"
 
@@ -16300,8 +16309,8 @@ msgid "You don't have write permission for templates"
 msgstr "テンプレートの書き込み権限がありません"
 
 #: src/pages/BroadcastsPage.tsx:174
-#: src/pages/TransactionalNotificationsPage.tsx:462
-#: src/pages/TransactionalNotificationsPage.tsx:546
+#: src/pages/TransactionalNotificationsPage.tsx:479
+#: src/pages/TransactionalNotificationsPage.tsx:567
 msgid "You don't have write permission for transactional notifications"
 msgstr "トランザクション通知の書き込み権限がありません"
 

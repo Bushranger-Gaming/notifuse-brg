@@ -2536,8 +2536,8 @@ msgstr "Categories"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:75
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:549
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:551
-#: src/components/lists/ListDrawer.tsx:221
-#: src/components/lists/ListDrawer.tsx:223
+#: src/components/lists/ListDrawer.tsx:226
+#: src/components/lists/ListDrawer.tsx:228
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
 #: src/components/templates/CreateTemplateDrawer.tsx:893
 #: src/pages/AutomationsPage.tsx:386
@@ -2632,6 +2632,10 @@ msgstr "Change Status"
 #: src/components/contacts/ContactDetailsDrawer.tsx:1260
 msgid "Change Status for {0}"
 msgstr "Change Status for {0}"
+
+#: src/pages/TransactionalNotificationsPage.tsx:559
+msgid "Change the search or the tags, or create a new notification"
+msgstr "Change the search or the tags, or create a new notification"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:162
 msgid "Changes"
@@ -3522,7 +3526,7 @@ msgstr "Covers more than templates: reusable blocks answer to the same switch, a
 #: src/components/blog/CategoryDrawer.tsx:114
 #: src/components/blog/PostDrawer.tsx:690
 #: src/components/file_manager/fileManager.tsx:1029
-#: src/components/lists/ListDrawer.tsx:181
+#: src/components/lists/ListDrawer.tsx:186
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:109
 msgid "Create"
 msgstr "Create"
@@ -3622,7 +3626,7 @@ msgstr "Create Broadcast"
 msgid "Create First Theme"
 msgstr "Create First Theme"
 
-#: src/components/lists/ListDrawer.tsx:165
+#: src/components/lists/ListDrawer.tsx:170
 msgid "Create List"
 msgstr "Create List"
 
@@ -3643,7 +3647,7 @@ msgstr "Create New Category"
 msgid "Create new folder"
 msgstr "Create new folder"
 
-#: src/components/lists/ListDrawer.tsx:168
+#: src/components/lists/ListDrawer.tsx:173
 msgid "Create New List"
 msgstr "Create New List"
 
@@ -3666,8 +3670,8 @@ msgid "Create New Theme - {0}"
 msgstr "Create New Theme - {0}"
 
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:200
-#: src/pages/TransactionalNotificationsPage.tsx:469
-#: src/pages/TransactionalNotificationsPage.tsx:553
+#: src/pages/TransactionalNotificationsPage.tsx:486
+#: src/pages/TransactionalNotificationsPage.tsx:574
 msgid "Create Notification"
 msgstr "Create Notification"
 
@@ -3721,7 +3725,7 @@ msgstr "Create Your First Category"
 msgid "Create your first list to get started"
 msgstr "Create your first list to get started"
 
-#: src/pages/TransactionalNotificationsPage.tsx:540
+#: src/pages/TransactionalNotificationsPage.tsx:560
 msgid "Create your first notification to get started"
 msgstr "Create your first notification to get started"
 
@@ -4599,7 +4603,7 @@ msgstr "Describe this image..."
 
 #: src/components/automations/NodeConfigPanel.tsx:206
 #: src/components/blog/CategoryDrawer.tsx:155
-#: src/components/lists/ListDrawer.tsx:217
+#: src/components/lists/ListDrawer.tsx:222
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:333
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:193
 #: src/pages/ListsPage.tsx:504
@@ -4812,11 +4816,11 @@ msgstr "Dotted"
 msgid "Double"
 msgstr "Double"
 
-#: src/components/lists/ListDrawer.tsx:252
+#: src/components/lists/ListDrawer.tsx:257
 msgid "Double Opt-in"
 msgstr "Double Opt-in"
 
-#: src/components/lists/ListDrawer.tsx:273
+#: src/components/lists/ListDrawer.tsx:278
 #: src/pages/ListsPage.tsx:518
 msgid "Double Opt-in Template"
 msgstr "Double Opt-in Template"
@@ -5082,8 +5086,8 @@ msgstr "Edit HTML Content"
 msgid "Edit Liquid Content"
 msgstr "Edit Liquid Content"
 
-#: src/components/lists/ListDrawer.tsx:165
-#: src/components/lists/ListDrawer.tsx:168
+#: src/components/lists/ListDrawer.tsx:170
+#: src/components/lists/ListDrawer.tsx:173
 #: src/pages/ListsPage.tsx:458
 msgid "Edit List"
 msgstr "Edit List"
@@ -5501,7 +5505,7 @@ msgstr "Enter a name for this integration"
 msgid "Enter a name for your workspace"
 msgstr "Enter a name for your workspace"
 
-#: src/components/lists/ListDrawer.tsx:214
+#: src/components/lists/ListDrawer.tsx:219
 msgid "Enter a unique alphanumeric ID"
 msgstr "Enter a unique alphanumeric ID"
 
@@ -5605,7 +5609,7 @@ msgstr "Enter JSON..."
 msgid "Enter link URL or {{ url }}"
 msgstr "Enter link URL or {{ url }}"
 
-#: src/components/lists/ListDrawer.tsx:218
+#: src/components/lists/ListDrawer.tsx:223
 msgid "Enter list description"
 msgstr "Enter list description"
 
@@ -5613,7 +5617,7 @@ msgstr "Enter list description"
 msgid "Enter list ID to confirm"
 msgstr "Enter list ID to confirm"
 
-#: src/components/lists/ListDrawer.tsx:202
+#: src/components/lists/ListDrawer.tsx:207
 msgid "Enter list name"
 msgstr "Enter list name"
 
@@ -5712,7 +5716,7 @@ msgstr "Error loading automations"
 #: src/components/messages/MessageHistoryTab.tsx:590
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:497
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:448
-#: src/pages/TransactionalNotificationsPage.tsx:435
+#: src/pages/TransactionalNotificationsPage.tsx:452
 msgid "Error loading data"
 msgstr "Error loading data"
 
@@ -6119,7 +6123,7 @@ msgstr "Failed to delete invitation"
 msgid "Failed to delete list"
 msgstr "Failed to delete list"
 
-#: src/pages/TransactionalNotificationsPage.tsx:418
+#: src/pages/TransactionalNotificationsPage.tsx:435
 msgid "Failed to delete notification"
 msgstr "Failed to delete notification"
 
@@ -7314,11 +7318,11 @@ msgstr "ID for API:"
 msgid "ID is automatically generated but can be modified if needed"
 msgstr "ID is automatically generated but can be modified if needed"
 
-#: src/components/lists/ListDrawer.tsx:210
+#: src/components/lists/ListDrawer.tsx:215
 msgid "ID must be alphanumeric"
 msgstr "ID must be alphanumeric"
 
-#: src/components/lists/ListDrawer.tsx:211
+#: src/components/lists/ListDrawer.tsx:216
 msgid "ID must be less than 32 characters"
 msgstr "ID must be less than 32 characters"
 
@@ -8223,7 +8227,7 @@ msgstr "List every list and its settings, including double opt-in and template c
 msgid "List everything one contact is subscribed to (also needs Contacts read)"
 msgstr "List everything one contact is subscribed to (also needs Contacts read)"
 
-#: src/components/lists/ListDrawer.tsx:207
+#: src/components/lists/ListDrawer.tsx:212
 #: src/components/messages/MessageHistoryTab.tsx:225
 msgid "List ID"
 msgstr "List ID"
@@ -8423,7 +8427,7 @@ msgstr "Loading workflows..."
 #: src/pages/ListsPage.tsx:322
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:223
-#: src/pages/TransactionalNotificationsPage.tsx:445
+#: src/pages/TransactionalNotificationsPage.tsx:462
 msgid "Loading..."
 msgstr "Loading..."
 
@@ -8934,7 +8938,7 @@ msgstr "N/A"
 #: src/components/blog/AuthorsTable.tsx:143
 #: src/components/blog/CategoryDrawer.tsx:130
 #: src/components/file_manager/fileManager.tsx:868
-#: src/components/lists/ListDrawer.tsx:196
+#: src/components/lists/ListDrawer.tsx:201
 #: src/components/segment/button_upsert.tsx:442
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:125
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:154
@@ -8964,7 +8968,7 @@ msgid "Name is required"
 msgstr "Name is required"
 
 #: src/components/blog/CategoryDrawer.tsx:133
-#: src/components/lists/ListDrawer.tsx:199
+#: src/components/lists/ListDrawer.tsx:204
 msgid "Name must be less than 255 characters"
 msgstr "Name must be less than 255 characters"
 
@@ -9352,6 +9356,10 @@ msgstr "No nodes in this automation"
 msgid "No notes"
 msgstr "No notes"
 
+#: src/pages/TransactionalNotificationsPage.tsx:555
+msgid "No notifications match these filters"
+msgstr "No notifications match these filters"
+
 #: src/pages/SignInPage.tsx:97
 #~ msgid "No Notifuse account is linked to that identity. Ask an administrator to invite you first."
 #~ msgstr "No Notifuse account is linked to that identity. Ask an administrator to invite you first."
@@ -9483,7 +9491,7 @@ msgstr "No timeline events found for this contact"
 msgid "No traffic in the last 24 hours"
 msgstr "No traffic in the last 24 hours"
 
-#: src/pages/TransactionalNotificationsPage.tsx:538
+#: src/pages/TransactionalNotificationsPage.tsx:555
 msgid "No transactional notifications found"
 msgstr "No transactional notifications found"
 
@@ -10350,11 +10358,11 @@ msgstr "Please enter a custom label"
 msgid "Please enter a label for this connection"
 msgstr "Please enter a label for this connection"
 
-#: src/components/lists/ListDrawer.tsx:209
+#: src/components/lists/ListDrawer.tsx:214
 msgid "Please enter a list ID"
 msgstr "Please enter a list ID"
 
-#: src/components/lists/ListDrawer.tsx:198
+#: src/components/lists/ListDrawer.tsx:203
 msgid "Please enter a list name"
 msgstr "Please enter a list name"
 
@@ -10531,7 +10539,7 @@ msgstr "Please select a status"
 msgid "Please select a template"
 msgstr "Please select a template"
 
-#: src/components/lists/ListDrawer.tsx:275
+#: src/components/lists/ListDrawer.tsx:280
 msgid "Please select a template for double opt-in"
 msgstr "Please select a template for double opt-in"
 
@@ -10889,13 +10897,13 @@ msgstr "Property name"
 msgid "Provider"
 msgstr "Provider"
 
-#: src/components/lists/ListDrawer.tsx:237
+#: src/components/lists/ListDrawer.tsx:242
 #: src/pages/ListsPage.tsx:398
 #: src/pages/ListsPage.tsx:508
 msgid "Public"
 msgstr "Public"
 
-#: src/components/lists/ListDrawer.tsx:238
+#: src/components/lists/ListDrawer.tsx:243
 msgid "Public lists are visible in the Notification Center for users to subscribe to"
 msgstr "Public lists are visible in the Notification Center for users to subscribe to"
 
@@ -11887,7 +11895,7 @@ msgstr "Sandbox Mode"
 #: src/components/email_builder/ui/BlockToolbar.tsx:209
 #: src/components/email_builder/ui/StringPopoverInput.tsx:100
 #: src/components/file_manager/buttonSettings.tsx:312
-#: src/components/lists/ListDrawer.tsx:181
+#: src/components/lists/ListDrawer.tsx:186
 #: src/components/settings/CustomFieldsConfiguration.tsx:293
 #: src/components/settings/Integrations.tsx:2565
 #: src/components/settings/Integrations.tsx:2696
@@ -12017,9 +12025,10 @@ msgid "Search automations"
 msgstr "Search automations"
 
 #: src/pages/BroadcastsPage.tsx:1810
-msgid "Search by name"
-msgstr "Search by name"
+#~ msgid "Search by name"
+#~ msgstr "Search by name"
 
+#: src/pages/BroadcastsPage.tsx:1810
 #: src/pages/TemplatesPage.tsx:479
 msgid "Search by name or subject"
 msgstr "Search by name or subject"
@@ -12037,7 +12046,7 @@ msgstr "Search Engine Indexing"
 msgid "Search lists"
 msgstr "Search lists"
 
-#: src/pages/TransactionalNotificationsPage.tsx:485
+#: src/pages/TransactionalNotificationsPage.tsx:502
 msgid "Search notifications"
 msgstr "Search notifications"
 
@@ -12300,7 +12309,7 @@ msgstr "Select category"
 msgid "Select columns"
 msgstr "Select columns"
 
-#: src/components/lists/ListDrawer.tsx:281
+#: src/components/lists/ListDrawer.tsx:286
 msgid "Select confirmation email template"
 msgstr "Select confirmation email template"
 
@@ -13584,8 +13593,8 @@ msgstr "Table of Contents"
 #: src/components/automations/UpsertAutomationDrawer.tsx:235
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:558
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:561
-#: src/components/lists/ListDrawer.tsx:229
-#: src/components/lists/ListDrawer.tsx:230
+#: src/components/lists/ListDrawer.tsx:234
+#: src/components/lists/ListDrawer.tsx:235
 #: src/components/templates/CreateTemplateDrawer.tsx:935
 #: src/components/templates/CreateTemplateDrawer.tsx:940
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:342
@@ -13596,7 +13605,7 @@ msgstr "Table of Contents"
 #: src/pages/BroadcastsPage.tsx:1783
 #: src/pages/ListsPage.tsx:381
 #: src/pages/TemplatesPage.tsx:466
-#: src/pages/TransactionalNotificationsPage.tsx:494
+#: src/pages/TransactionalNotificationsPage.tsx:511
 msgid "Tags"
 msgstr "Tags"
 
@@ -14935,11 +14944,11 @@ msgstr "Transactional ID"
 msgid "Transactional notification definitions and every path that actually sends an email through the workspace's provider credentials."
 msgstr "Transactional notification definitions and every path that actually sends an email through the workspace's provider credentials."
 
-#: src/pages/TransactionalNotificationsPage.tsx:412
+#: src/pages/TransactionalNotificationsPage.tsx:429
 msgid "Transactional notification deleted successfully"
 msgstr "Transactional notification deleted successfully"
 
-#: src/pages/TransactionalNotificationsPage.tsx:451
+#: src/pages/TransactionalNotificationsPage.tsx:468
 msgid "Transactional Notifications"
 msgstr "Transactional Notifications"
 
@@ -15908,7 +15917,7 @@ msgstr "When enabled, links in emails go through a redirect that records each cl
 #~ msgid "When enabled, links in the email will be tracked for opens and clicks"
 #~ msgstr "When enabled, links in the email will be tracked for opens and clicks"
 
-#: src/components/lists/ListDrawer.tsx:253
+#: src/components/lists/ListDrawer.tsx:258
 msgid "When enabled, subscribers must confirm their subscription via email before being added to the list"
 msgstr "When enabled, subscribers must confirm their subscription via email before being added to the list"
 
@@ -16300,8 +16309,8 @@ msgid "You don't have write permission for templates"
 msgstr "You don't have write permission for templates"
 
 #: src/pages/BroadcastsPage.tsx:174
-#: src/pages/TransactionalNotificationsPage.tsx:462
-#: src/pages/TransactionalNotificationsPage.tsx:546
+#: src/pages/TransactionalNotificationsPage.tsx:479
+#: src/pages/TransactionalNotificationsPage.tsx:567
 msgid "You don't have write permission for transactional notifications"
 msgstr "You don't have write permission for transactional notifications"
 
