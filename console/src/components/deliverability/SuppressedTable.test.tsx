@@ -149,6 +149,19 @@ describe('SuppressedTable', () => {
       expect(screen.getAllByText('Date (UTC)').length).toBeGreaterThan(0)
     })
 
+    // red and volcano were almost the same hue, side by side on the first tab
+    it('colours a bounce orange and a complaint red, an unsubscribe plain', async () => {
+      renderTable()
+
+      await waitFor(() => expect(screen.getByText('hard@example.com')).toBeInTheDocument())
+      const tagOf = (email: string) => within(rowOf(email)).getAllByText(/Bounced|Complained|Unsubscribed/)[0].closest('.ant-tag')
+      expect(tagOf('hard@example.com')).toHaveClass('ant-tag-orange')
+      expect(tagOf('angry@example.com')).toHaveClass('ant-tag-red')
+      expect(tagOf('left@example.com')).not.toHaveClass('ant-tag-orange')
+      expect(tagOf('left@example.com')).not.toHaveClass('ant-tag-red')
+      expect(tagOf('hard@example.com')).not.toHaveClass('ant-tag-volcano')
+    })
+
     it('says one list for an address on one list', async () => {
       renderTable()
 

@@ -140,7 +140,8 @@ export function SuppressedTable({ workspaceId, status }: SuppressedTableProps) {
               ? t`Mixed`
               : rowStatus
     return (
-      <Tag color={rowStatus === 'bounced' ? 'red' : rowStatus === 'complained' ? 'volcano' : 'default'}>
+      // A complaint is the worse news, so it takes the red; red and volcano were nearly one hue
+      <Tag color={rowStatus === 'bounced' ? 'orange' : rowStatus === 'complained' ? 'red' : 'default'}>
         {label}
       </Tag>
     )
