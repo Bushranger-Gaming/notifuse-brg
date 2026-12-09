@@ -217,6 +217,22 @@ describe('BroadcastsPage filters', () => {
     })
   })
 
+  // The server matches the subjects of the templates a broadcast sends as well as its
+  // name, so the box says so rather than promising a name-only search.
+  it('says the search also matches subjects', async () => {
+    broadcastList.mockResolvedValue({
+      broadcasts: [makeBroadcast('bc-1')],
+      total_count: 1,
+      categories: [],
+      tags: []
+    })
+    renderPage()
+
+    await screen.findByText('Broadcast bc-1')
+    expect(screen.getByPlaceholderText('Search by name or subject')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('Search by name')).not.toBeInTheDocument()
+  })
+
   it('shows the classification on the card and offers the aggregates in the filters', async () => {
     broadcastList.mockResolvedValue({
       broadcasts: [makeBroadcast('bc-1', { category: 'promo', tags: ['q4'] })],

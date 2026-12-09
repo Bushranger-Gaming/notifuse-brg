@@ -1807,7 +1807,7 @@ export function BroadcastsPage() {
           </div>
           <Input.Search
             allowClear
-            placeholder={t`Search by name`}
+            placeholder={t`Search by name or subject`}
             value={searchInput}
             onChange={(e) => handleSearchChange(e.target.value)}
             onBlur={() => {
