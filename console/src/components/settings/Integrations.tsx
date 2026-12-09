@@ -88,6 +88,7 @@ import {
 import {
   buildThrottle,
   DESTINATION_GROUPS,
+  disabledThrottle,
   groupLimitEntries,
   throttleFormValuesFrom,
   ThrottleFormValues
@@ -601,6 +602,9 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   const tenantIsolationLocked = !has('ses_tenant')
   // State for providers
   const [emailProviderForm] = Form.useForm()
+  // Which opening of the add drawer the sending rules are being read for, so a slow answer is
+  // not written into a drawer that was closed or reopened since.
+  const sendingRulesPrefill = React.useRef(0)
   const rateLimitPerMinute = Form.useWatch('rate_limit_per_minute', emailProviderForm)
   const [selectedProviderType, setSelectedProviderType] = useState<EmailProviderKind | null>(null)
   const [editingIntegrationId, setEditingIntegrationId] = useState<string | null>(null)
@@ -765,6 +769,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   const startEditEmailProvider = (integration: Integration) => {
     if (integration.type !== 'email' || !integration.email_provider) return
 
+    sendingRulesPrefill.current++
     setEditingIntegrationId(integration.id)
     setSelectedProviderType(integration.email_provider.kind)
 
@@ -896,6 +901,29 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
     // edit's id here would make a new integration's credentials optional.
     setEditingIntegrationId(null)
     setProviderDrawerVisible(true)
+    void prefillFromSendingRules()
+  }
+
+  // A new email integration starts with the rate limit and throttle the owners set under
+  // Settings, Sending rules. They are put in the form, so that what is saved is what was seen:
+  // the server would fill them in for a request that leaves them out, but a form that showed the
+  // throttle off while the saved integration had it on would be a surprise.
+  //
+  // Reading them is a convenience. When they cannot be read, or the owner got to a field first,
+  // the drawer keeps what it opened with.
+  const prefillFromSendingRules = async () => {
+    const opening = ++sendingRulesPrefill.current
+    try {
+      const { sending_rules: rules } = await workspaceService.getSendingRules(workspace.id)
+      if (opening !== sendingRulesPrefill.current || emailProviderForm.isFieldsTouched()) return
+      const defaults = rules.default_integration_throttle
+      emailProviderForm.setFieldsValue({
+        rate_limit_per_minute: defaults.rate_limit_per_minute,
+        throttle: throttleFormValuesFrom(defaults.throttle)
+      })
+    } catch {
+      // Nothing to show: the drawer keeps its own starting values.
+    }
   }
 
   // Handle Supabase selection
@@ -1112,6 +1140,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
 
   // Close provider drawer
   const closeProviderDrawer = () => {
+    sendingRulesPrefill.current++
     setProviderDrawerVisible(false)
     setSelectedProviderType(null)
     setEditingIntegrationId(null)
@@ -1224,6 +1253,9 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
       }
       // Creating a new integration
       else {
+        // A throttle left off is sent as off: an absent block would be filled in from the
+        // workspace's sending rules.
+        provider.throttle ??= disabledThrottle()
         const createRequest: CreateIntegrationRequest = {
           workspace_id: workspace.id,
           name,
