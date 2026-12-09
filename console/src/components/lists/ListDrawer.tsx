@@ -123,8 +123,13 @@ export function CreateListDrawer({
       }
     }
 
+    // The server keeps the stored category when an update names none, so an edit says
+    // so explicitly even when it is empty: undefined would be dropped from the JSON
+    // and the category the operator just cleared would come back. A new list has
+    // nothing stored, so it leaves the key out.
+    const category = values.category ? String(values.category) : undefined
     const classification = {
-      category: values.category ? String(values.category) : undefined,
+      category: isEditMode ? (category ?? '') : category,
       tags: Array.isArray(values.tags) ? (values.tags as string[]) : []
     }
     if (isEditMode) {

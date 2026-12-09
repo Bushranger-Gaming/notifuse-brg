@@ -29,6 +29,25 @@ type List struct {
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
 	DeletedAt           *time.Time         `json:"-" db:"deleted_at"`
+
+	// Written by UpdateListRequest.Validate for a body that never named the key (or
+	// sent null), so the service can keep the stored value. The zero value means
+	// "specified", which is what a list assembled in Go has.
+	categoryOmitted bool
+	tagsOmitted     bool
+}
+
+// CategorySpecified reports whether this list carries an opinion about its category.
+// It is false only for one built from an update body that never named the key: the
+// service then keeps the stored category instead of clearing it.
+func (l *List) CategorySpecified() bool {
+	return !l.categoryOmitted
+}
+
+// TagsSpecified is CategorySpecified for the tags. An explicit empty list is
+// specified (it clears the tags).
+func (l *List) TagsSpecified() bool {
+	return !l.tagsOmitted
 }
 
 // Validate performs validation on the list fields
@@ -250,8 +269,9 @@ type UpdateListRequest struct {
 	IsPublic            bool               `json:"is_public"`
 	Description         string             `json:"description,omitempty"`
 	DoubleOptInTemplate *TemplateReference `json:"double_optin_template,omitempty"`
-	// Category and Tags follow the request's wholesale rule: they are written as
-	// sent, an omitted one as its zero value (none), exactly like description.
+	// Category and Tags are patch keys, unlike the rest of the request: a body that
+	// names neither keeps the stored values (the service merges them), one that names
+	// them replaces them, and an explicit empty category or empty tag list clears.
 	Category string   `json:"category,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 
@@ -260,6 +280,8 @@ type UpdateListRequest struct {
 	// struct in by hand has stated every field.
 	isDoubleOptinOmitted bool
 	isPublicOmitted      bool
+	categoryOmitted      bool
+	tagsOmitted          bool
 }
 
 func (r *UpdateListRequest) UnmarshalJSON(data []byte) error {
@@ -279,6 +301,9 @@ func (r *UpdateListRequest) UnmarshalJSON(data []byte) error {
 	// this record exists to refuse.
 	r.isDoubleOptinOmitted = jsonKeyOmitted(sent, "is_double_optin")
 	r.isPublicOmitted = jsonKeyOmitted(sent, "is_public")
+	// Category and tags are patch keys; a null counts as omitted here too.
+	r.categoryOmitted = jsonKeyOmitted(sent, "category")
+	r.tagsOmitted = jsonKeyOmitted(sent, "tags")
 
 	return nil
 }
@@ -341,6 +366,8 @@ func (r *UpdateListRequest) Validate() (list *List, workspaceID string, err erro
 		DoubleOptInTemplate: r.DoubleOptInTemplate,
 		Category:            category,
 		Tags:                tags,
+		categoryOmitted:     r.categoryOmitted,
+		tagsOmitted:         r.tagsOmitted,
 	}, r.WorkspaceID, nil
 }
 

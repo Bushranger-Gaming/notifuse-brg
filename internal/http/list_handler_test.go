@@ -468,7 +468,7 @@ func TestListHandler_HandleUpdate(t *testing.T) {
 						Version: 1,
 					},
 				}
-				m.EXPECT().UpdateList(gomock.Any(), "workspace123", list).Return(nil)
+				m.EXPECT().UpdateList(gomock.Any(), "workspace123", sameListFields(list)).Return(nil)
 			},
 			expectedStatus: http.StatusOK,
 			checkUpdated: func(t *testing.T, m *mocks.MockListService) {
@@ -502,7 +502,7 @@ func TestListHandler_HandleUpdate(t *testing.T) {
 						Version: 1,
 					},
 				}
-				m.EXPECT().UpdateList(gomock.Any(), "workspace123", list).Return(&domain.ErrListNotFound{Message: "list not found"})
+				m.EXPECT().UpdateList(gomock.Any(), "workspace123", sameListFields(list)).Return(&domain.ErrListNotFound{Message: "list not found"})
 			},
 			expectedStatus: http.StatusNotFound,
 			checkUpdated: func(t *testing.T, m *mocks.MockListService) {
@@ -536,7 +536,7 @@ func TestListHandler_HandleUpdate(t *testing.T) {
 						Version: 1,
 					},
 				}
-				m.EXPECT().UpdateList(gomock.Any(), "workspace123", list).Return(errors.New("service error"))
+				m.EXPECT().UpdateList(gomock.Any(), "workspace123", sameListFields(list)).Return(errors.New("service error"))
 			},
 			expectedStatus: http.StatusInternalServerError,
 			checkUpdated: func(t *testing.T, m *mocks.MockListService) {

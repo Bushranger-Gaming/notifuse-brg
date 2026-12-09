@@ -38,9 +38,10 @@ const renderDrawer = (list: List) => {
   )
 }
 
-// The list update replaces the whole list, so the drawer must send the category
-// and tags it shows; an edit that touched neither still carries what is stored,
-// and a list without any sends an explicit empty tag list.
+// The server keeps the stored category and tags when an update names neither, so the
+// drawer must always name them: an edit that touched neither still carries what is
+// stored, and clearing a field sends an explicit empty value (an omitted key would
+// keep the old one).
 describe('CreateListDrawer category and tags', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -59,7 +60,7 @@ describe('CreateListDrawer category and tags', () => {
     expect(payload.tags).toEqual(['vip', 'q4'])
   })
 
-  it('sends no category and an empty tag list for a list without any', async () => {
+  it('sends an empty category and an empty tag list for a list without any', async () => {
     renderDrawer(makeList())
     await userEvent.click(screen.getByRole('button', { name: /Edit List/i }))
 
@@ -67,6 +68,44 @@ describe('CreateListDrawer category and tags', () => {
 
     await waitFor(() => expect(listsApi.update).toHaveBeenCalled())
     const payload = (listsApi.update as Mock).mock.calls[0][0]
+    expect(payload.category).toBe('')
+    expect(payload.tags).toEqual([])
+  })
+
+  it('sends an empty category and empty tags when the operator clears them', async () => {
+    renderDrawer(makeList({ category: 'promo', tags: ['vip'] }))
+    await userEvent.click(screen.getByRole('button', { name: /Edit List/i }))
+
+    await userEvent.clear(screen.getByRole('combobox', { name: 'Category' }))
+    // The tag is removed through its own remove control.
+    const remove = document.querySelector('.ant-select-selection-item-remove') as HTMLElement
+    await userEvent.click(remove)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(listsApi.update).toHaveBeenCalled())
+    const payload = (listsApi.update as Mock).mock.calls[0][0]
+    // Present and empty, not undefined: JSON drops an undefined key and the server
+    // would read the update as "leave the category alone".
+    expect(payload.category).toBe('')
+    expect(payload.tags).toEqual([])
+  })
+
+  it('creates a list without a category key', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    ;(listsApi.create as Mock).mockResolvedValue({ list: {} })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AntApp>
+          <CreateListDrawer workspaceId="ws1" categories={['promo']} />
+        </AntApp>
+      </QueryClientProvider>
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Create List/i }))
+    await userEvent.type(screen.getByPlaceholderText('Enter list name'), 'News')
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(listsApi.create).toHaveBeenCalled())
+    const payload = (listsApi.create as Mock).mock.calls[0][0]
     expect(payload.category).toBeUndefined()
     expect(payload.tags).toEqual([])
   })
