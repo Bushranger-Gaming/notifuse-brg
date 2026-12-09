@@ -76,6 +76,28 @@ func TestSendGridService_GetWebhookSettings(t *testing.T) {
 		assert.True(t, result.SpamReport)
 	})
 
+	t.Run("Custom API domain", func(t *testing.T) {
+		ctx := context.Background()
+
+		customConfig := domain.SendGridSettings{
+			APIKey:    "SG.test-api-key",
+			APIDomain: " https://SG.PowerBoxes.App/ ", // pasted, normalized on the way out
+		}
+
+		mockHTTPClient.EXPECT().
+			Do(gomock.Any()).
+			DoAndReturn(func(req *http.Request) (*http.Response, error) {
+				assert.Equal(t, "https://sg.powerboxes.app/v3/user/webhooks/event/settings", req.URL.String())
+
+				return mockSendGridHTTPResponse(http.StatusOK, `{}`), nil
+			})
+
+		result, err := sendGridService.GetWebhookSettings(ctx, customConfig)
+
+		assert.NoError(t, err)
+		assert.NotNil(t, result)
+	})
+
 	t.Run("HTTP request error", func(t *testing.T) {
 		ctx := context.Background()
 		expectedErr := errors.New("connection error")
@@ -440,6 +462,41 @@ func TestSendGridService_SendEmail(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
+	t.Run("Custom API domain", func(t *testing.T) {
+		ctx := context.Background()
+
+		request := domain.SendEmailProviderRequest{
+			WorkspaceID:   "workspace-123",
+			IntegrationID: "integration-456",
+			MessageID:     "msg-789",
+			FromAddress:   "sender@example.com",
+			FromName:      "Sender Name",
+			To:            "recipient@example.com",
+			Subject:       "Test Subject",
+			Content:       "<p>Test content</p>",
+			Provider: &domain.EmailProvider{
+				Kind: domain.EmailProviderKindSendGrid,
+				SendGrid: &domain.SendGridSettings{
+					APIKey:    "SG.test-api-key",
+					APIDomain: " https://SG.PowerBoxes.App/ ",
+				},
+			},
+		}
+
+		mockHTTPClient.EXPECT().
+			Do(gomock.Any()).
+			DoAndReturn(func(req *http.Request) (*http.Response, error) {
+				assert.Equal(t, "POST", req.Method)
+				assert.Equal(t, "https://sg.powerboxes.app/v3/mail/send", req.URL.String())
+
+				return mockSendGridHTTPResponse(http.StatusAccepted, `{}`), nil
+			})
+
+		err := sendGridService.SendEmail(ctx, request)
+
+		assert.NoError(t, err)
+	})
+
 	t.Run("Success with email options", func(t *testing.T) {
 		ctx := context.Background()
 
@@ -545,6 +602,7 @@ func TestSendGridService_SendEmail(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "API returned non-OK status code 400")
+		assert.Contains(t, err.Error(), `{"errors":[{"message":"Invalid email"}]}`, "the API's reason reaches the error")
 	})
 
 	t.Run("Missing provider", func(t *testing.T) {
@@ -587,4 +645,43 @@ func TestSendGridService_SendEmail(t *testing.T) {
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid request")
 	})
+}
+
+// An integration that sends to a SendGrid-compatible API of its own never registers,
+// reads or removes SendGrid webhooks there: the mock HTTP client has no expectation,
+// so any request fails the test.
+func TestSendGridService_CustomAPIDomain_NoWebhookCalls(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockHTTPClient := mocks.NewMockHTTPClient(ctrl)
+	mockAuthService := mocks.NewMockAuthService(ctrl)
+	mockLogger := pkgmocks.NewMockLogger(ctrl)
+	mockLogger.EXPECT().Error(gomock.Any()).AnyTimes()
+	mockLogger.EXPECT().Info(gomock.Any()).AnyTimes()
+	mockLogger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(mockLogger).AnyTimes()
+	sendGridService := service.NewSendGridService(mockHTTPClient, mockAuthService, mockLogger)
+
+	provider := &domain.EmailProvider{
+		Kind:     domain.EmailProviderKindSendGrid,
+		SendGrid: &domain.SendGridSettings{APIKey: "SG.test-api-key", APIDomain: "sg.powerboxes.app"},
+	}
+	ctx := context.Background()
+
+	status, err := sendGridService.RegisterWebhooks(ctx, "ws", "int", "https://notifuse.example.com",
+		[]domain.EmailEventType{domain.EmailEventDelivered, domain.EmailEventBounce}, provider)
+	assert.NoError(t, err)
+	assert.False(t, status.IsRegistered)
+	assert.Equal(t, "sg.powerboxes.app", status.ProviderDetails["api_domain"])
+
+	status, err = sendGridService.GetWebhookStatus(ctx, "ws", "int", provider)
+	assert.NoError(t, err)
+	assert.False(t, status.IsRegistered)
+
+	assert.NoError(t, sendGridService.UnregisterWebhooks(ctx, "ws", "int", provider))
+
+	// The public SendGrid domain written out explicitly is not a custom API.
+	assert.False(t, (&domain.SendGridSettings{APIDomain: "https://API.sendgrid.com/"}).UsesCustomAPI())
+	assert.True(t, (&domain.SendGridSettings{APIDomain: "sg.powerboxes.app"}).UsesCustomAPI())
+	assert.False(t, (&domain.SendGridSettings{}).UsesCustomAPI())
 }

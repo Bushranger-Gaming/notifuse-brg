@@ -83,6 +83,78 @@ func TestSendGridSettings_Validate(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Empty(t, settings.EncryptedAPIKey)
 	})
+
+	validDomains := map[string]string{
+		"sg.powerboxes.app":            "sg.powerboxes.app",
+		" https://SG.PowerBoxes.App/ ": "sg.powerboxes.app", // pasted with scheme, case and slashes
+		"sg.example.com:8443":          "sg.example.com:8443",
+		"api.mail.example.co.uk/":      "api.mail.example.co.uk",
+	}
+
+	for raw, normalized := range validDomains {
+		t.Run("Valid API domain "+raw, func(t *testing.T) {
+			settings := domain.SendGridSettings{APIDomain: raw}
+
+			err := settings.Validate(passphrase)
+
+			assert.NoError(t, err)
+			// The domain is stored normalized, so what BaseURL builds from it is stable.
+			assert.Equal(t, normalized, settings.APIDomain)
+		})
+	}
+
+	invalidDomains := []string{
+		"http://sg.example.com",       // only https:// is stripped
+		"sg.example.com/v3/mail/send", // a path
+		"sg.example.com?verbose=true", // a query
+		"user@sg.example.com",         // user info
+		"sg.example.com api.com",      // spaces inside
+		"localhost",                   // no dot
+		"..",                          // empty labels
+		"-sg.example.com",             // label cannot start with a hyphen
+		"sg.example.com:",             // a port must be digits
+		"https://",                    // nothing left once the scheme is stripped
+		" ",                           // spaces only
+	}
+
+	for _, raw := range invalidDomains {
+		t.Run("Invalid API domain "+raw, func(t *testing.T) {
+			settings := domain.SendGridSettings{APIDomain: raw}
+
+			err := settings.Validate(passphrase)
+
+			assert.Error(t, err)
+			assert.Contains(t, err.Error(), "SendGrid API domain")
+			// A refused domain is left as typed, never silently rewritten.
+			assert.Equal(t, raw, settings.APIDomain)
+		})
+	}
+}
+
+func TestSendGridSettings_BaseURL(t *testing.T) {
+	t.Run("No API domain means the public SendGrid API", func(t *testing.T) {
+		settings := domain.SendGridSettings{}
+
+		assert.Equal(t, "https://api.sendgrid.com", settings.BaseURL())
+	})
+
+	t.Run("API domain becomes the base URL, scheme and paths stay fixed", func(t *testing.T) {
+		settings := domain.SendGridSettings{APIDomain: "sg.powerboxes.app"}
+
+		assert.Equal(t, "https://sg.powerboxes.app", settings.BaseURL())
+	})
+
+	t.Run("A domain pasted with scheme, case and slashes is normalized", func(t *testing.T) {
+		settings := domain.SendGridSettings{APIDomain: " https://SG.PowerBoxes.App/// "}
+
+		assert.Equal(t, "https://sg.powerboxes.app", settings.BaseURL())
+	})
+
+	t.Run("A domain with a port keeps it", func(t *testing.T) {
+		settings := domain.SendGridSettings{APIDomain: "sg.example.com:8443"}
+
+		assert.Equal(t, "https://sg.example.com:8443", settings.BaseURL())
+	})
 }
 
 func TestSendGridServiceInterface(t *testing.T) {
