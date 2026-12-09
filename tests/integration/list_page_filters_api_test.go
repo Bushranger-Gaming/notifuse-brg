@@ -320,6 +320,73 @@ func TestListPageFiltersAPI(t *testing.T) {
 		assert.Equal(t, map[string]float64{"vip": 1, "q4": 1, "sale": 1}, tagCounts)
 	})
 
+	t.Run("broadcasts: create and update with category and tags, and an update that names neither keeps them", func(t *testing.T) {
+		list, err := factory.CreateList(workspaceID)
+		require.NoError(t, err)
+		template, err := factory.CreateTemplate(workspaceID)
+		require.NoError(t, err)
+
+		resp, err := client.CreateBroadcast(map[string]interface{}{
+			"workspace_id": workspaceID,
+			"name":         "Classified broadcast",
+			"category":     "  Promo ",
+			"tags":         []string{"Q4", "vip", "q4"},
+			"audience":     map[string]interface{}{"list": list.ID, "exclude_unsubscribed": true},
+			"test_settings": map[string]interface{}{
+				"enabled":    false,
+				"variations": []map[string]interface{}{{"template_id": template.ID}},
+			},
+		})
+		created := send(t, resp, err)
+		require.Equal(t, http.StatusCreated, created.status, created.raw)
+		id := object(t, created, "broadcast")["id"].(string)
+
+		read := func(t *testing.T) map[string]interface{} {
+			t.Helper()
+			resp, err := client.GetBroadcast(id)
+			result := send(t, resp, err)
+			require.Equal(t, http.StatusOK, result.status, result.raw)
+			return object(t, result, "broadcast")
+		}
+		update := func(extra map[string]interface{}) apiResult {
+			body := map[string]interface{}{"workspace_id": workspaceID, "id": id, "name": "Classified broadcast"}
+			for key, value := range extra {
+				body[key] = value
+			}
+			resp, err := client.UpdateBroadcast(body)
+			return send(t, resp, err)
+		}
+
+		stored := read(t)
+		assert.Equal(t, "Promo", stored["category"])
+		assert.Equal(t, []string{"q4", "vip"}, stringsOf(stored["tags"]))
+
+		renamed := update(map[string]interface{}{"name": "Renamed broadcast"})
+		require.Equal(t, http.StatusOK, renamed.status, renamed.raw)
+		stored = read(t)
+		assert.Equal(t, "Renamed broadcast", stored["name"])
+		assert.Equal(t, "Promo", stored["category"], "an update that names neither keeps the category")
+		assert.Equal(t, []string{"q4", "vip"}, stringsOf(stored["tags"]), "and the tags")
+
+		replaced := update(map[string]interface{}{"category": "Launch", "tags": []string{"Beta"}})
+		require.Equal(t, http.StatusOK, replaced.status, replaced.raw)
+		stored = read(t)
+		assert.Equal(t, "Launch", stored["category"])
+		assert.Equal(t, []string{"beta"}, stringsOf(stored["tags"]))
+
+		cleared := update(map[string]interface{}{"category": "", "tags": []string{}})
+		require.Equal(t, http.StatusOK, cleared.status, cleared.raw)
+		stored = read(t)
+		assert.Empty(t, stored["category"])
+		assert.Empty(t, stringsOf(stored["tags"]))
+
+		tooMany := make([]string, 21)
+		for i := range tooMany {
+			tooMany[i] = fmt.Sprintf("tag%d", i)
+		}
+		assert.Equal(t, http.StatusBadRequest, update(map[string]interface{}{"tags": tooMany}).status)
+	})
+
 	// -------------------------------------------------------------- transactional ---
 
 	t.Run("transactional: the tags filter matches whatever case it is typed in", func(t *testing.T) {
@@ -347,6 +414,40 @@ func TestListPageFiltersAPI(t *testing.T) {
 		found := notifications[0].(map[string]interface{})
 		assert.Equal(t, auth.ID, found["id"])
 		assert.Equal(t, []string{"auth", "security"}, stringsOf(found["tags"]))
+
+		// Create and update through the API: the tags are stored normalised, an update that
+		// names none keeps them, one that names them replaces them.
+		created := post(t, "/api/transactional.create", map[string]interface{}{
+			"workspace_id": workspaceID,
+			"notification": map[string]interface{}{
+				"id":          "tagged-api",
+				"name":        "Tagged through the API",
+				"description": "tags",
+				"channels":    map[string]interface{}{"email": map[string]interface{}{"template_id": template.ID}},
+				"tags":        []string{" Billing ", "BILLING", "Receipts"},
+			},
+		})
+		require.Equal(t, http.StatusCreated, created.status, created.raw)
+		tagsOf := func(t *testing.T) []string {
+			t.Helper()
+			resp, err := client.GetTransactionalNotification("tagged-api")
+			result := send(t, resp, err)
+			require.Equal(t, http.StatusOK, result.status, result.raw)
+			return stringsOf(object(t, result, "notification")["tags"])
+		}
+		assert.Equal(t, []string{"billing", "receipts"}, tagsOf(t))
+
+		resp, err = client.UpdateTransactionalNotification("tagged-api", map[string]interface{}{"description": "only the description"})
+		require.Equal(t, http.StatusOK, send(t, resp, err).status)
+		assert.Equal(t, []string{"billing", "receipts"}, tagsOf(t), "an update that names no tags keeps them")
+
+		resp, err = client.UpdateTransactionalNotification("tagged-api", map[string]interface{}{"tags": []string{"Invoices"}})
+		require.Equal(t, http.StatusOK, send(t, resp, err).status)
+		assert.Equal(t, []string{"invoices"}, tagsOf(t))
+
+		resp, err = client.UpdateTransactionalNotification("tagged-api", map[string]interface{}{"tags": []string{}})
+		require.Equal(t, http.StatusOK, send(t, resp, err).status)
+		assert.Empty(t, tagsOf(t))
 
 		resp, err = client.ListTransactionalNotifications(map[string]string{"search": "reset", "tags": "orders"})
 		result = send(t, resp, err)
