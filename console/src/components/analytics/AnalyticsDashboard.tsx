@@ -8,6 +8,7 @@ import { EmailMetricsChart } from './EmailMetricsChart'
 // import { NewContactsTable } from './NewContactsTable'
 import { Workspace, Integration } from '../../services/api/types'
 import { FailedMessagesTable } from './FailedMessagesTable'
+import { LiveFlowsTable } from './LiveFlowsTable'
 import { NewContactsTable } from './NewContactsTable'
 import { emailProviders } from '../integrations/EmailProviders'
 import { analyticsService } from '../../services/api/analytics'
@@ -202,6 +203,16 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         timeRange={timeRange}
         timezone={timezone}
       />
+
+      <div className="mt-8">
+        {/* No remount key: the table's queries are keyed by the period, so a new period
+            fetches on its own and an open stats drawer stays open. */}
+        <LiveFlowsTable
+          workspace={workspace}
+          timeRange={timeRange}
+          timezone={timezone}
+        />
+      </div>
 
       <div className="mt-8">
         <NewContactsTable key={`new-contacts-${refreshKey}`} workspace={workspace} />
