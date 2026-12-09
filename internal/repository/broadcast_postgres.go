@@ -511,9 +511,11 @@ func (r *broadcastRepository) ListBroadcastsTx(ctx context.Context, tx *sql.Tx, 
 
 	// Tags filter: && is array overlap, so a broadcast carrying ANY of the
 	// filter's tags matches.
-	if len(params.Tags) > 0 {
+	// The stored tags are trimmed and lowercase and the overlap compares exactly, so
+	// the filter is brought to that form whoever built the parameters.
+	if tags := domain.NormalizeTags(params.Tags); len(tags) > 0 {
 		conditions = append(conditions, fmt.Sprintf("tags && $%d", argIdx))
-		args = append(args, tagsValue(params.Tags))
+		args = append(args, tagsValue(tags))
 		argIdx++
 	}
 

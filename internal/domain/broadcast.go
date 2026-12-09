@@ -1145,11 +1145,11 @@ func (r *GetBroadcastsRequest) FromURLParams(values url.Values) error {
 	// stored categories, never stored itself.
 	r.Category = strings.TrimSpace(values.Get("category"))
 
-	// Repeated tags parameter: every tags= value is one tag, empties dropped.
-	for _, tag := range values["tags"] {
-		if tag = strings.TrimSpace(tag); tag != "" {
-			r.Tags = append(r.Tags, tag)
-		}
+	// Repeated tags parameter: every tags= value is one tag. Tags are stored trimmed
+	// and lowercase, so the filter is brought to that form (and emptied of blanks and
+	// repeats) — ?tags=VIP finds what was saved as "vip".
+	if tags := NormalizeTags(values["tags"]); len(tags) > 0 {
+		r.Tags = tags
 	}
 
 	r.Sender = strings.TrimSpace(values.Get("sender"))

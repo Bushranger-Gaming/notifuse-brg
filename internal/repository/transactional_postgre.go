@@ -186,10 +186,14 @@ func (r *TransactionalNotificationRepository) List(ctx context.Context, workspac
 
 	// Tags filter: && is array overlap, so a notification carrying ANY of the
 	// filter's tags matches.
-	if tags, ok := filter["tags"].([]string); ok && len(tags) > 0 {
-		whereClause += fmt.Sprintf(" AND tags && $%d", argIndex)
-		args = append(args, tagsValue(tags))
-		argIndex++
+	// The stored tags are trimmed and lowercase and the overlap compares exactly, so
+	// the filter is brought to that form whoever built the parameters.
+	if tags, ok := filter["tags"].([]string); ok {
+		if tags = domain.NormalizeTags(tags); len(tags) > 0 {
+			whereClause += fmt.Sprintf(" AND tags && $%d", argIndex)
+			args = append(args, tagsValue(tags))
+			argIndex++
+		}
 	}
 
 	// Count total matching records

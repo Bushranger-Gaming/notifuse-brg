@@ -335,3 +335,50 @@ func TestBroadcastRepository_ListAllFiltersPlaceholdersMatchArgs(t *testing.T) {
 	recorder.requireArity(t, 2, 1)
 	recorder.requireArity(t, 3, 1)
 }
+
+// The tag filters bind the normalised form (trimmed, lowercase), whoever built the
+// parameters: the stored tags are lowercase, and the overlap operator compares exactly.
+func TestTagFilters_BindTheNormalisedForm(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("broadcasts.list", func(t *testing.T) {
+		db, mockSQL, _ := newArityDB(t)
+		mockWorkspaceRepo := new(MockWorkspaceRepository)
+		mockWorkspaceRepo.On("GetConnection", ctx, "ws-1").Return(db, nil)
+		repo := NewBroadcastRepository(mockWorkspaceRepo)
+
+		want := pq.Array([]string{"vip", "q4"})
+		mockSQL.ExpectBegin()
+		mockSQL.ExpectQuery("").WithArgs("ws-1", want).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mockSQL.ExpectQuery("").WithArgs("ws-1", want, 10, 0).WillReturnRows(sqlmock.NewRows(broadcastListColumnNames))
+		mockSQL.ExpectQuery("").WithArgs("ws-1").WillReturnRows(sqlmock.NewRows([]string{"category", "count"}))
+		mockSQL.ExpectQuery("").WithArgs("ws-1").WillReturnRows(sqlmock.NewRows([]string{"tag", "count"}))
+		mockSQL.ExpectCommit()
+
+		_, err := repo.ListBroadcasts(ctx, domain.ListBroadcastsParams{
+			WorkspaceID: "ws-1",
+			Tags:        []string{"VIP", " Q4 ", "vip"},
+			Limit:       10,
+		})
+		require.NoError(t, err)
+		require.NoError(t, mockSQL.ExpectationsWereMet())
+	})
+
+	t.Run("transactional.list", func(t *testing.T) {
+		mockWorkspaceRepo, repo, _, _, cleanup := setupTransactionalTest(t)
+		defer cleanup()
+		db, mockSQL, _ := newArityDB(t)
+		mockWorkspaceRepo.EXPECT().GetConnection(ctx, "ws-1").Return(db, nil)
+
+		want := pq.Array([]string{"auth", "security"})
+		mockSQL.ExpectQuery("").WithArgs(want).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+		mockSQL.ExpectQuery("").WithArgs(want).WillReturnRows(sqlmock.NewRows([]string{
+			"id", "name", "description", "channels", "tracking_settings",
+			"metadata", "integration_id", "tags", "created_at", "updated_at", "deleted_at",
+		}))
+
+		_, _, err := repo.List(ctx, "ws-1", map[string]interface{}{"tags": []string{"AUTH", " Security "}}, 0, 0)
+		require.NoError(t, err)
+		require.NoError(t, mockSQL.ExpectationsWereMet())
+	})
+}

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -272,11 +271,11 @@ func (req *ListTransactionalRequest) FromURLParams(values map[string][]string) e
 
 	req.Search = getFirstValue(values, "search")
 
-	// Repeated tags parameter: every tags= value is one tag, empties dropped.
-	for _, tag := range values["tags"] {
-		if tag = strings.TrimSpace(tag); tag != "" {
-			req.Tags = append(req.Tags, tag)
-		}
+	// Repeated tags parameter: every tags= value is one tag. Tags are stored trimmed
+	// and lowercase, so the filter is brought to that form (and emptied of blanks and
+	// repeats) — ?tags=VIP finds what was saved as "vip".
+	if tags := NormalizeTags(values["tags"]); len(tags) > 0 {
+		req.Tags = tags
 	}
 
 	if limitStr := getFirstValue(values, "limit"); limitStr != "" {
