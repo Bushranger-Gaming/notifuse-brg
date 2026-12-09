@@ -239,3 +239,98 @@ func TestWorkspaceRepository_Update_KeepsTheStoredDestinationSlowdowns(t *testin
 		assert.ErrorContains(t, err, "failed to commit workspace update")
 	})
 }
+
+// The integrations column is nullable, and a workspace that never had an integration holds SQL
+// NULL there. Loading such a row works (it has no integrations), so saving it has to as well.
+func TestWorkspaceRepository_Update_WorkspaceWithNullIntegrations(t *testing.T) {
+	ctx := context.Background()
+
+	// expectNullLock is the locked read of a row whose integrations column is SQL NULL.
+	expectNullLock := func(mock sqlmock.Sqlmock) {
+		mock.ExpectBegin()
+		mock.ExpectQuery(`SELECT integrations FROM workspaces WHERE id = \$1 FOR UPDATE`).
+			WithArgs("ws-1").
+			WillReturnRows(sqlmock.NewRows([]string{"integrations"}).AddRow(nil))
+	}
+	workspaceOf := func(integrations ...domain.Integration) *domain.Workspace {
+		return &domain.Workspace{
+			ID: "ws-1", Name: "Acme",
+			Settings:     domain.WorkspaceSettings{Timezone: "UTC", SecretKey: "supersecret"},
+			Integrations: integrations,
+		}
+	}
+
+	t.Run("a rename saves, and the workspace keeps having no integrations", func(t *testing.T) {
+		repo, mock := newSESPatchRepo(t)
+		repo.secretKey = "secret-key"
+		var written []byte
+		expectNullLock(mock)
+		mock.ExpectExec(`UPDATE workspaces\s+SET name = \$1, settings = \$2, integrations = \$3, updated_at = \$4\s+WHERE id = \$5`).
+			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		workspace := workspaceOf()
+		require.NoError(t, repo.Update(ctx, workspace))
+
+		require.NoError(t, mock.ExpectationsWereMet())
+		assert.Empty(t, workspace.Integrations)
+	})
+
+	t.Run("the first integration of the workspace is saved, without slowdowns", func(t *testing.T) {
+		repo, mock := newSESPatchRepo(t)
+		repo.secretKey = "secret-key"
+		var written []byte
+		expectNullLock(mock)
+		mock.ExpectExec(`UPDATE workspaces`).
+			WithArgs("Acme", sqlmock.AnyArg(), capturedJSON{&written}, sqlmock.AnyArg(), "ws-1").
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+		workspace := workspaceOf(domain.Integration{
+			ID: "intg-1", Name: "intg-1", Type: domain.IntegrationTypeEmail,
+			EmailProvider: domain.EmailProvider{
+				Kind: domain.EmailProviderKindSMTP,
+				SMTP: &domain.SMTPSettings{Host: "smtp.example.com", Port: 587},
+				// Carried by the caller and never stored: nothing stored means nothing to keep.
+				DestinationSlowdowns: []domain.DestinationSlowdown{{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)}},
+			},
+		})
+
+		require.NoError(t, repo.Update(ctx, workspace))
+
+		require.NoError(t, mock.ExpectationsWereMet())
+		assert.Equal(t, map[string][]domain.DestinationSlowdown{"intg-1": nil}, writtenSlowdowns(t, written))
+		assert.Empty(t, workspace.Integrations[0].EmailProvider.DestinationSlowdowns)
+	})
+
+	t.Run("a JSON null is no integrations either", func(t *testing.T) {
+		repo, mock := newSESPatchRepo(t)
+		repo.secretKey = "secret-key"
+		expectWorkspaceLock(mock, "ws-1", "null")
+		mock.ExpectExec(`UPDATE workspaces`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+
+		require.NoError(t, repo.Update(ctx, workspaceOf()))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+// A slowdown set for an integration of a workspace whose integrations column is NULL finds no
+// integration: the same answer as for any integration that is not there, not a decode error.
+func TestWorkspaceRepository_UpdateIntegrationDestinationSlowdowns_NullIntegrations(t *testing.T) {
+	repo, mock := newSESPatchRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT integrations FROM workspaces WHERE id = \$1 FOR UPDATE`).
+		WithArgs("ws-1").
+		WillReturnRows(sqlmock.NewRows([]string{"integrations"}).AddRow(nil))
+	mock.ExpectRollback()
+
+	_, err := repo.UpdateIntegrationDestinationSlowdowns(context.Background(), "ws-1", "intg-1",
+		func([]domain.DestinationSlowdown) ([]domain.DestinationSlowdown, error) {
+			t.Fatal("the change must not run")
+			return nil, nil
+		})
+
+	assert.ErrorIs(t, err, domain.ErrIntegrationNotFound)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

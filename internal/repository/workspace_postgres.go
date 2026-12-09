@@ -374,8 +374,12 @@ func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.
 			DestinationSlowdowns []domain.DestinationSlowdown `json:"destination_slowdowns"`
 		} `json:"email_provider"`
 	}
-	if err := json.Unmarshal(stored, &integrations); err != nil {
-		return nil, fmt.Errorf("failed to decode integrations: %w", err)
+	// The column is nullable: a workspace that never had an integration holds SQL NULL, which
+	// is no integrations, and not a document that fails to decode.
+	if len(stored) > 0 {
+		if err := json.Unmarshal(stored, &integrations); err != nil {
+			return nil, fmt.Errorf("failed to decode integrations: %w", err)
+		}
 	}
 	index := -1
 	for i := range integrations {
@@ -434,9 +438,9 @@ func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.
 
 // keepStoredDestinationSlowdowns sets the destination slowdowns of each email integration of
 // the workspace to the ones stored for it in stored (the integrations column as the database
-// holds it), less the ones that ran out by now. An integration the database does not hold has
-// none. It reports whether the workspace carried or now carries any, which is when its
-// integrations have to be marshalled again.
+// holds it, nil for SQL NULL), less the ones that ran out by now. An integration the database
+// does not hold has none. It reports whether the workspace carried or now carries any, which
+// is when its integrations have to be marshalled again.
 func keepStoredDestinationSlowdowns(workspace *domain.Workspace, stored []byte, now time.Time) (bool, error) {
 	var current []struct {
 		ID            string `json:"id"`
@@ -444,8 +448,12 @@ func keepStoredDestinationSlowdowns(workspace *domain.Workspace, stored []byte, 
 			DestinationSlowdowns []domain.DestinationSlowdown `json:"destination_slowdowns"`
 		} `json:"email_provider"`
 	}
-	if err := json.Unmarshal(stored, &current); err != nil {
-		return false, fmt.Errorf("failed to decode stored integrations: %w", err)
+	// SQL NULL, which the nullable column holds for a workspace that never had an integration,
+	// is no integrations stored: nothing to keep, as for an integration the database lacks.
+	if len(stored) > 0 {
+		if err := json.Unmarshal(stored, &current); err != nil {
+			return false, fmt.Errorf("failed to decode stored integrations: %w", err)
+		}
 	}
 	storedSlowdowns := make(map[string][]domain.DestinationSlowdown, len(current))
 	for _, integration := range current {
