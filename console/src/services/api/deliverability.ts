@@ -47,6 +47,42 @@ export interface SuppressedListResult {
   has_more: boolean
 }
 
+/** One email address of the suppressed table with every list that put it there:
+ * a hard bounce marks every list the address is on, so they are shown together. */
+export interface SuppressedAddress {
+  email: string
+  /** The status every list shares, or "mixed" when they differ. */
+  status: string
+  list_count: number
+  /** The most recent reason any of the lists recorded. */
+  reason?: string
+  /** The most recent change among the lists. */
+  date?: string
+  lists: SuppressedContact[]
+}
+
+export interface SuppressedAddressResult {
+  addresses: SuppressedAddress[]
+  next_cursor?: string
+  has_more: boolean
+}
+
+/** What happened to one list of a re-enable request. */
+export type ReenableOutcome = 'reenabled' | 'refused' | 'not_found' | 'failed'
+
+export interface ReenableListResult {
+  list_id: string
+  outcome: ReenableOutcome
+  /** The membership's current status, given when the list was refused. */
+  status?: string
+}
+
+export interface ReenableResult {
+  /** True only when every requested list was re-enabled. */
+  success: boolean
+  results: ReenableListResult[]
+}
+
 /** Per-day sent/delivered/bounce/complaint counts for a UTC date range (inclusive). */
 export function getDailyStats(
   workspaceId: string,
@@ -92,15 +128,33 @@ export function listSuppressed(
   return api.get<SuppressedListResult>(`/api/deliverability.suppressedList?${queryParams.toString()}`)
 }
 
-/** Re-activates one live membership only when its current status is bounced. */
+/** Pages the suppressed table one entry per address, each with its lists, so an
+ * address on several lists is one row and never split across two pages. */
+export function listSuppressedByAddress(
+  workspaceId: string,
+  params: SuppressedListParams
+): Promise<SuppressedAddressResult> {
+  const queryParams = new URLSearchParams()
+  queryParams.append('workspace_id', workspaceId)
+  queryParams.append('status', params.status)
+  queryParams.append('group', 'email')
+  if (params.search) queryParams.append('search', params.search)
+  if (params.cursor) queryParams.append('cursor', params.cursor)
+  if (params.limit) queryParams.append('limit', String(params.limit))
+  return api.get<SuppressedAddressResult>(`/api/deliverability.suppressedList?${queryParams.toString()}`)
+}
+
+/** Re-activates an address on the given lists, each only when its current status is
+ * bounced. The lists are judged one by one: a list that is no longer bounced is
+ * reported in its own result and never stops the others. */
 export function reenableSuppressed(
   workspaceId: string,
   email: string,
-  listId: string
-): Promise<{ success: boolean }> {
-  return api.post<{ success: boolean }>('/api/deliverability.reenable', {
+  listIds: string[]
+): Promise<ReenableResult> {
+  return api.post<ReenableResult>('/api/deliverability.reenable', {
     workspace_id: workspaceId,
     email,
-    list_id: listId
+    list_ids: listIds
   })
 }

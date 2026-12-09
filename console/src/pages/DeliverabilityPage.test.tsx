@@ -20,13 +20,22 @@ const state = vi.hoisted(() => ({
     }
   ],
   reasons: [{ reason: '5.1.1 mailbox not found', count: 12 }],
-  contacts: [
+  addresses: [
     {
       email: 'hard@example.com',
-      list_id: 'l1',
       status: 'bounced',
+      list_count: 1,
       reason: 'hardbounce unione 5.1.1 mailbox not found',
-      date: '2026-12-06T09:00:00Z'
+      date: '2026-12-06T09:00:00Z',
+      lists: [
+        {
+          email: 'hard@example.com',
+          list_id: 'l1',
+          status: 'bounced',
+          reason: 'hardbounce unione 5.1.1 mailbox not found',
+          date: '2026-12-06T09:00:00Z'
+        }
+      ]
     }
   ]
 }))
@@ -42,7 +51,7 @@ vi.mock('@tanstack/react-router', async () => {
 vi.mock('../services/api/deliverability', () => ({
   getDailyStats: vi.fn().mockResolvedValue({ days: state.days }),
   getTopBounceReasons: vi.fn().mockResolvedValue({ reasons: state.reasons }),
-  listSuppressed: vi.fn().mockResolvedValue({ contacts: state.contacts, has_more: false })
+  listSuppressedByAddress: vi.fn().mockResolvedValue({ addresses: state.addresses, has_more: false })
 }))
 
 vi.mock('../contexts/AuthContext', () => ({

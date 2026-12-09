@@ -328,6 +328,14 @@ msgstr "{clicks} cliques de {recipients} destinatarios"
 msgid "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "{clicks} cliques de {tracked} destinatários rastreados ({recipients} enviados)"
 
+#: src/components/deliverability/SuppressedTable.tsx:228
+msgid "{count, plural, one {# list} other {# lists}}"
+msgstr "{count, plural, one {# lista} other {# listas}}"
+
+#: src/components/deliverability/ReenableListsModal.tsx:50
+msgid "{count, plural, one {Re-enable # list} other {Re-enable # lists}}"
+msgstr "{count, plural, one {Reativar # lista} other {Reativar # listas}}"
+
 #: src/pages/ListsPage.tsx:191
 msgid "{count, plural, one {The list \"{listName}\" can't be deleted while a live automation uses it. Ask someone with access to automations to pause it.} other {The list \"{listName}\" can't be deleted while # live automations use it. Ask someone with access to automations to pause them.}}"
 msgstr "{count, plural, one {A lista \"{listName}\" não pode ser excluída enquanto uma automação ao vivo a estiver usando. Peça a alguém com acesso às automações que a pause.} other {A lista \"{listName}\" não pode ser excluída enquanto # automações ao vivo a estiverem usando. Peça a alguém com acesso às automações que as pause.}}"
@@ -335,6 +343,10 @@ msgstr "{count, plural, one {A lista \"{listName}\" não pode ser excluída enqu
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:335
 #~ msgid "{count} filters applied"
 #~ msgstr ""
+
+#: src/components/deliverability/SuppressedTable.tsx:94
+msgid "{done, plural, one {Contact re-enabled on # list} other {Contact re-enabled on # lists}}"
+msgstr "{done, plural, one {Contato reativado em # lista} other {Contato reativado em # listas}}"
 
 #: src/components/timeline/ContactTimeline.tsx:908
 msgid "{goalCount} goals"
@@ -744,7 +756,8 @@ msgstr "Acao"
 #: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:139
+#: src/components/deliverability/SuppressedTable.tsx:200
+#: src/components/deliverability/SuppressedTable.tsx:245
 #: src/pages/BroadcastsPage.tsx:1063
 msgid "Actions"
 msgstr "Acoes"
@@ -2189,7 +2202,7 @@ msgstr "Tipo de Retorno"
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:323
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:110
+#: src/components/deliverability/SuppressedTable.tsx:120
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2473,7 +2486,8 @@ msgstr "Campanhas"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:152
+#: src/components/deliverability/ReenableListsModal.tsx:51
+#: src/components/deliverability/SuppressedTable.tsx:147
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -3068,7 +3082,7 @@ msgstr "Reclamou do email"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:112
+#: src/components/deliverability/SuppressedTable.tsx:122
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3357,8 +3371,8 @@ msgid "Contact property"
 msgstr "Propriedade do contato"
 
 #: src/components/deliverability/SuppressedTable.tsx:79
-msgid "Contact re-enabled"
-msgstr "Contato reativado"
+#~ msgid "Contact re-enabled"
+#~ msgstr "Contato reativado"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:395
 msgid "Contact re-enters each time the event occurs"
@@ -3542,7 +3556,7 @@ msgstr "Não foi possível carregar as anotações"
 msgid "Could not load the bounce reasons"
 msgstr "Não foi possível carregar os motivos de bounce"
 
-#: src/components/deliverability/SuppressedTable.tsx:192
+#: src/components/deliverability/SuppressedTable.tsx:292
 msgid "Could not load the contacts"
 msgstr "Não foi possível carregar os contatos"
 
@@ -4308,7 +4322,8 @@ msgstr "Tracejado"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:131
+#: src/components/deliverability/SuppressedTable.tsx:191
+#: src/components/deliverability/SuppressedTable.tsx:238
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
@@ -5359,7 +5374,7 @@ msgstr "email"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:90
+#: src/components/deliverability/SuppressedTable.tsx:211
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -6460,7 +6475,7 @@ msgstr "Falha ao publicar post"
 msgid "Failed to publish theme"
 msgstr "Falha ao publicar tema"
 
-#: src/components/deliverability/SuppressedTable.tsx:82
+#: src/components/deliverability/SuppressedTable.tsx:109
 msgid "Failed to re-enable the contact"
 msgstr "Falha ao reativar o contato"
 
@@ -8394,7 +8409,7 @@ msgstr "Bloco Liquid - Clique para adicionar conteúdo MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:96
+#: src/components/deliverability/SuppressedTable.tsx:172
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8542,6 +8557,7 @@ msgid "List:"
 msgstr "Lista:"
 
 #: src/components/analytics/NewContactsTable.tsx:73
+#: src/components/deliverability/SuppressedTable.tsx:224
 #: src/components/settings/PermissionsMatrix.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:395
 #: src/pages/ContactsPage.tsx:472
@@ -8577,7 +8593,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integração LLM salva com sucesso"
 
-#: src/components/deliverability/SuppressedTable.tsx:215
+#: src/components/deliverability/SuppressedTable.tsx:327
 msgid "Load more"
 msgstr "Carregar mais"
 
@@ -9006,6 +9022,10 @@ msgstr "Tags Faltando"
 #: src/components/templates/TemplatePreviewDrawer.tsx:78
 msgid "Missing workspace ID or template data."
 msgstr "ID do workspace ou dados do template ausentes."
+
+#: src/components/deliverability/SuppressedTable.tsx:126
+msgid "Mixed"
+msgstr "Misto"
 
 #: src/components/email_builder/panels/Preview.tsx:366
 #: src/components/templates/ImportExportButton.tsx:403
@@ -9905,6 +9925,10 @@ msgstr "Nada foi registrado nas últimas 24 horas. Verifique se este snippet ain
 msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 msgstr "Nada está sendo registrado e nada é recusado: esta página, a exportação e a configuração de retenção continuam disponíveis, e as entradas registradas enquanto uma licença cobria os logs de auditoria continuam legíveis."
 
+#: src/components/deliverability/SuppressedTable.tsx:105
+msgid "Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state."
+msgstr "Nada foi reativado. As listas podem ter mudado nesse meio-tempo; a tabela agora mostra o estado atual delas."
+
 #: src/components/contacts/TrackingConsent.tsx:68
 msgid "Notification center"
 msgstr "Central de notificações"
@@ -10075,7 +10099,8 @@ msgstr "Inscrever apenas contatos que correspondam a estas condições."
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:168
+#: src/components/deliverability/SuppressedTable.tsx:163
+#: src/components/deliverability/SuppressedTable.tsx:267
 msgid "Only hard bounces can be re-enabled"
 msgstr "Apenas bounces permanentes podem ser reativados"
 
@@ -11270,16 +11295,28 @@ msgstr "JSON Bruto"
 msgid "Raw Payload:"
 msgstr "Payload Bruto:"
 
-#: src/components/deliverability/SuppressedTable.tsx:151
-#: src/components/deliverability/SuppressedTable.tsx:160
+#: src/components/deliverability/SuppressedTable.tsx:146
+#: src/components/deliverability/SuppressedTable.tsx:155
+#: src/components/deliverability/SuppressedTable.tsx:260
 msgid "Re-enable"
 msgstr "Reativar"
 
-#: src/components/deliverability/SuppressedTable.tsx:149
+#. placeholder {0}: address.email
+#: src/components/deliverability/ReenableListsModal.tsx:49
+msgid "Re-enable {0}"
+msgstr "Reativar {0}"
+
+#: src/components/deliverability/SuppressedTable.tsx:144
 msgid "Re-enable this contact?"
 msgstr "Reativar este contato?"
 
-#: src/components/deliverability/SuppressedTable.tsx:167
+#. placeholder {0}: listIds.length
+#: src/components/deliverability/SuppressedTable.tsx:101
+msgid "Re-enabled on {done} of {0} lists. The others had changed in the meantime and were left as they are."
+msgstr "Reativado em {done} de {0} listas. As demais haviam mudado nesse meio-tempo e foram mantidas como estavam."
+
+#: src/components/deliverability/SuppressedTable.tsx:162
+#: src/components/deliverability/SuppressedTable.tsx:266
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Reativar exige acesso de escrita a listas e contatos"
 
@@ -11449,7 +11486,8 @@ msgstr "Pronto para enviar"
 msgid "Ready to use"
 msgstr "Pronto para usar"
 
-#: src/components/deliverability/SuppressedTable.tsx:124
+#: src/components/deliverability/SuppressedTable.tsx:185
+#: src/components/deliverability/SuppressedTable.tsx:231
 msgid "Reason"
 msgstr "Motivo"
 
@@ -12317,7 +12355,7 @@ msgstr "Buscar"
 msgid "Search automations"
 msgstr "Pesquisar automações"
 
-#: src/components/deliverability/SuppressedTable.tsx:181
+#: src/components/deliverability/SuppressedTable.tsx:281
 msgid "Search by email"
 msgstr "Pesquisar por e-mail"
 
@@ -12566,6 +12604,7 @@ msgstr "Selecione um fuso horário"
 msgid "Select a workflow..."
 msgstr "Selecione um workflow..."
 
+#: src/components/deliverability/ReenableListsModal.tsx:66
 #: src/components/settings/WebhooksSettings.tsx:300
 msgid "Select all"
 msgstr "Selecionar todos"
@@ -13669,7 +13708,8 @@ msgstr "Estatísticas — {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:103
+#: src/components/deliverability/SuppressedTable.tsx:178
+#: src/components/deliverability/SuppressedTable.tsx:217
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -14607,7 +14647,11 @@ msgstr "Esses parâmetros são adicionados automaticamente à URL do broadcast. 
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "O mesmo e-mail será enviado a eles novamente. Corrija primeiro o que o provedor recusou, ou falhará de novo."
 
-#: src/components/deliverability/SuppressedTable.tsx:150
+#: src/components/deliverability/ReenableListsModal.tsx:58
+msgid "They will receive emails again on the lists you leave ticked."
+msgstr "Eles receberão e-mails novamente das listas que você deixar marcadas."
+
+#: src/components/deliverability/SuppressedTable.tsx:145
 msgid "They will receive emails on this list again."
 msgstr "Eles receberão e-mails desta lista novamente."
 
@@ -15583,7 +15627,7 @@ msgstr "Cancelar assinatura da lista"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:114
+#: src/components/deliverability/SuppressedTable.tsx:124
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
