@@ -996,6 +996,7 @@ describe('Integrations — active slowdowns', () => {
     const { onSave } = renderIntegrations({ integrations: [withBoth] })
 
     await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await screen.findByRole('button', { name: 'Clear' }))
 
     await waitFor(() =>
       expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledWith({
@@ -1012,6 +1013,30 @@ describe('Integrations — active slowdowns', () => {
     expect(screen.getByTestId('slowdown-yahoo')).toBeInTheDocument()
   })
 
+  // Clear lifts a protection in one click otherwise, while every other consequential action
+  // of the console (activate, delete, re-enable) asks first.
+  it('asks before clearing a slowdown, naming the group and what happens', async () => {
+    const user = userEvent.setup()
+    renderIntegrations({ integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })] })
+
+    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+
+    expect(await screen.findByText('Clear the Gmail slowdown?')).toBeInTheDocument()
+    expect(screen.getByText('Sending to Gmail returns to its normal limit now.')).toBeInTheDocument()
+    expect(workspaceService.clearDestinationSlowdown).not.toHaveBeenCalled()
+  })
+
+  it('clears nothing when the confirmation is cancelled', async () => {
+    const user = userEvent.setup()
+    renderIntegrations({ integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })] })
+
+    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+
+    expect(workspaceService.clearDestinationSlowdown).not.toHaveBeenCalled()
+    expect(screen.getByTestId('slowdown-gmail')).toBeInTheDocument()
+  })
+
   it('keeps the slowdown on screen and does not refresh when the clear fails', async () => {
     const user = userEvent.setup()
     vi.mocked(workspaceService.clearDestinationSlowdown).mockRejectedValue(new Error('forbidden'))
@@ -1022,6 +1047,7 @@ describe('Integrations — active slowdowns', () => {
     })
 
     await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await screen.findByRole('button', { name: 'Clear' }))
 
     await waitFor(() => expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(showError).toHaveBeenCalledWith('forbidden'))

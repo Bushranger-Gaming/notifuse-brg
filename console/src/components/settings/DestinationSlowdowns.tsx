@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Tag } from 'antd'
+import { Button, Popconfirm, Tag } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import type { DestinationGroup, DestinationSlowdown } from '../../services/api/types'
 import { useDestinationGroupLabel } from './destinationThrottleHooks'
@@ -58,16 +58,25 @@ export function DestinationSlowdownsList({
                 <div className="text-xs text-gray-600 mt-1">{slowdown.reason}</div>
               )}
             </div>
+            {/* Clearing lifts a protection the sync set because a provider was refusing
+                mail, so it asks first, like every other consequential action here. */}
             {canClear && (
-              <Button
-                size="small"
-                loading={clearing === slowdown.group}
-                disabled={clearing !== null}
-                onClick={() => clear(slowdown.group)}
-                aria-label={t`Clear ${label} slowdown`}
+              <Popconfirm
+                title={t`Clear the ${label} slowdown?`}
+                description={t`Sending to ${label} returns to its normal limit now.`}
+                okText={t`Clear`}
+                cancelText={t`Cancel`}
+                onConfirm={() => clear(slowdown.group)}
               >
-                {t`Clear`}
-              </Button>
+                <Button
+                  size="small"
+                  loading={clearing === slowdown.group}
+                  disabled={clearing !== null}
+                  aria-label={t`Clear ${label} slowdown`}
+                >
+                  {t`Clear`}
+                </Button>
+              </Popconfirm>
             )}
           </div>
         )

@@ -328,11 +328,11 @@ msgstr "{clicks} cliques de {recipients} destinatarios"
 msgid "{clicks} clicks out of {tracked} tracked recipients ({recipients} sent)"
 msgstr "{clicks} cliques de {tracked} destinatários rastreados ({recipients} enviados)"
 
-#: src/components/deliverability/SuppressedTable.tsx:228
+#: src/components/deliverability/SuppressedTable.tsx:229
 msgid "{count, plural, one {# list} other {# lists}}"
 msgstr "{count, plural, one {# lista} other {# listas}}"
 
-#: src/components/deliverability/ReenableListsModal.tsx:50
+#: src/components/deliverability/ReenableListsModal.tsx:45
 msgid "{count, plural, one {Re-enable # list} other {Re-enable # lists}}"
 msgstr "{count, plural, one {Reativar # lista} other {Reativar # listas}}"
 
@@ -344,7 +344,7 @@ msgstr "{count, plural, one {A lista \"{listName}\" não pode ser excluída enqu
 #~ msgid "{count} filters applied"
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:94
+#: src/components/deliverability/SuppressedTable.tsx:95
 msgid "{done, plural, one {Contact re-enabled on # list} other {Contact re-enabled on # lists}}"
 msgstr "{done, plural, one {Contato reativado em # lista} other {Contato reativado em # listas}}"
 
@@ -756,8 +756,8 @@ msgstr "Acao"
 #: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:200
-#: src/components/deliverability/SuppressedTable.tsx:245
+#: src/components/deliverability/SuppressedTable.tsx:201
+#: src/components/deliverability/SuppressedTable.tsx:246
 #: src/pages/BroadcastsPage.tsx:1063
 msgid "Actions"
 msgstr "Acoes"
@@ -2202,7 +2202,7 @@ msgstr "Tipo de Retorno"
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:323
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:120
+#: src/components/deliverability/SuppressedTable.tsx:121
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2486,8 +2486,8 @@ msgstr "Campanhas"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
-#: src/components/deliverability/ReenableListsModal.tsx:51
-#: src/components/deliverability/SuppressedTable.tsx:147
+#: src/components/deliverability/ReenableListsModal.tsx:46
+#: src/components/deliverability/SuppressedTable.tsx:148
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2509,6 +2509,7 @@ msgstr "Campanhas"
 #: src/components/segment/input.tsx:403
 #: src/components/settings/BlogSettings.tsx:206
 #: src/components/settings/CustomFieldsConfiguration.tsx:291
+#: src/components/settings/DestinationSlowdowns.tsx:68
 #: src/components/settings/EditPermissionsDrawer.tsx:101
 #: src/components/settings/Integrations.tsx:2669
 #: src/components/settings/Integrations.tsx:2800
@@ -2803,13 +2804,14 @@ msgstr "Nível de cidade (precisão de ~1km)"
 #: src/components/filters/Filter.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:540
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:248
-#: src/components/settings/DestinationSlowdowns.tsx:69
+#: src/components/settings/DestinationSlowdowns.tsx:67
+#: src/components/settings/DestinationSlowdowns.tsx:77
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:317
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:337
 msgid "Clear"
 msgstr "Limpar"
 
-#: src/components/settings/DestinationSlowdowns.tsx:67
+#: src/components/settings/DestinationSlowdowns.tsx:75
 msgid "Clear {label} slowdown"
 msgstr "Limpar a redução de velocidade de {label}"
 
@@ -2827,6 +2829,10 @@ msgstr "Limpar campo"
 #: src/pages/BroadcastsPage.tsx:1901
 msgid "Clear filters"
 msgstr "Limpar filtros"
+
+#: src/components/settings/DestinationSlowdowns.tsx:65
+msgid "Clear the {label} slowdown?"
+msgstr "Limpar a desaceleração de {label}?"
 
 #: src/components/web_analytics/lib/filterCatalog.ts:226
 msgid "Clear value"
@@ -3082,7 +3088,7 @@ msgstr "Reclamou do email"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:122
+#: src/components/deliverability/SuppressedTable.tsx:123
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3556,7 +3562,7 @@ msgstr "Não foi possível carregar as anotações"
 msgid "Could not load the bounce reasons"
 msgstr "Não foi possível carregar os motivos de bounce"
 
-#: src/components/deliverability/SuppressedTable.tsx:292
+#: src/components/deliverability/SuppressedTable.tsx:293
 msgid "Could not load the contacts"
 msgstr "Não foi possível carregar os contatos"
 
@@ -4322,8 +4328,8 @@ msgstr "Tracejado"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:191
-#: src/components/deliverability/SuppressedTable.tsx:238
+#: src/components/deliverability/SuppressedTable.tsx:192
+#: src/components/deliverability/SuppressedTable.tsx:239
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
@@ -5374,7 +5380,7 @@ msgstr "email"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:211
+#: src/components/deliverability/SuppressedTable.tsx:212
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -5605,7 +5611,7 @@ msgstr "Habilite o recurso de blog para publicar artigos e conteúdo na página 
 msgid "Enable this rule?"
 msgstr "Ativar esta regra?"
 
-#: src/components/settings/DestinationThrottleFields.tsx:47
+#: src/components/settings/DestinationThrottleFields.tsx:50
 msgid "Enable throttling"
 msgstr "Ativar limitação"
 
@@ -5697,7 +5703,7 @@ msgstr "Digite um nome para seu workspace"
 msgid "Enter a unique alphanumeric ID"
 msgstr "Digite um ID alfanumérico único"
 
-#: src/components/settings/DestinationThrottleFields.tsx:75
+#: src/components/settings/DestinationThrottleFields.tsx:68
 msgid "Enter a whole number of at least 1"
 msgstr "Informe um número inteiro de pelo menos 1"
 
@@ -6475,7 +6481,7 @@ msgstr "Falha ao publicar post"
 msgid "Failed to publish theme"
 msgstr "Falha ao publicar tema"
 
-#: src/components/deliverability/SuppressedTable.tsx:109
+#: src/components/deliverability/SuppressedTable.tsx:110
 msgid "Failed to re-enable the contact"
 msgstr "Falha ao reativar o contato"
 
@@ -8321,7 +8327,7 @@ msgstr ""
 msgid "Lighter"
 msgstr "Mais Leve"
 
-#: src/components/settings/DestinationThrottleFields.tsx:91
+#: src/components/settings/DestinationThrottleFields.tsx:108
 msgid "Limit per destination"
 msgstr "Limite por destino"
 
@@ -8329,11 +8335,11 @@ msgstr "Limite por destino"
 msgid "Limited to the top {EXPANDED_ROWS} values for performance"
 msgstr "Limitado aos {EXPANDED_ROWS} principais valores por questões de desempenho"
 
-#: src/components/settings/DestinationThrottleFields.tsx:59
+#: src/components/settings/DestinationThrottleFields.tsx:95
 msgid "Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability."
 msgstr "Limita cada provedor de destino (Gmail, Microsoft, Yahoo, Apple, outros) de forma independente. Recomendado para a entregabilidade."
 
-#: src/components/settings/DestinationThrottleFields.tsx:42
+#: src/components/settings/DestinationThrottleFields.tsx:45
 msgid "Limits how many emails are sent per window, on top of the rate limit above. Emails over the limit wait in the queue and go out later; none are dropped."
 msgstr "Limita quantos emails são enviados por janela, além do limite de taxa acima. Os emails acima do limite aguardam na fila e saem mais tarde; nenhum é descartado."
 
@@ -8409,7 +8415,7 @@ msgstr "Bloco Liquid - Clique para adicionar conteúdo MJML + Liquid"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:172
+#: src/components/deliverability/SuppressedTable.tsx:173
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8557,7 +8563,7 @@ msgid "List:"
 msgstr "Lista:"
 
 #: src/components/analytics/NewContactsTable.tsx:73
-#: src/components/deliverability/SuppressedTable.tsx:224
+#: src/components/deliverability/SuppressedTable.tsx:225
 #: src/components/settings/PermissionsMatrix.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:395
 #: src/pages/ContactsPage.tsx:472
@@ -8593,7 +8599,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "Integração LLM salva com sucesso"
 
-#: src/components/deliverability/SuppressedTable.tsx:327
+#: src/components/deliverability/SuppressedTable.tsx:328
 msgid "Load more"
 msgstr "Carregar mais"
 
@@ -8853,7 +8859,7 @@ msgstr "Máx. 3MB por arquivo, 10MB total, máximo de 20 arquivos"
 msgid "Maximum 20 attachments allowed"
 msgstr "Máximo de 20 anexos permitidos"
 
-#: src/components/settings/DestinationThrottleFields.tsx:66
+#: src/components/settings/DestinationThrottleFields.tsx:59
 msgid "Maximum emails per window"
 msgstr "Máximo de emails por janela"
 
@@ -9023,7 +9029,7 @@ msgstr "Tags Faltando"
 msgid "Missing workspace ID or template data."
 msgstr "ID do workspace ou dados do template ausentes."
 
-#: src/components/deliverability/SuppressedTable.tsx:126
+#: src/components/deliverability/SuppressedTable.tsx:127
 msgid "Mixed"
 msgstr "Misto"
 
@@ -9925,7 +9931,7 @@ msgstr "Nada foi registrado nas últimas 24 horas. Verifique se este snippet ain
 msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 msgstr "Nada está sendo registrado e nada é recusado: esta página, a exportação e a configuração de retenção continuam disponíveis, e as entradas registradas enquanto uma licença cobria os logs de auditoria continuam legíveis."
 
-#: src/components/deliverability/SuppressedTable.tsx:105
+#: src/components/deliverability/SuppressedTable.tsx:106
 msgid "Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state."
 msgstr "Nada foi reativado. As listas podem ter mudado nesse meio-tempo; a tabela agora mostra o estado atual delas."
 
@@ -10099,8 +10105,8 @@ msgstr "Inscrever apenas contatos que correspondam a estas condições."
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:163
-#: src/components/deliverability/SuppressedTable.tsx:267
+#: src/components/deliverability/SuppressedTable.tsx:164
+#: src/components/deliverability/SuppressedTable.tsx:268
 msgid "Only hard bounces can be re-enabled"
 msgstr "Apenas bounces permanentes podem ser reativados"
 
@@ -10263,7 +10269,7 @@ msgstr "Opcional"
 msgid "Optional bearer token"
 msgstr "Token bearer opcional"
 
-#: src/components/settings/DestinationThrottleFields.tsx:93
+#: src/components/settings/DestinationThrottleFields.tsx:110
 msgid "Optional. A destination left empty uses the maximum above."
 msgstr "Opcional. Um destino deixado em branco usa o máximo indicado acima."
 
@@ -10497,7 +10503,7 @@ msgstr "Aguardando confirmação"
 msgid "Pending invitations"
 msgstr "Convites pendentes"
 
-#: src/components/settings/DestinationThrottleFields.tsx:56
+#: src/components/settings/DestinationThrottleFields.tsx:92
 msgid "Per destination"
 msgstr "Por destino"
 
@@ -11295,28 +11301,28 @@ msgstr "JSON Bruto"
 msgid "Raw Payload:"
 msgstr "Payload Bruto:"
 
-#: src/components/deliverability/SuppressedTable.tsx:146
-#: src/components/deliverability/SuppressedTable.tsx:155
-#: src/components/deliverability/SuppressedTable.tsx:260
+#: src/components/deliverability/SuppressedTable.tsx:147
+#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:261
 msgid "Re-enable"
 msgstr "Reativar"
 
 #. placeholder {0}: address.email
-#: src/components/deliverability/ReenableListsModal.tsx:49
+#: src/components/deliverability/ReenableListsModal.tsx:44
 msgid "Re-enable {0}"
 msgstr "Reativar {0}"
 
-#: src/components/deliverability/SuppressedTable.tsx:144
+#: src/components/deliverability/SuppressedTable.tsx:145
 msgid "Re-enable this contact?"
 msgstr "Reativar este contato?"
 
 #. placeholder {0}: listIds.length
-#: src/components/deliverability/SuppressedTable.tsx:101
+#: src/components/deliverability/SuppressedTable.tsx:102
 msgid "Re-enabled on {done} of {0} lists. The others had changed in the meantime and were left as they are."
 msgstr "Reativado em {done} de {0} listas. As demais haviam mudado nesse meio-tempo e foram mantidas como estavam."
 
-#: src/components/deliverability/SuppressedTable.tsx:162
-#: src/components/deliverability/SuppressedTable.tsx:266
+#: src/components/deliverability/SuppressedTable.tsx:163
+#: src/components/deliverability/SuppressedTable.tsx:267
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Reativar exige acesso de escrita a listas e contatos"
 
@@ -11486,8 +11492,8 @@ msgstr "Pronto para enviar"
 msgid "Ready to use"
 msgstr "Pronto para usar"
 
-#: src/components/deliverability/SuppressedTable.tsx:185
-#: src/components/deliverability/SuppressedTable.tsx:231
+#: src/components/deliverability/SuppressedTable.tsx:186
+#: src/components/deliverability/SuppressedTable.tsx:232
 msgid "Reason"
 msgstr "Motivo"
 
@@ -12355,7 +12361,7 @@ msgstr "Buscar"
 msgid "Search automations"
 msgstr "Pesquisar automações"
 
-#: src/components/deliverability/SuppressedTable.tsx:281
+#: src/components/deliverability/SuppressedTable.tsx:282
 msgid "Search by email"
 msgstr "Pesquisar por e-mail"
 
@@ -12604,7 +12610,7 @@ msgstr "Selecione um fuso horário"
 msgid "Select a workflow..."
 msgstr "Selecione um workflow..."
 
-#: src/components/deliverability/ReenableListsModal.tsx:66
+#: src/components/deliverability/ReenableListsModal.tsx:61
 #: src/components/settings/WebhooksSettings.tsx:300
 msgid "Select all"
 msgstr "Selecionar todos"
@@ -12987,6 +12993,10 @@ msgstr "Enviando webhook de teste..."
 #: src/components/license/LicenceGateNotice.tsx:65
 msgid "Sending through this integration is unaffected, and a tenant that already exists keeps being used. Switching isolation on needs a licence."
 msgstr ""
+
+#: src/components/settings/DestinationSlowdowns.tsx:66
+msgid "Sending to {label} returns to its normal limit now."
+msgstr "O envio para {label} volta agora ao limite normal."
 
 #: src/components/settings/Integrations.tsx:519
 msgid "Sends are spread randomly across the window."
@@ -13598,7 +13608,7 @@ msgstr "Espaço"
 msgid "Spacer Attributes"
 msgstr "Atributos do Espaçador"
 
-#: src/components/settings/DestinationThrottleFields.tsx:134
+#: src/components/settings/DestinationThrottleFields.tsx:137
 msgid "Spaces sends out with random gaps instead of sending a window's quota at once."
 msgstr "Espaça os envios com intervalos aleatórios em vez de enviar a cota de uma janela de uma só vez."
 
@@ -13610,7 +13620,7 @@ msgstr "Chave de API SparkPost"
 msgid "Split"
 msgstr "Dividir"
 
-#: src/components/settings/DestinationThrottleFields.tsx:131
+#: src/components/settings/DestinationThrottleFields.tsx:134
 msgid "Spread randomly"
 msgstr "Distribuir aleatoriamente"
 
@@ -13708,8 +13718,8 @@ msgstr "Estatísticas — {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:178
-#: src/components/deliverability/SuppressedTable.tsx:217
+#: src/components/deliverability/SuppressedTable.tsx:179
+#: src/components/deliverability/SuppressedTable.tsx:218
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -14647,11 +14657,11 @@ msgstr "Esses parâmetros são adicionados automaticamente à URL do broadcast. 
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "O mesmo e-mail será enviado a eles novamente. Corrija primeiro o que o provedor recusou, ou falhará de novo."
 
-#: src/components/deliverability/ReenableListsModal.tsx:58
+#: src/components/deliverability/ReenableListsModal.tsx:53
 msgid "They will receive emails again on the lists you leave ticked."
 msgstr "Eles receberão e-mails novamente das listas que você deixar marcadas."
 
-#: src/components/deliverability/SuppressedTable.tsx:145
+#: src/components/deliverability/SuppressedTable.tsx:146
 msgid "They will receive emails on this list again."
 msgstr "Eles receberão e-mails desta lista novamente."
 
@@ -14982,7 +14992,7 @@ msgstr "Este wrapper não tem seções. Adicione uma seção para exibir conteú
 msgid "Throttle"
 msgstr "Limitação"
 
-#: src/components/settings/DestinationThrottleFields.tsx:40
+#: src/components/settings/DestinationThrottleFields.tsx:43
 msgid "Throttle settings"
 msgstr "Configurações de limitação"
 
@@ -15627,7 +15637,7 @@ msgstr "Cancelar assinatura da lista"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:124
+#: src/components/deliverability/SuppressedTable.tsx:125
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
@@ -16410,7 +16420,7 @@ msgstr "Será removido"
 msgid "Will resume from row {0}"
 msgstr "Continuará a partir da linha {0}"
 
-#: src/components/settings/DestinationThrottleFields.tsx:117
+#: src/components/settings/DestinationThrottleFields.tsx:78
 msgid "Window size"
 msgstr "Tamanho da janela"
 
