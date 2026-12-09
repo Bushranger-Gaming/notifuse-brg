@@ -1001,6 +1001,42 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 	return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID}, nil
 }
 
+// RequeueRebinding says which integration the abandoned rows of a marketing send
+// are requeued on, given the marketing integration the send resolves to now
+// (provider, integrationID, from GetEmailProviderWithIntegrationID). A row stays on
+// the integration it was queued on while that integration still exists and can serve
+// marketing sends: it owns the row's sender. A row whose integration is gone, or can
+// no longer serve marketing, goes where a fresh send of its sender would go
+// (ResolveSenderRoute, so the same owner wins), and a row with no sender to route
+// on the marketing integration, as a send without a chosen sender does.
+func (w *Workspace) RequeueRebinding(provider *EmailProvider, integrationID string) EmailQueueRebinding {
+	rebinding := EmailQueueRebinding{
+		Keep:     []string{integrationID},
+		BySender: map[string]string{},
+		Fallback: integrationID,
+	}
+	for i := range w.Integrations {
+		integration := &w.Integrations[i]
+		if integration.Type != IntegrationTypeEmail || integration.EmailProvider.Kind.IsTransactionalOnly() {
+			continue
+		}
+		if integration.ID != integrationID {
+			rebinding.Keep = append(rebinding.Keep, integration.ID)
+		}
+		for _, sender := range integration.EmailProvider.Senders {
+			if _, routed := rebinding.BySender[sender.ID]; routed {
+				continue
+			}
+			route, err := w.ResolveSenderRoute(provider, integrationID, sender.ID, "")
+			if err != nil || route.Blocked {
+				continue
+			}
+			rebinding.BySender[sender.ID] = route.IntegrationID
+		}
+	}
+	return rebinding
+}
+
 func (w *Workspace) MarshalJSON() ([]byte, error) {
 	type Alias Workspace
 	if w.Integrations == nil {

@@ -4112,7 +4112,7 @@ func TestBroadcastService_RetryFailedRecipients(t *testing.T) {
 		d.emailQueueRepo.EXPECT().GetSourceCounts(gomock.Any(), req.WorkspaceID, domain.EmailQueueSourceBroadcast, req.ID).
 			Return(&domain.EmailQueueSourceCounts{FailedTerminal: 23}, nil)
 		d.workspaceRepo.EXPECT().GetByID(gomock.Any(), req.WorkspaceID).Return(retryWorkspace("w1"), nil)
-		d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), req.WorkspaceID, domain.EmailQueueSourceBroadcast, req.ID, "integration-1").
+		d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), req.WorkspaceID, domain.EmailQueueSourceBroadcast, req.ID, onlyIntegration("integration-1")).
 			Return(int64(23), nil)
 
 		requeued, err := d.svc.RetryFailedRecipients(ctx, req)

@@ -345,7 +345,7 @@ func (mr *MockEmailQueueRepositoryMockRecorder) ReleaseThrottled(arg0, arg1, arg
 }
 
 // ResetTerminallyFailedBySource mocks base method.
-func (m *MockEmailQueueRepository) ResetTerminallyFailedBySource(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3, arg4 string) (int64, error) {
+func (m *MockEmailQueueRepository) ResetTerminallyFailedBySource(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string, arg4 domain.EmailQueueRebinding) (int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "ResetTerminallyFailedBySource", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(int64)

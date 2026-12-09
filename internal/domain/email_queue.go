@@ -145,6 +145,24 @@ func (c *EmailQueueSourceCounts) InFlight() int64 {
 	return c.Pending + c.Processing + c.Paused + c.FailedRetrying
 }
 
+// EmailQueueRebinding says which integration the abandoned rows of a source are
+// requeued on. A row is queued on the integration that owns its sender, so a retry
+// that moved every row to one integration would send the rows of the others through
+// a connection and a lane that are not theirs, and fail the rows whose sender the
+// integration does not have.
+type EmailQueueRebinding struct {
+	// Keep lists the integrations a row stays on: the ones that still exist in the
+	// workspace and can serve marketing sends.
+	Keep []string `json:"keep"`
+	// BySender maps a sender id to the integration that owns it. A row whose own
+	// integration is not in Keep is requeued on the integration its sender maps to.
+	BySender map[string]string `json:"by_sender"`
+	// Fallback is the integration of a row whose own integration is not in Keep and
+	// whose sender names no integration, or that has none: the marketing integration,
+	// as a send without a chosen sender would use.
+	Fallback string `json:"fallback"`
+}
+
 // EmailQueueStats provides queue statistics for a workspace
 type EmailQueueStats struct {
 	Pending    int64 `json:"pending"`
@@ -198,15 +216,16 @@ type EmailQueueRepository interface {
 	MarkAsPermanentlyFailed(ctx context.Context, workspaceID string, entryID string, errorMsg string) error
 
 	// ResetTerminallyFailedBySource puts every abandoned entry for a source back in
-	// the queue with a fresh attempt budget, rebound to integrationID. Returns how
-	// many were requeued.
+	// the queue with a fresh attempt budget, on the integration the rebinding gives
+	// it. Returns how many were requeued.
 	//
 	// Deliberately narrow: an entry still retrying is on its way back by itself, and
 	// resetting its counter mid-flight would give it more tries than the policy allows.
-	// The rebinding matters because an entry carries the integration it was enqueued
-	// with, and swapping the provider out is often the very fix that makes a retry
-	// worth attempting.
-	ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string, integrationID string) (int64, error)
+	// An entry stays on the integration it was enqueued with while that integration
+	// can still send it, because that is the integration that owns its sender. The
+	// rebinding matters for an entry whose integration is gone: swapping the provider
+	// out is often the very fix that makes a retry worth attempting.
+	ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string, rebinding EmailQueueRebinding) (int64, error)
 
 	// DeleteTerminallyFailedOlderThan sweeps abandoned entries past the retention
 	// window. They hold one recipient's compiled email, so they cannot be kept

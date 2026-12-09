@@ -6507,3 +6507,63 @@ func TestCheckStoredWorkspace(t *testing.T) {
 		assert.NoError(t, CheckStoredWorkspace(settings, nil, key))
 	})
 }
+
+// TestWorkspace_RequeueRebinding pins where the abandoned rows of a broadcast go back
+// to on a retry: a row stays on the integration it was queued on while that
+// integration can still send it, and only a row whose integration is gone is
+// routed again, to the integration that owns its sender.
+func TestWorkspace_RequeueRebinding(t *testing.T) {
+	provider := func(w *Workspace) *EmailProvider {
+		integration := w.GetIntegrationByID("mkt")
+		require.NotNil(t, integration)
+		return &integration.EmailProvider
+	}
+
+	t.Run("keeps every email integration that can serve marketing and routes each sender to its owner", func(t *testing.T) {
+		w := routeFixture()
+
+		got := w.RequeueRebinding(provider(w), "mkt")
+
+		// The marketing integration first, the transactional-only and non-email ones never.
+		assert.Equal(t, []string{"mkt", "second"}, got.Keep)
+		assert.Equal(t, "mkt", got.Fallback)
+		assert.Equal(t, map[string]string{
+			"sender-mkt-default": "mkt",
+			"sender-mkt-2":       "mkt",
+			"sender-second":      "second",
+		}, got.BySender)
+	})
+
+	t.Run("a sender that only a transactional-only integration owns is routed nowhere", func(t *testing.T) {
+		w := routeFixture()
+
+		got := w.RequeueRebinding(provider(w), "mkt")
+
+		assert.NotContains(t, got.Keep, "mailjet")
+		assert.NotContains(t, got.BySender, "sender-mailjet")
+	})
+
+	t.Run("the marketing integration wins a sender id two integrations share", func(t *testing.T) {
+		w := routeFixture()
+		second := w.GetIntegrationByID("second")
+		require.NotNil(t, second)
+		second.EmailProvider.Senders = append(second.EmailProvider.Senders,
+			EmailSender{ID: "sender-mkt-2", Email: "dup@example.com", Name: "Duplicate"})
+
+		got := w.RequeueRebinding(provider(w), "mkt")
+
+		assert.Equal(t, "mkt", got.BySender["sender-mkt-2"])
+		assert.Equal(t, "second", got.BySender["sender-second"])
+	})
+
+	t.Run("a workspace with only the marketing integration keeps it and falls back to it", func(t *testing.T) {
+		w := routeFixture()
+		w.Integrations = w.Integrations[:1]
+
+		got := w.RequeueRebinding(provider(w), "mkt")
+
+		assert.Equal(t, []string{"mkt"}, got.Keep)
+		assert.Equal(t, "mkt", got.Fallback)
+		assert.Equal(t, map[string]string{"sender-mkt-default": "mkt", "sender-mkt-2": "mkt"}, got.BySender)
+	})
+}

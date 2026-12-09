@@ -1201,13 +1201,51 @@ func TestEmailQueueRepository_TerminalRowsSurvive(t *testing.T) {
 
 		// A row still retrying is on its way back by itself; requeueing it would
 		// reset an attempt counter mid-flight.
-		mock.ExpectExec(`UPDATE email_queue.*attempts = 0.*integration_id = .3.*next_retry_at IS NULL`).
-			WithArgs(domain.EmailQueueSourceBroadcast, "bcast-123", "integration-1").
+		mock.ExpectExec(`UPDATE email_queue.*attempts = 0.*next_retry_at IS NULL`).
+			WithArgs(domain.EmailQueueSourceBroadcast, "bcast-123", `{"integration-1","integration-2"}`, "integration-1", `{"sender-b":"integration-2"}`).
 			WillReturnResult(sqlmock.NewResult(0, 23))
 
-		requeued, err := repo.ResetTerminallyFailedBySource(ctx, "workspace-123", domain.EmailQueueSourceBroadcast, "bcast-123", "integration-1")
+		requeued, err := repo.ResetTerminallyFailedBySource(ctx, "workspace-123", domain.EmailQueueSourceBroadcast, "bcast-123", domain.EmailQueueRebinding{
+			Keep:     []string{"integration-1", "integration-2"},
+			BySender: map[string]string{"sender-b": "integration-2"},
+			Fallback: "integration-1",
+		})
 		require.NoError(t, err)
 		assert.Equal(t, int64(23), requeued)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("ResetTerminallyFailedBySource keeps a row on its own integration and routes only the rest", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		// A row on a kept integration keeps it (that integration owns its sender); one whose
+		// integration is gone goes to the owner of the sender its payload records, and to the
+		// fallback when it records none or none owns it.
+		mock.ExpectExec(`integration_id = CASE WHEN integration_id = ANY\(\$3::text\[\]\) THEN integration_id ELSE COALESCE\(\$5::jsonb ->> COALESCE\(payload->>'sender_id', ''\), \$4\) END`).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		_, err := repo.ResetTerminallyFailedBySource(ctx, "workspace-123", domain.EmailQueueSourceBroadcast, "bcast-123", domain.EmailQueueRebinding{
+			Keep: []string{"integration-1"}, Fallback: "integration-1",
+		})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("ResetTerminallyFailedBySource with nothing to keep or route sends empty lists, not NULLs", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectExec(`UPDATE email_queue`).
+			WithArgs(domain.EmailQueueSourceBroadcast, "bcast-123", `{}`, "integration-1", `{}`).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+
+		_, err := repo.ResetTerminallyFailedBySource(ctx, "workspace-123", domain.EmailQueueSourceBroadcast, "bcast-123", domain.EmailQueueRebinding{Fallback: "integration-1"})
+		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 

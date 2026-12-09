@@ -450,10 +450,28 @@ func (r *EmailQueueRepository) MarkAsPermanentlyFailed(ctx context.Context, work
 }
 
 // ResetTerminallyFailedBySource requeues the entries a source gave up on.
-func (r *EmailQueueRepository) ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, integrationID string) (int64, error) {
+//
+// An entry stays on its own integration while the rebinding keeps it ($3). One
+// whose integration is gone goes to the integration that owns its sender, found by
+// the sender id the payload records ($5, a sender id to integration id object), and
+// to the fallback ($4) when it has no sender or none owns it.
+func (r *EmailQueueRepository) ResetTerminallyFailedBySource(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, rebinding domain.EmailQueueRebinding) (int64, error) {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	keep := rebinding.Keep
+	if keep == nil {
+		keep = []string{}
+	}
+	bySender := rebinding.BySender
+	if bySender == nil {
+		bySender = map[string]string{}
+	}
+	bySenderJSON, err := json.Marshal(bySender)
+	if err != nil {
+		return 0, fmt.Errorf("failed to encode sender integrations: %w", err)
 	}
 
 	query := `
@@ -463,13 +481,16 @@ func (r *EmailQueueRepository) ResetTerminallyFailedBySource(ctx context.Context
 		    next_retry_at = NULL,
 		    last_error = NULL,
 		    processed_at = NULL,
-		    integration_id = $3,
+		    integration_id = CASE
+		        WHEN integration_id = ANY($3::text[]) THEN integration_id
+		        ELSE COALESCE($5::jsonb ->> COALESCE(payload->>'sender_id', ''), $4)
+		    END,
 		    updated_at = NOW()
 		WHERE source_type = $1 AND source_id = $2
 		  AND status = 'failed' AND next_retry_at IS NULL
 	`
 
-	result, err := db.ExecContext(ctx, query, sourceType, sourceID, integrationID)
+	result, err := db.ExecContext(ctx, query, sourceType, sourceID, pq.Array(keep), rebinding.Fallback, string(bySenderJSON))
 	if err != nil {
 		return 0, fmt.Errorf("failed to requeue terminally failed entries: %w", err)
 	}

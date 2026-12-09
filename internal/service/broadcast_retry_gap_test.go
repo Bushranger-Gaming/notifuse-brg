@@ -60,7 +60,7 @@ func TestBroadcastGap_RetryFailedStatusRequeuesExactIntegration(t *testing.T) {
 	d.emailQueueRepo.EXPECT().GetSourceCounts(gomock.Any(), "w1", domain.EmailQueueSourceBroadcast, "b1").
 		Return(&domain.EmailQueueSourceCounts{FailedTerminal: 7}, nil)
 	d.workspaceRepo.EXPECT().GetByID(gomock.Any(), "w1").Return(retryWorkspace("w1"), nil)
-	d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), "w1", domain.EmailQueueSourceBroadcast, "b1", "integration-1").
+	d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), "w1", domain.EmailQueueSourceBroadcast, "b1", onlyIntegration("integration-1")).
 		Return(int64(7), nil)
 
 	n, err := d.svc.RetryFailedRecipients(ctx, &domain.RetryFailedBroadcastRequest{WorkspaceID: "w1", ID: "b1"})
@@ -224,7 +224,7 @@ func TestBroadcastGap_RetryDownstreamErrors(t *testing.T) {
 			Return(&domain.EmailQueueSourceCounts{FailedTerminal: 3}, nil)
 		d.workspaceRepo.EXPECT().GetByID(gomock.Any(), "w1").Return(retryWorkspace("w1"), nil)
 		sentinel := errors.New("reset boom")
-		d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), "w1", domain.EmailQueueSourceBroadcast, "b1", "integration-1").
+		d.emailQueueRepo.EXPECT().ResetTerminallyFailedBySource(gomock.Any(), "w1", domain.EmailQueueSourceBroadcast, "b1", onlyIntegration("integration-1")).
 			Return(int64(0), sentinel)
 		n, err := d.svc.RetryFailedRecipients(ctx, req)
 		assert.Equal(t, int64(0), n)
