@@ -1001,6 +1001,53 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 	return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID}, nil
 }
 
+// SenderOwnerOfFrom finds the integration a queued email may go out through when the one it
+// is bound to no longer owns its From: the single email integration of the workspace, other
+// than boundIntegrationID, that can serve marketing sends and has a sender with that address.
+// It answers nil when there is none, when the only owners are too transactional to serve
+// marketing (IsTransactionalOnly), and when more than one integration owns the address: the
+// workspace does not say which of them the email belongs to, so the caller leaves it as it is.
+//
+// The sender the row was queued with narrows the choice. resolvedSenderID (the sender its From
+// was resolved from) is tried first: when exactly one integration has a sender with that id
+// and the From, that is the owner. Otherwise the From address alone decides. A row queued
+// with a sender chosen on a variation or step (senderID) is only ever given to an integration
+// that has that sender, which is what the worker holds it to when it sends.
+func (w *Workspace) SenderOwnerOfFrom(boundIntegrationID, senderID, resolvedSenderID, fromAddress string) *Integration {
+	if fromAddress == "" {
+		return nil
+	}
+	var owners []*Integration
+	var ownersOfSender []*Integration
+	for i := range w.Integrations {
+		integration := &w.Integrations[i]
+		if integration.ID == boundIntegrationID || integration.Type != IntegrationTypeEmail ||
+			integration.EmailProvider.Kind.IsTransactionalOnly() {
+			continue
+		}
+		provider := &integration.EmailProvider
+		if !provider.HasSenderEmail(fromAddress) || (senderID != "" && !provider.HasSender(senderID)) {
+			continue
+		}
+		owners = append(owners, integration)
+		if resolvedSenderID != "" {
+			for j := range provider.Senders {
+				if provider.Senders[j].ID == resolvedSenderID && strings.EqualFold(provider.Senders[j].Email, fromAddress) {
+					ownersOfSender = append(ownersOfSender, integration)
+					break
+				}
+			}
+		}
+	}
+	if len(ownersOfSender) == 1 {
+		return ownersOfSender[0]
+	}
+	if len(ownersOfSender) == 0 && len(owners) == 1 {
+		return owners[0]
+	}
+	return nil
+}
+
 // RetryIntegration decides where a group of abandoned broadcast rows goes back to on a retry,
 // or that it stays failed. provider and marketingID are the marketing integration the workspace
 // resolves to now. templateSenderIDs lists the senders the group's template names today; it is
@@ -1018,6 +1065,10 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 //     (ResolveSenderRoute, so the marketing integration wins a shared id), provided that
 //     sender has the From.
 //  3. Otherwise the marketing integration, when it has the From.
+//  4. Otherwise the one other integration that can serve marketing and has the From, as the
+//     worker moves a queued row whose From left its integration (SenderOwnerOfFrom): rows
+//     queued with no recorded sender, or whose sender went to an integration the marketing
+//     one does not route to, are found by their address.
 func (w *Workspace) RetryIntegration(provider *EmailProvider, marketingID string, route EmailQueueRetryRoute, templateSenderIDs func() []string) (string, bool) {
 	if own := w.GetIntegrationByID(route.IntegrationID); own != nil &&
 		own.Type == IntegrationTypeEmail && !own.EmailProvider.Kind.IsTransactionalOnly() &&
@@ -1055,6 +1106,9 @@ func (w *Workspace) RetryIntegration(provider *EmailProvider, marketingID string
 	}
 	if provider.HasSenderEmail(route.FromAddress) {
 		return marketingID, true
+	}
+	if owner := w.SenderOwnerOfFrom(route.IntegrationID, route.SenderID, route.ResolvedSenderID, route.FromAddress); owner != nil {
+		return owner.ID, true
 	}
 	return "", false
 }

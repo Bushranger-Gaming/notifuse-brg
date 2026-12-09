@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -578,6 +579,62 @@ func TestEmailQueueRepository_ReleaseThrottled(t *testing.T) {
 		err := repo.ReleaseThrottled(ctx, "workspace-123", "entry-123", "throttled")
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to release throttled email")
+	})
+}
+
+func TestEmailQueueRepository_RebindToIntegration(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("moves a claimed row to the owner's integration, kind and rate, and gives back its attempt", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectExec(regexp.QuoteMeta(rebindToIntegrationSQL)).
+			WithArgs("entry-123", "integration-old", "integration-new", domain.EmailProviderKindSES, 40).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		moved, err := repo.RebindToIntegration(ctx, "workspace-123", "entry-123", "integration-old", "integration-new", domain.EmailProviderKindSES, 40)
+		require.NoError(t, err)
+		assert.True(t, moved)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the statement leaves the row pending and due, returns the attempt, and changes only a claimed row on the old integration", func(t *testing.T) {
+		sql := strings.Join(strings.Fields(rebindToIntegrationSQL), " ")
+		assert.Contains(t, sql, "SET status = 'pending'")
+		assert.Contains(t, sql, "attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0))")
+		assert.Contains(t, sql, "next_retry_at = NULL")
+		assert.Contains(t, sql, "integration_id = $3, provider_kind = $4")
+		assert.Contains(t, sql, "jsonb_set(payload, '{rate_limit_per_minute}', to_jsonb($5::int))")
+		assert.Contains(t, sql, "WHERE id = $1 AND status = 'processing' AND integration_id = $2")
+	})
+
+	t.Run("a row that is no longer processing there is left alone: nothing moved, no error", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectExec(regexp.QuoteMeta(rebindToIntegrationSQL)).
+			WithArgs("entry-123", "integration-old", "integration-new", domain.EmailProviderKindSMTP, 0).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+
+		moved, err := repo.RebindToIntegration(ctx, "workspace-123", "entry-123", "integration-old", "integration-new", domain.EmailProviderKindSMTP, 0)
+		require.NoError(t, err)
+		assert.False(t, moved)
+	})
+
+	t.Run("handles database error", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectExec(regexp.QuoteMeta(rebindToIntegrationSQL)).WillReturnError(errors.New("database error"))
+
+		moved, err := repo.RebindToIntegration(ctx, "workspace-123", "entry-123", "integration-old", "integration-new", domain.EmailProviderKindSMTP, 25)
+		require.Error(t, err)
+		assert.False(t, moved)
+		assert.Contains(t, err.Error(), "failed to rebind email")
 	})
 }
 
@@ -1239,18 +1296,29 @@ func TestEmailQueueRepository_TerminalRowsSurvive(t *testing.T) {
 		// with no target is not handed to the database at all.
 		mock.ExpectExec(`UPDATE email_queue AS q.*attempts = 0.*integration_id = r.target_integration_id.*FROM jsonb_to_recordset\(\$3::jsonb\).*q.status = 'failed' AND q.next_retry_at IS NULL.*q.integration_id = r.integration_id.*payload->>'resolved_sender_id'.*= r.resolved_sender_id.*payload->>'sender_id'.*= r.sender_id.*q.template_id = r.template_id.*payload->>'from_address'.*= r.from_address.*r.target_integration_id <> ''`).
 			WithArgs(domain.EmailQueueSourceBroadcast, "bcast-123",
-				`[{"integration_id":"integration-1","resolved_sender_id":"sender-a","sender_id":"","template_id":"tpl-1","from_address":"a@example.com","count":20,"target_integration_id":"integration-1"},`+
-					`{"integration_id":"integration-2","resolved_sender_id":"sender-b","sender_id":"sender-b","template_id":"tpl-1","from_address":"b@example.com","count":3,"target_integration_id":"integration-3"}]`).
+				`[{"integration_id":"integration-1","resolved_sender_id":"sender-a","sender_id":"","template_id":"tpl-1","from_address":"a@example.com","count":20,"target_integration_id":"integration-1","target_provider_kind":"","target_rate_limit_per_minute":0},`+
+					`{"integration_id":"integration-2","resolved_sender_id":"sender-b","sender_id":"sender-b","template_id":"tpl-1","from_address":"b@example.com","count":3,"target_integration_id":"integration-3","target_provider_kind":"ses","target_rate_limit_per_minute":40}]`).
 			WillReturnResult(sqlmock.NewResult(0, 23))
 
 		requeued, err := repo.ResetTerminallyFailedBySource(ctx, "workspace-123", domain.EmailQueueSourceBroadcast, "bcast-123", []domain.EmailQueueRetryRoute{
 			{IntegrationID: "integration-1", ResolvedSenderID: "sender-a", TemplateID: "tpl-1", FromAddress: "a@example.com", Count: 20, TargetIntegrationID: "integration-1"},
 			{IntegrationID: "integration-gone", TemplateID: "tpl-1", FromAddress: "nobody@example.com", Count: 9},
-			{IntegrationID: "integration-2", ResolvedSenderID: "sender-b", SenderID: "sender-b", TemplateID: "tpl-1", FromAddress: "b@example.com", Count: 3, TargetIntegrationID: "integration-3"},
+			{IntegrationID: "integration-2", ResolvedSenderID: "sender-b", SenderID: "sender-b", TemplateID: "tpl-1", FromAddress: "b@example.com", Count: 3, TargetIntegrationID: "integration-3",
+				TargetProviderKind: domain.EmailProviderKindSES, TargetRateLimitPerMinute: 40},
 		})
 		require.NoError(t, err)
 		assert.Equal(t, int64(23), requeued)
 		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// The rows describe the integration they are queued on: a retry that moves a group takes the
+	// target's provider kind and rate limit along, and leaves them alone when the caller did not
+	// say (rows of a caller that predates the fields).
+	t.Run("ResetTerminallyFailedBySource takes the target's provider kind and rate limit with the rows", func(t *testing.T) {
+		assert.Contains(t, strings.Join(strings.Fields(resetTerminallyFailedBySourceSQL), " "),
+			"provider_kind = CASE WHEN r.target_provider_kind <> '' THEN r.target_provider_kind ELSE q.provider_kind END")
+		assert.Contains(t, strings.Join(strings.Fields(resetTerminallyFailedBySourceSQL), " "),
+			"jsonb_set(q.payload, '{rate_limit_per_minute}', to_jsonb(r.target_rate_limit_per_minute))")
 	})
 
 	t.Run("ResetTerminallyFailedBySource with no group that has a target does not touch the queue", func(t *testing.T) {

@@ -437,6 +437,43 @@ func (r *EmailQueueRepository) ReleaseThrottled(ctx context.Context, workspaceID
 	return nil
 }
 
+// rebindToIntegrationSQL moves a claimed row to the integration that owns its From. The row
+// goes back to pending and is due at once; the attempt its claim counted is returned, and the
+// count is kept below max_attempts as releaseThrottledSQL keeps it. The provider kind and the
+// payload's rate limit are the target's: the row describes the integration it is queued on. A
+// row that is no longer processing on the integration it was claimed on, because a retry or
+// another instance moved it meanwhile, is left as it is.
+const rebindToIntegrationSQL = `
+		UPDATE email_queue
+		SET status = 'pending',
+		    attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0)),
+		    next_retry_at = NULL,
+		    integration_id = $3,
+		    provider_kind = $4,
+		    payload = jsonb_set(payload, '{rate_limit_per_minute}', to_jsonb($5::int)),
+		    updated_at = NOW()
+		WHERE id = $1 AND status = 'processing' AND integration_id = $2
+	`
+
+// RebindToIntegration moves a claimed row to the integration that owns its From. See
+// rebindToIntegrationSQL; the answer says whether the row was moved.
+func (r *EmailQueueRepository) RebindToIntegration(ctx context.Context, workspaceID string, id string, fromIntegrationID string, toIntegrationID string, providerKind domain.EmailProviderKind, rateLimitPerMinute int) (bool, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	result, err := db.ExecContext(ctx, rebindToIntegrationSQL, id, fromIntegrationID, toIntegrationID, providerKind, rateLimitPerMinute)
+	if err != nil {
+		return false, fmt.Errorf("failed to rebind email to its sender's integration: %w", err)
+	}
+	moved, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	return moved > 0, nil
+}
+
 // Delete removes a queue entry (used when max retries exhausted)
 func (r *EmailQueueRepository) Delete(ctx context.Context, workspaceID string, entryID string) error {
 	db, err := r.getDB(ctx, workspaceID)
@@ -561,6 +598,37 @@ func (r *EmailQueueRepository) ListTerminallyFailedRoutes(ctx context.Context, w
 	return routes, nil
 }
 
+// resetTerminallyFailedBySourceSQL requeues the abandoned rows of the groups that have a target. The
+// rows take the target's provider kind and rate limit with them, since they describe the
+// integration a row is queued on; a group handed in without them (the caller did not say) keeps
+// what its rows carry.
+const resetTerminallyFailedBySourceSQL = `
+		UPDATE email_queue AS q
+		SET status = 'pending',
+		    attempts = 0,
+		    next_retry_at = NULL,
+		    last_error = NULL,
+		    processed_at = NULL,
+		    integration_id = r.target_integration_id,
+		    provider_kind = CASE WHEN r.target_provider_kind <> '' THEN r.target_provider_kind ELSE q.provider_kind END,
+		    payload = CASE WHEN r.target_rate_limit_per_minute > 0
+		                   THEN jsonb_set(q.payload, '{rate_limit_per_minute}', to_jsonb(r.target_rate_limit_per_minute))
+		                   ELSE q.payload END,
+		    updated_at = NOW()
+		FROM jsonb_to_recordset($3::jsonb) AS r(
+		    integration_id text, resolved_sender_id text, sender_id text,
+		    template_id text, from_address text, target_integration_id text,
+		    target_provider_kind text, target_rate_limit_per_minute int)
+		WHERE q.source_type = $1 AND q.source_id = $2
+		  AND q.status = 'failed' AND q.next_retry_at IS NULL
+		  AND q.integration_id = r.integration_id
+		  AND COALESCE(q.payload->>'resolved_sender_id', '') = r.resolved_sender_id
+		  AND COALESCE(q.payload->>'sender_id', '') = r.sender_id
+		  AND q.template_id = r.template_id
+		  AND COALESCE(q.payload->>'from_address', '') = r.from_address
+		  AND r.target_integration_id <> ''
+	`
+
 // ResetTerminallyFailedBySource requeues the entries a source gave up on, each group on the
 // integration its target names. An entry belongs to a group when it matches all five of the
 // group's fields, which is how ListTerminallyFailedRoutes grouped it; an entry of a group with
@@ -585,27 +653,7 @@ func (r *EmailQueueRepository) ResetTerminallyFailedBySource(ctx context.Context
 		return 0, fmt.Errorf("failed to encode routes: %w", err)
 	}
 
-	query := `
-		UPDATE email_queue AS q
-		SET status = 'pending',
-		    attempts = 0,
-		    next_retry_at = NULL,
-		    last_error = NULL,
-		    processed_at = NULL,
-		    integration_id = r.target_integration_id,
-		    updated_at = NOW()
-		FROM jsonb_to_recordset($3::jsonb) AS r(
-		    integration_id text, resolved_sender_id text, sender_id text,
-		    template_id text, from_address text, target_integration_id text)
-		WHERE q.source_type = $1 AND q.source_id = $2
-		  AND q.status = 'failed' AND q.next_retry_at IS NULL
-		  AND q.integration_id = r.integration_id
-		  AND COALESCE(q.payload->>'resolved_sender_id', '') = r.resolved_sender_id
-		  AND COALESCE(q.payload->>'sender_id', '') = r.sender_id
-		  AND q.template_id = r.template_id
-		  AND COALESCE(q.payload->>'from_address', '') = r.from_address
-		  AND r.target_integration_id <> ''
-	`
+	query := resetTerminallyFailedBySourceSQL
 
 	result, err := db.ExecContext(ctx, query, sourceType, sourceID, string(routesJSON))
 	if err != nil {

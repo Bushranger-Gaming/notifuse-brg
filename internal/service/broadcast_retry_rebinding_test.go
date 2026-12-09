@@ -113,6 +113,11 @@ func TestBroadcastService_RetryFailedRecipients_SendsEachRowOnlyThroughAnIntegra
 		for _, o := range want {
 			route := o.route
 			route.TargetIntegrationID = o.target
+			// The rows take the target's own provider kind and rate limit with them
+			if target := workspace.GetIntegrationByID(o.target); target != nil {
+				route.TargetProviderKind = target.EmailProvider.Kind
+				route.TargetRateLimitPerMinute = target.EmailProvider.RateLimitPerMinute
+			}
 			wantRoutes = append(wantRoutes, route)
 			if o.target != "" {
 				wantRequeued += route.Count

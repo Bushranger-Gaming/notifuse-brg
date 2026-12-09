@@ -360,6 +360,21 @@ func (mr *MockEmailQueueRepositoryMockRecorder) PauseBySourceTx(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PauseBySourceTx", reflect.TypeOf((*MockEmailQueueRepository)(nil).PauseBySourceTx), arg0, arg1, arg2, arg3)
 }
 
+// RebindToIntegration mocks base method.
+func (m *MockEmailQueueRepository) RebindToIntegration(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 domain.EmailProviderKind, arg6 int) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RebindToIntegration", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RebindToIntegration indicates an expected call of RebindToIntegration.
+func (mr *MockEmailQueueRepositoryMockRecorder) RebindToIntegration(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RebindToIntegration", reflect.TypeOf((*MockEmailQueueRepository)(nil).RebindToIntegration), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+}
+
 // ReleaseThrottled mocks base method.
 func (m *MockEmailQueueRepository) ReleaseThrottled(arg0 context.Context, arg1, arg2, arg3 string) error {
 	m.ctrl.T.Helper()

@@ -1620,7 +1620,9 @@ func TestEmailQueueWorker_SenderOverrideMustStillBeOnTheProvider(t *testing.T) {
 	}{
 		{name: "sender is on the provider", integrationID: "integration-1", senderID: "sender-two", wantSent: true},
 		{name: "sender deleted while the row waited", integrationID: "integration-1", senderID: "sender-gone"},
-		{name: "retry through an integration that lacks the sender", integrationID: "integration-2", senderID: "sender-two"},
+		// A row bound to an integration that lacks the sender while another integration has it
+		// is moved there, not refused: see TestEmailQueueWorker_RowWhoseSenderMovedGoesToItsOwner
+		{name: "an integration that lacks a sender no integration has", integrationID: "integration-2", senderID: "sender-gone-everywhere"},
 		{name: "row without a sender override, as queued before the field existed", integrationID: "integration-1", wantSent: true},
 	}
 
@@ -1984,6 +1986,7 @@ type fakeQueue struct {
 	failed   map[string]int
 	given    map[string]int // MarkAsPermanentlyFailed calls, also counted in failed
 	released map[string]int // ReleaseThrottled calls
+	rebound  map[string]int // RebindToIntegration calls that moved the row
 	// releaseErr, when set, is what ReleaseThrottled returns, leaving the row as it is.
 	releaseErr error
 	ctxErrs    []error // the context error of every outcome written
@@ -2003,6 +2006,7 @@ func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
 		failed:   map[string]int{},
 		given:    map[string]int{},
 		released: map[string]int{},
+		rebound:  map[string]int{},
 		takenBy:  map[string]bool{},
 
 		excludedFetches: map[string][][]domain.DestinationGroup{},
@@ -2088,6 +2092,23 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 			q.given[id]++
 			q.mu.Unlock()
 			return q.fail(ctx, id)
+		}).AnyTimes()
+	m.EXPECT().RebindToIntegration(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, id, from, to string, kind domain.EmailProviderKind, rate int) (bool, error) {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			row := q.find(id)
+			// As the conditional update does: only the claimed row, still on the integration it was claimed on
+			if row == nil || row.Status != domain.EmailQueueStatusProcessing || row.IntegrationID != from {
+				return false, nil
+			}
+			row.Status = domain.EmailQueueStatusPending
+			row.Attempts--
+			row.IntegrationID = to
+			row.ProviderKind = kind
+			row.Payload.RateLimitPerMinute = rate
+			q.rebound[id]++
+			return true, nil
 		}).AnyTimes()
 	m.EXPECT().ReleaseThrottled(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(ctx context.Context, _ string, id string, _ string) error {
@@ -3239,14 +3260,21 @@ func TestEmailQueueWorker_FromAddressMustBeASenderOfTheIntegration(t *testing.T)
 		integrationID string
 		from          string
 		senderID      string
+		extra         []domain.Integration // integrations the workspace has besides the two
 		wantSent      bool
 	}{
 		{name: "from of a sender of the integration", integrationID: "integration-1", from: "two@example.com", wantSent: true},
 		{name: "from of the default sender of the integration", integrationID: "integration-1", from: "default@example.com", wantSent: true},
 		{name: "the same address in another case", integrationID: "integration-1", from: "Two@Example.COM", wantSent: true},
 		{name: "a row with no from lets the provider use its own sender", integrationID: "integration-1", from: "", wantSent: true},
-		{name: "a template sender row bound to an integration that does not own its from", integrationID: "integration-2", from: "two@example.com"},
+		// Nobody owns the From: refused for good, as before the rows learned to move
+		{name: "a template sender row bound to an integration that does not own its from, which nobody owns", integrationID: "integration-2", from: "ghost@example.com"},
 		{name: "an override row bound to an integration that does not own its from", integrationID: "integration-2", from: "two@example.com", senderID: "sender-other-default"},
+		// Only a transactional-only integration owns it: never routed to
+		{name: "a row whose from only a transactional-only integration owns", integrationID: "integration-2", from: "mj@example.com", extra: []domain.Integration{transactionalOnlyIntegration("integration-mj", "mj@example.com")}},
+		// Two integrations own it: the workspace does not say which one the row belongs to
+		{name: "a row whose from two integrations own", integrationID: "integration-2", from: "shared@example.com", extra: []domain.Integration{
+			integrationWithSender("integration-3", "shared@example.com"), integrationWithSender("integration-4", "shared@example.com")}},
 	}
 
 	for _, tt := range tests {
@@ -3311,7 +3339,9 @@ func TestEmailQueueWorker_FromAddressMustBeASenderOfTheIntegration(t *testing.T)
 				failedPermanent = isPermanent
 			})
 
-			opened := processOne(worker, newWorkspace(), entry)
+			workspace := newWorkspace()
+			workspace.Integrations = append(workspace.Integrations, tt.extra...)
+			opened := processOne(worker, workspace, entry)
 
 			assert.Nil(t, opened)
 			assert.False(t, worker.circuitBreaker.IsOpen(tt.integrationID))

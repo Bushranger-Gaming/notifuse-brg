@@ -174,6 +174,11 @@ type EmailQueueRetryRoute struct {
 	// TargetIntegrationID is where the caller sends the group back to. Empty leaves the
 	// group failed. Set by the caller before the groups are handed back to be requeued.
 	TargetIntegrationID string `json:"target_integration_id"`
+	// TargetProviderKind and TargetRateLimitPerMinute are the target's own, which the rows
+	// take with it: the provider kind of a row and the rate limit on its payload describe the
+	// integration it is queued on. Set by the caller together with TargetIntegrationID.
+	TargetProviderKind       EmailProviderKind `json:"target_provider_kind"`
+	TargetRateLimitPerMinute int               `json:"target_rate_limit_per_minute"`
 }
 
 // EmailQueueStats provides queue statistics for a workspace
@@ -225,6 +230,14 @@ type EmailQueueRepository interface {
 	// the row is due again at once and the attempt its claim counted is returned. Only
 	// a row still processing is changed.
 	ReleaseThrottled(ctx context.Context, workspaceID string, id string, errorMsg string) error
+
+	// RebindToIntegration moves a row the worker has claimed to the integration that owns
+	// its From, and leaves it pending for that integration's lane: the integration, the
+	// provider kind and the rate limit on the payload become the target's, the row is due
+	// at once, and the attempt its claim counted is returned, since nothing was sent and
+	// no provider refused it. Only a row still processing on fromIntegrationID is changed;
+	// the answer says whether it was.
+	RebindToIntegration(ctx context.Context, workspaceID string, id string, fromIntegrationID string, toIntegrationID string, providerKind EmailProviderKind, rateLimitPerMinute int) (bool, error)
 
 	// Delete removes a queue entry
 	Delete(ctx context.Context, workspaceID string, entryID string) error
