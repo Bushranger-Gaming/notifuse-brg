@@ -33,8 +33,8 @@ const dayExpression = `to_char((sent_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD')
 // they are, with the casts on the parameter side only, so an index on the column
 // can answer the range; a cast of the column to a date could not.
 const (
-	rangeStart = `($1::date)::timestamp AT TIME ZONE 'UTC'`
-	rangeEnd   = `($2::date + 1)::timestamp AT TIME ZONE 'UTC'`
+	dayRangeStart = `($1::date)::timestamp AT TIME ZONE 'UTC'`
+	dayRangeEnd   = `($2::date + 1)::timestamp AT TIME ZONE 'UTC'`
 )
 
 func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID string) (*sql.DB, error) {
@@ -75,18 +75,18 @@ func (r *deliverabilityRepository) DailyStats(ctx context.Context, workspaceID s
 				COUNT(bounced_at)::int AS bounce_hard,
 				COUNT(complained_at)::int AS complaint
 			FROM message_history
-			WHERE sent_at >= ` + rangeStart + `
-				AND sent_at < ` + rangeEnd + `
+			WHERE sent_at >= ` + dayRangeStart + `
+				AND sent_at < ` + dayRangeEnd + `
 			GROUP BY 1
 		), soft AS (
 			SELECT ` + dayExpression + ` AS day, COUNT(*)::int AS bounce_soft
 			FROM inbound_webhook_events e
 			JOIN message_history mh ON mh.id = e.message_id
 			WHERE e.type = 'bounce'
-				AND e.timestamp >= ` + rangeStart + `
+				AND e.timestamp >= ` + dayRangeStart + `
 				AND mh.bounced_at IS NULL
-				AND mh.sent_at >= ` + rangeStart + `
-				AND mh.sent_at < ` + rangeEnd + `
+				AND mh.sent_at >= ` + dayRangeStart + `
+				AND mh.sent_at < ` + dayRangeEnd + `
 			GROUP BY 1
 		)
 		SELECT days.day, days.sent, days.delivered, days.bounce_hard,
