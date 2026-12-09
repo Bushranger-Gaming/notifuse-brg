@@ -155,6 +155,17 @@ func (r *CreateListRequest) Validate() (list *List, workspaceID string, err erro
 		return nil, "", fmt.Errorf("invalid create list request: name length must be between 1 and 255")
 	}
 
+	// The classification is bounded here, so a bad one is a 400 like every other field:
+	// List.Validate runs it again inside the service, where a refusal reaches the
+	// client as a 500.
+	category, tags, err := ValidateClassification(r.Category, r.Tags)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid create list request: %w", err)
+	}
+	if len(tags) == 0 {
+		tags = nil
+	}
+
 	// Validate optional template references if they exist
 	if r.DoubleOptInTemplate != nil {
 		if err := r.DoubleOptInTemplate.Validate(); err != nil {
@@ -173,8 +184,8 @@ func (r *CreateListRequest) Validate() (list *List, workspaceID string, err erro
 		IsPublic:            r.IsPublic,
 		Description:         r.Description,
 		DoubleOptInTemplate: r.DoubleOptInTemplate,
-		Category:            r.Category,
-		Tags:                r.Tags,
+		Category:            category,
+		Tags:                tags,
 	}, r.WorkspaceID, nil
 }
 
@@ -301,6 +312,15 @@ func (r *UpdateListRequest) Validate() (list *List, workspaceID string, err erro
 		return nil, "", fmt.Errorf("invalid update list request: is_public is required; omitting it would hide the list from the public subscription pages")
 	}
 
+	// Bounded here, so a bad classification is a 400 (see CreateListRequest.Validate).
+	category, tags, err := ValidateClassification(r.Category, r.Tags)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid update list request: %w", err)
+	}
+	if len(tags) == 0 {
+		tags = nil
+	}
+
 	// Validate optional template references if they exist
 	if r.DoubleOptInTemplate != nil {
 		if err := r.DoubleOptInTemplate.Validate(); err != nil {
@@ -319,8 +339,8 @@ func (r *UpdateListRequest) Validate() (list *List, workspaceID string, err erro
 		IsPublic:            r.IsPublic,
 		Description:         r.Description,
 		DoubleOptInTemplate: r.DoubleOptInTemplate,
-		Category:            r.Category,
-		Tags:                r.Tags,
+		Category:            category,
+		Tags:                tags,
 	}, r.WorkspaceID, nil
 }
 

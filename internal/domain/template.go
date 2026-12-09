@@ -665,6 +665,17 @@ func (r *CreateTemplateRequest) Validate() (template *Template, workspaceID stri
 		return nil, "", fmt.Errorf("invalid create template request: category length must be between 1 and 20")
 	}
 
+	// Tags are bounded here, so a bad list is a 400 like every other field:
+	// Template.Validate runs it again inside the service, where a refusal reaches the
+	// client as a 500.
+	tags := NormalizeTags(r.Tags)
+	if err := validateTags(tags); err != nil {
+		return nil, "", fmt.Errorf("invalid create template request: %w", err)
+	}
+	if len(tags) == 0 {
+		tags = nil
+	}
+
 	// Channel-specific validation
 	switch r.Channel {
 	case ChannelEmail:
@@ -701,7 +712,7 @@ func (r *CreateTemplateRequest) Validate() (template *Template, workspaceID stri
 		Email:           r.Email,
 		Web:             r.Web,
 		Category:        r.Category,
-		Tags:            r.Tags,
+		Tags:            tags,
 		TemplateMacroID: r.TemplateMacroID,
 		TestData:        r.TestData,
 		Settings:        r.Settings,
@@ -821,6 +832,17 @@ func (r *UpdateTemplateRequest) Validate() (template *Template, workspaceID stri
 		return nil, "", fmt.Errorf("invalid update template request: category length must be between 1 and 20")
 	}
 
+	// Bounded here, so a bad list is a 400 (see CreateTemplateRequest.Validate). A nil
+	// list is "not part of this edit" — the service keeps the stored tags — so it is
+	// not normalised into an empty one, which would clear them.
+	tags := r.Tags
+	if tags != nil {
+		tags = NormalizeTags(tags)
+		if err := validateTags(tags); err != nil {
+			return nil, "", fmt.Errorf("invalid update template request: %w", err)
+		}
+	}
+
 	// Channel-specific validation
 	switch r.Channel {
 	case ChannelEmail:
@@ -856,7 +878,7 @@ func (r *UpdateTemplateRequest) Validate() (template *Template, workspaceID stri
 		Email:           r.Email,
 		Web:             r.Web,
 		Category:        r.Category,
-		Tags:            r.Tags,
+		Tags:            tags,
 		TemplateMacroID: r.TemplateMacroID,
 		TestData:        r.TestData,
 		Settings:        r.Settings,
