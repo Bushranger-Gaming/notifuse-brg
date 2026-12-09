@@ -517,6 +517,12 @@ func pauseReasonFor(err error) (reason string, eventReason string) {
 	if errors.Is(err, domain.ErrSenderNotFound) {
 		return fmt.Sprintf("Variation sender not found: %v", err), "variation_sender_not_found"
 	}
+	if errors.Is(err, ErrSenderPoolPositionUnavailable) {
+		return fmt.Sprintf("Sender pool position unavailable: %v", err), "sender_pool_position_unavailable"
+	}
+	if errors.Is(err, ErrSenderPoolInvalid) {
+		return fmt.Sprintf("Sender pool cannot pick a sender: %v", err), "sender_pool_invalid"
+	}
 	return fmt.Sprintf("Recipient feed failed: %v", err), "recipient_feed_failed"
 }
 

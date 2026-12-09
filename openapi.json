@@ -9455,6 +9455,9 @@
             "description": "ID of a sender of the workspace's marketing email provider that sends this variation instead of the template's sender. Omit to use the template's sender.",
             "example": "0b1e8c34-5a2f-4d7e-9c61-3f8a2d4e6b70"
           },
+          "sender_pool": {
+            "$ref": "#/components/schemas/BroadcastSenderPool"
+          },
           "metrics": {
             "$ref": "#/components/schemas/VariationMetrics"
           },
@@ -9462,6 +9465,52 @@
             "type": "object",
             "nullable": true,
             "description": "Full template object (populated when with_templates=true)"
+          }
+        }
+      },
+      "BroadcastSenderPool": {
+        "type": "object",
+        "description": "Spreads the recipients of one variation across several senders, each of which goes out through the email integration that owns it, with that integration's rate limit and throttle. When present it replaces `sender_id` (a `sender_id` sent beside a pool is dropped when the variation is saved); omit it for the single sender as before.\n\nThe weights are whole percents and add up to exactly 100; a pool has between 2 and 50 distinct senders, each of which must be on an email integration of the workspace that can send marketing email (otherwise the create or update is refused with a 400). A sender that is deleted later is skipped at send and the weights of the others carry on in proportion; when none is left the variation sends with its template's sender.\n",
+        "required": [
+          "mode",
+          "senders"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "sequential",
+              "random",
+              "sticky"
+            ],
+            "description": "How recipients are spread over the senders.\n- `sequential`: the senders take turns in proportion to their weights, so the split follows the weights within one send at any point. The position of the turns is kept in the database, stored in the same transaction as the rows of each batch, so it survives a restart and a batch that fails does not skip turns. Test sends (`broadcasts.sendToIndividual`) take turns from a sequence of their own.\n- `random`: each recipient gets a sender at random in proportion to the weights.\n- `sticky`: each recipient always gets the same sender (from a hash of the workspace and their address, lower-cased, laid over the senders in order), whatever the email or broadcast that uses the same senders. Changing the weights moves only the recipients between the old and the new boundary.\n",
+            "example": "sticky"
+          },
+          "senders": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "sender_id",
+                "weight"
+              ],
+              "properties": {
+                "sender_id": {
+                  "type": "string",
+                  "description": "ID of a sender of an email integration of the workspace that can send marketing email",
+                  "example": "0b1e8c34-5a2f-4d7e-9c61-3f8a2d4e6b70"
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "Percent of the volume. The weights of one pool add up to 100.",
+                  "example": 40
+                }
+              }
+            }
           }
         }
       },

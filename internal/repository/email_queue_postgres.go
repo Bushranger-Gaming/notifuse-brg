@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -71,6 +72,77 @@ func (r *EmailQueueRepository) Enqueue(ctx context.Context, workspaceID string, 
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	return nil
+}
+
+// EnqueueAdvancingSenderPools adds emails to the queue and moves the sequential sender pools they
+// took turns from, in one transaction, so a batch is queued exactly when its turns are taken. Each
+// move applies only while the pool is still at the position the batch read, and a pool that is
+// elsewhere, or whose row is gone, refuses the batch with domain.ErrSenderPoolPositionMoved: a
+// missing row is never taken for a pool at 0 and started over.
+//
+// The moves run before the rows are inserted, so that a batch that finds a pool moved fails on the
+// cursor row's lock and check, before it has written the HTML of its emails to be rolled back.
+//   - A batch that read 0 inserts the pool's row if there is none, and moves it only if it is at 0.
+//   - A batch that read a position above 0 only updates the row that is there, and only at that position.
+func (r *EmailQueueRepository) EnqueueAdvancingSenderPools(ctx context.Context, workspaceID string, entries []*domain.EmailQueueEntry, moves []domain.SenderPoolMove) error {
+	if len(moves) == 0 {
+		return r.Enqueue(ctx, workspaceID, entries)
+	}
+
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	for _, move := range moves {
+		if move.By <= 0 {
+			continue
+		}
+		if move.From < 0 {
+			return fmt.Errorf("cannot move sender pool %s from %d", move.Scope, move.From)
+		}
+		var result sql.Result
+		if move.From == 0 {
+			result, err = tx.ExecContext(ctx, `
+				INSERT INTO sender_pool_cursors (scope, position, updated_at)
+				VALUES ($1, $2::bigint, NOW())
+				ON CONFLICT (scope) DO UPDATE
+				SET position = sender_pool_cursors.position + EXCLUDED.position, updated_at = NOW()
+				WHERE sender_pool_cursors.position = 0
+			`, move.Scope, move.By)
+		} else {
+			result, err = tx.ExecContext(ctx, `
+				UPDATE sender_pool_cursors
+				SET position = position + $3::bigint, updated_at = NOW()
+				WHERE scope = $1 AND position = $2::bigint
+			`, move.Scope, move.From, move.By)
+		}
+		if err != nil {
+			return fmt.Errorf("failed to advance sender pool position: %w", err)
+		}
+		moved, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to advance sender pool position: %w", err)
+		}
+		if moved == 0 {
+			return fmt.Errorf("%w: %s is no longer at %d", domain.ErrSenderPoolPositionMoved, move.Scope, move.From)
+		}
+	}
+
+	if err := r.EnqueueTx(ctx, tx, entries); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
 	return nil
 }
 
@@ -783,6 +855,51 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	}
 
 	return entries, rows.Err()
+}
+
+// GetSenderPoolPosition returns the position of a sequential sender pool, which is the number of
+// picks made from it so far, 0 for a pool that has made none.
+func (r *EmailQueueRepository) GetSenderPoolPosition(ctx context.Context, workspaceID, scope string) (int64, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	var position int64
+	err = db.QueryRowContext(ctx, `SELECT position FROM sender_pool_cursors WHERE scope = $1`, scope).Scan(&position)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("failed to read sender pool position: %w", err)
+	}
+	return position, nil
+}
+
+// AdvanceSenderPoolPosition moves the position of a sequential sender pool on by `by` and returns
+// where it stood before, which is the first of the `by` positions the caller now holds. It is one
+// statement, so callers running at once, in this process or another, never hold the same position.
+func (r *EmailQueueRepository) AdvanceSenderPoolPosition(ctx context.Context, workspaceID, scope string, by int64) (int64, error) {
+	if by < 0 {
+		return 0, fmt.Errorf("cannot move a sender pool position back by %d", -by)
+	}
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	var before int64
+	err = db.QueryRowContext(ctx, `
+		INSERT INTO sender_pool_cursors (scope, position, updated_at)
+		VALUES ($1, $2::bigint, NOW())
+		ON CONFLICT (scope) DO UPDATE
+		SET position = sender_pool_cursors.position + EXCLUDED.position, updated_at = NOW()
+		RETURNING position - $2::bigint
+	`, scope, by).Scan(&before)
+	if err != nil {
+		return 0, fmt.Errorf("failed to advance sender pool position: %w", err)
+	}
+	return before, nil
 }
 
 // CountBySourceAndStatus counts entries by source and status

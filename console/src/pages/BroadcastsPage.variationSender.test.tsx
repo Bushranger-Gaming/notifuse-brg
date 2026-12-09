@@ -121,3 +121,36 @@ describe('getVariationSender', () => {
     expect(getVariationSender(variation(), undefined)).toBeUndefined()
   })
 })
+
+describe('variation row sender pool', () => {
+  const withPool = (mode: 'sequential' | 'random' | 'sticky', count: number, senderId?: string) =>
+    ({
+      ...variation(senderId),
+      sender_pool: {
+        mode,
+        senders: Array.from({ length: count }, (_, index) => ({
+          sender_id: `sender-${index}`,
+          weight: index === 0 ? 100 - 10 * (count - 1) : 10
+        }))
+      }
+    }) as BroadcastVariation
+
+  it('reads "From: Pool: 3 senders (sticky)" where the sender shows', () => {
+    const { container } = renderFrom(withPool('sticky', 3))
+
+    expect(container).toHaveTextContent('From: Pool: 3 senders (sticky)')
+  })
+
+  it('names the mode of the pool', () => {
+    const { container } = renderFrom(withPool('random', 2))
+
+    expect(container).toHaveTextContent('From: Pool: 2 senders (random)')
+  })
+
+  it('shows the pool in place of the sender of the variation, which the pool takes precedence over', () => {
+    const { container } = renderFrom(withPool('sequential', 2, 'sender-support'))
+
+    expect(container).toHaveTextContent('From: Pool: 2 senders (sequential)')
+    expect(screen.queryByText(/support@example.com/)).not.toBeInTheDocument()
+  })
+})

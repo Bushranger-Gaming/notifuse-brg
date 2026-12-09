@@ -865,3 +865,321 @@ describe('UpsertBroadcastDrawer classification', () => {
     expect((await screen.findAllByText('welcome')).length).toBeGreaterThan(0)
   })
 })
+
+// A variation can spread its recipients across several senders: the pool is saved in the
+// variation next to sender_id, as the server reads it, and the save is refused while the pool is
+// not one the server accepts
+describe('UpsertBroadcastDrawer sender pool', () => {
+  const ALERTS = 'Alerts <alerts@example.com>'
+  const STICKY =
+    'Sticky per player - each player always gets the same sender; best for reputation'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(broadcastApi.update as Mock).mockResolvedValue({ broadcast: {} })
+  })
+
+  const pooled = (
+    mode: 'sequential' | 'random' | 'sticky',
+    senders: [string, number][],
+    extra: Record<string, unknown> = {}
+  ) => ({
+    variation_name: 'default',
+    template_id: 'tmpl1',
+    sender_pool: { mode, senders: senders.map(([sender_id, weight]) => ({ sender_id, weight })) },
+    ...extra
+  })
+
+  const withVariations = (variations: unknown[], enabled = false) =>
+    makeBroadcast({
+      test_settings: {
+        enabled,
+        sample_percentage: 50,
+        auto_send_winner: false,
+        variations
+      }
+    } as Partial<Broadcast>)
+
+  // Opens the select named `name` (Ant gives each of the pool's selects an accessible name) and
+  // clicks the option with this text. The control of the first variation is the one found.
+  const pickFrom = async (name: string, option: string, index = 0) => {
+    await userEvent.click(screen.getAllByRole('combobox', { name })[index])
+    await waitFor(() => expect(optionContents().length).toBeGreaterThan(0))
+    await userEvent.click(optionContents().find((o) => o.textContent === option) as HTMLElement)
+  }
+
+  const sendersChoice = (name: string, index = 0) => screen.getAllByRole('radio', { name })[index]
+
+  const setWeight = async (sender: string, weight: number, index = 0) => {
+    const input = screen.getAllByRole('spinbutton', { name: `Weight of ${sender}` })[index]
+    await userEvent.clear(input)
+    await userEvent.type(input, String(weight))
+    await userEvent.tab()
+  }
+
+  const clickSave = async () => {
+    await goToTab('4. Content')
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  }
+
+  it('saves the pool in the variation as the server reads it, with no sender_id next to it', async () => {
+    await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
+    await goToTab('4. Content')
+
+    await userEvent.click(sendersChoice('Sender pool'))
+    await pickFrom('Add a sender to the pool', SUPPORT)
+    await pickFrom('Pool mode', STICKY)
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()).toHaveLength(1)
+    expect(variationsSent()[0].sender_pool).toEqual({
+      mode: 'sticky',
+      senders: [
+        { sender_id: 'sender-hello', weight: 50 },
+        { sender_id: 'sender-support', weight: 50 }
+      ]
+    })
+    expect(variationsSent()[0].sender_id).toBeUndefined()
+    expect(JSON.parse(JSON.stringify(variationsSent()[0]))).not.toHaveProperty('sender_id')
+  })
+
+  it('splits three senders 34/33/33 and saves exactly that', async () => {
+    await openEditDrawer(singleVariation(), senderWorkspace)
+    await goToTab('4. Content')
+
+    await userEvent.click(sendersChoice('Sender pool'))
+    await pickFrom('Add a sender to the pool', HELLO)
+    await pickFrom('Add a sender to the pool', SUPPORT)
+    await pickFrom('Add a sender to the pool', ALERTS)
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_pool).toEqual({
+      mode: 'sequential',
+      senders: [
+        { sender_id: 'sender-hello', weight: 34 },
+        { sender_id: 'sender-support', weight: 33 },
+        { sender_id: 'sender-alerts', weight: 33 }
+      ]
+    })
+  })
+
+  it('shows a stored pool in its mode and weights, and saves it back as it was', async () => {
+    const stored = pooled('random', [
+      ['sender-hello', 30],
+      ['sender-support', 70]
+    ])
+    await openEditDrawer(withVariations([stored]), senderWorkspace)
+    await goToTab('4. Content')
+
+    expect(sendersChoice('Sender pool')).toBeChecked()
+    expect(screen.getByRole('spinbutton', { name: `Weight of ${HELLO}` })).toHaveValue('30%')
+    expect(screen.getByRole('spinbutton', { name: `Weight of ${SUPPORT}` })).toHaveValue('70%')
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0]).toMatchObject({
+      template_id: 'tmpl1',
+      sender_pool: stored.sender_pool
+    })
+  })
+
+  it('does not save while the weights do not add up to 100, and says what they add up to', async () => {
+    await openEditDrawer(
+      withVariations([
+        pooled('sequential', [
+          ['sender-hello', 50],
+          ['sender-support', 50]
+        ])
+      ]),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    await setWeight(HELLO, 40)
+    await clickSave()
+
+    expect(await screen.findByText('Total: 90%. The weights must add up to 100%.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0))
+    expect(broadcastApi.update).not.toHaveBeenCalled()
+
+    await setWeight(SUPPORT, 60)
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalledTimes(1))
+    expect(variationsSent()[0].sender_pool.senders).toEqual([
+      { sender_id: 'sender-hello', weight: 40 },
+      { sender_id: 'sender-support', weight: 60 }
+    ])
+  })
+
+  it('does not save a pool of fewer than two senders', async () => {
+    await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
+    await goToTab('4. Content')
+
+    await userEvent.click(sendersChoice('Sender pool'))
+    expect(screen.getByText('A sender pool needs at least 2 senders')).toBeInTheDocument()
+    await clickSave()
+
+    await waitFor(() => expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0))
+    expect(broadcastApi.update).not.toHaveBeenCalled()
+  })
+
+  it('saves a variation that went back to one sender with that sender and no pool', async () => {
+    await openEditDrawer(
+      withVariations([
+        pooled('random', [
+          ['sender-hello', 50],
+          ['sender-support', 50]
+        ])
+      ]),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    await userEvent.click(sendersChoice('One sender'))
+    await chooseSender(SUPPORT)
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_id).toBe('sender-support')
+    expect(variationsSent()[0].sender_pool).toBeUndefined()
+  })
+
+  // A pool takes precedence over the sender of its variation: a variation that was stored with
+  // both is not sent back with both, edited or not
+  it('saves a variation stored with a pool and a sender_id without the sender_id', async () => {
+    await openEditDrawer(
+      withVariations([
+        pooled(
+          'sequential',
+          [
+            ['sender-hello', 50],
+            ['sender-support', 50]
+          ],
+          { sender_id: 'sender-alerts' }
+        )
+      ]),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    expect(sendersChoice('Sender pool')).toBeChecked()
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_pool.senders).toHaveLength(2)
+    expect(JSON.parse(JSON.stringify(variationsSent()[0]))).not.toHaveProperty('sender_id')
+  })
+
+  it('saves every A/B variation that has a pool without a sender_id, and keeps the sender_id of the others', async () => {
+    await openEditDrawer(
+      withVariations(
+        [
+          { variation_name: 'A', template_id: 'tmpl1', sender_id: 'sender-hello' },
+          pooled(
+            'random',
+            [
+              ['sender-hello', 50],
+              ['sender-support', 50]
+            ],
+            { variation_name: 'B', template_id: 'tmpl2', sender_id: 'sender-alerts' }
+          )
+        ],
+        true
+      ),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_id).toBe('sender-hello')
+    expect(JSON.parse(JSON.stringify(variationsSent()[1]))).not.toHaveProperty('sender_id')
+  })
+
+  it('keeps the sender the variation had while the user tries a pool and goes back', async () => {
+    await openEditDrawer(singleVariation('sender-support'), senderWorkspace)
+    await goToTab('4. Content')
+
+    await userEvent.click(sendersChoice('Sender pool'))
+    await userEvent.click(sendersChoice('One sender'))
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_id).toBe('sender-support')
+    expect(variationsSent()[0].sender_pool).toBeUndefined()
+  })
+
+  it('gives each A/B variation its own choice: a pool on one, a sender on the other', async () => {
+    await openEditDrawer(
+      withVariations(
+        [
+          { variation_name: 'A', template_id: 'tmpl1', sender_id: 'sender-hello' },
+          pooled('sticky', [
+            ['sender-hello', 25],
+            ['sender-support', 75]
+          ], { variation_name: 'B', template_id: 'tmpl2' })
+        ],
+        true
+      ),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    expect(screen.getAllByRole('radio', { name: 'Sender pool' })).toHaveLength(2)
+    expect(sendersChoice('One sender', 0)).toBeChecked()
+    expect(sendersChoice('Sender pool', 1)).toBeChecked()
+    await clickSave()
+
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(variationsSent()[0].sender_id).toBe('sender-hello')
+    expect(variationsSent()[0].sender_pool).toBeUndefined()
+    expect(variationsSent()[1].sender_pool).toEqual({
+      mode: 'sticky',
+      senders: [
+        { sender_id: 'sender-hello', weight: 25 },
+        { sender_id: 'sender-support', weight: 75 }
+      ]
+    })
+    expect(variationsSent()[1].sender_id).toBeUndefined()
+  })
+
+  it('refuses the save when a pool on any A/B variation is not one the server accepts', async () => {
+    await openEditDrawer(
+      withVariations(
+        [
+          pooled('random', [
+            ['sender-hello', 50],
+            ['sender-support', 50]
+          ]),
+          pooled('random', [
+            ['sender-hello', 50],
+            ['sender-support', 30]
+          ], { variation_name: 'B', template_id: 'tmpl2' })
+        ],
+        true
+      ),
+      senderWorkspace
+    )
+    await goToTab('4. Content')
+
+    await clickSave()
+
+    expect(await screen.findByText(/^Total: 80%/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getAllByText('Please check the form for errors.').length).toBeGreaterThan(0))
+    expect(broadcastApi.update).not.toHaveBeenCalled()
+  })
+
+  it('counts the pool as an unsaved change', async () => {
+    await openEditDrawer(singleVariation('sender-hello'), senderWorkspace)
+    await goToTab('4. Content')
+
+    await userEvent.click(sendersChoice('Sender pool'))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(await screen.findByText('You have unsaved changes. Are you sure you want to close this drawer?')).toBeInTheDocument()
+  })
+})

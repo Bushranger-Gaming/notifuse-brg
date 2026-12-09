@@ -444,3 +444,89 @@ describe('resolveVariationTestSender with a sender in a second integration', () 
     })
   })
 })
+
+// A variation with a sender pool tests from the pool, which takes precedence over its sender
+describe('resolveVariationTestSender with a sender pool', () => {
+  const poolOf = (...senderIds: string[]) => ({
+    mode: 'sticky' as const,
+    senders: senderIds.map((sender_id, index) => ({
+      sender_id,
+      weight: index === 0 ? 100 - 10 * (senderIds.length - 1) : 10
+    }))
+  })
+  const withPool = (variation: BroadcastVariation, ...senderIds: string[]) =>
+    ({ ...variation, sender_pool: poolOf(...senderIds) }) as BroadcastVariation
+
+  it('is the first sender of the pool, in place of the override of the variation', () => {
+    const variation = withPool(
+      variationOf(templateOf('marketing', 'sender-shared'), 'sender-default'),
+      'sender-support',
+      'sender-shared'
+    )
+
+    expect(resolveVariationTestSender(variation, testWorkspace(marketingSenders))).toEqual({
+      status: 'ready',
+      integrationId: 'int-marketing',
+      sender: senderOf('sender-support'),
+      source: 'pool'
+    })
+  })
+
+  it('skips a pool sender no integration has and takes the next one', () => {
+    const variation = withPool(variationOf(undefined), 'sender-gone', 'sender-support')
+
+    expect(resolveVariationTestSender(variation, testWorkspace(marketingSenders))).toEqual({
+      status: 'ready',
+      integrationId: 'int-marketing',
+      sender: senderOf('sender-support'),
+      source: 'pool'
+    })
+  })
+
+  // The broadcast ignores the sender_id behind a pool: with every pool sender gone it sends from
+  // the sender of the template, and does not pause
+  it('falls back to the sender of the template, not the sender_id behind the pool, when none of the pool is left', () => {
+    const variation = withPool(
+      variationOf(templateOf('marketing', 'sender-shared'), 'sender-support'),
+      'sender-gone',
+      'sender-also-gone'
+    )
+
+    expect(resolveVariationTestSender(variation, testWorkspace(marketingSenders))).toMatchObject({
+      status: 'ready',
+      sender: senderOf('sender-shared'),
+      source: 'template'
+    })
+  })
+
+  it('does not report a sender_id behind the pool that no integration has any more as a missing override', () => {
+    const variation = withPool(
+      variationOf(templateOf('marketing', 'sender-shared'), 'sender-deleted'),
+      'sender-gone'
+    )
+
+    expect(resolveVariationTestSender(variation, testWorkspace(marketingSenders))).toMatchObject({
+      status: 'ready',
+      sender: senderOf('sender-shared'),
+      source: 'template'
+    })
+  })
+
+  it('falls back to the default sender when the pool is gone and the template names no sender', () => {
+    const variation = withPool(variationOf(undefined, 'sender-support'), 'sender-gone')
+
+    expect(resolveVariationTestSender(variation, testWorkspace(marketingSenders))).toMatchObject({
+      status: 'ready',
+      sender: senderOf('sender-default', true),
+      source: 'default'
+    })
+  })
+
+  it('is the sender of a variation without a pool, as it always was', () => {
+    const variation = variationOf(templateOf('marketing', 'sender-shared'), 'sender-support')
+
+    expect(resolveVariationTestSender(variation, testWorkspace(marketingSenders))).toMatchObject({
+      source: 'variation'
+    })
+  })
+})
