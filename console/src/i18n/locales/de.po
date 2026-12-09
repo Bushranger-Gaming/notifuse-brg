@@ -336,6 +336,10 @@ msgstr "{count, plural, one {Die Liste \"{listName}\" kann nicht gelöscht werde
 #~ msgid "{count} filters applied"
 #~ msgstr ""
 
+#: src/components/templates/CreateTemplateDrawer.tsx:883
+msgid "{credentialVariableList} hold the contact's email HMAC, the credential that opens their whole preferences page and unsubscribes every list. For the unsubscribe link, use unsubscribe_url: it only reaches the list the email was sent for."
+msgstr "{credentialVariableList} enthalten den E-Mail-HMAC des Kontakts, die Berechtigung, die seine gesamte Einstellungsseite öffnet und alle Listen abmeldet. Verwenden Sie für den Abmeldelink unsubscribe_url: Er erreicht nur die Liste, für die die E-Mail gesendet wurde."
+
 #: src/components/timeline/ContactTimeline.tsx:908
 msgid "{goalCount} goals"
 msgstr "{goalCount} Ziele"
@@ -353,7 +357,7 @@ msgstr "{hours} Std. {remainingMinutes} Min."
 msgid "{label} copied to clipboard"
 msgstr "{label} in Zwischenablage kopiert"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:742
+#: src/components/templates/CreateTemplateDrawer.tsx:783
 msgid "{langName} translation is missing required fields (subject and preview)"
 msgstr "Der Übersetzung {langName} fehlen erforderliche Felder (Betreff und Vorschau)"
 
@@ -574,7 +578,7 @@ msgstr "1 Seite"
 msgid "1. Audience"
 msgstr "1. Zielgruppe"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:816
+#: src/components/templates/CreateTemplateDrawer.tsx:857
 msgid "1. Settings"
 msgstr "1. Einstellungen"
 
@@ -586,12 +590,12 @@ msgstr "100 - Dünn"
 msgid "15 minutes"
 msgstr "15 Minuten"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:822
+#: src/components/templates/CreateTemplateDrawer.tsx:863
 msgid "2. Template"
 msgstr "2. Vorlage"
 
 #. placeholder {0}: workspace.settings.default_language
-#: src/components/templates/CreateTemplateDrawer.tsx:821
+#: src/components/templates/CreateTemplateDrawer.tsx:862
 msgid "2. Template ({0})"
 msgstr "2. Vorlage ({0})"
 
@@ -607,7 +611,7 @@ msgstr "200 - Extra leicht"
 msgid "3. Data Feeds"
 msgstr "3. Daten-Feeds"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:828
+#: src/components/templates/CreateTemplateDrawer.tsx:869
 msgid "3. Translations"
 msgstr "3. Übersetzungen"
 
@@ -744,7 +748,7 @@ msgstr "Aktion"
 #: src/components/automations/AutomationsTable.tsx:393
 #: src/components/blog/PostsTable.tsx:296
 #: src/components/blog/RecentThemesTable.tsx:179
-#: src/components/deliverability/SuppressedTable.tsx:128
+#: src/components/deliverability/SuppressedTable.tsx:140
 #: src/pages/BroadcastsPage.tsx:1063
 msgid "Actions"
 msgstr "Aktionen"
@@ -1998,7 +2002,7 @@ msgstr "Blockname"
 msgid "Block saved as \"{0}\""
 msgstr "Block gespeichert als \\\"{0}\\\""
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1318
+#: src/components/templates/CreateTemplateDrawer.tsx:1370
 msgid "Block Settings Panel"
 msgstr "Block-Einstellungen"
 
@@ -2189,7 +2193,7 @@ msgstr "Rückläufer-Typ"
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:314
 #: src/components/contacts/ContactDetailsDrawer.tsx:740
-#: src/components/deliverability/SuppressedTable.tsx:99
+#: src/components/deliverability/SuppressedTable.tsx:111
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2473,7 +2477,7 @@ msgstr "Kampagnen"
 #: src/components/contacts/InlineEditableField.tsx:291
 #: src/components/contacts/InlineEditableField.tsx:299
 #: src/components/contacts/TrackingConsent.tsx:211
-#: src/components/deliverability/SuppressedTable.tsx:141
+#: src/components/deliverability/SuppressedTable.tsx:153
 #: src/components/email_builder/blocks/MjStyleBlock.tsx:155
 #: src/components/email_builder/panels/Preview.tsx:194
 #: src/components/email_builder/ui/BlockToolbar.tsx:210
@@ -2509,7 +2513,7 @@ msgstr "Kampagnen"
 #: src/components/settings/WebhooksSettings.tsx:251
 #: src/components/settings/WorkspaceMembers.tsx:479
 #: src/components/settings/WorkspaceMembers.tsx:541
-#: src/components/templates/CreateTemplateDrawer.tsx:668
+#: src/components/templates/CreateTemplateDrawer.tsx:709
 #: src/components/templates/SendTemplateModal.tsx:268
 #: src/components/templates/TemplateTranslationsTab.tsx:276
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:181
@@ -2615,7 +2619,7 @@ msgstr "Kategorien"
 #: src/components/lists/ListDrawer.tsx:226
 #: src/components/lists/ListDrawer.tsx:228
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:105
-#: src/components/templates/CreateTemplateDrawer.tsx:915
+#: src/components/templates/CreateTemplateDrawer.tsx:967
 #: src/pages/AutomationsPage.tsx:396
 #: src/pages/BroadcastsPage.tsx:1765
 #: src/pages/ListsPage.tsx:372
@@ -2939,11 +2943,11 @@ msgstr "Klonen"
 msgid "Clone Block"
 msgstr "Block klonen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:653
+#: src/components/templates/CreateTemplateDrawer.tsx:694
 msgid "Clone email template"
 msgstr "E-Mail-Vorlage klonen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:644
+#: src/components/templates/CreateTemplateDrawer.tsx:685
 #: src/pages/TemplatesPage.tsx:365
 msgid "Clone Template"
 msgstr "Vorlage klonen"
@@ -2972,7 +2976,7 @@ msgstr "Untertitel (CC)"
 msgid "Code"
 msgstr "Code"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:980
+#: src/components/templates/CreateTemplateDrawer.tsx:1032
 msgid "Code (MJML)"
 msgstr "Code (MJML)"
 
@@ -3068,7 +3072,7 @@ msgstr "Beschwerde-E-Mail"
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
 #: src/components/contacts/ContactDetailsDrawer.tsx:741
-#: src/components/deliverability/SuppressedTable.tsx:101
+#: src/components/deliverability/SuppressedTable.tsx:113
 #: src/components/messages/MessageHistoryTab.tsx:180
 #: src/components/messages/MessageHistoryTab.tsx:182
 #: src/components/messages/MessageHistoryTable.tsx:368
@@ -3356,9 +3360,13 @@ msgstr "Kontakt ist nicht für diese Liste angemeldet"
 msgid "Contact property"
 msgstr "Kontakteigenschaft"
 
-#: src/components/deliverability/SuppressedTable.tsx:68
+#: src/components/deliverability/SuppressedTable.tsx:73
 msgid "Contact re-enabled"
 msgstr "Kontakt wieder aktiviert"
+
+#: src/components/deliverability/SuppressedTable.tsx:72
+msgid "Contact re-enabled as pending: they still have to confirm their subscription"
+msgstr "Kontakt als ausstehend reaktiviert: Er muss seine Anmeldung noch bestätigen"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:395
 msgid "Contact re-enters each time the event occurs"
@@ -3440,7 +3448,7 @@ msgstr "Inhalt"
 msgid "Content quality by traffic source"
 msgstr "Inhaltsqualität nach Traffic-Quelle"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1304
+#: src/components/templates/CreateTemplateDrawer.tsx:1356
 msgid "Content Structure Tree"
 msgstr "Inhaltsstrukturbaum"
 
@@ -3543,7 +3551,7 @@ msgid "Could not load the goals"
 msgstr "Die Ziele konnten nicht geladen werden"
 
 #: src/components/blog/PostDrawer.tsx:377
-#: src/components/templates/CreateTemplateDrawer.tsx:476
+#: src/components/templates/CreateTemplateDrawer.tsx:517
 msgid "Could not load the latest version. Please try again."
 msgstr "Die neueste Version konnte nicht geladen werden. Bitte versuchen Sie es erneut."
 
@@ -3693,7 +3701,7 @@ msgstr "Eine transaktionale Benachrichtigung erstellen"
 msgid "Create an automation, including webhook, email and list nodes"
 msgstr "Eine Automatisierung erstellen, einschließlich Webhook-, E-Mail- und Listen-Knoten"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:654
+#: src/components/templates/CreateTemplateDrawer.tsx:695
 msgid "Create an email template"
 msgstr "E-Mail-Vorlage erstellen"
 
@@ -3781,7 +3789,7 @@ msgstr "Benachrichtigung erstellen"
 msgid "Create rule"
 msgstr "Regel erstellen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:644
+#: src/components/templates/CreateTemplateDrawer.tsx:685
 msgid "Create Template"
 msgstr "Vorlage erstellen"
 
@@ -4183,11 +4191,11 @@ msgstr "Benutzerdefinierter Bericht"
 #~ msgid "Custom sender (marketing email provider)"
 #~ msgstr "Benutzerdefinierter Absender (Marketing-E-Mail-Anbieter)"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1040
+#: src/components/templates/CreateTemplateDrawer.tsx:1092
 msgid "Custom sender (marketing email providers)"
 msgstr "Benutzerdefinierter Absender (Marketing-E-Mail-Anbieter)"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1040
+#: src/components/templates/CreateTemplateDrawer.tsx:1092
 msgid "Custom sender (transactional email provider)"
 msgstr "Benutzerdefinierter Absender (Transaktions-E-Mail-Anbieter)"
 
@@ -4292,7 +4300,7 @@ msgstr "Gestrichelt"
 
 #: src/components/blog/PublishModal.tsx:131
 #: src/components/broadcasts/SendOrScheduleModal.tsx:207
-#: src/components/deliverability/SuppressedTable.tsx:120
+#: src/components/deliverability/SuppressedTable.tsx:132
 #: src/components/segment/input_event_property_filters.tsx:182
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:145
 msgid "Date"
@@ -5198,7 +5206,7 @@ msgstr "CSS bearbeiten"
 msgid "Edit Custom Field Label"
 msgstr "Benutzerdefiniertes Feldlabel bearbeiten"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:651
+#: src/components/templates/CreateTemplateDrawer.tsx:692
 msgid "Edit email template"
 msgstr "E-Mail-Vorlage bearbeiten"
 
@@ -5253,7 +5261,7 @@ msgstr "Segment bearbeiten"
 msgid "Edit Sender"
 msgstr "Absender bearbeiten"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:644
+#: src/components/templates/CreateTemplateDrawer.tsx:685
 #: src/pages/TemplatesPage.tsx:343
 msgid "Edit Template"
 msgstr "Vorlage bearbeiten"
@@ -5296,7 +5304,7 @@ msgstr "Zapier-Verbindung bearbeiten"
 msgid "Editable markup"
 msgstr "Bearbeitbarer Markup"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:970
+#: src/components/templates/CreateTemplateDrawer.tsx:1022
 msgid "Editor mode"
 msgstr "Editor-Modus"
 
@@ -5331,7 +5339,7 @@ msgstr "E-Mail"
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
 #: src/components/contacts/ContactUpsertDrawer.tsx:548
 #: src/components/contacts/ExportContactsModal.tsx:55
-#: src/components/deliverability/SuppressedTable.tsx:79
+#: src/components/deliverability/SuppressedTable.tsx:91
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
 #: src/components/messages/MessageHistoryTab.tsx:217
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:122
@@ -5450,18 +5458,18 @@ msgstr "E-Mail-Schritt"
 msgid "Email steps"
 msgstr "E-Mail-Schritte"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:992
+#: src/components/templates/CreateTemplateDrawer.tsx:1044
 #: src/components/templates/TemplateTranslationsTab.tsx:231
 msgid "Email subject"
 msgstr "E-Mail-Betreff"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1052
+#: src/components/templates/CreateTemplateDrawer.tsx:1104
 #: src/components/templates/TemplateTranslationsTab.tsx:294
 msgid "Email Subject"
 msgstr "E-Mail-Betreff"
 
 #. placeholder {0}: workspace.settings.default_language
-#: src/components/templates/CreateTemplateDrawer.tsx:992
+#: src/components/templates/CreateTemplateDrawer.tsx:1044
 msgid "Email subject ({0})"
 msgstr "E-Mail-Betreff ({0})"
 
@@ -5873,8 +5881,8 @@ msgstr "Fehler beim Laden der Daten"
 msgid "Error loading preview"
 msgstr "Fehler beim Laden der Vorschau"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:259
-#: src/components/templates/CreateTemplateDrawer.tsx:548
+#: src/components/templates/CreateTemplateDrawer.tsx:264
+#: src/components/templates/CreateTemplateDrawer.tsx:589
 msgid "Error loading template: Invalid template data"
 msgstr "Fehler beim Laden der Vorlage: Ungültige Vorlagendaten"
 
@@ -6238,7 +6246,7 @@ msgid "Failed to create segment"
 msgstr "Erstellen des Segments fehlgeschlagen"
 
 #. placeholder {0}: error.message
-#: src/components/templates/CreateTemplateDrawer.tsx:366
+#: src/components/templates/CreateTemplateDrawer.tsx:407
 msgid "Failed to create template: {0}"
 msgstr "Erstellen der Vorlage fehlgeschlagen: {0}"
 
@@ -6432,7 +6440,7 @@ msgstr "Veröffentlichung des Beitrags fehlgeschlagen"
 msgid "Failed to publish theme"
 msgstr "Veröffentlichung des Themes fehlgeschlagen"
 
-#: src/components/deliverability/SuppressedTable.tsx:71
+#: src/components/deliverability/SuppressedTable.tsx:82
 msgid "Failed to re-enable the contact"
 msgstr "Kontakt konnte nicht wieder aktiviert werden"
 
@@ -6521,7 +6529,7 @@ msgstr "Speichern der Einstellungen fehlgeschlagen"
 msgid "Failed to save Supabase integration"
 msgstr "Speichern der Supabase-Integration fehlgeschlagen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:628
+#: src/components/templates/CreateTemplateDrawer.tsx:669
 msgid "Failed to save template block"
 msgstr "Speichern des Vorlagenblocks fehlgeschlagen"
 
@@ -6653,7 +6661,7 @@ msgid "Failed to update status: {error}"
 msgstr "Aktualisieren des Status fehlgeschlagen: {error}"
 
 #. placeholder {0}: error.message
-#: src/components/templates/CreateTemplateDrawer.tsx:366
+#: src/components/templates/CreateTemplateDrawer.tsx:407
 msgid "Failed to update template: {0}"
 msgstr "Aktualisieren der Vorlage fehlgeschlagen: {0}"
 
@@ -7305,12 +7313,12 @@ msgid "Height"
 msgstr "Höhe"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:720
-#: src/components/templates/CreateTemplateDrawer.tsx:160
+#: src/components/templates/CreateTemplateDrawer.tsx:165
 #: src/layouts/WorkspaceLayout.tsx:709
 msgid "Help"
 msgstr "Hilfe"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:155
+#: src/components/templates/CreateTemplateDrawer.tsx:160
 msgid "Help & Support"
 msgstr "Hilfe & Support"
 
@@ -7442,11 +7450,11 @@ msgstr "Ich habe {maxRounds} Runden mit Tool-Aufrufen durchlaufen, ohne zu einer
 msgid "i.e: Big spenders..."
 msgstr "z.B.: Großkunden..."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:852
+#: src/components/templates/CreateTemplateDrawer.tsx:904
 msgid "i.e: Welcome Email"
 msgstr "z.B.: Willkommens-E-Mail"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:906
+#: src/components/templates/CreateTemplateDrawer.tsx:958
 msgid "i.e: welcome-email"
 msgstr "z.B.: willkommens-email"
 
@@ -7508,7 +7516,7 @@ msgstr "ID muss alphanumerisch sein"
 msgid "ID must be less than 32 characters"
 msgstr "ID muss weniger als 32 Zeichen haben"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:876
+#: src/components/templates/CreateTemplateDrawer.tsx:928
 msgid "ID must contain only lowercase letters, numbers, underscores, and hyphens"
 msgstr "ID darf nur Kleinbuchstaben, Zahlen, Unterstriche und Bindestriche enthalten"
 
@@ -7609,7 +7617,7 @@ msgstr "Importieren"
 msgid "Import / Export"
 msgstr "Import / Export"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1347
+#: src/components/templates/CreateTemplateDrawer.tsx:1399
 msgid "Import & Export Templates"
 msgstr "Vorlagen importieren & exportieren"
 
@@ -8244,7 +8252,7 @@ msgstr "Links nach rechts"
 msgid "Let users sign in with an external identity provider (Google Workspace, Keycloak, Okta, …) alongside magic codes."
 msgstr "Ermöglicht Benutzern die Anmeldung über einen externen Identitätsanbieter (Google Workspace, Keycloak, Okta, …) zusätzlich zu Magic Codes."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1300
+#: src/components/templates/CreateTemplateDrawer.tsx:1352
 msgid "Let's take a quick tour to help you get started with building beautiful emails using MJML."
 msgstr "Machen wir eine kurze Tour, um Ihnen den Einstieg in die Erstellung schöner E-Mails mit MJML zu erleichtern."
 
@@ -8366,7 +8374,7 @@ msgstr "Liquid-Block - Klicken, um MJML- + Liquid-Inhalt hinzuzufügen"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:568
 #: src/components/contacts/BulkUpdateDrawer.tsx:602
 #: src/components/contacts/ExportContactsModal.tsx:78
-#: src/components/deliverability/SuppressedTable.tsx:85
+#: src/components/deliverability/SuppressedTable.tsx:97
 #: src/components/messages/MessageHistoryTable.tsx:150
 #: src/components/messages/MessageHistoryTable.tsx:277
 #: src/components/messages/MessageHistoryTable.tsx:291
@@ -8549,7 +8557,7 @@ msgstr "LLM"
 msgid "LLM integration saved successfully"
 msgstr "LLM-Integration erfolgreich gespeichert"
 
-#: src/components/deliverability/SuppressedTable.tsx:191
+#: src/components/deliverability/SuppressedTable.tsx:203
 msgid "Load more"
 msgstr "Mehr laden"
 
@@ -8574,7 +8582,7 @@ msgid "Load the workspace record, which read or write both admit"
 msgstr "Den Arbeitsbereich-Datensatz laden, wozu sowohl Lesen als auch Schreiben berechtigen"
 
 #. placeholder {0}: latest.version
-#: src/components/templates/CreateTemplateDrawer.tsx:468
+#: src/components/templates/CreateTemplateDrawer.tsx:509
 msgid "Loaded the latest version of this template (v{0})."
 msgstr "Die neueste Version dieser Vorlage wurde geladen (v{0})."
 
@@ -9046,7 +9054,7 @@ msgstr "MJML-Vorlage erfolgreich importiert und konvertiert"
 msgid "MJML Validation Failed"
 msgstr "MJML-Validierung fehlgeschlagen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1332
+#: src/components/templates/CreateTemplateDrawer.tsx:1384
 msgid "Mobile & Desktop Preview"
 msgstr "Mobile & Desktop-Vorschau"
 
@@ -9253,8 +9261,8 @@ msgstr "Neueste zuerst"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:355
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:365
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:376
-#: src/components/templates/CreateTemplateDrawer.tsx:673
-#: src/components/templates/CreateTemplateDrawer.tsx:694
+#: src/components/templates/CreateTemplateDrawer.tsx:714
+#: src/components/templates/CreateTemplateDrawer.tsx:735
 msgid "Next"
 msgstr "Weiter"
 
@@ -9909,7 +9917,7 @@ msgstr "Notifuse erstellt einen Mandanten in Ihrem AWS-Konto, gibt ihm eine eige
 msgid "notifuse-…"
 msgstr "notifuse-…"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1054
+#: src/components/templates/CreateTemplateDrawer.tsx:1106
 #: src/components/templates/TemplateTranslationsTab.tsx:296
 msgid "Now"
 msgstr "Jetzt"
@@ -10047,7 +10055,7 @@ msgstr "Nur Kontakte aufnehmen, die diesen Bedingungen entsprechen."
 #~ msgid "Only goals from visitors identified with identify() are recorded. Recorded goals can trigger automations and change segment membership. Obtaining consent to store web activity against a contact is your responsibility."
 #~ msgstr ""
 
-#: src/components/deliverability/SuppressedTable.tsx:157
+#: src/components/deliverability/SuppressedTable.tsx:169
 msgid "Only hard bounces can be re-enabled"
 msgstr "Nur harte Bounces können wieder aktiviert werden"
 
@@ -10986,7 +10994,7 @@ msgstr "Vorschautext"
 msgid "Preview Text Settings"
 msgstr "Vorschautext-Einstellungen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1053
+#: src/components/templates/CreateTemplateDrawer.tsx:1105
 #: src/components/templates/TemplateTranslationsTab.tsx:295
 msgid "Preview text will appear here..."
 msgstr "Vorschautext erscheint hier..."
@@ -10999,15 +11007,15 @@ msgstr "Dieses Theme in einem neuen Tab vorschauen"
 msgid "Preview will appear here after compilation"
 msgstr "Die Vorschau erscheint hier nach der Kompilierung"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1325
+#: src/components/templates/CreateTemplateDrawer.tsx:1377
 msgid "Preview Your Email"
 msgstr "Ihre E-Mail vorschauen"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:362
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:373
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:384
-#: src/components/templates/CreateTemplateDrawer.tsx:678
-#: src/components/templates/CreateTemplateDrawer.tsx:699
+#: src/components/templates/CreateTemplateDrawer.tsx:719
+#: src/components/templates/CreateTemplateDrawer.tsx:740
 msgid "Previous"
 msgstr "Vorherige"
 
@@ -11242,16 +11250,16 @@ msgstr "Rohes JSON"
 msgid "Raw Payload:"
 msgstr "Rohe Nutzlast:"
 
-#: src/components/deliverability/SuppressedTable.tsx:140
-#: src/components/deliverability/SuppressedTable.tsx:149
+#: src/components/deliverability/SuppressedTable.tsx:152
+#: src/components/deliverability/SuppressedTable.tsx:161
 msgid "Re-enable"
 msgstr "Wieder aktivieren"
 
-#: src/components/deliverability/SuppressedTable.tsx:138
+#: src/components/deliverability/SuppressedTable.tsx:150
 msgid "Re-enable this contact?"
 msgstr "Diesen Kontakt wieder aktivieren?"
 
-#: src/components/deliverability/SuppressedTable.tsx:156
+#: src/components/deliverability/SuppressedTable.tsx:168
 msgid "Re-enabling needs write access to lists and contacts"
 msgstr "Zum erneuten Aktivieren ist Schreibzugriff auf Listen und Kontakte erforderlich"
 
@@ -11421,7 +11429,7 @@ msgstr "Bereit zum Senden"
 msgid "Ready to use"
 msgstr "Einsatzbereit"
 
-#: src/components/deliverability/SuppressedTable.tsx:113
+#: src/components/deliverability/SuppressedTable.tsx:125
 msgid "Reason"
 msgstr "Grund"
 
@@ -11752,7 +11760,7 @@ msgstr "Die Antwortweiterleitung ist eingerichtet. Für eingehende Antworten mü
 #~ msgid "Reply forwarding route is set up. Inbound replies also require your domain's MX records to point at Mailgun."
 #~ msgstr ""
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1031
+#: src/components/templates/CreateTemplateDrawer.tsx:1083
 #: src/components/templates/TemplatePreviewDrawer.tsx:309
 msgid "Reply to"
 msgstr "Antwort an"
@@ -12166,8 +12174,8 @@ msgstr "Sandbox-Modus"
 #: src/components/settings/Integrations.tsx:3021
 #: src/components/settings/SystemSettingsDrawer.tsx:245
 #: src/components/settings/WebhooksSettings.tsx:253
-#: src/components/templates/CreateTemplateDrawer.tsx:689
-#: src/components/templates/CreateTemplateDrawer.tsx:710
+#: src/components/templates/CreateTemplateDrawer.tsx:730
+#: src/components/templates/CreateTemplateDrawer.tsx:751
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:190
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:136
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:109
@@ -12285,7 +12293,7 @@ msgstr "Suchen"
 msgid "Search automations"
 msgstr "Automatisierungen suchen"
 
-#: src/components/deliverability/SuppressedTable.tsx:170
+#: src/components/deliverability/SuppressedTable.tsx:182
 msgid "Search by email"
 msgstr "Nach E-Mail suchen"
 
@@ -12566,7 +12574,7 @@ msgstr "AWS-Region auswählen"
 msgid "Select Block to Update"
 msgstr "Block zum Aktualisieren auswählen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:919
+#: src/components/templates/CreateTemplateDrawer.tsx:971
 msgid "Select category"
 msgstr "Kategorie auswählen"
 
@@ -12870,7 +12878,7 @@ msgstr "Senden Sie transaktionale Benachrichtigungen über SMTP-Relay. Perfekt f
 #: src/components/automations/AutomationsTable.tsx:330
 #: src/components/automations/config/EmailConfigForm.tsx:155
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:944
-#: src/components/templates/CreateTemplateDrawer.tsx:987
+#: src/components/templates/CreateTemplateDrawer.tsx:1039
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1798
 #: src/pages/TemplatesPage.tsx:294
@@ -12882,7 +12890,7 @@ msgstr "Absender"
 msgid "Sender {0}"
 msgstr "Absender {0}"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1051
+#: src/components/templates/CreateTemplateDrawer.tsx:1103
 #: src/components/templates/TemplateTranslationsTab.tsx:293
 msgid "Sender Name"
 msgstr "Absendername"
@@ -13200,7 +13208,7 @@ msgstr "geteilt mit dem Rest dieses AWS-Kontos"
 msgid "Short lowercase labels used to filter the notification list; leave empty for none."
 msgstr "Kurzbezeichnungen in Kleinbuchstaben zum Filtern der Benachrichtigungsliste; leer lassen für keine."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:958
+#: src/components/templates/CreateTemplateDrawer.tsx:1010
 msgid "Short lowercase labels used to filter the template list; leave empty for none."
 msgstr "Kurzbezeichnungen in Kleinbuchstaben zum Filtern der Vorlagenliste; leer lassen für keine."
 
@@ -13637,7 +13645,7 @@ msgstr "Statistiken — {0}"
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
 #: src/components/contacts/ContactDetailsDrawer.tsx:1146
-#: src/components/deliverability/SuppressedTable.tsx:92
+#: src/components/deliverability/SuppressedTable.tsx:104
 #: src/components/messages/MessageHistoryTab.tsx:567
 #: src/components/settings/LicenseSettings.tsx:148
 #: src/components/web_analytics/filters/FilterTable.tsx:264
@@ -13716,14 +13724,14 @@ msgid "Subject"
 msgstr "Betreff"
 
 #: src/components/email_builder/blocks/MjPreviewBlock.tsx:33
-#: src/components/templates/CreateTemplateDrawer.tsx:1010
+#: src/components/templates/CreateTemplateDrawer.tsx:1062
 #: src/components/templates/TemplatePreviewDrawer.tsx:330
 #: src/components/templates/TemplateTranslationsTab.tsx:235
 msgid "Subject preview"
 msgstr "Betreff-Vorschau"
 
 #. placeholder {0}: workspace.settings.default_language
-#: src/components/templates/CreateTemplateDrawer.tsx:1010
+#: src/components/templates/CreateTemplateDrawer.tsx:1062
 msgid "Subject preview ({0})"
 msgstr "Betreff-Vorschau ({0})"
 
@@ -13875,7 +13883,7 @@ msgstr "Unterstützt reply_to, cc, bcc und Anhänge"
 msgid "Suppressed contacts"
 msgstr "Gesperrte Kontakte"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1327
+#: src/components/templates/CreateTemplateDrawer.tsx:1379
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
 msgstr "Wechseln Sie in den Vorschaumodus, um zu sehen, wie Ihre E-Mail für Empfänger aussehen wird. Dies zeigt die endgültige gerenderte Version mit allen angewendeten Stilen."
 
@@ -13910,8 +13918,8 @@ msgstr "Inhaltsverzeichnis"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:559
 #: src/components/lists/ListDrawer.tsx:234
 #: src/components/lists/ListDrawer.tsx:235
-#: src/components/templates/CreateTemplateDrawer.tsx:957
-#: src/components/templates/CreateTemplateDrawer.tsx:962
+#: src/components/templates/CreateTemplateDrawer.tsx:1009
+#: src/components/templates/CreateTemplateDrawer.tsx:1014
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:342
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:345
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:137
@@ -13928,7 +13936,7 @@ msgstr "Tags"
 msgid "Take a published post off the live blog"
 msgstr "Einen veröffentlichten Beitrag vom Live-Blog nehmen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:145
+#: src/components/templates/CreateTemplateDrawer.tsx:150
 msgid "Take a Tour"
 msgstr "Tour machen"
 
@@ -13991,20 +13999,20 @@ msgid "Template {0}"
 msgstr "Vorlage {0}"
 
 #. placeholder {0}: existingBlock?.name || nameOrId
-#: src/components/templates/CreateTemplateDrawer.tsx:614
+#: src/components/templates/CreateTemplateDrawer.tsx:655
 msgid "Template block \"{0}\" deleted successfully"
 msgstr "Vorlagenblock \\\"{0}\\\" erfolgreich gelöscht"
 
 #. placeholder {0}: existingBlock.name
-#: src/components/templates/CreateTemplateDrawer.tsx:606
+#: src/components/templates/CreateTemplateDrawer.tsx:647
 msgid "Template block \"{0}\" updated successfully"
 msgstr "Vorlagenblock \\\"{0}\\\" erfolgreich aktualisiert"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:592
+#: src/components/templates/CreateTemplateDrawer.tsx:633
 msgid "Template block \"{nameOrId}\" saved successfully"
 msgstr "Vorlagenblock \\\"{nameOrId}\\\" erfolgreich gespeichert"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:597
+#: src/components/templates/CreateTemplateDrawer.tsx:638
 msgid "Template block not found"
 msgstr "Vorlagenblock nicht gefunden"
 
@@ -14012,7 +14020,7 @@ msgstr "Vorlagenblock nicht gefunden"
 msgid "Template changed by someone else"
 msgstr "Vorlage von jemand anderem geändert"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:334
+#: src/components/templates/CreateTemplateDrawer.tsx:375
 msgid "Template created successfully"
 msgstr "Vorlage erfolgreich erstellt"
 
@@ -14021,7 +14029,7 @@ msgstr "Vorlage erfolgreich erstellt"
 msgid "Template Data"
 msgstr "Vorlagendaten"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1339
+#: src/components/templates/CreateTemplateDrawer.tsx:1391
 msgid "Template Data & Liquid Templating"
 msgstr "Vorlagendaten & Liquid-Templating"
 
@@ -14037,15 +14045,15 @@ msgstr "Vorlagenfehler"
 msgid "Template ID"
 msgstr "Vorlagen-ID"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:868
+#: src/components/templates/CreateTemplateDrawer.tsx:920
 msgid "Template ID (utm_content)"
 msgstr "Vorlagen-ID (utm_content)"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:896
+#: src/components/templates/CreateTemplateDrawer.tsx:948
 msgid "Template ID already exists"
 msgstr "Vorlagen-ID existiert bereits"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:880
+#: src/components/templates/CreateTemplateDrawer.tsx:932
 msgid "Template ID must be at most {TEMPLATE_ID_MAX_LENGTH} characters long"
 msgstr "Vorlagen-ID darf höchstens {TEMPLATE_ID_MAX_LENGTH} Zeichen lang sein"
 
@@ -14053,11 +14061,11 @@ msgstr "Vorlagen-ID darf höchstens {TEMPLATE_ID_MAX_LENGTH} Zeichen lang sein"
 msgid "Template imported successfully"
 msgstr "Vorlage erfolgreich importiert"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:842
+#: src/components/templates/CreateTemplateDrawer.tsx:894
 msgid "Template name"
 msgstr "Vorlagenname"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:847
+#: src/components/templates/CreateTemplateDrawer.tsx:899
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "Vorlagenname darf höchstens {TEMPLATE_NAME_MAX_LENGTH} Zeichen lang sein"
 
@@ -14083,7 +14091,7 @@ msgstr ""
 msgid "Template translations require a Notifuse {tier} licence."
 msgstr ""
 
-#: src/components/templates/CreateTemplateDrawer.tsx:334
+#: src/components/templates/CreateTemplateDrawer.tsx:375
 msgid "Template updated successfully"
 msgstr "Vorlage erfolgreich aktualisiert"
 
@@ -14107,8 +14115,8 @@ msgstr "Vorlagen"
 msgid "Templates using this sender will need to be updated to use a different sender."
 msgstr "Vorlagen, die diesen Absender verwenden, müssen aktualisiert werden, um einen anderen Absender zu verwenden."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1006
-#: src/components/templates/CreateTemplateDrawer.tsx:1024
+#: src/components/templates/CreateTemplateDrawer.tsx:1058
+#: src/components/templates/CreateTemplateDrawer.tsx:1076
 msgid "Templating markup allowed"
 msgstr "Templating-Markup erlaubt"
 
@@ -14347,7 +14355,7 @@ msgstr "Der aktuelle Zeitraum, die Filter und der Sitzungs-Schwellenwert"
 msgid "The currently published theme will be unpublished automatically."
 msgstr "Das derzeit veröffentlichte Theme wird automatisch zurückgezogen."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:971
+#: src/components/templates/CreateTemplateDrawer.tsx:1023
 msgid "The editor mode can't be changed after the template is created. To use the other editor, create a new template and copy the content with Import MJML or Export MJML."
 msgstr "Der Editor-Modus kann nach dem Erstellen der Vorlage nicht mehr geändert werden. Um den anderen Editor zu verwenden, erstellen Sie eine neue Vorlage und übernehmen Sie den Inhalt mit „MJML importieren“ oder „MJML exportieren“."
 
@@ -14575,7 +14583,7 @@ msgstr "Diese Parameter werden automatisch zur URL der Kampagne hinzugefügt. Si
 msgid "They will be sent the same email again. Fix whatever the provider objected to first, or they will fail a second time."
 msgstr "Ihnen wird dieselbe E-Mail erneut gesendet. Behebe zuerst, was der Anbieter beanstandet hat, sonst schlägt es wieder fehl."
 
-#: src/components/deliverability/SuppressedTable.tsx:139
+#: src/components/deliverability/SuppressedTable.tsx:151
 msgid "They will receive emails on this list again."
 msgstr "Sie erhalten wieder E-Mails über diese Liste."
 
@@ -14680,6 +14688,10 @@ msgstr ""
 #~ msgid "This deployment keeps working without them."
 #~ msgstr ""
 
+#: src/components/templates/CreateTemplateDrawer.tsx:882
+msgid "This email carries a link that opens every list"
+msgstr "Diese E-Mail enthält einen Link, der alle Listen öffnet"
+
 #: src/pages/SetupWizard.tsx:372
 msgid "This email will be used for the root administrator account"
 msgstr "Diese E-Mail wird für das Root-Administrator-Konto verwendet"
@@ -14696,7 +14708,7 @@ msgstr "Diese Funktion führt für jeden Empfänger eine HTTP-Anfrage durch, bev
 msgid "This hook never blocks Supabase user creation for errors. However, if 'Reject Disposable Email Addresses' is enabled and a disposable email is detected, the user signup will be rejected by Supabase."
 msgstr "Dieser Hook blockiert niemals die Supabase-Benutzererstellung bei Fehlern. Wenn jedoch 'Wegwerf-E-Mail-Adressen ablehnen' aktiviert ist und eine Wegwerf-E-Mail erkannt wird, wird die Benutzeranmeldung von Supabase abgelehnt."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:895
+#: src/components/templates/CreateTemplateDrawer.tsx:947
 msgid "This ID belongs to a deleted template and can't be reused"
 msgstr "Diese ID gehört zu einer gelöschten Vorlage und kann nicht wiederverwendet werden"
 
@@ -14712,7 +14724,7 @@ msgstr "Diese ID wird beim Auslösen der Benachrichtigung über die API verwende
 msgid "This invitation link is invalid or has expired."
 msgstr "Dieser Einladungslink ist ungültig oder abgelaufen."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:869
+#: src/components/templates/CreateTemplateDrawer.tsx:921
 msgid "This is the ID that will be used as the utm_content parameter in the links URL to track the template"
 msgstr "Dies ist die ID, die als utm_content-Parameter in der Link-URL verwendet wird, um die Vorlage zu verfolgen"
 
@@ -14720,11 +14732,11 @@ msgstr "Dies ist die ID, die als utm_content-Parameter in der Link-URL verwendet
 msgid "This is where delivery statistics live, not under Broadcasts: a key that may create and send a broadcast still cannot read its open, click or bounce numbers without Message History read. The log carries recipient addresses and the rendered message data, so it is contact data by another name."
 msgstr "Hier liegen die Zustellstatistiken, nicht unter Kampagnen: Ein Schlüssel, der eine Kampagne erstellen und senden darf, kann deren Öffnungs-, Klick- oder Rückläuferzahlen dennoch nicht lesen, ohne Leserecht für Nachrichtenverlauf. Das Protokoll enthält Empfängeradressen und die gerenderten Nachrichtendaten — es sind also Kontaktdaten unter anderem Namen."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1306
+#: src/components/templates/CreateTemplateDrawer.tsx:1358
 msgid "This is your content structure tree. You can drag and drop blocks to reorganize your email layout. Click the + buttons to add new blocks, or drag blocks from one section to another."
 msgstr "Dies ist Ihr Inhaltsstrukturbaum. Sie können Blöcke per Drag & Drop ziehen, um Ihr E-Mail-Layout neu zu organisieren. Klicken Sie auf die +-Schaltflächen, um neue Blöcke hinzuzufügen, oder ziehen Sie Blöcke von einem Abschnitt in einen anderen."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1313
+#: src/components/templates/CreateTemplateDrawer.tsx:1365
 msgid "This is your visual email editor. Click on any element in your email to select it. Selected elements will be highlighted with a blue border and show editing options."
 msgstr "Dies ist Ihr visueller E-Mail-Editor. Klicken Sie auf ein beliebiges Element in Ihrer E-Mail, um es auszuwählen. Ausgewählte Elemente werden mit einem blauen Rahmen hervorgehoben und zeigen Bearbeitungsoptionen."
 
@@ -15113,7 +15125,7 @@ msgstr "Heute"
 msgid "TODO"
 msgstr "TODO"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1334
+#: src/components/templates/CreateTemplateDrawer.tsx:1386
 msgid "Toggle between mobile and desktop views to see how your email appears on different devices. Mobile view shows a 400px width while desktop shows the full width."
 msgstr "Wechseln Sie zwischen mobiler und Desktop-Ansicht, um zu sehen, wie Ihre E-Mail auf verschiedenen Geräten aussieht. Die mobile Ansicht zeigt eine Breite von 400px, während die Desktop-Ansicht die volle Breite zeigt."
 
@@ -15551,7 +15563,7 @@ msgstr "Von Liste abmelden"
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
 #: src/components/contacts/ContactDetailsDrawer.tsx:739
-#: src/components/deliverability/SuppressedTable.tsx:103
+#: src/components/deliverability/SuppressedTable.tsx:115
 #: src/components/messages/MessageHistoryTab.tsx:193
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTable.tsx:376
@@ -15748,11 +15760,11 @@ msgstr "Den Schriftnamen in Textelementen verwenden:"
 msgid "Use the save button in the block toolbar to save blocks"
 msgstr "Verwenden Sie die Speichern-Schaltfläche in der Block-Werkzeugleiste, um Blöcke zu speichern"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1341
+#: src/components/templates/CreateTemplateDrawer.tsx:1393
 msgid "Use the Template Data tab to define dynamic content for your emails. Add variables like {{ name }} or {{ company }} in your email content, then define their values here. The Liquid templating engine supports conditionals, loops, and filters for powerful personalization."
 msgstr "Verwenden Sie die Registerkarte Vorlagendaten, um dynamische Inhalte für Ihre E-Mails zu definieren. Fügen Sie Variablen wie {{ name }} oder {{ company }} in Ihren E-Mail-Inhalt ein und definieren Sie dann hier deren Werte. Die Liquid-Template-Engine unterstützt Bedingungen, Schleifen und Filter für leistungsstarke Personalisierung."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1349
+#: src/components/templates/CreateTemplateDrawer.tsx:1401
 msgid "Use this button to import saved email templates or export your finished emails. You can import JSON/MJML templates or export as HTML, MJML, or JSON for future use."
 msgstr "Verwenden Sie diese Schaltfläche, um gespeicherte E-Mail-Vorlagen zu importieren oder Ihre fertigen E-Mails zu exportieren. Sie können JSON/MJML-Vorlagen importieren oder als HTML, MJML oder JSON für zukünftige Verwendung exportieren."
 
@@ -16022,11 +16034,11 @@ msgstr "Standorte der Besucher"
 msgid "Visitors are being tracked by more than one SDK version ({0} alongside {newest}). A cached copy of the tracking snippet is probably still being served."
 msgstr "Besucher werden von mehr als einer SDK-Version erfasst ({0} neben {newest}). Wahrscheinlich wird noch eine zwischengespeicherte Kopie des Tracking-Snippets ausgeliefert."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:979
+#: src/components/templates/CreateTemplateDrawer.tsx:1031
 msgid "Visual"
 msgstr "Visuell"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1311
+#: src/components/templates/CreateTemplateDrawer.tsx:1363
 msgid "Visual Email Editor"
 msgstr "Visueller E-Mail-Editor"
 
@@ -16217,7 +16229,7 @@ msgstr "Gewicht"
 msgid "Welcome"
 msgstr "Willkommen"
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1298
+#: src/components/templates/CreateTemplateDrawer.tsx:1350
 msgid "Welcome to Email Builder!"
 msgstr "Willkommen im E-Mail-Builder!"
 
@@ -16292,7 +16304,7 @@ msgstr "Bei einem Treffer diese Operationen ausführen:"
 msgid "When off (recommended), only already-invited users can sign in via SSO. When on, a verified email in an allowed domain creates an account automatically."
 msgstr "Wenn deaktiviert (empfohlen), können sich nur bereits eingeladene Benutzer per SSO anmelden. Wenn aktiviert, erstellt eine verifizierte E-Mail-Adresse in einer erlaubten Domain automatisch ein Konto."
 
-#: src/components/templates/CreateTemplateDrawer.tsx:1320
+#: src/components/templates/CreateTemplateDrawer.tsx:1372
 msgid "When you select a block, its settings appear here. Modify colors, text, spacing, alignment, and other properties to customize your email design."
 msgstr "Wenn Sie einen Block auswählen, erscheinen seine Einstellungen hier. Ändern Sie Farben, Text, Abstände, Ausrichtung und andere Eigenschaften, um Ihr E-Mail-Design anzupassen."
 

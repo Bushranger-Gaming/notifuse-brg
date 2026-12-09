@@ -1919,3 +1919,17 @@ func TestEmailProviderKind_IsTransactionalOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestEmailProvider_SenderIDForAddress(t *testing.T) {
+	provider := &EmailProvider{Senders: []EmailSender{
+		{ID: "first", Email: "News@Example.com"},
+		{ID: "second", Email: "news@example.com"},
+		{ID: "other", Email: "other@example.com"},
+	}}
+
+	assert.Equal(t, "first", provider.SenderIDForAddress("news@example.com"), "the first sender at the address, however it is cased")
+	assert.Equal(t, "second", provider.SenderIDForAddress("NEWS@example.com", "second"), "a preferred id that has the address wins")
+	assert.Equal(t, "first", provider.SenderIDForAddress("news@example.com", "other"), "a preferred id at another address does not")
+	assert.Equal(t, "other", provider.SenderIDForAddress("other@example.com", ""))
+	assert.Empty(t, provider.SenderIDForAddress("nobody@example.com", "first"))
+}

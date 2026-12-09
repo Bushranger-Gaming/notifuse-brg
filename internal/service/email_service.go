@@ -411,6 +411,30 @@ func (s *EmailService) SendEmailForTemplate(ctx context.Context, request domain.
 
 	emailContent := template.ResolveEmailContent(contactLang, workspace.Settings.DefaultLanguage)
 
+	// The sender the template names can live on another integration of the workspace than the
+	// one this send resolved to (a double opt-in email goes out through the marketing integration,
+	// whose senders are not those of an integration split off for one sending domain). Looked up
+	// on the wrong provider, GetSender would silently answer that provider's default sender, and
+	// the email would go out from an address the template never named. Route the send to the
+	// integration that owns the sender, as a broadcast or an automation step does.
+	if emailContent.SenderID != "" && !request.EmailProvider.HasSender(emailContent.SenderID) {
+		route, routeErr := workspace.ResolveSenderRoute(request.EmailProvider, request.IntegrationID, "", emailContent.SenderID)
+		switch {
+		case routeErr != nil:
+			// Nothing owns it either: the provider's own answer (its default sender) stands, as before
+		case route.Blocked:
+			s.logger.WithFields(map[string]interface{}{
+				"workspace_id":   request.WorkspaceID,
+				"integration_id": request.IntegrationID,
+				"template_id":    template.ID,
+				"sender_id":      emailContent.SenderID,
+			}).Warn("The template's sender only exists on integrations that cannot serve marketing sends; sending from the integration's default sender")
+		case route.IntegrationID != request.IntegrationID:
+			request.IntegrationID = route.IntegrationID
+			request.EmailProvider = route.Provider
+		}
+	}
+
 	// Find the emailSender
 	emailSender := request.EmailProvider.GetSender(emailContent.SenderID)
 

@@ -341,7 +341,7 @@ func TestEmailQueueWorker_ProcessEntry_Success(t *testing.T) {
 	}
 
 	// Expect calls in order
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 	mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).Return(nil)
 	mockQueueRepo.EXPECT().MarkAsSent(gomock.Any(), workspaceID, entryID).Return(nil)
@@ -416,7 +416,7 @@ func TestEmailQueueWorker_ProcessEntry_SendFailure(t *testing.T) {
 	sendErr := errors.New("SMTP connection failed")
 
 	// Expect calls in order
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(sendErr)
 	mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).Return(nil)
 	// After failure, should schedule retry
@@ -492,7 +492,7 @@ func TestEmailQueueWorker_ProcessEntry_MaxAttemptsExceeded(t *testing.T) {
 	sendErr := errors.New("SMTP connection failed")
 
 	// Expect calls in order
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(sendErr)
 	mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).Return(nil)
 	// The entry is held in a terminal state rather than deleted. Deleting it left no
@@ -555,7 +555,7 @@ func TestEmailQueueWorker_FailOrphan(t *testing.T) {
 	}
 
 	// Expect mark as processing
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	// Upsert message history is called even when integration not found (error case)
 	mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).Return(nil)
 	// Expect mark as failed due to integration not found (will retry)
@@ -608,7 +608,7 @@ func TestEmailQueueWorker_ProcessEntry_MarkAsProcessingFails(t *testing.T) {
 	}
 
 	// MarkAsProcessing fails (maybe another worker grabbed it)
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).
 		Return(errors.New("entry already processing"))
 
 	worker := NewEmailQueueWorker(
@@ -735,7 +735,7 @@ func TestEmailQueueWorker_ProcessWorkspace(t *testing.T) {
 		// 6,000/min fills a 2 s round with 200 rows, the per-lane maximum.
 		mockQueueRepo.EXPECT().FetchPendingForIntegration(gomock.Any(), workspaceID, integrationID, 200).Return(entries, nil)
 		mockQueueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), workspaceID, []string{integrationID}, orphanBatchSize).Return(nil, nil)
-		mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, "entry-1").Return(nil)
+		mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, "entry-1", gomock.Any()).Return(nil)
 		mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 		mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).Return(nil)
 		mockQueueRepo.EXPECT().MarkAsSent(gomock.Any(), workspaceID, "entry-1").Return(nil)
@@ -1002,7 +1002,7 @@ func TestEmailQueueWorker_ProcessWithoutCallbacks(t *testing.T) {
 		MaxAttempts: 3,
 	}
 
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 	mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).Return(nil)
 	mockQueueRepo.EXPECT().MarkAsSent(gomock.Any(), workspaceID, entryID).Return(nil)
@@ -1094,7 +1094,7 @@ func TestEmailQueueWorker_ProcessEntry_StoresTemplateDataInMessageHistory(t *tes
 	}
 
 	// Expect calls in order
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 
 	// Verify that message history receives the template data
@@ -1195,7 +1195,7 @@ func TestEmailQueueWorker_ProcessEntry_AutomationListIDInMessageHistory(t *testi
 				MaxAttempts: 3,
 			}
 
-			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1").Return(nil)
+			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1", gomock.Any()).Return(nil)
 			mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil)
 			mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), "workspace-1", gomock.Any(), gomock.Any()).
 				DoAndReturn(func(ctx context.Context, wid, secretKey string, msg *domain.MessageHistory) error {
@@ -1278,7 +1278,7 @@ func TestEmailQueueWorker_ProcessEntry_SMTPMessageIDForReplyMatching(t *testing.
 			// Track that, for the reply-matchable case, the smtp_message_id row is persisted
 			// BEFORE the email physically leaves the provider (the fix for the send/store race).
 			matchableRowWritten := false
-			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 			mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
 				DoAndReturn(func(_ context.Context, _ domain.SendEmailProviderRequest, _ bool) error {
 					if tc.wantSet {
@@ -1351,7 +1351,7 @@ func TestEmailQueueWorker_ProcessEntry_SESCapturesMessageID(t *testing.T) {
 		MaxAttempts: 3,
 	}
 
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	// Simulate the SES provider writing its returned MessageId into the capture pointer.
 	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
 		DoAndReturn(func(_ context.Context, req domain.SendEmailProviderRequest, _ bool) error {
@@ -1420,7 +1420,7 @@ func TestEmailQueueWorker_ProcessEntry_JITGuardCancelsExitedJourney(t *testing.T
 		MaxAttempts: 3,
 	}
 
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID).Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, entryID, gomock.Any()).Return(nil)
 	// Journey was exited (stop-on-reply) after enqueue → cancel the send.
 	mockAutomationRepo.EXPECT().GetContactAutomation(gomock.Any(), workspaceID, caID).
 		Return(&domain.ContactAutomation{ID: caID, Status: domain.ContactAutomationStatusExited}, nil)
@@ -1472,7 +1472,7 @@ func jitGuardWorker(t *testing.T) (*EmailQueueWorker, *mocks.MockEmailQueueRepos
 		},
 		MaxAttempts: 3,
 	}
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, "entry-1").Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), workspaceID, "entry-1", gomock.Any()).Return(nil)
 
 	worker := NewEmailQueueWorker(mockQueueRepo, mockWorkspaceRepo, mockEmailService, mockMessageHistoryRepo, DefaultWorkerConfig(), mockLogger)
 	worker.automationRepo = mockAutomationRepo
@@ -1556,7 +1556,7 @@ func TestEmailQueueWorker_DeadMailboxIsTerminalOnTheFirstAttempt(t *testing.T) {
 
 	sendErr := errors.New("RCPT TO rejected for dead@example.com with code 550: 5.1.1 User unknown")
 
-	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1").Return(nil)
+	mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1", gomock.Any()).Return(nil)
 	mockEmailService.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(sendErr)
 	mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), "workspace-1", gomock.Any(), gomock.Any()).Return(nil)
 	mockQueueRepo.EXPECT().
@@ -1621,7 +1621,9 @@ func TestEmailQueueWorker_SenderOverrideMustStillBeOnTheProvider(t *testing.T) {
 	}{
 		{name: "sender is on the provider", integrationID: "integration-1", senderID: "sender-two", wantSent: true},
 		{name: "sender deleted while the row waited", integrationID: "integration-1", senderID: "sender-gone"},
-		{name: "retry through an integration that lacks the sender", integrationID: "integration-2", senderID: "sender-two"},
+		// A row bound to an integration that lacks the sender while another integration has its
+		// From is moved there, whatever id the sender has there, not refused: see
+		// TestEmailQueueWorker_RowWhoseSenderMovedGoesToItsOwner
 		{name: "row without a sender override, as queued before the field existed", integrationID: "integration-1", wantSent: true},
 	}
 
@@ -1654,7 +1656,7 @@ func TestEmailQueueWorker_SenderOverrideMustStillBeOnTheProvider(t *testing.T) {
 				MaxAttempts: 3,
 			}
 
-			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1").Return(nil)
+			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1", gomock.Any()).Return(nil)
 			// The one message history write of the attempt: the failure of a refused row, the
 			// outcome of a sent one
 			var written *domain.MessageHistory
@@ -1985,6 +1987,9 @@ type fakeQueue struct {
 	failed   map[string]int
 	given    map[string]int // MarkAsPermanentlyFailed calls, also counted in failed
 	released map[string]int // ReleaseThrottled calls
+	rebound  map[string]int // RebindToIntegration calls that moved the row
+	// claimReleased counts the ReleaseClaim calls that put a claimed row back
+	claimReleased map[string]int
 	// releaseErr, when set, is what ReleaseThrottled returns, leaving the row as it is.
 	releaseErr error
 	ctxErrs    []error // the context error of every outcome written
@@ -2004,7 +2009,10 @@ func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
 		failed:   map[string]int{},
 		given:    map[string]int{},
 		released: map[string]int{},
+		rebound:  map[string]int{},
 		takenBy:  map[string]bool{},
+
+		claimReleased: map[string]int{},
 
 		excludedFetches: map[string][][]domain.DestinationGroup{},
 	}
@@ -2068,12 +2076,13 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 			return q.fetch(integrationID, limit, excluded), nil
 		}).AnyTimes()
 	m.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-	m.EXPECT().MarkAsProcessing(gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, id string) error {
+	m.EXPECT().MarkAsProcessing(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, id string, integrationID string) error {
 			q.mu.Lock()
 			defer q.mu.Unlock()
 			row := q.find(id)
-			if row == nil || row.Status != domain.EmailQueueStatusPending || q.takenBy[id] {
+			// As the conditional update does: a row moved to another integration since the fetch is not claimed
+			if row == nil || row.Status != domain.EmailQueueStatusPending || q.takenBy[id] || row.IntegrationID != integrationID {
 				return fmt.Errorf("entry %s is not claimable", id)
 			}
 			row.Status = domain.EmailQueueStatusProcessing
@@ -2105,6 +2114,42 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 			q.given[id]++
 			q.mu.Unlock()
 			return q.fail(ctx, id)
+		}).AnyTimes()
+	m.EXPECT().ReleaseClaim(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, id, integrationID, _ string) error {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			row := q.find(id)
+			// As the conditional update does: only the claim of that integration
+			if row != nil && row.Status == domain.EmailQueueStatusProcessing && row.IntegrationID == integrationID {
+				row.Status = domain.EmailQueueStatusPending
+				row.Attempts--
+				q.claimReleased[id]++
+			}
+			return nil
+		}).AnyTimes()
+	m.EXPECT().RebindToIntegration(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, id, from, to string, kind domain.EmailProviderKind, rate int, senderID string) (bool, error) {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			row := q.find(id)
+			// As the conditional update does: only the claimed row, still on the integration it was claimed on
+			if row == nil || row.Status != domain.EmailQueueStatusProcessing || row.IntegrationID != from {
+				return false, nil
+			}
+			row.Status = domain.EmailQueueStatusPending
+			row.Attempts--
+			row.IntegrationID = to
+			row.ProviderKind = kind
+			row.Payload.RateLimitPerMinute = rate
+			if senderID != "" {
+				row.Payload.ResolvedSenderID = senderID
+				if row.Payload.SenderID != "" {
+					row.Payload.SenderID = senderID
+				}
+			}
+			q.rebound[id]++
+			return true, nil
 		}).AnyTimes()
 	m.EXPECT().ReleaseThrottled(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(ctx context.Context, _ string, id string, _ string) error {
@@ -2492,7 +2537,7 @@ func TestEmailQueueWorker_Lane(t *testing.T) {
 		queueRepo.EXPECT().FetchPendingForIntegration(gomock.Any(), "ws-1", "smtp-1", 2).Return(rows, nil)
 		queueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil)
 		for _, row := range rows[:2] {
-			queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", row.ID).Return(nil)
+			queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", row.ID, gomock.Any()).Return(nil)
 			queueRepo.EXPECT().MarkAsSent(gomock.Any(), "ws-1", row.ID).Return(nil)
 		}
 		// No MarkAsProcessing is expected for the other rows: gomock fails on any.
@@ -2567,7 +2612,7 @@ func TestEmailQueueWorker_Lane(t *testing.T) {
 			})
 		queueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil)
 		for _, row := range rows {
-			queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", row.ID).Return(nil)
+			queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", row.ID, gomock.Any()).Return(nil)
 			queueRepo.EXPECT().MarkAsSent(gomock.Any(), "ws-1", row.ID).Return(nil)
 		}
 		emailSvc.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).Return(nil).Times(len(rows))
@@ -3170,7 +3215,7 @@ func TestEmailQueueWorker_Orphans(t *testing.T) {
 		queueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), "ws-1", []string{"ses-1"}, orphanBatchSize).Return(orphans, nil)
 		queueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), "ws-1", []string{"ses-1"}, orphanBatchSize).Return(nil, nil)
 		for _, orphan := range orphans {
-			queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", orphan.ID).Return(nil)
+			queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", orphan.ID, gomock.Any()).Return(nil)
 			queueRepo.EXPECT().MarkAsFailed(gomock.Any(), "ws-1", orphan.ID, "integration not found: "+orphan.IntegrationID, gomock.Any()).Return(nil)
 		}
 
@@ -3198,7 +3243,7 @@ func TestEmailQueueWorker_Orphans(t *testing.T) {
 		full := queuedRows("deleted-1", orphanBatchSize)
 		queueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), "ws-1", []string{}, orphanBatchSize).Return(full, nil)
 		queueRepo.EXPECT().FetchPendingOrphans(gomock.Any(), "ws-1", []string{}, orphanBatchSize).Return(nil, nil)
-		queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", gomock.Any()).Return(nil).Times(len(full))
+		queueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).Return(nil).Times(len(full))
 		queueRepo.EXPECT().MarkAsFailed(gomock.Any(), "ws-1", gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(len(full))
 
 		w := NewEmailQueueWorker(queueRepo, mocks.NewMockWorkspaceRepository(ctrl), mocks.NewMockEmailServiceInterface(ctrl),
@@ -3256,14 +3301,21 @@ func TestEmailQueueWorker_FromAddressMustBeASenderOfTheIntegration(t *testing.T)
 		integrationID string
 		from          string
 		senderID      string
+		extra         []domain.Integration // integrations the workspace has besides the two
 		wantSent      bool
 	}{
 		{name: "from of a sender of the integration", integrationID: "integration-1", from: "two@example.com", wantSent: true},
 		{name: "from of the default sender of the integration", integrationID: "integration-1", from: "default@example.com", wantSent: true},
 		{name: "the same address in another case", integrationID: "integration-1", from: "Two@Example.COM", wantSent: true},
 		{name: "a row with no from lets the provider use its own sender", integrationID: "integration-1", from: "", wantSent: true},
-		{name: "a template sender row bound to an integration that does not own its from", integrationID: "integration-2", from: "two@example.com"},
-		{name: "an override row bound to an integration that does not own its from", integrationID: "integration-2", from: "two@example.com", senderID: "sender-other-default"},
+		// Nobody owns the From: refused for good, as before the rows learned to move
+		{name: "a template sender row bound to an integration that does not own its from, which nobody owns", integrationID: "integration-2", from: "ghost@example.com"},
+		{name: "an override row whose from nobody owns", integrationID: "integration-2", from: "ghost@example.com", senderID: "sender-other-default"},
+		// Only a transactional-only integration owns it: never routed to
+		{name: "a row whose from only a transactional-only integration owns", integrationID: "integration-2", from: "mj@example.com", extra: []domain.Integration{transactionalOnlyIntegration("integration-mj", "mj@example.com")}},
+		// Two integrations own it: the workspace does not say which one the row belongs to
+		{name: "a row whose from two integrations own", integrationID: "integration-2", from: "shared@example.com", extra: []domain.Integration{
+			integrationWithSender("integration-3", "shared@example.com"), integrationWithSender("integration-4", "shared@example.com")}},
 	}
 
 	for _, tt := range tests {
@@ -3295,7 +3347,7 @@ func TestEmailQueueWorker_FromAddressMustBeASenderOfTheIntegration(t *testing.T)
 				MaxAttempts: 3,
 			}
 
-			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1").Return(nil)
+			mockQueueRepo.EXPECT().MarkAsProcessing(gomock.Any(), "workspace-1", "entry-1", gomock.Any()).Return(nil)
 			var written *domain.MessageHistory
 			mockMessageHistoryRepo.EXPECT().Upsert(gomock.Any(), "workspace-1", gomock.Any(), gomock.Any()).
 				DoAndReturn(func(_ context.Context, _, _ string, message *domain.MessageHistory) error {
@@ -3328,7 +3380,9 @@ func TestEmailQueueWorker_FromAddressMustBeASenderOfTheIntegration(t *testing.T)
 				failedPermanent = isPermanent
 			})
 
-			opened := processOne(worker, newWorkspace(), entry)
+			workspace := newWorkspace()
+			workspace.Integrations = append(workspace.Integrations, tt.extra...)
+			opened := processOne(worker, workspace, entry)
 
 			assert.Nil(t, opened)
 			assert.False(t, worker.circuitBreaker.IsOpen(tt.integrationID))
