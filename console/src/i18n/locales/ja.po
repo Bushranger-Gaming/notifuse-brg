@@ -2166,7 +2166,7 @@ msgstr "バウンス率 (変化率 %)"
 msgid "Bounce Rate (previous)"
 msgstr "バウンス率 (前期間)"
 
-#: src/pages/DeliverabilityPage.tsx:133
+#: src/pages/DeliverabilityPage.tsx:146
 msgid "Bounce reason"
 msgstr "バウンスの理由"
 
@@ -2199,7 +2199,7 @@ msgstr "バウンスタイプ"
 msgid "Bounced"
 msgstr "バウンス済み"
 
-#: src/pages/DeliverabilityPage.tsx:219
+#: src/pages/DeliverabilityPage.tsx:232
 msgid "Bounced and complained"
 msgstr "バウンスと苦情"
 
@@ -3093,7 +3093,7 @@ msgstr "苦情"
 #: src/components/analytics/EmailMetricsChart.tsx:479
 #: src/components/common/MessageStatTiles.tsx:361
 #: src/components/lists/ListStats.tsx:158
-#: src/pages/DeliverabilityPage.tsx:121
+#: src/pages/DeliverabilityPage.tsx:134
 msgid "Complaints"
 msgstr "苦情"
 
@@ -3538,7 +3538,7 @@ msgstr "オートメーションを読み込めませんでした"
 msgid "Could not load the annotations"
 msgstr "注釈を読み込めませんでした"
 
-#: src/pages/DeliverabilityPage.tsx:195
+#: src/pages/DeliverabilityPage.tsx:208
 msgid "Could not load the bounce reasons"
 msgstr "バウンスの理由を読み込めませんでした"
 
@@ -3546,7 +3546,7 @@ msgstr "バウンスの理由を読み込めませんでした"
 msgid "Could not load the contacts"
 msgstr "コンタクトを読み込めませんでした"
 
-#: src/pages/DeliverabilityPage.tsx:166
+#: src/pages/DeliverabilityPage.tsx:179
 msgid "Could not load the daily outcomes"
 msgstr "日別の結果を読み込めませんでした"
 
@@ -3587,7 +3587,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:134
+#: src/pages/DeliverabilityPage.tsx:147
 msgid "Count"
 msgstr "件数"
 
@@ -4280,11 +4280,11 @@ msgstr "カスタム文字列フィールド"
 msgid "Daily"
 msgstr "日次"
 
-#: src/pages/DeliverabilityPage.tsx:142
+#: src/pages/DeliverabilityPage.tsx:155
 msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 msgstr "日次の配信結果と、バウンスや苦情によって抑制された連絡先"
 
-#: src/pages/DeliverabilityPage.tsx:160
+#: src/pages/DeliverabilityPage.tsx:173
 msgid "Daily outcomes"
 msgstr "日次の結果"
 
@@ -4314,7 +4314,7 @@ msgstr "破線"
 msgid "Date"
 msgstr "日付"
 
-#: src/pages/DeliverabilityPage.tsx:100
+#: src/pages/DeliverabilityPage.tsx:113
 msgid "Date (UTC)"
 msgstr "日付（UTC）"
 
@@ -4687,7 +4687,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "このWebhookを削除すると、これを作成したZapが動作しなくなります。ZapはZapier上でオンのまま、エラーも報告せず、単にイベントを受信しなくなります。"
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:140
+#: src/pages/DeliverabilityPage.tsx:153
 msgid "Deliverability"
 msgstr "配信到達性"
 
@@ -4707,7 +4707,7 @@ msgstr "配信済み"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:103
+#: src/pages/DeliverabilityPage.tsx:116
 #: src/pages/TransactionalNotificationsPage.tsx:231
 msgid "Delivered"
 msgstr "配信済み"
@@ -5113,8 +5113,12 @@ msgid "Each contact enters the automation only once"
 msgstr "各コンタクトはオートメーションに一度だけ入ります"
 
 #: src/pages/DeliverabilityPage.tsx:185
-msgid "Each figure is a count and its share of the emails sent."
-msgstr "各数値は件数と、送信したメールに占める割合です。"
+#~ msgid "Each figure is a count and its share of the emails sent."
+#~ msgstr "各数値は件数と、送信したメールに占める割合です。"
+
+#: src/pages/DeliverabilityPage.tsx:198
+msgid "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
+msgstr "各数値は件数と、送信したメールに占める割合です。苦情は0.1%を超えると「やや高い」、0.3%以上で「高」と表示し、ハードバウンスは2%を超えると「やや高い」、5%を超えると「高」と表示します。"
 
 #: src/components/settings/ZapierSettings.tsx:188
 #~ msgid "Each Zapier connection needs its own key, and names are unique across this whole Notifuse installation, not just this workspace."
@@ -5334,6 +5338,10 @@ msgstr "経過時間"
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:449
 msgid "Element Padding"
 msgstr "要素パディング"
+
+#: src/pages/DeliverabilityPage.tsx:106
+msgid "Elevated"
+msgstr "やや高い"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:673
 msgid "email"
@@ -7274,7 +7282,7 @@ msgstr "発生"
 #~ msgid "Hard bounce rate"
 #~ msgstr "ハードバウンス率"
 
-#: src/pages/DeliverabilityPage.tsx:109
+#: src/pages/DeliverabilityPage.tsx:122
 msgid "Hard bounces"
 msgstr "ハードバウンス"
 
@@ -7355,6 +7363,7 @@ msgid "Hide Details"
 msgstr "詳細を非表示"
 
 #: src/components/integrations/LLMIntegration.tsx:233
+#: src/pages/DeliverabilityPage.tsx:106
 msgid "High"
 msgstr "高"
 
@@ -8642,7 +8651,7 @@ msgstr "ワークフローを読み込み中..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:129
+#: src/pages/DeliverabilityPage.tsx:142
 #: src/pages/ListsPage.tsx:323
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:251
@@ -12956,7 +12965,7 @@ msgstr "送信済み"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1759
-#: src/pages/DeliverabilityPage.tsx:101
+#: src/pages/DeliverabilityPage.tsx:114
 #: src/pages/TransactionalNotificationsPage.tsx:214
 msgid "Sent"
 msgstr "送信済み"
@@ -13503,7 +13512,7 @@ msgstr "ソーシャルシェアタイトル"
 #~ msgid "Soft bounce rate"
 #~ msgstr "ソフトバウンス率"
 
-#: src/pages/DeliverabilityPage.tsx:115
+#: src/pages/DeliverabilityPage.tsx:128
 msgid "Soft bounces"
 msgstr "ソフトバウンス"
 
@@ -13894,7 +13903,7 @@ msgstr "対応言語"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "reply_to、cc、bcc、添付ファイルをサポート"
 
-#: src/pages/DeliverabilityPage.tsx:214
+#: src/pages/DeliverabilityPage.tsx:227
 msgid "Suppressed contacts"
 msgstr "抑制された連絡先"
 
@@ -15166,7 +15175,7 @@ msgstr "ツールチップテキスト"
 msgid "Top"
 msgstr "上"
 
-#: src/pages/DeliverabilityPage.tsx:191
+#: src/pages/DeliverabilityPage.tsx:204
 msgid "Top bounce reasons"
 msgstr "主なバウンスの理由"
 
@@ -15581,7 +15590,7 @@ msgstr "リストから購読解除"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:224
+#: src/pages/DeliverabilityPage.tsx:237
 msgid "Unsubscribed"
 msgstr "購読解除済み"
 

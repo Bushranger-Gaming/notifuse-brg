@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { Card, Col, DatePicker, Row, Table, Tabs, Typography } from 'antd'
+import { Card, Col, DatePicker, Row, Table, Tabs, Tag, Typography } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import type { ColumnsType } from 'antd/es/table'
 import type { Dayjs } from 'dayjs'
@@ -13,6 +13,11 @@ import {
   type DeliverabilityDay
 } from '../services/api/deliverability'
 import { SuppressedTable } from '../components/deliverability/SuppressedTable'
+import {
+  complaintLevel,
+  hardBounceLevel,
+  type RateLevel
+} from '../components/deliverability/rateLevels'
 import { ErrorAlert } from '../components/common/ErrorAlert'
 
 const { Text } = Typography
@@ -37,7 +42,9 @@ function dayRow(day: DeliverabilityDay) {
     bounceSoft: day.bounce_soft,
     bounceSoftRate: rate(day.bounce_soft, day.sent),
     complaint: day.complaint,
-    complaintRate: rate(day.complaint, day.sent)
+    complaintRate: rate(day.complaint, day.sent),
+    bounceHardLevel: hardBounceLevel(day.bounce_hard, day.sent),
+    complaintLevel: complaintLevel(day.complaint, day.sent)
   }
 }
 
@@ -88,11 +95,17 @@ export function DeliverabilityPage() {
   })
 
   // A count and its share of the emails sent, in one cell: eight columns of
-  // counts and rates forced a sideways scroll at the width this card gets.
-  const countWithRate = (count: number, share: string) => (
+  // counts and rates forced a sideways scroll at the width this card gets. A rate over
+  // its limit also carries a word, so the warning never rests on colour alone.
+  const countWithRate = (count: number, share: string, level: RateLevel = 'ok') => (
     <span className="tabular-nums">
       {count}
       <span className="text-xs text-gray-500">{` · ${share}`}</span>
+      {level !== 'ok' && (
+        <Tag className="ml-2 mr-0" color={level === 'high' ? 'red' : 'orange'}>
+          {level === 'high' ? t`High` : t`Elevated`}
+        </Tag>
+      )}
     </span>
   )
 
@@ -109,7 +122,7 @@ export function DeliverabilityPage() {
       title: t`Hard bounces`,
       key: 'bounceHard',
       align: 'right',
-      render: (_, row) => countWithRate(row.bounceHard, row.bounceHardRate)
+      render: (_, row) => countWithRate(row.bounceHard, row.bounceHardRate, row.bounceHardLevel)
     },
     {
       title: t`Soft bounces`,
@@ -121,7 +134,7 @@ export function DeliverabilityPage() {
       title: t`Complaints`,
       key: 'complaint',
       align: 'right',
-      render: (_, row) => countWithRate(row.complaint, row.complaintRate)
+      render: (_, row) => countWithRate(row.complaint, row.complaintRate, row.complaintLevel)
     }
   ]
 
@@ -182,7 +195,7 @@ export function DeliverabilityPage() {
             )}
             {!statsError && (
               <div className="px-4 py-2 text-xs text-gray-500">
-                {t`Each figure is a count and its share of the emails sent.`}
+                {t`Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%.`}
               </div>
             )}
           </Card>

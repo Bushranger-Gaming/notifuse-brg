@@ -83,9 +83,10 @@ describe('DeliverabilityPage', () => {
     await waitFor(() => expect(screen.getByText('2026-12-07')).toBeInTheDocument())
     // Rates are derived client-side from the counts, each beside its count in one cell.
     expect(cellText('90 · 90.0%')).toBeInTheDocument()
-    expect(cellText('5 · 5.0%')).toBeInTheDocument()
+    // (this day's 5% hard bounces and 2% complaints are over their limits, and say so)
+    expect(cellText('5 · 5.0%Elevated')).toBeInTheDocument()
     expect(cellText('3 · 3.0%')).toBeInTheDocument()
-    expect(cellText('2 · 2.0%')).toBeInTheDocument()
+    expect(cellText('2 · 2.0%High')).toBeInTheDocument()
     expect(screen.getByText('5.1.1 mailbox not found')).toBeInTheDocument()
     expect(await screen.findByText('hard@example.com')).toBeInTheDocument()
   })
@@ -119,6 +120,71 @@ describe('DeliverabilityPage', () => {
     await waitFor(() => expect(screen.getByText('2026-12-06')).toBeInTheDocument())
     // Delivered, hard bounces, soft bounces and complaints
     expect(cellsWithText('0 · —')).toHaveLength(4)
+  })
+
+  // The one risky figure per day is marked with a word as well as a colour
+  describe('rates over their limit', () => {
+    const dayOf = (over: Record<string, number>) => ({
+      date: '2026-12-05',
+      sent: 1000,
+      delivered: 950,
+      bounce_hard: 0,
+      bounce_soft: 0,
+      complaint: 0,
+      ...over
+    })
+
+    it('marks a complaint rate over 0.1% Elevated and from 0.3% High', async () => {
+      vi.mocked(getDailyStats).mockResolvedValue({
+        days: [
+          { ...dayOf({ complaint: 2 }), date: '2026-12-05' },
+          { ...dayOf({ complaint: 3 }), date: '2026-12-04' },
+          { ...dayOf({ complaint: 1 }), date: '2026-12-03' }
+        ]
+      })
+      render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+      await waitFor(() => expect(screen.getByText('2026-12-05')).toBeInTheDocument())
+      const rowOf = (date: string) => screen.getByText(date).closest('tr') as HTMLElement
+      expect(within(rowOf('2026-12-05')).getByText('Elevated')).toBeInTheDocument()
+      expect(within(rowOf('2026-12-04')).getByText('High')).toBeInTheDocument()
+      // Exactly 0.1% is not above the limit
+      expect(within(rowOf('2026-12-03')).queryByText(/Elevated|High/)).not.toBeInTheDocument()
+    })
+
+    it('marks a hard-bounce rate over 2% Elevated and over 5% High', async () => {
+      vi.mocked(getDailyStats).mockResolvedValue({
+        days: [
+          { ...dayOf({ bounce_hard: 21 }), date: '2026-12-05' },
+          { ...dayOf({ bounce_hard: 51 }), date: '2026-12-04' },
+          { ...dayOf({ bounce_hard: 20 }), date: '2026-12-03' }
+        ]
+      })
+      render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+      await waitFor(() => expect(screen.getByText('2026-12-05')).toBeInTheDocument())
+      const rowOf = (date: string) => screen.getByText(date).closest('tr') as HTMLElement
+      expect(within(rowOf('2026-12-05')).getByText('Elevated')).toBeInTheDocument()
+      expect(within(rowOf('2026-12-04')).getByText('High')).toBeInTheDocument()
+      expect(within(rowOf('2026-12-03')).queryByText(/Elevated|High/)).not.toBeInTheDocument()
+    })
+
+    it('puts the word in the cell of the rate it judges, and no other', async () => {
+      vi.mocked(getDailyStats).mockResolvedValue({ days: [dayOf({ complaint: 5 })] })
+      render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+      const cell = await screen.findByText('High')
+      expect(cell.closest('td')).toHaveTextContent('5 · 0.5%High')
+      // The delivered, bounce and soft-bounce cells carry no word
+      const table = cell.closest('table') as HTMLElement
+      expect(within(table).getAllByText(/Elevated|High/)).toHaveLength(1)
+    })
+
+    it('explains the limits under the table', async () => {
+      render(<DeliverabilityPage />, { wrapper: Wrapper })
+
+      expect(await screen.findByText(/Elevated above 0\.1% and High from 0\.3%/)).toBeInTheDocument()
+    })
   })
 
   // A failed fetch used to fall through to the table's default "No data", which on a

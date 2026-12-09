@@ -2166,7 +2166,7 @@ msgstr "Frequenza di rimbalzo (variazione %)"
 msgid "Bounce Rate (previous)"
 msgstr "Frequenza di rimbalzo (precedente)"
 
-#: src/pages/DeliverabilityPage.tsx:133
+#: src/pages/DeliverabilityPage.tsx:146
 msgid "Bounce reason"
 msgstr "Motivo del bounce"
 
@@ -2199,7 +2199,7 @@ msgstr "Tipo di bounce"
 msgid "Bounced"
 msgstr "Respinte"
 
-#: src/pages/DeliverabilityPage.tsx:219
+#: src/pages/DeliverabilityPage.tsx:232
 msgid "Bounced and complained"
 msgstr "Bounce e reclami"
 
@@ -3093,7 +3093,7 @@ msgstr "Reclamo"
 #: src/components/analytics/EmailMetricsChart.tsx:479
 #: src/components/common/MessageStatTiles.tsx:361
 #: src/components/lists/ListStats.tsx:158
-#: src/pages/DeliverabilityPage.tsx:121
+#: src/pages/DeliverabilityPage.tsx:134
 msgid "Complaints"
 msgstr "Reclami"
 
@@ -3538,7 +3538,7 @@ msgstr "Impossibile caricare le automation"
 msgid "Could not load the annotations"
 msgstr "Impossibile caricare le annotazioni"
 
-#: src/pages/DeliverabilityPage.tsx:195
+#: src/pages/DeliverabilityPage.tsx:208
 msgid "Could not load the bounce reasons"
 msgstr "Impossibile caricare i motivi di bounce"
 
@@ -3546,7 +3546,7 @@ msgstr "Impossibile caricare i motivi di bounce"
 msgid "Could not load the contacts"
 msgstr "Impossibile caricare i contatti"
 
-#: src/pages/DeliverabilityPage.tsx:166
+#: src/pages/DeliverabilityPage.tsx:179
 msgid "Could not load the daily outcomes"
 msgstr "Impossibile caricare i risultati giornalieri"
 
@@ -3587,7 +3587,7 @@ msgstr ""
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:41
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:97
 #: src/components/web_analytics/tabs/DashboardTab.tsx:250
-#: src/pages/DeliverabilityPage.tsx:134
+#: src/pages/DeliverabilityPage.tsx:147
 msgid "Count"
 msgstr "Conteggio"
 
@@ -4280,11 +4280,11 @@ msgstr "Campi stringa personalizzati"
 msgid "Daily"
 msgstr "Giornaliero"
 
-#: src/pages/DeliverabilityPage.tsx:142
+#: src/pages/DeliverabilityPage.tsx:155
 msgid "Daily delivery outcomes and the contacts suppressed by bounces and complaints"
 msgstr "Esiti giornalieri della consegna e i contatti sospesi per bounce e reclami"
 
-#: src/pages/DeliverabilityPage.tsx:160
+#: src/pages/DeliverabilityPage.tsx:173
 msgid "Daily outcomes"
 msgstr "Esiti giornalieri"
 
@@ -4314,7 +4314,7 @@ msgstr "Tratteggiato"
 msgid "Date"
 msgstr "Data"
 
-#: src/pages/DeliverabilityPage.tsx:100
+#: src/pages/DeliverabilityPage.tsx:113
 msgid "Date (UTC)"
 msgstr "Data (UTC)"
 
@@ -4687,7 +4687,7 @@ msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switc
 msgstr "Eliminando questo webhook, lo Zap che lo ha creato smette di funzionare. Lo Zap resta attivo in Zapier e non segnala alcun errore: semplicemente smette di ricevere eventi."
 
 #: src/layouts/WorkspaceLayout.tsx:500
-#: src/pages/DeliverabilityPage.tsx:140
+#: src/pages/DeliverabilityPage.tsx:153
 msgid "Deliverability"
 msgstr "Recapitabilità"
 
@@ -4707,7 +4707,7 @@ msgstr "consegnato"
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:67
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:84
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:239
-#: src/pages/DeliverabilityPage.tsx:103
+#: src/pages/DeliverabilityPage.tsx:116
 #: src/pages/TransactionalNotificationsPage.tsx:231
 msgid "Delivered"
 msgstr "Consegnato"
@@ -5113,8 +5113,12 @@ msgid "Each contact enters the automation only once"
 msgstr "Ogni contatto entra nell'automation una sola volta"
 
 #: src/pages/DeliverabilityPage.tsx:185
-msgid "Each figure is a count and its share of the emails sent."
-msgstr "Ogni valore è un conteggio e la sua quota delle email inviate."
+#~ msgid "Each figure is a count and its share of the emails sent."
+#~ msgstr "Ogni valore è un conteggio e la sua quota delle email inviate."
+
+#: src/pages/DeliverabilityPage.tsx:198
+msgid "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
+msgstr "Ogni valore è un conteggio e la sua quota delle email inviate. I reclami sono segnalati come Elevato sopra lo 0,1% e Alto dallo 0,3%; i bounce permanenti sopra il 2% e sopra il 5%."
 
 #: src/components/settings/ZapierSettings.tsx:188
 #~ msgid "Each Zapier connection needs its own key, and names are unique across this whole Notifuse installation, not just this workspace."
@@ -5334,6 +5338,10 @@ msgstr "Trascorso"
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:449
 msgid "Element Padding"
 msgstr "Padding elemento"
+
+#: src/pages/DeliverabilityPage.tsx:106
+msgid "Elevated"
+msgstr "Elevato"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:673
 msgid "email"
@@ -7274,7 +7282,7 @@ msgstr "accaduto"
 #~ msgid "Hard bounce rate"
 #~ msgstr "Tasso di bounce permanente"
 
-#: src/pages/DeliverabilityPage.tsx:109
+#: src/pages/DeliverabilityPage.tsx:122
 msgid "Hard bounces"
 msgstr "Bounce permanenti"
 
@@ -7355,6 +7363,7 @@ msgid "Hide Details"
 msgstr "Nascondi Dettagli"
 
 #: src/components/integrations/LLMIntegration.tsx:233
+#: src/pages/DeliverabilityPage.tsx:106
 msgid "High"
 msgstr "Alto"
 
@@ -8642,7 +8651,7 @@ msgstr "Caricamento dei workflow..."
 #: src/layouts/RootLayout.tsx:99
 #: src/pages/ContactsPage.tsx:612
 #: src/pages/ContactsPage.tsx:1453
-#: src/pages/DeliverabilityPage.tsx:129
+#: src/pages/DeliverabilityPage.tsx:142
 #: src/pages/ListsPage.tsx:323
 #: src/pages/LogsPage.tsx:29
 #: src/pages/TemplatesPage.tsx:251
@@ -12956,7 +12965,7 @@ msgstr "inviato"
 #: src/components/messages/MessageHistoryTab.tsx:101
 #: src/components/messages/MessageHistoryTable.tsx:320
 #: src/pages/BroadcastsPage.tsx:1759
-#: src/pages/DeliverabilityPage.tsx:101
+#: src/pages/DeliverabilityPage.tsx:114
 #: src/pages/TransactionalNotificationsPage.tsx:214
 msgid "Sent"
 msgstr "Inviato"
@@ -13503,7 +13512,7 @@ msgstr "Titolo condivisione social"
 #~ msgid "Soft bounce rate"
 #~ msgstr "Tasso di bounce temporaneo"
 
-#: src/pages/DeliverabilityPage.tsx:115
+#: src/pages/DeliverabilityPage.tsx:128
 msgid "Soft bounces"
 msgstr "Bounce temporanei"
 
@@ -13894,7 +13903,7 @@ msgstr "Lingue supportate"
 msgid "Supports reply_to, cc, bcc, and attachments"
 msgstr "Supporta reply_to, cc, bcc e allegati"
 
-#: src/pages/DeliverabilityPage.tsx:214
+#: src/pages/DeliverabilityPage.tsx:227
 msgid "Suppressed contacts"
 msgstr "Contatti sospesi"
 
@@ -15166,7 +15175,7 @@ msgstr "Testo tooltip"
 msgid "Top"
 msgstr "Alto"
 
-#: src/pages/DeliverabilityPage.tsx:191
+#: src/pages/DeliverabilityPage.tsx:204
 msgid "Top bounce reasons"
 msgstr "Principali motivi di bounce"
 
@@ -15581,7 +15590,7 @@ msgstr "Disiscriviti dalla lista"
 #: src/components/timeline/ContactTimeline.tsx:717
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:82
 #: src/pages/ContactsPage.tsx:430
-#: src/pages/DeliverabilityPage.tsx:224
+#: src/pages/DeliverabilityPage.tsx:237
 msgid "Unsubscribed"
 msgstr "Disiscritto"
 
