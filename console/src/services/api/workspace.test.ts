@@ -172,3 +172,44 @@ describe('workspaceService.clearDestinationSlowdown', () => {
     expect(response).toEqual({ success: true, slowdowns: [] })
   })
 })
+
+describe('workspaceService sending rules', () => {
+  it('reads the rules of one workspace from workspaces.getSendingRules', async () => {
+    vi.mocked(api.get).mockReset()
+    vi.mocked(api.get).mockResolvedValue({ sending_rules: {}, defaults: {} })
+
+    await workspaceService.getSendingRules('ws 1')
+
+    // The id travels in the query string, so it is encoded.
+    expect(vi.mocked(api.get).mock.calls[0][0]).toBe('/api/workspaces.getSendingRules?workspace_id=ws%201')
+  })
+
+  it('posts the whole document to workspaces.updateSendingRules', async () => {
+    const rules = { bounce_alert: { enabled: true, rate_pct: 3, min_sent: 200 } }
+    vi.mocked(api.post).mockResolvedValue({ status: 'success', sending_rules: rules })
+
+    const response = await workspaceService.updateSendingRules({
+      workspace_id: 'ws1',
+      sending_rules: rules as never
+    })
+
+    expect(vi.mocked(api.post).mock.calls[0][0]).toBe('/api/workspaces.updateSendingRules')
+    expect(sentBody()).toEqual({ workspace_id: 'ws1', sending_rules: rules })
+    expect(response.sending_rules).toEqual(rules)
+  })
+
+  it('applies the default throttle with just the workspace id', async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      status: 'success',
+      email_integrations: 3,
+      updated: 2,
+      integration_ids: ['a', 'b']
+    })
+
+    const response = await workspaceService.applyDefaultThrottle('ws1')
+
+    expect(vi.mocked(api.post).mock.calls[0][0]).toBe('/api/workspaces.applyDefaultThrottle')
+    expect(sentBody()).toEqual({ workspace_id: 'ws1' })
+    expect(response.updated).toBe(2)
+  })
+})
