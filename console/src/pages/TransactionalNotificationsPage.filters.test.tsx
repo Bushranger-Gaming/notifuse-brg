@@ -46,10 +46,13 @@ vi.mock('../contexts/AuthContext', () => ({
 // Keep the page render shallow — the card's inner previews have their own tests.
 // The drawer drags in the template selector and with it the whole email builder; its
 // own test file covers it.
-vi.mock('../components/transactional/UpsertTransactionalNotificationDrawer', () => ({
-  default: () => null,
-  UpsertTransactionalNotificationDrawer: () => null
-}))
+// A button stands in for the drawer's trigger, so the tests can see where Create is offered.
+vi.mock('../components/transactional/UpsertTransactionalNotificationDrawer', () => {
+  const Trigger = ({ buttonContent }: { buttonContent?: string }) => (
+    <button type="button">{buttonContent}</button>
+  )
+  return { default: Trigger, UpsertTransactionalNotificationDrawer: Trigger }
+})
 vi.mock('../components/transactional/ApiCommandModal', () => ({
   ApiCommandModal: () => null
 }))
@@ -99,6 +102,22 @@ const renderPage = () => {
       </I18nProvider>
     </QueryClientProvider>
   )
+}
+
+// The same page, with a way to render it again once currentSearch (the URL) has moved.
+const renderPageWithRerender = () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const tree = () => (
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider i18n={i18n}>
+        <App>
+          <TransactionalNotificationsPage />
+        </App>
+      </I18nProvider>
+    </QueryClientProvider>
+  )
+  const view = render(tree())
+  return { ...view, rerender: () => view.rerender(tree()) }
 }
 
 describe('TransactionalNotificationsPage filters', () => {
@@ -152,5 +171,84 @@ describe('TransactionalNotificationsPage filters', () => {
       keep: 'me',
       q: 'password'
     })
+  })
+
+  // The server answers a tag filter with the matching notifications only, so the tag
+  // options cannot come from that answer: picking one tag would hide every other.
+  it('offers every tag of the workspace while a tag filter is applied', async () => {
+    const everything = [
+      makeNotification('password-reset', { tags: ['auth'] }),
+      makeNotification('welcome', { tags: ['onboarding'] }),
+      makeNotification('login-alert', { tags: ['security', 'auth'] })
+    ]
+    notificationsList.mockImplementation(async (params: { tags?: string[] }) => {
+      const notifications = params.tags
+        ? everything.filter((n) => n.tags.some((tag: string) => params.tags!.includes(tag)))
+        : everything
+      return { notifications, total: notifications.length }
+    })
+    currentSearch = { tags: ['onboarding'] }
+    renderPage()
+
+    // Only the filtered notification is on the page...
+    await screen.findByText('Notification welcome')
+    expect(screen.queryByText('Notification password-reset')).not.toBeInTheDocument()
+
+    // ...but the dropdown still offers the other tags.
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    await waitFor(() => {
+      const offered = Array.from(document.querySelectorAll('.ant-select-item-option-content')).map(
+        (el) => el.textContent
+      )
+      expect(offered).toEqual(expect.arrayContaining(['auth', 'onboarding', 'security']))
+    })
+  })
+
+  it('does not fetch the whole list a second time when no filter is applied', async () => {
+    renderPage()
+
+    await screen.findByText('Notification password-reset')
+    expect(notificationsList).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the filter bar and the rows on screen while a changed filter loads', async () => {
+    const welcome = makeNotification('welcome', { tags: ['onboarding'] })
+    notificationsList.mockImplementation(async (params: { search?: string }) => {
+      if (params.search === 'wel') return new Promise(() => {}) // the changed filter never answers
+      const notifications = params.search ? [welcome] : [welcome, makeNotification('login-alert')]
+      return { notifications, total: notifications.length }
+    })
+    currentSearch = { q: 'welcome' }
+    const { rerender } = renderPageWithRerender()
+    await screen.findByText('Notification welcome')
+
+    // The operator edits the search: the new answer is still on its way.
+    currentSearch = { q: 'wel' }
+    rerender()
+
+    // The previous rows and the bar stay, instead of the page blinking into skeleton cards.
+    expect(screen.getByText('Notification welcome')).toBeInTheDocument()
+    expect(screen.getByTestId('transactional-search')).toBeInTheDocument()
+    expect(screen.getByTestId('transactional-tags-filter')).toBeInTheDocument()
+    expect(document.querySelector('.ant-card-loading')).toBeNull()
+  })
+
+  it('says no notification matches the filters, and still offers Create', async () => {
+    notificationsList.mockResolvedValue({ notifications: [], total: 0 })
+    currentSearch = { q: 'nothing-matches' }
+    renderPage()
+
+    await screen.findByText('No notifications match these filters')
+    expect(screen.queryByText('Create your first notification to get started')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Create Notification' }).length).toBeGreaterThan(0)
+  })
+
+  it('keeps the first-notification invitation for a workspace with none', async () => {
+    notificationsList.mockResolvedValue({ notifications: [], total: 0 })
+    renderPage()
+
+    await screen.findByText('Create your first notification to get started')
+    expect(screen.queryByText('No notifications match these filters')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Create Notification' }).length).toBeGreaterThan(0)
   })
 })
