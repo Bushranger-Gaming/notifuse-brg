@@ -188,7 +188,13 @@ func NewAuditMiddleware(recorder domain.AuditLogRecorder) func(http.Handler) htt
 			if writer.status == http.StatusPaymentRequired || writer.status == http.StatusForbidden {
 				annotateRefusal(&event, writer.status, writer.errorBody.Bytes())
 			}
+			// The extra rows a service asked for (one per change of a call that makes
+			// several) are copies of this event, taken before recording fills it in.
+			siblings := record.SiblingEvents(event)
 			recorder.Record(r.Context(), &event)
+			for i := range siblings {
+				recorder.Record(r.Context(), &siblings[i])
+			}
 		})
 	}
 }

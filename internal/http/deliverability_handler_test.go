@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -23,7 +24,8 @@ type deliverabilityHTTPStub struct {
 	daily      func(context.Context, string, domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error)
 	reasons    func(context.Context, string, domain.DeliverabilityStatsParams, int) ([]domain.BounceReasonCount, error)
 	suppressed func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error)
-	reenable   func(context.Context, string, string, string) error
+	byAddress  func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedAddressResult, error)
+	reenable   func(context.Context, string, string, []string) ([]domain.ReenableListResult, error)
 }
 
 func (s *deliverabilityHTTPStub) DailyStats(ctx context.Context, workspaceID string, params domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
@@ -35,8 +37,11 @@ func (s *deliverabilityHTTPStub) TopBounceReasons(ctx context.Context, workspace
 func (s *deliverabilityHTTPStub) ListSuppressed(ctx context.Context, workspaceID string, params domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
 	return s.suppressed(ctx, workspaceID, params)
 }
-func (s *deliverabilityHTTPStub) ReenableBounced(ctx context.Context, workspaceID, email, listID string) error {
-	return s.reenable(ctx, workspaceID, email, listID)
+func (s *deliverabilityHTTPStub) ListSuppressedByAddress(ctx context.Context, workspaceID string, params domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+	return s.byAddress(ctx, workspaceID, params)
+}
+func (s *deliverabilityHTTPStub) ReenableBounced(ctx context.Context, workspaceID, email string, listIDs []string) ([]domain.ReenableListResult, error) {
+	return s.reenable(ctx, workspaceID, email, listIDs)
 }
 
 func newDeliverabilityTestServer(t *testing.T, svc domain.DeliverabilityServiceInterface) (http.Handler, string) {
@@ -96,9 +101,13 @@ func TestDeliverabilityHandler_RequiresAuth(t *testing.T) {
 			t.Fatal("unauthenticated suppressed read reached service")
 			return nil, nil
 		},
-		reenable: func(context.Context, string, string, string) error {
+		byAddress: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+			t.Fatal("unauthenticated grouped suppressed read reached service")
+			return nil, nil
+		},
+		reenable: func(context.Context, string, string, []string) ([]domain.ReenableListResult, error) {
 			t.Fatal("unauthenticated re-enable reached service")
-			return nil
+			return nil, nil
 		},
 	}
 	server, _ := newDeliverabilityTestServer(t, stub)
@@ -110,7 +119,8 @@ func TestDeliverabilityHandler_RequiresAuth(t *testing.T) {
 		{http.MethodGet, "/api/deliverability.dailyStats?workspace_id=ws-1&from=2026-12-01", nil},
 		{http.MethodGet, "/api/deliverability.topBounceReasons?workspace_id=ws-1&from=2026-12-01", nil},
 		{http.MethodGet, "/api/deliverability.suppressedList?workspace_id=ws-1", nil},
-		{http.MethodPost, "/api/deliverability.reenable", domain.ReenableSuppressedRequest{WorkspaceID: "ws-1", Email: "player@example.com", ListID: "list-1"}},
+		{http.MethodGet, "/api/deliverability.suppressedList?workspace_id=ws-1&group=email", nil},
+		{http.MethodPost, "/api/deliverability.reenable", domain.ReenableSuppressedRequest{WorkspaceID: "ws-1", Email: "player@example.com", ListIDs: []string{"list-1"}}},
 	}
 	for _, tc := range paths {
 		w := requestDeliverability(t, server, tc.method, tc.path, "", tc.body)
@@ -136,7 +146,11 @@ func TestDeliverabilityHandler_Reads(t *testing.T) {
 		assert.Equal(t, "suppressed", params.Status)
 		return &domain.SuppressedListResult{Contacts: []*domain.SuppressedContact{{Email: "player@example.com"}}}, nil
 	}
-	stub.reenable = func(context.Context, string, string, string) error { return nil }
+	stub.byAddress = func(_ context.Context, workspaceID string, params domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+		assert.Equal(t, "ws-other", workspaceID)
+		assert.Equal(t, domain.SuppressedGroupByEmail, params.Group)
+		return &domain.SuppressedAddressResult{Addresses: []*domain.SuppressedAddress{{Email: "player@example.com", ListCount: 2}}}, nil
+	}
 	server, token := newDeliverabilityTestServer(t, stub)
 
 	assert.Equal(t, http.StatusOK, requestDeliverability(t, server, http.MethodGet,
@@ -145,47 +159,29 @@ func TestDeliverabilityHandler_Reads(t *testing.T) {
 		"/api/deliverability.topBounceReasons?workspace_id=ws-other&from=2026-12-01&limit=7", token, nil).Code)
 	assert.Equal(t, http.StatusOK, requestDeliverability(t, server, http.MethodGet,
 		"/api/deliverability.suppressedList?workspace_id=ws-other&status=suppressed", token, nil).Code)
+
+	// group=email answers one entry per address, with its lists
+	grouped := requestDeliverability(t, server, http.MethodGet,
+		"/api/deliverability.suppressedList?workspace_id=ws-other&status=suppressed&group=email", token, nil)
+	require.Equal(t, http.StatusOK, grouped.Code)
+	var body struct {
+		Addresses []struct {
+			Email     string `json:"email"`
+			ListCount int    `json:"list_count"`
+		} `json:"addresses"`
+	}
+	require.NoError(t, json.Unmarshal(grouped.Body.Bytes(), &body))
+	require.Len(t, body.Addresses, 1)
+	assert.Equal(t, 2, body.Addresses[0].ListCount)
+
+	// an unknown group is the caller's mistake
+	assert.Equal(t, http.StatusBadRequest, requestDeliverability(t, server, http.MethodGet,
+		"/api/deliverability.suppressedList?workspace_id=ws-other&group=list", token, nil).Code)
 }
 
-func TestDeliverabilityHandler_Reenable(t *testing.T) {
-	for name, tc := range map[string]struct {
-		err    error
-		status int
-	}{
-		"success":    {nil, http.StatusOK},
-		"complained": {&domain.SuppressionReenableRefused{Status: domain.ContactListStatusComplained}, http.StatusConflict},
-		"not found":  {&domain.ErrContactListNotFound{Message: "not found"}, http.StatusNotFound},
-		"permission": {domain.NewPermissionError(domain.PermissionResourceContacts, domain.PermissionTypeWrite, "denied"), http.StatusForbidden},
-	} {
-		t.Run(name, func(t *testing.T) {
-			called := 0
-			stub := &deliverabilityHTTPStub{
-				daily: func(context.Context, string, domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
-					return nil, nil
-				},
-				reasons: func(context.Context, string, domain.DeliverabilityStatsParams, int) ([]domain.BounceReasonCount, error) {
-					return nil, nil
-				},
-				suppressed: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
-					return nil, nil
-				},
-				reenable: func(_ context.Context, workspaceID, email, listID string) error {
-					called++
-					assert.Equal(t, "ws-other", workspaceID)
-					assert.Equal(t, "player@example.com", email)
-					assert.Equal(t, "list-1", listID)
-					return tc.err
-				},
-			}
-			server, token := newDeliverabilityTestServer(t, stub)
-			w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
-				domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "Player@Example.com", ListID: "list-1"})
-			assert.Equal(t, tc.status, w.Code)
-			assert.Equal(t, 1, called)
-		})
-	}
-
-	stub := &deliverabilityHTTPStub{
+func reenableStub(t *testing.T, reenable func(context.Context, string, string, []string) ([]domain.ReenableListResult, error)) *deliverabilityHTTPStub {
+	t.Helper()
+	return &deliverabilityHTTPStub{
 		daily: func(context.Context, string, domain.DeliverabilityStatsParams) ([]domain.DeliverabilityDay, error) {
 			return nil, nil
 		},
@@ -195,13 +191,123 @@ func TestDeliverabilityHandler_Reenable(t *testing.T) {
 		suppressed: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedListResult, error) {
 			return nil, nil
 		},
-		reenable: func(context.Context, string, string, string) error {
-			t.Fatal("invalid request reached service")
-			return nil
+		byAddress: func(context.Context, string, domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+			return nil, nil
 		},
+		reenable: reenable,
 	}
-	server, token := newDeliverabilityTestServer(t, stub)
-	w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
-		domain.ReenableSuppressedRequest{WorkspaceID: "ws-1", Email: "bad", ListID: "list-1"})
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestDeliverabilityHandler_Reenable(t *testing.T) {
+	reenabled := func(ids ...string) []domain.ReenableListResult {
+		results := make([]domain.ReenableListResult, 0, len(ids))
+		for _, id := range ids {
+			results = append(results, domain.ReenableListResult{ListID: id, Outcome: domain.ReenableOutcomeReenabled})
+		}
+		return results
+	}
+
+	t.Run("passes the addresses lists to the service and answers each list's outcome", func(t *testing.T) {
+		var gotLists []string
+		stub := reenableStub(t, func(_ context.Context, workspaceID, email string, listIDs []string) ([]domain.ReenableListResult, error) {
+			assert.Equal(t, "ws-other", workspaceID)
+			assert.Equal(t, "player@example.com", email)
+			gotLists = listIDs
+			return reenabled(listIDs...), nil
+		})
+		server, token := newDeliverabilityTestServer(t, stub)
+
+		w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
+			domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "Player@Example.com", ListIDs: []string{"list-1", "list-3"}})
+
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, []string{"list-1", "list-3"}, gotLists)
+		var body domain.ReenableSuppressedResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		assert.True(t, body.Success)
+		assert.Equal(t, reenabled("list-1", "list-3"), body.Results)
+	})
+
+	t.Run("still accepts the single list_id older callers send", func(t *testing.T) {
+		var gotLists []string
+		stub := reenableStub(t, func(_ context.Context, _, _ string, listIDs []string) ([]domain.ReenableListResult, error) {
+			gotLists = listIDs
+			return reenabled(listIDs...), nil
+		})
+		server, token := newDeliverabilityTestServer(t, stub)
+
+		w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
+			domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "player@example.com", ListID: "list-1"})
+
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, []string{"list-1"}, gotLists)
+	})
+
+	// The lists are judged one by one, so a refused list is that list's result and the
+	// call is still answered 200 with the others' outcomes: success says whether every
+	// list went through.
+	t.Run("a refused list is reported on its own and does not fail the call", func(t *testing.T) {
+		stub := reenableStub(t, func(_ context.Context, _, _ string, _ []string) ([]domain.ReenableListResult, error) {
+			return []domain.ReenableListResult{
+				{ListID: "list-1", Outcome: domain.ReenableOutcomeReenabled},
+				{ListID: "list-2", Outcome: domain.ReenableOutcomeRefused, Status: domain.ContactListStatusComplained},
+				{ListID: "list-3", Outcome: domain.ReenableOutcomeNotFound},
+			}, nil
+		})
+		server, token := newDeliverabilityTestServer(t, stub)
+
+		w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
+			domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "player@example.com", ListIDs: []string{"list-1", "list-2", "list-3"}})
+
+		require.Equal(t, http.StatusOK, w.Code)
+		var body domain.ReenableSuppressedResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		assert.False(t, body.Success)
+		require.Len(t, body.Results, 3)
+		assert.Equal(t, domain.ReenableOutcomeReenabled, body.Results[0].Outcome)
+		assert.Equal(t, domain.ReenableOutcomeRefused, body.Results[1].Outcome)
+		assert.Equal(t, domain.ContactListStatusComplained, body.Results[1].Status)
+		assert.Equal(t, domain.ReenableOutcomeNotFound, body.Results[2].Outcome)
+	})
+
+	t.Run("a call refused for permissions is a 403 and reports no list", func(t *testing.T) {
+		stub := reenableStub(t, func(context.Context, string, string, []string) ([]domain.ReenableListResult, error) {
+			return nil, domain.NewPermissionError(domain.PermissionResourceContacts, domain.PermissionTypeWrite, "denied")
+		})
+		server, token := newDeliverabilityTestServer(t, stub)
+
+		w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
+			domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "player@example.com", ListIDs: []string{"list-1"}})
+
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+
+	t.Run("an unexpected error is a 500", func(t *testing.T) {
+		stub := reenableStub(t, func(context.Context, string, string, []string) ([]domain.ReenableListResult, error) {
+			return nil, errors.New("boom")
+		})
+		server, token := newDeliverabilityTestServer(t, stub)
+
+		w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token,
+			domain.ReenableSuppressedRequest{WorkspaceID: "ws-other", Email: "player@example.com", ListIDs: []string{"list-1"}})
+
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+
+	for name, req := range map[string]domain.ReenableSuppressedRequest{
+		"a bad address":     {WorkspaceID: "ws-1", Email: "bad", ListIDs: []string{"list-1"}},
+		"no lists":          {WorkspaceID: "ws-1", Email: "player@example.com"},
+		"an empty list set": {WorkspaceID: "ws-1", Email: "player@example.com", ListIDs: []string{}},
+	} {
+		t.Run("rejects "+name+" before it reaches the service", func(t *testing.T) {
+			stub := reenableStub(t, func(context.Context, string, string, []string) ([]domain.ReenableListResult, error) {
+				t.Fatal("invalid request reached service")
+				return nil, nil
+			})
+			server, token := newDeliverabilityTestServer(t, stub)
+
+			w := requestDeliverability(t, server, http.MethodPost, "/api/deliverability.reenable", token, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+		})
+	}
 }

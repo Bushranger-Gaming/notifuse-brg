@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -106,20 +107,45 @@ func (s *DeliverabilityService) ListSuppressed(ctx context.Context, workspaceID 
 	return result, nil
 }
 
-func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID, email, listID string) error {
+func (s *DeliverabilityService) ListSuppressedByAddress(ctx context.Context, workspaceID string, params domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+	ctx, err := s.authenticate(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := params.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid parameters: %w", err)
+	}
+
+	result, err := s.repo.ListSuppressedByAddress(ctx, workspaceID, params)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).
+			WithField("error", err.Error()).
+			Error("Failed to read suppressed addresses")
+		return nil, fmt.Errorf("failed to read suppressed addresses: %w", err)
+	}
+	return result, nil
+}
+
+// ReenableBounced re-enables the address on each of the lists, one at a time, each
+// in its own locked transaction. The lists are judged one by one, not as a unit: the
+// page the operator ticked them on can be stale, and a complaint or an unsubscribe
+// that landed on one list since must leave that list alone without taking the others
+// down with it. Every list's outcome is returned, and every change is audited as its
+// own row. The error is returned only for a refusal of the whole call (permissions).
+func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID, email string, listIDs []string) ([]domain.ReenableListResult, error) {
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
-		return fmt.Errorf("failed to authenticate user: %w", err)
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
 	}
 	if userWorkspace == nil || !userWorkspace.HasPermission(domain.PermissionResourceLists, domain.PermissionTypeWrite) {
-		return domain.NewPermissionError(
+		return nil, domain.NewPermissionError(
 			domain.PermissionResourceLists,
 			domain.PermissionTypeWrite,
 			"Insufficient permissions: write access to lists required",
 		)
 	}
 	if !userWorkspace.HasPermission(domain.PermissionResourceContacts, domain.PermissionTypeWrite) {
-		return domain.NewPermissionError(
+		return nil, domain.NewPermissionError(
 			domain.PermissionResourceContacts,
 			domain.PermissionTypeWrite,
 			"Insufficient permissions: write access to contacts required",
@@ -130,15 +156,58 @@ func (s *DeliverabilityService) ReenableBounced(ctx context.Context, workspaceID
 	audit := domain.AuditFromContext(ctx)
 	audit.SetWorkspace(workspaceID)
 	audit.SetTarget(domain.AuditTargetContact, email, email)
-	audit.AddMetadata("list_id", listID)
 
-	if err := s.repo.ReenableBounced(ctx, workspaceID, email, listID); err != nil {
-		return err
-	}
-	audit.SetChanges(map[string]domain.AuditChange{
+	statusChange := map[string]domain.AuditChange{
 		"status": {Old: domain.ContactListStatusBounced, New: domain.ContactListStatusActive},
-	})
-	return nil
+	}
+	results := make([]domain.ReenableListResult, 0, len(listIDs))
+	var notReenabled []string
+	reenabled := 0
+	for _, listID := range listIDs {
+		result := domain.ReenableListResult{ListID: listID}
+		err := s.repo.ReenableBounced(ctx, workspaceID, email, listID)
+
+		var refused *domain.SuppressionReenableRefused
+		var notFound *domain.ErrContactListNotFound
+		switch {
+		case err == nil:
+			result.Outcome = domain.ReenableOutcomeReenabled
+			// The request's own row carries the first change, each further one a row
+			// of its own: no list's change is folded into another's.
+			if reenabled == 0 {
+				audit.AddMetadata("list_id", listID)
+				audit.SetChanges(statusChange)
+			} else {
+				audit.AddSibling(statusChange, map[string]any{"list_id": listID})
+			}
+			reenabled++
+		case errors.As(err, &refused):
+			result.Outcome = domain.ReenableOutcomeRefused
+			result.Status = refused.Status
+		case errors.As(err, &notFound):
+			result.Outcome = domain.ReenableOutcomeNotFound
+		default:
+			result.Outcome = domain.ReenableOutcomeFailed
+			s.logger.WithField("workspace_id", workspaceID).
+				WithField("list_id", listID).
+				WithField("error", err.Error()).
+				Error("Failed to re-enable a bounced contact")
+		}
+		if result.Outcome != domain.ReenableOutcomeReenabled {
+			notReenabled = append(notReenabled, listID)
+		}
+		results = append(results, result)
+	}
+
+	if len(notReenabled) > 0 {
+		audit.AddMetadata("not_reenabled", notReenabled)
+	}
+	if reenabled == 0 {
+		// A call that changed nothing is not a success, whatever the response says
+		audit.AddMetadata("list_ids", listIDs)
+		audit.Fail("no_list_reenabled")
+	}
+	return results, nil
 }
 
 var _ domain.DeliverabilityServiceInterface = (*DeliverabilityService)(nil)

@@ -283,6 +283,134 @@ func (r *deliverabilityRepository) ListSuppressed(ctx context.Context, workspace
 	return result, nil
 }
 
+// ListSuppressedByAddress pages the same rows as ListSuppressed one entry per
+// address. The page is chosen by address (keyset on the address, Limit addresses),
+// then every suppressed row of those addresses is read, so an address on eight
+// lists is one entry on one page and is never split between two. An address
+// shows the lists of the tab's statuses only: on the bounced-and-complained tab, an
+// address's unsubscribed lists are not part of its entry.
+func (r *deliverabilityRepository) ListSuppressedByAddress(ctx context.Context, workspaceID string, params domain.SuppressedListParams) (*domain.SuppressedAddressResult, error) {
+	ctx, span := tracing.StartServiceSpan(ctx, "DeliverabilityRepository", "ListSuppressedByAddress")
+	defer tracing.EndSpan(span, nil)
+
+	workspaceDB, err := r.connection(ctx, workspaceID)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, err
+	}
+
+	args := []interface{}{pq.Array(suppressedStatuses(params.Status))}
+	pageQuery := `
+		SELECT cl.email
+		FROM contact_lists cl
+		WHERE cl.status = ANY($1)
+		AND cl.deleted_at IS NULL`
+
+	if params.Search != "" {
+		args = append(args, "%"+params.Search+"%")
+		pageQuery += fmt.Sprintf(" AND cl.email ILIKE $%d", len(args))
+	}
+
+	if params.Cursor != "" {
+		cursor, err := decodeSuppressedGroupCursor(params.Cursor)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, cursor)
+		pageQuery += fmt.Sprintf(" AND cl.email > $%d", len(args))
+	}
+
+	args = append(args, params.Limit+1)
+	pageQuery += fmt.Sprintf(" GROUP BY cl.email ORDER BY cl.email LIMIT $%d", len(args))
+
+	query := `
+		WITH page AS (` + pageQuery + `)
+		SELECT cl.email, cl.list_id, l.name, cl.status, cl.updated_at,
+			` + suppressedReasonSQL + `
+		FROM contact_lists cl
+		JOIN page ON page.email = cl.email
+		LEFT JOIN lists l ON l.id = cl.list_id AND l.deleted_at IS NULL
+		WHERE cl.status = ANY($1)
+		AND cl.deleted_at IS NULL
+		ORDER BY cl.email, cl.list_id`
+
+	rows, err := workspaceDB.QueryContext(ctx, query, args...)
+	if err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to query suppressed addresses: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	addresses := []*domain.SuppressedAddress{}
+	for rows.Next() {
+		contact := &domain.SuppressedContact{}
+		var listName sql.NullString
+		var reason sql.NullString
+		if err := rows.Scan(&contact.Email, &contact.ListID, &listName, &contact.Status, &contact.Date, &reason); err != nil {
+			tracing.MarkSpanError(ctx, err)
+			return nil, fmt.Errorf("failed to scan a suppressed address row: %w", err)
+		}
+		if listName.Valid {
+			contact.ListName = listName.String
+		}
+		if reason.Valid {
+			contact.Reason = reason.String
+		}
+		// The rows arrive ordered by address, so an address is one run of rows.
+		if n := len(addresses); n == 0 || addresses[n-1].Email != contact.Email {
+			addresses = append(addresses, &domain.SuppressedAddress{Email: contact.Email, Lists: []*domain.SuppressedContact{}})
+		}
+		address := addresses[len(addresses)-1]
+		address.Lists = append(address.Lists, contact)
+	}
+	if err := rows.Err(); err != nil {
+		tracing.MarkSpanError(ctx, err)
+		return nil, fmt.Errorf("failed to read suppressed address rows: %w", err)
+	}
+
+	for _, address := range addresses {
+		summarizeSuppressedAddress(address)
+	}
+
+	result := &domain.SuppressedAddressResult{Addresses: addresses}
+	if len(addresses) > params.Limit {
+		result.HasMore = true
+		result.Addresses = addresses[:params.Limit]
+		result.NextCursor = encodeSuppressedGroupCursor(result.Addresses[len(result.Addresses)-1].Email)
+	}
+	return result, nil
+}
+
+// summarizeSuppressedAddress fills the entry's own fields from its lists: the
+// status they share (or "mixed"), their count, the most recent date, and the most
+// recent reason any of them recorded.
+func summarizeSuppressedAddress(address *domain.SuppressedAddress) {
+	address.ListCount = len(address.Lists)
+	for i, list := range address.Lists {
+		if i == 0 {
+			address.Status = list.Status
+		} else if list.Status != address.Status {
+			address.Status = domain.SuppressedStatusMixed
+		}
+		if list.Date != nil && (address.Date == nil || list.Date.After(*address.Date)) {
+			date := *list.Date
+			address.Date = &date
+		}
+	}
+	// The reason of the most recent list that has one: a list without a recorded
+	// reason must not blank the entry's reason.
+	var reasonDate *time.Time
+	for _, list := range address.Lists {
+		if list.Reason == "" {
+			continue
+		}
+		if address.Reason == "" || (list.Date != nil && (reasonDate == nil || list.Date.After(*reasonDate))) {
+			address.Reason = list.Reason
+			reasonDate = list.Date
+		}
+	}
+}
+
 // ReenableBounced locks the live membership and applies only bounced -> active.
 // The lock keeps a complaint or unsubscribe written concurrently from being
 // overwritten after a stale read.
@@ -336,6 +464,29 @@ func (r *deliverabilityRepository) ReenableBounced(ctx context.Context, workspac
 	return nil
 }
 
+// encodeSuppressedGroupCursor names the position after one address of the grouped
+// table. The payload is the same JSON object with no list id.
+func encodeSuppressedGroupCursor(email string) string {
+	payload, _ := json.Marshal(suppressedCursorJSON{Email: email})
+	return base64.RawURLEncoding.EncodeToString(payload)
+}
+
+// decodeSuppressedGroupCursor returns the address a grouped page starts after.
+func decodeSuppressedGroupCursor(encoded string) (string, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", fmt.Errorf("invalid cursor encoding: %w", err)
+	}
+	var payload suppressedCursorJSON
+	if err := json.Unmarshal(decoded, &payload); err != nil {
+		return "", fmt.Errorf("invalid cursor format: %w", err)
+	}
+	if payload.Email == "" {
+		return "", fmt.Errorf("invalid cursor format: email is required")
+	}
+	return payload.Email, nil
+}
+
 type suppressedCursor struct {
 	email  string
 	listID string
@@ -346,7 +497,7 @@ type suppressedCursor struct {
 // would hand the next page the wrong keyset position.
 type suppressedCursorJSON struct {
 	Email  string `json:"e"`
-	ListID string `json:"l"`
+	ListID string `json:"l,omitempty"`
 }
 
 // encodeSuppressedCursor names the position after one (address, list) row. It is

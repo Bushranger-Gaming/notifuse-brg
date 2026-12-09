@@ -2,7 +2,6 @@ package http
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -155,6 +154,21 @@ func (h *DeliverabilityHandler) handleSuppressedList(w http.ResponseWriter, r *h
 		return
 	}
 
+	// One entry per address, its lists inside it, when asked for
+	if params.Group == domain.SuppressedGroupByEmail {
+		grouped, err := h.service.ListSuppressedByAddress(r.Context(), params.WorkspaceID, params)
+		if err != nil {
+			if writeServiceError(w, err, "You do not have permission to read deliverability") {
+				return
+			}
+			h.logger.WithField("error", err.Error()).Error("Failed to read suppressed addresses")
+			WriteJSONError(w, "Failed to read suppressed contacts", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, grouped)
+		return
+	}
+
 	result, err := h.service.ListSuppressed(r.Context(), params.WorkspaceID, params)
 	if err != nil {
 		if writeServiceError(w, err, "You do not have permission to read deliverability") {
@@ -182,18 +196,13 @@ func (h *DeliverabilityHandler) handleReenable(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if err := h.service.ReenableBounced(r.Context(), req.WorkspaceID, req.Email, req.ListID); err != nil {
+	// The lists are judged one by one: a list that cannot be re-enabled (it is no longer
+	// bounced, it is gone) is reported in its own result and never fails the others, so
+	// the answer is 200 whenever the call itself was allowed and success says whether
+	// every list was re-enabled.
+	results, err := h.service.ReenableBounced(r.Context(), req.WorkspaceID, req.Email, req.ListIDs)
+	if err != nil {
 		if writeServiceError(w, err, "You do not have permission to re-enable contacts") {
-			return
-		}
-		var notFound *domain.ErrContactListNotFound
-		if errors.As(err, &notFound) {
-			WriteJSONError(w, notFound.Error(), http.StatusNotFound)
-			return
-		}
-		var refused *domain.SuppressionReenableRefused
-		if errors.As(err, &refused) {
-			WriteJSONError(w, refused.Error(), http.StatusConflict)
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to re-enable bounced contact")
@@ -201,5 +210,11 @@ func (h *DeliverabilityHandler) handleReenable(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+	success := len(results) > 0
+	for _, result := range results {
+		if result.Outcome != domain.ReenableOutcomeReenabled {
+			success = false
+		}
+	}
+	writeJSON(w, http.StatusOK, domain.ReenableSuppressedResponse{Success: success, Results: results})
 }

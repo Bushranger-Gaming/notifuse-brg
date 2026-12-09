@@ -59,8 +59,16 @@ type SuppressedListParams struct {
 	Status string
 	Search string
 	Cursor string
-	Limit  int
+	// Limit is rows per page, or addresses per page when Group is "email".
+	Limit int
+	// Group is "" for one row per (address, list), or "email" for one entry per
+	// address with its lists inside it, so an address on many lists is not split
+	// across pages.
+	Group string
 }
+
+// SuppressedGroupByEmail is the Group value that returns one entry per address.
+const SuppressedGroupByEmail = "email"
 
 // FromQuery fills the params from the request's query string.
 func (p *SuppressedListParams) FromQuery(query url.Values) error {
@@ -68,6 +76,7 @@ func (p *SuppressedListParams) FromQuery(query url.Values) error {
 	p.Status = query.Get("status")
 	p.Search = strings.TrimSpace(query.Get("search"))
 	p.Cursor = query.Get("cursor")
+	p.Group = query.Get("group")
 	if limit := query.Get("limit"); limit != "" {
 		var n int
 		if err := json.Unmarshal([]byte(limit), &n); err != nil {
@@ -86,6 +95,11 @@ func (p *SuppressedListParams) Validate() error {
 	case "", "suppressed", "unsubscribed":
 	default:
 		return fmt.Errorf("invalid status: %s", p.Status)
+	}
+	switch p.Group {
+	case "", SuppressedGroupByEmail:
+	default:
+		return fmt.Errorf("invalid group: %s", p.Group)
 	}
 	if p.Limit < 0 {
 		return fmt.Errorf("limit cannot be negative")
@@ -106,13 +120,48 @@ type SuppressedListResult struct {
 	HasMore    bool                 `json:"has_more"`
 }
 
+// SuppressedAddress is one email address of the suppressed table with every list
+// that put it there. A hard bounce marks every list the address is on, so the
+// per-list rows of one address are shown together.
+type SuppressedAddress struct {
+	Email string `json:"email"`
+	// Status is the one status every list of the address shares, or
+	// SuppressedStatusMixed when they differ.
+	Status    string `json:"status"`
+	ListCount int    `json:"list_count"`
+	// Reason is the most recent reason any of the lists recorded.
+	Reason string `json:"reason,omitempty"`
+	// Date is the most recent change among the lists.
+	Date  *time.Time           `json:"date,omitempty"`
+	Lists []*SuppressedContact `json:"lists"`
+}
+
+// SuppressedStatusMixed is the status of an address whose lists differ.
+const SuppressedStatusMixed = "mixed"
+
+// SuppressedAddressResult is a page of the table grouped by address. The cursor
+// names the last address of the page, so an address is never split across pages.
+type SuppressedAddressResult struct {
+	Addresses  []*SuppressedAddress `json:"addresses"`
+	NextCursor string               `json:"next_cursor,omitempty"`
+	HasMore    bool                 `json:"has_more"`
+}
+
+// maxReenableLists bounds one re-enable call: an address is on a handful of lists,
+// and a longer array is a mistake or an attempt to hold the row locks for long.
+const maxReenableLists = 100
+
 // ReenableSuppressedRequest is the deliberately narrow command behind the
 // Deliverability page's row action. It carries no target status because the
 // only permitted transition is bounced -> active.
 type ReenableSuppressedRequest struct {
 	WorkspaceID string `json:"workspace_id"`
 	Email       string `json:"email"`
-	ListID      string `json:"list_id"`
+	// ListIDs are the lists to re-enable the address on: one or many, each judged on
+	// its own. ListID is the single-list form older callers send; Validate folds it
+	// into ListIDs.
+	ListIDs []string `json:"list_ids,omitempty"`
+	ListID  string   `json:"list_id,omitempty"`
 }
 
 func (r *ReenableSuppressedRequest) Validate() error {
@@ -126,10 +175,55 @@ func (r *ReenableSuppressedRequest) Validate() error {
 	if !govalidator.IsEmail(r.Email) {
 		return fmt.Errorf("invalid email format: %s", r.Email)
 	}
-	if r.ListID == "" {
-		return fmt.Errorf("list_id is required")
+	seen := make(map[string]bool, len(r.ListIDs)+1)
+	listIDs := make([]string, 0, len(r.ListIDs)+1)
+	for _, listID := range append(append([]string{}, r.ListIDs...), r.ListID) {
+		if listID == "" || seen[listID] {
+			continue
+		}
+		seen[listID] = true
+		listIDs = append(listIDs, listID)
 	}
+	if len(listIDs) == 0 {
+		return fmt.Errorf("list_ids is required")
+	}
+	if len(listIDs) > maxReenableLists {
+		return fmt.Errorf("at most %d lists can be re-enabled at once", maxReenableLists)
+	}
+	r.ListIDs = listIDs
+	r.ListID = ""
 	return nil
+}
+
+// ReenableOutcome is what happened to one list of a re-enable request.
+type ReenableOutcome string
+
+const (
+	// ReenableOutcomeReenabled: the membership was bounced and is active again.
+	ReenableOutcomeReenabled ReenableOutcome = "reenabled"
+	// ReenableOutcomeRefused: the membership is not bounced any more (a complaint, an
+	// unsubscribe or an earlier re-enable got there first), so it was left alone.
+	ReenableOutcomeRefused ReenableOutcome = "refused"
+	// ReenableOutcomeNotFound: the address has no live membership on the list.
+	ReenableOutcomeNotFound ReenableOutcome = "not_found"
+	// ReenableOutcomeFailed: the change could not be made; nothing was changed.
+	ReenableOutcomeFailed ReenableOutcome = "failed"
+)
+
+// ReenableListResult is the outcome for one list. Lists are judged one by one: a
+// list that cannot be re-enabled never stops the others.
+type ReenableListResult struct {
+	ListID  string          `json:"list_id"`
+	Outcome ReenableOutcome `json:"outcome"`
+	// Status is the membership's current status, given when the list was refused.
+	Status ContactListStatus `json:"status,omitempty"`
+}
+
+// ReenableSuppressedResponse answers a re-enable request. Success is true only when
+// every requested list was re-enabled.
+type ReenableSuppressedResponse struct {
+	Success bool                 `json:"success"`
+	Results []ReenableListResult `json:"results"`
 }
 
 // SuppressionReenableRefused reports a membership whose current state cannot
@@ -154,6 +248,10 @@ type DeliverabilityRepository interface {
 	// ListSuppressed pages the suppressed contacts of the requested tab.
 	ListSuppressed(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedListResult, error)
 
+	// ListSuppressedByAddress pages the same rows one entry per address, paged by
+	// address so an address is never split across two pages.
+	ListSuppressedByAddress(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedAddressResult, error)
+
 	// ReenableBounced atomically changes one live bounced membership to active.
 	ReenableBounced(ctx context.Context, workspaceID, email, listID string) error
 }
@@ -169,6 +267,12 @@ type DeliverabilityServiceInterface interface {
 	// ListSuppressed authenticates the caller and pages the suppressed table.
 	ListSuppressed(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedListResult, error)
 
-	// ReenableBounced authenticates and performs the narrow bounced -> active transition.
-	ReenableBounced(ctx context.Context, workspaceID, email, listID string) error
+	// ListSuppressedByAddress authenticates the caller and pages the suppressed table
+	// one entry per address.
+	ListSuppressedByAddress(ctx context.Context, workspaceID string, params SuppressedListParams) (*SuppressedAddressResult, error)
+
+	// ReenableBounced authenticates and performs the narrow bounced -> active
+	// transition on each requested list, one by one, and reports each list's outcome.
+	// An error is returned only when the call as a whole is refused (permissions).
+	ReenableBounced(ctx context.Context, workspaceID, email string, listIDs []string) ([]ReenableListResult, error)
 }
