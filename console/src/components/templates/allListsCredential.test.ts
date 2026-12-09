@@ -21,6 +21,20 @@ describe('findAllListsCredentialVariables', () => {
     ).toEqual(['confirm_subscription_url', 'notification_center_url', 'tracking_optout_url'])
   })
 
+  it('names every variable one tag reads, not only the first', () => {
+    expect(
+      findAllListsCredentialVariables([
+        '{% if notification_center_url or tracking_optout_url %}x{% endif %}',
+        '{{ confirm_subscription_url | append: tracking_preferences_url }}'
+      ])
+    ).toEqual([
+      'confirm_subscription_url',
+      'notification_center_url',
+      'tracking_optout_url',
+      'tracking_preferences_url'
+    ])
+  })
+
   it('leaves the one-list unsubscribe link and ordinary variables alone', () => {
     expect(
       findAllListsCredentialVariables([

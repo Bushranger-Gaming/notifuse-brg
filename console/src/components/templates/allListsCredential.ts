@@ -16,11 +16,9 @@ export const ALL_LISTS_CREDENTIAL_VARIABLES = [
 export const ALL_LISTS_CREDENTIAL_CATEGORIES: ReadonlyArray<string> = ['marketing', 'blog']
 
 const names = ALL_LISTS_CREDENTIAL_VARIABLES.join('|')
-// A variable counts where Liquid reads it: inside {{ ... }} or {% ... %}
-const pattern = new RegExp(
-  `\\{\\{[^}]*\\b(${names})\\b[^}]*\\}\\}|\\{%[^%]*\\b(${names})\\b[^%]*%\\}`,
-  'g'
-)
+// A variable counts where Liquid reads it: inside {{ ... }} or {% ... %}, however many a tag holds
+const liquidTag = /\{\{[^}]*\}\}|\{%[^%]*%\}/g
+const variable = new RegExp(String.raw`\b(${names})\b`, 'g')
 
 /**
  * Returns, sorted and once each, the all-lists-credential variables the given pieces of template
@@ -32,9 +30,10 @@ export function findAllListsCredentialVariables(
   const found = new Set<string>()
   for (const part of parts) {
     if (!part) continue
-    for (const match of part.matchAll(pattern)) {
-      const name = match[1] || match[2]
-      if (name) found.add(name)
+    for (const tag of part.matchAll(liquidTag)) {
+      for (const match of tag[0].matchAll(variable)) {
+        found.add(match[1])
+      }
     }
   }
   return Array.from(found).sort()

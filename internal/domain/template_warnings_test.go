@@ -77,6 +77,7 @@ func TestTemplate_Warnings_WhereTheLinkIs(t *testing.T) {
 		code := marketingTemplate("plain")
 		source := "<mjml><mj-body><mj-text>" + link + "</mj-text></mj-body></mjml>"
 		code.Email.MjmlSource = &source
+		code.Email.EditorMode = EditorModeCode
 		assert.Len(t, code.Warnings(), 1)
 	})
 
@@ -115,4 +116,44 @@ func TestTemplate_Warnings_Categories(t *testing.T) {
 
 	assert.Nil(t, (*Template)(nil).Warnings())
 	assert.Empty(t, (&Template{Category: string(TemplateCategoryMarketing)}).Warnings(), "a template with no email content")
+}
+
+// A template is rendered from one form of its content: its MJML source in code mode, its visual
+// tree otherwise. The form it is not in stays stored, and what is left in it is never sent, so it
+// is not warned about: the editor reads the form it is in, and the server has to agree, or
+// switching a template to code mode clears the banner while every save still returns the warning.
+func TestTemplate_Warnings_OnlyTheContentThatIsSent(t *testing.T) {
+	link := `<a href="{{ notification_center_url }}">x</a>`
+	clean := "<mjml><mj-body><mj-text>{{ unsubscribe_url }}</mj-text></mj-body></mjml>"
+
+	t.Run("code mode: a link left in the stale visual tree is not sent", func(t *testing.T) {
+		tpl := marketingTemplate(link)
+		tpl.Email.EditorMode = EditorModeCode
+		tpl.Email.MjmlSource = &clean
+
+		assert.Empty(t, tpl.Warnings())
+	})
+
+	t.Run("visual mode: a link left in the stale MJML source is not sent", func(t *testing.T) {
+		tpl := marketingTemplate("plain")
+		tpl.Email.EditorMode = EditorModeVisual
+		tpl.Email.MjmlSource = ptrString("<mjml><mj-body><mj-text>" + link + "</mj-text></mj-body></mjml>")
+
+		assert.Empty(t, tpl.Warnings())
+	})
+
+	t.Run("a template with no mode is a visual one", func(t *testing.T) {
+		tpl := marketingTemplate(link)
+		tpl.Email.MjmlSource = &clean
+
+		assert.Len(t, tpl.Warnings(), 1)
+	})
+}
+
+// A Liquid tag can read several variables; each is named, not only the first.
+func TestTemplate_Warnings_EveryVariableOfATag(t *testing.T) {
+	warnings := marketingTemplate(`{% if notification_center_url or tracking_optout_url %}x{% endif %} {{ confirm_subscription_url | append: tracking_preferences_url }}`).Warnings()
+
+	require.Len(t, warnings, 1)
+	assert.Equal(t, []string{"confirm_subscription_url", "notification_center_url", "tracking_optout_url", "tracking_preferences_url"}, warnings[0].Variables)
 }
