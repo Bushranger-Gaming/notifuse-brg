@@ -428,6 +428,52 @@ func TestDecodeSuppressedCursor(t *testing.T) {
 	})
 }
 
+// The reason shown beside a row is the one its own status recorded: a bounced row
+// reads the bounce's reason, a complained row the complaint's, an unsubscribed row
+// the opt-out's. Reading "a bounce or a complaint, whichever is newer" showed a
+// complaint's text on a bounced row and the other way round.
+func TestDeliverabilityRepository_ListSuppressedReasonMatchesTheRowStatus(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	var query string
+	db, mock, err := sqlmock.New(
+		sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
+			query = strings.Join(strings.Fields(actual), " ")
+			return nil
+		})),
+		sqlmock.ValueConverterOption(StringArrayConverter{}),
+	)
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-1").Return(db, nil)
+	mock.ExpectQuery("suppressed").
+		WillReturnRows(sqlmock.NewRows([]string{"email", "list_id", "name", "status", "updated_at", "reason"}))
+	_, err = NewDeliverabilityRepository(mockWorkspaceRepo).
+		ListSuppressed(context.Background(), "ws-1", domain.SuppressedListParams{Status: "suppressed", Limit: 20})
+	require.NoError(t, err)
+
+	t.Run("each status reads its own outcome timestamp", func(t *testing.T) {
+		assert.Contains(t, query, "WHEN 'unsubscribed' THEN mh.unsubscribed_at IS NOT NULL")
+		assert.Contains(t, query, "WHEN 'bounced' THEN mh.bounced_at IS NOT NULL")
+		assert.Contains(t, query, "WHEN 'complained' THEN mh.complained_at IS NOT NULL")
+	})
+
+	t.Run("a bounced row never takes a complaint's reason, nor the reverse", func(t *testing.T) {
+		// status_info is one column the later of the two outcomes overwrote, so a
+		// message whose other outcome came later has no reason of this one.
+		assert.Contains(t, query, "mh.bounced_at IS NOT NULL AND (mh.complained_at IS NULL OR mh.complained_at <= mh.bounced_at)")
+		assert.Contains(t, query, "mh.complained_at IS NOT NULL AND (mh.bounced_at IS NULL OR mh.bounced_at <= mh.complained_at)")
+		assert.NotContains(t, query, "ELSE mh.bounced_at IS NOT NULL OR mh.complained_at IS NOT NULL")
+	})
+
+	t.Run("the newest message of the row's own outcome wins", func(t *testing.T) {
+		assert.Contains(t, query,
+			"ORDER BY CASE cl.status WHEN 'unsubscribed' THEN mh.unsubscribed_at WHEN 'bounced' THEN mh.bounced_at ELSE mh.complained_at END DESC LIMIT 1")
+	})
+}
+
 func TestDeliverabilityRepository_ReenableBounced(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()

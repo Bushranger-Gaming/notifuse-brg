@@ -180,18 +180,27 @@ func suppressedStatuses(status string) []string {
 }
 
 // suppressedReasonSQL reads the row's reason out of the message that took the
-// contact out: the status_info the bounce or complaint recorded. For an
-// unsubscribed row there usually is none, so the column reads empty.
+// contact out: the status_info the outcome of the row's own status recorded, a
+// bounce's for a bounced row, a complaint's for a complained one. status_info is a
+// single column that the later of a message's bounce and complaint overwrote, so a
+// message whose other outcome came later is passed over rather than shown with the
+// wrong one's text; the row then reads empty. For an unsubscribed row there
+// usually is none, so the column reads empty.
 const suppressedReasonSQL = `
 	(SELECT mh.status_info FROM message_history mh
 	 WHERE mh.contact_email = cl.email
 	 AND mh.list_id = cl.list_id
-	 AND (CASE WHEN cl.status = 'unsubscribed'
-	          THEN mh.unsubscribed_at IS NOT NULL
-	          ELSE mh.bounced_at IS NOT NULL OR mh.complained_at IS NOT NULL END)
-	 ORDER BY GREATEST(COALESCE(mh.unsubscribed_at, '-infinity'::timestamptz),
-	                   COALESCE(mh.bounced_at, '-infinity'::timestamptz),
-	                   COALESCE(mh.complained_at, '-infinity'::timestamptz)) DESC
+	 AND (CASE cl.status
+	      WHEN 'unsubscribed' THEN mh.unsubscribed_at IS NOT NULL
+	      WHEN 'bounced' THEN mh.bounced_at IS NOT NULL
+	           AND (mh.complained_at IS NULL OR mh.complained_at <= mh.bounced_at)
+	      WHEN 'complained' THEN mh.complained_at IS NOT NULL
+	           AND (mh.bounced_at IS NULL OR mh.bounced_at <= mh.complained_at)
+	      ELSE FALSE END)
+	 ORDER BY CASE cl.status
+	          WHEN 'unsubscribed' THEN mh.unsubscribed_at
+	          WHEN 'bounced' THEN mh.bounced_at
+	          ELSE mh.complained_at END DESC
 	 LIMIT 1)`
 
 // ListSuppressed pages the contact-list rows a delivery outcome suppressed, in
