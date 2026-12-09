@@ -719,9 +719,10 @@ type EmailNodeConfig struct {
 	TemplateID    string  `json:"template_id"`
 	IntegrationID *string `json:"integration_id,omitempty"`
 	SenderID      *string `json:"sender_id,omitempty"` // Overrides the template's sender
-	// SenderPool spreads the contacts that reach this step across several senders and takes
-	// precedence over SenderID; its senders are resolved as SenderID is, on the step's
-	// integration when it names one and on any marketing-usable integration when it names none
+	// SenderPool spreads the contacts that reach this step across several senders and replaces
+	// SenderID, which is cleared when a pool is saved; its senders are resolved as SenderID is, on
+	// the step's integration when it names one and on any marketing-usable integration when it names
+	// none, and with no sender of the pool left the template's sender sends
 	SenderPool      *SenderPool `json:"sender_pool,omitempty"`
 	SubjectOverride *string     `json:"subject_override,omitempty"`
 	FromOverride    *string     `json:"from_override,omitempty"`
@@ -731,6 +732,11 @@ type EmailNodeConfig struct {
 func (c EmailNodeConfig) Validate() error {
 	if c.TemplateID == "" {
 		return fmt.Errorf("template_id is required")
+	}
+	if c.SenderPool != nil {
+		if err := c.SenderPool.Validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

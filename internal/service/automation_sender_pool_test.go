@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -82,9 +83,11 @@ type poolExecutorHarness struct {
 	reads     int
 	advances  int
 	failRead  error
-	entries   []*domain.EmailQueueEntry
-	warnings  []string
-	warnedFor []map[string]interface{}
+	// enqueueFailures is how many emails fail to be queued before one succeeds
+	enqueueFailures int
+	entries         []*domain.EmailQueueEntry
+	warnings        []string
+	warnedFor       []map[string]interface{}
 }
 
 func newPoolExecutorHarness(t *testing.T) *poolExecutorHarness {
@@ -149,6 +152,10 @@ func (h *poolExecutorHarness) newExecutor() *EmailNodeExecutor {
 		DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry) error {
 			h.mu.Lock()
 			defer h.mu.Unlock()
+			if h.enqueueFailures > 0 {
+				h.enqueueFailures--
+				return errors.New("queue unavailable")
+			}
 			h.entries = append(h.entries, entries...)
 			return nil
 		}).AnyTimes()
@@ -157,14 +164,34 @@ func (h *poolExecutorHarness) newExecutor() *EmailNodeExecutor {
 }
 
 func (h *poolExecutorHarness) execute(executor *EmailNodeExecutor, nodeID string, config map[string]interface{}, contactEmail string) error {
+	return h.executeAs(executor, &domain.ContactAutomation{ID: "ca-" + contactEmail, ContactEmail: contactEmail}, nodeID, config)
+}
+
+// executeAs runs the step for a contact's journey, the way the automation executor does: the journey
+// is the one value that is handed to the step, kept after a failure and stored with its context.
+func (h *poolExecutorHarness) executeAs(executor *EmailNodeExecutor, journey *domain.ContactAutomation, nodeID string, config map[string]interface{}) error {
 	_, err := executor.Execute(context.Background(), NodeExecutionParams{
 		WorkspaceID: "ws1",
 		Node:        &domain.AutomationNode{ID: nodeID, Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: config},
-		Contact:     &domain.ContactAutomation{ID: "ca-" + contactEmail, ContactEmail: contactEmail},
-		ContactData: &domain.Contact{Email: contactEmail},
+		Contact:     journey,
+		ContactData: &domain.Contact{Email: journey.ContactEmail},
 		Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
 	})
 	return err
+}
+
+// storeAndReload is a journey as the next try finds it: written to the database with its context and
+// read back, which is what the automation executor's retry does.
+func storeAndReload(t *testing.T, journey *domain.ContactAutomation) *domain.ContactAutomation {
+	t.Helper()
+	stored, err := json.Marshal(journey.Context)
+	require.NoError(t, err)
+	reloaded := *journey
+	reloaded.Context = nil
+	if string(stored) != "null" {
+		require.NoError(t, json.Unmarshal(stored, &reloaded.Context))
+	}
+	return &reloaded
 }
 
 func (h *poolExecutorHarness) executeMany(executor *EmailNodeExecutor, nodeID string, config map[string]interface{}, prefix string, from, to int) {
@@ -297,6 +324,86 @@ func TestEmailNodeExecutor_SenderPool_Sequential(t *testing.T) {
 		assert.Equal(t, int64(200), h.positions[automationPoolScope])
 	})
 
+	t.Run("an email that could not be queued is tried again with the sender the first try picked, and takes no new turn", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
+		h.executeMany(executor, "email_node1", config, "early", 0, 5) // turns 0 to 4 are taken
+
+		journey := &domain.ContactAutomation{ID: "ca-retry", ContactEmail: "retry@example.com"}
+		h.enqueueFailures = 2
+
+		// The first try takes turn 5, which is the second sender's, and the queue refuses the email
+		require.Error(t, h.executeAs(executor, journey, "email_node1", config))
+		assert.Equal(t, int64(6), h.positions[automationPoolScope])
+		assert.Equal(t, "sender-second", journey.Context[senderPoolPickKey("email_node1")], "the pick is kept in the journey's context, which the executor stores with the failure")
+
+		// The second try, from the journey as the database kept it, refuses again and takes no turn
+		journey = storeAndReload(t, journey)
+		require.Error(t, h.executeAs(executor, journey, "email_node1", config))
+		assert.Equal(t, int64(6), h.positions[automationPoolScope])
+
+		// The third succeeds with the first try's sender and still takes no turn
+		journey = storeAndReload(t, journey)
+		require.NoError(t, h.executeAs(executor, journey, "email_node1", config))
+		assert.Equal(t, int64(6), h.positions[automationPoolScope], "three tries took one turn")
+		assert.Equal(t, "sender-second", h.entries[len(h.entries)-1].Payload.SenderID)
+		assert.NotContains(t, journey.Context, senderPoolPickKey("email_node1"), "the pick is dropped once the email is queued")
+
+		// The next contact takes the next turn: none was lost to the retries
+		require.NoError(t, h.execute(executor, "email_node1", config, "next@example.com"))
+		assert.Equal(t, "sender-b", h.entries[len(h.entries)-1].Payload.SenderID, "turn 6 is the first sender's")
+		assert.Equal(t, int64(7), h.positions[automationPoolScope])
+	})
+
+	t.Run("a pick whose sender can no longer send is not reused", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
+		journey := &domain.ContactAutomation{ID: "ca-gone", ContactEmail: "gone@example.com", Context: map[string]interface{}{senderPoolPickKey("email_node1"): "sender-removed"}}
+
+		require.NoError(t, h.executeAs(executor, journey, "email_node1", config))
+		assert.Equal(t, "sender-b", h.entries[0].Payload.SenderID, "a fresh turn, the first of the pool")
+		assert.Equal(t, int64(1), h.positions[automationPoolScope])
+	})
+
+	t.Run("the pick of one step is not the pick of another", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
+		journey := &domain.ContactAutomation{ID: "ca-two", ContactEmail: "two@example.com", Context: map[string]interface{}{senderPoolPickKey("email_node1"): "sender-second"}}
+
+		require.NoError(t, h.executeAs(executor, journey, "email_node2", config))
+		assert.Equal(t, "sender-b", h.entries[0].Payload.SenderID)
+		assert.Equal(t, "sender-second", journey.Context[senderPoolPickKey("email_node1")], "the other step's pick is left alone")
+	})
+
+	t.Run("random and sticky pools keep no pick: a retry takes no turn anyway", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSticky, entry("sender-b", 50), entry("sender-second", 50)), nil)
+		journey := &domain.ContactAutomation{ID: "ca-sticky", ContactEmail: "sticky@example.com"}
+
+		require.NoError(t, h.executeAs(executor, journey, "email_node1", config))
+		assert.Empty(t, journey.Context)
+		assert.Zero(t, h.reads+h.advances)
+	})
+
+	t.Run("a step run without a journey still picks", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
+
+		_, err := executor.Execute(context.Background(), NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node:        &domain.AutomationNode{ID: "email_node1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: config},
+			ContactData: &domain.Contact{Email: "nojourney@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "sender-b", h.entries[0].Payload.SenderID)
+	})
+
 	t.Run("each step keeps its own turns", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		executor := h.newExecutor()
@@ -398,18 +505,18 @@ func TestEmailNodeExecutor_SenderPool_SendersThatCannotSend(t *testing.T) {
 		assert.Equal(t, map[string]int{"second@example.com": 30}, h.fromCounts())
 	})
 
-	t.Run("with no sender left the step sends as it would without a pool, and says so once", func(t *testing.T) {
+	t.Run("with no sender left the template's sender sends, not the sender the pool replaced, and it is said once", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		executor := h.newExecutor()
 		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50)), map[string]interface{}{"sender_id": "sender-b"})
 
 		h.executeMany(executor, "email_node1", config, "contact", 0, 20)
 
-		assert.Equal(t, map[string]int{"b@example.com": 20}, h.fromCounts(), "the step's own sender")
+		assert.Equal(t, map[string]int{"sender@example.com": 20}, h.fromCounts(), "the template's sender: a stale sender_id behind a pool is not used")
 		assert.Zero(t, h.reads+h.advances, "no turn was taken from a pool that cannot send")
 		empty := 0
 		for _, message := range h.warnings {
-			if message == "No sender of the sender pool can send marketing email, sending with the step's own sender" {
+			if message == "No sender of the sender pool can send marketing email, sending with the template's sender" {
 				empty++
 			}
 		}
@@ -500,4 +607,36 @@ func TestEmailNodeExecutor_SenderPool_PrecedenceAndNoPool(t *testing.T) {
 		assert.Zero(t, h.reads+h.advances)
 		assert.Empty(t, h.positions)
 	})
+}
+
+func TestClearSenderBehindPools(t *testing.T) {
+	nodes := []*domain.AutomationNode{
+		nil,
+		{ID: "trigger", Type: domain.NodeTypeTrigger, Config: map[string]interface{}{"sender_id": "kept"}},
+		{ID: "pooled", Type: domain.NodeTypeEmail, Config: senderPoolConfig(poolOf(domain.SenderPoolModeSticky, entry("a", 50), entry("b", 50)), map[string]interface{}{"sender_id": "x", "Sender_Id": "y"})},
+		{ID: "single", Type: domain.NodeTypeEmail, Config: map[string]interface{}{"template_id": "tpl", "sender_id": "kept"}},
+		{ID: "undecodable", Type: domain.NodeTypeEmail, Config: map[string]interface{}{"sender_id": 42, "sender_pool": "not a pool"}},
+	}
+
+	clearSenderBehindPools(nodes)
+
+	assert.NotContains(t, nodes[2].Config, "sender_id")
+	assert.NotContains(t, nodes[2].Config, "Sender_Id")
+	assert.Contains(t, nodes[2].Config, "sender_pool")
+	assert.Equal(t, "kept", nodes[1].Config["sender_id"], "only email steps are touched")
+	assert.Equal(t, "kept", nodes[3].Config["sender_id"], "a step without a pool keeps its sender")
+	assert.Equal(t, 42, nodes[4].Config["sender_id"], "a config that does not decode is left for the validation to refuse")
+}
+
+func TestEmailNodeExecutor_SenderPool_AMalformedPoolFailsTheStepInsteadOfSendingFromAGuess(t *testing.T) {
+	h := newPoolExecutorHarness(t)
+	config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 40), entry("sender-second", 40)), nil)
+
+	err := h.execute(h.newExecutor(), "email_node1", config, "contact@example.com")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid email node config")
+	assert.Contains(t, err.Error(), "the weights must add up to 100")
+	assert.Empty(t, h.entries)
+	assert.Zero(t, h.reads+h.advances)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -101,9 +102,29 @@ type SenderPoolCursors interface {
 	AdvanceSenderPoolPosition(ctx context.Context, workspaceID, scope string, by int64) (int64, error)
 }
 
+// ErrSenderPoolPositionMoved is returned when the position of a sequential pool is no longer where a
+// batch read it: another writer took turns from the same pool while the batch was being built.
+var ErrSenderPoolPositionMoved = errors.New("sender pool position moved")
+
+// SenderPoolMove is the turns a batch took from one sequential pool: By turns from position From.
+// It is applied in the transaction that queues the batch, and only while the pool is still at From.
+type SenderPoolMove struct {
+	Scope string
+	From  int64
+	By    int64
+}
+
 // BroadcastSenderPoolScope is the scope of the sequential pool of the variation that sends a template.
+// Only the broadcast's own batches take turns from it.
 func BroadcastSenderPoolScope(broadcastID, templateID string) string {
 	return "broadcast:" + broadcastID + ":" + templateID
+}
+
+// BroadcastTestSenderPoolScope is the scope of the turns of the test sends an operator makes of a
+// variation (broadcasts.sendToIndividual). It is not the broadcast's own scope, so a test send never
+// moves the sequence the broadcast's recipients are spread by.
+func BroadcastTestSenderPoolScope(broadcastID, templateID string) string {
+	return "broadcast-test:" + broadcastID + ":" + templateID
 }
 
 // AutomationSenderPoolScope is the scope of the sequential pool of an automation's email step.
@@ -169,6 +190,16 @@ func ResolveSenderPoolRoutes(pool *SenderPool, router SenderRouter, provider *Em
 		route, err := router.ResolveSenderRoute(provider, integrationID, senderID, "")
 		return err == nil && !route.Blocked
 	})
+}
+
+// Has reports whether senderID is a sender of the pool that can send now.
+func (r *ResolvedSenderPool) Has(senderID string) bool {
+	for _, entry := range r.Entries {
+		if entry.Live && entry.SenderID == senderID {
+			return true
+		}
+	}
+	return false
 }
 
 // LiveCount is the number of senders that can still send.

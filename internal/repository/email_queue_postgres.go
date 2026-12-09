@@ -75,6 +75,60 @@ func (r *EmailQueueRepository) Enqueue(ctx context.Context, workspaceID string, 
 	return nil
 }
 
+// EnqueueAdvancingSenderPools adds emails to the queue and moves the sequential sender pools they
+// took turns from, in one transaction, so a batch is queued exactly when its turns are taken. Each
+// move applies only while the pool is still at the position the batch read: the upsert's WHERE
+// finds no row to change when another writer took turns in between, and the batch is refused with
+// domain.ErrSenderPoolPositionMoved before anything is written.
+func (r *EmailQueueRepository) EnqueueAdvancingSenderPools(ctx context.Context, workspaceID string, entries []*domain.EmailQueueEntry, moves []domain.SenderPoolMove) error {
+	if len(moves) == 0 {
+		return r.Enqueue(ctx, workspaceID, entries)
+	}
+
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := r.EnqueueTx(ctx, tx, entries); err != nil {
+		return err
+	}
+
+	for _, move := range moves {
+		if move.By <= 0 {
+			continue
+		}
+		result, err := tx.ExecContext(ctx, `
+			INSERT INTO sender_pool_cursors (scope, position, updated_at)
+			VALUES ($1, $3::bigint, NOW())
+			ON CONFLICT (scope) DO UPDATE
+			SET position = sender_pool_cursors.position + EXCLUDED.position, updated_at = NOW()
+			WHERE sender_pool_cursors.position = $2::bigint
+		`, move.Scope, move.From, move.By)
+		if err != nil {
+			return fmt.Errorf("failed to advance sender pool position: %w", err)
+		}
+		moved, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to advance sender pool position: %w", err)
+		}
+		if moved == 0 {
+			return fmt.Errorf("%w: %s is no longer at %d", domain.ErrSenderPoolPositionMoved, move.Scope, move.From)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
 // EnqueueTx adds emails to the queue within an existing transaction
 func (r *EmailQueueRepository) EnqueueTx(ctx context.Context, tx *sql.Tx, entries []*domain.EmailQueueEntry) error {
 	if len(entries) == 0 {

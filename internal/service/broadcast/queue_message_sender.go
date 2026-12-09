@@ -3,6 +3,7 @@ package broadcast
 import (
 	"context"
 	crand "crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 	mrand "math/rand/v2"
@@ -33,6 +34,10 @@ type queueMessageSender struct {
 
 	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool
 	randIntn func(n int) int
+
+	// positionRetryDelay is how long a batch waits before it reads the position of a sequential
+	// sender pool again after a failed read; it triples after each failure
+	positionRetryDelay time.Duration
 }
 
 // NewQueueMessageSender creates a new message sender that enqueues to the email queue
@@ -60,6 +65,7 @@ func NewQueueMessageSender(
 		config:             config,
 		apiEndpoint:        apiEndpoint,
 		randIntn:           mrand.IntN,
+		positionRetryDelay: senderPoolPositionRetryDelay,
 	}
 }
 
@@ -176,7 +182,7 @@ func (s *queueMessageSender) SendBatch(
 
 		// The sender override is the one of the variation that carries the template, or the one its
 		// sender pool picks for this recipient
-		senderID, err := senderPools.senderFor(ctx, template.ID, recipient.Contact.Email)
+		senderID, giveBackTurn, err := senderPools.senderFor(ctx, template.ID, recipient.Contact.Email)
 		if err != nil {
 			s.logger.WithFields(map[string]interface{}{
 				"broadcast_id": broadcastID,
@@ -184,7 +190,7 @@ func (s *queueMessageSender) SendBatch(
 				"error":        err.Error(),
 			}).Error("Failed to pick the sender of the sender pool, pausing broadcast")
 			// Nothing was enqueued (batch Enqueue happens after loop): the batch is re-processed on resume
-			return 0, 0, fmt.Errorf("%w: %v", ErrBroadcastShouldPause, err)
+			return 0, 0, fmt.Errorf("%w: %w", ErrBroadcastShouldPause, err)
 		}
 
 		// Generate message ID
@@ -243,6 +249,7 @@ func (s *queueMessageSender) SendBatch(
 				"recipient":    recipient.Contact.Email,
 				"error":        err.Error(),
 			}).Warn("Failed to build template data")
+			giveBackTurn()
 			buildErrors++
 			continue
 		}
@@ -290,6 +297,7 @@ func (s *queueMessageSender) SendBatch(
 				"recipient":    recipient.Contact.Email,
 				"error":        err.Error(),
 			}).Warn("Failed to build queue entry")
+			giveBackTurn()
 			buildErrors++
 			continue
 		}
@@ -301,8 +309,15 @@ func (s *queueMessageSender) SendBatch(
 		return 0, buildErrors, nil
 	}
 
-	// Enqueue all entries in batch
-	if err := s.queueRepo.Enqueue(ctx, workspaceID, entries); err != nil {
+	// Enqueue all entries in batch. The turns the batch took from its sequential sender pools are
+	// stored in the same transaction, so the rows are queued exactly when their turns are taken.
+	var enqueueErr error
+	if moves := senderPools.moves(); len(moves) > 0 {
+		enqueueErr = s.queueRepo.EnqueueAdvancingSenderPools(ctx, workspaceID, entries, moves)
+	} else {
+		enqueueErr = s.queueRepo.Enqueue(ctx, workspaceID, entries)
+	}
+	if err := enqueueErr; err != nil {
 		s.logger.WithFields(map[string]interface{}{
 			"broadcast_id": broadcastID,
 			"workspace_id": workspaceID,
@@ -314,9 +329,13 @@ func (s *queueMessageSender) SendBatch(
 		// its offset and keyset cursor past recipients that were never
 		// enqueued, so they were skipped for good while the broadcast still
 		// declared itself processed.
+		if errors.Is(err, domain.ErrSenderPoolPositionMoved) {
+			// Another writer took turns from a pool while this batch was built: the batch is built
+			// again from the pool's new position when the run is retried
+			return 0, 0, NewBroadcastError(ErrCodeSendFailed, "sender pool position moved while the batch was built", true, err)
+		}
 		return 0, 0, NewBroadcastError(ErrCodeSendFailed, "failed to enqueue batch", true, err)
 	}
-	senderPools.commit(ctx)
 
 	s.logger.WithFields(map[string]interface{}{
 		"broadcast_id": broadcastID,

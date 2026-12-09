@@ -193,9 +193,9 @@ BroadcastVariation:
 BroadcastSenderPool:
   type: object
   description: |
-    Spreads the recipients of one variation across several senders, each of which goes out through the email integration that owns it, with that integration's rate limit and throttle. When present it takes precedence over `sender_id`; omit it for the single sender as before.
+    Spreads the recipients of one variation across several senders, each of which goes out through the email integration that owns it, with that integration's rate limit and throttle. When present it replaces `sender_id` (a `sender_id` sent beside a pool is dropped when the variation is saved); omit it for the single sender as before.
 
-    The weights are whole percents and add up to exactly 100; a pool has between 2 and 50 distinct senders, each of which must be on an email integration of the workspace that can send marketing email (otherwise the create or update is refused with a 400). A sender that is deleted later is skipped at send and the weights of the others carry on in proportion; when none is left the variation sends with its `sender_id`, else its template's sender.
+    The weights are whole percents and add up to exactly 100; a pool has between 2 and 50 distinct senders, each of which must be on an email integration of the workspace that can send marketing email (otherwise the create or update is refused with a 400). A sender that is deleted later is skipped at send and the weights of the others carry on in proportion; when none is left the variation sends with its template's sender.
   required:
     - mode
     - senders
@@ -208,7 +208,7 @@ BroadcastSenderPool:
         - sticky
       description: |
         How recipients are spread over the senders.
-        - `sequential`: the senders take turns in proportion to their weights, so the split follows the weights within one send at any point. The position of the turns is kept in the database and survives a restart.
+        - `sequential`: the senders take turns in proportion to their weights, so the split follows the weights within one send at any point. The position of the turns is kept in the database, stored in the same transaction as the rows of each batch, so it survives a restart and a batch that fails does not skip turns. Test sends (`broadcasts.sendToIndividual`) take turns from a sequence of their own.
         - `random`: each recipient gets a sender at random in proportion to the weights.
         - `sticky`: each recipient always gets the same sender (from a hash of the workspace and their address, lower-cased, laid over the senders in order), whatever the email or broadcast that uses the same senders. Changing the weights moves only the recipients between the old and the new boundary.
       example: sticky

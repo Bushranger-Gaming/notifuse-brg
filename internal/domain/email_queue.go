@@ -196,6 +196,13 @@ type EmailQueueRepository interface {
 	// EnqueueTx adds emails to the queue within an existing transaction
 	EnqueueTx(ctx context.Context, tx *sql.Tx, entries []*EmailQueueEntry) error
 
+	// EnqueueAdvancingSenderPools adds the emails and, in the same transaction, moves each
+	// sequential sender pool on by the turns the batch took from it: a batch is queued if and only if
+	// its turns are taken. A move applies only while the pool is still at the position the batch
+	// started from; when another writer took turns in between, nothing is written and the error is
+	// ErrSenderPoolPositionMoved, for the batch to be built again from the new position.
+	EnqueueAdvancingSenderPools(ctx context.Context, workspaceID string, entries []*EmailQueueEntry, moves []SenderPoolMove) error
+
 	// FetchPendingForIntegration returns up to limit rows of one integration that are
 	// due: pending and not out of attempts, failed with a retry date in the past, or
 	// stuck in processing for over two minutes. Ordered by priority ASC (lower =

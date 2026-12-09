@@ -154,6 +154,68 @@ func TestValidateVariationPools(t *testing.T) {
 	assert.ErrorAs(t, err, &validationErr, "a bad pool is a 400, not a 500")
 }
 
+func TestSenderPool_ReplacesTheSenderOverrideWhenSaved(t *testing.T) {
+	t.Run("a created broadcast keeps the pool and drops the override behind it", func(t *testing.T) {
+		request := &CreateBroadcastRequest{
+			WorkspaceID: "ws-1",
+			Name:        "Pool",
+			Audience:    AudienceSettings{List: "list-1"},
+			TestSettings: BroadcastTestSettings{Variations: []BroadcastVariation{
+				{TemplateID: "tpl-a", SenderID: "sender-a", SenderPool: twoSenderPool(SenderPoolModeRandom)},
+				{TemplateID: "tpl-b", SenderID: "sender-b"},
+			}},
+		}
+		broadcast, err := request.Validate()
+		require.NoError(t, err)
+		assert.Equal(t, "", broadcast.TestSettings.Variations[0].SenderID, "the pool replaces the override")
+		assert.Equal(t, twoSenderPool(SenderPoolModeRandom), broadcast.TestSettings.Variations[0].SenderPool)
+		assert.Equal(t, "sender-b", broadcast.TestSettings.Variations[1].SenderID, "a variation without a pool keeps its sender")
+	})
+
+	t.Run("an updated broadcast keeps the pool and drops the override behind it", func(t *testing.T) {
+		var request UpdateBroadcastRequest
+		require.NoError(t, json.Unmarshal([]byte(`{
+			"workspace_id": "ws-1", "id": "b1", "name": "Pool",
+			"audience": {"list": "list-1"},
+			"schedule": {"is_scheduled": false},
+			"test_settings": {"variations": [{"template_id": "tpl-a", "sender_id": "sender-a", "sender_pool": `+
+			`{"mode": "sticky", "senders": [{"sender_id": "sender-a", "weight": 40}, {"sender_id": "sender-b", "weight": 60}]}}]}
+		}`), &request))
+		existing := &Broadcast{ID: "b1", WorkspaceID: "ws-1", Name: "Old", Status: BroadcastStatusDraft, Audience: AudienceSettings{List: "list-1"}}
+
+		updated, err := request.Validate(existing)
+		require.NoError(t, err)
+		require.Len(t, updated.TestSettings.Variations, 1)
+		assert.Equal(t, "", updated.TestSettings.Variations[0].SenderID)
+		assert.Equal(t, twoSenderPool(SenderPoolModeSticky), updated.TestSettings.Variations[0].SenderPool)
+	})
+
+	t.Run("validateVariationPools clears the override only of the variations that have a pool", func(t *testing.T) {
+		variations := []BroadcastVariation{
+			{TemplateID: "a", SenderID: "x", SenderPool: twoSenderPool(SenderPoolModeSequential)},
+			{TemplateID: "b", SenderID: "y"},
+		}
+		require.NoError(t, validateVariationPools(variations))
+		assert.Equal(t, "", variations[0].SenderID)
+		assert.Equal(t, "y", variations[1].SenderID)
+	})
+}
+
+func TestEmailNodeConfig_ValidateChecksTheSenderPool(t *testing.T) {
+	assert.NoError(t, EmailNodeConfig{TemplateID: "tpl"}.Validate(), "a step without a pool is as valid as it was")
+	assert.NoError(t, EmailNodeConfig{TemplateID: "tpl", SenderPool: twoSenderPool(SenderPoolModeSticky)}.Validate())
+
+	err := EmailNodeConfig{TemplateID: "tpl", SenderPool: &SenderPool{Mode: SenderPoolModeSticky, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 10}, {SenderID: "b", Weight: 10}}}}.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the weights must add up to 100")
+
+	err = EmailNodeConfig{TemplateID: "tpl", SenderPool: &SenderPool{Mode: "shuffle", Senders: twoSenderPool("").Senders}}.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "mode must be")
+
+	assert.Error(t, EmailNodeConfig{SenderPool: twoSenderPool(SenderPoolModeSticky)}.Validate(), "a step still needs its template")
+}
+
 func TestCreateBroadcastRequest_RefusesAMalformedSenderPool(t *testing.T) {
 	request := &CreateBroadcastRequest{
 		WorkspaceID: "ws-1",

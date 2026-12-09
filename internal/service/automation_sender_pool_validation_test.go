@@ -106,6 +106,23 @@ func TestAutomationService_EmailNodeSenderPools(t *testing.T) {
 		}
 	})
 
+	t.Run("create drops the sender the pool replaced, whatever the case of its key, and leaves other steps alone", func(t *testing.T) {
+		service, repo, ctx := newService(t, newWorkspace("mkt"))
+		pooled := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-marketing", 50), entry("sender-other", 50)), map[string]interface{}{"sender_id": "sender-gone", "SENDER_ID": "sender-gone-too", "integration_id": ""})
+		single := map[string]interface{}{"template_id": "tpl-1", "sender_id": "sender-marketing"}
+		automation := withEmailNodes(pooled, single)
+		repo.EXPECT().Create(ctx, workspaceID, automation).Return(nil)
+
+		require.NoError(t, service.Create(ctx, workspaceID, automation))
+
+		stored := automation.Nodes[1].Config
+		assert.Contains(t, stored, "sender_pool")
+		assert.NotContains(t, stored, "sender_id", "the sender the pool replaced is not kept")
+		assert.NotContains(t, stored, "SENDER_ID")
+		assert.Equal(t, "tpl-1", automation.Nodes[2].Config["template_id"])
+		assert.Equal(t, "sender-marketing", automation.Nodes[2].Config["sender_id"], "a step without a pool keeps its sender")
+	})
+
 	t.Run("create reads the workspace once for several steps with a pool", func(t *testing.T) {
 		service, repo, ctx := newService(t, newWorkspace("mkt"))
 		automation := withEmailNodes(

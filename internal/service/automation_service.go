@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -82,6 +83,7 @@ func (s *AutomationService) Create(ctx context.Context, workspaceID string, auto
 	if err := s.validateEmailNodeSenders(ctx, workspaceID, automation.Nodes); err != nil {
 		return fmt.Errorf("invalid automation: %w", err)
 	}
+	clearSenderBehindPools(automation.Nodes)
 
 	if err := s.repo.Create(ctx, workspaceID, automation); err != nil {
 		s.logger.WithField("automation_id", automation.ID).Error(fmt.Sprintf("failed to create automation: %v", err))
@@ -242,6 +244,7 @@ func (s *AutomationService) Update(ctx context.Context, workspaceID string, auto
 	if err := s.validateEmailNodeSenders(ctx, workspaceID, automation.Nodes); err != nil {
 		return fmt.Errorf("invalid automation: %w", err)
 	}
+	clearSenderBehindPools(automation.Nodes)
 
 	existing, err := s.repo.GetByID(ctx, workspaceID, automation.ID)
 	if err != nil {
@@ -751,6 +754,28 @@ func decodeEmailNodeConfig(node *domain.AutomationNode) (*domain.EmailNodeConfig
 		return nil, domain.NewValidationError(fmt.Sprintf("email node %s: invalid config: %v", node.ID, err))
 	}
 	return &config, nil
+}
+
+// clearSenderBehindPools drops the sender override of each email step that has a sender pool, as
+// the pool replaces it. With none of the pool's senders left, such a step sends with its template's
+// sender, so an override kept behind the pool would be one that nothing validates and nothing uses.
+// The key is matched as the executor's decode matches it, whatever its case. It runs on nodes
+// validateEmailNodeSenders has accepted, so their config decodes.
+func clearSenderBehindPools(nodes []*domain.AutomationNode) {
+	for _, node := range nodes {
+		if node == nil || node.Type != domain.NodeTypeEmail {
+			continue
+		}
+		config, err := decodeEmailNodeConfig(node)
+		if err != nil || config.SenderPool == nil {
+			continue
+		}
+		for key := range node.Config {
+			if strings.EqualFold(key, "sender_id") {
+				delete(node.Config, key)
+			}
+		}
+	}
 }
 
 // validateEmailNodeSenders checks that the sender an email node overrides its template's

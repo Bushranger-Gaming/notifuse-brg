@@ -74,8 +74,19 @@ type poolHarness struct {
 	positions map[string]int64
 	reads     int
 	advances  []advance
+	moves     [][]domain.SenderPoolMove
 	entries   []*domain.EmailQueueEntry
 	enqueue   error
+	// readFailures is how many reads of a position fail before one answers
+	readFailures int
+	// beforeCommit runs inside the transaction of a batch with turns, after its rows are written and
+	// before its moves are applied: another writer taking turns at that moment
+	beforeCommit func()
+}
+
+// stateCalls is how many times the sender pool positions were read, advanced or moved.
+func (h *poolHarness) stateCalls() int {
+	return h.reads + len(h.advances) + len(h.moves)
 }
 
 type advance struct {
@@ -104,6 +115,10 @@ func newPoolHarness(t *testing.T, variations ...domain.BroadcastVariation) *pool
 	h.queueRepo.EXPECT().GetSenderPoolPosition(gomock.Any(), "workspace-1", gomock.Any()).
 		DoAndReturn(func(_ context.Context, _, scope string) (int64, error) {
 			h.reads++
+			if h.readFailures > 0 {
+				h.readFailures--
+				return 0, errors.New("connection lost")
+			}
 			return h.positions[scope], nil
 		}).AnyTimes()
 	h.queueRepo.EXPECT().AdvanceSenderPoolPosition(gomock.Any(), "workspace-1", gomock.Any(), gomock.Any()).
@@ -118,6 +133,28 @@ func newPoolHarness(t *testing.T, variations ...domain.BroadcastVariation) *pool
 			if h.enqueue != nil {
 				return h.enqueue
 			}
+			h.entries = append(h.entries, entries...)
+			return nil
+		}).AnyTimes()
+	// The rows and the moves are one transaction: all of it, or none, and a move applies only while
+	// the pool is still where the batch read it
+	h.queueRepo.EXPECT().EnqueueAdvancingSenderPools(gomock.Any(), "workspace-1", gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry, moves []domain.SenderPoolMove) error {
+			if h.enqueue != nil {
+				return h.enqueue
+			}
+			if h.beforeCommit != nil {
+				h.beforeCommit()
+			}
+			for _, move := range moves {
+				if h.positions[move.Scope] != move.From {
+					return fmt.Errorf("%w: %s is no longer at %d", domain.ErrSenderPoolPositionMoved, move.Scope, move.From)
+				}
+			}
+			for _, move := range moves {
+				h.positions[move.Scope] += move.By
+			}
+			h.moves = append(h.moves, moves)
 			h.entries = append(h.entries, entries...)
 			return nil
 		}).AnyTimes()
@@ -263,7 +300,8 @@ func TestQueueSenderPool_Sequential(t *testing.T) {
 		_, _, err := h.sendBatch(h.newSender(), recipientsOf("user", 0, 80), "tpl-a")
 		require.NoError(t, err)
 		assert.Equal(t, 1, h.reads)
-		assert.Equal(t, []advance{{scope: poolScope, by: 80}}, h.advances)
+		assert.Empty(t, h.advances, "the batch's turns are stored with its rows, not one by one")
+		assert.Equal(t, [][]domain.SenderPoolMove{{{Scope: poolScope, From: 0, By: 80}}}, h.moves)
 		assert.Equal(t, map[string]int64{poolScope: 80}, h.positions)
 	})
 
@@ -297,7 +335,7 @@ func TestQueueSenderPool_Sequential(t *testing.T) {
 		h.enqueue = errors.New("database is down")
 		_, _, err := h.sendBatch(sender, recipients, "tpl-a")
 		require.Error(t, err)
-		assert.Empty(t, h.advances, "nothing was queued, so no turn was taken")
+		assert.Empty(t, h.moves, "nothing was queued, so no turn was taken")
 		assert.Equal(t, int64(0), h.positions[poolScope])
 
 		h.enqueue = nil
@@ -360,20 +398,131 @@ func TestQueueSenderPool_Sequential(t *testing.T) {
 				TemplateID: "tpl-a", SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-two", 40), entry("sender-second", 60)),
 			}}},
 		}, nil)
-		queueRepo.EXPECT().GetSenderPoolPosition(gomock.Any(), "workspace-1", poolScope).Return(int64(0), errors.New("connection lost"))
+		// The read is tried again before the broadcast pauses, three tries in all
+		queueRepo.EXPECT().GetSenderPoolPosition(gomock.Any(), "workspace-1", poolScope).Return(int64(0), errors.New("connection lost")).Times(3)
 		// An Enqueue or an Advance here would be an unexpected call
 		logger := pkgmocks.NewMockLogger(ctrl)
 		logger.EXPECT().WithFields(gomock.Any()).Return(logger).AnyTimes()
 		logger.EXPECT().Error(gomock.Any()).AnyTimes()
 		logger.EXPECT().Warn(gomock.Any()).AnyTimes()
-		sender := NewQueueMessageSender(queueRepo, broadcastRepo, mocks.NewMockMessageHistoryRepository(ctrl), mocks.NewMockTemplateRepository(ctrl), nil, logger, nil, "https://api.example.com")
+		sender := NewQueueMessageSender(queueRepo, broadcastRepo, mocks.NewMockMessageHistoryRepository(ctrl), mocks.NewMockTemplateRepository(ctrl), nil, logger, nil, "https://api.example.com").(*queueMessageSender)
+		sender.positionRetryDelay = time.Millisecond
 
 		sent, failed, err := sender.SendBatch(context.Background(), "workspace-1", "integration-1", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil,
 			"broadcast-1", recipientsOf("user", 0, 5), map[string]*domain.Template{"tpl-a": fixture.templates["tpl-a"]}, fixture.provider, time.Now().Add(5*time.Minute), "", fixture.workspace)
 		require.Error(t, err)
 		assert.ErrorIs(t, err, ErrBroadcastShouldPause)
+		assert.ErrorIs(t, err, ErrSenderPoolPositionUnavailable)
 		assert.Equal(t, 0, sent)
 		assert.Equal(t, 0, failed, "failed recipients would be skipped for good")
+
+		// The pause says what is wrong, not that a recipient feed failed
+		reason, eventReason := pauseReasonFor(err)
+		assert.Contains(t, reason, "Sender pool position unavailable")
+		assert.NotContains(t, reason, "Recipient feed")
+		assert.Equal(t, "sender_pool_position_unavailable", eventReason)
+	})
+
+	t.Run("a position that is read on a second try does not pause the broadcast", func(t *testing.T) {
+		h := newPoolHarness(t, domain.BroadcastVariation{
+			VariationName: "A", TemplateID: "tpl-a",
+			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-two", 40), entry("sender-second", 60)),
+		})
+		h.positions[poolScope] = 7
+		h.readFailures = 2
+		sender := h.newSender()
+		sender.positionRetryDelay = time.Millisecond
+
+		sent, _, err := h.sendBatch(sender, recipientsOf("user", 0, 10), "tpl-a")
+		require.NoError(t, err)
+		assert.Equal(t, 10, sent)
+		assert.Equal(t, 3, h.reads, "two failed reads and the one that answered")
+		assert.Equal(t, int64(17), h.positions[poolScope], "carried on from the position that was read")
+	})
+
+	t.Run("a read that is interrupted by the run's context stops waiting", func(t *testing.T) {
+		h := newPoolHarness(t, domain.BroadcastVariation{
+			VariationName: "A", TemplateID: "tpl-a",
+			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-two", 40), entry("sender-second", 60)),
+		})
+		h.readFailures = 3
+		sender := h.newSender()
+		sender.positionRetryDelay = time.Hour
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		held := map[string]*domain.Template{"tpl-a": h.fixture.templates["tpl-a"]}
+		_, _, err := sender.SendBatch(ctx, "workspace-1", "integration-1", "secret-key", "https://api.example.com", "", testTrackingPolicy(true), nil,
+			"broadcast-1", recipientsOf("user", 0, 3), held, h.fixture.provider, time.Now().Add(5*time.Minute), "", h.fixture.workspace)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrSenderPoolPositionUnavailable)
+		assert.Equal(t, 1, h.reads, "it did not wait an hour for the next try")
+	})
+
+	t.Run("a recipient whose row cannot be built does not take a turn", func(t *testing.T) {
+		h := newPoolHarness(t, domain.BroadcastVariation{
+			VariationName: "A", TemplateID: "tpl-a",
+			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-two", 50), entry("sender-second", 50)),
+		})
+		// The recipients who read the template in a language whose translation has a subject that cannot
+		// be rendered cannot be built a row
+		broken := *h.fixture.templates["tpl-a"].Email
+		broken.Subject = "{% unknown_tag %}"
+		h.fixture.templates["tpl-a"].Translations = map[string]domain.TemplateTranslation{"xx": {Email: &broken}}
+
+		recipients := recipientsOf("good", 0, 20)
+		for i := range recipients {
+			if i%3 == 1 {
+				recipients[i].Contact.Language = &domain.NullableString{String: "xx"}
+			}
+		}
+		sent, failed, err := h.sendBatch(h.newSender(), recipients, "tpl-a")
+		require.NoError(t, err)
+		require.Greater(t, failed, 0, "the fixture does fail some rows")
+		assert.Equal(t, len(recipients), sent+failed)
+		assert.Equal(t, sent, len(h.entries))
+
+		// The rows that were queued took consecutive turns from 0, so they alternate perfectly, and the
+		// position moved by the rows queued and not by the recipients
+		for i, queued := range h.entries {
+			want := "sender-two"
+			if i%2 == 1 {
+				want = "sender-second"
+			}
+			assert.Equal(t, want, queued.Payload.SenderID, "row %d", i)
+		}
+		assert.Equal(t, [][]domain.SenderPoolMove{{{Scope: poolScope, From: 0, By: int64(sent)}}}, h.moves)
+		assert.Equal(t, int64(sent), h.positions[poolScope])
+	})
+
+	t.Run("another writer taking turns while the batch is built is not overlapped: the batch is refused whole and built again", func(t *testing.T) {
+		h := newPoolHarness(t, domain.BroadcastVariation{
+			VariationName: "A", TemplateID: "tpl-a",
+			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-two", 50), entry("sender-second", 50)),
+		})
+		sender := h.newSender()
+		recipients := recipientsOf("user", 0, 10)
+
+		// Three turns are taken from the same pool, by someone else, after the batch read its position
+		h.beforeCommit = func() {
+			h.positions[poolScope] += 3
+			h.beforeCommit = nil
+		}
+		_, _, err := h.sendBatch(sender, recipients, "tpl-a")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, domain.ErrSenderPoolPositionMoved)
+		var broadcastErr *BroadcastError
+		require.ErrorAs(t, err, &broadcastErr)
+		assert.True(t, broadcastErr.Retryable, "the run is retried, which builds the batch again")
+		assert.Empty(t, h.entries, "nothing of the refused batch was queued")
+		assert.Equal(t, int64(3), h.positions[poolScope], "the other writer's turns are the only ones taken")
+
+		// Built again, it starts after the other writer's turns: no turn is taken twice
+		_, _, err = h.sendBatch(sender, recipients, "tpl-a")
+		require.NoError(t, err)
+		assert.Equal(t, [][]domain.SenderPoolMove{{{Scope: poolScope, From: 3, By: 10}}}, h.moves)
+		assert.Equal(t, int64(13), h.positions[poolScope])
+		assert.Equal(t, "sender-second", h.entries[0].Payload.SenderID, "turn 3 is the second sender's")
 	})
 }
 
@@ -393,7 +542,7 @@ func TestQueueSenderPool_Random(t *testing.T) {
 	counts := h.fromCounts()
 	assert.InDelta(t, 0.40, float64(counts["two@example.com"])/recipients, 0.02)
 	assert.InDelta(t, 0.60, float64(counts["second@example.com"])/recipients, 0.02)
-	assert.Zero(t, h.reads+len(h.advances), "a random pool keeps no position")
+	assert.Zero(t, h.stateCalls(), "a random pool keeps no position")
 	assert.Empty(t, h.positions)
 }
 
@@ -453,7 +602,7 @@ func TestQueueSenderPool_Sticky(t *testing.T) {
 	t.Run("the split follows the weights and no position is kept", func(t *testing.T) {
 		counts := first.fromCounts()
 		assert.InDelta(t, 0.40, float64(counts["two@example.com"])/1000, 0.045)
-		assert.Zero(t, first.reads+len(first.advances))
+		assert.Zero(t, first.stateCalls())
 	})
 
 	t.Run("a player's address is matched whatever its case", func(t *testing.T) {
@@ -538,7 +687,7 @@ func TestQueueSenderPool_SendersThatCannotSend(t *testing.T) {
 		assert.True(t, sawGone, "the fixture does put players on the sender that is then lost")
 	})
 
-	t.Run("with no sender left the variation sends as it would without a pool, and says so once", func(t *testing.T) {
+	t.Run("with no sender left the template's sender sends, not the override the pool replaced, and it is said once", func(t *testing.T) {
 		h := newPoolHarness(t, domain.BroadcastVariation{
 			VariationName: "A", TemplateID: "tpl-a", SenderID: "sender-three",
 			SenderPool: poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50)),
@@ -549,12 +698,12 @@ func TestQueueSenderPool_SendersThatCannotSend(t *testing.T) {
 		_, _, err = h.sendBatch(sender, recipientsOf("user", 20, 40), "tpl-a")
 		require.NoError(t, err)
 
-		assert.Equal(t, map[string]int{"three@example.com": 40}, h.fromCounts(), "the variation's own sender override")
-		assert.Zero(t, h.reads+len(h.advances), "no turn was taken from a pool that cannot send")
+		assert.Equal(t, map[string]int{"default@example.com": 40}, h.fromCounts(), "the template's sender: a stale override behind a pool is not used")
+		assert.Zero(t, h.stateCalls(), "no turn was taken from a pool that cannot send")
 
 		empty := 0
 		for _, warning := range h.log.recorded() {
-			if warning.message == "No sender of the sender pool can send marketing email, sending with the variation's own sender" {
+			if warning.message == "No sender of the sender pool can send marketing email, sending with the template's sender" {
 				empty++
 			}
 		}
@@ -579,7 +728,7 @@ func TestQueueSenderPool_SendersThatCannotSend(t *testing.T) {
 		_, _, err := h.sendBatch(h.newSender(), recipientsOf("user", 0, 25), "tpl-a")
 		require.NoError(t, err)
 		assert.Equal(t, map[string]int{"third@example.com": 25}, h.fromCounts())
-		assert.Zero(t, h.reads+len(h.advances))
+		assert.Zero(t, h.stateCalls())
 	})
 }
 
@@ -612,7 +761,7 @@ func TestQueueSenderPool_PrecedenceAndNoPool(t *testing.T) {
 			}
 			assert.Equal(t, "integration-1", queued.IntegrationID)
 		}
-		assert.Zero(t, h.reads+len(h.advances))
+		assert.Zero(t, h.stateCalls())
 		assert.Empty(t, h.positions)
 	})
 
@@ -669,14 +818,9 @@ func TestCheckVariationSenders_WithAPool(t *testing.T) {
 	t.Run("a pool sender that is gone does not pause the broadcast: it is skipped at send", func(t *testing.T) {
 		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderPool: livePool}))
 	})
-	t.Run("a pool with no sender that can send falls back to the override, which is checked", func(t *testing.T) {
-		err := check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderID: "sender-removed-long-ago", SenderPool: deadPool})
-		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrBroadcastShouldPause)
-		assert.Contains(t, err.Error(), "sender-removed-long-ago")
-
-		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderID: "sender-two", SenderPool: deadPool}))
-		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderPool: deadPool}), "the template's sender")
+	t.Run("a pool with no sender that can send does not pause it either: the template's sender sends, and the override is not looked at", func(t *testing.T) {
+		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderID: "sender-removed-long-ago", SenderPool: deadPool}))
+		assert.NoError(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderPool: deadPool}))
 	})
 	t.Run("without a pool the override is checked as before", func(t *testing.T) {
 		assert.Error(t, check(domain.BroadcastVariation{TemplateID: "tpl-a", SenderID: "sender-removed-long-ago"}))

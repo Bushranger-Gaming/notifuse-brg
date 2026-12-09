@@ -207,9 +207,11 @@ func (s *BroadcastService) validateVariationSenders(ctx context.Context, workspa
 
 // variationSenderID returns the sender a send of the variation to email overrides its template's
 // sender with: the variation's own, or, when it has a sender pool, the one the pool picks for this
-// recipient (a sequential pool takes the next turn). It is the variation's own again when no sender
-// of the pool can send marketing email any more. A pool sender that cannot is skipped and the
-// weights of the others carry on in proportion.
+// recipient. The pool replaces the variation's own sender, so when no sender of the pool can send
+// marketing email any more the template's sender sends, as the broadcast would send it. A pool
+// sender that cannot is skipped and the weights of the others carry on in proportion. A sequential
+// pool takes the next turn of the test sends' own sequence (BroadcastTestSenderPoolScope): a test
+// send never moves the sequence the broadcast's recipients are spread by.
 func (s *BroadcastService) variationSenderID(ctx context.Context, workspaceID string, workspace *domain.Workspace, emailProvider *domain.EmailProvider, integrationID string, broadcast *domain.Broadcast, variation *domain.BroadcastVariation, email string) (string, error) {
 	if variation.SenderPool == nil {
 		return variation.SenderID, nil
@@ -229,11 +231,11 @@ func (s *BroadcastService) variationSenderID(ctx context.Context, workspaceID st
 			"broadcast_id": broadcast.ID,
 			"workspace_id": workspaceID,
 			"template_id":  variation.TemplateID,
-		}).Warn("No sender of the sender pool can send marketing email, sending with the variation's own sender")
-		return variation.SenderID, nil
+		}).Warn("No sender of the sender pool can send marketing email, sending with the template's sender")
+		return "", nil
 	}
 
-	scope := domain.BroadcastSenderPoolScope(broadcast.ID, variation.TemplateID)
+	scope := domain.BroadcastTestSenderPoolScope(broadcast.ID, variation.TemplateID)
 	picked, err := resolved.Choose(workspaceID, email, func() (int64, error) {
 		return s.emailQueueRepo.AdvanceSenderPoolPosition(ctx, workspaceID, scope, 1)
 	}, mrand.IntN)

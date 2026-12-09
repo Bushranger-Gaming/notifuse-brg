@@ -155,6 +155,20 @@ func (mr *MockEmailQueueRepositoryMockRecorder) Enqueue(arg0, arg1, arg2 interfa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Enqueue", reflect.TypeOf((*MockEmailQueueRepository)(nil).Enqueue), arg0, arg1, arg2)
 }
 
+// EnqueueAdvancingSenderPools mocks base method.
+func (m *MockEmailQueueRepository) EnqueueAdvancingSenderPools(arg0 context.Context, arg1 string, arg2 []*domain.EmailQueueEntry, arg3 []domain.SenderPoolMove) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EnqueueAdvancingSenderPools", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// EnqueueAdvancingSenderPools indicates an expected call of EnqueueAdvancingSenderPools.
+func (mr *MockEmailQueueRepositoryMockRecorder) EnqueueAdvancingSenderPools(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnqueueAdvancingSenderPools", reflect.TypeOf((*MockEmailQueueRepository)(nil).EnqueueAdvancingSenderPools), arg0, arg1, arg2, arg3)
+}
+
 // EnqueueTx mocks base method.
 func (m *MockEmailQueueRepository) EnqueueTx(arg0 context.Context, arg1 *sql.Tx, arg2 []*domain.EmailQueueEntry) error {
 	m.ctrl.T.Helper()

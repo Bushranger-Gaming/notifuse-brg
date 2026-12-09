@@ -103,6 +103,7 @@ func TestBroadcastService_VariationSenderPoolValidation(t *testing.T) {
 				d.repo.EXPECT().CreateBroadcast(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, b *domain.Broadcast) error {
 					require.Len(t, b.TestSettings.Variations, 1)
 					assert.Equal(t, tt.variation.SenderPool, b.TestSettings.Variations[0].SenderPool, "the pool is stored as sent")
+					assert.Equal(t, "", b.TestSettings.Variations[0].SenderID, "the override the pool replaced is not kept")
 					return nil
 				})
 			}
@@ -142,6 +143,7 @@ func TestBroadcastService_VariationSenderPoolValidation(t *testing.T) {
 				d.repo.EXPECT().UpdateBroadcast(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, b *domain.Broadcast) error {
 					require.Len(t, b.TestSettings.Variations, 1)
 					assert.Equal(t, tt.variation.SenderPool, b.TestSettings.Variations[0].SenderPool)
+					assert.Equal(t, "", b.TestSettings.Variations[0].SenderID, "the override the pool replaced is not kept")
 					return nil
 				})
 			}
@@ -184,7 +186,9 @@ func TestBroadcastService_SendToIndividual_SenderPool(t *testing.T) {
 		d.repo.EXPECT().GetBroadcast(ctx, req.WorkspaceID, req.BroadcastID).Return(b, nil)
 		d.contactRepo.EXPECT().GetContactByEmail(ctx, req.WorkspaceID, req.RecipientEmail).Return(nil, errors.New("not found")).AnyTimes()
 		if advance != nil {
-			d.emailQueueRepo.EXPECT().AdvanceSenderPoolPosition(ctx, "w1", "broadcast:b1:tplA", int64(1)).
+			// The test sends' own sequence: an advance of the broadcast's scope, "broadcast:b1:tplA", would be
+			// an unexpected call and fail the test
+			d.emailQueueRepo.EXPECT().AdvanceSenderPoolPosition(ctx, "w1", "broadcast-test:b1:tplA", int64(1)).
 				DoAndReturn(func(_ context.Context, _, scope string, _ int64) (int64, error) { return advance(scope) }).Times(1)
 		}
 
@@ -256,16 +260,14 @@ func TestBroadcastService_SendToIndividual_SenderPool(t *testing.T) {
 		assert.Equal(t, sent{from: "second@example.com", integration: "second", historyFrom: "second@example.com"}, got)
 	})
 
-	t.Run("with no sender left the variation's own sender sends, else the template's", func(t *testing.T) {
+	t.Run("with no sender left the template's sender sends, not the override the pool replaced", func(t *testing.T) {
 		pool := poolOf(domain.SenderPoolModeSequential, entry("sender-gone", 50), entry("sender-mailjet", 50))
 
-		own, err := send(t, domain.BroadcastVariation{VariationName: "A", TemplateID: "tplA", SenderID: "sender-second", SenderPool: pool}, poolTestWorkspace(), "to@example.com", nil)
-		require.NoError(t, err)
-		assert.Equal(t, sent{from: "second@example.com", integration: "second", historyFrom: "second@example.com"}, own)
-
-		template, err := send(t, domain.BroadcastVariation{VariationName: "A", TemplateID: "tplA", SenderPool: pool}, poolTestWorkspace(), "to@example.com", nil)
-		require.NoError(t, err)
-		assert.Equal(t, sent{from: "template@example.com", integration: "mkt", historyFrom: "template@example.com"}, template)
+		for _, override := range []string{"", "sender-second"} {
+			got, err := send(t, domain.BroadcastVariation{VariationName: "A", TemplateID: "tplA", SenderID: override, SenderPool: pool}, poolTestWorkspace(), "to@example.com", nil)
+			require.NoError(t, err)
+			assert.Equal(t, sent{from: "template@example.com", integration: "mkt", historyFrom: "template@example.com"}, got, "override %q", override)
+		}
 	})
 
 	t.Run("the pool takes precedence over the variation's own sender", func(t *testing.T) {
