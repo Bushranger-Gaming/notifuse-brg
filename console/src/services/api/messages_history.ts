@@ -241,3 +241,75 @@ export function getBroadcastLinkStats(
     `/api/messages.broadcastLinkStats?${queryParams.toString()}`
   )
 }
+
+/**
+ * One email step of a flow: the messages the flow sent with one template.
+ * message_history records no node id, so the template is the step. Name and
+ * subject are absent when that template version no longer exists.
+ */
+export interface AutomationStepStats {
+  template_id: string
+  template_name?: string
+  template_subject?: string
+  stats: MessageHistoryStatusSum
+}
+
+/**
+ * Response from the automation stats endpoint
+ */
+export interface AutomationStatsResult {
+  automation_id: string
+  stats: MessageHistoryStatusSum
+  steps: AutomationStepStats[]
+}
+
+/**
+ * Gets message statistics for a flow: totals over all its messages plus the same
+ * numbers per email step. Optional from/to (ISO 8601) restrict the sends counted.
+ */
+export function getAutomationStats(
+  workspaceId: string,
+  automationId: string,
+  from?: string,
+  to?: string
+): Promise<AutomationStatsResult> {
+  const queryParams = new URLSearchParams()
+  queryParams.append('workspace_id', workspaceId)
+  queryParams.append('automation_id', automationId)
+  if (from) queryParams.append('from', from)
+  if (to) queryParams.append('to', to)
+
+  return api.get<AutomationStatsResult>(`/api/messages.automationStats?${queryParams.toString()}`)
+}
+
+/**
+ * Response from the automation link stats endpoint
+ */
+export interface AutomationLinkStatsResult {
+  link_stats: LinkClickStats[]
+}
+
+/**
+ * Gets per-link click statistics for a flow.
+ * Pass templateId to scope the breakdown to a single email step (the template its
+ * messages were sent with); omit it for the whole flow. Optional from/to (ISO 8601)
+ * restrict the sends counted.
+ */
+export function getAutomationLinkStats(
+  workspaceId: string,
+  automationId: string,
+  templateId?: string,
+  from?: string,
+  to?: string
+): Promise<AutomationLinkStatsResult> {
+  const queryParams = new URLSearchParams()
+  queryParams.append('workspace_id', workspaceId)
+  queryParams.append('automation_id', automationId)
+  if (templateId) queryParams.append('template_id', templateId)
+  if (from) queryParams.append('from', from)
+  if (to) queryParams.append('to', to)
+
+  return api.get<AutomationLinkStatsResult>(
+    `/api/messages.automationLinkStats?${queryParams.toString()}`
+  )
+}

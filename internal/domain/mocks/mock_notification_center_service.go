@@ -50,6 +50,21 @@ func (mr *MockNotificationCenterServiceMockRecorder) GetContactPreferences(arg0,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetContactPreferences", reflect.TypeOf((*MockNotificationCenterService)(nil).GetContactPreferences), arg0, arg1, arg2, arg3)
 }
 
+// GetContactPreferencesForUnsubscribeToken mocks base method.
+func (m *MockNotificationCenterService) GetContactPreferencesForUnsubscribeToken(arg0 context.Context, arg1, arg2, arg3, arg4 string) (*domain.ContactPreferencesResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetContactPreferencesForUnsubscribeToken", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(*domain.ContactPreferencesResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetContactPreferencesForUnsubscribeToken indicates an expected call of GetContactPreferencesForUnsubscribeToken.
+func (mr *MockNotificationCenterServiceMockRecorder) GetContactPreferencesForUnsubscribeToken(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetContactPreferencesForUnsubscribeToken", reflect.TypeOf((*MockNotificationCenterService)(nil).GetContactPreferencesForUnsubscribeToken), arg0, arg1, arg2, arg3, arg4)
+}
+
 // UpdateContactPreferences mocks base method.
 func (m *MockNotificationCenterService) UpdateContactPreferences(arg0 context.Context, arg1 *domain.UpdateContactPreferencesRequest) error {
 	m.ctrl.T.Helper()

@@ -175,6 +175,25 @@ type MessageWindowLookup struct {
 	SentFrom string
 }
 
+// AutomationStepStats aggregates the messages one email step of an automation sent.
+// message_history records no node id (node executions live in their own table,
+// unlinked to messages), so the step is the template: each email step sends its
+// own template, and messages are grouped by template_id. Two steps that share a
+// template merge into one row.
+type AutomationStepStats struct {
+	TemplateID      string                 `json:"template_id"`
+	TemplateName    string                 `json:"template_name,omitempty"`    // from the templates table; empty when it no longer exists
+	TemplateSubject string                 `json:"template_subject,omitempty"` // subject of the version the messages were sent with; when message_history recorded no version (automation queue sends), the newest non-deleted version's
+	Stats           MessageHistoryStatusSum `json:"stats"`
+}
+
+// AutomationStatsResult is a flow's delivery statistics: the totals over all its
+// messages plus the same numbers per email step. Steps are ordered by first send.
+type AutomationStatsResult struct {
+	Totals MessageHistoryStatusSum `json:"totals"`
+	Steps  []AutomationStepStats   `json:"steps"`
+}
+
 // MessageHistoryRepository defines methods for message history persistence
 type MessageHistoryRepository interface {
 	// Create adds a new message history record
@@ -217,6 +236,17 @@ type MessageHistoryRepository interface {
 	// When templateID is non-empty, only clicks on messages sent with that template
 	// (i.e. that A/B variation) are counted; empty templateID covers the whole broadcast.
 	GetBroadcastLinkStats(ctx context.Context, workspaceID, broadcastID, templateID string) ([]LinkClickStats, error)
+
+	// GetAutomationStats retrieves message statistics for an automation: totals over
+	// all its messages plus a breakdown per email step (template). from/to, when set,
+	// restrict the rows to sends in that sent_at range.
+	GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*AutomationStatsResult, error)
+
+	// GetAutomationLinkStats retrieves per-URL click statistics for an automation.
+	// When templateID is non-empty, only clicks on messages sent with that template
+	// (i.e. that email step) are counted; empty templateID covers the whole flow.
+	// from/to restrict the rows to sends in that sent_at range.
+	GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]LinkClickStats, error)
 
 	// WasSentForList reports whether message messageID was sent to email for listID: by
 	// the list stored on the message, or, for an older automation message stored without
@@ -277,6 +307,16 @@ type MessageHistoryService interface {
 	// When templateID is non-empty, only clicks on messages sent with that template
 	// (i.e. that A/B variation) are counted; empty templateID covers the whole broadcast.
 	GetBroadcastLinkStats(ctx context.Context, workspaceID, broadcastID, templateID string) ([]LinkClickStats, error)
+
+	// GetAutomationStats retrieves message statistics for an automation: totals over
+	// all its messages plus a breakdown per email step (template). from/to, when set,
+	// restrict the rows to sends in that sent_at range.
+	GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*AutomationStatsResult, error)
+
+	// GetAutomationLinkStats retrieves per-URL click statistics for an automation.
+	// When templateID is non-empty, only clicks on messages sent with that template
+	// (i.e. that email step) are counted; empty templateID covers the whole flow.
+	GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]LinkClickStats, error)
 }
 
 // MessageListParams contains parameters for listing messages with pagination and filtering

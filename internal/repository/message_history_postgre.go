@@ -1353,6 +1353,223 @@ func (r *MessageHistoryRepository) GetBroadcastLinkStats(ctx context.Context, wo
 	return stats, nil
 }
 
+// automationStepSelect is the per-template projection of GetAutomationStats: the same
+// status sums GetBroadcastStats counts, grouped by the template each message was sent
+// with (message_history records no node id, so the template is the email step).
+const automationStepSelect = `
+	SUM(CASE WHEN sent_at IS NOT NULL AND failed_at IS NULL THEN 1 ELSE 0 END) as total_sent,
+	SUM(CASE WHEN delivered_at IS NOT NULL THEN 1 ELSE 0 END) as total_delivered,
+	SUM(CASE WHEN failed_at IS NOT NULL THEN 1 ELSE 0 END) as total_failed,
+	SUM(CASE WHEN opened_at IS NOT NULL THEN 1 ELSE 0 END) as total_opened,
+	SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) as total_clicked,
+	SUM(CASE WHEN bounced_at IS NOT NULL THEN 1 ELSE 0 END) as total_bounced,
+	SUM(CASE WHEN complained_at IS NOT NULL THEN 1 ELSE 0 END) as total_complained,
+	SUM(CASE WHEN unsubscribed_at IS NOT NULL THEN 1 ELSE 0 END) as total_unsubscribed,
+	SUM(CASE WHEN sent_at IS NOT NULL AND failed_at IS NULL AND opens_tracked IS NOT FALSE THEN 1 ELSE 0 END) as total_opens_tracked,
+	SUM(CASE WHEN sent_at IS NOT NULL AND failed_at IS NULL AND clicks_tracked IS NOT FALSE THEN 1 ELSE 0 END) as total_clicks_tracked`
+
+// statusSumFromNulls converts the ten SUM columns automationStepSelect produces (in
+// scan order) into a MessageHistoryStatusSum. NULL sums (no rows in the group) read
+// as 0, the same reading GetBroadcastStats gives them.
+func statusSumFromNulls(sums [10]sql.NullInt64) domain.MessageHistoryStatusSum {
+	stats := domain.MessageHistoryStatusSum{}
+	if sums[0].Valid {
+		stats.TotalSent = int(sums[0].Int64)
+	}
+	if sums[1].Valid {
+		stats.TotalDelivered = int(sums[1].Int64)
+	}
+	if sums[2].Valid {
+		stats.TotalFailed = int(sums[2].Int64)
+	}
+	if sums[3].Valid {
+		stats.TotalOpened = int(sums[3].Int64)
+	}
+	if sums[4].Valid {
+		stats.TotalClicked = int(sums[4].Int64)
+	}
+	if sums[5].Valid {
+		stats.TotalBounced = int(sums[5].Int64)
+	}
+	if sums[6].Valid {
+		stats.TotalComplained = int(sums[6].Int64)
+	}
+	if sums[7].Valid {
+		stats.TotalUnsubscribed = int(sums[7].Int64)
+	}
+	stats.TotalOpensTracked = int(sums[8].Int64)
+	stats.TotalClicksTracked = int(sums[9].Int64)
+	return stats
+}
+
+// GetAutomationStats retrieves message statistics for an automation, per email step
+// (template) and in total. The totals are summed from the step rows in Go: the groups
+// partition exactly the rows the broadcast totals query would aggregate, so the two
+// agree by construction.
+func (r *MessageHistoryRepository) GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*domain.AutomationStatsResult, error) {
+	// codecov:ignore:start
+	ctx, span := tracing.StartServiceSpan(ctx, "MessageHistoryRepository", "GetAutomationStats")
+	defer tracing.EndSpan(span, nil)
+	tracing.AddAttribute(ctx, "workspaceID", workspaceID)
+	tracing.AddAttribute(ctx, "automationID", automationID)
+	// codecov:ignore:end
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	// The templates join resolves the version each message was sent with. A recorded
+	// template_version > 0 is exact; but automation queue entries carry no template
+	// version and the worker writes 0, so version 0 (or NULL) resolves to the
+	// template's newest non-deleted version. LEFT JOIN, because a deleted template's
+	// steps still happened — they keep their template_id and lose their name and
+	// subject (no non-deleted version means the subquery is NULL and nothing joins).
+	// Steps stay grouped by template_id alone, so one template is one row whatever
+	// mix of versions its messages recorded. Steps are ordered by first send, which
+	// is the order the flow sends them in; a step with only unsent attempts has a
+	// NULL first send and sorts last.
+	query := `
+		SELECT
+			mh.template_id,
+			MAX(t.name),
+			MAX(t.email->>'subject'),` + automationStepSelect + `
+		FROM message_history mh
+		LEFT JOIN templates t ON t.id = mh.template_id
+			AND t.version = CASE
+				WHEN COALESCE(mh.template_version, 0) > 0 THEN mh.template_version
+				ELSE (
+					SELECT MAX(v.version) FROM templates v
+					WHERE v.id = mh.template_id AND v.deleted_at IS NULL
+				)
+			END
+		WHERE mh.automation_id = $1
+		  AND ($2::timestamptz IS NULL OR mh.sent_at >= $2)
+		  AND ($3::timestamptz IS NULL OR mh.sent_at <= $3)
+		GROUP BY mh.template_id
+		ORDER BY MIN(mh.sent_at) ASC, mh.template_id
+	`
+
+	rows, err := workspaceDB.QueryContext(ctx, query, automationID, from, to)
+	if err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to get automation stats: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	result := &domain.AutomationStatsResult{Steps: make([]domain.AutomationStepStats, 0)}
+	for rows.Next() {
+		var step domain.AutomationStepStats
+		var name, subject sql.NullString
+		var sums [10]sql.NullInt64
+		if err := rows.Scan(&step.TemplateID, &name, &subject,
+			&sums[0], &sums[1], &sums[2], &sums[3], &sums[4],
+			&sums[5], &sums[6], &sums[7], &sums[8], &sums[9],
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan automation stats: %w", err)
+		}
+		if name.Valid {
+			step.TemplateName = name.String
+		}
+		if subject.Valid {
+			step.TemplateSubject = subject.String
+		}
+		step.Stats = statusSumFromNulls(sums)
+
+		result.Steps = append(result.Steps, step)
+		result.Totals.TotalSent += step.Stats.TotalSent
+		result.Totals.TotalDelivered += step.Stats.TotalDelivered
+		result.Totals.TotalFailed += step.Stats.TotalFailed
+		result.Totals.TotalOpened += step.Stats.TotalOpened
+		result.Totals.TotalClicked += step.Stats.TotalClicked
+		result.Totals.TotalBounced += step.Stats.TotalBounced
+		result.Totals.TotalComplained += step.Stats.TotalComplained
+		result.Totals.TotalUnsubscribed += step.Stats.TotalUnsubscribed
+		result.Totals.TotalOpensTracked += step.Stats.TotalOpensTracked
+		result.Totals.TotalClicksTracked += step.Stats.TotalClicksTracked
+	}
+
+	if err := rows.Err(); err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to iterate automation stats: %w", err)
+	}
+
+	return result, nil
+}
+
+// GetAutomationLinkStats retrieves per-URL click statistics for an automation, the
+// same aggregation GetBroadcastLinkStats runs for a broadcast.
+func (r *MessageHistoryRepository) GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]domain.LinkClickStats, error) {
+	// codecov:ignore:start
+	ctx, span := tracing.StartServiceSpan(ctx, "MessageHistoryRepository", "GetAutomationLinkStats")
+	defer tracing.EndSpan(span, nil)
+	tracing.AddAttribute(ctx, "workspaceID", workspaceID)
+	tracing.AddAttribute(ctx, "automationID", automationID)
+	// codecov:ignore:end
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	// The jsonb_typeof guards are mandatory for the same reason as in
+	// GetBroadcastLinkStats: 'null'::jsonb or non-object values would make SUM
+	// return SQL NULL and fail the whole Scan.
+	query := `
+		SELECT e.key AS url,
+		       COALESCE(SUM((e.value->>'count')::int), 0) AS total_clicks,
+		       COUNT(*) AS unique_clicks
+		FROM message_history
+		CROSS JOIN LATERAL jsonb_each(clicked_links) AS e(key, value)
+		WHERE automation_id = $1
+		  AND ($2 = '' OR template_id = $2)
+		  AND ($3::timestamptz IS NULL OR sent_at >= $3)
+		  AND ($4::timestamptz IS NULL OR sent_at <= $4)
+		  AND jsonb_typeof(clicked_links) = 'object'
+		  AND jsonb_typeof(e.value) = 'object'
+		GROUP BY e.key
+		ORDER BY unique_clicks DESC, total_clicks DESC, e.key
+		LIMIT 200
+	`
+
+	rows, err := workspaceDB.QueryContext(ctx, query, automationID, templateID, from, to)
+	if err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to get automation link stats: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	stats := make([]domain.LinkClickStats, 0)
+	for rows.Next() {
+		var stat domain.LinkClickStats
+		if err := rows.Scan(&stat.URL, &stat.TotalClicks, &stat.UniqueClicks); err != nil {
+			return nil, fmt.Errorf("failed to scan automation link stats: %w", err)
+		}
+		stats = append(stats, stat)
+	}
+
+	if err := rows.Err(); err != nil {
+		// codecov:ignore:start
+		tracing.MarkSpanError(ctx, err)
+		// codecov:ignore:end
+		return nil, fmt.Errorf("failed to iterate automation link stats: %w", err)
+	}
+
+	return stats, nil
+}
+
 // redactedContactEmail replaces the address on the messages of an erased contact
 const redactedContactEmail = "DELETED_EMAIL"
 
