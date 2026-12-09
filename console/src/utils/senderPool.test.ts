@@ -6,6 +6,8 @@ import {
   describeSenderPoolIssue,
   evenWeights,
   flattenSenderOptions,
+  formatWeight,
+  parseWeight,
   removePoolSender,
   senderPoolIssues,
   senderPoolTotal,
@@ -203,5 +205,32 @@ describe('sender options', () => {
 
   it('keeps a flat list flat', () => {
     expect(withoutSenderOptions(flat, new Set(['a']))).toEqual([{ value: 'b', label: 'B' }])
+  })
+})
+
+describe('weight input text', () => {
+  it('shows a weight with its percent sign', () => {
+    expect(formatWeight(40)).toBe('40%')
+    expect(formatWeight('7')).toBe('7%')
+  })
+
+  it('shows nothing, not "undefined%", for a box with no number in it', () => {
+    expect(formatWeight(undefined)).toBe('')
+    expect(formatWeight(null)).toBe('')
+    expect(formatWeight('')).toBe('')
+  })
+
+  it('reads the number typed, with or without the percent sign', () => {
+    expect(parseWeight('40%')).toBe(40)
+    expect(parseWeight('40')).toBe(40)
+    expect(parseWeight('100%')).toBe(100)
+  })
+
+  it('reads a box with no number in it as 0, a weight the shape check refuses, never NaN', () => {
+    for (const text of [undefined, '', '%', 'abc', '-', ' ']) {
+      const parsed = parseWeight(text)
+      expect(Number.isNaN(parsed), JSON.stringify(text)).toBe(false)
+      expect(parsed, JSON.stringify(text)).toBe(0)
+    }
   })
 })

@@ -485,6 +485,40 @@ describe('EmailConfigForm sender pool', () => {
     })
   })
 
+  // The pool takes precedence over a sender stored behind it: changing the integration does not
+  // bring that sender back, even where the integration lists it
+  it('drops a sender stored behind a pool when the integration changes, though the integration lists it', async () => {
+    const stored = pool('sequential', [
+      ['sender-hello', 50],
+      ['sender-news', 50]
+    ])
+    const onChange = renderForm({ template_id: 'tmpl1', sender_id: 'sender-news', sender_pool: stored })
+
+    await choose('Email Integration', 'Marketing')
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      integration_id: 'int-marketing',
+      sender_pool: stored
+    })
+    expect('sender_id' in lastConfig(onChange)).toBe(false)
+  })
+
+  it('does not give back a sender stored behind a pool when the user goes back to one sender', async () => {
+    const onChange = renderStateful({
+      template_id: 'tmpl1',
+      sender_id: 'sender-ops',
+      sender_pool: pool('random', [
+        ['sender-hello', 50],
+        ['sender-news', 50]
+      ])
+    })
+
+    await userEvent.click(screen.getByRole('radio', { name: 'One sender' }))
+
+    expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1' })
+  })
+
   it('keeps the pool as it is when the new integration lists all its senders', async () => {
     const stored = pool('sequential', [
       ['sender-hello', 20],

@@ -61,7 +61,8 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
     const { integration_id, sender_id, sender_pool, ...rest } = config
     void integration_id
     const next: EmailNodeConfig = { ...rest }
-    if (sender_id && senderStays(sender_id)) next.sender_id = sender_id
+    // A pool takes precedence over a sender stored behind it, which is dropped with it
+    if (sender_id && !sender_pool && senderStays(sender_id)) next.sender_id = sender_id
     if (sender_pool) {
       const kept = sender_pool.senders.filter((member) => senderStays(member.sender_id))
       const weights = evenWeights(kept.length)

@@ -864,11 +864,11 @@ msgstr "Afegir un peu de foto..."
 msgid "Add a filter"
 msgstr "Afegir un filtre"
 
-#: src/components/senders/SenderControl.tsx:178
+#: src/components/senders/SenderControl.tsx:182
 msgid "Add a sender to the pool"
 msgstr "Afegeix un remitent al grup"
 
-#: src/components/senders/SenderControl.tsx:179
+#: src/components/senders/SenderControl.tsx:183
 msgid "Add a sender..."
 msgstr "Afegeix un remitent..."
 
@@ -5417,7 +5417,7 @@ msgstr "Seguiment de clics"
 msgid "Email field mapping is required"
 msgstr "L'assignació del camp de correu és obligatòria"
 
-#: src/components/automations/config/EmailConfigForm.tsx:153
+#: src/components/automations/config/EmailConfigForm.tsx:154
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "Integració de correu"
@@ -5501,7 +5501,7 @@ msgstr "Assumpte del correu"
 msgid "Email subject ({0})"
 msgstr "Assumpte del correu ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:138
+#: src/components/automations/config/EmailConfigForm.tsx:139
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:317
 msgid "Email Template"
 msgstr "Plantilla de correu"
@@ -10042,7 +10042,7 @@ msgstr "Una vegada per contacte"
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "Un sol endpoint, però és tot l'assistent: /api/llm.chat transmet a través de la integració de proveïdor pròpia de l'espai de treball, amb la facturació pròpia de l'espai de treball. Quan hi ha configurada una integració de Firecrawl, també permet que l'assistent executi les eines de scraping i cerca des del servidor, de manera que aquesta concessió arriba a la web oberta amb les vostres credencials."
 
-#: src/components/senders/SenderControl.tsx:226
+#: src/components/senders/SenderControl.tsx:230
 msgid "One sender"
 msgstr "Un remitent"
 
@@ -10318,11 +10318,11 @@ msgstr "Línia superior"
 msgid "Override the default sender name for this test email"
 msgstr "Anul·lar el nom de remitent per defecte per a aquest correu de prova"
 
-#: src/components/automations/config/EmailConfigForm.tsx:168
+#: src/components/automations/config/EmailConfigForm.tsx:169
 msgid "Override the sender of the template for this node"
 msgstr "Substituir el remitent de la plantilla per a aquest node"
 
-#: src/components/automations/config/EmailConfigForm.tsx:154
+#: src/components/automations/config/EmailConfigForm.tsx:155
 msgid "Override the workspace default email provider for this node"
 msgstr "Substituir el proveïdor de correu predeterminat de l'espai de treball per a aquest node"
 
@@ -10873,7 +10873,7 @@ msgstr "Seleccioneu o introduïu un model"
 msgid "Please upload a CSV file with email addresses"
 msgstr "Si us plau, pugeu un fitxer CSV amb adreces de correu"
 
-#: src/components/senders/SenderControl.tsx:121
+#: src/components/senders/SenderControl.tsx:125
 msgid "Pool mode"
 msgstr "Mode del grup"
 
@@ -11249,11 +11249,11 @@ msgstr "Enviar"
 msgid "Queued emails will not be sent. In-flight sends will complete."
 msgstr "Els correus en cua no s'enviaran. Els enviaments en curs es completaran."
 
-#: src/components/senders/SenderControl.tsx:95
+#: src/components/senders/SenderControl.tsx:99
 msgid "Random"
 msgstr "Aleatori"
 
-#: src/components/senders/SenderControl.tsx:100
+#: src/components/senders/SenderControl.tsx:104
 msgid "Random - picks at random in proportion to the weights"
 msgstr "Aleatori - tria a l'atzar en proporció als pesos"
 
@@ -11685,7 +11685,7 @@ msgstr "Recarregar la darrera"
 msgid "Remove"
 msgstr "Treure"
 
-#: src/components/senders/SenderControl.tsx:164
+#: src/components/senders/SenderControl.tsx:168
 msgid "Remove {label} from the pool"
 msgstr "Treu {label} del grup"
 
@@ -12662,7 +12662,7 @@ msgstr "Seleccionar dimensió"
 msgid "Select email template"
 msgstr "Seleccionar plantilla de correu"
 
-#: src/components/automations/config/EmailConfigForm.tsx:146
+#: src/components/automations/config/EmailConfigForm.tsx:147
 msgid "Select email template..."
 msgstr "Seleccionar plantilla de correu..."
 
@@ -12762,7 +12762,7 @@ msgstr "Seleccionar plantilla"
 msgid "Select Template"
 msgstr "Seleccionar plantilla"
 
-#: src/components/automations/config/EmailConfigForm.tsx:140
+#: src/components/automations/config/EmailConfigForm.tsx:141
 msgid "Select the email template to send"
 msgstr "Seleccioneu la plantilla de correu per enviar"
 
@@ -12919,9 +12919,9 @@ msgid "Send transactional notifications using SMTP bridge. Perfect for integrati
 msgstr "Envieu notificacions transaccionals mitjançant relay SMTP. Perfecte per integrar amb sistemes de correu existents o aplicacions que suporten SMTP."
 
 #: src/components/automations/AutomationsTable.tsx:337
-#: src/components/automations/config/EmailConfigForm.tsx:167
+#: src/components/automations/config/EmailConfigForm.tsx:168
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1026
-#: src/components/senders/SenderControl.tsx:235
+#: src/components/senders/SenderControl.tsx:239
 #: src/components/templates/CreateTemplateDrawer.tsx:987
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1803
@@ -12939,7 +12939,7 @@ msgstr "Remitent {0}"
 msgid "Sender Name"
 msgstr "Nom del remitent"
 
-#: src/components/senders/SenderControl.tsx:227
+#: src/components/senders/SenderControl.tsx:231
 msgid "Sender pool"
 msgstr "Grup de remitents"
 
@@ -13015,11 +13015,11 @@ msgstr "Títol SEO per als motors de cerca (recomanat: 50-60 caràcters)"
 msgid "Separate sides"
 msgstr "Separar costats"
 
-#: src/components/senders/SenderControl.tsx:94
+#: src/components/senders/SenderControl.tsx:98
 msgid "Sequential"
 msgstr "Seqüencial"
 
-#: src/components/senders/SenderControl.tsx:99
+#: src/components/senders/SenderControl.tsx:103
 msgid "Sequential - takes turns in proportion to the weights"
 msgstr "Seqüencial - s'alternen en proporció als pesos"
 
@@ -13599,7 +13599,7 @@ msgstr "Clau API de SparkPost"
 msgid "Split"
 msgstr "Dividir"
 
-#: src/components/senders/SenderControl.tsx:203
+#: src/components/senders/SenderControl.tsx:207
 msgid "Split evenly"
 msgstr "Divideix uniformement"
 
@@ -13722,11 +13722,11 @@ msgstr "estat canviat"
 msgid "Status unknown"
 msgstr "Estat desconegut"
 
-#: src/components/senders/SenderControl.tsx:96
+#: src/components/senders/SenderControl.tsx:100
 msgid "Sticky per player"
 msgstr "Fix per jugador"
 
-#: src/components/senders/SenderControl.tsx:101
+#: src/components/senders/SenderControl.tsx:105
 msgid "Sticky per player - each player always gets the same sender; best for reputation"
 msgstr "Fix per jugador - cada jugador rep sempre el mateix remitent; el millor per a la reputació"
 
@@ -14133,7 +14133,7 @@ msgstr "Nom de la plantilla"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "El nom de la plantilla ha de tenir com a màxim {TEMPLATE_NAME_MAX_LENGTH} caràcters"
 
-#: src/components/automations/config/EmailConfigForm.tsx:117
+#: src/components/automations/config/EmailConfigForm.tsx:118
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:205
 msgid "Template sender"
 msgstr "Remitent de la plantilla"
@@ -15295,11 +15295,11 @@ msgstr "Contactes totals"
 msgid "Total Value"
 msgstr "Valor total"
 
-#: src/components/senders/SenderControl.tsx:194
+#: src/components/senders/SenderControl.tsx:198
 msgid "Total: {total}%"
 msgstr "Total: {total}%"
 
-#: src/components/senders/SenderControl.tsx:191
+#: src/components/senders/SenderControl.tsx:195
 msgid "Total: {total}%. The weights must add up to 100%."
 msgstr "Total: {total}%. Els pesos han de sumar 100%."
 
@@ -15858,7 +15858,7 @@ msgstr "Utilitzar aquest tema"
 msgid "Use TLS"
 msgstr "Utilitzar TLS"
 
-#: src/components/automations/config/EmailConfigForm.tsx:161
+#: src/components/automations/config/EmailConfigForm.tsx:162
 msgid "Use workspace default"
 msgstr "Utilitzar el valor predeterminat de l'espai de treball"
 
@@ -16301,7 +16301,7 @@ msgstr "Setmanal"
 msgid "Weight"
 msgstr "Pes"
 
-#: src/components/senders/SenderControl.tsx:149
+#: src/components/senders/SenderControl.tsx:153
 msgid "Weight of {label}"
 msgstr "Pes de {label}"
 

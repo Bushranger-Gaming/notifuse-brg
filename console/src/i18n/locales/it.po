@@ -864,11 +864,11 @@ msgstr "Aggiungi una didascalia..."
 msgid "Add a filter"
 msgstr "Aggiungi un filtro"
 
-#: src/components/senders/SenderControl.tsx:178
+#: src/components/senders/SenderControl.tsx:182
 msgid "Add a sender to the pool"
 msgstr "Aggiungi un mittente al pool"
 
-#: src/components/senders/SenderControl.tsx:179
+#: src/components/senders/SenderControl.tsx:183
 msgid "Add a sender..."
 msgstr "Aggiungi un mittente..."
 
@@ -5417,7 +5417,7 @@ msgstr "Tracciamento dei clic"
 msgid "Email field mapping is required"
 msgstr "Mappatura campo email richiesta"
 
-#: src/components/automations/config/EmailConfigForm.tsx:153
+#: src/components/automations/config/EmailConfigForm.tsx:154
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "Integrazione email"
@@ -5501,7 +5501,7 @@ msgstr "Subject email"
 msgid "Email subject ({0})"
 msgstr "Oggetto email ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:138
+#: src/components/automations/config/EmailConfigForm.tsx:139
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:317
 msgid "Email Template"
 msgstr "Template email"
@@ -10042,7 +10042,7 @@ msgstr "Una volta per contatto"
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "Un solo endpoint, ma è l'intero assistente: /api/llm.chat trasmette in streaming attraverso l'integrazione del provider configurata nel workspace, sulla fatturazione del workspace stesso. Quando è configurata un'integrazione Firecrawl, permette inoltre all'assistente di eseguire dal server gli strumenti di scraping e di ricerca, quindi questa concessione raggiunge il web aperto tramite le tue credenziali."
 
-#: src/components/senders/SenderControl.tsx:226
+#: src/components/senders/SenderControl.tsx:230
 msgid "One sender"
 msgstr "Un mittente"
 
@@ -10318,11 +10318,11 @@ msgstr "Sopralineato"
 msgid "Override the default sender name for this test email"
 msgstr "Sostituisci il nome mittente predefinito per questa email di test"
 
-#: src/components/automations/config/EmailConfigForm.tsx:168
+#: src/components/automations/config/EmailConfigForm.tsx:169
 msgid "Override the sender of the template for this node"
 msgstr "Sovrascrivi il mittente del template per questo nodo"
 
-#: src/components/automations/config/EmailConfigForm.tsx:154
+#: src/components/automations/config/EmailConfigForm.tsx:155
 msgid "Override the workspace default email provider for this node"
 msgstr "Sovrascrivi il provider email predefinito del workspace per questo nodo"
 
@@ -10873,7 +10873,7 @@ msgstr "Seleziona o inserisci un modello"
 msgid "Please upload a CSV file with email addresses"
 msgstr "Carica un file CSV con indirizzi email"
 
-#: src/components/senders/SenderControl.tsx:121
+#: src/components/senders/SenderControl.tsx:125
 msgid "Pool mode"
 msgstr "Modalità del pool"
 
@@ -11249,11 +11249,11 @@ msgstr "Push"
 msgid "Queued emails will not be sent. In-flight sends will complete."
 msgstr "Le email in coda non verranno inviate. Gli invii già in corso verranno completati."
 
-#: src/components/senders/SenderControl.tsx:95
+#: src/components/senders/SenderControl.tsx:99
 msgid "Random"
 msgstr "Casuale"
 
-#: src/components/senders/SenderControl.tsx:100
+#: src/components/senders/SenderControl.tsx:104
 msgid "Random - picks at random in proportion to the weights"
 msgstr "Casuale - sceglie a caso in proporzione ai pesi"
 
@@ -11685,7 +11685,7 @@ msgstr "Ricarica l'ultima versione"
 msgid "Remove"
 msgstr "Rimuovi"
 
-#: src/components/senders/SenderControl.tsx:164
+#: src/components/senders/SenderControl.tsx:168
 msgid "Remove {label} from the pool"
 msgstr "Rimuovi {label} dal pool"
 
@@ -12662,7 +12662,7 @@ msgstr "Seleziona dimensione"
 msgid "Select email template"
 msgstr "Seleziona template email"
 
-#: src/components/automations/config/EmailConfigForm.tsx:146
+#: src/components/automations/config/EmailConfigForm.tsx:147
 msgid "Select email template..."
 msgstr "Seleziona template email..."
 
@@ -12762,7 +12762,7 @@ msgstr "Seleziona template"
 msgid "Select Template"
 msgstr "Seleziona template"
 
-#: src/components/automations/config/EmailConfigForm.tsx:140
+#: src/components/automations/config/EmailConfigForm.tsx:141
 msgid "Select the email template to send"
 msgstr "Seleziona il template email da inviare"
 
@@ -12919,9 +12919,9 @@ msgid "Send transactional notifications using SMTP bridge. Perfect for integrati
 msgstr "Invia notifiche transazionali utilizzando relay SMTP. Perfetto per l'integrazione con sistemi email esistenti o applicazioni che supportano SMTP."
 
 #: src/components/automations/AutomationsTable.tsx:337
-#: src/components/automations/config/EmailConfigForm.tsx:167
+#: src/components/automations/config/EmailConfigForm.tsx:168
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1026
-#: src/components/senders/SenderControl.tsx:235
+#: src/components/senders/SenderControl.tsx:239
 #: src/components/templates/CreateTemplateDrawer.tsx:987
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1803
@@ -12939,7 +12939,7 @@ msgstr "Mittente {0}"
 msgid "Sender Name"
 msgstr "Nome mittente"
 
-#: src/components/senders/SenderControl.tsx:227
+#: src/components/senders/SenderControl.tsx:231
 msgid "Sender pool"
 msgstr "Pool di mittenti"
 
@@ -13015,11 +13015,11 @@ msgstr "Titolo SEO per motori ricerca (consigliato: 50-60 caratteri)"
 msgid "Separate sides"
 msgstr "Lati separati"
 
-#: src/components/senders/SenderControl.tsx:94
+#: src/components/senders/SenderControl.tsx:98
 msgid "Sequential"
 msgstr "Sequenziale"
 
-#: src/components/senders/SenderControl.tsx:99
+#: src/components/senders/SenderControl.tsx:103
 msgid "Sequential - takes turns in proportion to the weights"
 msgstr "Sequenziale - a turno, in proporzione ai pesi"
 
@@ -13599,7 +13599,7 @@ msgstr "Chiave API SparkPost"
 msgid "Split"
 msgstr "Dividi"
 
-#: src/components/senders/SenderControl.tsx:203
+#: src/components/senders/SenderControl.tsx:207
 msgid "Split evenly"
 msgstr "Dividi in parti uguali"
 
@@ -13722,11 +13722,11 @@ msgstr "stato modificato"
 msgid "Status unknown"
 msgstr "Stato sconosciuto"
 
-#: src/components/senders/SenderControl.tsx:96
+#: src/components/senders/SenderControl.tsx:100
 msgid "Sticky per player"
 msgstr "Fisso per giocatore"
 
-#: src/components/senders/SenderControl.tsx:101
+#: src/components/senders/SenderControl.tsx:105
 msgid "Sticky per player - each player always gets the same sender; best for reputation"
 msgstr "Fisso per giocatore - ogni giocatore riceve sempre lo stesso mittente; ideale per la reputazione"
 
@@ -14133,7 +14133,7 @@ msgstr "Nome template"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "Il nome del template deve essere di al massimo {TEMPLATE_NAME_MAX_LENGTH} caratteri"
 
-#: src/components/automations/config/EmailConfigForm.tsx:117
+#: src/components/automations/config/EmailConfigForm.tsx:118
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:205
 msgid "Template sender"
 msgstr "Mittente del template"
@@ -15295,11 +15295,11 @@ msgstr "Contatti totali"
 msgid "Total Value"
 msgstr "Valore totale"
 
-#: src/components/senders/SenderControl.tsx:194
+#: src/components/senders/SenderControl.tsx:198
 msgid "Total: {total}%"
 msgstr "Totale: {total}%"
 
-#: src/components/senders/SenderControl.tsx:191
+#: src/components/senders/SenderControl.tsx:195
 msgid "Total: {total}%. The weights must add up to 100%."
 msgstr "Totale: {total}%. I pesi devono sommare 100%."
 
@@ -15858,7 +15858,7 @@ msgstr "Usa questo tema"
 msgid "Use TLS"
 msgstr "Usa TLS"
 
-#: src/components/automations/config/EmailConfigForm.tsx:161
+#: src/components/automations/config/EmailConfigForm.tsx:162
 msgid "Use workspace default"
 msgstr "Usa il valore predefinito del workspace"
 
@@ -16301,7 +16301,7 @@ msgstr "Settimanale"
 msgid "Weight"
 msgstr "Peso"
 
-#: src/components/senders/SenderControl.tsx:149
+#: src/components/senders/SenderControl.tsx:153
 msgid "Weight of {label}"
 msgstr "Peso di {label}"
 

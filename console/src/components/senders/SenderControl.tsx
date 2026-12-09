@@ -10,6 +10,8 @@ import {
   SENDER_POOL_MODES,
   addPoolSender,
   flattenSenderOptions,
+  formatWeight,
+  parseWeight,
   removePoolSender,
   senderPoolIssues,
   senderPoolTotal,
@@ -57,8 +59,10 @@ export const SenderControl: React.FC<SenderControlProps> = ({
   const pool = value.sender_pool
   const choice: SenderChoice = pool ? 'pool' : 'one'
 
-  // What each choice held when it was left
-  const lastSenderId = useRef<string | undefined>(value.sender_id)
+  // What each choice held when it was left. A sender stored behind a pool is not the one the
+  // user chose: the pool takes precedence over it on the server, so going back to one sender
+  // starts from none rather than from that sender.
+  const lastSenderId = useRef<string | undefined>(pool ? undefined : value.sender_id)
   const lastPool = useRef<SenderPool | undefined>(pool)
   useEffect(() => {
     if (pool) lastPool.current = pool
@@ -152,8 +156,8 @@ export const SenderControl: React.FC<SenderControlProps> = ({
                         sender_pool: setPoolWeight(current, member.sender_id, weight ?? 0)
                       })
                     }
-                    formatter={(entry) => `${entry}%`}
-                    parser={(entry) => parseInt(entry?.replace('%', '') || '0', 10)}
+                    formatter={formatWeight}
+                    parser={parseWeight}
                     style={{ width: 76 }}
                   />
                   <Button

@@ -65,8 +65,9 @@ export const resolveVariationTestSender = (
 
   // A sender pool takes precedence over the sender of the variation. A test email goes out
   // from one sender, so it goes from the first sender of the pool that is still there. A
-  // pool with none left is not an error: the broadcast falls back to the sender it would
-  // have without the pool, and so does this.
+  // pool with none left is not an error, and it does not hand the send back to the sender_id
+  // behind it, which the broadcast ignores while there is a pool: it falls back to the sender
+  // of the template, and so does this.
   for (const member of variation.sender_pool?.senders ?? []) {
     const found = findMarketingSender(workspace, member.sender_id)
     if (found) {
@@ -79,7 +80,7 @@ export const resolveVariationTestSender = (
     }
   }
 
-  if (variation.sender_id) {
+  if (variation.sender_id && !variation.sender_pool) {
     const override = findMarketingSender(workspace, variation.sender_id)
     return override
       ? {

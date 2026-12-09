@@ -17,6 +17,18 @@ export const evenWeights = (count: number): number[] => {
   return Array.from({ length: count }, (_, index) => base + (index < extra ? 1 : 0))
 }
 
+// How a weight shows in its input: with its percent sign, and as nothing at all while the
+// input holds no number (a cleared box is not "undefined%").
+export const formatWeight = (value: string | number | null | undefined): string =>
+  value === undefined || value === null || value === '' ? '' : `${value}%`
+
+// What a weight input holds as a number: the whole number typed, without its percent sign;
+// 0 (a weight the shape check refuses) for a box with no number in it, never NaN.
+export const parseWeight = (text: string | undefined): number => {
+  const parsed = parseInt((text ?? '').replace('%', ''), 10)
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
 export const senderPoolTotal = (pool: SenderPool): number =>
   pool.senders.reduce((sum, member) => sum + (Number.isFinite(member.weight) ? member.weight : 0), 0)
 

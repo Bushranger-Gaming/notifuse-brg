@@ -191,6 +191,27 @@ describe('SenderControl switching between one sender and a pool', () => {
     expect(lastValue(onChange)).toEqual({ sender_id: 'sender-gone' })
   })
 
+  // The pool takes precedence over a sender stored behind it, so that sender is not what the user
+  // chose and does not come back when they leave the pool
+  it('starts from no sender when the user leaves a pool that had a sender stored behind it', async () => {
+    const onChange = renderControl({
+      sender_id: 'sender-ops',
+      sender_pool: {
+        mode: 'sequential',
+        senders: [
+          { sender_id: 'sender-hello', weight: 50 },
+          { sender_id: 'sender-news', weight: 50 }
+        ]
+      }
+    })
+
+    await userEvent.click(choice('One sender'))
+
+    expect(lastValue(onChange)).toEqual({})
+    const select = screen.getByRole('combobox', { name: 'Sender' }).closest('.ant-select')
+    expect(within(select as HTMLElement).getByText('Template sender')).toBeInTheDocument()
+  })
+
   it('opens on the pool when the value has one', () => {
     renderControl({
       sender_pool: {
@@ -281,6 +302,20 @@ describe('SenderControl pool', () => {
       weight: 40
     })
     expect(weights()).toEqual(['40%', '50%'])
+  })
+
+  it('shows nothing odd in a weight box the user clears, and reports a whole number', async () => {
+    const onChange = renderControl(twoSenders)
+
+    const input = weightInput(HELLO)
+    await userEvent.clear(input)
+
+    expect((input as HTMLInputElement).value).not.toMatch(/undefined|NaN|null/)
+    for (const [value] of onChange.mock.calls as [SenderSelection][]) {
+      for (const member of value.sender_pool?.senders ?? []) {
+        expect(Number.isInteger(member.weight), String(member.weight)).toBe(true)
+      }
+    }
   })
 
   it('shows "Total: 100%" in grey while the weights add up to 100', () => {

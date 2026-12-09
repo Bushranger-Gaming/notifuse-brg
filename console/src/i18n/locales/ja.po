@@ -864,11 +864,11 @@ msgstr "キャプションを追加..."
 msgid "Add a filter"
 msgstr "フィルターを追加"
 
-#: src/components/senders/SenderControl.tsx:178
+#: src/components/senders/SenderControl.tsx:182
 msgid "Add a sender to the pool"
 msgstr "プールに送信者を追加"
 
-#: src/components/senders/SenderControl.tsx:179
+#: src/components/senders/SenderControl.tsx:183
 msgid "Add a sender..."
 msgstr "送信者を追加..."
 
@@ -5417,7 +5417,7 @@ msgstr "クリックトラッキング"
 msgid "Email field mapping is required"
 msgstr "メールフィールドのマッピングが必要です"
 
-#: src/components/automations/config/EmailConfigForm.tsx:153
+#: src/components/automations/config/EmailConfigForm.tsx:154
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "メール連携"
@@ -5501,7 +5501,7 @@ msgstr "メール件名"
 msgid "Email subject ({0})"
 msgstr "メールの件名 ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:138
+#: src/components/automations/config/EmailConfigForm.tsx:139
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:317
 msgid "Email Template"
 msgstr "メールテンプレート"
@@ -10042,7 +10042,7 @@ msgstr "コンタクトごとに1回"
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "エンドポイントは1つですが、それがアシスタント全体です: /api/llm.chat はワークスペース自身のプロバイダーインテグレーションを通じて、ワークスペース自身の課金でストリーミングします。Firecrawlのインテグレーションが設定されている場合は、アシスタントがサーバーからスクレイピングと検索のツールを実行することも可能になります。つまりこの付与は、あなたの認証情報を通じてオープンなWebにまで及びます。"
 
-#: src/components/senders/SenderControl.tsx:226
+#: src/components/senders/SenderControl.tsx:230
 msgid "One sender"
 msgstr "1 つの送信者"
 
@@ -10318,11 +10318,11 @@ msgstr "上線"
 msgid "Override the default sender name for this test email"
 msgstr "このテストメールのデフォルト送信者名を上書き"
 
-#: src/components/automations/config/EmailConfigForm.tsx:168
+#: src/components/automations/config/EmailConfigForm.tsx:169
 msgid "Override the sender of the template for this node"
 msgstr "このノードでテンプレートの送信者を上書きする"
 
-#: src/components/automations/config/EmailConfigForm.tsx:154
+#: src/components/automations/config/EmailConfigForm.tsx:155
 msgid "Override the workspace default email provider for this node"
 msgstr "このノードでワークスペースのデフォルトメールプロバイダーを上書きする"
 
@@ -10873,7 +10873,7 @@ msgstr "モデルを選択または入力してください"
 msgid "Please upload a CSV file with email addresses"
 msgstr "メールアドレスを含むCSVファイルをアップロードしてください"
 
-#: src/components/senders/SenderControl.tsx:121
+#: src/components/senders/SenderControl.tsx:125
 msgid "Pool mode"
 msgstr "プールモード"
 
@@ -11249,11 +11249,11 @@ msgstr "プッシュ"
 msgid "Queued emails will not be sent. In-flight sends will complete."
 msgstr "キューに入っているメールは送信されません。送信中のものは完了します。"
 
-#: src/components/senders/SenderControl.tsx:95
+#: src/components/senders/SenderControl.tsx:99
 msgid "Random"
 msgstr "ランダム"
 
-#: src/components/senders/SenderControl.tsx:100
+#: src/components/senders/SenderControl.tsx:104
 msgid "Random - picks at random in proportion to the weights"
 msgstr "ランダム - 重みに比例してランダムに選択します"
 
@@ -11685,7 +11685,7 @@ msgstr "最新を再読み込み"
 msgid "Remove"
 msgstr "削除"
 
-#: src/components/senders/SenderControl.tsx:164
+#: src/components/senders/SenderControl.tsx:168
 msgid "Remove {label} from the pool"
 msgstr "{label} をプールから削除"
 
@@ -12662,7 +12662,7 @@ msgstr "ディメンションを選択"
 msgid "Select email template"
 msgstr "メールテンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:146
+#: src/components/automations/config/EmailConfigForm.tsx:147
 msgid "Select email template..."
 msgstr "メールテンプレートを選択..."
 
@@ -12762,7 +12762,7 @@ msgstr "テンプレートを選択"
 msgid "Select Template"
 msgstr "テンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:140
+#: src/components/automations/config/EmailConfigForm.tsx:141
 msgid "Select the email template to send"
 msgstr "送信するメールテンプレートを選択"
 
@@ -12919,9 +12919,9 @@ msgid "Send transactional notifications using SMTP bridge. Perfect for integrati
 msgstr "SMTPリレーを使用してトランザクション通知を送信。既存のメールシステムやSMTPをサポートするアプリケーションとの統合に最適です。"
 
 #: src/components/automations/AutomationsTable.tsx:337
-#: src/components/automations/config/EmailConfigForm.tsx:167
+#: src/components/automations/config/EmailConfigForm.tsx:168
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1026
-#: src/components/senders/SenderControl.tsx:235
+#: src/components/senders/SenderControl.tsx:239
 #: src/components/templates/CreateTemplateDrawer.tsx:987
 #: src/components/templates/SendTemplateModal.tsx:303
 #: src/pages/BroadcastsPage.tsx:1803
@@ -12939,7 +12939,7 @@ msgstr "送信者 {0}"
 msgid "Sender Name"
 msgstr "送信者名"
 
-#: src/components/senders/SenderControl.tsx:227
+#: src/components/senders/SenderControl.tsx:231
 msgid "Sender pool"
 msgstr "送信者プール"
 
@@ -13015,11 +13015,11 @@ msgstr "検索エンジン用のSEOタイトル（推奨: 50-60文字）"
 msgid "Separate sides"
 msgstr "各辺を個別設定"
 
-#: src/components/senders/SenderControl.tsx:94
+#: src/components/senders/SenderControl.tsx:98
 msgid "Sequential"
 msgstr "順番"
 
-#: src/components/senders/SenderControl.tsx:99
+#: src/components/senders/SenderControl.tsx:103
 msgid "Sequential - takes turns in proportion to the weights"
 msgstr "順番 - 重みに比例して順番に切り替えます"
 
@@ -13599,7 +13599,7 @@ msgstr "SparkPost APIキー"
 msgid "Split"
 msgstr "分割"
 
-#: src/components/senders/SenderControl.tsx:203
+#: src/components/senders/SenderControl.tsx:207
 msgid "Split evenly"
 msgstr "均等に分割"
 
@@ -13722,11 +13722,11 @@ msgstr "ステータス変更"
 msgid "Status unknown"
 msgstr "ステータス不明"
 
-#: src/components/senders/SenderControl.tsx:96
+#: src/components/senders/SenderControl.tsx:100
 msgid "Sticky per player"
 msgstr "プレイヤー固定"
 
-#: src/components/senders/SenderControl.tsx:101
+#: src/components/senders/SenderControl.tsx:105
 msgid "Sticky per player - each player always gets the same sender; best for reputation"
 msgstr "プレイヤー固定 - 各プレイヤーには常に同じ送信者が使われます。評判管理に最適です"
 
@@ -14133,7 +14133,7 @@ msgstr "テンプレート名"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "テンプレート名は{TEMPLATE_NAME_MAX_LENGTH}文字以内にしてください"
 
-#: src/components/automations/config/EmailConfigForm.tsx:117
+#: src/components/automations/config/EmailConfigForm.tsx:118
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:205
 msgid "Template sender"
 msgstr "テンプレートの送信者"
@@ -15295,11 +15295,11 @@ msgstr "コンタクト総数"
 msgid "Total Value"
 msgstr "合計値"
 
-#: src/components/senders/SenderControl.tsx:194
+#: src/components/senders/SenderControl.tsx:198
 msgid "Total: {total}%"
 msgstr "合計: {total}%"
 
-#: src/components/senders/SenderControl.tsx:191
+#: src/components/senders/SenderControl.tsx:195
 msgid "Total: {total}%. The weights must add up to 100%."
 msgstr "合計: {total}%。重みの合計は 100% にしてください。"
 
@@ -15858,7 +15858,7 @@ msgstr "このテーマを使用"
 msgid "Use TLS"
 msgstr "TLSを使用"
 
-#: src/components/automations/config/EmailConfigForm.tsx:161
+#: src/components/automations/config/EmailConfigForm.tsx:162
 msgid "Use workspace default"
 msgstr "ワークスペースのデフォルトを使用"
 
@@ -16301,7 +16301,7 @@ msgstr "週次"
 msgid "Weight"
 msgstr "太さ"
 
-#: src/components/senders/SenderControl.tsx:149
+#: src/components/senders/SenderControl.tsx:153
 msgid "Weight of {label}"
 msgstr "{label} の重み"
 
