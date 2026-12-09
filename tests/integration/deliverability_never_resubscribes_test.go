@@ -38,8 +38,9 @@ import (
 // stops being mailed) and never an unsubscribed one; a complaint turns an active, pending or
 // bounced row into complained and leaves an unsubscribed row as it is; re-enable moves a
 // bounced row back to the status it had before the bounce (active, or pending for a row that
-// never confirmed) and refuses, with a 409 and a reason, a row whose prior status the
-// contact's timeline does not show. Bounces and complaints reach the statuses through every path:
+// never confirmed) and refuses, as that list's result with a reason, a row whose prior status
+// the contact's timeline does not show. The request names the lists (list_ids) and each list
+// is judged on its own: the answer is 200 with a result per list. Bounces and complaints reach the statuses through every path:
 // messages.ingestDeliveryEvents (which shares its code with the built-in provider webhooks:
 // MarkEmailsAsBounced and the message_history trigger) and a direct message_history update
 // (what the trigger sees from any writer).
@@ -125,18 +126,42 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		require.Equal(t, 1, counts.Matched, "the event must be matched to its message: %s", raw)
 	}
 
-	// reenable clicks the Deliverability page's button.
-	reenable := func(t *testing.T, m member) (int, map[string]interface{}) {
+	// reenableAnswer is what deliverability.reenable answers: one result per list asked for.
+	type reenableResult struct {
+		ListID  string `json:"list_id"`
+		Outcome string `json:"outcome"`
+		Status  string `json:"status"`
+		Reason  string `json:"reason"`
+	}
+	type reenableAnswer struct {
+		Success bool             `json:"success"`
+		Error   string           `json:"error"`
+		Results []reenableResult `json:"results"`
+	}
+
+	// reenableLists clicks the Deliverability page's button for some lists of one address.
+	reenableLists := func(t *testing.T, email string, listIDs ...string) (int, reenableAnswer) {
 		t.Helper()
 		resp, err := client.Post("/api/deliverability.reenable", map[string]interface{}{
-			"workspace_id": workspace.ID, "email": m.email, "list_id": m.listID,
+			"workspace_id": workspace.ID, "email": email, "list_ids": listIDs,
 		})
 		require.NoError(t, err)
 		raw, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
-		body := map[string]interface{}{}
-		require.NoError(t, json.Unmarshal(raw, &body), string(raw))
-		return resp.StatusCode, body
+		var answer reenableAnswer
+		require.NoError(t, json.Unmarshal(raw, &answer), string(raw))
+		return resp.StatusCode, answer
+	}
+
+	// reenable re-enables the member's one list and returns that list's result: the call is
+	// answered 200 whatever the list's outcome, and success says whether it went through.
+	reenable := func(t *testing.T, m member) (int, reenableResult) {
+		t.Helper()
+		status, answer := reenableLists(t, m.email, m.listID)
+		require.Len(t, answer.Results, 1, "one result for the one list asked for: %+v", answer)
+		assert.Equal(t, answer.Results[0].Outcome == "reenabled", answer.Success, "success is true only when the list went through")
+		assert.Equal(t, m.listID, answer.Results[0].ListID)
+		return status, answer.Results[0]
 	}
 
 	// setRaw writes a status straight to the row, as the code before 47 did when a bounce
@@ -191,9 +216,10 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 					bounce(t, m)
 					require.Equal(t, domain.ContactListStatusBounced, statusOf(t, m))
 
-					status, body := reenable(t, m)
-					require.Equal(t, http.StatusOK, status, "%v", body)
-					assert.Equal(t, string(before), body["status"])
+					status, result := reenable(t, m)
+					require.Equal(t, http.StatusOK, status, "%+v", result)
+					assert.Equal(t, "reenabled", result.Outcome)
+					assert.Equal(t, string(before), result.Status, "the status the list came back to")
 					assert.Equal(t, before, statusOf(t, m))
 				})
 			}
@@ -205,9 +231,10 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		m := newMember(t, domain.ContactListStatusPending)
 		setRaw(t, m, domain.ContactListStatusBounced)
 
-		status, body := reenable(t, m)
-		require.Equal(t, http.StatusOK, status, "%v", body)
-		assert.Equal(t, "pending", body["status"])
+		status, result := reenable(t, m)
+		require.Equal(t, http.StatusOK, status, "%+v", result)
+		assert.Equal(t, "reenabled", result.Outcome)
+		assert.Equal(t, "pending", result.Status)
 		assert.Equal(t, domain.ContactListStatusPending, statusOf(t, m), "a double opt-in never confirmed is not made active")
 	})
 
@@ -215,9 +242,10 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		m := newMember(t, domain.ContactListStatusUnsubscribed)
 		setRaw(t, m, domain.ContactListStatusBounced)
 
-		status, body := reenable(t, m)
-		assert.Equal(t, http.StatusConflict, status, "%v", body)
-		assert.Contains(t, fmt.Sprint(body["error"]), "unsubscribed")
+		status, result := reenable(t, m)
+		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "refused", result.Outcome)
+		assert.Contains(t, result.Reason, "unsubscribed")
 		assert.Equal(t, domain.ContactListStatusBounced, statusOf(t, m), "the contact stays out of every audience")
 	})
 
@@ -227,8 +255,10 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		_, err := db.ExecContext(bg, `DELETE FROM contact_timeline WHERE email = $1 AND entity_type = 'contact_list'`, m.email)
 		require.NoError(t, err)
 
-		status, body := reenable(t, m)
-		assert.Equal(t, http.StatusConflict, status, "%v", body)
+		status, result := reenable(t, m)
+		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "refused", result.Outcome)
+		assert.NotEmpty(t, result.Reason)
 		assert.Equal(t, domain.ContactListStatusBounced, statusOf(t, m))
 	})
 
@@ -244,8 +274,10 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 			m.email, m.listID)
 		require.NoError(t, err)
 
-		status, body := reenable(t, m)
-		assert.Equal(t, http.StatusConflict, status, "%v", body)
+		status, result := reenable(t, m)
+		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "refused", result.Outcome)
+		assert.NotEmpty(t, result.Reason)
 		assert.Equal(t, domain.ContactListStatusBounced, statusOf(t, m), "nothing says what the row was, so it is not activated")
 	})
 
@@ -261,8 +293,15 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 			testutil.WithContactListStatus(domain.ContactListStatusBounced))
 		require.NoError(t, err)
 
-		status, body := reenable(t, member{email: email, listID: list.ID})
-		assert.Equal(t, http.StatusConflict, status, "%v", body)
+		status, result := reenable(t, member{email: email, listID: list.ID})
+		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "refused", result.Outcome)
+		assert.NotEmpty(t, result.Reason)
+		assert.Equal(t, domain.ContactListStatusBounced, func() domain.ContactListStatus {
+			var st domain.ContactListStatus
+			require.NoError(t, db.QueryRowContext(bg, `SELECT status FROM contact_lists WHERE email = $1 AND list_id = $2`, email, list.ID).Scan(&st))
+			return st
+		}())
 	})
 
 	t.Run("re-enable never touches a row that is not bounced", func(t *testing.T) {
@@ -270,8 +309,10 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 			domain.ContactListStatusUnsubscribed, domain.ContactListStatusPending, domain.ContactListStatusActive,
 		} {
 			m := newMember(t, st)
-			status, _ := reenable(t, m)
-			assert.Equal(t, http.StatusConflict, status, string(st))
+			status, result := reenable(t, m)
+			assert.Equal(t, http.StatusOK, status, string(st))
+			assert.Equal(t, "refused", result.Outcome, string(st))
+			assert.Equal(t, string(st), result.Status, "a refused list reports the status it has")
 			assert.Equal(t, st, statusOf(t, m))
 		}
 	})
@@ -311,8 +352,9 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		ingest(t, m, domain.DeliveryEventBounceHard)
 		require.Equal(t, domain.ContactListStatusUnsubscribed, statusOf(t, m), "the bounce keeps the opt-out")
 
-		status, body := reenable(t, m)
-		assert.Equal(t, http.StatusConflict, status, "%v", body)
+		status, result := reenable(t, m)
+		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "refused", result.Outcome)
 		assert.Equal(t, domain.ContactListStatusUnsubscribed, statusOf(t, m), "the re-enable cannot reach it")
 	})
 
@@ -324,10 +366,55 @@ func TestDeliverabilityNeverResubscribes(t *testing.T) {
 		ingest(t, m, domain.DeliveryEventBounceHard)
 		require.Equal(t, domain.ContactListStatusBounced, statusOf(t, m), "the dead address is suppressed")
 
-		status, body := reenable(t, m)
-		require.Equal(t, http.StatusOK, status, "%v", body)
-		assert.Equal(t, "pending", body["status"])
+		status, result := reenable(t, m)
+		require.Equal(t, http.StatusOK, status, "%+v", result)
+		assert.Equal(t, "reenabled", result.Outcome)
+		assert.Equal(t, "pending", result.Status)
 		assert.Equal(t, domain.ContactListStatusPending, statusOf(t, m), "and the contact still has to confirm")
+	})
+
+	// One call for several lists of one address: each is judged on its own, so the lists a
+	// bounce took from an opted-out contact are refused while the others come back as they were.
+	t.Run("one call re-enables each list of an address as it was and refuses the rest", func(t *testing.T) {
+		email := fmt.Sprintf("player-%s@example.com", uuid.New().String()[:8])
+		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(email))
+		require.NoError(t, err)
+		addList := func(status domain.ContactListStatus) string {
+			list, err := factory.CreateList(workspace.ID)
+			require.NoError(t, err)
+			_, err = factory.CreateContactList(workspace.ID,
+				testutil.WithContactListEmail(email),
+				testutil.WithContactListListID(list.ID),
+				testutil.WithContactListStatus(status))
+			require.NoError(t, err)
+			return list.ID
+		}
+		bounce := func(listID string) {
+			_, err := db.ExecContext(bg, `UPDATE contact_lists SET status = 'bounced', updated_at = NOW() WHERE email = $1 AND list_id = $2`, email, listID)
+			require.NoError(t, err)
+		}
+		active, pending, optedOut := addList(domain.ContactListStatusActive), addList(domain.ContactListStatusPending), addList(domain.ContactListStatusUnsubscribed)
+		for _, listID := range []string{active, pending, optedOut} {
+			bounce(listID)
+		}
+
+		status, answer := reenableLists(t, email, active, pending, optedOut, "no-such-list")
+
+		require.Equal(t, http.StatusOK, status, "%+v", answer)
+		assert.False(t, answer.Success, "not every list went through")
+		require.Len(t, answer.Results, 4)
+		assert.Equal(t, reenableResult{ListID: active, Outcome: "reenabled", Status: "active"}, answer.Results[0])
+		assert.Equal(t, reenableResult{ListID: pending, Outcome: "reenabled", Status: "pending"}, answer.Results[1])
+		assert.Equal(t, "refused", answer.Results[2].Outcome)
+		assert.Contains(t, answer.Results[2].Reason, "unsubscribed")
+		assert.Equal(t, "not_found", answer.Results[3].Outcome)
+		var statuses []domain.ContactListStatus
+		for _, listID := range []string{active, pending, optedOut} {
+			var st domain.ContactListStatus
+			require.NoError(t, db.QueryRowContext(bg, `SELECT status FROM contact_lists WHERE email = $1 AND list_id = $2`, email, listID).Scan(&st))
+			statuses = append(statuses, st)
+		}
+		assert.Equal(t, []domain.ContactListStatus{domain.ContactListStatusActive, domain.ContactListStatusPending, domain.ContactListStatusBounced}, statuses)
 	})
 }
 
