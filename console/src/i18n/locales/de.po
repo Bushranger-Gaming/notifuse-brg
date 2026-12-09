@@ -5388,7 +5388,7 @@ msgstr "E-Mail"
 #: src/components/analytics/NewContactsTable.tsx:67
 #: src/components/automations/AddNodeButton.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:97
-#: src/components/automations/nodes/EmailNode.tsx:68
+#: src/components/automations/nodes/EmailNode.tsx:69
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:89
@@ -5447,7 +5447,7 @@ msgstr "Klick-Tracking"
 msgid "Email field mapping is required"
 msgstr "E-Mail-Feldzuordnung ist erforderlich"
 
-#: src/components/automations/config/EmailConfigForm.tsx:129
+#: src/components/automations/config/EmailConfigForm.tsx:141
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "E-Mail-Integration"
@@ -5531,7 +5531,7 @@ msgstr "E-Mail-Betreff"
 msgid "Email subject ({0})"
 msgstr "E-Mail-Betreff ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:114
+#: src/components/automations/config/EmailConfigForm.tsx:126
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:317
 msgid "Email Template"
 msgstr "E-Mail-Vorlage"
@@ -7464,6 +7464,11 @@ msgstr "Details ausblenden"
 #: src/components/integrations/LLMIntegration.tsx:233
 msgid "High"
 msgstr "Hoch"
+
+#: src/components/automations/config/EmailConfigForm.tsx:169
+#: src/components/automations/nodes/EmailNode.tsx:91
+msgid "High priority"
+msgstr "Hohe Priorität"
 
 #: src/components/web_analytics/explore/ExploreTemplates.tsx:56
 msgid "High-level channel performance"
@@ -10433,11 +10438,11 @@ msgstr "Überstrichen"
 msgid "Override the default sender name for this test email"
 msgstr "Den Standard-Absendernamen für diese Test-E-Mail überschreiben"
 
-#: src/components/automations/config/EmailConfigForm.tsx:144
+#: src/components/automations/config/EmailConfigForm.tsx:156
 msgid "Override the sender of the template for this node"
 msgstr "Den Absender der Vorlage für diesen Knoten überschreiben"
 
-#: src/components/automations/config/EmailConfigForm.tsx:130
+#: src/components/automations/config/EmailConfigForm.tsx:142
 msgid "Override the workspace default email provider for this node"
 msgstr "Den Standard-E-Mail-Anbieter des Arbeitsbereichs für diesen Knoten überschreiben"
 
@@ -12621,7 +12626,7 @@ msgstr "Segmentbaum zurückgesetzt"
 msgid "Segments"
 msgstr "Segmente"
 
-#: src/components/automations/nodes/EmailNode.tsx:85
+#: src/components/automations/nodes/EmailNode.tsx:86
 #: src/components/automations/nodes/NovuMessageNode.tsx:57
 #: src/components/file_manager/fileManager.tsx:976
 #: src/components/settings/BlogSettings.tsx:360
@@ -12787,7 +12792,7 @@ msgstr "Dimension auswählen"
 msgid "Select email template"
 msgstr "E-Mail-Vorlage auswählen"
 
-#: src/components/automations/config/EmailConfigForm.tsx:122
+#: src/components/automations/config/EmailConfigForm.tsx:134
 msgid "Select email template..."
 msgstr "E-Mail-Vorlage auswählen..."
 
@@ -12887,7 +12892,7 @@ msgstr "Vorlage auswählen"
 msgid "Select Template"
 msgstr "Vorlage auswählen"
 
-#: src/components/automations/config/EmailConfigForm.tsx:116
+#: src/components/automations/config/EmailConfigForm.tsx:128
 msgid "Select the email template to send"
 msgstr "E-Mail-Vorlage zum Senden auswählen"
 
@@ -13044,7 +13049,7 @@ msgid "Send transactional notifications using SMTP bridge. Perfect for integrati
 msgstr "Senden Sie transaktionale Benachrichtigungen über SMTP-Relay. Perfekt für die Integration mit bestehenden E-Mail-Systemen oder Anwendungen, die SMTP unterstützen."
 
 #: src/components/automations/AutomationsTable.tsx:330
-#: src/components/automations/config/EmailConfigForm.tsx:143
+#: src/components/automations/config/EmailConfigForm.tsx:155
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:944
 #: src/components/templates/CreateTemplateDrawer.tsx:987
 #: src/components/templates/SendTemplateModal.tsx:303
@@ -13101,6 +13106,10 @@ msgstr "Test-Webhook wird gesendet..."
 #: src/components/license/LicenceGateNotice.tsx:65
 msgid "Sending through this integration is unaffected, and a tenant that already exists keeps being used. Switching isolation on needs a licence."
 msgstr ""
+
+#: src/components/automations/config/EmailConfigForm.tsx:170
+msgid "Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails."
+msgstr "Wird in der Warteschlange vor Kampagnen und anderen Automatisierungs-E-Mails versendet. Geeignet für Willkommens-, Bestätigungs- und andere zeitkritische E-Mails."
 
 #: src/components/settings/Integrations.tsx:520
 msgid "Sends are spread randomly across the window."
@@ -14268,12 +14277,12 @@ msgstr "Vorlagenname"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "Vorlagenname darf höchstens {TEMPLATE_NAME_MAX_LENGTH} Zeichen lang sein"
 
-#: src/components/automations/config/EmailConfigForm.tsx:85
+#: src/components/automations/config/EmailConfigForm.tsx:97
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:130
 msgid "Template sender"
 msgstr "Absender der Vorlage"
 
-#: src/components/automations/nodes/EmailNode.tsx:77
+#: src/components/automations/nodes/EmailNode.tsx:78
 msgid "Template set"
 msgstr "Vorlagensatz"
 
@@ -16009,7 +16018,7 @@ msgstr "Dieses Theme verwenden"
 msgid "Use TLS"
 msgstr "TLS verwenden"
 
-#: src/components/automations/config/EmailConfigForm.tsx:137
+#: src/components/automations/config/EmailConfigForm.tsx:149
 msgid "Use workspace default"
 msgstr "Standard des Arbeitsbereichs verwenden"
 

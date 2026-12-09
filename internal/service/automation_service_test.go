@@ -2693,3 +2693,63 @@ func TestAutomationService_Update_OmittedCategoryAndTagsKeepTheStoredGrouping(t 
 		assert.Equal(t, []string{"on-hold"}, persisted.Tags)
 	})
 }
+
+// An email step's priority is part of its config bag: one that cannot be queued with is
+// refused when the automation is saved, and "high" and "normal" are saved as they stand.
+func TestAutomationService_EmailNodePriority(t *testing.T) {
+	const workspaceID = "workspace-123"
+
+	newService := func(t *testing.T) (*AutomationService, *mocks.MockAutomationRepository, context.Context) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		t.Cleanup(ctrl.Finish)
+		repo := mocks.NewMockAutomationRepository(ctrl)
+		auth := mocks.NewMockAuthService(ctrl)
+		ctx := context.Background()
+		auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).
+			Return(ctx, &domain.User{}, automationTransitionUserWorkspace(workspaceID), nil).AnyTimes()
+		return NewAutomationService(repo, auth, nil, pkgmocks.NewMockLogger(ctrl), false), repo, ctx
+	}
+
+	withEmailNode := func(priority interface{}) *domain.Automation {
+		automation := createTestAutomationService("auto-123", workspaceID)
+		trigger := createTestAutomationNodeService("node-root", automation.ID, domain.NodeTypeTrigger)
+		trigger.NextNodeID = strPtr("node-email")
+		node := createTestAutomationNodeService("node-email", automation.ID, domain.NodeTypeEmail)
+		node.Config = map[string]interface{}{"template_id": "tpl-123", "priority": priority}
+		automation.Nodes = []*domain.AutomationNode{trigger, node}
+		return automation
+	}
+
+	t.Run("create refuses a priority that is neither high nor normal", func(t *testing.T) {
+		for _, priority := range []interface{}{"urgent", "HIGH", "", 5, true} {
+			service, _, ctx := newService(t)
+
+			// No repo.Create expectation: gomock fails the test if it is called.
+			err := service.Create(ctx, workspaceID, withEmailNode(priority))
+
+			require.Error(t, err, "%v", priority)
+			assert.Contains(t, err.Error(), "invalid email node priority", "%v", priority)
+		}
+	})
+
+	t.Run("create saves high and normal as they stand", func(t *testing.T) {
+		for _, priority := range []string{"high", "normal"} {
+			service, repo, ctx := newService(t)
+			automation := withEmailNode(priority)
+			repo.EXPECT().Create(ctx, workspaceID, automation).Return(nil)
+
+			require.NoError(t, service.Create(ctx, workspaceID, automation), priority)
+			assert.Equal(t, priority, automation.Nodes[1].Config["priority"])
+		}
+	})
+
+	t.Run("update refuses a priority that is neither high nor normal", func(t *testing.T) {
+		service, _, ctx := newService(t)
+
+		err := service.Update(ctx, workspaceID, withEmailNode("urgent"))
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid email node priority")
+	})
+}

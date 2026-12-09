@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import React, { useEffect } from 'react'
-import { useLingui } from '@lingui/react/macro'
 import { getBroadcastStats } from '../../services/api/messages_history'
 import { useNavigate } from '@tanstack/react-router'
 import type { Workspace } from '../../services/api/types'
@@ -40,7 +39,6 @@ export function BroadcastStats({
   broadcastStatus,
   onStatsUpdate
 }: BroadcastStatsProps) {
-  useLingui()
   const navigate = useNavigate()
 
   const { data, isLoading } = useQuery({
