@@ -334,7 +334,8 @@ func TestDestinationThrottle_Reserve(t *testing.T) {
 		}
 		require.Len(t, th.buckets, len(domain.DestinationGroups))
 
-		clock.Advance(61 * time.Second)
+		// Once no window an integration can have still holds a send of theirs.
+		clock.Advance(retainedHistory + time.Second)
 		blocked, all := th.Blocked(key, policy, clock.Now())
 
 		assert.Empty(t, blocked)
@@ -643,7 +644,7 @@ func TestDestinationThrottle_Sweep(t *testing.T) {
 		return policyOf(t, providerWithThrottle(enabledThrottle(true, 1, windowSeconds, false)), 60, clock.Now())
 	}
 
-	t.Run("forgets the windows nothing is left in, whatever integration they were of", func(t *testing.T) {
+	t.Run("forgets the buckets nothing can count any more, whatever integration they were of", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
 		policy := policyAt(clock, 60)
 		for _, key := range []string{"ws-1/deleted", "ws-1/switched-off", "ws-2/other"} {
@@ -652,13 +653,13 @@ func TestDestinationThrottle_Sweep(t *testing.T) {
 		}
 		require.Len(t, th.buckets, 3)
 
-		clock.Advance(61 * time.Second)
+		clock.Advance(retainedHistory + time.Second)
 		th.Sweep()
 
 		assert.Empty(t, th.buckets, "no lane asked about them, and none had to")
 	})
 
-	t.Run("keeps a window until its last send is a window old", func(t *testing.T) {
+	t.Run("keeps a bucket until its last send is older than the longest window", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
 		policy := policyAt(clock, 300)
 		_, ok := th.Reserve("ws-1/intg-1", policy, domain.DestinationGroupGmail, clock.Now())
@@ -666,40 +667,87 @@ func TestDestinationThrottle_Sweep(t *testing.T) {
 
 		clock.Advance(299 * time.Second)
 		th.Sweep()
-		require.Len(t, th.buckets, 1, "a minute short of its window")
+		require.Len(t, th.buckets, 1, "a second short of its window")
 		_, ok = th.Reserve("ws-1/intg-1", policy, domain.DestinationGroupGmail, clock.Now())
 		assert.False(t, ok, "and still counting")
+
+		// The window of 300s is over at 300s, but the integration can be given one of an hour.
+		clock.Advance(time.Second)
+		th.Sweep()
+		assert.Len(t, th.buckets, 1)
+
+		clock.Advance(retainedHistory - 300*time.Second - time.Second)
+		th.Sweep()
+		assert.Len(t, th.buckets, 1, "a second short of the longest window")
 
 		clock.Advance(time.Second)
 		th.Sweep()
 		assert.Empty(t, th.buckets)
 	})
 
-	t.Run("keeps a window with a send still to go, and a window each bucket has of its own", func(t *testing.T) {
+	t.Run("keeps a bucket with a send still to go", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
-		short := policyAt(clock, 60)
-		long := policyAt(clock, 3600)
-		_, ok := th.Reserve("ws-1/short", short, domain.DestinationGroupGmail, clock.Now())
-		require.True(t, ok)
-		_, ok = th.Reserve("ws-1/long", long, domain.DestinationGroupGmail, clock.Now())
+		policy := policyAt(clock, 3600)
+		_, ok := th.Reserve("ws-1/old", policy, domain.DestinationGroupGmail, clock.Now())
 		require.True(t, ok)
 		// A second place a window ahead: the send is not made yet.
-		_, ok = th.Reserve("ws-1/ahead", short, domain.DestinationGroupGmail, clock.Now())
+		_, ok = th.Reserve("ws-1/ahead", policy, domain.DestinationGroupGmail, clock.Now())
 		require.True(t, ok)
-		_, ok = th.Reserve("ws-1/ahead", short, domain.DestinationGroupGmail, clock.Now().Add(time.Hour))
+		_, ok = th.Reserve("ws-1/ahead", policy, domain.DestinationGroupGmail, clock.Now().Add(2*time.Hour))
 		require.True(t, ok)
 
-		clock.Advance(90 * time.Second)
+		clock.Advance(retainedHistory + time.Second)
 		th.Sweep()
 
-		assert.NotContains(t, th.buckets, destBucketID{"ws-1/short", "gmail"})
-		assert.Contains(t, th.buckets, destBucketID{"ws-1/long", "gmail"})
+		assert.NotContains(t, th.buckets, destBucketID{"ws-1/old", "gmail"})
 		assert.Contains(t, th.buckets, destBucketID{"ws-1/ahead", "gmail"})
+	})
+
+	t.Run("a window raised after the sends of the old one were swept still counts them", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		_, ok := th.Reserve("ws-1/intg-1", policyAt(clock, 60), domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok)
+
+		// The window of a minute is long over, and the integration is then given a window of
+		// an hour, in which that send still counts.
+		clock.Advance(90 * time.Second)
+		th.Sweep()
+		next, ok := th.Reserve("ws-1/intg-1", policyAt(clock, 3600), domain.DestinationGroupGmail, clock.Now().Add(anHour))
+
+		require.True(t, ok)
+		assert.Equal(t, 3510*time.Second, next.Delay, "an hour from the send at 0, which was 90s ago")
 	})
 
 	t.Run("an empty throttle sweeps to an empty throttle", func(t *testing.T) {
 		th, _ := clockedThrottle(0)
 		th.Sweep()
 		assert.Empty(t, th.buckets)
+	})
+}
+
+// The history of a bucket is kept for the longest window an integration can be given, not the
+// one it has now: the window can be raised, and the sends of the last hour then all count.
+func TestDestinationThrottle_HistoryOutlivesTheWindowItWasTakenUnder(t *testing.T) {
+	const key = "ws-1/intg-1"
+	policyAt := func(clock *fakeClock, windowSeconds int) *destinationPolicy {
+		return policyOf(t, providerWithThrottle(enabledThrottle(true, 2, windowSeconds, false)), 60, clock.Now())
+	}
+
+	t.Run("a place asked for under the short window does not drop what a longer one will count", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		short := policyAt(clock, 60)
+		for i := 0; i < 2; i++ {
+			_, ok := th.Reserve(key, short, domain.DestinationGroupGmail, clock.Now())
+			require.True(t, ok)
+		}
+		clock.Advance(90 * time.Second)
+		_, ok := th.Reserve(key, short, domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok, "the window of a minute is empty by now")
+
+		clock.Advance(10 * time.Second)
+		next, ok := th.Reserve(key, policyAt(clock, 3600), domain.DestinationGroupGmail, clock.Now().Add(anHour))
+
+		require.True(t, ok)
+		assert.Equal(t, 3500*time.Second, next.Delay, "two sends at 0 and one at 90 are three in the hour: the next waits for the first to leave it")
 	})
 }

@@ -12,6 +12,22 @@ import (
 // per destination. A group's bucket is named by the group.
 const totalBucketKey = "*"
 
+// retainedHistory is how long the sends of a bucket are kept: the longest window an
+// integration can be given. The window can be raised at any time, and the sends of the whole
+// new window count the moment it is, so a send is not forgotten when the window it was made
+// under is over, only when no window can have it any more.
+var retainedHistory = longestThrottleWindow()
+
+func longestThrottleWindow() time.Duration {
+	longest := 0
+	for _, seconds := range domain.ThrottleWindowSeconds {
+		if seconds > longest {
+			longest = seconds
+		}
+	}
+	return time.Duration(longest) * time.Second
+}
+
 // bucketSpec is the limit of one bucket: at most limit sends in any window.
 type bucketSpec struct {
 	limit  int
@@ -111,9 +127,6 @@ type destBucketID struct {
 // appended in time order: a send never takes a time before one already reserved.
 type destBucket struct {
 	slots []destSlot
-	// window is the window of the limit the sends were reserved under, so that a bucket
-	// nothing is left in the window of can be told from one that is still counting.
-	window time.Duration
 }
 
 // settle puts the slot at i back in time order after its time was moved later.
@@ -166,8 +179,9 @@ func (t *DestinationThrottle) earliestLocked(id destBucketID, spec bucketSpec, n
 		return now
 	}
 
-	// A send older than the window cannot be inside a window that ends now or later.
-	cutoff := now.Add(-spec.window)
+	// A send older than every window an integration can have cannot be inside one that ends
+	// now or later.
+	cutoff := now.Add(-retainedHistory)
 	drop := 0
 	for drop < len(bucket.slots) && !bucket.slots[drop].at.After(cutoff) {
 		drop++
@@ -246,7 +260,6 @@ func (t *DestinationThrottle) Reserve(integrationID string, policy *destinationP
 			bucket = &destBucket{}
 			t.buckets[id] = bucket
 		}
-		bucket.window = ref.spec.window
 		reserved := destSlot{seq: t.seq, at: at}
 		if ref.spec.spread {
 			reserved.nextAt = at.Add(t.spreadGap(ref.spec))
@@ -346,11 +359,12 @@ func (t *DestinationThrottle) Blocked(integrationID string, policy *destinationP
 	return blocked, len(blocked) == len(domain.DestinationGroups)
 }
 
-// Sweep forgets the buckets with nothing left in their window. A bucket is emptied when its
-// integration is asked for a place, which an integration that was deleted, or whose throttle
-// was switched off, never is again: left alone they would stay in memory for as long as the
-// process runs. They go once their last send is a window old, which is as soon as nothing
-// about them can matter.
+// Sweep forgets the buckets with nothing left that any window can count. A bucket is emptied
+// when its integration is asked for a place, which an integration that was deleted, or whose
+// throttle was switched off, never is again: left alone they would stay in memory for as long
+// as the process runs. They go once their last send is older than the longest window an
+// integration can have, which is as soon as nothing about them can matter, whatever window
+// the integration has by then.
 func (t *DestinationThrottle) Sweep() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -358,7 +372,7 @@ func (t *DestinationThrottle) Sweep() {
 	now := t.now()
 	for id, bucket := range t.buckets {
 		n := len(bucket.slots)
-		if n == 0 || !bucket.slots[n-1].at.Add(bucket.window).After(now) {
+		if n == 0 || !bucket.slots[n-1].at.Add(retainedHistory).After(now) {
 			delete(t.buckets, id)
 		}
 	}

@@ -479,7 +479,7 @@ func TestEmailQueueWorker_ForgetsTheWindowsOfIntegrationsNoLaneAsksAbout(t *test
 	within(t, 10*time.Second, l.w.processAllWorkspaces)
 	assert.Len(t, l.w.destThrottle.buckets, 3, "still inside their window")
 
-	clock.Advance(301 * time.Second)
+	clock.Advance(retainedHistory + time.Second)
 	within(t, 10*time.Second, l.w.processAllWorkspaces)
 	assert.Empty(t, l.w.destThrottle.buckets)
 }
@@ -542,4 +542,23 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 		require.True(t, ok)
 		assert.Equal(t, 300*time.Second, next.Delay, "a window of its own from the send, not 295s from the place")
 	})
+}
+
+// A window raised from a minute to an hour counts the sends of the last hour: the ones the
+// minute's window had no use for are not forgotten by the round that comes before the lanes.
+func TestEmailQueueWorker_RaisingTheWindowCountsTheSendsAlreadyMade(t *testing.T) {
+	l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", "g1@gmail.com", "g2@gmail.com")...)
+	current := throttledWorkspace(6000, enabledThrottle(true, 1, 60, false))
+	l.workspaceRepo.EXPECT().List(gomock.Any()).DoAndReturn(
+		func(context.Context) ([]*domain.Workspace, error) { return []*domain.Workspace{current}, nil }).AnyTimes()
+
+	within(t, 10*time.Second, l.w.processAllWorkspaces)
+	require.Equal(t, []string{"g1@gmail.com"}, l.sent())
+
+	// The workspace is edited: an hour, still one a window. The send of 90s ago is inside it.
+	l.clock.Advance(90 * time.Second)
+	current = throttledWorkspace(6000, enabledThrottle(true, 1, 3600, false))
+	within(t, 10*time.Second, l.w.processAllWorkspaces)
+
+	assert.Equal(t, []string{"g1@gmail.com"}, l.sent(), "the second Gmail email waits for the hour")
 }
