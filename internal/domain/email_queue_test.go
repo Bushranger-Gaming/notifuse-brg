@@ -70,6 +70,13 @@ func TestEmailQueuePriorityMarketing(t *testing.T) {
 	assert.Equal(t, 5, EmailQueuePriorityMarketing)
 }
 
+// The worker takes the lowest number first, and Enqueue reads 0 as "not set".
+func TestEmailQueuePriorityHigh(t *testing.T) {
+	assert.Equal(t, 3, EmailQueuePriorityHigh)
+	assert.Less(t, EmailQueuePriorityHigh, EmailQueuePriorityMarketing, "a smaller number goes first")
+	assert.Greater(t, EmailQueuePriorityHigh, 0, "0 would be stored as the marketing priority")
+}
+
 func TestCalculateNextRetryTime(t *testing.T) {
 	// Ensure env var is not set for this test (use default 1 minute base)
 	os.Unsetenv("EMAIL_QUEUE_RETRY_BASE")

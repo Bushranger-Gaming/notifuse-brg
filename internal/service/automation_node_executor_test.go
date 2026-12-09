@@ -4623,3 +4623,93 @@ func TestEmailNodeExecutor_buildTrackingSettings_FollowsTrackingConsent(t *testi
 		assert.NotEmpty(t, settings.IdentifyToken)
 	})
 }
+
+// The email step's priority decides where its row stands in the queue: the worker takes the
+// lowest number first, so a high priority step is what lets a welcome email go ahead of a
+// campaign's backlog.
+func TestEmailNodeExecutor_Execute_QueuePriority(t *testing.T) {
+	run := func(t *testing.T, config map[string]interface{}) (*domain.EmailQueueEntry, error) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		mockEmailQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+		mockTemplateRepo := mocks.NewMockTemplateRepository(ctrl)
+		mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		mockListRepo := mocks.NewMockListRepository(ctrl)
+		mockContactListRepo := mocks.NewMockContactListRepository(ctrl)
+		mockLogger := setupMockLoggerForNodeExecutor(ctrl)
+
+		executor := NewEmailNodeExecutor(mockEmailQueueRepo, mockTemplateRepo, mockWorkspaceRepo, mockListRepo, mockContactListRepo, "https://api.example.com", mockLogger)
+
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(createTestWorkspaceWithEmailProvider(), nil).AnyTimes()
+		mockTemplateRepo.EXPECT().GetTemplateByID(gomock.Any(), "ws1", "tpl123", int64(0)).Return(createTestTemplate(), nil).AnyTimes()
+		mockListRepo.EXPECT().GetListByID(gomock.Any(), "ws1", "list1").Return(&domain.List{ID: "list1", Name: "Test List"}, nil).AnyTimes()
+
+		var queued []*domain.EmailQueueEntry
+		mockEmailQueueRepo.EXPECT().
+			Enqueue(gomock.Any(), "ws1", gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry) error {
+				queued = append(queued, entries...)
+				return nil
+			}).AnyTimes()
+
+		_, err := executor.Execute(context.Background(), NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node: &domain.AutomationNode{
+				ID:         "email_node1",
+				Type:       domain.NodeTypeEmail,
+				NextNodeID: strPtr("next_node"),
+				Config:     config,
+			},
+			Contact:     &domain.ContactAutomation{ID: "ca1", ContactEmail: "recipient@example.com"},
+			ContactData: &domain.Contact{Email: "recipient@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		require.Len(t, queued, 1)
+		return queued[0], nil
+	}
+
+	t.Run("a high priority step queues its email with the high priority", func(t *testing.T) {
+		entry, err := run(t, map[string]interface{}{"template_id": "tpl123", "priority": "high"})
+		require.NoError(t, err)
+		assert.Equal(t, domain.EmailQueuePriorityHigh, entry.Priority)
+		assert.Less(t, entry.Priority, domain.EmailQueuePriorityMarketing, "a smaller number is taken first")
+		assert.Equal(t, domain.EmailQueueSourceAutomation, entry.SourceType, "still an automation row")
+		assert.Equal(t, domain.EmailQueueStatusPending, entry.Status)
+	})
+
+	t.Run("a step without a priority queues as it always did", func(t *testing.T) {
+		entry, err := run(t, map[string]interface{}{"template_id": "tpl123"})
+		require.NoError(t, err)
+		assert.Equal(t, domain.EmailQueuePriorityMarketing, entry.Priority)
+	})
+
+	t.Run("a step marked normal queues as it always did", func(t *testing.T) {
+		entry, err := run(t, map[string]interface{}{"template_id": "tpl123", "priority": "normal"})
+		require.NoError(t, err)
+		assert.Equal(t, domain.EmailQueuePriorityMarketing, entry.Priority)
+	})
+
+	t.Run("a step whose stored priority is not one the console writes queues nothing", func(t *testing.T) {
+		_, err := run(t, map[string]interface{}{"template_id": "tpl123", "priority": "urgent"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid email node priority")
+	})
+}
+
+func TestParseEmailNodeConfig_Priority(t *testing.T) {
+	c, err := parseEmailNodeConfig(map[string]interface{}{"template_id": "tpl123", "priority": "high"})
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailNodePriorityHigh, c.Priority)
+
+	c, err = parseEmailNodeConfig(map[string]interface{}{"template_id": "tpl123"})
+	require.NoError(t, err)
+	assert.Empty(t, c.Priority)
+
+	_, err = parseEmailNodeConfig(map[string]interface{}{"template_id": "tpl123", "priority": 1})
+	assert.Error(t, err, "a number cannot be read as a priority")
+}

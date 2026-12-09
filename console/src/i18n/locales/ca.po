@@ -3106,7 +3106,7 @@ msgstr "Queixa"
 msgid "Complaint"
 msgstr "Queixa"
 
-#: src/pages/DeliverabilityPage.tsx:100
+#: src/pages/DeliverabilityPage.tsx:85
 #~ msgid "Complaint rate"
 #~ msgstr "Taxa de queixes"
 
@@ -3377,7 +3377,7 @@ msgstr "El contacte no està subscrit a aquesta llista"
 msgid "Contact property"
 msgstr "Propietat del contacte"
 
-#: src/components/deliverability/SuppressedTable.tsx:79
+#: src/components/deliverability/SuppressedTable.tsx:68
 #~ msgid "Contact re-enabled"
 #~ msgstr "Contacte reactivat"
 
@@ -4734,7 +4734,7 @@ msgstr "Lliurat"
 msgid "Delivered"
 msgstr "Lliurat"
 
-#: src/pages/DeliverabilityPage.tsx:94
+#: src/pages/DeliverabilityPage.tsx:79
 #~ msgid "Delivered rate"
 #~ msgstr "Taxa de lliurament"
 
@@ -5134,10 +5134,6 @@ msgstr "p. ex., Benvinguda — dia 1"
 msgid "Each contact enters the automation only once"
 msgstr "Cada contacte entra a l'automatització només una vegada"
 
-#: src/pages/DeliverabilityPage.tsx:185
-#~ msgid "Each figure is a count and its share of the emails sent."
-#~ msgstr "Cada xifra és un recompte i el seu percentatge dels correus enviats."
-
 #: src/pages/DeliverabilityPage.tsx:198
 msgid "Each figure is a count and its share of the emails sent. Complaints are marked Elevated above 0.1% and High from 0.3%; hard bounces, above 2% and above 5%."
 msgstr "Cada xifra és un recompte i el seu percentatge dels correus enviats. Les queixes es marquen com a Elevat per sobre del 0,1 % i com a Alta a partir del 0,3 %; els rebutjos permanents, per sobre del 2 % i del 5 %."
@@ -5372,7 +5368,7 @@ msgstr "Correu electrònic"
 #: src/components/analytics/NewContactsTable.tsx:67
 #: src/components/automations/AddNodeButton.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:97
-#: src/components/automations/nodes/EmailNode.tsx:68
+#: src/components/automations/nodes/EmailNode.tsx:69
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:89
@@ -5431,7 +5427,7 @@ msgstr "Seguiment de clics"
 msgid "Email field mapping is required"
 msgstr "L'assignació del camp de correu és obligatòria"
 
-#: src/components/automations/config/EmailConfigForm.tsx:129
+#: src/components/automations/config/EmailConfigForm.tsx:141
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "Integració de correu"
@@ -5515,7 +5511,7 @@ msgstr "Assumpte del correu"
 msgid "Email subject ({0})"
 msgstr "Assumpte del correu ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:114
+#: src/components/automations/config/EmailConfigForm.tsx:126
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:321
 msgid "Email Template"
 msgstr "Plantilla de correu"
@@ -7296,11 +7292,11 @@ msgstr "Agrupa per categoria"
 msgid "happened"
 msgstr "ha passat"
 
-#: src/pages/DeliverabilityPage.tsx:95
+#: src/pages/DeliverabilityPage.tsx:80
 #~ msgid "Hard bounce"
 #~ msgstr "Rebuig permanent"
 
-#: src/pages/DeliverabilityPage.tsx:96
+#: src/pages/DeliverabilityPage.tsx:81
 #~ msgid "Hard bounce rate"
 #~ msgstr "Taxa de rebuig permanent"
 
@@ -7388,6 +7384,11 @@ msgstr "Amagar detalls"
 #: src/pages/DeliverabilityPage.tsx:106
 msgid "High"
 msgstr "Alta"
+
+#: src/components/automations/config/EmailConfigForm.tsx:169
+#: src/components/automations/nodes/EmailNode.tsx:91
+msgid "High priority"
+msgstr "Prioritat alta"
 
 #: src/components/web_analytics/explore/ExploreTemplates.tsx:56
 msgid "High-level channel performance"
@@ -10343,11 +10344,11 @@ msgstr "Línia superior"
 msgid "Override the default sender name for this test email"
 msgstr "Anul·lar el nom de remitent per defecte per a aquest correu de prova"
 
-#: src/components/automations/config/EmailConfigForm.tsx:144
+#: src/components/automations/config/EmailConfigForm.tsx:156
 msgid "Override the sender of the template for this node"
 msgstr "Substituir el remitent de la plantilla per a aquest node"
 
-#: src/components/automations/config/EmailConfigForm.tsx:130
+#: src/components/automations/config/EmailConfigForm.tsx:142
 msgid "Override the workspace default email provider for this node"
 msgstr "Substituir el proveïdor de correu predeterminat de l'espai de treball per a aquest node"
 
@@ -12526,7 +12527,7 @@ msgstr "Arbre del segment restablert"
 msgid "Segments"
 msgstr "Segments"
 
-#: src/components/automations/nodes/EmailNode.tsx:85
+#: src/components/automations/nodes/EmailNode.tsx:86
 #: src/components/automations/nodes/NovuMessageNode.tsx:57
 #: src/components/file_manager/fileManager.tsx:976
 #: src/components/settings/BlogSettings.tsx:360
@@ -12693,7 +12694,7 @@ msgstr "Seleccionar dimensió"
 msgid "Select email template"
 msgstr "Seleccionar plantilla de correu"
 
-#: src/components/automations/config/EmailConfigForm.tsx:122
+#: src/components/automations/config/EmailConfigForm.tsx:134
 msgid "Select email template..."
 msgstr "Seleccionar plantilla de correu..."
 
@@ -12793,7 +12794,7 @@ msgstr "Seleccionar plantilla"
 msgid "Select Template"
 msgstr "Seleccionar plantilla"
 
-#: src/components/automations/config/EmailConfigForm.tsx:116
+#: src/components/automations/config/EmailConfigForm.tsx:128
 msgid "Select the email template to send"
 msgstr "Seleccioneu la plantilla de correu per enviar"
 
@@ -12950,7 +12951,7 @@ msgid "Send transactional notifications using SMTP bridge. Perfect for integrati
 msgstr "Envieu notificacions transaccionals mitjançant relay SMTP. Perfecte per integrar amb sistemes de correu existents o aplicacions que suporten SMTP."
 
 #: src/components/automations/AutomationsTable.tsx:330
-#: src/components/automations/config/EmailConfigForm.tsx:143
+#: src/components/automations/config/EmailConfigForm.tsx:155
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:935
 #: src/components/templates/CreateTemplateDrawer.tsx:986
 #: src/components/templates/SendTemplateModal.tsx:303
@@ -13002,6 +13003,10 @@ msgstr ""
 #: src/components/settings/DestinationSlowdowns.tsx:66
 msgid "Sending to {label} returns to its normal limit now."
 msgstr "L'enviament a {label} torna ara al seu límit normal."
+
+#: src/components/automations/config/EmailConfigForm.tsx:170
+msgid "Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails."
+msgstr "S'envia abans que les difusions i la resta de correus d'automatització de la cua. Útil per a correus de benvinguda, de verificació i altres correus urgents."
 
 #: src/components/settings/Integrations.tsx:519
 msgid "Sends are spread randomly across the window."
@@ -13558,11 +13563,11 @@ msgstr "URL de la imatge per compartir a xarxes socials"
 msgid "Social Share Title"
 msgstr "Títol per compartir a xarxes socials"
 
-#: src/pages/DeliverabilityPage.tsx:97
+#: src/pages/DeliverabilityPage.tsx:82
 #~ msgid "Soft bounce"
 #~ msgstr "Rebuig temporal"
 
-#: src/pages/DeliverabilityPage.tsx:98
+#: src/pages/DeliverabilityPage.tsx:83
 #~ msgid "Soft bounce rate"
 #~ msgstr "Taxa de rebuig temporal"
 
@@ -14143,12 +14148,12 @@ msgstr "Nom de la plantilla"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "El nom de la plantilla ha de tenir com a màxim {TEMPLATE_NAME_MAX_LENGTH} caràcters"
 
-#: src/components/automations/config/EmailConfigForm.tsx:85
+#: src/components/automations/config/EmailConfigForm.tsx:97
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:132
 msgid "Template sender"
 msgstr "Remitent de la plantilla"
 
-#: src/components/automations/nodes/EmailNode.tsx:77
+#: src/components/automations/nodes/EmailNode.tsx:78
 msgid "Template set"
 msgstr "Conjunt de plantilles"
 
@@ -15860,7 +15865,7 @@ msgstr "Utilitzar aquest tema"
 msgid "Use TLS"
 msgstr "Utilitzar TLS"
 
-#: src/components/automations/config/EmailConfigForm.tsx:137
+#: src/components/automations/config/EmailConfigForm.tsx:149
 msgid "Use workspace default"
 msgstr "Utilitzar el valor predeterminat de l'espai de treball"
 

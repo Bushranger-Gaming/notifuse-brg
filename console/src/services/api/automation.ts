@@ -143,12 +143,16 @@ export interface DelayNodeConfig extends NodeConfigBase {
   unit: 'minutes' | 'hours' | 'days'
 }
 
+export type EmailNodePriority = 'normal' | 'high'
+
 export interface EmailNodeConfig extends NodeConfigBase {
   template_id: string
   integration_id?: string
   sender_id?: string
   subject_override?: string
   from_override?: string
+  /** 'high' sends the step's emails ahead of broadcasts and other automation emails in the queue. Absent or 'normal' is the default. */
+  priority?: EmailNodePriority
 }
 
 export interface BranchPath {

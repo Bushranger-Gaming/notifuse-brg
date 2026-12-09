@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2010,7 +2011,10 @@ func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
 }
 
 // fetch is the due rows of one integration, up to limit, leaving out the rows addressed to
-// the excluded destination groups.
+// the excluded destination groups. Like the repository's statements, it answers the lowest
+// priority number first and the oldest first within a priority; rows that carry neither a
+// priority nor a creation time stay in the order they were given. A priority of 0 is the
+// marketing priority, as Enqueue stores it.
 func (q *fakeQueue) fetch(integrationID string, limit int, excluded []domain.DestinationGroup) []*domain.EmailQueueEntry {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -2018,8 +2022,21 @@ func (q *fakeQueue) fetch(integrationID string, limit int, excluded []domain.Des
 	if len(excluded) > 0 {
 		q.excludedFetches[integrationID] = append(q.excludedFetches[integrationID], excluded)
 	}
+	ordered := append([]*domain.EmailQueueEntry(nil), q.rows...)
+	priorityOf := func(row *domain.EmailQueueEntry) int {
+		if row.Priority == 0 {
+			return domain.EmailQueuePriorityMarketing // what Enqueue stores for a row with none
+		}
+		return row.Priority
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if priorityOf(ordered[i]) != priorityOf(ordered[j]) {
+			return priorityOf(ordered[i]) < priorityOf(ordered[j])
+		}
+		return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
+	})
 	var due []*domain.EmailQueueEntry
-	for _, row := range q.rows {
+	for _, row := range ordered {
 		if len(due) == limit {
 			break
 		}
