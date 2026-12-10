@@ -92,7 +92,7 @@ export function DestinationThrottleFields({ form, isOwner }: DestinationThrottle
         label={t`Per destination`}
         valuePropName="checked"
         initialValue={true}
-        extra={t`Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability.`}
+        extra={t`Each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) gets a limit of its own inside the maximum above, which caps every destination combined. Recommended for deliverability.`}
       >
         <Switch disabled={locked} />
       </Form.Item>

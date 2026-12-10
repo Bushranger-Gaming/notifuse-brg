@@ -177,13 +177,13 @@ const EmailIntegration = ({
   const ownLimits = groupLimits
     .map(([group, groupLimit]) => `${destinationGroupLabel(group)} ${groupLimit.toLocaleString()}`)
     .join(', ')
-  // With a limit for every group, the maximum is read by none of them and is not named.
+  // The maximum caps every destination combined, whatever the groups are allowed on their own.
   const throttleSummary = throttle?.per_destination
     ? groupLimits.length === DESTINATION_GROUPS.length
-      ? t`Emails per ${period} for each destination: ${ownLimits}`
+      ? t`${limit} emails per ${period} in total; per destination: ${ownLimits}`
       : groupLimits.length > 0
-        ? t`${limit} emails per ${period} for each destination, except ${ownLimits}`
-        : t`${limit} emails per ${period} for each destination`
+        ? t`${limit} emails per ${period} in total; ${ownLimits} for those destinations`
+        : t`${limit} emails per ${period} in total`
     : t`${limit} emails per ${period} in total`
   const purposes = getIntegrationPurpose(integration.id)
   const [webhookStatus, setWebhookStatus] = useState<WebhookRegistrationStatus | null>(null)

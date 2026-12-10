@@ -123,10 +123,13 @@ func sortedCopy(in []string) []string {
 
 func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
 	t.Run("a full Gmail window does not stall Outlook mail queued behind it", func(t *testing.T) {
-		// The queue holds six Gmail rows, then three Outlook rows; a round fetches two.
+		// The queue holds six Gmail rows, then three Outlook rows; a round fetches two. Gmail
+		// is held to two a window, the integration to four: Gmail's rows cannot fill the total
+		// on their own, so Outlook's keep going.
 		emails := append(numbered("g%d@gmail.com", 6), numbered("o%d@outlook.com", 3)...)
 		l := newThrottleLane(t, batchOf(2), 0, mailRows("intg-1", emails...)...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 300, false))
+		workspace := throttledWorkspace(6000, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 4,
+			"window_seconds": 300, "group_limits": {"gmail": 2}}`))
 
 		l.round(t, workspace)
 		assert.Equal(t, []string{"g1@gmail.com", "g2@gmail.com"}, l.sent(), "Gmail takes its two")
@@ -137,7 +140,7 @@ func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
 		assert.Equal(t, []string{"g1@gmail.com", "g2@gmail.com", "o1@outlook.com", "o2@outlook.com"}, l.sent())
 		assert.Equal(t, [][]domain.DestinationGroup{{domain.DestinationGroupGmail}}, l.queue.excludedFetches["intg-1"])
 
-		// Outlook's window is full too: nothing is left to send, and the rows left wait.
+		// The total of four is used up: nothing is left to send, and the rows left wait.
 		l.round(t, workspace)
 		assert.Len(t, l.sent(), 4)
 	})
@@ -145,7 +148,8 @@ func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
 	t.Run("a message over the limit stays queued untouched, and goes when the window allows", func(t *testing.T) {
 		emails := append(numbered("g%d@gmail.com", 6), numbered("o%d@outlook.com", 3)...)
 		l := newThrottleLane(t, batchOf(2), 0, mailRows("intg-1", emails...)...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 300, false))
+		workspace := throttledWorkspace(6000, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 4,
+			"window_seconds": 300, "group_limits": {"gmail": 2}}`))
 
 		for i := 0; i < 3; i++ {
 			l.round(t, workspace)
@@ -243,7 +247,9 @@ func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
 		slowdown := domain.DestinationSlowdown{
 			Group: domain.DestinationGroupGmail, Factor: 0.5, Until: l.clock.Now().Add(time.Hour), Reason: "421 4.7.28",
 		}
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 4, 300, false), slowdown)
+		// Gmail's four halved to two, inside a total high enough to hold both groups' limits.
+		workspace := throttledWorkspace(6000, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 8,
+			"window_seconds": 300, "group_limits": {"gmail": 4, "microsoft": 4}}`), slowdown)
 
 		l.round(t, workspace)
 		sentTo := l.sent()
@@ -329,12 +335,14 @@ func TestEmailQueueWorker_ABacklogOfOneGroupDoesNotKeepTheOthersWaiting(t *testi
 	gmailBacklog := numbered("g%d@gmail.com", 30)
 
 	t.Run("a group that has a place later than now, spread on, is not the whole fetch", func(t *testing.T) {
-		// Two a minute, spread: the second Gmail email may go 15s after the first, which is
-		// not in a two second round. Nothing is queued in Gmail's window yet, so the first
-		// fetch cannot tell.
+		// Two a minute of Gmail's own, spread: the second Gmail email may go 15s after the
+		// first, which is not in a two second round. The total's own spread is far finer, so
+		// Outlook is not held back by Gmail's gap. Nothing is queued in Gmail's window yet,
+		// so the first fetch cannot tell.
 		emails := append(append([]string(nil), gmailBacklog...), "o1@outlook.com")
 		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 60, true))
+		workspace := throttledWorkspace(6000, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 120,
+			"window_seconds": 60, "spread_randomly": true, "group_limits": {"gmail": 2}}`))
 
 		l.round(t, workspace)
 
@@ -344,13 +352,15 @@ func TestEmailQueueWorker_ABacklogOfOneGroupDoesNotKeepTheOthersWaiting(t *testi
 	})
 
 	t.Run("a group whose places fall within the round still gets them", func(t *testing.T) {
-		// 120 a minute, spread: a gap of 250ms at the shortest, so the group takes two places
-		// in a round of 300ms and no more.
+		// 120 a minute of Gmail's own, spread: a gap of 250ms at the shortest, so the group
+		// takes two places in a round of 300ms and no more. The total of 1200 a window spreads
+		// at 25ms, so Outlook's place falls inside the round too.
 		cfg := batchOf(10)
 		cfg.RoundWindow = 300 * time.Millisecond
 		emails := append(append([]string(nil), gmailBacklog...), "o1@outlook.com")
 		l := newThrottleLane(t, cfg, 0, mailRows("intg-1", emails...)...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 120, 60, true))
+		workspace := throttledWorkspace(6000, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 1200,
+			"window_seconds": 60, "spread_randomly": true, "group_limits": {"gmail": 120}}`))
 
 		l.round(t, workspace)
 
@@ -358,11 +368,12 @@ func TestEmailQueueWorker_ABacklogOfOneGroupDoesNotKeepTheOthersWaiting(t *testi
 	})
 
 	t.Run("a row the first fetch took is not taken again by the second", func(t *testing.T) {
-		// Two a window per group. The Gmail rows fill the fetch after Outlook's first row,
-		// which waits for its token while the second fetch is made.
+		// Two a window of Gmail's own, four in all. The Gmail rows fill the fetch after
+		// Outlook's first row, which waits for its token while the second fetch is made.
 		emails := append([]string{"g0@gmail.com", "o1@outlook.com"}, gmailBacklog...)
 		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
-		workspace := throttledWorkspace(300, enabledThrottle(true, 2, 60, false))
+		workspace := throttledWorkspace(300, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 4,
+			"window_seconds": 60, "group_limits": {"gmail": 2}}`))
 
 		l.round(t, workspace)
 
@@ -373,7 +384,8 @@ func TestEmailQueueWorker_ABacklogOfOneGroupDoesNotKeepTheOthersWaiting(t *testi
 	})
 
 	t.Run("a round makes no more fetches than there are groups", func(t *testing.T) {
-		// Every group is spread so far apart that only its first email goes in the round.
+		// Every group is spread so far apart that only its first email goes in the round. The
+		// total is high enough that its own spread never keeps a first email of another group.
 		var emails []string
 		for _, mailDomain := range []string{"gmail.com", "outlook.com", "yahoo.com", "icloud.com", "example.com"} {
 			for i := 0; i < 6; i++ {
@@ -381,7 +393,9 @@ func TestEmailQueueWorker_ABacklogOfOneGroupDoesNotKeepTheOthersWaiting(t *testi
 			}
 		}
 		l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", emails...)...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 2, 60, true))
+		workspace := throttledWorkspace(6000, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 2400,
+			"window_seconds": 60, "spread_randomly": true,
+			"group_limits": {"gmail": 2, "microsoft": 2, "yahoo": 2, "apple": 2, "other": 2}}`))
 
 		l.round(t, workspace)
 
@@ -429,7 +443,8 @@ func TestEmailQueueWorker_DestinationWindowCountsWhenAnEmailIsSent(t *testing.T)
 	l := newThrottleLane(t, batchOf(10), 0, mailRows("intg-1", "o1@outlook.com", "g1@gmail.com", "g2@gmail.com")...)
 	clock := newDriftClock()
 	l.runOn(clock)
-	workspace := throttledWorkspace(200, enabledThrottle(true, 1, 60, false))
+	workspace := throttledWorkspace(200, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 4,
+		"window_seconds": 60, "group_limits": {"gmail": 1}}`))
 
 	l.round(t, workspace)
 	require.Equal(t, []string{"o1@outlook.com", "g1@gmail.com"}, l.sent(), "Gmail's second email waits for its window")
@@ -483,7 +498,7 @@ func TestEmailQueueWorker_ForgetsTheWindowsOfIntegrationsNoLaneAsksAbout(t *test
 		Return([]*domain.Workspace{throttledWorkspace(6000, nil)}, nil).AnyTimes()
 
 	// What an integration deleted since, and one whose throttle was switched off, left behind.
-	gone := destinationPolicyFor(&throttledWorkspace(6000, enabledThrottle(true, 5, 300, false)).Integrations[0].EmailProvider, 6000, clock.Now())
+	gone := destinationPolicyFor(&throttledWorkspace(6000, enabledThrottle(false, 5, 300, false)).Integrations[0].EmailProvider, 6000, clock.Now())
 	for _, key := range []string{"ws-1/deleted", "ws-1/intg-1", "ws-2/other"} {
 		_, ok := l.w.destThrottle.Reserve(key, gone, domain.DestinationGroupGmail, clock.Now())
 		require.True(t, ok)
@@ -612,12 +627,12 @@ func TestEmailQueueWorker_SpreadGapHoldsWhenAnEarlierPlaceIsHandedOverLate(t *te
 }
 
 // One integration, a limit of its own for each group: Gmail is held to its few while the
-// mail to other domains goes at its higher one.
+// mail to other domains goes at its higher one, and max_per_window holds them all together.
 func TestEmailQueueWorker_LimitsOfTheirOwnPerGroup(t *testing.T) {
 	emails := append(append(append(numbered("g%d@gmail.com", 5), numbered("o%d@example.com", 8)...),
 		numbered("y%d@yahoo.com", 3)...), numbered("m%d@outlook.com", 4)...)
 	throttle := func(t *testing.T) *domain.ThrottleSettings {
-		return throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 1, "window_seconds": 300,
+		return throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 50, "window_seconds": 300,
 			"group_limits": {"gmail": 2, "other": 6}}`)
 	}
 
@@ -629,9 +644,9 @@ func TestEmailQueueWorker_LimitsOfTheirOwnPerGroup(t *testing.T) {
 		sent := l.sent()
 		assert.Equal(t, 2, countDomain(sent, "gmail.com"), "Gmail's own limit")
 		assert.Equal(t, 6, countDomain(sent, "example.com"), "Other's higher one")
-		assert.Equal(t, 1, countDomain(sent, "yahoo.com"), "no limit of its own: max_per_window")
-		assert.Equal(t, 1, countDomain(sent, "outlook.com"))
-		assert.Equal(t, 10, len(sent))
+		assert.Equal(t, 3, countDomain(sent, "yahoo.com"), "no limit of its own: max_per_window")
+		assert.Equal(t, 4, countDomain(sent, "outlook.com"))
+		assert.Equal(t, 15, len(sent))
 		assert.Equal(t, 0, l.queue.failedCount("intg-1"), "what waits is neither failed nor dropped")
 	})
 
@@ -657,18 +672,19 @@ func TestEmailQueueWorker_LimitsOfTheirOwnPerGroup(t *testing.T) {
 		sent := l.sent()
 		assert.Equal(t, 4, countDomain(sent, "gmail.com"))
 		assert.Equal(t, 8, countDomain(sent, "example.com"), "all eight: six, then the two that were left")
-		assert.Equal(t, 2, countDomain(sent, "yahoo.com"))
+		assert.Equal(t, 3, countDomain(sent, "yahoo.com"), "all three: max_per_window a window")
 	})
 
 	t.Run("an integration with group limits only for some groups sends the others as before", func(t *testing.T) {
 		l := newThrottleLane(t, batchOf(30), 0, mailRows("intg-1", emails...)...)
-		plain := enabledThrottle(true, 1, 300, false)
+		partial := throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 4,
+			"window_seconds": 300, "group_limits": {"gmail": 1}}`)
 
-		l.round(t, throttledWorkspace(6000, plain))
+		l.round(t, throttledWorkspace(6000, partial))
 
 		sent := l.sent()
-		assert.Equal(t, 1, countDomain(sent, "gmail.com"))
-		assert.Equal(t, 1, countDomain(sent, "example.com"))
+		assert.Equal(t, 1, countDomain(sent, "gmail.com"), "the one group with a limit of its own")
+		assert.Equal(t, 3, countDomain(sent, "example.com"), "the others, up to the total of four")
 	})
 }
 
@@ -679,7 +695,10 @@ func TestEmailQueueWorker_LimitsOfTheirOwnPerGroup(t *testing.T) {
 // not refused, so it is never claimed, failed or counted against the integration.
 func TestEmailQueueWorker_DestinationThrottleAndTheFromGuard(t *testing.T) {
 	const key = "ws-1/intg-1"
-	workspace := throttledWorkspace(6000, enabledThrottle(true, 1, 300, false))
+	// One Gmail place a window, two in all: enough that a row of another group does not take
+	// Gmail's place through the total either.
+	workspace := throttledWorkspace(6000, throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 2,
+		"window_seconds": 300, "group_limits": {"gmail": 1}}`))
 	integration := workspace.GetIntegrationByID("intg-1")
 
 	reserve := func(l *throttleLane) (DestinationSlot, bool) {
@@ -777,4 +796,33 @@ func TestEmailQueueWorker_DestinationThrottleAndTheFromGuard(t *testing.T) {
 		assert.Equal(t, []string{"g@gmail.com"}, l.sent())
 		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, refusedID))
 	})
+}
+
+// The settings the owner ruled on 10 Dec 2026: five a window in total, each destination group
+// capped inside it. The groups add up to nine places a window, and the engine used to grant
+// them all: the integration sent 6-9 where it was meant to send 5.
+func TestEmailQueueWorker_MaxPerWindowIsAlsoTheTotal(t *testing.T) {
+	emails := []string{
+		"g1@gmail.com", "g2@gmail.com", "g3@gmail.com", "g4@gmail.com",
+		"m1@outlook.com", "m2@hotmail.com", "y1@yahoo.com", "a1@icloud.com", "o1@example.com",
+	}
+	l := newThrottleLane(t, batchOf(20), 0, mailRows("intg-1", emails...)...)
+	throttle := throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 5, "window_seconds": 60,
+		"group_limits": {"gmail": 4, "microsoft": 2, "yahoo": 1, "apple": 1, "other": 1}}`)
+	workspace := throttledWorkspace(6000, throttle)
+
+	l.round(t, workspace)
+
+	sent := l.sent()
+	assert.Len(t, sent, 5, "the integration's window holds five, not the nine its groups add up to")
+	assert.Equal(t, 4, countDomain(sent, "gmail.com"), "Gmail's own limit")
+	assert.Equal(t, 1, countDomain(sent, "outlook.com"), "the total's fifth place")
+	assert.Equal(t, 4, l.queue.pending(), "the rest stay queued, untouched")
+	assert.Zero(t, l.queue.failedCount("intg-1"))
+
+	l.clock.Advance(61 * time.Second)
+	l.round(t, workspace)
+
+	assert.Len(t, l.sent(), 9, "the next window takes the rest")
+	assert.Equal(t, 1, countDomain(l.sent(), "hotmail.com"))
 }

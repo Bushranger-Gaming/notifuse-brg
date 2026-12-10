@@ -104,20 +104,23 @@ export type DestinationGroup = 'gmail' | 'microsoft' | 'yahoo' | 'apple' | 'othe
 export type ThrottleWindowSeconds = 60 | 300 | 900 | 3600
 
 /**
- * Sending limit applied on top of rate_limit_per_minute. Absent means off: only the per-minute
- * rate applies.
+ * Sending limit applied on top of rate_limit_per_minute: max_per_window is the integration's
+ * total per window, and per_destination caps each group inside that total. Absent means off:
+ * only the per-minute rate applies.
  */
 export interface ThrottleSettings {
   enabled: boolean
-  /** Limit each destination group independently instead of the integration as a whole. */
+  /** Limit each destination group on its own, inside the total of max_per_window. */
   per_destination: boolean
+  /** The integration's total per window; with per_destination on, also the cap each group sits inside. */
   max_per_window: number
   window_seconds: ThrottleWindowSeconds
   /** Space sends within the window with random gaps instead of sending the quota at once. */
   spread_randomly: boolean
   /**
-   * A limit per window of its own for some destination groups, in place of max_per_window. A group
-   * left out uses max_per_window. Only read while per_destination is on; kept when it is off.
+   * A limit per window of its own for some destination groups, in place of max_per_window as
+   * their share. A group left out uses max_per_window. Only read while per_destination is on;
+   * kept when it is off.
    */
   group_limits?: Partial<Record<DestinationGroup, number>>
 }

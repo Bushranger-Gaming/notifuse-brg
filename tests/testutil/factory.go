@@ -1267,6 +1267,13 @@ func WithIntegrationEmailProvider(emailProvider domain.EmailProvider) Integratio
 	}
 }
 
+// WithIntegrationThrottle sets the destination throttle of the integration's email provider.
+func WithIntegrationThrottle(throttle *domain.ThrottleSettings) IntegrationOption {
+	return func(integration *domain.Integration) {
+		integration.EmailProvider.Throttle = throttle
+	}
+}
+
 // Helper functions to create default structures
 func createDefaultEmailTemplate() *domain.EmailTemplate {
 	return &domain.EmailTemplate{

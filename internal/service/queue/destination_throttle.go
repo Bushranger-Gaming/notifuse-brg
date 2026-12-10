@@ -45,8 +45,8 @@ type bucketRef struct {
 
 // destinationPolicy is what an integration asks of its sends right now: the buckets they
 // draw from, derived from its throttle settings and its slowdowns in force. A send to a
-// group draws from the integration's total bucket, if it has one, and from the group's
-// own, if it has one, and waits for the later of the two.
+// group draws from the integration's total bucket and from the group's own, if it has one,
+// and waits for the later of the two.
 type destinationPolicy struct {
 	total  *bucketSpec
 	groups map[domain.DestinationGroup]bucketSpec
@@ -57,14 +57,15 @@ type destinationPolicy struct {
 // without a throttle and without a slowdown in force always gets: the worker then does not
 // touch the throttle at all.
 //
-// An enabled throttle gives every group its own bucket (per destination) or one shared
-// bucket (total). A group's own bucket has the limit the throttle gives that group, which is
-// max_per_window unless group_limits names a limit for it; with the throttle not per
-// destination, group_limits are not read. A slowdown lowers the limit of its group to
-// ceil(limit * factor): in per-destination mode that is the group's own limit; in total mode
-// the slowed group gets a bucket of its own on top of the shared one, so the slowdown only
-// ever holds sends back. With no throttle enabled, a slowdown scales the integration's rate
-// per minute and limits the group to that per minute.
+// An enabled throttle always caps the whole integration at max_per_window a window (the
+// total bucket); per destination, every group gets a bucket of its own on top, with the
+// limit the throttle gives that group, which is max_per_window unless group_limits names a
+// limit for it. With the throttle not per destination, group_limits are not read. A slowdown
+// lowers the limit of its group to ceil(limit * factor), never the total: in per-destination
+// mode that is the group's own limit; in total mode the slowed group gets a bucket of its own
+// on top of the shared one, so the slowdown only ever holds sends back. With no throttle
+// enabled, a slowdown scales the integration's rate per minute and limits the group to that
+// per minute.
 //
 // A throttle that fails validation is ignored rather than guessed at: it cannot be saved
 // that way, so one stored like that has been edited around the API.
@@ -79,15 +80,14 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, now
 	policy := &destinationPolicy{groups: map[domain.DestinationGroup]bucketSpec{}}
 	if enabled {
 		base := bucketSpec{limit: throttle.MaxPerWindow, window: throttle.Window(), spread: throttle.SpreadRandomly}
+		total := base
+		policy.total = &total
 		if throttle.PerDestination {
 			for _, group := range domain.DestinationGroups {
 				spec := base
 				spec.limit = throttle.LimitFor(group)
 				policy.groups[group] = spec
 			}
-		} else {
-			total := base
-			policy.total = &total
 		}
 		for _, slowdown := range slowdowns {
 			// The slowdown scales what the group is held to without it.
