@@ -26,8 +26,11 @@ import (
 // mailing an opted-out player — and it revived soft-deleted memberships, because
 // updateStatus writes deleted_at = NULL unconditionally.
 //
-// This test needs Postgres and was not run by the builder; it is kept compiling with
-// `go vet ./tests/integration/...`.
+// Run it against Postgres and Mailpit with:
+//
+//	go test -tags integration,licdev ./tests/integration/ -run TestContactListSuppress -count=1
+//
+// (all 8 subtests green on Postgres 17 on 10 Dec 2026).
 func TestContactListSuppress(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()

@@ -461,6 +461,42 @@ func (r *MessageHistoryRepository) GetRecipients(ctx context.Context, workspaceI
 	return recipients, nil
 }
 
+// GetSendTimes returns, for each of ids that names a message, when it was handed to the
+// provider and whether the attempt failed. Only id, sent_at, failed_at and created_at are
+// populated; the message data stays unread, so no secret key is needed. Ids that name no
+// message are absent from the result.
+func (r *MessageHistoryRepository) GetSendTimes(ctx context.Context, workspaceID string, ids []string) ([]*domain.MessageHistory, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := workspaceDB.QueryContext(ctx,
+		`SELECT id, sent_at, failed_at, created_at FROM message_history WHERE id = ANY($1)`,
+		pq.Array(ids))
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the send times of messages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var messages []*domain.MessageHistory
+	for rows.Next() {
+		message := &domain.MessageHistory{}
+		if err := rows.Scan(&message.ID, &message.SentAt, &message.FailedAt, &message.CreatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan the send time of a message: %w", err)
+		}
+		messages = append(messages, message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read the send times of messages: %w", err)
+	}
+	return messages, nil
+}
+
 // FindRecentMessagesSentToBatch resolves the match window of a whole batch of
 // delivery events in one query: the lookups ride in as arrays, and a LATERAL
 // join walks each address's window. The addresses are compared as stored —

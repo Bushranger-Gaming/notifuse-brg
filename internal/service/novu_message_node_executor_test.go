@@ -440,7 +440,7 @@ func TestNewAutomationExecutor_RegistersNovuMessage(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	bridge := NewNovuBridge("http://bridge:8090", testNovuSecret, nil)
 
-	executor := NewAutomationExecutor(nil, nil, nil, nil, nil, nil, nil, nil,
+	executor := NewAutomationExecutor(nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		setupMockLoggerForNodeExecutor(ctrl), "https://api.example.com", permissiveWebhookClient(), bridge)
 
 	registered, ok := executor.nodeExecutors[domain.NodeTypeNovuMessage].(*NovuMessageNodeExecutor)

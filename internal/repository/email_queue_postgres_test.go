@@ -806,6 +806,75 @@ func TestEmailQueueRepository_GetBySourceID(t *testing.T) {
 	})
 }
 
+func TestEmailQueueRepository_GetBySourceAndContact(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("returns only the source's rows addressed to the contact", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		now := time.Now().UTC()
+		retryAt := now.Add(time.Minute)
+		payload := domain.EmailQueuePayload{FromAddress: "sender@example.com"}
+		payloadJSON, _ := json.Marshal(payload)
+
+		rows := sqlmock.NewRows(emailQueueRowColumns).
+			AddRow("entry-1", "pending", 5, "automation", "auto-1", "integ-1", "smtp",
+				"user@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+				nil, nil, now, now, nil).
+			AddRow("entry-2", "failed", 5, "automation", "auto-1", "integ-1", "smtp",
+				"user@example.com", "msg-2", "tpl-1", payloadJSON, 1, 3,
+				"boom", retryAt, now, now, nil)
+
+		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE source_type = \$1 AND source_id = \$2 AND contact_email = \$3`).
+			WithArgs(domain.EmailQueueSourceAutomation, "auto-1", "user@example.com").
+			WillReturnRows(rows)
+
+		entries, err := repo.GetBySourceAndContact(ctx, "workspace-123", domain.EmailQueueSourceAutomation, "auto-1", "user@example.com")
+		require.NoError(t, err)
+		require.Len(t, entries, 2)
+		assert.Equal(t, "msg-1", entries[0].MessageID)
+		assert.Equal(t, domain.EmailQueueStatusPending, entries[0].Status)
+		assert.Equal(t, domain.EmailQueueStatusFailed, entries[1].Status)
+		require.NotNil(t, entries[1].NextRetryAt)
+		assert.True(t, retryAt.Equal(*entries[1].NextRetryAt))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("returns empty when the contact has nothing queued", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE source_type = \$1 AND source_id = \$2 AND contact_email = \$3`).
+			WithArgs(domain.EmailQueueSourceAutomation, "auto-1", "user@example.com").
+			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns))
+
+		entries, err := repo.GetBySourceAndContact(ctx, "workspace-123", domain.EmailQueueSourceAutomation, "auto-1", "user@example.com")
+		require.NoError(t, err)
+		assert.Empty(t, entries)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("wraps a query error", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectQuery(`SELECT .+ FROM email_queue`).
+			WillReturnError(errors.New("connection reset"))
+
+		entries, err := repo.GetBySourceAndContact(ctx, "workspace-123", domain.EmailQueueSourceAutomation, "auto-1", "user@example.com")
+		require.Error(t, err)
+		assert.Nil(t, entries)
+		assert.Contains(t, err.Error(), "failed to query by source and contact")
+	})
+}
+
 func TestEmailQueueRepository_CountBySourceAndStatus(t *testing.T) {
 	ctx := context.Background()
 

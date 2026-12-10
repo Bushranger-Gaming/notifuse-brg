@@ -2421,6 +2421,75 @@ func TestMessageHistoryRepository_GetRecipients(t *testing.T) {
 	})
 }
 
+func TestMessageHistoryRepository_GetSendTimes(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+	query := regexp.QuoteMeta(`SELECT id, sent_at, failed_at, created_at FROM message_history WHERE id = ANY($1)`)
+	ids := []string{"msg-1", "msg-2", "missing"}
+	sentAt := time.Now().UTC().Add(-2 * time.Hour)
+	failedAt := time.Now().UTC().Add(-time.Hour)
+
+	t.Run("the send time and failure of each message found; ids that name no message are absent", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectQuery(query).WithArgs(pq.Array(ids)).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "sent_at", "failed_at", "created_at"}).
+				AddRow("msg-1", sentAt, nil, sentAt).
+				AddRow("msg-2", sentAt, failedAt, sentAt))
+
+		messages, err := repo.GetSendTimes(ctx, workspaceID, ids)
+		require.NoError(t, err)
+		require.Len(t, messages, 2)
+		assert.Equal(t, "msg-1", messages[0].ID)
+		assert.True(t, sentAt.Equal(messages[0].SentAt))
+		assert.Nil(t, messages[0].FailedAt)
+		assert.Equal(t, "msg-2", messages[1].ID)
+		require.NotNil(t, messages[1].FailedAt)
+		assert.True(t, failedAt.Equal(*messages[1].FailedAt))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("no ids: nothing, without reaching the database", func(t *testing.T) {
+		messages, err := repo.GetSendTimes(ctx, workspaceID, nil)
+		require.NoError(t, err)
+		assert.Empty(t, messages)
+	})
+
+	t.Run("workspace connection error", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(nil, errors.New("connection error"))
+
+		messages, err := repo.GetSendTimes(ctx, workspaceID, ids)
+		require.Error(t, err)
+		assert.Nil(t, messages)
+		assert.Contains(t, err.Error(), "failed to get workspace connection")
+	})
+
+	t.Run("query error", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectQuery(query).WithArgs(pq.Array(ids)).WillReturnError(errors.New("connection reset"))
+
+		messages, err := repo.GetSendTimes(ctx, workspaceID, ids)
+		require.Error(t, err)
+		assert.Nil(t, messages)
+		assert.Contains(t, err.Error(), "failed to get the send times of messages")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("scan error", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectQuery(query).WithArgs(pq.Array(ids)).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "sent_at", "failed_at", "created_at"}).
+				AddRow("msg-1", nil, nil, nil))
+
+		messages, err := repo.GetSendTimes(ctx, workspaceID, ids)
+		require.Error(t, err)
+		assert.Nil(t, messages)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
 // Helper function to create string pointers
 func stringPtr(s string) *string {
 	return &s

@@ -2920,3 +2920,44 @@ func (tdf *TestDataFactory) GetEmailQueueEntryByAutomationID(workspaceID, automa
 
 	return &result, nil
 }
+
+// AutomationMessageResult holds the key fields of one message an automation sent,
+// for test assertions about when each step's email actually went out.
+type AutomationMessageResult struct {
+	ID           string
+	ContactEmail string
+	TemplateID   string
+	SentAt       time.Time
+}
+
+// GetAutomationMessages queries the message_history table in a workspace DB for
+// every message an automation sent, oldest first.
+func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID string) ([]AutomationMessageResult, error) {
+	workspaceDB, err := tdf.workspaceRepo.GetConnection(context.Background(), workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace database: %w", err)
+	}
+
+	rows, err := workspaceDB.QueryContext(context.Background(),
+		`SELECT id, contact_email, template_id, sent_at FROM message_history WHERE automation_id = $1 ORDER BY sent_at ASC`,
+		automationID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query message_history: %w", err)
+	}
+	defer rows.Close()
+
+	var messages []AutomationMessageResult
+	for rows.Next() {
+		var message AutomationMessageResult
+		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.TemplateID, &message.SentAt); err != nil {
+			return nil, fmt.Errorf("failed to scan message_history row: %w", err)
+		}
+		messages = append(messages, message)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read message_history rows: %w", err)
+	}
+
+	return messages, nil
+}

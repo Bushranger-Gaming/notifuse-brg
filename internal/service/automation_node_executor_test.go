@@ -18,6 +18,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
+	pkglogger "github.com/Notifuse/notifuse/pkg/logger"
 	pkgmocks "github.com/Notifuse/notifuse/pkg/mocks"
 	"github.com/Notifuse/notifuse/pkg/notifuse_mjml"
 	"github.com/Notifuse/notifuse/pkg/safehttpclient"
@@ -120,7 +121,7 @@ func createTestTemplate() *domain.Template {
 }
 
 func TestDelayNodeExecutor_Execute(t *testing.T) {
-	executor := NewDelayNodeExecutor()
+	executor := NewDelayNodeExecutor(nil, nil, nil)
 
 	t.Run("valid delay in minutes", func(t *testing.T) {
 		params := NodeExecutionParams{
@@ -242,8 +243,422 @@ func TestDelayNodeExecutor_Execute(t *testing.T) {
 }
 
 func TestDelayNodeExecutor_NodeType(t *testing.T) {
-	executor := NewDelayNodeExecutor()
+	executor := NewDelayNodeExecutor(nil, nil, nil)
 	assert.Equal(t, domain.NodeTypeDelay, executor.NodeType())
+}
+
+// delayWaitsForSendParams builds the params of a delay node that follows an email
+// step whose completed output (carrying the queued email's message id) is in the
+// journey's reconstructed context, exactly as the executor rebuilds it.
+func delayWaitsForSendParams(messageID string) NodeExecutionParams {
+	return NodeExecutionParams{
+		WorkspaceID: "ws1",
+		Node: &domain.AutomationNode{
+			ID:         "delay1",
+			Type:       domain.NodeTypeDelay,
+			NextNodeID: strPtr("email2"),
+			Config: map[string]interface{}{
+				"duration": 1,
+				"unit":     "days",
+			},
+		},
+		Contact: &domain.ContactAutomation{
+			ID:           "ca1",
+			ContactEmail: "test@example.com",
+		},
+		Automation: &domain.Automation{ID: "auto1"},
+		ExecutionContext: map[string]interface{}{
+			"email1": map[string]interface{}{
+				"node_type":   "email",
+				"message_id":  messageID,
+				"template_id": "tpl1",
+				"queued":      true,
+			},
+		},
+	}
+}
+
+func TestDelayNodeExecutor_WaitsForActualSend(t *testing.T) {
+	const messageID = "ws1_msg1"
+
+	t.Run("email still queued stays on the node and re-checks", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return(nil, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q1",
+				MessageID: messageID,
+				Status:    domain.EmailQueueStatusPending,
+				CreatedAt: time.Now().UTC().Add(-time.Minute),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		// Stays on this very node, due again shortly, and logs no pass.
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID)
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC().Add(5*time.Minute), *result.ScheduledAt, time.Minute)
+		assert.Equal(t, domain.ContactAutomationStatusActive, result.Status)
+		assert.True(t, result.SuppressLog, "a re-check must not count as a new pass on the node")
+		assert.Equal(t, "waiting_for_send", result.Output["delay_from"])
+	})
+
+	t.Run("a delay shorter than the re-check ceiling re-checks when the send could first make it due", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		// A two-minute delay: while the email is queued it cannot be sent before
+		// now, so the delay cannot be due before now + 2 minutes — re-checking in
+		// five would fire the day-2 step late for no reason.
+		params := delayWaitsForSendParams(messageID)
+		params.Node.Config = map[string]interface{}{"duration": 2, "unit": "minutes"}
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return(nil, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q1",
+				MessageID: messageID,
+				Status:    domain.EmailQueueStatusPending,
+				CreatedAt: time.Now().UTC().Add(-time.Minute),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC().Add(2*time.Minute), *result.ScheduledAt, time.Minute)
+		assert.True(t, result.ScheduledAt.Sub(time.Now().UTC()) < 5*time.Minute,
+			"a delay shorter than the re-check ceiling must re-check in its own duration, not longer")
+		assert.True(t, result.SuppressLog)
+		assert.Equal(t, "waiting_for_send", result.Output["delay_from"])
+	})
+
+	t.Run("sent email counts the delay from its sent_at", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		sentAt := time.Now().UTC().Add(-2 * time.Hour)
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return([]*domain.MessageHistory{{ID: messageID, SentAt: sentAt}}, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return(nil, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		require.NotNil(t, result.ScheduledAt)
+		assert.True(t, sentAt.Add(24*time.Hour).Equal(*result.ScheduledAt),
+			"scheduled at sent_at + duration, got %v want %v", *result.ScheduledAt, sentAt.Add(24*time.Hour))
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		assert.True(t, sentAt.Equal(result.Output["sent_at"].(time.Time)))
+		assert.False(t, result.SuppressLog)
+	})
+
+	t.Run("sent_at already past the delay continues now", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		params := delayWaitsForSendParams(messageID)
+		params.Node.Config = map[string]interface{}{"duration": 1, "unit": "hours"}
+		sentAt := time.Now().UTC().Add(-2 * time.Hour)
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return([]*domain.MessageHistory{{ID: messageID, SentAt: sentAt}}, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return(nil, nil)
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC(), *result.ScheduledAt, time.Minute)
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+	})
+
+	t.Run("permanently failed send progresses from now", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		failedAt := time.Now().UTC().Add(-time.Hour)
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return([]*domain.MessageHistory{{ID: messageID, SentAt: failedAt, FailedAt: &failedAt}}, nil)
+		// Given up on: failed with no retry date, the row kept as the record.
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q1",
+				MessageID: messageID,
+				Status:    domain.EmailQueueStatusFailed,
+				CreatedAt: time.Now().UTC().Add(-2 * time.Hour),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC().Add(24*time.Hour), *result.ScheduledAt, time.Minute)
+		assert.Equal(t, "now", result.Output["delay_from"])
+		assert.Equal(t, "send_failed", result.Output["fallback_reason"])
+	})
+
+	t.Run("queue row gone with no history progresses from now", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return(nil, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return(nil, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC().Add(24*time.Hour), *result.ScheduledAt, time.Minute)
+		assert.Equal(t, "now", result.Output["delay_from"])
+		assert.Equal(t, "no_send_record", result.Output["fallback_reason"])
+	})
+
+	t.Run("a day-1 send still pending after five days keeps waiting, with no time cap", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		// Sending is capped at a few hundred a day per domain with a warm-up, so a
+		// 10k enrolment keeps day-1 rows pending for days. The delay must keep
+		// waiting as long as the row stays live — a 72 h cap would let day 2 go out
+		// while day 1 is still queued, exactly the bug this fixes.
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return(nil, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q1",
+				MessageID: messageID,
+				Status:    domain.EmailQueueStatusPending,
+				CreatedAt: time.Now().UTC().Add(-5 * 24 * time.Hour),
+				UpdatedAt: time.Now().UTC().Add(-time.Minute),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID)
+		require.NotNil(t, result.ScheduledAt)
+		// Waited five days already: the re-check backs off to its 60-minute cap.
+		assert.WithinDuration(t, time.Now().UTC().Add(time.Hour), *result.ScheduledAt, time.Minute)
+		assert.True(t, result.SuppressLog)
+		assert.Equal(t, "waiting_for_send", result.Output["delay_from"])
+		assert.NotContains(t, result.Output, "fallback_reason")
+	})
+
+	t.Run("an email stuck in processing for over a day stops waiting with a warning", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		mockLogger := pkgmocks.NewMockLogger(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, mockLogger)
+
+		// A worker that died between claiming the row and finishing it: the row
+		// still says processing, but nothing has touched it for 25 hours.
+		var loggedFields map[string]interface{}
+		mockLogger.EXPECT().WithFields(gomock.Any()).
+			DoAndReturn(func(fields map[string]interface{}) pkglogger.Logger {
+				loggedFields = fields
+				return mockLogger
+			})
+		mockLogger.EXPECT().Warn(gomock.Any())
+
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return(nil, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q1",
+				MessageID: messageID,
+				Status:    domain.EmailQueueStatusProcessing,
+				CreatedAt: time.Now().UTC().Add(-30 * time.Hour),
+				UpdatedAt: time.Now().UTC().Add(-25 * time.Hour),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC().Add(24*time.Hour), *result.ScheduledAt, time.Minute)
+		assert.Equal(t, "now", result.Output["delay_from"])
+		assert.Equal(t, "stuck_processing", result.Output["fallback_reason"])
+		// The warning names the entry and the workspace, never an address.
+		require.NotNil(t, loggedFields)
+		assert.Equal(t, "ws1", loggedFields["workspace_id"])
+		assert.Equal(t, "q1", loggedFields["entry_id"])
+		for _, v := range loggedFields {
+			str, ok := v.(string)
+			assert.False(t, ok && strings.Contains(str, "@"), "no address in the warning: %v", loggedFields)
+		}
+	})
+
+	t.Run("an email processing normally, touched within the day, keeps waiting", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return(nil, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q1",
+				MessageID: messageID,
+				Status:    domain.EmailQueueStatusProcessing,
+				CreatedAt: time.Now().UTC().Add(-25 * time.Hour),
+				UpdatedAt: time.Now().UTC().Add(-30 * time.Minute),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID)
+		assert.Equal(t, "waiting_for_send", result.Output["delay_from"])
+	})
+
+	t.Run("a failed send still retrying keeps waiting", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		// First attempt failed (history row with failed_at) and the queue row
+		// carries a retry date: the email may still go out.
+		attemptAt := time.Now().UTC().Add(-10 * time.Minute)
+		retryAt := time.Now().UTC().Add(5 * time.Minute)
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return([]*domain.MessageHistory{{ID: messageID, SentAt: attemptAt, FailedAt: &attemptAt}}, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:          "q1",
+				MessageID:   messageID,
+				Status:      domain.EmailQueueStatusFailed,
+				NextRetryAt: &retryAt,
+				CreatedAt:   time.Now().UTC().Add(-time.Hour),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID)
+		assert.Equal(t, "waiting_for_send", result.Output["delay_from"])
+	})
+
+	t.Run("a queue row of another journey of the same contact is ignored", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		// This journey's email went out; the contact's older journey still has a
+		// row queued. Only this journey's messages are this delay's business.
+		sentAt := time.Now().UTC().Add(-2 * time.Hour)
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return([]*domain.MessageHistory{{ID: messageID, SentAt: sentAt}}, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q-old",
+				MessageID: "ws1_older_journey_message",
+				Status:    domain.EmailQueueStatusPending,
+				CreatedAt: time.Now().UTC().Add(-time.Hour),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		assert.True(t, sentAt.Add(24*time.Hour).Equal(*result.ScheduledAt))
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+	})
+}
+
+// TestSendRecheckIntervalAfter pins the re-check backoff: fresh waits look often,
+// long waits back off to an hourly look, and the delay's own duration always wins
+// when it is shorter (a queued email cannot be sent before now, so the delay cannot
+// be due before now + duration — answering it later fires the next step late).
+func TestSendRecheckIntervalAfter(t *testing.T) {
+	tests := []struct {
+		name         string
+		waited       time.Duration
+		delay        time.Duration // the delay node's own duration, always set
+		wantInterval time.Duration
+		wantAfter    time.Duration // what the delay node actually re-checks after
+	}{
+		{name: "waited 0 minutes", waited: 0, delay: 24 * time.Hour, wantInterval: 5 * time.Minute, wantAfter: 5 * time.Minute},
+		{name: "waited 30 minutes", waited: 30 * time.Minute, delay: 24 * time.Hour, wantInterval: 15 * time.Minute, wantAfter: 15 * time.Minute},
+		{name: "waited 3 hours", waited: 3 * time.Hour, delay: 24 * time.Hour, wantInterval: time.Hour, wantAfter: time.Hour},
+		{name: "waited 5 days", waited: 5 * 24 * time.Hour, delay: 24 * time.Hour, wantInterval: time.Hour, wantAfter: time.Hour},
+		{name: "1-minute delay re-checks in 1 minute however long the wait", waited: 5 * 24 * time.Hour, delay: time.Minute, wantInterval: time.Hour, wantAfter: time.Minute},
+		{name: "1-minute delay on a fresh wait", waited: 0, delay: time.Minute, wantInterval: 5 * time.Minute, wantAfter: time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			interval := sendRecheckIntervalAfter(tt.waited)
+			assert.Equal(t, tt.wantInterval, interval, "bare interval for waited=%v", tt.waited)
+			assert.Equal(t, tt.wantAfter, min(interval, tt.delay), "interval min'd with the delay's duration")
+		})
+	}
 }
 
 func TestTriggerNodeExecutor_Execute(t *testing.T) {
@@ -1265,7 +1680,7 @@ func TestEmailNodeExecutor_Execute_SenderInSecondIntegration(t *testing.T) {
 		secondKind        domain.EmailProviderKind
 		config            map[string]interface{}
 		wantFromEmail     string
-		wantIntegrationID  string
+		wantIntegrationID string
 		wantRate          int
 		wantSenderID      string
 	}{
@@ -1275,8 +1690,8 @@ func TestEmailNodeExecutor_Execute_SenderInSecondIntegration(t *testing.T) {
 			config:            map[string]interface{}{"template_id": "tpl123", "sender_id": "sender-second"},
 			wantFromEmail:     "second@example.com",
 			wantIntegrationID: secondIntegrationID,
-			wantRate:         15,
-			wantSenderID:     "sender-second",
+			wantRate:          15,
+			wantSenderID:      "sender-second",
 		},
 		{
 			name:              "a sender of the marketing integration keeps the send there",
