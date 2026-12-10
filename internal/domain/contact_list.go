@@ -314,14 +314,17 @@ type SuppressContactListsRequest struct {
 }
 
 // Validate normalizes the addresses (trimmed, lowercased, duplicates dropped) and
-// accepts only the suppression statuses: bounced and complained. The returned count
-// of emails is the count of distinct addresses, which is what the response reports.
+// accepts only the suppression statuses: bounced, complained and unsubscribed. The
+// returned count of emails is the count of distinct addresses, which is what the
+// response reports.
 func (r *SuppressContactListsRequest) Validate() (workspaceID string, emails []string, status ContactListStatus, err error) {
 	if r.WorkspaceID == "" {
 		return "", nil, "", fmt.Errorf("workspace_id is required")
 	}
 
-	if r.Status != string(ContactListStatusBounced) && r.Status != string(ContactListStatusComplained) {
+	switch r.Status {
+	case string(ContactListStatusBounced), string(ContactListStatusComplained), string(ContactListStatusUnsubscribed):
+	default:
 		return "", nil, "", fmt.Errorf("invalid status: %s", r.Status)
 	}
 
@@ -390,9 +393,9 @@ type ContactListService interface {
 	// UpdateContactListStatus updates the status of a contact on a list
 	UpdateContactListStatus(ctx context.Context, workspaceID string, email, listID string, status ContactListStatus) (*UpdateContactListStatusResult, error)
 
-	// SuppressEmails applies a suppression status (bounced, complained) to every list
-	// the addresses have, in one guarded statement: an unsubscribed row keeps its
-	// opt-out, a stronger suppression is never overwritten, and a removed row stays
+	// SuppressEmails applies a suppression status (bounced, complained, unsubscribed)
+	// to every list the addresses have, in one guarded statement: an unsubscribed row
+	// keeps its opt-out, a complaint is never touched, and a removed row stays
 	// removed. It reports how many rows changed; an address with no row is not an error.
 	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus) (*SuppressContactListsResult, error)
 
@@ -424,9 +427,9 @@ type ContactListRepository interface {
 	// UpdateContactListStatus updates the status of a contact on a list
 	UpdateContactListStatus(ctx context.Context, workspaceID string, email, listID string, status ContactListStatus) error
 
-	// SuppressEmails applies a suppression status (bounced, complained) to every list
-	// the addresses have, in one guarded statement: an unsubscribed row keeps its
-	// opt-out, a stronger suppression is never overwritten, and a removed row stays
+	// SuppressEmails applies a suppression status (bounced, complained, unsubscribed)
+	// to every list the addresses have, in one guarded statement: an unsubscribed row
+	// keeps its opt-out, a complaint is never touched, and a removed row stays
 	// removed. It reports how many rows changed; an address with no row is not an error.
 	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus) (*SuppressContactListsResult, error)
 

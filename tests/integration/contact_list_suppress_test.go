@@ -19,7 +19,8 @@ import (
 )
 
 // TestContactListSuppress pins the guards of POST /api/contactLists.suppress, the
-// endpoint automated suppressors (provider hard bounces, complaints) use instead of
+// endpoint automated suppressors (provider hard bounces, complaints, and an
+// unsubscribe that cannot be tied to one list) use instead of
 // contactLists.updateStatus. The old read-then-write pattern applied a bounce to a row
 // whose player had unsubscribed in between — and a later re-enable then restored active,
 // mailing an opted-out player — and it revived soft-deleted memberships, because
@@ -191,6 +192,79 @@ func TestContactListSuppress(t *testing.T) {
 		assert.Equal(t, domain.ContactListStatusBounced, status)
 	})
 
+	t.Run("an unsubscribed write takes an active row on every list", func(t *testing.T) {
+		email := member(t, domain.ContactListStatusActive)
+
+		result := suppress(t, "unsubscribed", email)
+
+		assert.Equal(t, int64(2), result.Updated)
+		assert.Equal(t, 1, result.Emails)
+		for _, listID := range []string{listA.ID, listB.ID} {
+			status, deleted := rowState(t, email, listID)
+			assert.Equal(t, domain.ContactListStatusUnsubscribed, status)
+			assert.False(t, deleted)
+		}
+
+		// The opt-out reaches the timeline the same way a normal status change does
+		events, err := factory.GetContactTimelineEvents(workspace.ID, email, "list.unsubscribed")
+		require.NoError(t, err)
+		assert.Len(t, events, 2, "one timeline row per list the opt-out took")
+	})
+
+	t.Run("an unsubscribed write escalates a bounced row", func(t *testing.T) {
+		email := member(t, domain.ContactListStatusBounced)
+
+		result := suppress(t, "unsubscribed", email)
+
+		// An opt-out is the player's choice and wins over a bounce.
+		assert.Equal(t, int64(2), result.Updated)
+		for _, listID := range []string{listA.ID, listB.ID} {
+			status, _ := rowState(t, email, listID)
+			assert.Equal(t, domain.ContactListStatusUnsubscribed, status)
+		}
+	})
+
+	t.Run("a complained row survives an unsubscribed write", func(t *testing.T) {
+		email := member(t, domain.ContactListStatusComplained)
+
+		result := suppress(t, "unsubscribed", email)
+
+		assert.Equal(t, int64(0), result.Updated)
+		for _, listID := range []string{listA.ID, listB.ID} {
+			status, _ := rowState(t, email, listID)
+			assert.Equal(t, domain.ContactListStatusComplained, status)
+		}
+	})
+
+	t.Run("a removed row stays removed and keeps its status under an unsubscribed write", func(t *testing.T) {
+		email := member(t, domain.ContactListStatusBounced)
+		_, err := workspaceDB.ExecContext(context.Background(),
+			`UPDATE contact_lists SET deleted_at = $1 WHERE email = $2 AND list_id = $3`,
+			time.Now().UTC(), email, listA.ID)
+		require.NoError(t, err)
+
+		result := suppress(t, "unsubscribed", email)
+
+		// Only the live row on list B took the opt-out; the removed one is untouched.
+		assert.Equal(t, int64(1), result.Updated)
+		status, deleted := rowState(t, email, listA.ID)
+		assert.Equal(t, domain.ContactListStatusBounced, status, "a removed row's status is unchanged")
+		assert.True(t, deleted, "the opt-out must not revive the removal")
+	})
+
+	t.Run("an already unsubscribed row is not rewritten", func(t *testing.T) {
+		email := member(t, domain.ContactListStatusUnsubscribed)
+
+		result := suppress(t, "unsubscribed", email)
+
+		assert.Equal(t, int64(0), result.Updated, "the updated count excludes the already-unsubscribed rows")
+		for _, listID := range []string{listA.ID, listB.ID} {
+			status, deleted := rowState(t, email, listID)
+			assert.Equal(t, domain.ContactListStatusUnsubscribed, status)
+			assert.False(t, deleted)
+		}
+	})
+
 	t.Run("an unknown address is not an error", func(t *testing.T) {
 		result := suppress(t, "bounced", fmt.Sprintf("nobody-%s@example.com", uuid.New().String()[:8]))
 
@@ -198,11 +272,11 @@ func TestContactListSuppress(t *testing.T) {
 		assert.Equal(t, 1, result.Emails)
 	})
 
-	t.Run("a status other than bounced or complained is refused", func(t *testing.T) {
+	t.Run("a status other than bounced, complained or unsubscribed is refused", func(t *testing.T) {
 		resp, err := client.Post("/api/contactLists.suppress", map[string]interface{}{
 			"workspace_id": workspace.ID,
 			"emails":       []string{"test@example.com"},
-			"status":       "unsubscribed",
+			"status":       "active",
 		})
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()

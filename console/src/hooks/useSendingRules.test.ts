@@ -34,7 +34,8 @@ const serverDefaults = {
       spread_randomly: true,
       group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
     }
-  }
+  },
+  send_time_eligibility: { enabled: false }
 }
 
 describe('DEFAULT_SENDING_RULES', () => {

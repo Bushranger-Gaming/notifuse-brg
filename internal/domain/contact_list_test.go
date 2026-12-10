@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -618,4 +619,146 @@ func TestRemoveContactFromListRequest_Validate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSuppressContactListsRequest_Validate(t *testing.T) {
+	tests := []struct {
+		name       string
+		request    domain.SuppressContactListsRequest
+		wantErr    bool
+		wantStatus domain.ContactListStatus
+		wantEmails []string
+	}{
+		{
+			name: "bounced is accepted",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "bounced",
+			},
+			wantErr:    false,
+			wantStatus: domain.ContactListStatusBounced,
+			wantEmails: []string{"test@example.com"},
+		},
+		{
+			name: "complained is accepted",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "complained",
+			},
+			wantErr:    false,
+			wantStatus: domain.ContactListStatusComplained,
+			wantEmails: []string{"test@example.com"},
+		},
+		{
+			name: "unsubscribed is accepted",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "unsubscribed",
+			},
+			wantErr:    false,
+			wantStatus: domain.ContactListStatusUnsubscribed,
+			wantEmails: []string{"test@example.com"},
+		},
+		{
+			name: "active is refused",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "active",
+			},
+			wantErr: true,
+		},
+		{
+			name: "pending is refused",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "pending",
+			},
+			wantErr: true,
+		},
+		{
+			name: "an unknown status is refused",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "deleted",
+			},
+			wantErr: true,
+		},
+		{
+			name: "missing workspace ID",
+			request: domain.SuppressContactListsRequest{
+				Emails: []string{"test@example.com"},
+				Status: "bounced",
+			},
+			wantErr: true,
+		},
+		{
+			name: "empty emails",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{},
+				Status:      "bounced",
+			},
+			wantErr: true,
+		},
+		{
+			name: "email without at sign",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"not-an-email"},
+				Status:      "bounced",
+			},
+			wantErr: true,
+		},
+		{
+			name: "addresses are normalized and deduplicated",
+			request: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"  Test@Example.COM ", "test@example.com", "other@example.com"},
+				Status:      "unsubscribed",
+			},
+			wantErr:    false,
+			wantStatus: domain.ContactListStatusUnsubscribed,
+			wantEmails: []string{"test@example.com", "other@example.com"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			workspaceID, emails, status, err := tt.request.Validate()
+			if tt.wantErr {
+				assert.Error(t, err)
+				assert.Empty(t, workspaceID)
+				assert.Nil(t, emails)
+				assert.Empty(t, status)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.request.WorkspaceID, workspaceID)
+				assert.Equal(t, tt.wantStatus, status)
+				assert.Equal(t, tt.wantEmails, emails)
+			}
+		})
+	}
+}
+
+func TestSuppressContactListsRequest_Validate_TooManyEmails(t *testing.T) {
+	tooMany := make([]string, domain.MaxSuppressEmails+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("test%d@example.com", i)
+	}
+
+	request := domain.SuppressContactListsRequest{
+		WorkspaceID: "workspace123",
+		Emails:      tooMany,
+		Status:      "bounced",
+	}
+
+	_, _, _, err := request.Validate()
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "too many emails")
 }

@@ -2294,6 +2294,10 @@ func (q *fakeQueue) failedCount(integrationID string) int {
 	return q.count(func(q *fakeQueue) map[string]int { return q.failed }, integrationID)
 }
 
+func (q *fakeQueue) claimReleasedCount(integrationID string) int {
+	return q.count(func(q *fakeQueue) map[string]int { return q.claimReleased }, integrationID)
+}
+
 func (q *fakeQueue) perRow(counter func(*fakeQueue) map[string]int, id string) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -2325,9 +2329,11 @@ type laneTest struct {
 	workspaceRepo *mocks.MockWorkspaceRepository
 	email         *mocks.MockEmailServiceInterface
 	automation    *mocks.MockAutomationRepository
+	contacts      *mocks.MockContactRepository
 
 	historyMu      sync.Mutex
 	historyCtxErrs []error
+	historyMsgs    []*domain.MessageHistory
 }
 
 // newLaneTest builds a worker over a fake queue, with the contexts Start sets but no
@@ -2342,15 +2348,17 @@ func newLaneTest(t *testing.T, cfg *EmailQueueWorkerConfig, rows ...*domain.Emai
 		workspaceRepo: mocks.NewMockWorkspaceRepository(ctrl),
 		email:         mocks.NewMockEmailServiceInterface(ctrl),
 		automation:    mocks.NewMockAutomationRepository(ctrl),
+		contacts:      mocks.NewMockContactRepository(ctrl),
 	}
 	queueRepo := mocks.NewMockEmailQueueRepository(ctrl)
 	lt.queue.wire(queueRepo)
 	history := mocks.NewMockMessageHistoryRepository(ctrl)
 	history.EXPECT().Upsert(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, _, _ string, _ *domain.MessageHistory) error {
+		DoAndReturn(func(ctx context.Context, _ string, _ string, message *domain.MessageHistory) error {
 			lt.historyMu.Lock()
 			defer lt.historyMu.Unlock()
 			lt.historyCtxErrs = append(lt.historyCtxErrs, ctx.Err())
+			lt.historyMsgs = append(lt.historyMsgs, message)
 			return nil
 		}).AnyTimes()
 
@@ -2363,6 +2371,13 @@ func (lt *laneTest) historyErrs() []error {
 	lt.historyMu.Lock()
 	defer lt.historyMu.Unlock()
 	return append([]error(nil), lt.historyCtxErrs...)
+}
+
+// historyMessages are the message_history rows the worker wrote, oldest first.
+func (lt *laneTest) historyMessages() []*domain.MessageHistory {
+	lt.historyMu.Lock()
+	defer lt.historyMu.Unlock()
+	return append([]*domain.MessageHistory(nil), lt.historyMsgs...)
 }
 
 // within runs fn, fails the test if it takes longer than limit, and returns how long it took.

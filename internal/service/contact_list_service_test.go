@@ -360,6 +360,22 @@ func TestContactListService_SuppressEmails(t *testing.T) {
 		require.Equal(t, int64(0), result.Updated)
 	})
 
+	t.Run("unsubscribed passes through with the counts", func(t *testing.T) {
+		mockAuthService.EXPECT().
+			AuthenticateUserForWorkspace(ctx, workspaceID).
+			Return(ctx, &domain.User{}, contactListFullAccess(), nil)
+
+		mockRepo.EXPECT().
+			SuppressEmails(gomock.Any(), workspaceID, emails, domain.ContactListStatusUnsubscribed).
+			Return(&domain.SuppressContactListsResult{Updated: 4, Emails: 2}, nil)
+
+		result, err := service.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusUnsubscribed)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, int64(4), result.Updated)
+		require.Equal(t, 2, result.Emails)
+	})
+
 	t.Run("authentication error", func(t *testing.T) {
 		mockAuthService.EXPECT().
 			AuthenticateUserForWorkspace(ctx, workspaceID).

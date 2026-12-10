@@ -1896,7 +1896,7 @@
     "/api/contactLists.suppress": {
       "post": {
         "summary": "Suppress contacts across all their lists",
-        "description": "Applies a suppression status (`bounced` or `complained`) to every list membership of the given email addresses, in one guarded statement: a bounced write takes only `active` and `pending` memberships, a complained one also escalates `bounced` memberships, and neither ever overwrites an `unsubscribed` or `complained` membership nor revives a removed one (`deleted_at` is never touched).\n\nThis is the endpoint automated suppressors (provider hard bounces, complaints) must use instead of `/api/contactLists.updateStatus`, whose unconditional write can overwrite an unsubscribe saved concurrently and re-add removed memberships. An email with no matching membership is not an error.\n\n**Requires:** write access to both lists and contacts.\n",
+        "description": "Applies a suppression status (`bounced`, `complained` or `unsubscribed`) to every list membership of the given email addresses, in one guarded statement: a bounced write takes only `active` and `pending` memberships, a complained or unsubscribed one also escalates `bounced` memberships (an opt-out is the player's choice and wins over a bounce), and none ever overwrites an `unsubscribed` or `complained` membership nor revives a removed one (`deleted_at` is never touched).\n\nThis is the endpoint automated suppressors (provider hard bounces, complaints, and an unsubscribe that cannot be tied to one list) must use instead of `/api/contactLists.updateStatus`, whose unconditional write can overwrite an unsubscribe saved concurrently and re-add removed memberships. An email with no matching membership is not an error.\n\n**Requires:** write access to both lists and contacts.\n",
         "operationId": "suppressContactLists",
         "security": [
           {
@@ -9617,9 +9617,10 @@
             "type": "string",
             "enum": [
               "bounced",
-              "complained"
+              "complained",
+              "unsubscribed"
             ],
-            "description": "Suppression status to apply. A bounced write takes only active and pending memberships; a complained one also escalates bounced memberships. An unsubscribed or complained membership is never overwritten, and a removed membership is never revived.",
+            "description": "Suppression status to apply. A bounced write takes only active and pending memberships; a complained or unsubscribed one also escalates bounced memberships (an opt-out wins over a bounce). An unsubscribed or complained membership is never overwritten, and a removed membership is never revived.",
             "example": "bounced"
           }
         }
