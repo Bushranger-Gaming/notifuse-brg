@@ -205,10 +205,10 @@ func (s *ContactListService) UpdateContactListStatus(ctx context.Context, worksp
 	}, nil
 }
 
-// SuppressEmails applies a provider suppression (hard bounce, complaint) to every list
-// the addresses have. It exists so an automated suppressor never goes through
-// UpdateContactListStatus, whose unconditional write overwrites an opt-out saved
-// concurrently and revives removed memberships.
+// SuppressEmails applies a provider suppression (hard bounce, complaint) or a bulk
+// opt-out to every list the addresses have. It exists so an automated suppressor never
+// goes through UpdateContactListStatus, whose unconditional write overwrites an opt-out
+// saved concurrently and revives removed memberships.
 func (s *ContactListService) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus) (*domain.SuppressContactListsResult, error) {
 	var err error
 	var userWorkspace *domain.UserWorkspace
