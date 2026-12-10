@@ -144,13 +144,21 @@ func TestBroadcastPerDestinationThrottleCapsTheTotal(t *testing.T) {
 
 	// The first window: five go out and no more, though every group still has places of its
 	// own (Gmail has one left, Microsoft one).
+	// The harness runs no task scheduler: drive the broadcast's task by hand, as the other
+	// broadcast tests do, until the first window's emails are out.
 	testutil.WaitForCondition(t, func() bool {
+		if execResp, err := client.ExecutePendingTasks(10); err == nil {
+			execResp.Body.Close()
+		}
 		return len(delivered(t)) >= 5
 	}, 60*time.Second, "waiting for the first window's five emails")
 	assert.Len(t, delivered(t), 5, "the integration's window holds five, not the nine its groups add up to")
 
 	// The rest wait for the window to slide, and then go.
 	testutil.WaitForCondition(t, func() bool {
+		if execResp, err := client.ExecutePendingTasks(10); err == nil {
+			execResp.Body.Close()
+		}
 		return len(delivered(t)) >= len(recipients)
 	}, 4*time.Minute, "waiting for the remaining emails of the broadcast")
 
