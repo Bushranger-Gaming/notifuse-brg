@@ -84,9 +84,13 @@ func (e *TriggerNodeExecutor) Execute(ctx context.Context, params NodeExecutionP
 	}, nil
 }
 
-// sendRecheckInterval is how often a delay node that is waiting for a queued email
-// looks again. Short against the delays it guards (minutes to days), long against
-// the number of waiting journeys a big enrolment can park on one node.
+// sendRecheckInterval is the ceiling on how often a delay node that is waiting for a
+// queued email looks again. Short against the delays it guards (minutes to days),
+// long against the number of waiting journeys a big enrolment can park on one node.
+// The interval actually used is min of this and the delay's own duration: while the
+// email is queued its send cannot be earlier than now, so the delay cannot be due
+// before now + duration, and a re-check never has to wait past that — a two-minute
+// delay re-checks in two minutes, not five.
 const sendRecheckInterval = 5 * time.Minute
 
 // queuedSendWaitLimit bounds how long a delay node waits for an email that is still
@@ -102,8 +106,9 @@ const queuedSendWaitLimit = 72 * time.Hour
 // integration's pace (a big enrolment behind a rate-limited integration waits hours),
 // so a day counted from queue time can run out before day 1 goes out. The emails this
 // journey queued are found in its reconstructed context (each email step's output
-// carries its message id); the delay then waits, re-checking every sendRecheckInterval,
-// until the newest of them has gone out — or is known never to.
+// carries its message id); the delay then waits, re-checking at most sendRecheckInterval
+// apart (sooner when the delay itself is shorter), until the newest of them has gone
+// out — or is known never to.
 type DelayNodeExecutor struct {
 	messageHistoryRepo domain.MessageHistoryRepository
 	emailQueueRepo     domain.EmailQueueRepository
@@ -172,9 +177,12 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	}
 	if wait {
 		// The journey's newest email has not left the queue: stay on this node and
-		// look again shortly. This pass has done nothing worth a journey-history
+		// look again shortly — no later than the delay could first be due (the send
+		// cannot happen before now, so that is now + duration) and no oftener than
+		// sendRecheckInterval. This pass has done nothing worth a journey-history
 		// entry, so it is not logged; the pass that resolves the wait writes the one.
-		recheckAt := now.Add(sendRecheckInterval)
+		recheckAfter := min(sendRecheckInterval, duration)
+		recheckAt := now.Add(recheckAfter)
 		self := params.Node.ID
 		return &NodeExecutionResult{
 			NextNodeID:  &self,

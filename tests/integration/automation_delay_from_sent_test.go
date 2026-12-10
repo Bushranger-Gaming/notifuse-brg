@@ -20,12 +20,16 @@ import (
 // counts from the moment that email was handed to the provider, not from the moment
 // it was queued.
 //
-// The workspace's integration is rate-limited to one send per minute and three
-// contacts enrol at once, so the day-1 emails take two minutes to drain: while they
-// do, every journey must sit on its delay node re-checking (the live bug was day-2
-// mail queued before day 1 had gone out). Each contact's day-2 email may therefore
-// only be sent at least the delay after their day-1 one, and the delay step's one
-// logged pass must say where it counted from.
+// It reproduces the live shape of the bug: day 1 went out through a slow,
+// rate-limited integration while day 2 went out through a different, fast one. Here
+// the day-1 email node names an integration throttled to one send a minute and the
+// day-2 node names a second integration with no throttle, both to Mailpit. Three
+// contacts enrol at once, so their day-1 emails take two minutes to drain; on the
+// old code the one-minute delay expires while they are still queued and the fast
+// integration fires day 2 for contacts 2 and 3 before (contact 3) or within a minute
+// of (contact 2) their day 1. Every contact's day-2 email may only be sent at least
+// the delay after their day-1 one, and the delay step's one logged pass must say
+// where it counted from.
 //
 // Not run in this environment (needs Postgres + Mailpit): compile-checked with
 // `go vet ./tests/integration/...` only.
@@ -53,13 +57,13 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 	err = factory.AddUserToWorkspace(user.ID, workspace.ID, "owner")
 	require.NoError(t, err)
 
-	// The Mailpit integration, throttled to a send a minute: three day-1 emails
-	// take two minutes to leave the queue, which is exactly the window the delay
-	// has to sit out.
-	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+	// Integration A, the slow one the live day-1 step went through: throttled to a
+	// send a minute, three day-1 emails take two minutes to leave the queue, which is
+	// exactly the window the delay has to sit out. Its sender lives on it alone.
+	slowIntegration, err := factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 		Kind: domain.EmailProviderKindSMTP,
 		Senders: []domain.EmailSender{
-			domain.NewEmailSender("noreply@notifuse.test", "Notifuse Test"),
+			domain.NewEmailSender("day1@notifuse.test", "Day 1 Slow"),
 		},
 		SMTP: &domain.SMTPSettings{
 			Host: "localhost",
@@ -67,6 +71,23 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 		},
 		RateLimitPerMinute: 1,
 	}))
+	require.NoError(t, err)
+
+	// Integration B, the fast one the live day-2 step went through: no throttle of
+	// its own (the worker's default applies), so a day-2 email leaves the queue the
+	// moment the delay lets it through.
+	fastIntegration, err := factory.CreateMailpitSMTPIntegration(workspace.ID,
+		testutil.WithIntegrationName("Mailpit Fast Day 2"),
+		testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+			Kind: domain.EmailProviderKindSMTP,
+			Senders: []domain.EmailSender{
+				domain.NewEmailSender("day2@notifuse.test", "Day 2 Fast"),
+			},
+			SMTP: &domain.SMTPSettings{
+				Host: "localhost",
+				Port: 1025,
+			},
+		}))
 	require.NoError(t, err)
 
 	err = client.Login(user.Email, "password")
@@ -80,7 +101,8 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 	template2, err := factory.CreateTemplate(workspace.ID)
 	require.NoError(t, err)
 
-	// email day 1 -> delay 2 minutes -> email day 2
+	// email day 1 (slow integration) -> delay 1 minute -> email day 2 (fast
+	// integration): the same journey shape as the live bug, compressed to minutes.
 	automationID := shortuuid.New()
 	triggerNodeID := shortuuid.New()
 	email1NodeID := shortuuid.New()
@@ -114,15 +136,18 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 					"id":            email1NodeID,
 					"automation_id": automationID,
 					"type":          "email",
-					"config":        map[string]interface{}{"template_id": template1.ID},
-					"next_node_id":  delayNodeID,
+					"config": map[string]interface{}{
+						"template_id":    template1.ID,
+						"integration_id": slowIntegration.ID,
+					},
+					"next_node_id": delayNodeID,
 					"position":      map[string]interface{}{"x": 0, "y": 100},
 				},
 				{
 					"id":            delayNodeID,
 					"automation_id": automationID,
 					"type":          "delay",
-					"config":        map[string]interface{}{"duration": 2, "unit": "minutes"},
+					"config":        map[string]interface{}{"duration": 1, "unit": "minutes"},
 					"next_node_id":  email2NodeID,
 					"position":      map[string]interface{}{"x": 0, "y": 200},
 				},
@@ -130,8 +155,11 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 					"id":            email2NodeID,
 					"automation_id": automationID,
 					"type":          "email",
-					"config":        map[string]interface{}{"template_id": template2.ID},
-					"position":      map[string]interface{}{"x": 0, "y": 300},
+					"config": map[string]interface{}{
+						"template_id":    template2.ID,
+						"integration_id": fastIntegration.ID,
+					},
+					"position": map[string]interface{}{"x": 0, "y": 300},
 				},
 			},
 			"stats": map[string]interface{}{"enrolled": 0, "completed": 0, "exited": 0, "failed": 0},
@@ -160,8 +188,8 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 	activateResp.Body.Close()
 
 	// Enrol three contacts at once. At one send a minute their day-1 emails leave
-	// the queue two minutes apart in total, so a delay counted from queue time
-	// would fire day 2 while day 1 was still waiting to go out.
+	// integration A two minutes apart in total, so a delay counted from queue time
+	// would let the fast integration fire day 2 while day 1 was still waiting.
 	emails := []string{
 		"delay-sent-1@example.com",
 		"delay-sent-2@example.com",
@@ -178,10 +206,11 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// Six sends at one a minute, plus the two-minute delay the last contact waits
-	// from its day-1 send: everything is done well inside ten minutes.
+	// The last day-1 send is two minutes out and the delay a minute more, plus the
+	// re-checks and poll ticks around them: everything is done well inside five
+	// minutes, so the whole test stays under six.
 	for _, email := range emails {
-		waitForAutomationComplete(t, factory, workspace.ID, automationID, email, 10*time.Minute)
+		waitForAutomationComplete(t, factory, workspace.ID, automationID, email, 5*time.Minute)
 	}
 
 	// Every contact got both emails, and day 2 went out no sooner than the delay
@@ -199,7 +228,7 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 		byContact[message.ContactEmail][message.TemplateID] = message.SentAt
 	}
 
-	const delay = 2 * time.Minute
+	const delay = 1 * time.Minute
 	for _, email := range emails {
 		sent := byContact[email]
 		require.Contains(t, sent, template1.ID, "%s never got the day-1 email", email)
