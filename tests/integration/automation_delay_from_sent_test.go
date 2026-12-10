@@ -213,10 +213,30 @@ func TestAutomationDelayCountsFromActualSend(t *testing.T) {
 		waitForAutomationComplete(t, factory, workspace.ID, automationID, email, 5*time.Minute)
 	}
 
+	// A journey completes when its last email is QUEUED, not when it is sent, so wait
+	// until both emails of every contact have reached the provider (their message
+	// history rows, stamped at handoff) before reading the send times.
+	var messages []testutil.AutomationMessageResult
+	testutil.WaitForCondition(t, func() bool {
+		var err error
+		messages, err = factory.GetAutomationMessages(workspace.ID, automationID)
+		if err != nil {
+			return false
+		}
+		got := map[string]int{}
+		for _, message := range messages {
+			got[message.ContactEmail]++
+		}
+		for _, email := range emails {
+			if got[email] < 2 {
+				return false
+			}
+		}
+		return true
+	}, 3*time.Minute, "waiting for both emails of every contact to be sent")
+
 	// Every contact got both emails, and day 2 went out no sooner than the delay
 	// after day 1 actually went out.
-	messages, err := factory.GetAutomationMessages(workspace.ID, automationID)
-	require.NoError(t, err)
 
 	byContact := map[string]map[string]time.Time{}
 	for _, message := range messages {
