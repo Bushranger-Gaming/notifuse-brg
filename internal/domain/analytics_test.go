@@ -408,6 +408,29 @@ func TestSentMeasuresExcludeFailures(t *testing.T) {
 	assert.NotContains(t, filterSQL("count_failed"), "sent_at IS NOT NULL")
 }
 
+// TestPeriodMeasuresRangeOnSentAt pins the analytics catalogue's one built-in period: a
+// message belongs to a period by when it was sent, never by when its row was recorded, the
+// same contract the dashboard's queries and the automation stats hold. A message never
+// sent has a NULL sent_at and so falls outside the period (NULL >= anything is not true).
+func TestPeriodMeasuresRangeOnSentAt(t *testing.T) {
+	schema, ok := PredefinedSchemas["message_history"]
+	require.True(t, ok)
+
+	m, exists := schema.Measures["count_recent_messages"]
+	require.True(t, exists, "count_recent_messages should exist")
+	require.Len(t, m.Filters, 1)
+	assert.Contains(t, m.Filters[0].SQL, "sent_at >= NOW() - INTERVAL '30 days'",
+		"the last-30-days filter must read the send time, not the row's created_at")
+	assert.NotContains(t, m.Filters[0].SQL, "created_at")
+
+	// Both time dimensions stay available: the console buckets on sent_at, and created_at
+	// remains queryable for anything that wants the recording time.
+	_, hasCreatedAt := schema.Dimensions["created_at"]
+	_, hasSentAt := schema.Dimensions["sent_at"]
+	assert.True(t, hasCreatedAt)
+	assert.True(t, hasSentAt)
+}
+
 func TestTrackedMeasuresAreSentEmailsWithTheirFlag(t *testing.T) {
 	schema, ok := PredefinedSchemas["message_history"]
 	require.True(t, ok)

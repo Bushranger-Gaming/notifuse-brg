@@ -182,7 +182,8 @@ func (s *MessageHistoryService) GetBroadcastVariationStats(ctx context.Context, 
 
 // GetAutomationStats retrieves message statistics for an automation: totals over all
 // its messages plus the same numbers per email step (template). from/to, when set,
-// restrict the rows to messages created in that range (created_at >= from and < to).
+// restrict the rows to messages sent in that range (sent_at >= from and < to); a message
+// never sent has no send time and so falls outside every range.
 func (s *MessageHistoryService) GetAutomationStats(ctx context.Context, workspaceID, automationID string, from, to *time.Time) (*domain.AutomationStatsResult, error) {
 	var err error
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)

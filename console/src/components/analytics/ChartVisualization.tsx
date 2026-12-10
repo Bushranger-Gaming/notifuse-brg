@@ -93,7 +93,9 @@ export const ChartVisualization: React.FC<ChartVisualizationProps> = ({
       const granularity = query.timeDimensions?.[0]?.granularity
       const timeField = granularity ? `${timeDimension}_${granularity}` : timeDimension
       const xAxisData = chartData.map((item) => {
-        const rawDate = item[timeField] || item[timeDimension] || item.created_at
+        // Prefer the send time over the recording time: a message belongs to a period by
+        // when it was sent, the same contract the queries above bucket on.
+        const rawDate = item[timeField] || item[timeDimension] || item.sent_at || item.created_at
         return formatDate(String(rawDate))
       })
       const series = measures.map((measure) => ({
@@ -238,7 +240,8 @@ export const ChartVisualization: React.FC<ChartVisualizationProps> = ({
       const barGranularity = query.timeDimensions?.[0]?.granularity
       const timeField = barGranularity ? `${timeDimension}_${barGranularity}` : timeDimension
       const xAxisData = chartData.map((item) => {
-        const rawDate = item[timeField] || item[timeDimension] || item.created_at
+        // Prefer the send time over the recording time, as the line chart does.
+        const rawDate = item[timeField] || item[timeDimension] || item.sent_at || item.created_at
         return formatDate(String(rawDate))
       })
       const series = measures.map((measure) => ({

@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [49.0] - 2026-12-10
+
+- **Feature**: Every message statistic now puts a message in a period by when it was **sent** (`sent_at`), not by when its row was recorded (`created_at`): the dashboard's email metrics chart and its totals, the live flows table, and the flow stats drawer (totals, per-step and per-link counts) all range on `sent_at` for the period selected, and a message never sent is outside every period (counts that are not period-filtered are unchanged). The Logs page keeps paging on `created_at`, which since 48.6 is stamped at the send. The analytics `message_history` schema keeps both time dimensions and its "Recent Messages" measure now counts messages sent in the last 30 days. A new workspace index `idx_message_history_sent_at_id ON message_history(sent_at DESC, id DESC)` (fresh installs and a v49 migration for existing databases) serves the range conditions the same way the `created_at` index served them before.
+
 ## [48.7] - 2026-12-10
 
 - **Feature**: The Logs page's message history has a **Sender** column (the message's From address, shown by default) and an **Integration** column (the name of the integration that owns that sender now, hidden by default), both in the column picker. Message ID and Metadata are now hidden by default. Column choices are stored under a new key, so the new defaults apply once for everyone.

@@ -55,10 +55,9 @@ func (r *deliverabilityRepository) connection(ctx context.Context, workspaceID s
 // set; soft bounces live only in inbound_webhook_events, so they are counted
 // from there — every bounce event naming a message that never hard-bounced.
 //
-// $1 and $2 are the first and last UTC date. message_history has no index on
-// sent_at (only on created_at, contact_email and the campaign ids), so the day
-// range is a filtered scan of the table until one is added; the bounds are plain
-// timestamp comparisons so that index, once it exists, applies. The soft-bounce
+// $1 and $2 are the first and last UTC date. The day range is covered by
+// idx_message_history_sent_at_id, whose plain timestamp comparisons the bounds
+// match. The soft-bounce
 // join reads only events from the range start up to 72 hours past its end, as an
 // event cannot precede the send it reports on and none is reported later than the
 // window events are matched in; within that, a bounce reported after the range
