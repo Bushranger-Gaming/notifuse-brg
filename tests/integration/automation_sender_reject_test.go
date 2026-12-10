@@ -230,7 +230,7 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 				"message_id":        messageID,
 				"event_time":        time.Now().UTC().Format(time.RFC3339Nano),
 				"type":              string(domain.DeliveryEventBounceHard),
-				"provider":          "bird",
+				"provider":          "other", // as the sync reports Bird events (the ingest takes unione, postal, ses, smtp, other)
 				"provider_event_id": uuid.New().String(),
 				"reason":            reason,
 			}},
