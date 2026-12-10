@@ -403,16 +403,25 @@ msgid "{leafCount, plural, one {# condition} other {# conditions}}"
 msgstr "{leafCount, plural, one {# condición} other {# condiciones}}"
 
 #: src/components/settings/Integrations.tsx:186
-msgid "{limit} emails per {period} for each destination"
-msgstr "{limit} correos por {period} para cada destino"
+#~ msgid "{limit} emails per {period} for each destination"
+#~ msgstr "{limit} correos por {period} para cada destino"
 
 #: src/components/settings/Integrations.tsx:185
-msgid "{limit} emails per {period} for each destination, except {ownLimits}"
-msgstr "{limit} correos por {period} para cada destino, excepto {ownLimits}"
+#~ msgid "{limit} emails per {period} for each destination, except {ownLimits}"
+#~ msgstr "{limit} correos por {period} para cada destino, excepto {ownLimits}"
 
+#: src/components/settings/Integrations.tsx:186
 #: src/components/settings/Integrations.tsx:187
 msgid "{limit} emails per {period} in total"
 msgstr "{limit} correos por {period} en total"
+
+#: src/components/settings/Integrations.tsx:185
+msgid "{limit} emails per {period} in total; {ownLimits} for those destinations"
+msgstr "{limit} correos por {period} en total; {ownLimits} para esos destinos"
+
+#: src/components/settings/Integrations.tsx:183
+msgid "{limit} emails per {period} in total; per destination: {ownLimits}"
+msgstr "{limit} correos por {period} en total; por destino: {ownLimits}"
 
 #: src/pages/WebAnalyticsLivePage.tsx:134
 msgid "{liveSessions} live now"
@@ -5323,6 +5332,11 @@ msgstr "Cada contacto entra en la automatización solo una vez"
 msgid "Each figure is a count and its share of the emails sent. A rate is marked Elevated from {complaintAmber}% of complaints or {hardBounceAmber}% of hard bounces, and High from {complaintRed}% or {hardBounceRed}%. These limits are set under Sending rules."
 msgstr "Cada cifra es un recuento y su porcentaje de los correos enviados. Una tasa se marca como Elevado a partir del {complaintAmber} % de quejas o del {hardBounceAmber} % de rechazos permanentes, y como Alto a partir del {complaintRed} % o del {hardBounceRed} %. Estos límites se fijan en Reglas de envío."
 
+#: src/components/settings/DestinationThrottleFields.tsx:95
+#: src/components/settings/SendingRulesSettings.tsx:630
+msgid "Each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) gets a limit of its own inside the maximum above, which caps every destination combined. Recommended for deliverability."
+msgstr "Cada proveedor receptor (Gmail, Microsoft, Yahoo, Apple, otros) tiene un límite propio dentro del máximo de arriba, que limita todos los destinos juntos. Recomendado para la entregabilidad."
+
 #: src/hooks/useSenderPool.ts:45
 msgid "Each weight must be a whole number from 1 to 100"
 msgstr "Cada peso debe ser un número entero de 1 a 100"
@@ -5739,8 +5753,8 @@ msgid "Emails are being delivered. {0} still to go."
 msgstr "Enviando correos. Quedan {0}."
 
 #: src/components/settings/Integrations.tsx:183
-msgid "Emails per {period} for each destination: {ownLimits}"
-msgstr "Correos por {period} para cada destino: {ownLimits}"
+#~ msgid "Emails per {period} for each destination: {ownLimits}"
+#~ msgstr "Correos por {period} para cada destino: {ownLimits}"
 
 #: src/components/settings/Integrations.tsx:2360
 #: src/components/settings/Integrations.tsx:2673
@@ -8639,8 +8653,8 @@ msgstr "Limitado a los {EXPANDED_ROWS} valores principales por rendimiento"
 
 #: src/components/settings/DestinationThrottleFields.tsx:95
 #: src/components/settings/SendingRulesSettings.tsx:630
-msgid "Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability."
-msgstr "Limita cada proveedor receptor (Gmail, Microsoft, Yahoo, Apple, otros) de forma independiente. Recomendado para la entregabilidad."
+#~ msgid "Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability."
+#~ msgstr "Limita cada proveedor receptor (Gmail, Microsoft, Yahoo, Apple, otros) de forma independiente. Recomendado para la entregabilidad."
 
 #: src/components/settings/DestinationThrottleFields.tsx:45
 msgid "Limits how many emails are sent per window, on top of the rate limit above. Emails over the limit wait in the queue and go out later; none are dropped."

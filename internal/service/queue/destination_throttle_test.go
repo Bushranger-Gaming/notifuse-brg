@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"sync"
 	"sync/atomic"
@@ -72,14 +73,16 @@ func TestDestinationPolicyFor(t *testing.T) {
 		assert.Nil(t, destinationPolicyFor(providerWithThrottle(enabledThrottle(true, 5, 61, false)), 60, now))
 	})
 
-	t.Run("per destination gives every group its own bucket of the limit", func(t *testing.T) {
+	t.Run("per destination caps every group together at max_per_window and each on its own", func(t *testing.T) {
 		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 10, 300, true)), 60, now)
 
-		assert.Nil(t, policy.total)
+		require.NotNil(t, policy.total)
+		assert.Equal(t, bucketSpec{limit: 10, window: 5 * time.Minute, spread: true}, *policy.total)
 		require.Len(t, policy.groups, len(domain.DestinationGroups))
 		for _, group := range domain.DestinationGroups {
 			assert.Equal(t, bucketSpec{limit: 10, window: 5 * time.Minute, spread: true}, policy.groups[group], group)
 		}
+		assert.Len(t, policy.chain(domain.DestinationGroupGmail), 2, "a send draws from the total and its group's own")
 	})
 
 	t.Run("a total throttle is one bucket shared by every group", func(t *testing.T) {
@@ -130,7 +133,8 @@ func TestDestinationPolicyFor(t *testing.T) {
 	t.Run("per destination gives each group the limit it was given, and the others max_per_window", func(t *testing.T) {
 		policy := policyOf(t, providerWithThrottle(throttleJSON(t, researchedThrottle)), 60, now)
 
-		assert.Nil(t, policy.total)
+		require.NotNil(t, policy.total)
+		assert.Equal(t, bucketSpec{limit: 30, window: 5 * time.Minute}, *policy.total, "the total is max_per_window")
 		want := map[domain.DestinationGroup]int{
 			domain.DestinationGroupGmail: 15, domain.DestinationGroupMicrosoft: 20, domain.DestinationGroupYahoo: 10,
 			domain.DestinationGroupApple: 20, domain.DestinationGroupOther: 50,
@@ -259,9 +263,10 @@ func TestDestinationThrottle_Reserve(t *testing.T) {
 		assert.Equal(t, 30*time.Second, fourth.Delay, "the second, at 30s, leaves at 90s")
 	})
 
-	t.Run("each destination group has its own window", func(t *testing.T) {
+	t.Run("each destination group has its own window inside the total", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
-		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 2, 300, false)), 60, clock.Now())
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 10,
+			"window_seconds": 300, "group_limits": {"gmail": 2}}`)), 60, clock.Now())
 		round := clock.Now().Add(2 * time.Second)
 
 		for i := 0; i < 2; i++ {
@@ -269,7 +274,7 @@ func TestDestinationThrottle_Reserve(t *testing.T) {
 			require.True(t, ok)
 		}
 		_, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, round)
-		assert.False(t, ok, "Gmail is full")
+		assert.False(t, ok, "Gmail's own window is full")
 
 		for _, group := range []domain.DestinationGroup{
 			domain.DestinationGroupMicrosoft, domain.DestinationGroupYahoo, domain.DestinationGroupApple, domain.DestinationGroupOther,
@@ -348,7 +353,8 @@ func TestDestinationThrottle_Reserve(t *testing.T) {
 	t.Run("a slowdown holds its group to a share of the limit and leaves the others", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
 		slowdown := domain.DestinationSlowdown{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: clock.Now().Add(anHour)}
-		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 4, 300, false), slowdown), 60, clock.Now())
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 8,
+			"window_seconds": 300, "group_limits": {"gmail": 4, "microsoft": 4}}`), slowdown), 60, clock.Now())
 		round := clock.Now().Add(2 * time.Second)
 
 		gmail := 0
@@ -366,6 +372,7 @@ func TestDestinationThrottle_Reserve(t *testing.T) {
 
 		assert.Equal(t, 2, gmail, "ceil(4 * 0.5)")
 		assert.Equal(t, 4, microsoft)
+		assert.Equal(t, 6, len(th.buckets[destBucketID{key, totalBucketKey}].slots), "and the total counts both")
 	})
 
 	t.Run("with the throttle in total mode a slowed group also draws from the total", func(t *testing.T) {
@@ -410,7 +417,7 @@ func TestDestinationThrottle_Reserve(t *testing.T) {
 			_, ok := th.Reserve(key, policy, group, clock.Now())
 			require.True(t, ok)
 		}
-		require.Len(t, th.buckets, len(domain.DestinationGroups))
+		require.Len(t, th.buckets, len(domain.DestinationGroups)+1, "every group's own bucket and the integration's total")
 
 		// Once no window an integration can have still holds a send of theirs.
 		clock.Advance(retainedHistory + time.Second)
@@ -653,7 +660,8 @@ func TestDestinationThrottle_Blocked(t *testing.T) {
 
 	t.Run("names the groups whose window has no place left in the round", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
-		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 300, false)), 60, clock.Now())
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 5,
+			"window_seconds": 300, "group_limits": {"gmail": 1, "microsoft": 1, "yahoo": 1, "apple": 1, "other": 1}}`)), 60, clock.Now())
 		round := clock.Now().Add(2 * time.Second)
 
 		blocked, all := th.Blocked(key, policy, round)
@@ -688,9 +696,25 @@ func TestDestinationThrottle_Blocked(t *testing.T) {
 		assert.True(t, all)
 	})
 
+	t.Run("a full total window blocks every group of a per-destination throttle too", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 5, 300, false)), 60, clock.Now())
+		round := clock.Now().Add(2 * time.Second)
+		for i := 0; i < 5; i++ {
+			_, ok := th.Reserve(key, policy, domain.DestinationGroupOf(fmt.Sprintf("u%d@example.com", i)), round)
+			require.True(t, ok)
+		}
+
+		blocked, all := th.Blocked(key, policy, round)
+
+		assert.Equal(t, domain.DestinationGroups, blocked)
+		assert.True(t, all, "every group still has its own places, and no total place to use them in")
+	})
+
 	t.Run("a window that frees up within the round is not blocked", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
-		policy := policyOf(t, providerWithThrottle(enabledThrottle(true, 1, 60, false)), 60, clock.Now())
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 10,
+			"window_seconds": 60, "group_limits": {"gmail": 1}}`)), 60, clock.Now())
 		_, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, clock.Now())
 		require.True(t, ok)
 		clock.Advance(59 * time.Second)
@@ -729,7 +753,8 @@ func TestDestinationThrottle_Sweep(t *testing.T) {
 			_, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, clock.Now())
 			require.True(t, ok)
 		}
-		require.Len(t, th.buckets, 3)
+		// Two buckets a key: the group's own and the integration's total.
+		require.Len(t, th.buckets, 6)
 
 		clock.Advance(retainedHistory + time.Second)
 		th.Sweep()
@@ -745,18 +770,18 @@ func TestDestinationThrottle_Sweep(t *testing.T) {
 
 		clock.Advance(299 * time.Second)
 		th.Sweep()
-		require.Len(t, th.buckets, 1, "a second short of its window")
+		require.Len(t, th.buckets, 2, "a second short of its window: the group's bucket and the total's")
 		_, ok = th.Reserve("ws-1/intg-1", policy, domain.DestinationGroupGmail, clock.Now())
 		assert.False(t, ok, "and still counting")
 
 		// The window of 300s is over at 300s, but the integration can be given one of an hour.
 		clock.Advance(time.Second)
 		th.Sweep()
-		assert.Len(t, th.buckets, 1)
+		assert.Len(t, th.buckets, 2)
 
 		clock.Advance(retainedHistory - 300*time.Second - time.Second)
 		th.Sweep()
-		assert.Len(t, th.buckets, 1, "a second short of the longest window")
+		assert.Len(t, th.buckets, 2, "a second short of the longest window")
 
 		clock.Advance(time.Second)
 		th.Sweep()
@@ -778,7 +803,9 @@ func TestDestinationThrottle_Sweep(t *testing.T) {
 		th.Sweep()
 
 		assert.NotContains(t, th.buckets, destBucketID{"ws-1/old", "gmail"})
+		assert.NotContains(t, th.buckets, destBucketID{"ws-1/old", totalBucketKey})
 		assert.Contains(t, th.buckets, destBucketID{"ws-1/ahead", "gmail"})
+		assert.Contains(t, th.buckets, destBucketID{"ws-1/ahead", totalBucketKey})
 	})
 
 	t.Run("a window raised after the sends of the old one were swept still counts them", func(t *testing.T) {
@@ -1021,18 +1048,19 @@ func TestDestinationThrottle_LimitsOfTheirOwnPerGroup(t *testing.T) {
 
 	t.Run("a group is held to its own limit while another uses a higher one", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
-		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 3,
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 20,
 			"window_seconds": 300, "group_limits": {"gmail": 2, "other": 6}}`)), 60, clock.Now())
 		round := clock.Now().Add(2 * time.Second)
 
 		assert.Equal(t, 2, reserveAll(th, policy, domain.DestinationGroupGmail, round))
 		assert.Equal(t, 6, reserveAll(th, policy, domain.DestinationGroupOther, round))
-		assert.Equal(t, 3, reserveAll(th, policy, domain.DestinationGroupYahoo, round), "no limit of its own: max_per_window")
+		assert.Equal(t, 12, reserveAll(th, policy, domain.DestinationGroupYahoo, round),
+			"no limit of its own: max_per_window, less what the two groups took of it")
 	})
 
 	t.Run("each group's window frees up on its own limit", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
-		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 3,
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 5,
 			"window_seconds": 300, "group_limits": {"gmail": 1, "other": 2}}`)), 60, clock.Now())
 		far := clock.Now().Add(anHour)
 
@@ -1042,48 +1070,166 @@ func TestDestinationThrottle_LimitsOfTheirOwnPerGroup(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, 300*time.Second, next.Delay, "one in the window: the second waits for the first to leave it")
 
+		// A window later, Gmail's second place is still in its window, and Other's two places
+		// are free whatever Gmail is doing: Other's own window is empty.
+		clock.Advance(300 * time.Second)
 		for i := 0; i < 2; i++ {
-			_, ok = th.Reserve(key, policy, domain.DestinationGroupOther, far)
+			other, ok := th.Reserve(key, policy, domain.DestinationGroupOther, far)
 			require.True(t, ok)
+			assert.Zero(t, other.Delay)
 		}
 		third, ok := th.Reserve(key, policy, domain.DestinationGroupOther, far)
 		require.True(t, ok)
-		assert.Equal(t, 300*time.Second, third.Delay)
+		assert.Equal(t, 300*time.Second, third.Delay, "a window from Other's own two, on its own limit")
+
+		// And Gmail's one place comes back a window after Gmail's second send, not after
+		// Other's.
+		clock.Advance(300 * time.Second)
+		again, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far)
+		require.True(t, ok)
+		assert.Zero(t, again.Delay)
 	})
 
 	t.Run("the spread gap of a group is the window over the group's own limit", func(t *testing.T) {
 		th, clock := clockedThrottle(0.5)
-		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 6,
+		// The total of 24 spreads at 2.5s, finer than every group's own gap, so the gap a
+		// group's sends keep is its own.
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 24,
 			"window_seconds": 60, "spread_randomly": true, "group_limits": {"gmail": 2, "other": 12}}`)), 60, clock.Now())
 		far := clock.Now().Add(anHour)
 
-		_, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far)
+		gmailFirst, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far)
 		require.True(t, ok)
-		gmail, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far)
+		assert.Zero(t, gmailFirst.Delay, "the first of an idle window goes now")
+		gmailSecond, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, far)
 		require.True(t, ok)
-		assert.Equal(t, 30*time.Second, gmail.Delay, "60s over 2")
+		assert.Equal(t, 30*time.Second, gmailSecond.Delay, "60s over 2")
 
-		_, ok = th.Reserve(key, policy, domain.DestinationGroupOther, far)
+		otherFirst, ok := th.Reserve(key, policy, domain.DestinationGroupOther, far)
 		require.True(t, ok)
-		other, ok := th.Reserve(key, policy, domain.DestinationGroupOther, far)
+		otherSecond, ok := th.Reserve(key, policy, domain.DestinationGroupOther, far)
 		require.True(t, ok)
-		assert.Equal(t, 5*time.Second, other.Delay, "60s over 12")
+		assert.Equal(t, 5*time.Second, otherSecond.Delay-otherFirst.Delay, "60s over 12")
 
-		_, ok = th.Reserve(key, policy, domain.DestinationGroupYahoo, far)
+		yahooFirst, ok := th.Reserve(key, policy, domain.DestinationGroupYahoo, far)
 		require.True(t, ok)
-		yahoo, ok := th.Reserve(key, policy, domain.DestinationGroupYahoo, far)
+		yahooSecond, ok := th.Reserve(key, policy, domain.DestinationGroupYahoo, far)
 		require.True(t, ok)
-		assert.Equal(t, 10*time.Second, yahoo.Delay, "60s over max_per_window of 6")
+		assert.Equal(t, 2500*time.Millisecond, yahooSecond.Delay-yahooFirst.Delay, "60s over max_per_window of 24")
 	})
 
 	t.Run("a slowdown scales the group's own limit in the window", func(t *testing.T) {
 		th, clock := clockedThrottle(0)
 		slowdown := domain.DestinationSlowdown{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: clock.Now().Add(anHour)}
-		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 3,
+		policy := policyOf(t, providerWithThrottle(throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 100,
 			"window_seconds": 300, "group_limits": {"gmail": 10, "other": 6}}`), slowdown), 60, clock.Now())
 		round := clock.Now().Add(2 * time.Second)
 
-		assert.Equal(t, 5, reserveAll(th, policy, domain.DestinationGroupGmail, round), "ceil(10 * 0.5), not 3 and not 10")
+		assert.Equal(t, 5, reserveAll(th, policy, domain.DestinationGroupGmail, round), "ceil(10 * 0.5), not 10")
 		assert.Equal(t, 6, reserveAll(th, policy, domain.DestinationGroupOther, round))
+	})
+}
+
+// With per destination on, max_per_window is the integration's total for a window as well,
+// and the group limits are caps inside it. The numbers are the ones ruled on 10 Dec 2026
+// ("every Kanga send capped at 500 a day per domain", applied as 5 per 15 minutes in total):
+// the groups could make nine of a window between them, and the engine let them all go.
+func TestDestinationThrottle_MaxPerWindowIsAlsoTheTotal(t *testing.T) {
+	const key = "ws-1/intg-1"
+
+	// ruled is the throttle as it runs live: a limit of its own for every group, inside the
+	// total of max.
+	ruled := func(max int) *domain.ThrottleSettings {
+		return throttleJSON(t, fmt.Sprintf(`{"enabled": true, "per_destination": true, "max_per_window": %d,
+			"window_seconds": 900, "group_limits": {"gmail": 4, "microsoft": 2, "yahoo": 1, "apple": 1, "other": 1}}`, max))
+	}
+	reserveAll := func(th *DestinationThrottle, policy *destinationPolicy, group domain.DestinationGroup, deadline time.Time) int {
+		n := 0
+		for i := 0; i < 20; i++ {
+			if _, ok := th.Reserve(key, policy, group, deadline); !ok {
+				break
+			}
+			n++
+		}
+		return n
+	}
+
+	t.Run("nine sends across the groups: the total takes five and the rest wait", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(ruled(5)), 60, clock.Now())
+		round := clock.Now().Add(2 * time.Second)
+
+		// Nine queued in the order the queue would hold them.
+		queued := []domain.DestinationGroup{
+			domain.DestinationGroupGmail, domain.DestinationGroupGmail, domain.DestinationGroupGmail, domain.DestinationGroupGmail,
+			domain.DestinationGroupMicrosoft, domain.DestinationGroupMicrosoft,
+			domain.DestinationGroupYahoo, domain.DestinationGroupApple, domain.DestinationGroupOther,
+		}
+		granted := 0
+		for _, group := range queued {
+			if _, ok := th.Reserve(key, policy, group, round); ok {
+				granted++
+			}
+		}
+		assert.Equal(t, 5, granted, "the integration sends five a window, not the nine its groups add up to")
+
+		// The four left wait for the next window, and then they go.
+		waiting := 0
+		for _, group := range queued[5:] {
+			if _, ok := th.Reserve(key, policy, group, round); !ok {
+				waiting++
+			}
+		}
+		assert.Equal(t, 4, waiting)
+		clock.Advance(901 * time.Second)
+		for _, group := range queued[5:] {
+			slot, ok := th.Reserve(key, policy, group, clock.Now().Add(2*time.Second))
+			require.True(t, ok, group)
+			assert.Zero(t, slot.Delay, group)
+		}
+	})
+
+	t.Run("a group is still held to its own limit inside a higher total", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(ruled(5)), 60, clock.Now())
+		round := clock.Now().Add(2 * time.Second)
+
+		assert.Equal(t, 4, reserveAll(th, policy, domain.DestinationGroupGmail, round), "six queued, four of Gmail's own limit")
+
+		// Gmail stopped at its own limit, not the total's: Microsoft still has the fifth place.
+		assert.Equal(t, 1, reserveAll(th, policy, domain.DestinationGroupMicrosoft, round))
+		assert.Equal(t, 0, reserveAll(th, policy, domain.DestinationGroupYahoo, round), "the total of five is used up")
+	})
+
+	t.Run("a slowdown scales a group's limit, never the total", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		slowdown := domain.DestinationSlowdown{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: clock.Now().Add(anHour)}
+		policy := policyOf(t, providerWithThrottle(ruled(5), slowdown), 60, clock.Now())
+		round := clock.Now().Add(2 * time.Second)
+
+		assert.Equal(t, 2, reserveAll(th, policy, domain.DestinationGroupGmail, round), "ceil(4 * 0.5)")
+
+		// The total is still the owner's five: 2 + 2 + 1 makes it, and the two groups left
+		// have places of their own and no total place to use them in.
+		assert.Equal(t, 2, reserveAll(th, policy, domain.DestinationGroupMicrosoft, round))
+		assert.Equal(t, 1, reserveAll(th, policy, domain.DestinationGroupYahoo, round))
+		assert.Equal(t, 0, reserveAll(th, policy, domain.DestinationGroupApple, round))
+		assert.Equal(t, 0, reserveAll(th, policy, domain.DestinationGroupOther, round))
+	})
+
+	t.Run("a send that does not happen gives its total place back", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		policy := policyOf(t, providerWithThrottle(ruled(1)), 60, clock.Now())
+
+		gmail, ok := th.Reserve(key, policy, domain.DestinationGroupGmail, clock.Now())
+		require.True(t, ok)
+		_, ok = th.Reserve(key, policy, domain.DestinationGroupOther, clock.Now().Add(2*time.Second))
+		assert.False(t, ok, "the total's one place is held, though Other's own window is empty")
+
+		th.Cancel(gmail)
+
+		other, ok := th.Reserve(key, policy, domain.DestinationGroupOther, clock.Now())
+		require.True(t, ok)
+		assert.Zero(t, other.Delay, "the place is free again, not a window away")
 	})
 }

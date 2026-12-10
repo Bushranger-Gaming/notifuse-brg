@@ -627,7 +627,7 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
         name={[...throttle, 'per_destination']}
         label={t`Per destination`}
         valuePropName="checked"
-        extra={t`Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability.`}
+        extra={t`Each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) gets a limit of its own inside the maximum above, which caps every destination combined. Recommended for deliverability.`}
       >
         <Switch disabled={throttleLocked} />
       </Form.Item>
