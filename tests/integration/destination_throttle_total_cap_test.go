@@ -113,6 +113,10 @@ func TestBroadcastPerDestinationThrottleCapsTheTotal(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(body, &created))
 
+	// Clear Mailpit before the send starts: cleared after it, the first window's emails
+	// may already be there and get wiped.
+	require.NoError(t, testutil.ClearMailpitMessages(t))
+
 	resp, err = client.ScheduleBroadcast(map[string]interface{}{
 		"workspace_id": workspace.ID,
 		"id":           created.Broadcast.ID,
@@ -122,8 +126,6 @@ func TestBroadcastPerDestinationThrottleCapsTheTotal(t *testing.T) {
 	body, _ = io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode, "schedule broadcast: %s", body)
-
-	require.NoError(t, testutil.ClearMailpitMessages(t))
 
 	// delivered reads the emails Mailpit holds for the broadcast, oldest first.
 	delivered := func(t *testing.T) []time.Time {
