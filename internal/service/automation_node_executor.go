@@ -84,20 +84,37 @@ func (e *TriggerNodeExecutor) Execute(ctx context.Context, params NodeExecutionP
 	}, nil
 }
 
-// sendRecheckInterval is the ceiling on how often a delay node that is waiting for a
-// queued email looks again. Short against the delays it guards (minutes to days),
-// long against the number of waiting journeys a big enrolment can park on one node.
+// stuckProcessingLimit is how old a queue row's last update may be while the row still
+// says processing before the delay treats it as abandoned: a worker that died between
+// claiming a row and finishing it leaves exactly that, and no live state to wait on.
+const stuckProcessingLimit = 24 * time.Hour
+
+// sendRecheckIntervalAfter says how long a delay node that is still waiting for a queued
+// email waits before looking again, given how long the journey has already been waiting
+// on that send (derived from the queue row's created_at). While the row stays live the
+// wait has no end — sending is capped well below what a big enrolment needs, so a day-1
+// row can sit pending for a week and must still be waited for — but every waiting
+// journey re-checking every five minutes is its own load, so the interval backs off:
+//
+//	waited so far     re-check after
+//	under 15 min      5 min
+//	15 min to 1 h     15 min
+//	over 1 h          60 min
+//
 // The interval actually used is min of this and the delay's own duration: while the
 // email is queued its send cannot be earlier than now, so the delay cannot be due
 // before now + duration, and a re-check never has to wait past that — a two-minute
 // delay re-checks in two minutes, not five.
-const sendRecheckInterval = 5 * time.Minute
-
-// queuedSendWaitLimit bounds how long a delay node waits for an email that is still
-// sitting in the queue: past this the delay counts from now instead, so a queue that
-// never drains — an integration abandoned mid-send, a paused source nobody resumes —
-// cannot hang the journey forever.
-const queuedSendWaitLimit = 72 * time.Hour
+func sendRecheckIntervalAfter(waited time.Duration) time.Duration {
+	switch {
+	case waited < 15*time.Minute:
+		return 5 * time.Minute
+	case waited < time.Hour:
+		return 15 * time.Minute
+	default:
+		return time.Hour
+	}
+}
 
 // DelayNodeExecutor executes delay nodes.
 //
@@ -106,21 +123,24 @@ const queuedSendWaitLimit = 72 * time.Hour
 // integration's pace (a big enrolment behind a rate-limited integration waits hours),
 // so a day counted from queue time can run out before day 1 goes out. The emails this
 // journey queued are found in its reconstructed context (each email step's output
-// carries its message id); the delay then waits, re-checking at most sendRecheckInterval
-// apart (sooner when the delay itself is shorter), until the newest of them has gone
-// out — or is known never to.
+// carries its message id); the delay then waits, re-checking at most
+// sendRecheckIntervalAfter apart (sooner when the delay itself is shorter), until the
+// newest of them has gone out — or is known never to.
 type DelayNodeExecutor struct {
 	messageHistoryRepo domain.MessageHistoryRepository
 	emailQueueRepo     domain.EmailQueueRepository
+	logger             logger.Logger
 }
 
 // NewDelayNodeExecutor creates a new delay node executor. A nil repository means the
 // delay cannot look any send up and counts from now, exactly as delays without an
-// email step before them always have.
-func NewDelayNodeExecutor(messageHistoryRepo domain.MessageHistoryRepository, emailQueueRepo domain.EmailQueueRepository) *DelayNodeExecutor {
+// email step before them always have. A nil logger silences the stuck-processing
+// warning alone.
+func NewDelayNodeExecutor(messageHistoryRepo domain.MessageHistoryRepository, emailQueueRepo domain.EmailQueueRepository, log logger.Logger) *DelayNodeExecutor {
 	return &DelayNodeExecutor{
 		messageHistoryRepo: messageHistoryRepo,
 		emailQueueRepo:     emailQueueRepo,
+		logger:             log,
 	}
 }
 
@@ -171,7 +191,7 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		}, nil
 	}
 
-	base, delayFrom, fallbackReason, wait, err := e.sendBase(ctx, params, messageIDs, now)
+	base, delayFrom, fallbackReason, waited, wait, err := e.sendBase(ctx, params, messageIDs, now)
 	if err != nil {
 		return nil, err
 	}
@@ -179,9 +199,10 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		// The journey's newest email has not left the queue: stay on this node and
 		// look again shortly — no later than the delay could first be due (the send
 		// cannot happen before now, so that is now + duration) and no oftener than
-		// sendRecheckInterval. This pass has done nothing worth a journey-history
-		// entry, so it is not logged; the pass that resolves the wait writes the one.
-		recheckAfter := min(sendRecheckInterval, duration)
+		// the backed-off re-check interval. This pass has done nothing worth a
+		// journey-history entry, so it is not logged; the pass that resolves the wait
+		// writes the one.
+		recheckAfter := min(sendRecheckIntervalAfter(waited), duration)
 		recheckAt := now.Add(recheckAfter)
 		self := params.Node.ID
 		return &NodeExecutionResult{
@@ -245,13 +266,15 @@ func journeyEmailMessageIDs(executionContext map[string]interface{}) []string {
 
 // sendBase works out what a delay following email steps counts from. wait says the
 // journey's newest email is still making its way out of the queue and the caller
-// should look again later. Otherwise base is the moment the newest email was handed
-// to the provider (delayFrom "sent_at"), or now when none of them will ever be sent
-// (delayFrom "now", with fallbackReason saying why).
-func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionParams, messageIDs []string, now time.Time) (base time.Time, delayFrom string, fallbackReason string, wait bool, err error) {
+// should look again later; waited is then how long the journey has been waiting on
+// that send, which the re-check interval backs off against. Otherwise base is the
+// moment the newest email was handed to the provider (delayFrom "sent_at"), or now
+// when none of them will ever be sent (delayFrom "now", with fallbackReason saying
+// why: send_failed, no_send_record or stuck_processing).
+func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionParams, messageIDs []string, now time.Time) (base time.Time, delayFrom string, fallbackReason string, waited time.Duration, wait bool, err error) {
 	sent, err := e.messageHistoryRepo.GetSendTimes(ctx, params.WorkspaceID, messageIDs)
 	if err != nil {
-		return time.Time{}, "", "", false, fmt.Errorf("failed to get the send times of the journey's emails: %w", err)
+		return time.Time{}, "", "", 0, false, fmt.Errorf("failed to get the send times of the journey's emails: %w", err)
 	}
 	// A history row exists only after an attempt: sent_at is stamped just before the
 	// provider call, and failed_at is set when the attempt failed. A message counts
@@ -272,25 +295,41 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 	queued, err := e.emailQueueRepo.GetBySourceAndContact(ctx, params.WorkspaceID,
 		domain.EmailQueueSourceAutomation, params.Automation.ID, params.Contact.ContactEmail)
 	if err != nil {
-		return time.Time{}, "", "", false, fmt.Errorf("failed to get the queued emails of the journey: %w", err)
+		return time.Time{}, "", "", 0, false, fmt.Errorf("failed to get the queued emails of the journey: %w", err)
 	}
 
+	// A row is stuck when it still says processing but has not been touched for longer
+	// than stuckProcessingLimit: the worker that claimed it is gone, and waiting on it
+	// would hang the journey. The warning names the entry and the workspace, never an
+	// address.
+	var stuckEntry *domain.EmailQueueEntry
 	for _, entry := range queued {
 		if !journeyMessages[entry.MessageID] {
 			continue
 		}
+		if entry.Status == domain.EmailQueueStatusProcessing &&
+			now.Sub(entry.UpdatedAt) > stuckProcessingLimit {
+			stuckEntry = entry
+			continue
+		}
 		// 'failed' splits on the retry date, as GetSourceCounts splits it: a row that
-		// has been given up on carries none.
+		// has been given up on carries none. Every other state — pending, paused,
+		// processing, failed with a retry — can still send, and sending is slow enough
+		// that there is no time cap on waiting for it.
 		live := entry.Status != domain.EmailQueueStatusFailed || entry.NextRetryAt != nil
 		if !live {
 			continue
 		}
-		if now.Sub(entry.CreatedAt) > queuedSendWaitLimit {
-			// Hard bound: the queue may never drain; the journey must not hang.
-			fallbackReason = "queue_wait_limit"
-			continue
+		return time.Time{}, "", "", now.Sub(entry.CreatedAt), true, nil
+	}
+	if stuckEntry != nil {
+		if e.logger != nil {
+			e.logger.WithFields(map[string]interface{}{
+				"workspace_id": params.WorkspaceID,
+				"entry_id":     stuckEntry.ID,
+			}).Warn("Delay no longer waits on an email stuck in processing: counting from now")
 		}
-		return time.Time{}, "", "", true, nil
+		return now, "now", "stuck_processing", 0, false, nil
 	}
 
 	var latest time.Time
@@ -303,7 +342,7 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 		}
 	}
 	if !latest.IsZero() {
-		return latest, "sent_at", "", false, nil
+		return latest, "sent_at", "", 0, false, nil
 	}
 
 	if fallbackReason == "" {
@@ -315,7 +354,7 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 			fallbackReason = "no_send_record"
 		}
 	}
-	return now, "now", fallbackReason, false, nil
+	return now, "now", fallbackReason, 0, false, nil
 }
 
 // queuedFor says whether a queue row is still held for message id, in any state.

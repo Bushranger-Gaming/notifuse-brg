@@ -45,7 +45,7 @@ func NewAutomationExecutor(
 
 	executors := map[domain.NodeType]NodeExecutor{
 		domain.NodeTypeTrigger:          NewTriggerNodeExecutor(),
-		domain.NodeTypeDelay:            NewDelayNodeExecutor(messageHistoryRepo, emailQueueRepo),
+		domain.NodeTypeDelay:            NewDelayNodeExecutor(messageHistoryRepo, emailQueueRepo, log),
 		domain.NodeTypeEmail:            NewEmailNodeExecutor(emailQueueRepo, templateRepo, workspaceRepo, listRepo, contactListRepo, apiEndpoint, log),
 		domain.NodeTypeBranch:           NewBranchNodeExecutor(qb, workspaceRepo),
 		domain.NodeTypeFilter:           NewFilterNodeExecutor(qb, workspaceRepo),

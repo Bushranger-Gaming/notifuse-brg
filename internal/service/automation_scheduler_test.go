@@ -208,7 +208,7 @@ func TestAutomationScheduler_ProcessBatchOnInterval(t *testing.T) {
 		contactRepo:    mockContactRepo,
 		timelineRepo:   mockTimelineRepo,
 		nodeExecutors: map[domain.NodeType]NodeExecutor{
-			domain.NodeTypeDelay: NewDelayNodeExecutor(nil, nil),
+			domain.NodeTypeDelay: NewDelayNodeExecutor(nil, nil, nil),
 		},
 		logger: mockLogger,
 	}

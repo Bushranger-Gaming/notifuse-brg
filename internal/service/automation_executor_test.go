@@ -47,7 +47,7 @@ func TestAutomationExecutor_Execute_HappyPath(t *testing.T) {
 		contactRepo:    mockContactRepo,
 		workspaceRepo:  mockWorkspaceRepo,
 		nodeExecutors: map[domain.NodeType]NodeExecutor{
-			domain.NodeTypeDelay: NewDelayNodeExecutor(nil, nil),
+			domain.NodeTypeDelay: NewDelayNodeExecutor(nil, nil, nil),
 		},
 		logger: mockLogger,
 	}
