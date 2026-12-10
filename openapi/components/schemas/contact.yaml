@@ -1326,7 +1326,8 @@ SuppressContactListsRequest:
       enum:
         - bounced
         - complained
-      description: Suppression status to apply. A bounced write takes only active and pending memberships; a complained one also escalates bounced memberships. An unsubscribed or complained membership is never overwritten, and a removed membership is never revived.
+        - unsubscribed
+      description: Suppression status to apply. A bounced write takes only active and pending memberships; a complained or unsubscribed one also escalates bounced memberships (an opt-out wins over a bounce). An unsubscribed or complained membership is never overwritten, and a removed membership is never revived.
       example: bounced
 
 SuppressContactListsResponse:

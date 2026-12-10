@@ -229,6 +229,21 @@ func (mr *MockMessageHistoryRepositoryMockRecorder) GetRecipients(arg0, arg1, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetRecipients", reflect.TypeOf((*MockMessageHistoryRepository)(nil).GetRecipients), arg0, arg1, arg2)
 }
 
+// GetSendTimes mocks base method.
+func (m *MockMessageHistoryRepository) GetSendTimes(arg0 context.Context, arg1 string, arg2 []string) ([]*domain.MessageHistory, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSendTimes", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]*domain.MessageHistory)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSendTimes indicates an expected call of GetSendTimes.
+func (mr *MockMessageHistoryRepositoryMockRecorder) GetSendTimes(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSendTimes", reflect.TypeOf((*MockMessageHistoryRepository)(nil).GetSendTimes), arg0, arg1, arg2)
+}
+
 // ListMessages mocks base method.
 func (m *MockMessageHistoryRepository) ListMessages(arg0 context.Context, arg1, arg2 string, arg3 domain.MessageListParams) ([]*domain.MessageHistory, string, error) {
 	m.ctrl.T.Helper()

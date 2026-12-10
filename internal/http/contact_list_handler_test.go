@@ -459,12 +459,30 @@ func TestContactListHandler_HandleSuppress(t *testing.T) {
 			expectedEmails: 1,
 		},
 		{
+			name:   "Unsubscribed Status",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com", "other@example.com"},
+				Status:      "unsubscribed",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), "workspace123", []string{"test@example.com", "other@example.com"}, domain.ContactListStatusUnsubscribed).Return(&domain.SuppressContactListsResult{
+					Updated: 5,
+					Emails:  2,
+				}, nil)
+			},
+			expectedStatus: http.StatusOK,
+			expectedUpdate: 5,
+			expectedEmails: 2,
+		},
+		{
 			name:   "Invalid Status",
 			method: http.MethodPost,
 			reqBody: domain.SuppressContactListsRequest{
 				WorkspaceID: "workspace123",
 				Emails:      []string{"test@example.com"},
-				Status:      "unsubscribed",
+				Status:      "active",
 			},
 			setupMock: func(m *mocks.MockContactListService) {
 				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
