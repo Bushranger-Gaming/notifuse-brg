@@ -228,6 +228,21 @@ func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingOrphans(arg0, arg1, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingOrphans", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingOrphans), arg0, arg1, arg2, arg3)
 }
 
+// GetBySourceAndContact mocks base method.
+func (m *MockEmailQueueRepository) GetBySourceAndContact(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3, arg4 string) ([]*domain.EmailQueueEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetBySourceAndContact", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].([]*domain.EmailQueueEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetBySourceAndContact indicates an expected call of GetBySourceAndContact.
+func (mr *MockEmailQueueRepositoryMockRecorder) GetBySourceAndContact(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetBySourceAndContact", reflect.TypeOf((*MockEmailQueueRepository)(nil).GetBySourceAndContact), arg0, arg1, arg2, arg3, arg4)
+}
+
 // GetBySourceID mocks base method.
 func (m *MockEmailQueueRepository) GetBySourceID(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string) ([]*domain.EmailQueueEntry, error) {
 	m.ctrl.T.Helper()

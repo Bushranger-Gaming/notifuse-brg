@@ -280,6 +280,12 @@ type MessageHistoryRepository interface {
 	// address an erasure redacted: they name no one.
 	GetRecipients(ctx context.Context, workspaceID string, ids []string) (map[string]string, error)
 
+	// GetSendTimes returns, for each of ids that names a message, when it was handed
+	// to the provider and whether the attempt failed. Only id, sent_at, failed_at and
+	// created_at are populated; the message data stays unread, so no secret key is
+	// needed. Ids that name no message are absent from the result.
+	GetSendTimes(ctx context.Context, workspaceID string, ids []string) ([]*MessageHistory, error)
+
 	// FindRecentMessagesSentToBatch resolves, for a whole batch of delivery
 	// events at once, up to limit messages sent to each lookup's address inside
 	// the window ending at its moment, newest first, in the lookups' order (an

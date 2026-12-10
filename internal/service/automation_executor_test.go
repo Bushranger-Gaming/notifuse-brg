@@ -47,7 +47,7 @@ func TestAutomationExecutor_Execute_HappyPath(t *testing.T) {
 		contactRepo:    mockContactRepo,
 		workspaceRepo:  mockWorkspaceRepo,
 		nodeExecutors: map[domain.NodeType]NodeExecutor{
-			domain.NodeTypeDelay: NewDelayNodeExecutor(),
+			domain.NodeTypeDelay: NewDelayNodeExecutor(nil, nil),
 		},
 		logger: mockLogger,
 	}
@@ -2223,7 +2223,10 @@ func TestAutomationExecutor_Execute_OptimisticLockAbortsOnConcurrentExit(t *test
 
 	mockAutomationRepo.EXPECT().GetByID(gomock.Any(), workspaceID, "auto1").Return(automation, nil)
 	mockContactRepo.EXPECT().GetContactByEmail(gomock.Any(), workspaceID, "test@example.com").Return(&domain.Contact{Email: "test@example.com"}, nil)
-	mockAutomationRepo.EXPECT().CreateNodeExecution(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
+	// The node's execution entry is written only after the journey state is
+	// persisted, so an aborted tick leaves no phantom row behind either.
+	mockAutomationRepo.EXPECT().CreateNodeExecution(gomock.Any(), workspaceID, gomock.Any()).Times(0)
+	mockAutomationRepo.EXPECT().UpdateNodeExecution(gomock.Any(), workspaceID, gomock.Any()).Times(0)
 	mockAutomationRepo.EXPECT().GetNodeExecutions(gomock.Any(), workspaceID, "ca1").Return([]*domain.NodeExecution{}, nil)
 	mockContactListRepo.EXPECT().AddContactToList(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
 	// The journey was concurrently exited → persist matches 0 rows.

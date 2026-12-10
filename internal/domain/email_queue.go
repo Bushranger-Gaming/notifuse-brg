@@ -313,6 +313,13 @@ type EmailQueueRepository interface {
 	// Useful for tracking broadcast/automation progress
 	GetBySourceID(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string) ([]*EmailQueueEntry, error)
 
+	// GetBySourceAndContact returns the source's queue rows addressed to one
+	// contact: what a delay step asks about when it waits for the journey's
+	// emails to leave the queue. Served by idx_email_queue_source, which the
+	// contact filter narrows; the payload is not read, so only the row's own
+	// columns are populated (Payload stays empty).
+	GetBySourceAndContact(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string, contactEmail string) ([]*EmailQueueEntry, error)
+
 	// CountBySourceAndStatus counts entries by source and status
 	CountBySourceAndStatus(ctx context.Context, workspaceID string, sourceType EmailQueueSourceType, sourceID string, status EmailQueueStatus) (int64, error)
 

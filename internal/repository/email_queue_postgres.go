@@ -857,6 +857,43 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	return entries, rows.Err()
 }
 
+// GetBySourceAndContact returns the source's queue rows addressed to one contact: what a
+// delay step asks about when it waits for the journey's emails to leave the queue. Served
+// by idx_email_queue_source, which the contact filter narrows. The payload is not read, so
+// only the row's own columns are populated.
+func (r *EmailQueueRepository) GetBySourceAndContact(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, contactEmail string) ([]*domain.EmailQueueEntry, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	query := `
+		SELECT id, status, priority, source_type, source_id, integration_id, provider_kind,
+		       contact_email, message_id, template_id, payload, attempts, max_attempts,
+		       last_error, next_retry_at, created_at, updated_at, processed_at
+		FROM email_queue
+		WHERE source_type = $1 AND source_id = $2 AND contact_email = $3
+		ORDER BY created_at ASC
+	`
+
+	rows, err := db.QueryContext(ctx, query, sourceType, sourceID, contactEmail)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query by source and contact: %w", err)
+	}
+	defer rows.Close()
+
+	var entries []*domain.EmailQueueEntry
+	for rows.Next() {
+		entry, err := scanEmailQueueEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+
+	return entries, rows.Err()
+}
+
 // GetSenderPoolPosition returns the position of a sequential sender pool, which is the number of
 // picks made from it so far, 0 for a pool that has made none.
 func (r *EmailQueueRepository) GetSenderPoolPosition(ctx context.Context, workspaceID, scope string) (int64, error) {

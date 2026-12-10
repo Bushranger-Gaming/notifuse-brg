@@ -35,6 +35,7 @@ func NewAutomationExecutor(
 	templateRepo domain.TemplateRepository,
 	emailQueueRepo domain.EmailQueueRepository,
 	timelineRepo domain.ContactTimelineRepository,
+	messageHistoryRepo domain.MessageHistoryRepository,
 	log logger.Logger,
 	apiEndpoint string,
 	webhookHTTPClient *http.Client,
@@ -44,7 +45,7 @@ func NewAutomationExecutor(
 
 	executors := map[domain.NodeType]NodeExecutor{
 		domain.NodeTypeTrigger:          NewTriggerNodeExecutor(),
-		domain.NodeTypeDelay:            NewDelayNodeExecutor(),
+		domain.NodeTypeDelay:            NewDelayNodeExecutor(messageHistoryRepo, emailQueueRepo),
 		domain.NodeTypeEmail:            NewEmailNodeExecutor(emailQueueRepo, templateRepo, workspaceRepo, listRepo, contactListRepo, apiEndpoint, log),
 		domain.NodeTypeBranch:           NewBranchNodeExecutor(qb, workspaceRepo),
 		domain.NodeTypeFilter:           NewFilterNodeExecutor(qb, workspaceRepo),
@@ -119,11 +120,6 @@ func (e *AutomationExecutor) Execute(ctx context.Context, workspaceID string, co
 				fmt.Errorf("unsupported node type: %s", node.Type), "unsupported node type")
 		}
 
-		// Create node execution entry (processing)
-		nodeExecution := e.createNodeExecution(contactAutomation, node, domain.NodeActionProcessing)
-		nodeStartTime := time.Now()
-		_ = e.automationRepo.CreateNodeExecution(ctx, workspaceID, nodeExecution)
-
 		// Build context from previous node executions
 		executionContext, err := e.buildContextFromNodeExecutions(ctx, workspaceID, contactAutomation.ID)
 		if err != nil {
@@ -140,10 +136,16 @@ func (e *AutomationExecutor) Execute(ctx context.Context, workspaceID string, co
 			ContactData:      contactData,
 			ExecutionContext: executionContext,
 		}
+		nodeStartTime := time.Now()
 		result, execErr := executor.Execute(ctx, params)
 
-		// Handle execution error
+		// The node execution entry is written after the node ran — and not at all
+		// for a pass the node asked not to log — so a delay re-checking a queued
+		// send is not counted as another pass on the node.
+		var nodeExecution *domain.NodeExecution
 		if execErr != nil {
+			nodeExecution = e.createNodeExecution(contactAutomation, node, domain.NodeActionProcessing)
+			_ = e.automationRepo.CreateNodeExecution(ctx, workspaceID, nodeExecution)
 			nodeExecution.Action = domain.NodeActionFailed
 			nodeExecution.Error = strPtr(execErr.Error())
 			completedAt := time.Now().UTC()
@@ -195,14 +197,18 @@ func (e *AutomationExecutor) Execute(ctx context.Context, workspaceID string, co
 			return nil
 		}
 
-		// Update node execution to completed
-		duration := time.Since(nodeStartTime).Milliseconds()
-		nodeExecution.Action = domain.NodeActionCompleted
-		completedAt := time.Now().UTC()
-		nodeExecution.CompletedAt = &completedAt
-		nodeExecution.DurationMs = &duration
-		nodeExecution.Output = result.Output
-		_ = e.automationRepo.UpdateNodeExecution(ctx, workspaceID, nodeExecution)
+		// Update node execution to completed (a suppressed pass writes no entry)
+		if !result.SuppressLog {
+			nodeExecution = e.createNodeExecution(contactAutomation, node, domain.NodeActionProcessing)
+			_ = e.automationRepo.CreateNodeExecution(ctx, workspaceID, nodeExecution)
+			duration := time.Since(nodeStartTime).Milliseconds()
+			nodeExecution.Action = domain.NodeActionCompleted
+			completedAt := time.Now().UTC()
+			nodeExecution.CompletedAt = &completedAt
+			nodeExecution.DurationMs = &duration
+			nodeExecution.Output = result.Output
+			_ = e.automationRepo.UpdateNodeExecution(ctx, workspaceID, nodeExecution)
+		}
 
 		// EXIT: Completed (terminal node reached)
 		if contactAutomation.Status == domain.ContactAutomationStatusCompleted {

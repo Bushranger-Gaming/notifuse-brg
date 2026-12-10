@@ -1418,6 +1418,7 @@ func (a *App) InitServices() error {
 		a.templateRepo,
 		a.emailQueueRepo,
 		a.contactTimelineRepo,
+		a.messageHistoryRepo,
 		a.logger,
 		a.config.APIEndpoint,
 		// Webhook nodes post to a URL whoever holds automations:write typed, so they

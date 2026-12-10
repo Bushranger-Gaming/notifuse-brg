@@ -28,6 +28,11 @@ type NodeExecutionResult struct {
 	Context     map[string]interface{}         // Updated context
 	Output      map[string]interface{}         // Output for node execution log
 	Error       error                          // Error if failed
+
+	// SuppressLog, when true, says this pass re-checked something already logged (a
+	// delay waiting for a queued send to go out) and must not be written to the node
+	// executions: it is not a new pass on the node, and the node's stats count passes.
+	SuppressLog bool
 }
 
 // NodeExecutionParams contains all data needed to execute a node
@@ -79,12 +84,39 @@ func (e *TriggerNodeExecutor) Execute(ctx context.Context, params NodeExecutionP
 	}, nil
 }
 
-// DelayNodeExecutor executes delay nodes
-type DelayNodeExecutor struct{}
+// sendRecheckInterval is how often a delay node that is waiting for a queued email
+// looks again. Short against the delays it guards (minutes to days), long against
+// the number of waiting journeys a big enrolment can park on one node.
+const sendRecheckInterval = 5 * time.Minute
 
-// NewDelayNodeExecutor creates a new delay node executor
-func NewDelayNodeExecutor() *DelayNodeExecutor {
-	return &DelayNodeExecutor{}
+// queuedSendWaitLimit bounds how long a delay node waits for an email that is still
+// sitting in the queue: past this the delay counts from now instead, so a queue that
+// never drains — an integration abandoned mid-send, a paused source nobody resumes —
+// cannot hang the journey forever.
+const queuedSendWaitLimit = 72 * time.Hour
+
+// DelayNodeExecutor executes delay nodes.
+//
+// A delay that follows an email step counts from the moment that email was handed to
+// the provider, not from the moment it was queued: the queue drains at the
+// integration's pace (a big enrolment behind a rate-limited integration waits hours),
+// so a day counted from queue time can run out before day 1 goes out. The emails this
+// journey queued are found in its reconstructed context (each email step's output
+// carries its message id); the delay then waits, re-checking every sendRecheckInterval,
+// until the newest of them has gone out — or is known never to.
+type DelayNodeExecutor struct {
+	messageHistoryRepo domain.MessageHistoryRepository
+	emailQueueRepo     domain.EmailQueueRepository
+}
+
+// NewDelayNodeExecutor creates a new delay node executor. A nil repository means the
+// delay cannot look any send up and counts from now, exactly as delays without an
+// email step before them always have.
+func NewDelayNodeExecutor(messageHistoryRepo domain.MessageHistoryRepository, emailQueueRepo domain.EmailQueueRepository) *DelayNodeExecutor {
+	return &DelayNodeExecutor{
+		messageHistoryRepo: messageHistoryRepo,
+		emailQueueRepo:     emailQueueRepo,
+	}
 }
 
 // NodeType returns the node type this executor handles
@@ -113,18 +145,179 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		return nil, fmt.Errorf("invalid delay unit: %s", config.Unit)
 	}
 
-	scheduledAt := time.Now().UTC().Add(duration)
+	now := time.Now().UTC()
+
+	// The emails this journey has queued so far. Without one before the delay —
+	// trigger -> delay, or a branch path that took no email — or without the
+	// repositories to ask about them, the delay counts from now, exactly as before.
+	messageIDs := journeyEmailMessageIDs(params.ExecutionContext)
+	if len(messageIDs) == 0 || e.messageHistoryRepo == nil || e.emailQueueRepo == nil ||
+		params.Automation == nil || params.Contact == nil {
+		scheduledAt := now.Add(duration)
+		return &NodeExecutionResult{
+			NextNodeID:  params.Node.NextNodeID,
+			ScheduledAt: &scheduledAt,
+			Status:      domain.ContactAutomationStatusActive,
+			Output: buildNodeOutput(domain.NodeTypeDelay, map[string]interface{}{
+				"delay_duration": config.Duration,
+				"delay_unit":     config.Unit,
+				"delay_until":    scheduledAt,
+			}),
+		}, nil
+	}
+
+	base, delayFrom, fallbackReason, wait, err := e.sendBase(ctx, params, messageIDs, now)
+	if err != nil {
+		return nil, err
+	}
+	if wait {
+		// The journey's newest email has not left the queue: stay on this node and
+		// look again shortly. This pass has done nothing worth a journey-history
+		// entry, so it is not logged; the pass that resolves the wait writes the one.
+		recheckAt := now.Add(sendRecheckInterval)
+		self := params.Node.ID
+		return &NodeExecutionResult{
+			NextNodeID:  &self,
+			ScheduledAt: &recheckAt,
+			Status:      domain.ContactAutomationStatusActive,
+			SuppressLog: true,
+			Output: buildNodeOutput(domain.NodeTypeDelay, map[string]interface{}{
+				"delay_duration": config.Duration,
+				"delay_unit":     config.Unit,
+				"delay_from":     "waiting_for_send",
+				"recheck_at":     recheckAt,
+			}),
+		}, nil
+	}
+
+	scheduledAt := base.Add(duration)
+	if !scheduledAt.After(now) {
+		scheduledAt = now
+	}
+
+	output := map[string]interface{}{
+		"delay_duration": config.Duration,
+		"delay_unit":     config.Unit,
+		"delay_from":     delayFrom,
+		"delay_until":    scheduledAt,
+	}
+	if delayFrom == "sent_at" {
+		output["sent_at"] = base
+	}
+	if fallbackReason != "" {
+		output["fallback_reason"] = fallbackReason
+	}
 
 	return &NodeExecutionResult{
 		NextNodeID:  params.Node.NextNodeID,
 		ScheduledAt: &scheduledAt,
 		Status:      domain.ContactAutomationStatusActive,
-		Output: buildNodeOutput(domain.NodeTypeDelay, map[string]interface{}{
-			"delay_duration": config.Duration,
-			"delay_unit":     config.Unit,
-			"delay_until":    scheduledAt,
-		}),
+		Output:      buildNodeOutput(domain.NodeTypeDelay, output),
 	}, nil
+}
+
+// journeyEmailMessageIDs collects the message ids of the email steps this journey has
+// completed, from the context the executor reconstructs from its node executions:
+// each email step's output carries the message id of the email it queued. The ids
+// name exactly this journey's emails, so a contact re-enrolled in the same automation
+// waits on the new run's send, not the old one's.
+func journeyEmailMessageIDs(executionContext map[string]interface{}) []string {
+	var ids []string
+	for _, output := range executionContext {
+		nodeOutput, ok := output.(map[string]interface{})
+		if !ok || nodeOutput["node_type"] != string(domain.NodeTypeEmail) {
+			continue
+		}
+		if id, ok := nodeOutput["message_id"].(string); ok && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// sendBase works out what a delay following email steps counts from. wait says the
+// journey's newest email is still making its way out of the queue and the caller
+// should look again later. Otherwise base is the moment the newest email was handed
+// to the provider (delayFrom "sent_at"), or now when none of them will ever be sent
+// (delayFrom "now", with fallbackReason saying why).
+func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionParams, messageIDs []string, now time.Time) (base time.Time, delayFrom string, fallbackReason string, wait bool, err error) {
+	sent, err := e.messageHistoryRepo.GetSendTimes(ctx, params.WorkspaceID, messageIDs)
+	if err != nil {
+		return time.Time{}, "", "", false, fmt.Errorf("failed to get the send times of the journey's emails: %w", err)
+	}
+	// A history row exists only after an attempt: sent_at is stamped just before the
+	// provider call, and failed_at is set when the attempt failed. A message counts
+	// as sent when its attempt did not fail and no queue row is held for it any more.
+	sentAt := make(map[string]time.Time, len(sent))
+	failed := make(map[string]bool, len(sent))
+	for _, message := range sent {
+		sentAt[message.ID] = message.SentAt
+		failed[message.ID] = message.FailedAt != nil
+	}
+
+	// The queue holds rows for every journey of this contact in this automation, so
+	// only the ones this journey queued are this delay's business.
+	journeyMessages := make(map[string]bool, len(messageIDs))
+	for _, id := range messageIDs {
+		journeyMessages[id] = true
+	}
+	queued, err := e.emailQueueRepo.GetBySourceAndContact(ctx, params.WorkspaceID,
+		domain.EmailQueueSourceAutomation, params.Automation.ID, params.Contact.ContactEmail)
+	if err != nil {
+		return time.Time{}, "", "", false, fmt.Errorf("failed to get the queued emails of the journey: %w", err)
+	}
+
+	for _, entry := range queued {
+		if !journeyMessages[entry.MessageID] {
+			continue
+		}
+		// 'failed' splits on the retry date, as GetSourceCounts splits it: a row that
+		// has been given up on carries none.
+		live := entry.Status != domain.EmailQueueStatusFailed || entry.NextRetryAt != nil
+		if !live {
+			continue
+		}
+		if now.Sub(entry.CreatedAt) > queuedSendWaitLimit {
+			// Hard bound: the queue may never drain; the journey must not hang.
+			fallbackReason = "queue_wait_limit"
+			continue
+		}
+		return time.Time{}, "", "", true, nil
+	}
+
+	var latest time.Time
+	for id, at := range sentAt {
+		if failed[id] || queuedFor(id, queued) {
+			continue
+		}
+		if at.After(latest) {
+			latest = at
+		}
+	}
+	if !latest.IsZero() {
+		return latest, "sent_at", "", false, nil
+	}
+
+	if fallbackReason == "" {
+		if len(sent) > 0 || len(queued) > 0 {
+			// An attempt was made, or a row is still held: the email is known not to
+			// be coming (given up on), rather than simply unrecorded.
+			fallbackReason = "send_failed"
+		} else {
+			fallbackReason = "no_send_record"
+		}
+	}
+	return now, "now", fallbackReason, false, nil
+}
+
+// queuedFor says whether a queue row is still held for message id, in any state.
+func queuedFor(messageID string, queued []*domain.EmailQueueEntry) bool {
+	for _, entry := range queued {
+		if entry.MessageID == messageID {
+			return true
+		}
+	}
+	return false
 }
 
 // parseDelayNodeConfig parses delay node configuration from map
