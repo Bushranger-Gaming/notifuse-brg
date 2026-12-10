@@ -10,7 +10,7 @@ package repository
 // NOTIFUSE_TEST_PG_EXPLAIN=1 additionally runs the plan and timing check on a production-
 // shaped table (1.2 million rows of about 1.1 KB over 180 days, a 14-day range), which logs
 // the EXPLAIN (ANALYZE, BUFFERS) output (go test -v to read it) and fails if the range
-// statement stops using the created_at index.
+// statement stops using the sent_at index.
 
 import (
 	"context"
@@ -274,11 +274,12 @@ func TestMessageHistoryRepository_GetLiveAutomationsSummary_RealPostgres(t *test
 	})
 }
 
-// The range is on created_at: the column the dashboard's chart filters on and the one its
-// index covers. A message recorded inside the window but stamped sent outside it counts; one
-// stamped sent inside but recorded outside does not. The summary, the per-flow stats and the
-// per-flow link stats all agree on that.
-func TestMessageHistoryRepository_AutomationRangeIsOnCreatedAt_RealPostgres(t *testing.T) {
+// The range is on sent_at: the column the dashboard's chart filters on and the one its
+// index covers. A message stamped sent inside the window but recorded outside it counts; one
+// recorded inside but stamped sent outside does not (and a message never sent, whose sent_at
+// is NULL, is outside every window). The summary, the per-flow stats and the per-flow link
+// stats all agree on that.
+func TestMessageHistoryRepository_AutomationRangeIsOnSentAt_RealPostgres(t *testing.T) {
 	repo, db := newSummaryTestDB(t)
 	ctx := context.Background()
 	base := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
@@ -294,7 +295,7 @@ func TestMessageHistoryRepository_AutomationRangeIsOnCreatedAt_RealPostgres(t *t
 		// stamped sent inside, recorded two days before
 		{id: "out", automationID: "auto-skew", sentAt: base.Add(time.Hour), createdAt: base.Add(-48 * time.Hour),
 			bounced: true, clickedLinks: `{"https://example.com/out":{"count":5}}`},
-		// recorded exactly at the exclusive end
+		// stamped sent exactly at the exclusive end
 		{id: "edge", automationID: "auto-skew", sentAt: to, createdAt: to, delivered: true,
 			clicked: true, clickedLinks: `{"https://example.com/edge":{"count":7}}`},
 	} {
@@ -304,11 +305,11 @@ func TestMessageHistoryRepository_AutomationRangeIsOnCreatedAt_RealPostgres(t *t
 	summary, err := repo.GetLiveAutomationsSummary(ctx, summaryTestWorkspace, &from, &to)
 	require.NoError(t, err)
 	require.Len(t, summary, 1)
-	// "in" was delivered and clicked, "out" only bounced: the counts say which row was read.
-	assert.Equal(t, 1, summary[0].Stats.TotalSent, "only the row recorded in the window")
-	assert.Equal(t, 1, summary[0].Stats.TotalDelivered)
-	assert.Equal(t, 1, summary[0].Stats.TotalClicked)
-	assert.Equal(t, 0, summary[0].Stats.TotalBounced)
+	// "out" only bounced, "in" was delivered and clicked: the counts say which row was read.
+	assert.Equal(t, 1, summary[0].Stats.TotalSent, "only the row sent in the window")
+	assert.Equal(t, 0, summary[0].Stats.TotalDelivered)
+	assert.Equal(t, 0, summary[0].Stats.TotalClicked)
+	assert.Equal(t, 1, summary[0].Stats.TotalBounced)
 
 	single, err := repo.GetAutomationStats(ctx, summaryTestWorkspace, "auto-skew", &from, &to)
 	require.NoError(t, err)
@@ -317,8 +318,8 @@ func TestMessageHistoryRepository_AutomationRangeIsOnCreatedAt_RealPostgres(t *t
 	links, err := repo.GetAutomationLinkStats(ctx, summaryTestWorkspace, "auto-skew", "", &from, &to)
 	require.NoError(t, err)
 	require.Len(t, links, 1, "the drawer's per-link counts follow the same window")
-	assert.Equal(t, "https://example.com/in", links[0].URL)
-	assert.Equal(t, int64(3), links[0].TotalClicks)
+	assert.Equal(t, "https://example.com/out", links[0].URL)
+	assert.Equal(t, int64(5), links[0].TotalClicks)
 
 	// With no range everything counts, so the three checks above are about the range.
 	all, err := repo.GetLiveAutomationsSummary(ctx, summaryTestWorkspace, nil, nil)
@@ -426,7 +427,7 @@ func TestMessageHistoryRepository_GetLiveAutomationsSummary_Volume(t *testing.T)
 
 // TestMessageHistoryRepository_GetLiveAutomationsSummary_Explain runs the dashboard's
 // statement (a 14-day range) on a production-shaped table and logs EXPLAIN (ANALYZE,
-// BUFFERS) and timings. It fails if the plan stops using the created_at index or reads the
+// BUFFERS) and timings. It fails if the plan stops using the sent_at index or reads the
 // whole table. Opt-in: NOTIFUSE_TEST_PG_EXPLAIN=1 (and NOTIFUSE_TEST_PG_DSN); it inserts
 // 1.2 million rows of about 1.1 KB, so it needs a couple of GB of disk and a minute or two.
 func TestMessageHistoryRepository_GetLiveAutomationsSummary_Explain(t *testing.T) {
@@ -478,15 +479,15 @@ func TestMessageHistoryRepository_GetLiveAutomationsSummary_Explain(t *testing.T
 	require.Len(t, ranged, 12)
 
 	plan := explain("summary, 14-day range (the dashboard's statement)", &from, &to)
-	assert.Contains(t, plan, "idx_message_history_created_at_id", "the 14-day range must be served by the created_at index")
+	assert.Contains(t, plan, "idx_message_history_sent_at_id", "the 14-day range must be served by the sent_at index")
 	assert.NotContains(t, plan, "Seq Scan on message_history", "the 14-day range must not read the whole table")
 	explain("summary, no range (all time, for comparison)", nil, nil)
 
 	// For comparison only: the statement this one replaced filtered the same range on
-	// sent_at, which no index covers.
+	// created_at, whose index no longer serves this shape of range.
 	oldQuery, oldArgs := liveAutomationsSummaryQuery(summaryTestWorkspace, &from, &to)
-	oldQuery = strings.ReplaceAll(oldQuery, "mh.created_at", "mh.sent_at")
-	explainQuery("for comparison: the same 14-day range on sent_at (no index covers it)", oldQuery, oldArgs)
+	oldQuery = strings.ReplaceAll(oldQuery, "mh.sent_at", "mh.created_at")
+	explainQuery("for comparison: the same 14-day range on created_at (its index does not serve this statement anymore)", oldQuery, oldArgs)
 
 	best := func(runs int, f func()) time.Duration {
 		min := time.Duration(1<<62 - 1)

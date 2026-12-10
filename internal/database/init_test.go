@@ -520,6 +520,18 @@ func TestInitializeWorkspaceDatabase_InstallsSharedMessageHistoryFunctions(t *te
 	}
 }
 
+// A fresh workspace must get the sent_at index the v49 migration installs on upgraded
+// ones, byte for byte, so both populations serve the stats ranging on sent_at the same
+// way (TestV49Migration_MatchesTheFreshInstallStatement pins this literal from the other
+// side).
+func TestInitializeWorkspaceDatabase_MessageHistorySentAtIndex(t *testing.T) {
+	rec := recordWorkspaceSchema(t)
+	stmt := rec.statementContaining(t, "idx_message_history_sent_at_id")
+	assert.Equal(t,
+		"CREATE INDEX IF NOT EXISTS idx_message_history_sent_at_id ON message_history(sent_at DESC, id DESC)",
+		stmt)
+}
+
 // A fresh workspace has no trigger of its own for complaints and bounces: the timeline
 // trigger sets the list status itself, before it writes any timeline entry. A separate
 // trigger is what deadlocked with imports before 42 (see

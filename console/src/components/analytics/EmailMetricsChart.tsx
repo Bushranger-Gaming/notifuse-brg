@@ -77,7 +77,7 @@ export const EmailMetricsChart: React.FC<EmailMetricsChartProps> = ({
       timezone: timezone || workspace.settings.timezone || 'UTC',
       timeDimensions: [
         {
-          dimension: 'created_at',
+          dimension: 'sent_at',
           granularity: 'day',
           dateRange: timeRange
         }
@@ -123,7 +123,7 @@ export const EmailMetricsChart: React.FC<EmailMetricsChartProps> = ({
       timezone: timezone || workspace.settings.timezone || 'UTC',
       timeDimensions: [
         {
-          dimension: 'created_at',
+          dimension: 'sent_at',
           granularity: 'day', // We need granularity, but we'll aggregate the results
           dateRange: timeRange
         }

@@ -170,9 +170,9 @@ var PredefinedSchemas = map[string]analytics.SchemaDefinition{
 				Type:        "count",
 				Title:       "Recent Messages",
 				SQL:         "*",
-				Description: "Messages from the last 30 days",
+				Description: "Messages sent in the last 30 days",
 				Filters: []analytics.MeasureFilter{
-					{SQL: "created_at >= NOW() - INTERVAL '30 days'"},
+					{SQL: "sent_at >= NOW() - INTERVAL '30 days'"},
 				},
 			},
 			"count_successful_deliveries": {

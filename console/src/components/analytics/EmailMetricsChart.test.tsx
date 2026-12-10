@@ -73,3 +73,25 @@ describe('EmailMetricsChart tracked rates', () => {
     expect(within(await tooltipOf('Opens')).queryByText(/tracked$/)).not.toBeInTheDocument()
   })
 })
+
+describe('EmailMetricsChart periods', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  // A message belongs to a period by when it was sent, not by when its row was recorded,
+  // so both the chart series and the tile totals must bucket on sent_at.
+  it('buckets both queries on sent_at', async () => {
+    vi.mocked(analyticsService.query).mockResolvedValue({ data: [row({})] } as never)
+    renderChart()
+
+    await waitFor(() =>
+      expect(vi.mocked(analyticsService.query).mock.calls.length).toBeGreaterThanOrEqual(2)
+    )
+    const dimensions = vi.mocked(analyticsService.query).mock.calls.map(
+      ([query]) => (query as AnalyticsQuery).timeDimensions?.[0]?.dimension
+    )
+    expect(dimensions.length).toBeGreaterThanOrEqual(2)
+    for (const dimension of dimensions) {
+      expect(dimension).toBe('sent_at')
+    }
+  })
+})

@@ -48,9 +48,9 @@ func expectedAutomationsSummarySQL(joinRange string) string {
 // The four statements the four range shapes produce, spelled out.
 var (
 	summarySQLNoRange   = expectedAutomationsSummarySQL("")
-	summarySQLFromOnly  = expectedAutomationsSummarySQL(" AND mh.created_at >= $3")
-	summarySQLToOnly    = expectedAutomationsSummarySQL(" AND mh.created_at < $3")
-	summarySQLFromAndTo = expectedAutomationsSummarySQL(" AND mh.created_at >= $3 AND mh.created_at < $4")
+	summarySQLFromOnly  = expectedAutomationsSummarySQL(" AND mh.sent_at >= $3")
+	summarySQLToOnly    = expectedAutomationsSummarySQL(" AND mh.sent_at < $3")
+	summarySQLFromAndTo = expectedAutomationsSummarySQL(" AND mh.sent_at >= $3 AND mh.sent_at < $4")
 )
 
 // sqlEqualMatcher accepts a query only when it equals the expected text, up to
@@ -116,7 +116,7 @@ func TestMessageHistoryRepository_GetLiveAutomationsSummary(t *testing.T) {
 		assert.Equal(t, 80, got[1].Stats.TotalClicksTracked)
 	})
 
-	t.Run("binds the range bounds after the workspace and status, on created_at, from inclusive and to exclusive", func(t *testing.T) {
+	t.Run("binds the range bounds after the workspace and status, on sent_at, from inclusive and to exclusive", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db := setupAutomationsSummaryTest(t)
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "workspace-123").Return(db, nil)
 
@@ -270,15 +270,16 @@ func TestMessageHistoryRepository_GetLiveAutomationsSummary(t *testing.T) {
 			assert.NoError(t, sqlEqualMatcher(c.want, got), c.name)
 			assert.Equal(t, c.args, args, c.name)
 			assert.NotContains(t, got, "IS NULL OR", c.name)
-			// The range is on created_at, not sent_at (the sums read sent_at, the range never does).
-			assert.NotContains(t, got, "mh.sent_at", c.name)
+			// The range is on sent_at, not created_at (a message never sent is outside every
+			// period, so the range must read the send time, not the row's recording time).
+			assert.NotContains(t, got, "mh.created_at", c.name)
 		}
 	})
 
 	t.Run("the pinned text really rejects a different statement", func(t *testing.T) {
 		// Guards the guard: a matcher that accepted anything would make every case
 		// above vacuous. An inner JOIN (which drops the live flows with no message), a
-		// range on sent_at and a dropped workspace filter must not match, the real
+		// range on created_at and a dropped workspace filter must not match, the real
 		// statement must.
 		production, _ := liveAutomationsSummaryQuery("ws", nil, nil)
 		require.NoError(t, sqlEqualMatcher(summarySQLNoRange, production))
@@ -292,8 +293,8 @@ func TestMessageHistoryRepository_GetLiveAutomationsSummary(t *testing.T) {
 		assert.Error(t, sqlEqualMatcher(noWorkspace, production))
 
 		prodRange, _ := liveAutomationsSummaryQuery("ws", ptrTime(time.Unix(0, 0)), nil)
-		onSentAt := strings.Replace(summarySQLFromOnly, "mh.created_at", "mh.sent_at", 1)
-		assert.Error(t, sqlEqualMatcher(onSentAt, prodRange))
+		onCreatedAt := strings.Replace(summarySQLFromOnly, "mh.sent_at", "mh.created_at", 1)
+		assert.Error(t, sqlEqualMatcher(onCreatedAt, prodRange))
 		assert.NoError(t, sqlEqualMatcher(summarySQLFromOnly, prodRange))
 	})
 }
@@ -306,11 +307,11 @@ func TestMessageHistoryRepository_AutomationRangeColumnMatchesSummary(t *testing
 	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 
-	t.Run("GetAutomationStats filters created_at, from inclusive and to exclusive", func(t *testing.T) {
+	t.Run("GetAutomationStats filters sent_at, from inclusive and to exclusive", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
 		defer cleanup()
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "workspace-123").Return(db, nil)
-		mock.ExpectQuery(`\(\$2::timestamptz IS NULL OR mh\.created_at >= \$2\)\s+AND \(\$3::timestamptz IS NULL OR mh\.created_at < \$3\)`).
+		mock.ExpectQuery(`\(\$2::timestamptz IS NULL OR mh\.sent_at >= \$2\)\s+AND \(\$3::timestamptz IS NULL OR mh\.sent_at < \$3\)`).
 			WithArgs("auto-1", from, to).
 			WillReturnRows(sqlmock.NewRows([]string{
 				"template_id", "template_name", "template_subject",
@@ -324,11 +325,11 @@ func TestMessageHistoryRepository_AutomationRangeColumnMatchesSummary(t *testing
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("GetAutomationLinkStats filters created_at, from inclusive and to exclusive", func(t *testing.T) {
+	t.Run("GetAutomationLinkStats filters sent_at, from inclusive and to exclusive", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
 		defer cleanup()
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "workspace-123").Return(db, nil)
-		mock.ExpectQuery(`\(\$3::timestamptz IS NULL OR created_at >= \$3\)\s+AND \(\$4::timestamptz IS NULL OR created_at < \$4\)`).
+		mock.ExpectQuery(`\(\$3::timestamptz IS NULL OR sent_at >= \$3\)\s+AND \(\$4::timestamptz IS NULL OR sent_at < \$4\)`).
 			WithArgs("auto-1", "", from, to).
 			WillReturnRows(sqlmock.NewRows([]string{"url", "total_clicks", "unique_clicks"}))
 
