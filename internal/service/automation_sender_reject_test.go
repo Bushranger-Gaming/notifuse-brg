@@ -1,0 +1,458 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/domain/mocks"
+	"github.com/golang/mock/gomock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The delay node's answer to a sender-side rejection of the journey's newest
+// email: judge the outcome when the delay is due (a bounce arrives minutes after
+// the send), retry the email step once from another sender of its pool, then hold
+// the journey — and leave every other bounce to advance exactly as before.
+
+// senderRejectDelayParams builds the params of a due delay whose journey's email
+// step (a two-sender pool) has sent its one message, and the executor's rebuilt
+// context for it. pool controls whether the email step carries a sender pool.
+func senderRejectDelayParams(pool bool) NodeExecutionParams {
+	emailConfig := map[string]interface{}{"template_id": "tpl123"}
+	if pool {
+		emailConfig = senderPoolConfig(poolOf(domain.SenderPoolModeRandom, entry("sender-a", 50), entry("sender-b", 50)), nil)
+	}
+	return NodeExecutionParams{
+		WorkspaceID: "ws1",
+		Node: &domain.AutomationNode{
+			ID:         "delay1",
+			Type:       domain.NodeTypeDelay,
+			NextNodeID: strPtr("email2"),
+			Config: map[string]interface{}{
+				"duration": 1,
+				"unit":     "hours",
+			},
+		},
+		Contact: &domain.ContactAutomation{
+			ID:           "ca1",
+			ContactEmail: "test@example.com",
+		},
+		Automation: &domain.Automation{
+			ID: "auto1",
+			Nodes: []*domain.AutomationNode{
+				{ID: "email1", Type: domain.NodeTypeEmail, Config: emailConfig},
+				{ID: "delay1", Type: domain.NodeTypeDelay, Config: map[string]interface{}{"duration": 1, "unit": "hours"}},
+			},
+		},
+		ExecutionContext: map[string]interface{}{
+			"email1": map[string]interface{}{
+				"node_type":   "email",
+				"message_id":  "ws1_msg1",
+				"template_id": "tpl123",
+				"queued":      true,
+			},
+		},
+	}
+}
+
+// senderRejectBounced returns the message history record of a send that went out
+// two hours ago and was bounced an hour later for reason.
+func senderRejectBounced(reason string) *domain.MessageHistory {
+	sentAt := time.Now().UTC().Add(-2 * time.Hour)
+	bouncedAt := time.Now().UTC().Add(-1 * time.Hour)
+	return &domain.MessageHistory{
+		ID:             "ws1_msg1",
+		SentAt:         sentAt,
+		BouncedAt:      &bouncedAt,
+		StatusInfo:     &reason,
+		ChannelOptions: &domain.ChannelOptions{FromAddress: "promo@bird-sender.example"},
+	}
+}
+
+// mockSenderRejectDelay wires the two repository reads a sender-reject decision
+// needs: the journey's one email was sent (and bounced) and no queue row is held.
+func mockSenderRejectDelay(ctrl *gomock.Controller, message *domain.MessageHistory) *DelayNodeExecutor {
+	mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+	mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+	mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{"ws1_msg1"}).
+		Return([]*domain.MessageHistory{message}, nil)
+	mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+		domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+		Return(nil, nil)
+	return NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+}
+
+func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
+	t.Run("a sender-side rejection sends the journey back to the email step, excluding the rejected sender", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		params := senderRejectDelayParams(true)
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce bird 550 5.7.26 Unauthenticated email from domain bird-sender.example"))
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email1", *result.NextNodeID, "the journey goes back to the step that sent the email")
+		assert.Nil(t, result.ScheduledAt, "the step runs now, in this very tick")
+		assert.Equal(t, domain.ContactAutomationStatusActive, result.Status)
+		assert.Equal(t, "retry_sender_reject", result.Output["delay_from"])
+		assert.Equal(t, "gmail_unauthenticated", result.Output["reject_reason"])
+		assert.Equal(t, "bird-sender.example", result.Output["rejected_sender_domain"])
+		assert.Equal(t, "email1", result.Output["retry_email_node"])
+		assert.Equal(t, "ws1_msg1", result.Output["message_id"])
+		assert.NotContains(t, result.Output, "test@example.com", "never the recipient")
+		assert.False(t, result.SuppressLog)
+		require.NotNil(t, params.Contact)
+		assert.Equal(t, "promo@bird-sender.example",
+			params.Contact.Context[senderRejectExcludeKey("email1")],
+			"the rejected sender's address is kept for the step to exclude")
+	})
+
+	t.Run("a second sender-side rejection after the retry holds the journey hourly", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		params := senderRejectDelayParams(true)
+		// The step's one retry is spent: its latest output says so.
+		params.ExecutionContext["email1"] = map[string]interface{}{
+			"node_type": "email", "message_id": "ws1_msg1", "sender_reject_retry": true,
+		}
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce bird 550 5.7.1 Message rejected: SPF verification failed"))
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID, "the journey stays on the delay node")
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC().Add(time.Hour), *result.ScheduledAt, time.Minute,
+			"held journeys re-check hourly")
+		assert.Equal(t, "held_sender_reject", result.Output["delay_from"])
+		assert.Equal(t, "authentication_failed", result.Output["reject_reason"])
+		assert.Equal(t, "bird-sender.example", result.Output["rejected_sender_domain"])
+		assert.False(t, result.SuppressLog, "the first hold is a pass worth a history entry")
+	})
+
+	t.Run("an hourly re-check that finds the journey held exactly as it left it logs nothing", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		params := senderRejectDelayParams(true)
+		params.ExecutionContext["email1"] = map[string]interface{}{
+			"node_type": "email", "message_id": "ws1_msg1", "sender_reject_retry": true,
+		}
+		params.ExecutionContext["delay1"] = map[string]interface{}{
+			"node_type": "delay", "delay_from": "held_sender_reject",
+		}
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce bird 550 5.7.1 Message rejected: SPF verification failed"))
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, "held_sender_reject", result.Output["delay_from"])
+		assert.True(t, result.SuppressLog, "a re-check is not a new pass on the node")
+	})
+
+	t.Run("a bad-address bounce advances exactly as before", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce unione 550 5.1.1 User unknown"))
+
+		result, err := executor.Execute(context.Background(), senderRejectDelayParams(true))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC(), *result.ScheduledAt, time.Minute)
+	})
+
+	t.Run("a delivered email advances as it does without this change", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		sentAt := time.Now().UTC().Add(-2 * time.Hour)
+		executor := mockSenderRejectDelay(ctrl, &domain.MessageHistory{
+			ID:             "ws1_msg1",
+			SentAt:         sentAt,
+			ChannelOptions: &domain.ChannelOptions{FromAddress: "promo@bird-sender.example"},
+		})
+
+		result, err := executor.Execute(context.Background(), senderRejectDelayParams(true))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+	})
+
+	t.Run("an email step without a pool holds instead of retrying", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce bird 550 5.7.26 Unauthenticated email from domain bird-sender.example"))
+
+		result, err := executor.Execute(context.Background(), senderRejectDelayParams(false))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID, "a single sender cannot be swapped, so hold")
+		assert.Equal(t, "held_sender_reject", result.Output["delay_from"])
+		assert.Equal(t, "bird-sender.example", result.Output["rejected_sender_domain"])
+	})
+
+	t.Run("a sender-side rejection before the delay is due does not judge yet", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		params := senderRejectDelayParams(true)
+		// A two-day delay: the send was two hours ago, so the delay is far from due
+		// and the bounce (which may still be on its way) is judged when it is.
+		params.Node.Config = map[string]interface{}{"duration": 2, "unit": "days"}
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce bird 550 5.7.26 Unauthenticated email from domain bird-sender.example"))
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, "email2", *result.NextNodeID)
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		require.NotNil(t, result.ScheduledAt)
+		assert.True(t, result.ScheduledAt.After(time.Now().UTC().Add(23*time.Hour)),
+			"the delay still counts from the send, undisturbed")
+	})
+}
+
+// The email step's side of a sender-reject retry: the rejected sender is left out
+// of the pool, nothing is sent when no other sender is left, and a successful
+// retry carries the marker the delay reads to know the step's one retry is spent.
+func TestEmailNodeExecutor_SenderRejectRetry(t *testing.T) {
+	t.Run("the excluded sender is never picked", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeRandom, entry("sender-b", 50), entry("sender-second", 50)), nil)
+
+		for i := 0; i < 50; i++ {
+			journey := &domain.ContactAutomation{
+				ID:           "ca-retry",
+				ContactEmail: "retry@example.com",
+				Context:      map[string]interface{}{senderRejectExcludeKey("email_node1"): "b@example.com"},
+			}
+			require.NoError(t, h.executeAs(executor, journey, "email_node1", config))
+			assert.Equal(t, "second@example.com", h.entries[len(h.entries)-1].Payload.FromAddress,
+				"pick %d: the rejected sender must not send again", i)
+		}
+	})
+
+	t.Run("a sticky pool that placed the contact on the rejected sender places them on another", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSticky, entry("sender-b", 50), entry("sender-second", 50)), nil)
+
+		// Where the pool places this contact without an exclusion...
+		plain := newPoolExecutorHarness(t)
+		require.NoError(t, plain.execute(plain.newExecutor(), "email_node1", config, "sticky@example.com"))
+		placed := plain.entries[0].Payload.FromAddress
+
+		excluded := "second@example.com"
+		if placed == "second@example.com" {
+			excluded = "b@example.com"
+		}
+		journey := &domain.ContactAutomation{
+			ID:           "ca-sticky",
+			ContactEmail: "sticky@example.com",
+			Context:      map[string]interface{}{senderRejectExcludeKey("email_node1"): excluded},
+		}
+		require.NoError(t, h.executeAs(h.newExecutor(), journey, "email_node1", config))
+		assert.NotEqual(t, excluded, h.entries[0].Payload.FromAddress,
+			"the sender the pool would have stuck this contact on is the rejected one, so another is taken")
+		assert.Equal(t, "sticky@example.com", h.entries[0].ContactEmail)
+	})
+
+	t.Run("with every other sender gone the step sends nothing and holds, without panicking", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		// sender-mailjet cannot serve marketing sends, so excluding sender-b leaves
+		// nothing: the step must not fall back to the template's sender, whose
+		// domain is the one the recipient just rejected.
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeRandom, entry("sender-b", 50), entry("sender-mailjet", 50)), nil)
+		journey := &domain.ContactAutomation{
+			ID:           "ca-starved",
+			ContactEmail: "starved@example.com",
+			Context:      map[string]interface{}{senderRejectExcludeKey("email_node1"): "b@example.com"},
+		}
+
+		result, err := executor.Execute(context.Background(), NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node:        &domain.AutomationNode{ID: "email_node1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: config},
+			Contact:     journey,
+			ContactData: &domain.Contact{Email: "starved@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Empty(t, h.entries, "nothing was sent")
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email_node1", *result.NextNodeID, "the step holds the journey on itself")
+		require.NotNil(t, result.ScheduledAt)
+		assert.WithinDuration(t, time.Now().UTC().Add(time.Hour), *result.ScheduledAt, time.Minute)
+		assert.Equal(t, true, result.Output["skipped"])
+		assert.Equal(t, "sender_reject_no_other_sender", result.Output["skip_reason"])
+		assert.False(t, result.SuppressLog, "the first hold is a pass worth a history entry")
+
+		// An hourly re-check that finds it held exactly as it left it logs nothing.
+		params := NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node:        &domain.AutomationNode{ID: "email_node1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: config},
+			Contact:     journey,
+			ContactData: &domain.Contact{Email: "starved@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+			ExecutionContext: map[string]interface{}{
+				"email_node1": map[string]interface{}{"node_type": "email", "skip_reason": "sender_reject_no_other_sender"},
+			},
+		}
+		result, err = executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.True(t, result.SuppressLog, "a re-check is not a new pass on the node")
+	})
+
+	t.Run("a queued retry carries the marker and drops the exclusion", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
+		journey := &domain.ContactAutomation{
+			ID:           "ca-marker",
+			ContactEmail: "marker@example.com",
+			Context:      map[string]interface{}{senderRejectExcludeKey("email_node1"): "sender@example.com"},
+		}
+
+		result, err := executor.Execute(context.Background(), NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node:        &domain.AutomationNode{ID: "email_node1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: config},
+			Contact:     journey,
+			ContactData: &domain.Contact{Email: "marker@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		assert.Equal(t, true, result.Output["sender_reject_retry"],
+			"the delay reads this to know the step's one retry is spent")
+		assert.NotContains(t, journey.Context, senderRejectExcludeKey("email_node1"),
+			"the rejected sender is dropped once the email is queued")
+		assert.Len(t, h.entries, 1)
+	})
+
+	t.Run("a step without an exclusion sends exactly as before", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
+
+		journey := &domain.ContactAutomation{ID: "ca-plain", ContactEmail: "plain@example.com"}
+		result, err := executor.Execute(context.Background(), NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node:        &domain.AutomationNode{ID: "email_node1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: config},
+			Contact:     journey,
+			ContactData: &domain.Contact{Email: "plain@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.NotContains(t, result.Output, "sender_reject_retry")
+		assert.Len(t, h.entries, 1)
+		assert.Equal(t, "b@example.com", h.entries[0].Payload.FromAddress, "the pool's first turn, undisturbed")
+	})
+}
+
+// A sender-side rejection marks the contact bounced on its list like any bounce,
+// but the bounce said the SENDER was refused, not the mailbox: the one retry the
+// delay sends back goes out anyway. An opt-out or a complaint still stops it.
+func TestEmailNodeExecutor_SenderRejectRetry_BouncedListStatus(t *testing.T) {
+	paramsWithStatus := func(status domain.ContactListStatus, excluded bool) (NodeExecutionParams, *gomock.Controller, *mocks.MockContactListRepository) {
+		ctrl := gomock.NewController(t)
+		params := NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node: &domain.AutomationNode{
+				ID:         "email_node1",
+				Type:       domain.NodeTypeEmail,
+				NextNodeID: strPtr("next_node"),
+				Config:     map[string]interface{}{"template_id": "tpl123"},
+			},
+			Contact: &domain.ContactAutomation{
+				ID:           "ca1",
+				ContactEmail: "recipient@example.com",
+				Context:      map[string]interface{}{},
+			},
+			ContactData: &domain.Contact{Email: "recipient@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		}
+		if excluded {
+			params.Contact.Context[senderRejectExcludeKey("email_node1")] = "sender@example.com"
+		}
+		return params, ctrl, mocks.NewMockContactListRepository(ctrl)
+	}
+
+	t.Run("a bounced contact still gets the one sender-reject retry", func(t *testing.T) {
+		params, ctrl, mockContactListRepo := paramsWithStatus(domain.ContactListStatusBounced, true)
+		defer ctrl.Finish()
+		mockEmailQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+		mockTemplateRepo := mocks.NewMockTemplateRepository(ctrl)
+		mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		mockListRepo := mocks.NewMockListRepository(ctrl)
+		mockLogger := setupMockLoggerForNodeExecutor(ctrl)
+
+		executor := NewEmailNodeExecutor(mockEmailQueueRepo, mockTemplateRepo, mockWorkspaceRepo, mockListRepo, mockContactListRepo, "https://api.example.com", mockLogger)
+
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(createTestWorkspaceWithEmailProvider(), nil)
+		mockTemplateRepo.EXPECT().GetTemplateByID(gomock.Any(), "ws1", "tpl123", int64(0)).
+			Return(createTestTemplateWithCategory("marketing"), nil)
+		mockContactListRepo.EXPECT().
+			GetContactListIncludingRemoved(gomock.Any(), "ws1", "recipient@example.com", "list1").
+			Return(&domain.ContactList{Email: "recipient@example.com", ListID: "list1", Status: domain.ContactListStatusBounced}, nil)
+		mockListRepo.EXPECT().GetListByID(gomock.Any(), "ws1", "list1").
+			Return(&domain.List{ID: "list1", Name: "Test List"}, nil)
+		mockEmailQueueRepo.EXPECT().Enqueue(gomock.Any(), "ws1", gomock.Any()).Return(nil)
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, "next_node", *result.NextNodeID)
+		assert.Equal(t, domain.ContactAutomationStatusActive, result.Status)
+		assert.Equal(t, true, result.Output["sender_reject_retry"])
+	})
+
+	t.Run("a complained contact gets no retry", func(t *testing.T) {
+		params, ctrl, mockContactListRepo := paramsWithStatus(domain.ContactListStatusComplained, true)
+		defer ctrl.Finish()
+		mockEmailQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+		mockTemplateRepo := mocks.NewMockTemplateRepository(ctrl)
+		mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		mocks.NewMockListRepository(ctrl)
+		mockLogger := setupMockLoggerForNodeExecutor(ctrl)
+
+		executor := NewEmailNodeExecutor(mockEmailQueueRepo, mockTemplateRepo, mockWorkspaceRepo, nil, mockContactListRepo, "https://api.example.com", mockLogger)
+
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(createTestWorkspaceWithEmailProvider(), nil)
+		mockTemplateRepo.EXPECT().GetTemplateByID(gomock.Any(), "ws1", "tpl123", int64(0)).
+			Return(createTestTemplateWithCategory("marketing"), nil)
+		mockContactListRepo.EXPECT().
+			GetContactListIncludingRemoved(gomock.Any(), "ws1", "recipient@example.com", "list1").
+			Return(&domain.ContactList{Email: "recipient@example.com", ListID: "list1", Status: domain.ContactListStatusComplained}, nil)
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, domain.ContactAutomationStatusExited, result.Status)
+		require.NotNil(t, result.ExitReason)
+		assert.Equal(t, "complained", *result.ExitReason)
+	})
+}

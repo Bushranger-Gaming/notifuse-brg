@@ -462,7 +462,10 @@ func (r *MessageHistoryRepository) GetRecipients(ctx context.Context, workspaceI
 }
 
 // GetSendTimes returns, for each of ids that names a message, when it was handed to the
-// provider and whether the attempt failed. Only id, sent_at, failed_at and created_at are
+// provider and whether the attempt failed, and — for a message that was handed over and
+// then bounced — when and why (bounced_at, the status_info the delivery events stored,
+// and the sender address the send recorded in channel_options). Only id, sent_at,
+// failed_at, bounced_at, status_info, channel_options.from_address and created_at are
 // populated; the message data stays unread, so no secret key is needed. Ids that name no
 // message are absent from the result.
 func (r *MessageHistoryRepository) GetSendTimes(ctx context.Context, workspaceID string, ids []string) ([]*domain.MessageHistory, error) {
@@ -475,8 +478,14 @@ func (r *MessageHistoryRepository) GetSendTimes(ctx context.Context, workspaceID
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
+	// bounced_at and status_info say whether a sent email was then bounced and why
+	// (where the delivery events and provider webhooks store the reason), and the
+	// from_address the send recorded in channel_options names the sender that was
+	// refused when the reason is a sender-side rejection.
 	rows, err := workspaceDB.QueryContext(ctx,
-		`SELECT id, sent_at, failed_at, created_at FROM message_history WHERE id = ANY($1)`,
+		`SELECT id, sent_at, failed_at, bounced_at, NULLIF(status_info, ''),
+			NULLIF(channel_options->>'from_address', ''), created_at
+		FROM message_history WHERE id = ANY($1)`,
 		pq.Array(ids))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the send times of messages: %w", err)
@@ -486,8 +495,20 @@ func (r *MessageHistoryRepository) GetSendTimes(ctx context.Context, workspaceID
 	var messages []*domain.MessageHistory
 	for rows.Next() {
 		message := &domain.MessageHistory{}
-		if err := rows.Scan(&message.ID, &message.SentAt, &message.FailedAt, &message.CreatedAt); err != nil {
+		var bouncedAt sql.NullTime
+		var statusInfo, fromAddress sql.NullString
+		if err := rows.Scan(&message.ID, &message.SentAt, &message.FailedAt,
+			&bouncedAt, &statusInfo, &fromAddress, &message.CreatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan the send time of a message: %w", err)
+		}
+		if bouncedAt.Valid {
+			message.BouncedAt = &bouncedAt.Time
+		}
+		if statusInfo.Valid {
+			message.StatusInfo = &statusInfo.String
+		}
+		if fromAddress.Valid {
+			message.ChannelOptions = &domain.ChannelOptions{FromAddress: fromAddress.String}
 		}
 		messages = append(messages, message)
 	}

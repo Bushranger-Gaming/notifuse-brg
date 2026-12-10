@@ -2922,12 +2922,14 @@ func (tdf *TestDataFactory) GetEmailQueueEntryByAutomationID(workspaceID, automa
 }
 
 // AutomationMessageResult holds the key fields of one message an automation sent,
-// for test assertions about when each step's email actually went out.
+// for test assertions about when each step's email actually went out and from
+// which sender.
 type AutomationMessageResult struct {
 	ID           string
 	ContactEmail string
 	TemplateID   string
 	SentAt       time.Time
+	FromAddress  string
 }
 
 // GetAutomationMessages queries the message_history table in a workspace DB for
@@ -2939,7 +2941,8 @@ func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID stri
 	}
 
 	rows, err := workspaceDB.QueryContext(context.Background(),
-		`SELECT id, contact_email, template_id, sent_at FROM message_history WHERE automation_id = $1 ORDER BY sent_at ASC`,
+		`SELECT id, contact_email, template_id, sent_at, COALESCE(channel_options->>'from_address', '')
+		FROM message_history WHERE automation_id = $1 ORDER BY sent_at ASC`,
 		automationID,
 	)
 	if err != nil {
@@ -2950,7 +2953,7 @@ func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID stri
 	var messages []AutomationMessageResult
 	for rows.Next() {
 		var message AutomationMessageResult
-		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.TemplateID, &message.SentAt); err != nil {
+		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.TemplateID, &message.SentAt, &message.FromAddress); err != nil {
 			return nil, fmt.Errorf("failed to scan message_history row: %w", err)
 		}
 		messages = append(messages, message)

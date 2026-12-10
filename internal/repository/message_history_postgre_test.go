@@ -2427,17 +2427,21 @@ func TestMessageHistoryRepository_GetSendTimes(t *testing.T) {
 
 	ctx := context.Background()
 	workspaceID := "workspace-123"
-	query := regexp.QuoteMeta(`SELECT id, sent_at, failed_at, created_at FROM message_history WHERE id = ANY($1)`)
+	query := regexp.QuoteMeta(`SELECT id, sent_at, failed_at, bounced_at, NULLIF(status_info, ''),
+			NULLIF(channel_options->>'from_address', ''), created_at
+		FROM message_history WHERE id = ANY($1)`)
 	ids := []string{"msg-1", "msg-2", "missing"}
 	sentAt := time.Now().UTC().Add(-2 * time.Hour)
 	failedAt := time.Now().UTC().Add(-time.Hour)
+	bouncedAt := time.Now().UTC().Add(-30 * time.Minute)
+	columns := []string{"id", "sent_at", "failed_at", "bounced_at", "status_info", "from_address", "created_at"}
 
-	t.Run("the send time and failure of each message found; ids that name no message are absent", func(t *testing.T) {
+	t.Run("the send, failure, bounce and sender of each message found; ids that name no message are absent", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 		mock.ExpectQuery(query).WithArgs(pq.Array(ids)).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "sent_at", "failed_at", "created_at"}).
-				AddRow("msg-1", sentAt, nil, sentAt).
-				AddRow("msg-2", sentAt, failedAt, sentAt))
+			WillReturnRows(sqlmock.NewRows(columns).
+				AddRow("msg-1", sentAt, nil, bouncedAt, "hardbounce bird 550 5.7.26 Unauthenticated email", "promo@sender.example", sentAt).
+				AddRow("msg-2", sentAt, failedAt, nil, nil, nil, sentAt))
 
 		messages, err := repo.GetSendTimes(ctx, workspaceID, ids)
 		require.NoError(t, err)
@@ -2445,9 +2449,18 @@ func TestMessageHistoryRepository_GetSendTimes(t *testing.T) {
 		assert.Equal(t, "msg-1", messages[0].ID)
 		assert.True(t, sentAt.Equal(messages[0].SentAt))
 		assert.Nil(t, messages[0].FailedAt)
+		require.NotNil(t, messages[0].BouncedAt)
+		assert.True(t, bouncedAt.Equal(*messages[0].BouncedAt))
+		require.NotNil(t, messages[0].StatusInfo)
+		assert.Contains(t, *messages[0].StatusInfo, "5.7.26")
+		require.NotNil(t, messages[0].ChannelOptions)
+		assert.Equal(t, "promo@sender.example", messages[0].ChannelOptions.FromAddress)
 		assert.Equal(t, "msg-2", messages[1].ID)
 		require.NotNil(t, messages[1].FailedAt)
 		assert.True(t, failedAt.Equal(*messages[1].FailedAt))
+		assert.Nil(t, messages[1].BouncedAt)
+		assert.Nil(t, messages[1].StatusInfo)
+		assert.Nil(t, messages[1].ChannelOptions)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -2480,8 +2493,8 @@ func TestMessageHistoryRepository_GetSendTimes(t *testing.T) {
 	t.Run("scan error", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 		mock.ExpectQuery(query).WithArgs(pq.Array(ids)).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "sent_at", "failed_at", "created_at"}).
-				AddRow("msg-1", nil, nil, nil))
+			WillReturnRows(sqlmock.NewRows(columns).
+				AddRow("msg-1", nil, nil, nil, nil, nil, nil))
 
 		messages, err := repo.GetSendTimes(ctx, workspaceID, ids)
 		require.Error(t, err)

@@ -191,7 +191,7 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		}, nil
 	}
 
-	base, delayFrom, fallbackReason, waited, wait, err := e.sendBase(ctx, params, messageIDs, now)
+	base, delayFrom, fallbackReason, waited, wait, newest, err := e.sendBase(ctx, params, messageIDs, now)
 	if err != nil {
 		return nil, err
 	}
@@ -220,8 +220,20 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	}
 
 	scheduledAt := base.Add(duration)
-	if !scheduledAt.After(now) {
+	dueNow := !scheduledAt.After(now)
+	if dueNow {
 		scheduledAt = now
+	}
+
+	// The delay is due: before it advances, look at what became of the newest email.
+	// A bounce usually arrives minutes after the send, so the outcome is judged now,
+	// not when the delay started. A sender-side rejection of that email is answered
+	// here — a retry from another sender of the step's pool, or a hold — and
+	// everything else advances exactly as it would have.
+	if dueNow && delayFrom == "sent_at" {
+		if decided, handled := e.senderRejectDecision(params, newest, now); handled {
+			return decided, nil
+		}
 	}
 
 	output := map[string]interface{}{
@@ -270,19 +282,19 @@ func journeyEmailMessageIDs(executionContext map[string]interface{}) []string {
 // that send, which the re-check interval backs off against. Otherwise base is the
 // moment the newest email was handed to the provider (delayFrom "sent_at"), or now
 // when none of them will ever be sent (delayFrom "now", with fallbackReason saying
-// why: send_failed, no_send_record or stuck_processing).
-func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionParams, messageIDs []string, now time.Time) (base time.Time, delayFrom string, fallbackReason string, waited time.Duration, wait bool, err error) {
+// why: send_failed, no_send_record or stuck_processing); newest is then the record
+// of that newest sent email, for the caller to judge its outcome, and nil when
+// there is none.
+func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionParams, messageIDs []string, now time.Time) (base time.Time, delayFrom string, fallbackReason string, waited time.Duration, wait bool, newest *domain.MessageHistory, err error) {
 	sent, err := e.messageHistoryRepo.GetSendTimes(ctx, params.WorkspaceID, messageIDs)
 	if err != nil {
-		return time.Time{}, "", "", 0, false, fmt.Errorf("failed to get the send times of the journey's emails: %w", err)
+		return time.Time{}, "", "", 0, false, nil, fmt.Errorf("failed to get the send times of the journey's emails: %w", err)
 	}
 	// A history row exists only after an attempt: sent_at is stamped just before the
 	// provider call, and failed_at is set when the attempt failed. A message counts
 	// as sent when its attempt did not fail and no queue row is held for it any more.
-	sentAt := make(map[string]time.Time, len(sent))
 	failed := make(map[string]bool, len(sent))
 	for _, message := range sent {
-		sentAt[message.ID] = message.SentAt
 		failed[message.ID] = message.FailedAt != nil
 	}
 
@@ -295,7 +307,7 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 	queued, err := e.emailQueueRepo.GetBySourceAndContact(ctx, params.WorkspaceID,
 		domain.EmailQueueSourceAutomation, params.Automation.ID, params.Contact.ContactEmail)
 	if err != nil {
-		return time.Time{}, "", "", 0, false, fmt.Errorf("failed to get the queued emails of the journey: %w", err)
+		return time.Time{}, "", "", 0, false, nil, fmt.Errorf("failed to get the queued emails of the journey: %w", err)
 	}
 
 	// A row is stuck when it still says processing but has not been touched for longer
@@ -320,7 +332,7 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 		if !live {
 			continue
 		}
-		return time.Time{}, "", "", now.Sub(entry.CreatedAt), true, nil
+		return time.Time{}, "", "", now.Sub(entry.CreatedAt), true, nil, nil
 	}
 	if stuckEntry != nil {
 		if e.logger != nil {
@@ -329,20 +341,22 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 				"entry_id":     stuckEntry.ID,
 			}).Warn("Delay no longer waits on an email stuck in processing: counting from now")
 		}
-		return now, "now", "stuck_processing", 0, false, nil
+		return now, "now", "stuck_processing", 0, false, nil, nil
 	}
 
 	var latest time.Time
-	for id, at := range sentAt {
-		if failed[id] || queuedFor(id, queued) {
+	var newestRecord *domain.MessageHistory
+	for _, message := range sent {
+		if failed[message.ID] || queuedFor(message.ID, queued) {
 			continue
 		}
-		if at.After(latest) {
-			latest = at
+		if message.SentAt.After(latest) {
+			latest = message.SentAt
+			newestRecord = message
 		}
 	}
 	if !latest.IsZero() {
-		return latest, "sent_at", "", 0, false, nil
+		return latest, "sent_at", "", 0, false, newestRecord, nil
 	}
 
 	if fallbackReason == "" {
@@ -354,7 +368,7 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 			fallbackReason = "no_send_record"
 		}
 	}
-	return now, "now", fallbackReason, 0, false, nil
+	return now, "now", fallbackReason, 0, false, nil, nil
 }
 
 // queuedFor says whether a queue row is still held for message id, in any state.
@@ -365,6 +379,130 @@ func queuedFor(messageID string, queued []*domain.EmailQueueEntry) bool {
 		}
 	}
 	return false
+}
+
+// senderRejectDecision answers a sender-side rejection of the journey's newest
+// email at the moment the delay is due to advance (senderRejectionPatterns says
+// what counts as one). handled says the delay did not advance and the returned
+// result is the journey's next step; a newest email that was not rejected by its
+// sender leaves the delay to advance exactly as before.
+//
+// A sender-side rejection follows the sender, not the mailbox, so the email is
+// worth one retry from another sender of the step's pool: the journey is sent back
+// to the email step that queued it, with the rejected sender's address kept in the
+// journey's context for the step to leave out of its pool. Exactly one retry per
+// email step per journey, derived from the journey's own executions (the retried
+// send's output carries sender_reject_retry). Without a pool to pick from, after
+// that one retry, or when the step that sent the email cannot be found, the
+// journey is held on this node instead and re-checked hourly — holding never sends
+// — with delay_from "held_sender_reject" and the rejection's details in the
+// output, which is how a checker counts held journeys (the alerting itself lives
+// in the CRM, not here).
+func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, newest *domain.MessageHistory, now time.Time) (*NodeExecutionResult, bool) {
+	if newest == nil || newest.BouncedAt == nil {
+		return nil, false
+	}
+	reason := ""
+	if newest.StatusInfo != nil {
+		reason = *newest.StatusInfo
+	}
+	matched := matchSenderRejection(reason)
+	if matched == "" {
+		return nil, false
+	}
+
+	output := map[string]interface{}{
+		"delay_unit": delayUnitOf(params.Node.Config),
+		"delay_from": "held_sender_reject",
+	}
+	if duration := delayDurationOf(params.Node.Config); duration != 0 {
+		output["delay_duration"] = duration
+	}
+	for field, value := range senderRejectionOutputFields(newest, matched) {
+		output[field] = value
+	}
+
+	emailNodeID := emailNodeIDForMessage(params.ExecutionContext, newest.ID)
+	if emailNodeID != "" && !emailStepAlreadyRetriedForSenderReject(params.ExecutionContext, emailNodeID) &&
+		e.emailStepHasSenderPool(params, emailNodeID) {
+		output["delay_from"] = "retry_sender_reject"
+		output["retry_email_node"] = emailNodeID
+		// The rejected sender's address travels in the journey's context, which the
+		// executor stores with this result; the step drops it once it has queued.
+		if params.Contact != nil {
+			if params.Contact.Context == nil {
+				params.Contact.Context = map[string]interface{}{}
+			}
+			if newest.ChannelOptions != nil {
+				params.Contact.Context[senderRejectExcludeKey(emailNodeID)] = newest.ChannelOptions.FromAddress
+			}
+		}
+		back := emailNodeID
+		return &NodeExecutionResult{
+			NextNodeID: &back,
+			Status:     domain.ContactAutomationStatusActive,
+			Output:     buildNodeOutput(domain.NodeTypeDelay, output),
+		}, true
+	}
+
+	// Held: stay on this node and look again in an hour, on the same re-check path
+	// a waiting delay uses. The first hold is a pass worth a history entry; an
+	// hourly look that finds the journey held exactly as it left it is not.
+	recheckAt := now.Add(sendRecheckIntervalAfter(time.Hour))
+	self := params.Node.ID
+	return &NodeExecutionResult{
+		NextNodeID:  &self,
+		ScheduledAt: &recheckAt,
+		Status:      domain.ContactAutomationStatusActive,
+		SuppressLog: delayAlreadyHeldForSenderReject(params.ExecutionContext, params.Node.ID),
+		Output:      buildNodeOutput(domain.NodeTypeDelay, output),
+	}, true
+}
+
+// emailStepHasSenderPool says whether the automation's email node nodeID is
+// configured with a sender pool, without which a retry would send the same mail
+// from the same sender again. A config that does not decode answers false: the
+// step would fail its own validation anyway.
+func (e *DelayNodeExecutor) emailStepHasSenderPool(params NodeExecutionParams, nodeID string) bool {
+	node := params.Automation.GetNodeByID(nodeID)
+	if node == nil {
+		return false
+	}
+	config, err := parseEmailNodeConfig(node.Config)
+	if err != nil {
+		return false
+	}
+	return config.SenderPool != nil
+}
+
+// delayDurationOf reads a delay node's duration out of its config for the output
+// of a sender-reject pass, or 0 when it does not decode (which Execute would have
+// refused before reaching this point).
+func delayDurationOf(config map[string]interface{}) int {
+	if duration, ok := config["duration"].(float64); ok {
+		return int(duration)
+	}
+	return 0
+}
+
+// delayUnitOf reads a delay node's unit out of its config for the output of a
+// sender-reject pass, or "" when it does not decode.
+func delayUnitOf(config map[string]interface{}) string {
+	if unit, ok := config["unit"].(string); ok {
+		return unit
+	}
+	return ""
+}
+
+// delayAlreadyHeldForSenderReject says whether the delay's latest logged pass
+// already held the journey for a sender-side rejection, so an hourly re-check that
+// finds nothing changed is not written to the journey's history.
+func delayAlreadyHeldForSenderReject(executionContext map[string]interface{}, delayNodeID string) bool {
+	output, _ := executionContext[delayNodeID].(map[string]interface{})
+	if output == nil {
+		return false
+	}
+	return output["delay_from"] == "held_sender_reject"
 }
 
 // parseDelayNodeConfig parses delay node configuration from map
@@ -418,14 +556,24 @@ func senderPoolPickKey(nodeID string) string {
 // and the weights of the others carry on in proportion. Each is logged once for each automation and
 // step instead of once per contact.
 //
+// excludeAddress, when not empty, is a sender this send must not use — the sender a recipient
+// rejected on the step's previous send, whose address the delay node kept in the journey's context.
+// That sender is skipped like one that cannot send. When it leaves no other sender of the pool, the
+// pick answers starved instead of falling back to the template's sender: re-sending the same mail
+// through the sender it was rejected for (or the one behind it) is what the retry exists to avoid,
+// so the caller holds the journey rather than send.
+//
 // A step whose email could not be queued is tried again, up to three times, and each try would take
 // another turn. So the turn is taken once for each contact's journey and step: the sender it picked is
 // kept in the journey's context, which the executor stores whether the step succeeds or fails, and a
 // try that finds it there, with that sender still live in the pool, sends with it and takes no turn.
 // The email's queueing clears it (forgetPoolPick). Only the journey of a contact whose step never
 // succeeds, or a crash between the pick and the store, loses a turn, which is one turn of the sequence.
-func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool) (string, error) {
-	resolved := domain.ResolveSenderPoolRoutes(pool, router, emailProvider, integrationID)
+func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool, excludeAddress string) (senderID string, starved bool, err error) {
+	resolved := domain.ResolveSenderPool(pool, func(senderID string) bool {
+		route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
+		return routeErr == nil && !route.Blocked && (excludeAddress == "" || !sameAddress(route.Sender.Email, excludeAddress))
+	})
 	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID
 	fields := func(extra map[string]interface{}) map[string]interface{} {
 		extra["workspace_id"] = params.WorkspaceID
@@ -433,24 +581,36 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		extra["node_id"] = params.Node.ID
 		return extra
 	}
-	for _, senderID := range resolved.Skipped() {
-		if e.blockedSenderWarned.First(key + "/pool-skipped/" + senderID) {
-			e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID})).
-				Warn("Sender of the sender pool cannot send marketing email, skipping it and sharing its volume among the others")
+	// A sender-reject retry skips senders for a reason that is not the pool's
+	// configuration (the rejected address), so its skipping is not warned: the
+	// warning would say marketing email where the truth is a rejection.
+	if excludeAddress == "" {
+		for _, senderID := range resolved.Skipped() {
+			if e.blockedSenderWarned.First(key + "/pool-skipped/" + senderID) {
+				e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID})).
+					Warn("Sender of the sender pool cannot send marketing email, skipping it and sharing its volume among the others")
+			}
 		}
 	}
 	if resolved.LiveCount() == 0 {
+		if excludeAddress != "" {
+			// Every sender of the pool is the rejected one or cannot send: the
+			// template's sender is no answer to a sender-side rejection, so the
+			// journey is held instead. Not warned once-per-step like the empty pool:
+			// this is one journey's retry, not a configuration everyone hits.
+			return "", true, nil
+		}
 		if e.blockedSenderWarned.First(key + "/pool-empty") {
 			e.logger.WithFields(fields(map[string]interface{}{})).
 				Warn("No sender of the sender pool can send marketing email, sending with the template's sender")
 		}
-		return "", nil
+		return "", false, nil
 	}
 
 	pickKey := senderPoolPickKey(params.Node.ID)
 	if params.Contact != nil {
 		if prior, ok := params.Contact.Context[pickKey].(string); ok && resolved.Has(prior) {
-			return prior, nil
+			return prior, false, nil
 		}
 	}
 
@@ -460,12 +620,12 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	}
 	scope := domain.AutomationSenderPoolScope(params.Automation.ID, params.Node.ID)
 	tookTurn := false
-	picked, err := resolved.Choose(params.WorkspaceID, params.ContactData.Email, func() (int64, error) {
+	picked, chooseErr := resolved.Choose(params.WorkspaceID, params.ContactData.Email, func() (int64, error) {
 		tookTurn = true
 		return e.emailQueueRepo.AdvanceSenderPoolPosition(ctx, params.WorkspaceID, scope, 1)
 	}, intn)
-	if err != nil {
-		return "", fmt.Errorf("failed to pick the sender of the sender pool: %w", err)
+	if chooseErr != nil {
+		return "", false, fmt.Errorf("failed to pick the sender of the sender pool: %w", chooseErr)
 	}
 	if tookTurn && params.Contact != nil {
 		if params.Contact.Context == nil {
@@ -473,7 +633,7 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		}
 		params.Contact.Context[pickKey] = picked
 	}
-	return picked, nil
+	return picked, false, nil
 }
 
 // forgetPoolPick drops the sender kept for a contact's journey and step once the step's email is queued.
@@ -642,34 +802,48 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 				return nil, fmt.Errorf("failed to check contact subscription status: %w", clErr)
 			}
 		} else {
-			// Contact has a row on the list, removed or not — check status
-			switch contactList.Status {
-			case domain.ContactListStatusUnsubscribed,
-				domain.ContactListStatusBounced,
-				domain.ContactListStatusComplained:
-				exitReason := string(contactList.Status)
+			// Contact has a row on the list, removed or not — check status. A bounce
+			// does not stop a sender-reject retry: the delay that sent the journey
+			// back here judged that very bounce sender-side, so the mailbox is not
+			// the problem and the one retry goes out. An opt-out or a complaint
+			// stops everything, retry included.
+			if contactList.Status == domain.ContactListStatusBounced && senderRejectExclusion(params) != "" {
 				e.logger.WithFields(map[string]interface{}{
-					"workspace_id":      params.WorkspaceID,
-					"automation_id":     params.Automation.ID,
-					"contact_email":     params.ContactData.Email,
-					"template_id":       config.TemplateID,
-					"list_id":           params.Automation.ListID,
-					"contact_status":    exitReason,
-					"template_category": template.Category,
-				}).Info("Email node skipped - contact not subscribed for marketing email")
+					"workspace_id":  params.WorkspaceID,
+					"automation_id": params.Automation.ID,
+					"contact_email": params.ContactData.Email,
+					"template_id":   config.TemplateID,
+					"list_id":       params.Automation.ListID,
+				}).Info("Email node retrying after a sender-side rejection although the contact is marked bounced")
+			} else {
+				switch contactList.Status {
+				case domain.ContactListStatusUnsubscribed,
+					domain.ContactListStatusBounced,
+					domain.ContactListStatusComplained:
+					exitReason := string(contactList.Status)
+					e.logger.WithFields(map[string]interface{}{
+						"workspace_id":      params.WorkspaceID,
+						"automation_id":     params.Automation.ID,
+						"contact_email":     params.ContactData.Email,
+						"template_id":       config.TemplateID,
+						"list_id":           params.Automation.ListID,
+						"contact_status":    exitReason,
+						"template_category": template.Category,
+					}).Info("Email node skipped - contact not subscribed for marketing email")
 
-				return &NodeExecutionResult{
-					NextNodeID: nil,
-					Status:     domain.ContactAutomationStatusExited,
-					ExitReason: &exitReason,
-					Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
-						"template_id":    config.TemplateID,
-						"skipped":        true,
-						"skip_reason":    exitReason,
-						"contact_status": exitReason,
-						"to":             params.ContactData.Email,
-					}),
-				}, nil
+					return &NodeExecutionResult{
+						NextNodeID: nil,
+						Status:     domain.ContactAutomationStatusExited,
+						ExitReason: &exitReason,
+						Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
+							"template_id":    config.TemplateID,
+							"skipped":        true,
+							"skip_reason":    exitReason,
+							"contact_status": exitReason,
+							"to":             params.ContactData.Email,
+						}),
+					}, nil
+				}
 			}
 		}
 	}
@@ -758,9 +932,32 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		// one stored with both before that sends as if it had none. With no sender of the pool left
 		// the template's sender sends. The row is built as for a step that chose the picked sender,
 		// so it goes out through the integration that owns it.
-		nodeSenderID, err = e.pickPoolSender(ctx, params, emailProvider, integrationID, workspace, config.SenderPool)
+		//
+		// On a sender-reject retry (the delay node kept the rejected address in the
+		// journey's context) the pool leaves that sender out; when no other sender is
+		// left, the step sends nothing and holds the journey on itself for an hourly
+		// re-check instead — the same hold the delay applies, found by the same
+		// output field.
+		exclude := senderRejectExclusion(params)
+		var starved bool
+		nodeSenderID, starved, err = e.pickPoolSender(ctx, params, emailProvider, integrationID, workspace, config.SenderPool, exclude)
 		if err != nil {
 			return nil, err
+		}
+		if starved {
+			self := params.Node.ID
+			recheckAt := time.Now().UTC().Add(time.Hour)
+			return &NodeExecutionResult{
+				NextNodeID:  &self,
+				ScheduledAt: &recheckAt,
+				Status:      domain.ContactAutomationStatusActive,
+				SuppressLog: emailStepAlreadyHeldForNoSender(params.ExecutionContext, params.Node.ID),
+				Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
+					"template_id": config.TemplateID,
+					"skipped":     true,
+					"skip_reason": "sender_reject_no_other_sender",
+				}),
+			}, nil
 		}
 	}
 	route, err := workspace.ResolveSenderRoute(emailProvider, integrationID, nodeSenderID, emailContent.SenderID)
@@ -847,6 +1044,14 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		return nil, fmt.Errorf("failed to enqueue email: %w", err)
 	}
 	forgetPoolPick(params)
+	// A sender-reject retry has queued: the rejected sender's address is no longer
+	// this step's business, and the send carries the marker the delay reads to know
+	// this step's one retry is spent.
+	senderRejectRetry := false
+	if senderRejectExclusion(params) != "" {
+		forgetSenderRejectExclusion(params)
+		senderRejectRetry = true
+	}
 
 	e.logger.WithFields(map[string]interface{}{
 		"workspace_id":  params.WorkspaceID,
@@ -856,15 +1061,19 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		"message_id":    messageID,
 	}).Info("Email node executed - email enqueued")
 
+	output := map[string]interface{}{
+		"template_id": config.TemplateID,
+		"message_id":  messageID,
+		"to":          params.ContactData.Email,
+		"queued":      true,
+	}
+	if senderRejectRetry {
+		output["sender_reject_retry"] = true
+	}
 	return &NodeExecutionResult{
 		NextNodeID: params.Node.NextNodeID,
 		Status:     domain.ContactAutomationStatusActive,
-		Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
-			"template_id": config.TemplateID,
-			"message_id":  messageID,
-			"to":          params.ContactData.Email,
-			"queued":      true,
-		}),
+		Output:     buildNodeOutput(domain.NodeTypeEmail, output),
 	}, nil
 }
 
