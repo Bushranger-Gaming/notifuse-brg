@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [50.0] - 2026-12-10
+
+- **Fix**: Automation scheduling is fair across automations. The scheduler took the oldest due contacts of all automations together, so one automation with a large backlog starved every other: on 10 Dec 2026 new signups waited hours at the welcome flow's trigger behind about 70,000 due contacts of the cold and cross-sell flows, at about 50 contacts per batch. Each batch now takes every live automation's oldest due contact before anyone's second (a per-automation top-N, still oldest first within an automation, rows still locked with SKIP LOCKED). A new workspace index `idx_contact_automations_auto_sched ON contact_automations(automation_id, scheduled_at, id) WHERE status = 'active'` (fresh installs and a v50 migration for existing databases) keeps the selection to an index range read: about 12 ms on the live data against about 4.9 s for ranking every due row.
+
 ## [49.0] - 2026-12-10
 
 - **Feature**: Every message statistic now puts a message in a period by when it was **sent** (`sent_at`), not by when its row was recorded (`created_at`): the dashboard's email metrics chart and its totals, the live flows table, and the flow stats drawer (totals, per-step and per-link counts) all range on `sent_at` for the period selected, and a message never sent is outside every period (counts that are not period-filtered are unchanged). The Logs page keeps paging on `created_at`, which since 48.6 is stamped at the send. The analytics `message_history` schema keeps both time dimensions and its "Recent Messages" measure now counts messages sent in the last 30 days. A new workspace index `idx_message_history_sent_at_id ON message_history(sent_at DESC, id DESC)` (fresh installs and a v49 migration for existing databases) serves the range conditions the same way the `created_at` index served them before.
