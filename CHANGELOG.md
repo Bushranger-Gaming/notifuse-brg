@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- **Fix**: A delivery event matched by recipient address is no longer lost when the provider's clock puts it slightly before the send. The match required the message's `sent_at` (stamped on our clock at the provider handoff) to be at or before the event's time; UniOne's events came 0.07-0.67 s before it on 10 Dec 2026 and went unmatched. The match now allows a send up to two minutes after the event (`deliveryEventClockSkew`). A wrong match would need a second send from the same sender to the same address inside those two minutes, which the per-integration rate limits rule out.
+
 - **Feature**: `POST /api/contactLists.suppress` applies a provider suppression (`bounced` or `complained`) to every list of up to 1000 addresses in one guarded statement, for the sync service and other automated suppressors to use instead of `contactLists.updateStatus`. A bounced write takes only active and pending memberships and a complained one also escalates bounced ones, so an unsubscribe saved between a caller's read and its write is never overwritten (and a later re-enable can no longer restore an opted-out player to active) and a stronger suppression is never weakened; `deleted_at` is never written, so a suppression never revives an operator's removal the way `updateStatus` does. Addresses are matched case-insensitively across every list (no `list_id` in the request), an address with no matching membership is not an error, and the answer reports how many rows changed and how many distinct addresses were asked for. `contactLists.updateStatus` itself is unchanged: the console keeps using it to re-subscribe someone deliberately. No migration is needed.
 
 ## [50.0] - 2026-12-10
