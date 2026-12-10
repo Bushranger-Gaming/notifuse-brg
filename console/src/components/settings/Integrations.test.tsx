@@ -538,7 +538,7 @@ describe('Integrations — throttle settings', () => {
     await openEditDrawer(sendgridIntegration())
 
     expect(
-      screen.getByText(/Limits each receiving provider \(Gmail, Microsoft, Yahoo, Apple, other\) independently\. Recommended for deliverability\./)
+      screen.getByText(/Each receiving provider \(Gmail, Microsoft, Yahoo, Apple, other\) gets a limit of its own inside the maximum above, which caps every destination combined\. Recommended for deliverability\./)
     ).toBeInTheDocument()
     expect(
       screen.getByText("Sends go out with random gaps instead of the whole window's quota at once.")
@@ -899,7 +899,7 @@ describe('Integrations — throttle on the card', () => {
       ]
     })
 
-    expect(await screen.findByText('200 emails per 5 minutes for each destination')).toBeInTheDocument()
+    expect(await screen.findByText('200 emails per 5 minutes in total')).toBeInTheDocument()
     expect(screen.getByText('Sends are spread randomly across the window.')).toBeInTheDocument()
   })
 
@@ -913,11 +913,11 @@ describe('Integrations — throttle on the card', () => {
     })
 
     expect(
-      await screen.findByText('30 emails per 5 minutes for each destination, except Gmail 15, Other 50')
+      await screen.findByText('30 emails per 5 minutes in total; Gmail 15, Other 50 for those destinations')
     ).toBeInTheDocument()
   })
 
-  it('lists every group when each has a limit, and names no maximum nobody uses', async () => {
+  it('lists every group when each has a limit, beside the total they sit inside', async () => {
     renderIntegrations({
       integrations: [
         sendgridIntegration({
@@ -930,7 +930,7 @@ describe('Integrations — throttle on the card', () => {
 
     expect(
       await screen.findByText(
-        'Emails per 5 minutes for each destination: Gmail 15, Microsoft 20, Yahoo 10, Apple 20, Other 50'
+        '30 emails per 5 minutes in total; per destination: Gmail 15, Microsoft 20, Yahoo 10, Apple 20, Other 50'
       )
     ).toBeInTheDocument()
   })

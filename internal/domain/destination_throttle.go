@@ -118,14 +118,15 @@ func DestinationGroupOf(email string) DestinationGroup {
 // Throttle windows an email integration may use, in seconds.
 var ThrottleWindowSeconds = []int{60, 300, 900, 3600}
 
-// ThrottleSettings limits how fast an email integration sends: at most MaxPerWindow emails
-// in any WindowSeconds, in total or for each destination group, in addition to the
-// integration's rate limit per minute. A message over the limit waits in the queue. An
-// integration without the block, or with it disabled, sends as it always did.
+// ThrottleSettings limits how fast an email integration sends, with two caps: at most
+// MaxPerWindow emails in any WindowSeconds across the integration, always, and, when
+// PerDestination is on, at most the group's limit in the window on top of it, in addition
+// to the integration's rate limit per minute. A message over either cap waits in the queue.
+// An integration without the block, or with it disabled, sends as it always did.
 type ThrottleSettings struct {
 	Enabled bool `json:"enabled"`
-	// PerDestination limits each destination group on its own; off, the limit is shared
-	// by every recipient of the integration.
+	// PerDestination limits each destination group on its own, inside the total of
+	// MaxPerWindow; off, that total is the only limit.
 	PerDestination bool `json:"per_destination"`
 	MaxPerWindow   int  `json:"max_per_window"`
 	WindowSeconds  int  `json:"window_seconds"`
@@ -140,9 +141,10 @@ type ThrottleSettings struct {
 	GroupLimits map[DestinationGroup]int `json:"group_limits,omitempty"`
 }
 
-// LimitFor is the most emails the group may be sent in a window: its own limit when the
-// throttle is per destination and gives it one, and MaxPerWindow otherwise. A slowdown of
-// the group lowers this number, not MaxPerWindow.
+// LimitFor is the most emails the group may be sent in a window on its own: its own limit
+// when the throttle is per destination and gives it one, and MaxPerWindow otherwise.
+// MaxPerWindow stays the cap across every group of the integration in the window, whatever
+// this returns. A slowdown of the group lowers this number, not MaxPerWindow.
 func (t *ThrottleSettings) LimitFor(group DestinationGroup) int {
 	if t.PerDestination {
 		if limit, ok := t.GroupLimits[group]; ok {

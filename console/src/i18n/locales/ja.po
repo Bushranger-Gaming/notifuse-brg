@@ -403,16 +403,25 @@ msgid "{leafCount, plural, one {# condition} other {# conditions}}"
 msgstr "{leafCount, plural, one {#件の条件} other {#件の条件}}"
 
 #: src/components/settings/Integrations.tsx:186
-msgid "{limit} emails per {period} for each destination"
-msgstr "宛先ごとに{period}あたり{limit}通"
+#~ msgid "{limit} emails per {period} for each destination"
+#~ msgstr "宛先ごとに{period}あたり{limit}通"
 
 #: src/components/settings/Integrations.tsx:185
-msgid "{limit} emails per {period} for each destination, except {ownLimits}"
-msgstr "宛先ごとに{period}あたり{limit}通、ただし{ownLimits}"
+#~ msgid "{limit} emails per {period} for each destination, except {ownLimits}"
+#~ msgstr "宛先ごとに{period}あたり{limit}通、ただし{ownLimits}"
 
+#: src/components/settings/Integrations.tsx:186
 #: src/components/settings/Integrations.tsx:187
 msgid "{limit} emails per {period} in total"
 msgstr "合計で{period}あたり{limit}通"
+
+#: src/components/settings/Integrations.tsx:185
+msgid "{limit} emails per {period} in total; {ownLimits} for those destinations"
+msgstr "合計で{period}あたり{limit}通。これらの宛先は{ownLimits}"
+
+#: src/components/settings/Integrations.tsx:183
+msgid "{limit} emails per {period} in total; per destination: {ownLimits}"
+msgstr "合計で{period}あたり{limit}通。宛先ごとの上限: {ownLimits}"
 
 #: src/pages/WebAnalyticsLivePage.tsx:134
 msgid "{liveSessions} live now"
@@ -5323,6 +5332,11 @@ msgstr "各コンタクトはオートメーションに一度だけ入ります
 msgid "Each figure is a count and its share of the emails sent. A rate is marked Elevated from {complaintAmber}% of complaints or {hardBounceAmber}% of hard bounces, and High from {complaintRed}% or {hardBounceRed}%. These limits are set under Sending rules."
 msgstr "各数値は件数と、送信したメールに占める割合です。苦情が{complaintAmber}%以上、またはハードバウンスが{hardBounceAmber}%以上で「やや高い」、{complaintRed}%以上または{hardBounceRed}%以上で「高」と表示します。この基準は「送信ルール」で設定します。"
 
+#: src/components/settings/DestinationThrottleFields.tsx:95
+#: src/components/settings/SendingRulesSettings.tsx:630
+msgid "Each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) gets a limit of its own inside the maximum above, which caps every destination combined. Recommended for deliverability."
+msgstr "受信側の各プロバイダー(Gmail、Microsoft、Yahoo、Apple、その他)には、上の最大値の中に独自の上限が与えられ、その最大値が全宛先の合計を制限します。到達率のために推奨されます。"
+
 #: src/hooks/useSenderPool.ts:45
 msgid "Each weight must be a whole number from 1 to 100"
 msgstr "重みは 1 から 100 までの整数で指定してください"
@@ -5739,8 +5753,8 @@ msgid "Emails are being delivered. {0} still to go."
 msgstr "メールを配信中です。残り {0} 件。"
 
 #: src/components/settings/Integrations.tsx:183
-msgid "Emails per {period} for each destination: {ownLimits}"
-msgstr "宛先ごとに{period}あたりのメール数: {ownLimits}"
+#~ msgid "Emails per {period} for each destination: {ownLimits}"
+#~ msgstr "宛先ごとに{period}あたりのメール数: {ownLimits}"
 
 #: src/components/settings/Integrations.tsx:2360
 #: src/components/settings/Integrations.tsx:2673
@@ -8639,8 +8653,8 @@ msgstr "パフォーマンスのため上位{EXPANDED_ROWS}件の値に制限さ
 
 #: src/components/settings/DestinationThrottleFields.tsx:95
 #: src/components/settings/SendingRulesSettings.tsx:630
-msgid "Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability."
-msgstr "受信側のプロバイダー(Gmail、Microsoft、Yahoo、Apple、その他)ごとに個別に制限します。到達率のために推奨されます。"
+#~ msgid "Limits each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) independently. Recommended for deliverability."
+#~ msgstr "受信側のプロバイダー(Gmail、Microsoft、Yahoo、Apple、その他)ごとに個別に制限します。到達率のために推奨されます。"
 
 #: src/components/settings/DestinationThrottleFields.tsx:45
 msgid "Limits how many emails are sent per window, on top of the rate limit above. Emails over the limit wait in the queue and go out later; none are dropped."

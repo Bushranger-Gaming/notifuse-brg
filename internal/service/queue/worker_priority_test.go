@@ -102,12 +102,19 @@ func TestEmailQueueWorker_HighPriorityRowsGoFirst(t *testing.T) {
 func TestEmailQueueWorker_HighPriorityAndTheDestinationThrottle(t *testing.T) {
 	const high, normal = domain.EmailQueuePriorityHigh, domain.EmailQueuePriorityMarketing
 
+	// oneEach is a throttle whose total is the sum of the groups' limits, so a full group is
+	// the only thing that holds a row back.
+	oneEach := func(t *testing.T) *domain.ThrottleSettings {
+		return throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 5, "window_seconds": 300,
+			"group_limits": {"gmail": 1, "microsoft": 1, "yahoo": 1, "apple": 1, "other": 1}}`)
+	}
+
 	t.Run("a high priority row takes its group's place ahead of older rows of the group", func(t *testing.T) {
 		rows := append(backlog("intg-1", "g%d@gmail.com", 4),
 			queuedAt("intg-1", "welcome@gmail.com", high, time.Second))
 		rows = append(rows, queuedAt("intg-1", "o1@outlook.com", normal, 5*time.Hour))
 		l := newThrottleLane(t, batchOf(10), 0, rows...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 1, 300, false))
+		workspace := throttledWorkspace(6000, oneEach(t))
 
 		l.round(t, workspace)
 
@@ -123,7 +130,7 @@ func TestEmailQueueWorker_HighPriorityAndTheDestinationThrottle(t *testing.T) {
 			row.CreatedAt = time.Date(2026, 12, 9, 6, 0, 0, 0, time.UTC)
 		}
 		l := newThrottleLane(t, batchOf(2), 0, rows...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 1, 300, false))
+		workspace := throttledWorkspace(6000, oneEach(t))
 
 		l.round(t, workspace)
 		require.Equal(t, []string{"g1@gmail.com", "o1@outlook.com"}, sortedCopy(l.sent()), "each group takes its one place")
@@ -176,7 +183,7 @@ func TestEmailQueueWorker_HighPriorityAndTheDestinationThrottle(t *testing.T) {
 		used := queuedAt("intg-1", "used@gmail.com", normal, 8*time.Hour)
 		rows := []*domain.EmailQueueEntry{used}
 		l := newThrottleLane(t, batchOf(2), 0, rows...)
-		workspace := throttledWorkspace(6000, enabledThrottle(true, 1, 300, false))
+		workspace := throttledWorkspace(6000, oneEach(t))
 		l.round(t, workspace)
 		require.Equal(t, []string{"used@gmail.com"}, l.sent())
 
