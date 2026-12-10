@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,7 +32,8 @@ const defaultSendingRulesJSON = `{
 			"spread_randomly": true,
 			"group_limits": {"gmail": 15, "microsoft": 20, "yahoo": 10, "apple": 20, "other": 50}
 		}
-	}
+	},
+	"send_time_eligibility": {"enabled": false}
 }`
 
 func TestDefaultSendingRules_AreTheAgreedNumbers(t *testing.T) {
@@ -228,6 +230,50 @@ func TestSendingRules_Validate(t *testing.T) {
 			r.DefaultIntegrationThrottle.Throttle.Enabled = false
 			r.DefaultIntegrationThrottle.Throttle.GroupLimits[DestinationGroupGmail] = -3
 		}), "default_integration_throttle: throttle: group_limits for gmail must be at least 1"},
+
+		{"send-time eligibility on with its checks", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility = SendTimeEligibilityRule{
+				Enabled: true,
+				Sources: []EmailQueueSourceType{EmailQueueSourceBroadcast, EmailQueueSourceAutomation},
+				Rules: []SendTimeEligibilityCheck{
+					{Field: "custom_string_3", BlockIfEquals: []string{"true"}},
+					{Field: "custom_string_4", RequireEquals: []string{"true"}},
+				},
+			}
+		}), ""},
+		{"send-time eligibility off still checked: a field the model has not", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Rules = []SendTimeEligibilityCheck{{Field: "country", BlockIfEquals: []string{"X"}}}
+		}), `send_time_eligibility: rules[0].field: "country" is not a custom field of the contact model`},
+		{"send-time eligibility off still checked: neither predicate", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Rules = []SendTimeEligibilityCheck{{Field: "custom_string_3"}}
+		}), "send_time_eligibility: rules[0]: exactly one of block_if_equals and require_equals is required"},
+		{"send-time eligibility off still checked: both predicates", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Rules = []SendTimeEligibilityCheck{{
+				Field:         "custom_string_3",
+				BlockIfEquals: []string{"true"},
+				RequireEquals: []string{"false"},
+			}}
+		}), "send_time_eligibility: rules[0]: exactly one of block_if_equals and require_equals is required"},
+		{"send-time eligibility off still checked: a value that is only whitespace", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Rules = []SendTimeEligibilityCheck{{Field: "custom_string_3", BlockIfEquals: []string{"  "}}}
+		}), "send_time_eligibility: rules[0]: a value that is only whitespace matches nothing; entry 0"},
+		{"send-time eligibility off still checked: a transactional source is refused", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Sources = []EmailQueueSourceType{"transactional"}
+		}), `send_time_eligibility: sources[0]: only broadcast and automation mail may be checked, not "transactional"`},
+		{"send-time eligibility on with no checks", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Enabled = true
+			r.SendTimeEligibility.Sources = []EmailQueueSourceType{EmailQueueSourceBroadcast}
+		}), "send_time_eligibility: at least one rule is required while the block is enabled"},
+		{"send-time eligibility on with no sources", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Enabled = true
+			r.SendTimeEligibility.Rules = []SendTimeEligibilityCheck{{Field: "custom_string_3", BlockIfEquals: []string{"true"}}}
+		}), "send_time_eligibility: at least one source is required while the block is enabled"},
+		{"send-time eligibility checks the same field twice", mutate(func(r *SendingRules) {
+			r.SendTimeEligibility.Rules = []SendTimeEligibilityCheck{
+				{Field: "custom_string_3", BlockIfEquals: []string{"true"}},
+				{Field: "custom_string_3", RequireEquals: []string{"false"}},
+			}
+		}), `send_time_eligibility: rules[1].field: "custom_string_3" is checked twice; the first check already answers it`},
 	}
 
 	for _, tt := range tests {
@@ -551,4 +597,165 @@ func TestDefaultIntegrationThrottle_NewThrottleSharesNothing(t *testing.T) {
 	assert.Equal(t, 15, defaults.Throttle.GroupLimits[DestinationGroupGmail])
 	assert.Equal(t, 50, defaults.Throttle.MaxPerWindow)
 	assert.Equal(t, 15, defaults.NewThrottle().GroupLimits[DestinationGroupGmail])
+}
+
+// casinoEligibility is the rule set the send-time check exists for: self-excluded and
+// account-disabled block, marketing-allowed is required.
+func casinoEligibility() SendTimeEligibilityRule {
+	return SendTimeEligibilityRule{
+		Enabled: true,
+		Sources: []EmailQueueSourceType{EmailQueueSourceBroadcast, EmailQueueSourceAutomation},
+		Rules: []SendTimeEligibilityCheck{
+			{Field: "custom_string_3", BlockIfEquals: []string{"true"}},
+			{Field: "custom_string_5", BlockIfEquals: []string{"true"}},
+			{Field: "custom_string_4", RequireEquals: []string{"true"}},
+		},
+	}
+}
+
+func TestSendTimeEligibility_Decode(t *testing.T) {
+	t.Run("a document that lacks the block is disabled", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{}`), &rules))
+		assert.False(t, rules.SendTimeEligibility.Enabled)
+		assert.Empty(t, rules.SendTimeEligibility.Sources)
+		assert.Empty(t, rules.SendTimeEligibility.Rules)
+	})
+
+	t.Run("a stored rules document written before the block existed keeps its behaviour", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"bounce_alert": {"rate_pct": 5}}`), &rules))
+		assert.False(t, rules.SendTimeEligibility.Enabled)
+	})
+
+	t.Run("the block is decoded as it is written", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{
+			"send_time_eligibility": {
+				"enabled": true,
+				"sources": ["broadcast"],
+				"rules": [{"field": "custom_string_3", "block_if_equals": ["true"]}]
+			}
+		}`), &rules))
+		expected := SendTimeEligibilityRule{
+			Enabled: true,
+			Sources: []EmailQueueSourceType{EmailQueueSourceBroadcast},
+			Rules:   []SendTimeEligibilityCheck{{Field: "custom_string_3", BlockIfEquals: []string{"true"}}},
+		}
+		assert.Equal(t, expected, rules.SendTimeEligibility)
+	})
+}
+
+func TestSendTimeEligibility_Clone_SharesNothingWithTheOriginal(t *testing.T) {
+	rules := SendingRules{SendTimeEligibility: casinoEligibility()}
+	clone := rules.Clone()
+
+	clone.SendTimeEligibility.Sources[0] = "mutated"
+	clone.SendTimeEligibility.Rules[0].BlockIfEquals[0] = "mutated"
+
+	assert.Equal(t, EmailQueueSourceBroadcast, rules.SendTimeEligibility.Sources[0])
+	assert.Equal(t, "true", rules.SendTimeEligibility.Rules[0].BlockIfEquals[0])
+}
+
+func TestSendTimeEligibility_BlockedField(t *testing.T) {
+	contact := func(mutate func(c *Contact)) *Contact {
+		c := &Contact{
+			CustomString3: &NullableString{String: "false"},
+			CustomString4: &NullableString{String: "true"},
+			CustomString5: &NullableString{String: "false"},
+		}
+		if mutate != nil {
+			mutate(c)
+		}
+		return c
+	}
+	rules := casinoEligibility()
+
+	t.Run("an eligible contact blocks nothing", func(t *testing.T) {
+		_, blocked := rules.BlockedField(EmailQueueSourceBroadcast, contact(nil))
+		assert.False(t, blocked)
+	})
+
+	t.Run("self-excluded after queueing blocks the send", func(t *testing.T) {
+		field, blocked := rules.BlockedField(EmailQueueSourceBroadcast,
+			contact(func(c *Contact) { c.CustomString3 = &NullableString{String: "TRUE"} }))
+		assert.True(t, blocked)
+		assert.Equal(t, "custom_string_3", field)
+	})
+
+	t.Run("the comparison is on trimmed strings, whatever the case", func(t *testing.T) {
+		_, blocked := rules.BlockedField(EmailQueueSourceBroadcast,
+			contact(func(c *Contact) { c.CustomString5 = &NullableString{String: " True "} }))
+		assert.True(t, blocked)
+	})
+
+	t.Run("marketing no longer allowed blocks the send", func(t *testing.T) {
+		field, blocked := rules.BlockedField(EmailQueueSourceAutomation,
+			contact(func(c *Contact) { c.CustomString4 = &NullableString{String: "false"} }))
+		assert.True(t, blocked)
+		assert.Equal(t, "custom_string_4", field)
+	})
+
+	t.Run("a field that was never set fails require_equals: fail closed", func(t *testing.T) {
+		field, blocked := rules.BlockedField(EmailQueueSourceBroadcast,
+			contact(func(c *Contact) { c.CustomString4 = nil }))
+		assert.True(t, blocked)
+		assert.Equal(t, "custom_string_4", field)
+	})
+
+	t.Run("a field that was never set never trips block_if_equals", func(t *testing.T) {
+		blockOnly := SendTimeEligibilityRule{
+			Enabled: true,
+			Sources: []EmailQueueSourceType{EmailQueueSourceBroadcast},
+			Rules:   []SendTimeEligibilityCheck{{Field: "custom_string_3", BlockIfEquals: []string{"true"}}},
+		}
+		_, blocked := blockOnly.BlockedField(EmailQueueSourceBroadcast,
+			contact(func(c *Contact) { c.CustomString3 = nil }))
+		assert.False(t, blocked)
+	})
+
+	t.Run("the first check that fails names the field", func(t *testing.T) {
+		field, _ := rules.BlockedField(EmailQueueSourceBroadcast,
+			contact(func(c *Contact) {
+				c.CustomString3 = &NullableString{String: "true"}
+				c.CustomString4 = &NullableString{String: "false"}
+			}))
+		assert.Equal(t, "custom_string_3", field)
+	})
+
+	t.Run("a disabled rule set blocks nothing, whatever the flags say", func(t *testing.T) {
+		off := casinoEligibility()
+		off.Enabled = false
+		_, blocked := off.BlockedField(EmailQueueSourceBroadcast,
+			contact(func(c *Contact) { c.CustomString3 = &NullableString{String: "true"} }))
+		assert.False(t, blocked)
+	})
+
+	t.Run("a source that is not named is not checked", func(t *testing.T) {
+		broadcastOnly := casinoEligibility()
+		broadcastOnly.Sources = []EmailQueueSourceType{EmailQueueSourceBroadcast}
+		_, blocked := broadcastOnly.BlockedField(EmailQueueSourceAutomation,
+			contact(func(c *Contact) { c.CustomString3 = &NullableString{String: "true"} }))
+		assert.False(t, blocked)
+	})
+}
+
+func TestContact_CustomFieldText(t *testing.T) {
+	c := &Contact{
+		CustomString1:   &NullableString{String: "plain"},
+		CustomNumber2:   &NullableFloat64{Float64: 1.5},
+		CustomNumber3:   &NullableFloat64{Float64: 1000000},
+		CustomDatetime1: &NullableTime{Time: time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC)},
+		CustomJSON1:     &NullableJSON{Data: map[string]interface{}{"a": 1}},
+	}
+
+	assert.Equal(t, "plain", c.CustomFieldText("custom_string_1"))
+	assert.Equal(t, "1.5", c.CustomFieldText("custom_number_2"))
+	assert.Equal(t, "1000000", c.CustomFieldText("custom_number_3"), "a number never reads as an exponent")
+	assert.Equal(t, "2026-12-10T09:30:00Z", c.CustomFieldText("custom_datetime_1"))
+	assert.Equal(t, `{"a":1}`, c.CustomFieldText("custom_json_1"))
+
+	assert.Empty(t, c.CustomFieldText("custom_string_2"), "an unset field reads as empty")
+	assert.Empty(t, c.CustomFieldText("email"), "a column that is not a custom field reads as empty")
+	assert.Empty(t, c.CustomFieldText("custom_string_99"), "a slot the model has not reads as empty")
 }

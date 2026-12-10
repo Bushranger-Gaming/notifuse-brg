@@ -1375,6 +1375,9 @@ func (a *App) InitServices() error {
 	)
 	// Enable the stop-on-reply just-in-time guard for automation sends.
 	a.emailQueueWorker.SetAutomationRepo(a.automationRepo)
+	// Enable the send-time eligibility check (sending_rules.send_time_eligibility): the
+	// contact's current flags are re-read right before each provider send.
+	a.emailQueueWorker.SetContactRepo(a.contactRepo)
 
 	// An open circuit means the provider is refusing everything, so stop the
 	// campaigns riding on it and tell their owners. Without this the breaker only

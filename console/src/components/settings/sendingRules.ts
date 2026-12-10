@@ -6,6 +6,7 @@ import {
 import type {
   DefaultIntegrationThrottle,
   DestinationGroup,
+  SendTimeEligibilityRule,
   SendingRules,
   ThrottleWindowSeconds
 } from '../../services/api/types'
@@ -51,6 +52,14 @@ export const formValuesFromSendingRules = (rules: SendingRules): SendingRulesFor
   const throttle = rules.default_integration_throttle.throttle
   return {
     ...rules,
+    // The eligibility checks are named in full, empty ones as empty, because the form store
+    // merges what it is given: loading other rules into the form has to replace the checks it
+    // held, not merge into them, the same as the group limits below.
+    send_time_eligibility: {
+      enabled: rules.send_time_eligibility.enabled === true,
+      sources: rules.send_time_eligibility.sources ?? [],
+      rules: rules.send_time_eligibility.rules ?? []
+    },
     default_integration_throttle: {
       ...rules.default_integration_throttle,
       throttle: {
@@ -68,10 +77,15 @@ export const formValuesFromSendingRules = (rules: SendingRules): SendingRulesFor
  * reads as "use the maximum". The server checks the numbers of the default throttle whether or not
  * it is switched on, so a maximum the form lets stay empty while it is off goes as the default's,
  * and so would a window the select does not offer.
+ *
+ * The send-time eligibility block is carried through as loaded, with only its switch taken from
+ * the form: the checks themselves are written through the API, and the form holds no fields for
+ * them, so what the form returns cannot be trusted to name them.
  */
 export const sendingRulesFromFormValues = (
   values: SendingRulesFormValues,
-  defaults: SendingRules
+  defaults: SendingRules,
+  eligibility?: SendTimeEligibilityRule
 ): SendingRules => {
   const defaultThrottle = defaults.default_integration_throttle.throttle
   const throttle = values.default_integration_throttle.throttle
@@ -88,8 +102,11 @@ export const sendingRulesFromFormValues = (
     }
   }
 
-  return {
+  // The checks the store holds go back only when they say something: a reset leaves the
+  // store's arrays empty, and an empty checks list is no key at all, as the server reads it.
+  const saved: SendingRules = {
     ...values,
+    send_time_eligibility: { enabled: values.send_time_eligibility?.enabled === true },
     default_integration_throttle: {
       rate_limit_per_minute: values.default_integration_throttle.rate_limit_per_minute,
       throttle: {
@@ -110,4 +127,7 @@ export const sendingRulesFromFormValues = (
       }
     }
   }
+  if (eligibility?.sources?.length) saved.send_time_eligibility.sources = eligibility.sources
+  if (eligibility?.rules?.length) saved.send_time_eligibility.rules = eligibility.rules
+  return saved
 }
