@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,7 +75,10 @@ func TestBroadcastPerDestinationThrottleCapsTheTotal(t *testing.T) {
 		"y1@yahoo.com", "a1@icloud.com", "o1@example.com",
 	}
 	for i, email := range recipients {
-		address := fmt.Sprintf("%s-%s", email, tag)
+		// The tag goes in the local part: appended after the domain it would make every
+		// address "other" and hide the per-provider groups this test is about.
+		local, domainPart, _ := strings.Cut(email, "@")
+		address := fmt.Sprintf("%s+%s@%s", local, tag, domainPart)
 		recipients[i] = address
 		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(address))
 		require.NoError(t, err)
