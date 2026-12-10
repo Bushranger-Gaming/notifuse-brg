@@ -22,6 +22,18 @@ import (
 // to be matched by recipient address.
 const deliveryEventWindow = 72 * time.Hour
 
+// deliveryEventClockSkew is how far a send may lie AFTER the event that reports it and
+// still match. A provider stamps its event on its own clock, and a message's sent_at is
+// stamped on ours at the provider handoff, so the two disagree by a little: live on
+// 10 Dec 2026, UniOne's delivered/bounced times came 0.07-0.67 s before the sent_at of
+// the message they belonged to, and those events went unmatched. Two minutes covers
+// any honest clock difference. It is safe because a wrong match needs a second send
+// from the same sender to the same address inside those two minutes, and every
+// integration is capped far below that (one send a minute per integration, a few per
+// destination per 15 minutes); the window's ORDER BY sent_at DESC still prefers the
+// newest send at or before the widened bound.
+const deliveryEventClockSkew = 2 * time.Minute
+
 // deliveryEventCandidates caps how many messages of one address's window from the
 // event's sender are read: the query filters by sender before it caps. More than
 // this from one sender to one address inside three days is a loop, not a mailbox.
@@ -280,7 +292,7 @@ func (s *InboundWebhookEventService) matchDeliveryEvents(ctx context.Context, wo
 		// The sender goes down to the query: its cap of candidates per address
 		// must count this sender's messages only, not every sender's.
 		lookups = append(lookups, domain.MessageWindowLookup{
-			Email: p.reported.ContactEmail, NotAfter: p.reported.EventTime, SentFrom: p.reported.SentFrom,
+			Email: p.reported.ContactEmail, NotAfter: p.reported.EventTime.Add(deliveryEventClockSkew), SentFrom: p.reported.SentFrom,
 		})
 		lookupIndexes = append(lookupIndexes, i)
 	}
