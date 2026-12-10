@@ -600,6 +600,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_contact_automations_scheduled ON contact_automations(scheduled_at) WHERE status = 'active' AND scheduled_at IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_contact_automations_automation ON contact_automations(automation_id, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_contact_automations_auto_sched ON contact_automations(automation_id, scheduled_at, id) WHERE status = 'active'`,
 		`CREATE INDEX IF NOT EXISTS idx_contact_automations_email ON contact_automations(contact_email, status)`,
 		`CREATE TABLE IF NOT EXISTS automation_node_executions (
 			id VARCHAR(36) PRIMARY KEY,

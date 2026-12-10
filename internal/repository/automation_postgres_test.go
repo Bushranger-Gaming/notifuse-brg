@@ -951,7 +951,7 @@ func TestAutomationRepository_GetScheduledContactAutomations(t *testing.T) {
 		nil, now, now, contextJSON, 0, nil, nil, 3,
 	)
 
-	mock.ExpectQuery("SELECT ca.* FROM contact_automations ca JOIN automations a").
+	mock.ExpectQuery(`(?s)FROM automations a\s+CROSS JOIN LATERAL`).
 		WillReturnRows(rows)
 
 	cas, err := repo.GetScheduledContactAutomations(ctx, workspaceID, now, limit)
@@ -961,7 +961,7 @@ func TestAutomationRepository_GetScheduledContactAutomations(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 
 	// Test empty result
-	mock.ExpectQuery("SELECT ca.* FROM contact_automations ca JOIN automations a").
+	mock.ExpectQuery(`(?s)FROM automations a\s+CROSS JOIN LATERAL`).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "automation_id", "contact_email", "current_node_id", "status",
 			"exit_reason", "entered_at", "scheduled_at", "context", "retry_count", "last_error",
@@ -974,13 +974,34 @@ func TestAutomationRepository_GetScheduledContactAutomations(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 
 	// Test database error
-	mock.ExpectQuery("SELECT ca.* FROM contact_automations ca JOIN automations a").
+	mock.ExpectQuery(`(?s)FROM automations a\s+CROSS JOIN LATERAL`).
 		WillReturnError(fmt.Errorf("database error"))
 
 	cas, err = repo.GetScheduledContactAutomations(ctx, workspaceID, now, limit)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get scheduled contact automations")
 	assert.Nil(t, cas)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// The batch is fair across automations: due rows are ranked within their own automation and the batch takes
+// rank 1 of every automation before rank 2 of any, so one automation's backlog cannot starve another
+// (10 Dec 2026: the welcome flow's new signups waited hours behind ~70,000 cold/cross-sell rows).
+func TestAutomationRepository_GetScheduledContactAutomations_FairAcrossAutomations(t *testing.T) {
+	db, mock, repo := setupAutomationMock(t)
+	defer func() { _ = db.Close() }()
+
+	now := time.Now().UTC()
+	mock.ExpectQuery(`(?s)PARTITION BY x\.automation_id ORDER BY x\.scheduled_at ASC.*CROSS JOIN LATERAL.*WHERE ca\.automation_id = a\.id.*ORDER BY rn ASC, scheduled_at ASC.*LIMIT \$2.*FOR UPDATE OF ca SKIP LOCKED`).
+		WithArgs(now, 50).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "automation_id", "contact_email", "current_node_id", "status",
+			"exit_reason", "entered_at", "scheduled_at", "context", "retry_count", "last_error",
+			"last_retry_at", "max_retries",
+		}))
+
+	_, err := repo.GetScheduledContactAutomations(context.Background(), "workspace-123", now, 50)
+	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1440,7 +1461,7 @@ func TestAutomationRepository_GetScheduledContactAutomations_ScanError(t *testin
 	rows := sqlmock.NewRows([]string{"id", "automation_id"}).
 		AddRow("ca-1", "auto-123")
 
-	mock.ExpectQuery("SELECT ca.* FROM contact_automations ca JOIN automations a").
+	mock.ExpectQuery(`(?s)FROM automations a\s+CROSS JOIN LATERAL`).
 		WillReturnRows(rows)
 
 	cas, err := repo.GetScheduledContactAutomations(ctx, workspaceID, now, limit)

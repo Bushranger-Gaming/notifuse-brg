@@ -1310,18 +1310,42 @@ func (r *AutomationRepository) GetScheduledContactAutomations(ctx context.Contex
 	// Build query with FOR UPDATE SKIP LOCKED to prevent concurrent processing
 	// Join with automations to filter by automation status (only process contacts from live automations)
 	// This implements the "pause" behavior: paused automations' contacts stay frozen at their current node
+	//
+	// Fair across automations: the due contacts are ranked within their own automation (oldest first) and the batch
+	// takes rank 1 of every automation before rank 2 of any. A plain "oldest first" let one automation with a large
+	// backlog starve every other: on 10 Dec 2026 about 70,000 due rows of the cold and cross-sell flows held new
+	// signups at the welcome flow's trigger for hours, at ~50 contacts per batch. Within an automation the order is
+	// still scheduled_at, so a flow's own contacts keep their sequence. The ranking runs without locks; the rows are
+	// then locked with SKIP LOCKED as before (a row another worker holds is simply not in this batch).
+	// Each live automation contributes at most $2 of its own oldest due rows through a LATERAL top-N that
+	// idx_contact_automations_auto_sched (v50) serves, so only (live automations x limit) rows are ever ranked:
+	// measured on the live data of 10 Dec 2026, ~12 ms against ~4.9 s for ranking all ~85,000 due rows.
 	query := `
+		WITH due AS (
+			SELECT x.id, x.scheduled_at,
+			       row_number() OVER (PARTITION BY x.automation_id ORDER BY x.scheduled_at ASC, x.id) AS rn
+			FROM automations a
+			CROSS JOIN LATERAL (
+				SELECT ca.id, ca.automation_id, ca.scheduled_at
+				FROM contact_automations ca
+				WHERE ca.automation_id = a.id
+				  AND ca.status = 'active'
+				  AND ca.scheduled_at <= $1
+				ORDER BY ca.scheduled_at ASC, ca.id
+				LIMIT $2
+			) x
+			WHERE a.status = 'live'
+			  AND a.deleted_at IS NULL
+		), pick AS (
+			SELECT id FROM due ORDER BY rn ASC, scheduled_at ASC, id LIMIT $2
+		)
 		SELECT ca.id, ca.automation_id, ca.contact_email, ca.current_node_id, ca.status,
 		       ca.exit_reason, ca.entered_at, ca.scheduled_at, ca.context, ca.retry_count, ca.last_error,
 		       ca.last_retry_at, ca.max_retries
 		FROM contact_automations ca
-		JOIN automations a ON ca.automation_id = a.id
-		WHERE ca.status = 'active'
-		  AND ca.scheduled_at <= $1
-		  AND a.status = 'live'
-		  AND a.deleted_at IS NULL
+		WHERE ca.id IN (SELECT id FROM pick)
+		  AND ca.status = 'active'
 		ORDER BY ca.scheduled_at ASC
-		LIMIT $2
 		FOR UPDATE OF ca SKIP LOCKED
 	`
 	args := []interface{}{beforeTime, limit}
