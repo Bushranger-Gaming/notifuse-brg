@@ -335,9 +335,10 @@ func (r *SuppressContactListsRequest) Validate() (workspaceID string, emails []s
 	seen := make(map[string]struct{}, len(r.Emails))
 	emails = make([]string, 0, len(r.Emails))
 	for i, raw := range r.Emails {
-		email := strings.ToLower(strings.TrimSpace(raw))
+		email := NormalizeEmail(raw)
 		if email == "" || !strings.Contains(email, "@") {
-			return "", nil, "", fmt.Errorf("invalid email at position %d: %s", i+1, raw)
+			// The position only: the handler logs this error, and a log line never carries an address.
+			return "", nil, "", fmt.Errorf("invalid email at position %d", i+1)
 		}
 		if _, duplicate := seen[email]; duplicate {
 			continue
