@@ -163,9 +163,10 @@ func (h *ContactListHandler) handleUpdateStatus(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, result)
 }
 
-// handleSuppress applies a provider suppression (hard bounce, complaint) to every list
-// the requested addresses have. Unlike updateStatus it cannot overwrite an opt-out or
-// revive a removed membership; see the repository's SuppressEmails.
+// handleSuppress applies a provider suppression (hard bounce, complaint) or a bulk
+// opt-out to every list the requested addresses have. Unlike updateStatus it cannot
+// overwrite an opt-out or revive a removed membership; see the repository's
+// SuppressEmails.
 func (h *ContactListHandler) handleSuppress(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)

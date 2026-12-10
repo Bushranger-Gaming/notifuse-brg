@@ -334,22 +334,26 @@ func (r *contactListRepository) MarkContactListUnsubscribed(ctx context.Context,
 // SuppressEmails marks every row the addresses have on every list with the suppression
 // status, in one guarded statement with no read-then-write to lose a race: a bounced
 // write takes only active and pending rows, a complained one also a bounced row, and
-// neither ever an unsubscribed or complained row — so an opt-out saved between the
-// caller's read and this write is kept, and a later re-enable cannot put a player who
-// opted out back on a list. Nothing writes deleted_at, so an operator's removal is
-// never undone. An address with no matching row is not an error. The rows update
-// through the same track_contact_list_changes trigger contactLists.updateStatus fires,
-// so timeline entries, segment recomputation and webhooks record the transitions the
-// same way a normal status change does.
+// an unsubscribed one also a bounced row — the owner's rule that an opt-out is the
+// player's choice and wins over a bounce. None of them ever takes a complained row
+// (a stronger suppression is never weakened) or an unsubscribed row — so an opt-out
+// saved between the caller's read and this write is kept, and a later re-enable cannot
+// put a player who opted out back on a list. Nothing writes deleted_at, so an
+// operator's removal is never undone. An address with no matching row is not an error.
+// The rows update through the same track_contact_list_changes trigger
+// contactLists.updateStatus fires, so timeline entries, segment recomputation and
+// webhooks record the transitions the same way a normal status change does.
 func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus) (*domain.SuppressContactListsResult, error) {
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
-	// A complaint is the stronger suppression, so it also escalates a bounced row.
+	// A complaint is the stronger suppression and an opt-out must never be lost to a
+	// bounce, so both also escalate a bounced row.
 	fromStatuses := "('active', 'pending')"
-	if status == domain.ContactListStatusComplained {
+	switch status {
+	case domain.ContactListStatusComplained, domain.ContactListStatusUnsubscribed:
 		fromStatuses = "('active', 'pending', 'bounced')"
 	}
 

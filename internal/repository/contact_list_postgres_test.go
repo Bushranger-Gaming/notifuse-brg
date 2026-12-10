@@ -565,9 +565,10 @@ func TestContactListRepository_MarkContactListUnsubscribed(t *testing.T) {
 
 // The suppression statement is anchored per status, so the test pins the exact
 // predicates: the guard keeps an opt-out (no 'unsubscribed' in the IN list, so a
-// bounced write can never take it) and a removal (deleted_at IS NULL), and the full
-// match means deleted_at is absent from the SET clause — a suppression never revives
-// a removed membership the way UpdateContactListStatus does.
+// bounced write can never take it) and a removal (deleted_at IS NULL), an
+// unsubscribed write takes a bounced row (an opt-out wins over a bounce) but never a
+// complained one, and the full match means deleted_at is absent from the SET clause —
+// a suppression never revives a removed membership the way UpdateContactListStatus does.
 func TestContactListRepository_SuppressEmails(t *testing.T) {
 	ctx := context.Background()
 	workspaceID := "workspace123"
@@ -575,6 +576,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 	bouncedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending'\)\s+AND deleted_at IS NULL$`
 	complainedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending', 'bounced'\)\s+AND deleted_at IS NULL$`
+	unsubscribedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending', 'bounced'\)\s+AND deleted_at IS NULL$`
 
 	t.Run("bounced guards active and pending only", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
@@ -606,6 +608,23 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		assert.Equal(t, int64(1), result.Updated)
+		assert.Equal(t, 2, result.Emails)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("unsubscribed takes active, pending and bounced rows", func(t *testing.T) {
+		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
+		defer cleanup()
+
+		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectExec(unsubscribedQuery).
+			WithArgs(domain.ContactListStatusUnsubscribed, sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 4))
+
+		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusUnsubscribed)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, int64(4), result.Updated)
 		assert.Equal(t, 2, result.Emails)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
