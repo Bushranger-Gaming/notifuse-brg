@@ -62,12 +62,13 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 	err = factory.AddUserToWorkspace(user.ID, workspace.ID, "owner")
 	require.NoError(t, err)
 
-	// The marketing integration owns both senders of the day-1 step's pool, and
+	// The marketing integration owns both senders of the day-1 step's pool —
+	// with the exact ids the pool names, each with its own from address — and
 	// both speak to Mailpit, so both sends go out and are recorded.
 	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 		Kind: domain.EmailProviderKindSMTP,
 		Senders: []domain.EmailSender{
-			domain.NewEmailSender("pool-a@notifuse.test", "Pool A"),
+			{ID: "pool-a", Email: "pool-a@notifuse.test", Name: "Pool A", IsDefault: true},
 			{ID: "pool-b", Email: "pool-b@notifuse.test", Name: "Pool B"},
 		},
 		SMTP: &domain.SMTPSettings{Host: "localhost", Port: 1025},
