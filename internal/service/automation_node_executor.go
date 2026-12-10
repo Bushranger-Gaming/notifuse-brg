@@ -125,7 +125,10 @@ func sendRecheckIntervalAfter(waited time.Duration) time.Duration {
 // journey queued are found in its reconstructed context (each email step's output
 // carries its message id); the delay then waits, re-checking at most
 // sendRecheckIntervalAfter apart (sooner when the delay itself is shorter), until the
-// newest of them has gone out — or is known never to.
+// newest of them has gone out — or is known never to. Once the newest email has
+// gone out, the delay stays on this node until sent_at + duration is due, so the
+// pass that resolves the delay — and judges what became of that email — is this
+// node's own.
 type DelayNodeExecutor struct {
 	messageHistoryRepo domain.MessageHistoryRepository
 	emailQueueRepo     domain.EmailQueueRepository
@@ -221,6 +224,30 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 
 	scheduledAt := base.Add(duration)
 	dueNow := !scheduledAt.After(now)
+
+	// The delay counts from a send that has gone out and is not yet due: stay on
+	// this node until it is due, exactly as a delay waiting for the send does.
+	// Scheduling the advance on the next node hands the journey to it at the due
+	// time without this node ever running again — and what became of the email is
+	// judged when the delay is due, here (a bounce usually arrives minutes after
+	// the send, long before the delay is due). The waiting pass writes no
+	// node-execution row; the pass that resolves the delay writes the one.
+	if !dueNow && delayFrom == "sent_at" {
+		self := params.Node.ID
+		return &NodeExecutionResult{
+			NextNodeID:  &self,
+			ScheduledAt: &scheduledAt,
+			Status:      domain.ContactAutomationStatusActive,
+			SuppressLog: true,
+			Output: buildNodeOutput(domain.NodeTypeDelay, map[string]interface{}{
+				"delay_duration": config.Duration,
+				"delay_unit":     config.Unit,
+				"delay_from":     "waiting_until_due",
+				"sent_at":        base,
+				"delay_until":    scheduledAt,
+			}),
+		}, nil
+	}
 	if dueNow {
 		scheduledAt = now
 	}

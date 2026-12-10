@@ -215,7 +215,10 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 		defer ctrl.Finish()
 		params := senderRejectDelayParams(true)
 		// A two-day delay: the send was two hours ago, so the delay is far from due
-		// and the bounce (which may still be on its way) is judged when it is.
+		// and the bounce (which may still be on its way) is judged when it is. The
+		// journey stays on the delay node until then — scheduling the advance on the
+		// next node would hand the journey to it without this node ever running
+		// again, and the rejection would never be judged at all.
 		params.Node.Config = map[string]interface{}{"duration": 2, "unit": "days"}
 		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
 			"hardbounce bird 550 5.7.26 Unauthenticated email from domain bird-sender.example"))
@@ -223,11 +226,13 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 		result, err := executor.Execute(context.Background(), params)
 		require.NoError(t, err)
 		require.NotNil(t, result)
-		assert.Equal(t, "email2", *result.NextNodeID)
-		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		assert.Equal(t, "delay1", *result.NextNodeID, "the journey stays on the delay node until the delay is due")
+		assert.Equal(t, "waiting_until_due", result.Output["delay_from"])
 		require.NotNil(t, result.ScheduledAt)
 		assert.True(t, result.ScheduledAt.After(time.Now().UTC().Add(23*time.Hour)),
 			"the delay still counts from the send, undisturbed")
+		assert.NotContains(t, result.Output, "reject_reason", "the bounce is not judged before the delay is due")
+		assert.True(t, result.SuppressLog, "the waiting pass writes no node-execution row")
 	})
 }
 
