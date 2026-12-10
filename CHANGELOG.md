@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- **Feature**: `POST /api/contactLists.suppress` applies a provider suppression (`bounced` or `complained`) to every list of up to 1000 addresses in one guarded statement, for the sync service and other automated suppressors to use instead of `contactLists.updateStatus`. A bounced write takes only active and pending memberships and a complained one also escalates bounced ones, so an unsubscribe saved between a caller's read and its write is never overwritten (and a later re-enable can no longer restore an opted-out player to active) and a stronger suppression is never weakened; `deleted_at` is never written, so a suppression never revives an operator's removal the way `updateStatus` does. Addresses are matched case-insensitively across every list (no `list_id` in the request), an address with no matching membership is not an error, and the answer reports how many rows changed and how many distinct addresses were asked for. `contactLists.updateStatus` itself is unchanged: the console keeps using it to re-subscribe someone deliberately. No migration is needed.
+
 ## [50.0] - 2026-12-10
 
 - **Fix**: Automation scheduling is fair across automations. The scheduler took the oldest due contacts of all automations together, so one automation with a large backlog starved every other: on 10 Dec 2026 new signups waited hours at the welcome flow's trigger behind about 70,000 due contacts of the cold and cross-sell flows, at about 50 contacts per batch. Each batch now takes every live automation's oldest due contact before anyone's second (a per-automation top-N, still oldest first within an automation, rows still locked with SKIP LOCKED). A new workspace index `idx_contact_automations_auto_sched ON contact_automations(automation_id, scheduled_at, id) WHERE status = 'active'` (fresh installs and a v50 migration for existing databases) keeps the selection to an index range read: about 12 ms on the live data against about 4.9 s for ranking every due row.

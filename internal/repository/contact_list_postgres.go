@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/lib/pq"
 )
 
 type contactListRepository struct {
@@ -256,6 +257,11 @@ func (r *contactListRepository) GetListsByEmail(ctx context.Context, workspaceID
 	return contactLists, nil
 }
 
+// UpdateContactListStatus writes the status unconditionally and revives a removed row
+// (deleted_at = NULL), which is right for a deliberate change of one membership — the
+// console re-subscribing someone — and wrong for an automated suppressor: bounces and
+// complaints must go through SuppressEmails (the contactLists.suppress endpoint), whose
+// own WHERE keeps opt-outs and removals.
 func (r *contactListRepository) UpdateContactListStatus(ctx context.Context, workspaceID string, email, listID string, status domain.ContactListStatus) error {
 
 	// Get the workspace database connection
@@ -323,6 +329,48 @@ func (r *contactListRepository) MarkContactListUnsubscribed(ctx context.Context,
 	}
 
 	return rows > 0, nil
+}
+
+// SuppressEmails marks every row the addresses have on every list with the suppression
+// status, in one guarded statement with no read-then-write to lose a race: a bounced
+// write takes only active and pending rows, a complained one also a bounced row, and
+// neither ever an unsubscribed or complained row — so an opt-out saved between the
+// caller's read and this write is kept, and a later re-enable cannot put a player who
+// opted out back on a list. Nothing writes deleted_at, so an operator's removal is
+// never undone. An address with no matching row is not an error. The rows update
+// through the same track_contact_list_changes trigger contactLists.updateStatus fires,
+// so timeline entries, segment recomputation and webhooks record the transitions the
+// same way a normal status change does.
+func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus) (*domain.SuppressContactListsResult, error) {
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	// A complaint is the stronger suppression, so it also escalates a bounced row.
+	fromStatuses := "('active', 'pending')"
+	if status == domain.ContactListStatusComplained {
+		fromStatuses = "('active', 'pending', 'bounced')"
+	}
+
+	query := `
+UPDATE contact_lists
+   SET status = $1, updated_at = $2
+ WHERE lower(email) = ANY($3)
+   AND status IN ` + fromStatuses + `
+   AND deleted_at IS NULL`
+
+	result, err := workspaceDB.ExecContext(ctx, query, status, time.Now().UTC(), pq.Array(emails))
+	if err != nil {
+		return nil, fmt.Errorf("failed to suppress emails: %w", err)
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get affected rows: %w", err)
+	}
+
+	return &domain.SuppressContactListsResult{Updated: rows, Emails: len(emails)}, nil
 }
 
 func (r *contactListRepository) RemoveContactFromList(ctx context.Context, workspaceID string, email, listID string) error {

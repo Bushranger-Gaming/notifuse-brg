@@ -60,3 +60,66 @@
           application/json:
             schema:
               $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/contactLists.suppress:
+  post:
+    summary: Suppress contacts across all their lists
+    description: |
+      Applies a suppression status (`bounced` or `complained`) to every list membership of the given email addresses, in one guarded statement: a bounced write takes only `active` and `pending` memberships, a complained one also escalates `bounced` memberships, and neither ever overwrites an `unsubscribed` or `complained` membership nor revives a removed one (`deleted_at` is never touched).
+
+      This is the endpoint automated suppressors (provider hard bounces, complaints) must use instead of `/api/contactLists.updateStatus`, whose unconditional write can overwrite an unsubscribe saved concurrently and re-add removed memberships. An email with no matching membership is not an error.
+
+      **Requires:** write access to both lists and contacts.
+    operationId: suppressContactLists
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/contact.yaml#/SuppressContactListsRequest'
+    responses:
+      '200':
+        description: Suppression applied
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/contact.yaml#/SuppressContactListsResponse'
+      '400':
+        description: Bad request - validation failed
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+            examples:
+              missingWorkspaceId:
+                value:
+                  error: workspace_id is required
+              emptyEmails:
+                value:
+                  error: emails are required
+              tooManyEmails:
+                value:
+                  error: "too many emails: 1001 (max 1000)"
+              invalidStatus:
+                value:
+                  error: "invalid status: unsubscribed"
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - write access to lists and contacts required
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '500':
+        description: Internal server error
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/asaskevich/govalidator"
@@ -303,6 +304,52 @@ func (r *UpdateContactListStatusRequest) Validate() (workspaceID string, list *C
 	}, nil
 }
 
+// MaxSuppressEmails is the max addresses one contactLists.suppress call takes.
+const MaxSuppressEmails = 1000
+
+type SuppressContactListsRequest struct {
+	WorkspaceID string   `json:"workspace_id"`
+	Emails      []string `json:"emails"`
+	Status      string   `json:"status"`
+}
+
+// Validate normalizes the addresses (trimmed, lowercased, duplicates dropped) and
+// accepts only the suppression statuses: bounced and complained. The returned count
+// of emails is the count of distinct addresses, which is what the response reports.
+func (r *SuppressContactListsRequest) Validate() (workspaceID string, emails []string, status ContactListStatus, err error) {
+	if r.WorkspaceID == "" {
+		return "", nil, "", fmt.Errorf("workspace_id is required")
+	}
+
+	if r.Status != string(ContactListStatusBounced) && r.Status != string(ContactListStatusComplained) {
+		return "", nil, "", fmt.Errorf("invalid status: %s", r.Status)
+	}
+
+	if len(r.Emails) == 0 {
+		return "", nil, "", fmt.Errorf("emails are required")
+	}
+	if len(r.Emails) > MaxSuppressEmails {
+		return "", nil, "", fmt.Errorf("too many emails: %d (max %d)", len(r.Emails), MaxSuppressEmails)
+	}
+
+	seen := make(map[string]struct{}, len(r.Emails))
+	emails = make([]string, 0, len(r.Emails))
+	for i, raw := range r.Emails {
+		email := NormalizeEmail(raw)
+		if email == "" || !strings.Contains(email, "@") {
+			// The position only: the handler logs this error, and a log line never carries an address.
+			return "", nil, "", fmt.Errorf("invalid email at position %d", i+1)
+		}
+		if _, duplicate := seen[email]; duplicate {
+			continue
+		}
+		seen[email] = struct{}{}
+		emails = append(emails, email)
+	}
+
+	return r.WorkspaceID, emails, ContactListStatus(r.Status), nil
+}
+
 type RemoveContactFromListRequest struct {
 	WorkspaceID string `json:"workspace_id"`
 	Email       string `json:"email"`
@@ -343,6 +390,12 @@ type ContactListService interface {
 	// UpdateContactListStatus updates the status of a contact on a list
 	UpdateContactListStatus(ctx context.Context, workspaceID string, email, listID string, status ContactListStatus) (*UpdateContactListStatusResult, error)
 
+	// SuppressEmails applies a suppression status (bounced, complained) to every list
+	// the addresses have, in one guarded statement: an unsubscribed row keeps its
+	// opt-out, a stronger suppression is never overwritten, and a removed row stays
+	// removed. It reports how many rows changed; an address with no row is not an error.
+	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus) (*SuppressContactListsResult, error)
+
 	// RemoveContactFromList removes a contact from a list
 	RemoveContactFromList(ctx context.Context, workspaceID string, email, listID string) error
 }
@@ -371,6 +424,12 @@ type ContactListRepository interface {
 	// UpdateContactListStatus updates the status of a contact on a list
 	UpdateContactListStatus(ctx context.Context, workspaceID string, email, listID string, status ContactListStatus) error
 
+	// SuppressEmails applies a suppression status (bounced, complained) to every list
+	// the addresses have, in one guarded statement: an unsubscribed row keeps its
+	// opt-out, a stronger suppression is never overwritten, and a removed row stays
+	// removed. It reports how many rows changed; an address with no row is not an error.
+	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus) (*SuppressContactListsResult, error)
+
 	// MarkContactListUnsubscribed records a contact's opt-out on their row on the list
 	// and reports whether a row took it. A bounced or complained row is kept, and a
 	// removed row stays removed: unlike UpdateContactListStatus it never adds the
@@ -398,4 +457,11 @@ type UpdateContactListStatusResult struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
 	Found   bool   `json:"found"` // Whether the contact was found in the list
+}
+
+// SuppressContactListsResult reports what a guarded suppression changed: how many
+// contact_lists rows took the status, and how many distinct addresses were asked for.
+type SuppressContactListsResult struct {
+	Updated int64 `json:"updated"`
+	Emails  int   `json:"emails"`
 }

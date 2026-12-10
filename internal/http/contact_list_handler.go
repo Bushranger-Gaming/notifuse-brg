@@ -34,6 +34,7 @@ func (h *ContactListHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/contactLists.getContactsByList", requireAuth(http.HandlerFunc(h.handleGetContactsByList)))
 	mux.Handle("/api/contactLists.getListsByContact", requireAuth(http.HandlerFunc(h.handleGetListsByContact)))
 	mux.Handle("/api/contactLists.updateStatus", requireAuth(http.HandlerFunc(h.handleUpdateStatus)))
+	mux.Handle("/api/contactLists.suppress", requireAuth(http.HandlerFunc(h.handleSuppress)))
 	mux.Handle("/api/contactLists.removeContact", requireAuth(http.HandlerFunc(h.handleRemoveContact)))
 }
 
@@ -155,6 +156,42 @@ func (h *ContactListHandler) handleUpdateStatus(w http.ResponseWriter, r *http.R
 			return
 		}
 		h.logger.WithField("error", err.Error()).Error("Failed to update contact list status")
+		WriteJSONError(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
+}
+
+// handleSuppress applies a provider suppression (hard bounce, complaint) to every list
+// the requested addresses have. Unlike updateStatus it cannot overwrite an opt-out or
+// revive a removed membership; see the repository's SuppressEmails.
+func (h *ContactListHandler) handleSuppress(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req domain.SuppressContactListsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		h.logger.WithField("error", err.Error()).Error("Failed to decode request body")
+		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	workspaceID, emails, status, err := req.Validate()
+	if err != nil {
+		h.logger.WithField("error", err.Error()).Error("Failed to validate request")
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.service.SuppressEmails(r.Context(), workspaceID, emails, status)
+	if err != nil {
+		if writeServiceError(w, err, "You do not have access to this workspace") {
+			return
+		}
+		h.logger.WithField("error", err.Error()).Error("Failed to suppress contact lists")
 		WriteJSONError(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}

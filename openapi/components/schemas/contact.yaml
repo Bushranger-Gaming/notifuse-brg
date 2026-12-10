@@ -1299,6 +1299,49 @@ UpdateContactListStatusResponse:
       description: Whether the contact was found in the list
       example: true
 
+SuppressContactListsRequest:
+  type: object
+  required:
+    - workspace_id
+    - emails
+    - status
+  properties:
+    workspace_id:
+      type: string
+      description: The ID of the workspace
+      example: ws_1234567890
+    emails:
+      type: array
+      minItems: 1
+      maxItems: 1000
+      items:
+        type: string
+        format: email
+      description: Email addresses to suppress, on every list they belong to. Matched case-insensitively.
+      example:
+        - user@example.com
+        - other@example.com
+    status:
+      type: string
+      enum:
+        - bounced
+        - complained
+      description: Suppression status to apply. A bounced write takes only active and pending memberships; a complained one also escalates bounced memberships. An unsubscribed or complained membership is never overwritten, and a removed membership is never revived.
+      example: bounced
+
+SuppressContactListsResponse:
+  type: object
+  properties:
+    updated:
+      type: integer
+      format: int64
+      description: Number of contact list rows that changed
+      example: 3
+    emails:
+      type: integer
+      description: Number of distinct email addresses in the request
+      example: 2
+
 ListContactsResponse:
   type: object
   properties:

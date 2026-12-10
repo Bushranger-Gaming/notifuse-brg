@@ -249,6 +249,8 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"lists.subscribe":            {},
 	"contactLists.removeContact": {},
 	"contactLists.updateStatus":  {},
+	// the sync job's guarded suppression batches: data plane, and frequent
+	"contactLists.suppress": {},
 	// the sync job's delivery-event batches: data plane, and frequent
 	"messages.ingestDeliveryEvents": {},
 	// utilities and tests that change nothing durable
