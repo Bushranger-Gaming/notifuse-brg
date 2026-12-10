@@ -202,7 +202,7 @@ func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
 		}
 		f.messageHistory.EXPECT().
 			FindRecentMessagesSentToBatch(gomock.Any(), ingestWorkspaceID,
-				[]domain.MessageWindowLookup{{Email: "player@example.com", NotAfter: f.now, SentFrom: "news@kangapokies1.com"}}, 72*time.Hour, 50).
+				[]domain.MessageWindowLookup{{Email: "player@example.com", NotAfter: f.now.Add(deliveryEventClockSkew), SentFrom: "news@kangapokies1.com"}}, 72*time.Hour, 50).
 			Return([][]*domain.MessageHistory{{fromOther, fromOurs}}, nil)
 		f.storeEventsReturning(nil)
 		f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
@@ -312,8 +312,8 @@ func TestIngestDeliveryEvents_MatchesByEmailWindow(t *testing.T) {
 
 		f.messageHistory.EXPECT().FindRecentMessagesSentToBatch(gomock.Any(), ingestWorkspaceID,
 			[]domain.MessageWindowLookup{
-				{Email: "one@example.com", NotAfter: one.EventTime, SentFrom: "one@sender.example"},
-				{Email: "two@example.com", NotAfter: two.EventTime, SentFrom: "two@sender.example"},
+				{Email: "one@example.com", NotAfter: one.EventTime.Add(deliveryEventClockSkew), SentFrom: "one@sender.example"},
+				{Email: "two@example.com", NotAfter: two.EventTime.Add(deliveryEventClockSkew), SentFrom: "two@sender.example"},
 			}, deliveryEventWindow, deliveryEventCandidates).
 			Return([][]*domain.MessageHistory{
 				{{ID: "msg-one", ContactEmail: one.ContactEmail, ChannelOptions: &domain.ChannelOptions{FromAddress: one.SentFrom}}},
