@@ -321,6 +321,70 @@ func TestContactListService_UpdateContactListStatus(t *testing.T) {
 	})
 }
 
+func TestContactListService_SuppressEmails(t *testing.T) {
+	mockRepo, mockAuthService, _, _, service, ctrl := setupTest(t)
+	defer ctrl.Finish()
+
+	ctx := context.Background()
+	workspaceID := "workspace123"
+	emails := []string{"test1@example.com", "test2@example.com"}
+
+	t.Run("successful suppression returns the counts", func(t *testing.T) {
+		mockAuthService.EXPECT().
+			AuthenticateUserForWorkspace(ctx, workspaceID).
+			Return(ctx, &domain.User{}, contactListFullAccess(), nil)
+
+		mockRepo.EXPECT().
+			SuppressEmails(gomock.Any(), workspaceID, emails, domain.ContactListStatusBounced).
+			Return(&domain.SuppressContactListsResult{Updated: 3, Emails: 2}, nil)
+
+		result, err := service.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, int64(3), result.Updated)
+		require.Equal(t, 2, result.Emails)
+	})
+
+	t.Run("an address with no rows is not an error", func(t *testing.T) {
+		mockAuthService.EXPECT().
+			AuthenticateUserForWorkspace(ctx, workspaceID).
+			Return(ctx, &domain.User{}, contactListFullAccess(), nil)
+
+		mockRepo.EXPECT().
+			SuppressEmails(gomock.Any(), workspaceID, emails, domain.ContactListStatusComplained).
+			Return(&domain.SuppressContactListsResult{Updated: 0, Emails: 2}, nil)
+
+		result, err := service.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusComplained)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, int64(0), result.Updated)
+	})
+
+	t.Run("authentication error", func(t *testing.T) {
+		mockAuthService.EXPECT().
+			AuthenticateUserForWorkspace(ctx, workspaceID).
+			Return(ctx, nil, nil, errors.New("auth error"))
+
+		result, err := service.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
+		require.Error(t, err)
+		require.Nil(t, result)
+	})
+
+	t.Run("repository error", func(t *testing.T) {
+		mockAuthService.EXPECT().
+			AuthenticateUserForWorkspace(ctx, workspaceID).
+			Return(ctx, &domain.User{}, contactListFullAccess(), nil)
+
+		mockRepo.EXPECT().
+			SuppressEmails(gomock.Any(), workspaceID, emails, domain.ContactListStatusBounced).
+			Return(nil, errors.New("update error"))
+
+		result, err := service.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
+		require.Error(t, err)
+		require.Nil(t, result)
+	})
+}
+
 func TestContactListService_RemoveContactFromList(t *testing.T) {
 	mockRepo, mockAuthService, _, _, service, ctrl := setupTest(t)
 	defer ctrl.Finish()
@@ -448,6 +512,18 @@ func TestContactListService_PermissionEnforcement(t *testing.T) {
 			domain.PermissionResourceContacts, domain.PermissionTypeWrite,
 			func(s *ContactListService, ctx context.Context) error {
 				_, err := s.UpdateContactListStatus(ctx, workspaceID, email, listID, domain.ContactListStatusActive)
+				return err
+			}},
+		{"SuppressEmails without lists write", member(readOnly, full),
+			domain.PermissionResourceLists, domain.PermissionTypeWrite,
+			func(s *ContactListService, ctx context.Context) error {
+				_, err := s.SuppressEmails(ctx, workspaceID, []string{email}, domain.ContactListStatusBounced)
+				return err
+			}},
+		{"SuppressEmails with lists write but without contacts write", member(writeOnly, readOnly),
+			domain.PermissionResourceContacts, domain.PermissionTypeWrite,
+			func(s *ContactListService, ctx context.Context) error {
+				_, err := s.SuppressEmails(ctx, workspaceID, []string{email}, domain.ContactListStatusBounced)
 				return err
 			}},
 		{"RemoveContactFromList without lists write", member(readOnly, full),

@@ -72,6 +72,7 @@ func TestContactListHandler_RegisterRoutes(t *testing.T) {
 		"/api/contactLists.getContactsByList",
 		"/api/contactLists.getListsByContact",
 		"/api/contactLists.updateStatus",
+		"/api/contactLists.suppress",
 		"/api/contactLists.removeContact",
 	}
 
@@ -406,6 +407,189 @@ func TestContactListHandler_HandleUpdateStatus(t *testing.T) {
 	}
 }
 
+func TestContactListHandler_HandleSuppress(t *testing.T) {
+	tooMany := make([]string, domain.MaxSuppressEmails+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("test%d@example.com", i)
+	}
+
+	tests := []struct {
+		name           string
+		method         string
+		reqBody        interface{}
+		setupMock      func(*mocks.MockContactListService)
+		expectedStatus int
+		expectedUpdate int64
+		expectedEmails int
+	}{
+		{
+			name:   "Success",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com", "other@example.com"},
+				Status:      "bounced",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), "workspace123", []string{"test@example.com", "other@example.com"}, domain.ContactListStatusBounced).Return(&domain.SuppressContactListsResult{
+					Updated: 3,
+					Emails:  2,
+				}, nil)
+			},
+			expectedStatus: http.StatusOK,
+			expectedUpdate: 3,
+			expectedEmails: 2,
+		},
+		{
+			name:   "Addresses Are Lowercased And Trimmed Before The Service",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"  Test@Example.COM ", "test@example.com"},
+				Status:      "complained",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), "workspace123", []string{"test@example.com"}, domain.ContactListStatusComplained).Return(&domain.SuppressContactListsResult{
+					Updated: 1,
+					Emails:  1,
+				}, nil)
+			},
+			expectedStatus: http.StatusOK,
+			expectedUpdate: 1,
+			expectedEmails: 1,
+		},
+		{
+			name:   "Invalid Status",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "unsubscribed",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:   "Empty Emails",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{},
+				Status:      "bounced",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:   "Too Many Emails",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      tooMany,
+				Status:      "bounced",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:   "Email Without At Sign",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"not-an-email"},
+				Status:      "bounced",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:   "Missing Workspace",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				Emails: []string{"test@example.com"},
+				Status: "bounced",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:    "Invalid Request Body",
+			method:  http.MethodPost,
+			reqBody: "invalid json",
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:   "Method Not Allowed",
+			method: http.MethodGet,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "bounced",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+			},
+			expectedStatus: http.StatusMethodNotAllowed,
+		},
+		{
+			name:   "Service Error",
+			method: http.MethodPost,
+			reqBody: domain.SuppressContactListsRequest{
+				WorkspaceID: "workspace123",
+				Emails:      []string{"test@example.com"},
+				Status:      "bounced",
+			},
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), "workspace123", []string{"test@example.com"}, domain.ContactListStatusBounced).Return(nil, errors.New("service error"))
+			},
+			expectedStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService, _, handler := setupContactListHandlerTest(t)
+			tt.setupMock(mockService)
+
+			var reqBody bytes.Buffer
+			if tt.reqBody != nil {
+				if err := json.NewEncoder(&reqBody).Encode(tt.reqBody); err != nil {
+					t.Fatalf("Failed to encode request body: %v", err)
+				}
+			}
+
+			req := httptest.NewRequest(tt.method, "/api/contactLists.suppress", &reqBody)
+			req.Header.Set("Content-Type", "application/json")
+
+			rr := httptest.NewRecorder()
+			handler.handleSuppress(rr, req)
+
+			assert.Equal(t, tt.expectedStatus, rr.Code)
+
+			if tt.expectedStatus == http.StatusOK {
+				var response domain.SuppressContactListsResult
+				err := json.NewDecoder(rr.Body).Decode(&response)
+				assert.NoError(t, err)
+				assert.Equal(t, tt.expectedUpdate, response.Updated)
+				assert.Equal(t, tt.expectedEmails, response.Emails)
+			}
+		})
+	}
+}
+
 func TestContactListHandler_HandleRemoveContact(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -566,6 +750,25 @@ func TestContactListHandler_PermissionDenied(t *testing.T) {
 				req := httptest.NewRequest(http.MethodPost, "/api/contactLists.updateStatus", bytes.NewReader(body))
 				req.Header.Set("Content-Type", "application/json")
 				h.handleUpdateStatus(w, req)
+			},
+			expectedResource:   domain.PermissionResourceLists,
+			expectedPermission: domain.PermissionTypeWrite,
+		},
+		{
+			name: "Suppress",
+			setupMock: func(m *mocks.MockContactListService) {
+				m.EXPECT().SuppressEmails(gomock.Any(), "workspace123", []string{"test@example.com"}, domain.ContactListStatusBounced).
+					Return(nil, denial(domain.PermissionResourceLists, domain.PermissionTypeWrite))
+			},
+			serve: func(h *ContactListHandler, w http.ResponseWriter) {
+				body, _ := json.Marshal(domain.SuppressContactListsRequest{
+					WorkspaceID: "workspace123",
+					Emails:      []string{"test@example.com"},
+					Status:      "bounced",
+				})
+				req := httptest.NewRequest(http.MethodPost, "/api/contactLists.suppress", bytes.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				h.handleSuppress(w, req)
 			},
 			expectedResource:   domain.PermissionResourceLists,
 			expectedPermission: domain.PermissionTypeWrite,

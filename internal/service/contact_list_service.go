@@ -205,6 +205,47 @@ func (s *ContactListService) UpdateContactListStatus(ctx context.Context, worksp
 	}, nil
 }
 
+// SuppressEmails applies a provider suppression (hard bounce, complaint) to every list
+// the addresses have. It exists so an automated suppressor never goes through
+// UpdateContactListStatus, whose unconditional write overwrites an opt-out saved
+// concurrently and revives removed memberships.
+func (s *ContactListService) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus) (*domain.SuppressContactListsResult, error) {
+	var err error
+	var userWorkspace *domain.UserWorkspace
+	ctx, _, userWorkspace, err = s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+
+	if !userWorkspace.HasPermission(domain.PermissionResourceLists, domain.PermissionTypeWrite) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceLists,
+			domain.PermissionTypeWrite,
+			"Insufficient permissions: write access to lists required",
+		)
+	}
+
+	// The subscription status lives on the contact as much as on the list, so
+	// changing it requires write access to both.
+	if !userWorkspace.HasPermission(domain.PermissionResourceContacts, domain.PermissionTypeWrite) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceContacts,
+			domain.PermissionTypeWrite,
+			"Insufficient permissions: write access to contacts required",
+		)
+	}
+
+	result, err := s.repo.SuppressEmails(ctx, workspaceID, emails, status)
+	if err != nil {
+		s.logger.WithField("status", status).
+			WithField("emails", len(emails)).
+			Error(fmt.Sprintf("Failed to suppress emails: %v", err))
+		return nil, fmt.Errorf("failed to suppress emails: %w", err)
+	}
+
+	return result, nil
+}
+
 func (s *ContactListService) RemoveContactFromList(ctx context.Context, workspaceID string, email, listID string) error {
 	var err error
 	var userWorkspace *domain.UserWorkspace

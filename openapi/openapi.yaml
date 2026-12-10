@@ -56,6 +56,8 @@ paths:
     $ref: './paths/contacts.yaml#/~1api~1contacts.delete'
   /api/contactLists.updateStatus:
     $ref: './paths/contact-lists.yaml#/~1api~1contactLists.updateStatus'
+  /api/contactLists.suppress:
+    $ref: './paths/contact-lists.yaml#/~1api~1contactLists.suppress'
   /api/broadcasts.list:
     $ref: './paths/broadcasts.yaml#/~1api~1broadcasts.list'
   /api/broadcasts.get:
