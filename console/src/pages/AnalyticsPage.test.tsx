@@ -81,9 +81,9 @@ describe('AnalyticsPage timezone', () => {
   it("counts the period's days on the workspace's clock", async () => {
     await renderPage()
 
-    // Tomorrow is the last day. It is the 12th for a browser in Malta but already the
-    // 13th in Brisbane, which is where the dashboard is reading.
-    expect(dashboard()).toHaveAttribute('data-range', '2026-11-29..2026-12-13')
+    // Today is the last day, so the 14 days are exactly the 29th to the 12th on Brisbane's
+    // clock — the 11th for a browser in Malta, which is not where the dashboard reads.
+    expect(dashboard()).toHaveAttribute('data-range', '2026-11-29..2026-12-12')
   })
 
   it("falls back to the browser's timezone for a workspace with none", async () => {
@@ -93,7 +93,7 @@ describe('AnalyticsPage timezone', () => {
 
     expect(dashboard()).toHaveAttribute('data-timezone', 'Europe/Malta')
     expect(document.querySelector('.ant-select-content')).toHaveTextContent('Europe/Malta')
-    expect(dashboard()).toHaveAttribute('data-range', '2026-11-28..2026-12-12')
+    expect(dashboard()).toHaveAttribute('data-range', '2026-11-28..2026-12-11')
   })
 
   it('lets the user switch zone for the session, without persisting it', async () => {

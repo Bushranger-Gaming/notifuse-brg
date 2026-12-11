@@ -23,7 +23,7 @@ import { faExternalLinkAlt } from '@fortawesome/free-solid-svg-icons'
 import { PlusOutlined } from '@ant-design/icons'
 import { useWorkspacePermissions, useAuth } from '../../contexts/AuthContext'
 import dayjs from '../../lib/dayjs'
-import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
+import { calendarDaysUntil, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { PostDrawer } from './PostDrawer'
 import { DeletePostModal } from './DeletePostModal'
 import { PostStatusTag } from './PostStatusTag'
@@ -267,7 +267,10 @@ export function PostsTable() {
         const isFuture = publishDate.isAfter(now)
 
         if (isFuture) {
-          const daysUntil = publishDate.diff(now, 'day')
+          // Calendar days on the workspace's clock, not a truncated 24-hour duration: a
+          // post at 00:30 tomorrow is "scheduled in 1 day" even one hour after midnight,
+          // where the truncated duration would still have said "today".
+          const daysUntil = calendarDaysUntil(publishedAt, timezone)
           const displayText = daysUntil === 0
             ? t`Scheduled today`
             : t`Scheduled in ${daysUntil} ${daysUntil === 1 ? 'day' : 'days'}`

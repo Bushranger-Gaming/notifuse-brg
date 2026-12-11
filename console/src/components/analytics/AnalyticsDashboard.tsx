@@ -13,6 +13,7 @@ import { NewContactsTable } from './NewContactsTable'
 import { emailProviders } from '../integrations/EmailProviders'
 import { analyticsService } from '../../services/api/analytics'
 import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
+import { dashboardRangeBounds } from './dashboardRange'
 
 interface AnalyticsDashboardProps {
   workspace: Workspace
@@ -60,13 +61,15 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           schema: 'contacts',
           measures: ['count'],
           dimensions: [],
-          // A bare date names a whole day in this zone, the same as the chart's days
           timezone: zone,
           filters: [
             {
               member: 'created_at',
               operator: 'inDateRange',
-              values: timeRange
+              // Full instants in `zone`: the server compares filter values verbatim and
+              // never applies the query's `timezone` to them, so a bare YYYY-MM-DD would
+              // be cut at the database session zone's midnight instead of this zone's.
+              values: dashboardRangeBounds(timeRange, zone)
             }
           ]
         },

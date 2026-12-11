@@ -436,7 +436,7 @@ export function ContactDetailsDrawer({
   // Format date using dayjs
   const formatDate = (dateString: string | undefined): string => {
     if (!dateString) return '-'
-    return `${formatInTimezone(dateString, workspaceTimezone, 'lll')} in ${workspaceTimezone}`
+    return t`${formatInTimezone(dateString, workspaceTimezone, 'lll')} in ${workspaceTimezone}`
   }
 
   // Get color for list status
@@ -1214,7 +1214,7 @@ export function ContactDetailsDrawer({
 
                       return (
                         <Tooltip
-                          title={`${formatInTimezone(date, workspaceTimezone, 'LLLL')} in ${workspaceTimezone}`}
+                          title={t`${formatInTimezone(date, workspaceTimezone, 'LLLL')} in ${workspaceTimezone}`}
                         >
                           <span>{dayjs(date).fromNow()}</span>
                         </Tooltip>

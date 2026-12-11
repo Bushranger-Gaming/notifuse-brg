@@ -326,7 +326,7 @@ export function ContactTimeline({
           </Tag>
         )}
         {suffixContent}
-        <Tooltip title={`${formatInTimezone(entry.created_at, timezone, 'LLLL')} in ${timezone}`}>
+        <Tooltip title={t`${formatInTimezone(entry.created_at, timezone, 'LLLL')} in ${timezone}`}>
           <span>
             <Text type="secondary" className="text-xs cursor-help">
               {dayjs(entry.created_at).fromNow()}
@@ -566,7 +566,7 @@ export function ContactTimeline({
                   } else if (typeof value === 'string' && value.match(/^\d{4}-\d{2}-\d{2}T/)) {
                     // Likely a date string
                     displayValue = (
-                      <Tooltip title={`${formatInTimezone(value, timezone, 'LLLL')} in ${timezone}`}>
+                      <Tooltip title={t`${formatInTimezone(value, timezone, 'LLLL')} in ${timezone}`}>
                         <span>
                           <Text>{dayjs(value).fromNow()}</Text>
                         </span>
@@ -827,7 +827,7 @@ export function ContactTimeline({
                   {t`updated`}
                 </Tag>
               )}
-              <Tooltip title={`${formatInTimezone(entry.created_at, timezone, 'LLLL')} in ${timezone}`}>
+              <Tooltip title={t`${formatInTimezone(entry.created_at, timezone, 'LLLL')} in ${timezone}`}>
                 <span>
                   <Text type="secondary" className="text-xs cursor-help">
                     {dayjs(entry.created_at).fromNow()}
@@ -856,7 +856,7 @@ export function ContactTimeline({
               {customEventData?.occurred_at && customEventData.occurred_at !== entry.created_at && (
                 <div className="text-sm">
                   <Tooltip
-                    title={`${formatInTimezone(customEventData.occurred_at, timezone, 'LLLL')} in ${timezone}`}
+                    title={t`${formatInTimezone(customEventData.occurred_at, timezone, 'LLLL')} in ${timezone}`}
                   >
                     <span>
                       <Text type="secondary" className="cursor-help">

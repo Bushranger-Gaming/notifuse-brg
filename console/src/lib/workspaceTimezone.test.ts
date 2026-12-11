@@ -1,11 +1,14 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { browserIsIn } from '../__tests__/browserTimezone'
+import dayjs from './dayjs'
 import {
+  calendarDaysUntil,
   clearSessionTimezones,
   formatDateInTimezone,
   formatInTimezone,
   getSessionTimezone,
   isValidTimezone,
+  localWallTimeExists,
   nowInTimezone,
   resolveWorkspaceTimezone,
   setSessionTimezone,
@@ -92,6 +95,56 @@ describe('formatting on the workspace clock', () => {
     const now = new Date(instant)
     expect(nowInTimezone('Australia/Brisbane', now).format('YYYY-MM-DD')).toBe('2026-12-12')
     expect(nowInTimezone('Europe/Malta', now).format('YYYY-MM-DD')).toBe('2026-12-11')
+  })
+})
+
+describe('calendarDaysUntil', () => {
+  // 13:00 UTC on 11 December 2026: 14:00 in Malta, 23:00 on the 11th in Brisbane
+  const now = new Date('2026-12-11T13:00:00Z')
+
+  it('counts calendar days on the zone clock, not truncated 24-hour durations', () => {
+    // One hour into tomorrow in Brisbane: a truncated duration says 0 days ("today"),
+    // but the 12th is the next calendar day there
+    const justAfterMidnight = '2026-12-12T01:00:00+10:00'
+    expect(calendarDaysUntil(justAfterMidnight, 'Australia/Brisbane', now)).toBe(1)
+    // The same instant is still today in Malta
+    expect(calendarDaysUntil(justAfterMidnight, 'Europe/Malta', now)).toBe(0)
+  })
+
+  it('counts a same-day later moment as 0 and the past as negative', () => {
+    expect(calendarDaysUntil('2026-12-11T14:00:00+10:00', 'Australia/Brisbane', now)).toBe(0)
+    expect(calendarDaysUntil('2026-12-08T09:00:00+10:00', 'Australia/Brisbane', now)).toBe(-3)
+  })
+
+  it('counts whole days across a DST change in the zone', () => {
+    // Sydney falls back to UTC+10 on 4 October 2026; 25-hour local days must not
+    // truncate a count away
+    const sydneyNow = new Date('2026-10-02T02:00:00Z') // 12:00 AEST on the 2nd
+    expect(calendarDaysUntil('2026-10-05T02:00:00+11:00', 'Australia/Sydney', sydneyNow)).toBe(3)
+  })
+})
+
+describe('localWallTimeExists', () => {
+  it('rejects a wall time a spring-forward change skips', () => {
+    // New York springs forward on 8 March 2026, 02:00 -> 03:00: 02:30 never happens
+    expect(localWallTimeExists('2026-03-08', '02:30', 'America/New_York')).toBe(false)
+    // The wall times either side of the gap exist
+    expect(localWallTimeExists('2026-03-08', '01:30', 'America/New_York')).toBe(true)
+    expect(localWallTimeExists('2026-03-08', '03:30', 'America/New_York')).toBe(true)
+  })
+
+  it('accepts the wall time a fall-back change repeats, read as its earlier occurrence', () => {
+    // New York falls back on 1 November 2026, 02:00 -> 01:00: 01:30 happens twice
+    expect(localWallTimeExists('2026-11-01', '01:30', 'America/New_York')).toBe(true)
+    // and serialises to the second of the two, the one in standard time
+    expect(dayjs.tz('2026-11-01 01:30', 'America/New_York').toISOString()).toBe(
+      '2026-11-01T06:30:00.000Z'
+    )
+  })
+
+  it('accepts every wall time in a zone without changes, and refuses an unknown zone', () => {
+    expect(localWallTimeExists('2026-03-08', '02:30', 'Australia/Brisbane')).toBe(true)
+    expect(localWallTimeExists('2026-03-08', '02:30', 'Not/AZone')).toBe(false)
   })
 })
 

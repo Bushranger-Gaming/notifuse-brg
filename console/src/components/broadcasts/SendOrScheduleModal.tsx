@@ -18,7 +18,7 @@ import { broadcastApi } from '../../services/api/broadcast'
 import type { Workspace } from '../../services/api/types'
 import dayjs from '../../lib/dayjs'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
-import { nowInTimezone } from '../../lib/workspaceTimezone'
+import { localWallTimeExists, nowInTimezone } from '../../lib/workspaceTimezone'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 
 // Feature flag for recipient timezone functionality
@@ -133,6 +133,17 @@ export function SendOrScheduleModal({
         // Format date and time for API
         const scheduledDate = dayjs(values.scheduled_date).format('YYYY-MM-DD')
         const scheduledTime = values.scheduled_time
+
+        // A zone that springs forward skips its wall times whole, and scheduling a
+        // broadcast for one would send it an hour later than the operator picked. Refuse
+        // the time instead; a repeated fall-back time is accepted as its later,
+        // standard-time occurrence.
+        if (!localWallTimeExists(scheduledDate, scheduledTime, values.timezone)) {
+          message.error(
+            t`"${scheduledTime}" on ${scheduledDate} does not exist in ${values.timezone}: the clocks change then. Pick another time.`
+          )
+          return
+        }
 
         // Now schedule the broadcast
         await broadcastApi.schedule({

@@ -55,6 +55,22 @@ export function nowInTimezone(timezone: string | null | undefined, now?: Date): 
 }
 
 /**
+ * Whole calendar days from today until `value`, both read on the wall clock of `timezone`:
+ * 0 means `value` is today, 1 tomorrow, negative in the past. A truncated 24-hour duration
+ * would call 23 hours until midnight "0 days" regardless of what the clocks say, so the
+ * count is taken between calendar dates instead — 23:00 today to 01:00 tomorrow is 1 day.
+ */
+export function calendarDaysUntil(
+  value: dayjs.ConfigType,
+  timezone: string | null | undefined,
+  now?: Date
+): number {
+  return inTimezone(value, timezone)
+    .startOf('day')
+    .diff(nowInTimezone(timezone, now).startOf('day'), 'day')
+}
+
+/**
  * The calendar date of `value` on the wall clock of `timezone`, in the reader's locale
  * (what `toLocaleDateString()` gives, but for the workspace's zone instead of the browser's).
  */
@@ -65,6 +81,20 @@ export function formatDateInTimezone(
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleDateString(undefined, { timeZone: resolveWorkspaceTimezone(timezone) })
+}
+
+/**
+ * True when the wall time `date` `time` (e.g. `'2026-03-08'`, `'02:30'`) actually exists on
+ * `timezone`'s clock. A zone that springs forward skips its wall times whole: New York's
+ * 02:30 on the morning of the change never happens, and serialising it anyway would save
+ * 03:30 an hour later without anyone choosing that. A zone that falls back repeats wall
+ * times; dayjs resolves the duplicate to the later (standard-time) occurrence, which this
+ * helper accepts — one of the two is as good a reading of "01:30" as any.
+ */
+export function localWallTimeExists(date: string, time: string, timezone: string): boolean {
+  if (!isValidTimezone(timezone)) return false
+  const wall = `${date} ${time}`
+  return dayjs.tz(wall, timezone).format('YYYY-MM-DD HH:mm') === wall
 }
 
 /**

@@ -153,7 +153,7 @@ export function MessageHistoryTable({
   const zone = timezone || resolveWorkspaceTimezone(workspace.settings.timezone)
   const formatDate = (dateString: string | undefined): string => {
     if (!dateString) return '-'
-    return `${formatInTimezone(dateString, zone, 'lll')} in ${zone}`
+    return t`${formatInTimezone(dateString, zone, 'lll')} in ${zone}`
   }
 
   // Sender address (lowercased) -> owning integration's name. A sender can move between

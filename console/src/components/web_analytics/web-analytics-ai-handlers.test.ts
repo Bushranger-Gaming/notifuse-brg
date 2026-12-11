@@ -85,6 +85,8 @@ function createHarness(overrides: Partial<WebAnalyticsAiDeps> = {}) {
   // is how every navigation assertion here works - is a typecheck error even though
   // vitest runs it happily.
   const applyUiState = vi.fn(async (_change: Parameters<WebAnalyticsAiDeps['applyUiState']>[0]) => {})
+  // Records the zone a tool picked, the way a navigation assertion reads applyUiState
+  const setTimezone = vi.fn((_timezone: string) => {})
   const insert = vi.fn()
   // What a sibling tool of the same round has already asked the page for. Mutable
   // and read through the getter, so a test can stage it AFTER the handlers were
@@ -117,6 +119,7 @@ function createHarness(overrides: Partial<WebAnalyticsAiDeps> = {}) {
     currentGranularity: 'day',
     query,
     applyUiState,
+    setTimezone,
     pendingUiState: () => pending.current,
     labels,
     ...overrides
@@ -131,7 +134,7 @@ function createHarness(overrides: Partial<WebAnalyticsAiDeps> = {}) {
     return (await handler(event, insert, ctx)) as ToolResult | undefined
   }
 
-  return { deps, query, applyUiState, insert, pending, posted, updates, controller, handlers, run }
+  return { deps, query, applyUiState, setTimezone, insert, pending, posted, updates, controller, handlers, run }
 }
 
 /** The cube query the handler compiled and handed to the injected client. */
@@ -1097,6 +1100,21 @@ describe('UI tools', () => {
     expect(applyUiState).toHaveBeenCalledWith({
       search: { period: 'previous_28_days', customStart: undefined, customEnd: undefined }
     })
+  })
+
+  it('switches the timezone through the session store, never through the URL', async () => {
+    // The dashboard's zone is a per-visit memory pick, like every other page's; a
+    // timezone in the search params would put it in links and reloads.
+    const { run, applyUiState, setTimezone, insert } = createHarness()
+
+    const result = await run(WEB_TOOL_NAMES.SET_PERIOD, { timezone: 'Europe/Paris' })
+
+    expect(setTimezone).toHaveBeenCalledWith('Europe/Paris')
+    expect(applyUiState).not.toHaveBeenCalled()
+    // The harness's own periodSet label, recording WHICH change was handed over: a
+    // timezone and nothing else
+    expect(insert).toHaveBeenCalledWith('period set: Europe/Paris', WEB_TOOL_NAMES.SET_PERIOD)
+    expect(result).toEqual({ content: 'dashboard updated: timezone Europe/Paris', silent: true })
   })
 
   it('sets a custom range from two dates', async () => {

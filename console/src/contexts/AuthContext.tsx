@@ -65,6 +65,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null)
       setWorkspaces([])
       adoptLicense({})
+      // The identity is gone, so its per-workspace timezone picks are gone with it —
+      // whoever signs in next starts from each workspace's own zone
+      clearSessionTimezones()
       setLoading(false)
     }
   }, [])
@@ -77,6 +80,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signin = async (token: string) => {
     // console.log('signin')
+    // Whatever the previous session picked per workspace belongs to whoever picked it:
+    // another account signing in on the same browser must not inherit the choices, even
+    // for a workspace id both accounts can open.
+    clearSessionTimezones()
     try {
       // Store token in localStorage for persistence
       localStorage.setItem('auth_token', token)

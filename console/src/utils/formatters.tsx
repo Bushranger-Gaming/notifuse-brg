@@ -1,5 +1,6 @@
 import React from 'react'
 import { Tag, Tooltip } from 'antd'
+import { t } from '@lingui/core/macro'
 import numbro from 'numbro'
 import dayjs from '../lib/dayjs'
 import { formatInTimezone } from '../lib/workspaceTimezone'
@@ -42,9 +43,10 @@ export const formatValue = (value: unknown, timezone?: string): React.ReactNode 
   ) {
     const date = dayjs(value)
     if (date.isValid()) {
-      const timezoneSuffix = timezone ? ` in ${timezone}` : ''
+      const formatted = timezone ? formatInTimezone(value, timezone, 'LLLL') : date.format('LLLL')
+      const title = timezone ? t`${formatted} in ${timezone}` : formatted
       return (
-        <Tooltip title={`${timezone ? formatInTimezone(value, timezone, 'LLLL') : date.format('LLLL')}${timezoneSuffix}`}>
+        <Tooltip title={title}>
           <span style={{ cursor: 'help', borderBottom: '1px dotted #999' }}>
             {date.fromNow()}
           </span>

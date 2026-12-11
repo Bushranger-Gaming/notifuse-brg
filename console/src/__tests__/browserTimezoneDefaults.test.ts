@@ -30,6 +30,10 @@ const MAY_READ_THE_BROWSER_ZONE = [
   'pages/SetupWizard.tsx'
 ]
 
+// The one file whose raw date formatting is the fallback itself: its toLocaleDateString
+// call takes the resolved zone, so it formats raw on purpose.
+const MAY_FORMAT_DATES_RAW = ['lib/workspaceTimezone.ts']
+
 describe('timezone defaults', () => {
   it('reads the browser timezone only where a workspace has none to give', () => {
     const offenders = sourceFiles(SRC)
@@ -39,6 +43,27 @@ describe('timezone defaults', () => {
           readFileSync(file, 'utf8')
         )
       )
+      .map(rel)
+    expect(offenders).toEqual([])
+  })
+
+  it('formats no date on the browser clock where a workspace zone is at hand', () => {
+    // Reading the browser's zone directly is not the only way to bring the bug back:
+    // `new Date(x).toLocaleDateString()` shows the day on the browser's clock, and a
+    // browser west of the workspace sees "yesterday" until its own midnight. Every date
+    // display goes through lib/workspaceTimezone's helpers, which name the zone they
+    // read in. (A dayjs `.format()` on a date-only value is not a display of an instant,
+    // and the explicit-zone calls — `toLocaleDateString('en-US', { timeZone: 'UTC' })` —
+    // name their zone, so neither pattern is banned here.)
+    const offenders = sourceFiles(SRC)
+      .filter((file) => !MAY_FORMAT_DATES_RAW.includes(rel(file)))
+      .filter((file) => {
+        const source = readFileSync(file, 'utf8')
+        return (
+          /\.toLocaleDateString\(\s*[),]/.test(source) ||
+          /new Date\(.{0,200}?\)\.toLocaleString\(\s*\)/.test(source)
+        )
+      })
       .map(rel)
     expect(offenders).toEqual([])
   })

@@ -25,6 +25,7 @@ import {
   AutoComplete
 } from 'antd'
 import { useLingui } from '@lingui/react/macro'
+import { formatDateInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 import {
   EmailProvider,
@@ -115,9 +116,9 @@ const generateSupabaseWebhookURL = (
 // The zapier card guards on zapier_settings because a record can be hand-written into the
 // integrations column; the same record can carry no usable created_at, and `new Date(undefined)`
 // stringifies to the literal "Invalid Date" rather than throwing.
-const formatConnectedOn = (value?: string): string => {
+const formatConnectedOn = (value: string | undefined, timezone: string): string => {
   const at = value ? new Date(value) : null
-  return at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString() : '\u2014'
+  return at && !Number.isNaN(at.getTime()) ? formatDateInTimezone(at, timezone) : '\u2014'
 }
 
 // Component Props
@@ -597,6 +598,9 @@ const constructProviderFromForm = (
 // Main Integrations component
 export function Integrations({ workspace, onSave, loading, isOwner }: IntegrationsProps) {
   const { t } = useLingui()
+  // Dates read on the workspace's clock, never the browser's (the workspace is a prop
+  // here, so the pure helper does it without reaching for the auth context)
+  const timezone = resolveWorkspaceTimezone(workspace?.settings?.timezone)
   // Advisory only; EnsureTenantIsolation is the gate. A tenant that already exists keeps
   // resolving with no key at all — the send path is deliberately unlicensed — so an owner
   // whose licence lapsed can still switch isolation OFF, and only switching it ON is locked.
@@ -1913,7 +1917,7 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
                       </Tag>
                     </Descriptions.Item>
                     <Descriptions.Item label={t`Connected`}>
-                      {formatConnectedOn(integration.created_at)}
+                      {formatConnectedOn(integration.created_at, timezone)}
                     </Descriptions.Item>
                   </Descriptions>
                 </Card>
