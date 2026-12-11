@@ -50,7 +50,14 @@ func poolWorkspace() *domain.Workspace {
 func senderPoolConfig(pool *domain.SenderPool, extra map[string]interface{}) map[string]interface{} {
 	senders := make([]interface{}, len(pool.Senders))
 	for i, entry := range pool.Senders {
-		senders[i] = map[string]interface{}{"sender_id": entry.SenderID, "weight": entry.Weight}
+		asMap := map[string]interface{}{"sender_id": entry.SenderID, "weight": entry.Weight}
+		if len(entry.OnlyGroups) > 0 {
+			asMap["only_groups"] = entry.OnlyGroups
+		}
+		if len(entry.ExceptGroups) > 0 {
+			asMap["except_groups"] = entry.ExceptGroups
+		}
+		senders[i] = asMap
 	}
 	config := map[string]interface{}{
 		"template_id": "tpl123",
