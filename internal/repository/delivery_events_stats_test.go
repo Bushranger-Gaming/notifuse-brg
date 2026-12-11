@@ -124,10 +124,16 @@ func TestIngestedOutcomesLandInTheColumnsBroadcastStatsSums(t *testing.T) {
 	mock.ExpectQuery(`SELECT id, contact_email FROM message_history WHERE id = ANY`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "contact_email"}).
 			AddRow("msg-d", "a@example.com").AddRow("msg-b", "b@example.com").AddRow("msg-c", "c@example.com"))
+	// The bounce carries the writer's answer (it suppresses: 5.1.1), so the batch runs in
+	// a transaction that sets notifuse.bounce_suppresses just before the bounce's update.
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT set_config\('notifuse\.bounce_suppresses', \$1, true\)`).
+		WithArgs("on").WillReturnResult(sqlmock.NewResult(0, 0))
 	for _, column := range []string{"delivered_at", "bounced_at", "complained_at"} {
 		mock.ExpectExec(`UPDATE message_history SET ` + column + ` = updates\.timestamp`).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 	}
+	mock.ExpectCommit()
 
 	counts, err := ingest.IngestDeliveryEvents(context.Background(), ws, events)
 	require.NoError(t, err)

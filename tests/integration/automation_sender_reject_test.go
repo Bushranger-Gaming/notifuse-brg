@@ -301,10 +301,11 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 	assert.Equal(t, 1, day1Sends, "a bad-address bounce is suppressed, not retried")
 
 	// All three delays have decided by now; their logged passes say what they
-	// did. (Afterwards every journey reaches the day-2 step, whose marketing gate
-	// exits it on the bounce status the database's bounce trigger set on the
-	// message's list — for the sender-side and content rejections too: the
-	// trigger does not read the reason.)
+	// did. Afterwards every journey reaches the day-2 step. Its marketing gate reads
+	// the status the database's status function left on the message's list: a
+	// rejection that followed the sender or the content leaves it active (the writer
+	// says the bounce does not suppress), so the day-2 email goes out; a dead address
+	// bounces the list, is remembered in email_suppressions, and exits at the gate.
 	for _, email := range []string{senderRejected, badAddress, contentRejected} {
 		ca, err := factory.GetContactAutomation(workspace.ID, automationID, email)
 		require.NoError(t, err)
@@ -352,4 +353,31 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 			assert.Zero(t, contentRetryPasses)
 		}
 	}
+
+	// The end-to-end proof the pre-v53 trigger failed: the two players whose mail was
+	// rejected for who sent it or for its content are neither bounced on their list nor
+	// remembered as bounced, and they get the day-2 email; the dead address is bounced,
+	// remembered, and gets none.
+	day2Sent := func(email string) bool {
+		messages, err := factory.GetAutomationMessages(workspace.ID, automationID)
+		require.NoError(t, err)
+		for _, message := range messages {
+			if message.ContactEmail == email && message.TemplateID == template2.ID && !message.SentAt.IsZero() {
+				return true
+			}
+		}
+		return false
+	}
+	for _, email := range []string{senderRejected, contentRejected} {
+		testutil.WaitForCondition(t, func() bool { return day2Sent(email) }, 3*time.Minute,
+			fmt.Sprintf("waiting for the day-2 email of %s (not gated out by a bounced list)", email))
+		status, _, suppressed := ownListAndSuppression(t, factory, workspace.ID, list.ID, email)
+		assert.Equal(t, string(domain.ContactListStatusActive), status, "%s: the list is not bounced by a rejection of the sender or the content", email)
+		assert.False(t, suppressed, "%s: the address is not remembered as bounced", email)
+	}
+	status, cause, suppressed := ownListAndSuppression(t, factory, workspace.ID, list.ID, badAddress)
+	assert.Equal(t, string(domain.ContactListStatusBounced), status, "a dead address bounces the list")
+	assert.True(t, suppressed, "and is remembered in email_suppressions")
+	assert.Equal(t, "bounced", cause)
+	assert.False(t, day2Sent(badAddress), "and gets no day-2 email")
 }

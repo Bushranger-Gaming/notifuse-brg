@@ -596,6 +596,13 @@ func (r *MessageHistoryRepository) FindRecentMessagesSentToBatch(ctx context.Con
 // but only if the corresponding status timestamp is not already set. An unsubscribe is
 // not recorded on a message whose address an erasure redacted: it would fire the
 // message's email.unsubscribed events with the redacted address.
+//
+// A bounced update may carry BounceSuppresses, the writer's answer to whether the bounce
+// suppresses the contact. The database's status function reads it from the
+// transaction-local setting notifuse.bounce_suppresses, so the update runs in a
+// transaction that sets the setting just before it ('on', 'off', or empty for a writer with no
+// opinion, which the function reads as on) and the setting ends with the transaction. A
+// batch with no such answer runs exactly as it always did, with no transaction of its own.
 func (r *MessageHistoryRepository) SetStatusesIfNotSet(ctx context.Context, workspaceID string, updates []domain.MessageEventUpdate) error {
 	// codecov:ignore:start
 	ctx, span := tracing.StartServiceSpan(ctx, "MessageHistoryRepository", "SetStatusesIfNotSet")
@@ -619,63 +626,139 @@ func (r *MessageHistoryRepository) SetStatusesIfNotSet(ctx context.Context, work
 
 	// Group updates by status type for more efficient processing
 	messageEventGroups := make(map[domain.MessageEvent][]domain.MessageEventUpdate)
+	bounceHasSay := false
 	for _, update := range updates {
 		messageEventGroups[update.Event] = append(messageEventGroups[update.Event], update)
+		if update.Event == domain.MessageEventBounced && update.BounceSuppresses != nil {
+			bounceHasSay = true
+		}
 	}
 
 	now := time.Now().UTC()
 
+	// The bounce's setting lives as long as its transaction, so a batch that sets it runs
+	// in one: the updates of every status of the batch commit together.
+	var tx *sql.Tx
+	var execer statusUpdateExecer = workspaceDB
+	if bounceHasSay {
+		tx, err = workspaceDB.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("failed to begin the message status transaction: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		execer = tx
+	}
+
 	// Process each status group with a single query
 	for messageEvent, groupUpdates := range messageEventGroups {
-		// Determine which field to check and update based on status
-		var field string
-		switch messageEvent {
-		case domain.MessageEventDelivered:
-			field = "delivered_at"
-		case domain.MessageEventFailed:
-			field = "failed_at"
-		case domain.MessageEventOpened:
-			field = "opened_at"
-		case domain.MessageEventClicked:
-			field = "clicked_at"
-		case domain.MessageEventBounced:
-			field = "bounced_at"
-		case domain.MessageEventComplained:
-			field = "complained_at"
-		case domain.MessageEventUnsubscribed:
-			field = "unsubscribed_at"
-		default:
+		if messageEvent == domain.MessageEventBounced && tx != nil {
+			// One query for each answer, the setting set just before it.
+			for _, say := range []string{"on", "off", ""} {
+				var batch []domain.MessageEventUpdate
+				for _, update := range groupUpdates {
+					if bounceSay(update) == say {
+						batch = append(batch, update)
+					}
+				}
+				if len(batch) == 0 {
+					continue
+				}
+				if _, err := tx.ExecContext(ctx, `SELECT set_config('notifuse.bounce_suppresses', $1, true)`, say); err != nil {
+					return fmt.Errorf("failed to set the bounce suppression setting: %w", err)
+				}
+				if err := r.setStatusBatch(ctx, execer, messageEvent, batch, now); err != nil {
+					// codecov:ignore:start
+					tracing.MarkSpanError(ctx, err)
+					// codecov:ignore:end
+					return err
+				}
+			}
+			continue
+		}
+		if err := r.setStatusBatch(ctx, execer, messageEvent, groupUpdates, now); err != nil {
 			// codecov:ignore:start
-			tracing.MarkSpanError(ctx, fmt.Errorf("invalid status: %s", messageEvent))
+			tracing.MarkSpanError(ctx, err)
 			// codecov:ignore:end
-			return fmt.Errorf("invalid status: %s", messageEvent)
+			return err
 		}
+	}
 
-		// Build VALUES clause for batch update with explicit timestamp casting and status_info
-		valuesParts := make([]string, len(groupUpdates))
-		args := []interface{}{now}
-
-		for i, update := range groupUpdates {
-			valuesParts[i] = fmt.Sprintf("($%d, $%d::TIMESTAMP WITH TIME ZONE, $%d)", len(args)+1, len(args)+2, len(args)+3)
-			args = append(args, update.ID, update.Timestamp, update.StatusInfo)
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("failed to commit the message statuses: %w", err)
 		}
+	}
+	return nil
+}
 
-		valuesClause := strings.Join(valuesParts, ", ")
+// statusUpdateExecer is what setStatusBatch writes through: the workspace connection, or
+// the transaction a batch with a bounce suppression answer runs in.
+type statusUpdateExecer interface {
+	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+}
 
-		// A caller can reach a message whose address an erasure redacted: in a race, when
-		// the contact is erased after the caller read the message, such as while a
-		// provider's unsubscribe is handled; or with none, when the erased address becomes
-		// a contact again, back on the list, and unsubscribes with the link of an email sent
-		// before the erasure, where the opt-out is recorded on the new contact's row, or its
-		// bounce or complaint kept, and the email stays unmarked. Complaints, bounces and the
-		// other statuses are recorded on such a message as before.
-		redactedGuard := ""
-		if messageEvent == domain.MessageEventUnsubscribed {
-			args = append(args, redactedContactEmail)
-			redactedGuard = fmt.Sprintf(" AND message_history.contact_email <> $%d", len(args))
-		}
+// bounceSay is the value of the bounce suppression setting for an update: 'on' or 'off'
+// when its writer said, empty when it did not (the status function reads that as on).
+func bounceSay(update domain.MessageEventUpdate) string {
+	switch {
+	case update.BounceSuppresses == nil:
+		return ""
+	case *update.BounceSuppresses:
+		return "on"
+	default:
+		return "off"
+	}
+}
 
-		query := fmt.Sprintf(`
+// setStatusBatch writes one status of a batch with a single query: the timestamp and the
+// status_info of every update whose timestamp is not already set.
+func (r *MessageHistoryRepository) setStatusBatch(ctx context.Context, execer statusUpdateExecer, messageEvent domain.MessageEvent, groupUpdates []domain.MessageEventUpdate, now time.Time) error {
+	// Determine which field to check and update based on status
+	var field string
+	switch messageEvent {
+	case domain.MessageEventDelivered:
+		field = "delivered_at"
+	case domain.MessageEventFailed:
+		field = "failed_at"
+	case domain.MessageEventOpened:
+		field = "opened_at"
+	case domain.MessageEventClicked:
+		field = "clicked_at"
+	case domain.MessageEventBounced:
+		field = "bounced_at"
+	case domain.MessageEventComplained:
+		field = "complained_at"
+	case domain.MessageEventUnsubscribed:
+		field = "unsubscribed_at"
+	default:
+		return fmt.Errorf("invalid status: %s", messageEvent)
+	}
+
+	// Build VALUES clause for batch update with explicit timestamp casting and status_info
+	valuesParts := make([]string, len(groupUpdates))
+	args := []interface{}{now}
+
+	for i, update := range groupUpdates {
+		valuesParts[i] = fmt.Sprintf("($%d, $%d::TIMESTAMP WITH TIME ZONE, $%d)", len(args)+1, len(args)+2, len(args)+3)
+		args = append(args, update.ID, update.Timestamp, update.StatusInfo)
+	}
+
+	valuesClause := strings.Join(valuesParts, ", ")
+
+	// A caller can reach a message whose address an erasure redacted: in a race, when
+	// the contact is erased after the caller read the message, such as while a
+	// provider's unsubscribe is handled; or with none, when the erased address becomes
+	// a contact again, back on the list, and unsubscribes with the link of an email sent
+	// before the erasure, where the opt-out is recorded on the new contact's row, or its
+	// bounce or complaint kept, and the email stays unmarked. Complaints, bounces and the
+	// other statuses are recorded on such a message as before.
+	redactedGuard := ""
+	if messageEvent == domain.MessageEventUnsubscribed {
+		args = append(args, redactedContactEmail)
+		redactedGuard = fmt.Sprintf(" AND message_history.contact_email <> $%d", len(args))
+	}
+
+	query := fmt.Sprintf(`
 			UPDATE message_history 
 			SET %s = updates.timestamp, 
 				status_info = COALESCE(LEFT(updates.status_info, 255), message_history.status_info), 
@@ -683,15 +766,9 @@ func (r *MessageHistoryRepository) SetStatusesIfNotSet(ctx context.Context, work
 			FROM (VALUES %s) AS updates(id, timestamp, status_info)
 			WHERE message_history.id = updates.id AND %s IS NULL%s
 		`, field, valuesClause, field, redactedGuard)
-		_, err = workspaceDB.ExecContext(ctx, query, args...)
-		if err != nil {
-			// codecov:ignore:start
-			tracing.MarkSpanError(ctx, err)
-			// codecov:ignore:end
-			return fmt.Errorf("failed to batch update message statuses for status %s: %w", messageEvent, err)
-		}
+	if _, err := execer.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("failed to batch update message statuses for status %s: %w", messageEvent, err)
 	}
-
 	return nil
 }
 

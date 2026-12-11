@@ -31,18 +31,20 @@ import (
 // (day 1): the delay behind it routes the retry back to that step by node id
 // alone, so day 1 needs no path of its own — this test is the proof.
 //
-// What it cannot show is the automation's OWN list staying active: the
-// database's bounce trigger (apply_message_status_to_contact_lists) sets the
-// message's list to bounced whenever a message records a hard bounce, whatever
-// the reason says, and changing that is a migration. The test logs that status
-// instead of asserting it, and says so in the report.
+// The player's own list stays active and nothing is remembered in
+// email_suppressions (the v53 status function reads the writer's say), and the
+// flow's NEXT email is not gated out: the day-2 email goes out. Before v53 the
+// database's bounce trigger set the list to bounced for any hard bounce, and the
+// day-2 email was skipped.
 //
 // Run on Postgres 17 + Mailpit (the micasa test bed); also compile-checked with
 // `go vet -tags integration,licdev ./tests/integration/...`. On the round-5 code
 // it fails at the first wait: the content-rejected contact's day-1 template is
 // never retried (one send, not two). Past that point the witness-list assertion
 // guards the ingest: a hard bounce whose class does not suppress must not mark
-// the contact bounced on every list it is on.
+// the contact bounced on every list it is on. On the v52 tree (before the v53
+// status function) it fails at the day-2 wait: the player's own list was set to
+// bounced by the trigger and the email was skipped.
 func TestAutomationContentRejectRetry(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
@@ -340,27 +342,30 @@ func TestAutomationContentRejectRetry(t *testing.T) {
 	assert.Zero(t, holdPasses, "a content rejection never holds the journey")
 	assert.Equal(t, 1, advancingMarkedPasses, "the second content rejection advanced with the mark")
 
-	// No suppression of the contact: a content rejection judged the mail, not the
-	// address, so the contact stays active on every list but the one the rejected
-	// message was sent for. (That one the database's own bounce trigger still sets
-	// to bounced whenever a message records a hard bounce — see the report: making
-	// it class-aware needs a migration, which this change does not carry. So the
-	// day-2 email is gated out by that status and is not asserted here.)
-	listStatus := func(listID string) domain.ContactListStatus {
-		resp, err := client.GetContactListByIDs(workspace.ID, victim, listID)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode)
-		var body struct {
-			ContactList *domain.ContactList `json:"contact_list"`
+	// The end-to-end proof the pre-v53 trigger failed: a content rejection judged the mail,
+	// not the address, so the player's own list stays active and no email_suppressions row
+	// is written — and the NEXT email of the flow is not gated out by a bounced status: the
+	// day-2 email goes out.
+	testutil.WaitForCondition(t, func() bool {
+		messages, err := factory.GetAutomationMessages(workspace.ID, automationID)
+		if err != nil {
+			return false
 		}
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		require.NotNil(t, body.ContactList)
-		return body.ContactList.Status
-	}
-	assert.Equal(t, domain.ContactListStatusActive, listStatus(otherList.ID),
-		"a content rejection is not a bad address: the contact must not be marked bounced on its other lists")
-	t.Logf("status on the automation's own list after the rejections (set by the database bounce trigger): %s", listStatus(list.ID))
+		for _, message := range messages {
+			if message.ContactEmail == victim && message.TemplateID == template2.ID && !message.SentAt.IsZero() {
+				return true
+			}
+		}
+		return false
+	}, 3*time.Minute, "waiting for the day-2 email of the twice-content-rejected contact")
+
+	status, _, suppressed := ownListAndSuppression(t, factory, workspace.ID, list.ID, victim)
+	assert.Equal(t, string(domain.ContactListStatusActive), status,
+		"the player's own list is not bounced by a rejection that followed the mail's content")
+	assert.False(t, suppressed, "and the address is not remembered as bounced")
+	otherStatus, _, _ := ownListAndSuppression(t, factory, workspace.ID, otherList.ID, victim)
+	assert.Equal(t, string(domain.ContactListStatusActive), otherStatus,
+		"nor is the contact bounced on its other lists")
 }
 
 // TestAutomationContentRejectSingleSenderPool pins the content class's "never
@@ -606,4 +611,22 @@ func TestAutomationContentRejectSingleSenderPool(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, day1Sends, "there was no other sender: nothing was re-sent")
+
+	// The journey is not gated out afterwards: the player's list is active, nothing is
+	// remembered as bounced, and the day-2 email goes out.
+	testutil.WaitForCondition(t, func() bool {
+		sent, err := factory.GetAutomationMessages(workspace.ID, automationID)
+		if err != nil {
+			return false
+		}
+		for _, message := range sent {
+			if message.ContactEmail == victim && message.TemplateID == template2.ID && !message.SentAt.IsZero() {
+				return true
+			}
+		}
+		return false
+	}, 3*time.Minute, "waiting for the day-2 email of the content-rejected single-sender-pool contact")
+	status, _, suppressed := ownListAndSuppression(t, factory, workspace.ID, list.ID, victim)
+	assert.Equal(t, string(domain.ContactListStatusActive), status)
+	assert.False(t, suppressed)
 }

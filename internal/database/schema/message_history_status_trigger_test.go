@@ -64,7 +64,7 @@ func TestApplyMessageStatusToContactListsFunction_WritesNothingWithoutAList(t *t
 	assert.Less(t, guard, firstWrite)
 
 	complaint := strings.Index(body, "IF p_complained_at IS NOT NULL THEN")
-	bounce := strings.Index(body, "IF p_bounced_at IS NOT NULL THEN")
+	bounce := strings.Index(body, "IF p_bounced_at IS NOT NULL AND v_bounce_suppresses THEN")
 	require.NotEqual(t, -1, complaint)
 	require.NotEqual(t, -1, bounce)
 	assert.Less(t, complaint, bounce)
@@ -170,4 +170,72 @@ func TestTrackMessageHistoryChangesFunction_SetsTheListStatusBeforeTheTimeline(t
 	firstEntryOfTheUpdate := updateBranch + strings.Index(body[updateBranch:], "INSERT INTO contact_timeline")
 	assert.Less(t, updateBranch, step, "a send sets no status")
 	assert.Less(t, step, firstEntryOfTheUpdate)
+}
+
+// From 53 the writer says whether a hard bounce suppresses. The setting is read once, after
+// the no-list guard, and the bounce's branch (the list status AND the address memory) is
+// behind it; a complaint's is not. An absent or empty setting suppresses: the behaviour of
+// every writer that does not know about the setting.
+func TestApplyMessageStatusToContactListsFunction_ABounceReadsTheWritersSay(t *testing.T) {
+	body := normalizeIndent(ApplyMessageStatusToContactListsFunction())
+
+	assert.Contains(t, body, "v_bounce_suppresses := COALESCE(NULLIF(current_setting('notifuse.bounce_suppresses', true), ''), 'on') <> 'off';",
+		"missing_ok, and absent or empty means on")
+	assert.Equal(t, 1, strings.Count(body, "notifuse.bounce_suppresses"), "read in one place")
+
+	guard := strings.Index(body, "IF p_list_id IS NULL THEN\nRETURN;\nEND IF;")
+	read := strings.Index(body, "v_bounce_suppresses :=")
+	complaint := strings.Index(body, "IF p_complained_at IS NOT NULL THEN")
+	bounce := strings.Index(body, "IF p_bounced_at IS NOT NULL AND v_bounce_suppresses THEN")
+	require.NotEqual(t, -1, guard)
+	require.NotEqual(t, -1, read)
+	require.NotEqual(t, -1, bounce)
+	assert.Less(t, guard, read)
+	assert.Less(t, read, complaint)
+	assert.Equal(t, 1, strings.Count(body, "IF p_complained_at IS NOT NULL THEN"),
+		"a complaint's branch is not behind the setting")
+	assert.NotContains(t, body[complaint:bounce], "v_bounce_suppresses")
+}
+
+// A complaint and a bounce that suppresses are remembered by address, and the address is
+// written BEFORE the list row, the order contactLists.suppress takes: the other order would
+// let the two writers deadlock on an address and its list row.
+func TestApplyMessageStatusToContactListsFunction_RemembersTheAddressBeforeTheList(t *testing.T) {
+	body := normalizeIndent(ApplyMessageStatusToContactListsFunction())
+
+	complaintCall := "PERFORM record_email_suppression(p_email, 'complained', 'message_history', p_complained_at);"
+	bounceCall := "PERFORM record_email_suppression(p_email, 'bounced', 'message_history', p_bounced_at);"
+	require.Equal(t, 1, strings.Count(body, complaintCall))
+	require.Equal(t, 1, strings.Count(body, bounceCall))
+
+	firstComplaintWrite := strings.Index(body, "UPDATE contact_lists\nSET status = 'complained'")
+	firstBounceWrite := strings.Index(body, "UPDATE contact_lists\nSET status = 'bounced'")
+	require.NotEqual(t, -1, firstComplaintWrite)
+	require.NotEqual(t, -1, firstBounceWrite)
+	assert.Less(t, strings.Index(body, complaintCall), firstComplaintWrite)
+	assert.Less(t, strings.Index(body, bounceCall), firstBounceWrite)
+
+	// The bounce's address write is inside the bounce's branch: a bounce that does not
+	// suppress writes no row.
+	assert.Greater(t, strings.Index(body, bounceCall), strings.Index(body, "IF p_bounced_at IS NOT NULL AND v_bounce_suppresses THEN"))
+}
+
+// record_email_suppression() is the rule of contactListRepository.SuppressEmails'
+// upsertEmailSuppressionsQuery in SQL: the stronger cause (complained) is kept with the
+// source that reported it, first_seen only moves earlier, last_seen only later. The
+// integration test TestEmailSuppressionWritersAgree runs both on PostgreSQL.
+func TestRecordEmailSuppressionFunction_FollowsTheSuppressionRule(t *testing.T) {
+	body := normalizeIndent(RecordEmailSuppressionFunction())
+
+	assert.True(t, strings.HasPrefix(body, `CREATE OR REPLACE FUNCTION record_email_suppression(
+p_email VARCHAR, p_cause TEXT, p_source TEXT, p_seen_at TIMESTAMPTZ)
+RETURNS VOID AS $$`))
+	assert.True(t, strings.HasSuffix(body, "$$ LANGUAGE plpgsql;"))
+
+	assert.Contains(t, body, "VALUES (lower(p_email), p_cause, p_source, p_seen_at, p_seen_at)", "stored lower-cased, the table's key")
+	assert.Contains(t, body, "cause = CASE WHEN email_suppressions.cause = 'complained' OR EXCLUDED.cause = 'complained' THEN 'complained' ELSE 'bounced' END")
+	assert.Contains(t, body, "source = CASE WHEN EXCLUDED.cause = 'complained' AND email_suppressions.cause <> 'complained' THEN EXCLUDED.source ELSE email_suppressions.source END")
+	assert.Contains(t, body, "first_seen = LEAST(email_suppressions.first_seen, EXCLUDED.first_seen)")
+	assert.Contains(t, body, "last_seen = GREATEST(email_suppressions.last_seen, EXCLUDED.last_seen)")
+	assert.Contains(t, body, "p_email = 'DELETED_EMAIL'", "an erased contact's redacted address is no address")
 }

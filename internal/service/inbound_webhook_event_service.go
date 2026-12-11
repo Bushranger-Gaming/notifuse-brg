@@ -399,23 +399,26 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 					// Cut at a character: half of one is not UTF-8, which
 					// PostgreSQL refuses, and that fails the whole batch update.
 					reason = domain.TruncateUTF8(reason, 255)
-					updates = append(updates, domain.MessageEventUpdate{
-						ID:         *event.MessageID,
-						Event:      domain.MessageEventBounced,
-						Timestamp:  event.Timestamp,
-						StatusInfo: &reason,
-					})
 					// The reason the message now stores is the one the flow's
 					// classifier reads (this service's own ClassifyBounce, not the
-					// domain's provider-shape one above): a bounce that followed the
-					// sender or the mail's content — not the mailbox — does not
-					// suppress the contact on all its lists (the contact-wide
-					// MarkEmailsAsBounced below). The message is still marked bounced,
-					// so the delay behind its step judges it and answers with the
-					// retry. The message's own list is a different path: the
-					// database's bounce trigger sets it to bounced whenever a message
-					// records a hard bounce and does not read the reason.
-					if _, behaviour := ClassifyBounce(reason); !behaviour.Suppress {
+					// domain's provider-shape one above), and its class says whether
+					// the bounce suppresses: a bounce that followed the sender or the
+					// mail's content — not the mailbox — does not. The message is still
+					// marked bounced, so the delay behind its step judges it and answers
+					// with the retry; the update tells the database's status function
+					// (BounceSuppresses) whether to bounce the message's own list and
+					// remember the address, and the contact-wide MarkEmailsAsBounced
+					// below is skipped.
+					_, behaviour := ClassifyBounce(reason)
+					bounceSuppresses := behaviour.Suppress
+					updates = append(updates, domain.MessageEventUpdate{
+						ID:               *event.MessageID,
+						Event:            domain.MessageEventBounced,
+						Timestamp:        event.Timestamp,
+						StatusInfo:       &reason,
+						BounceSuppresses: &bounceSuppresses,
+					})
+					if !bounceSuppresses {
 						suppress = false
 						s.logger.WithField("workspace_id", workspaceID).
 							WithField("message_id", *event.MessageID).

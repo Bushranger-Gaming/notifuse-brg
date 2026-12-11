@@ -981,6 +981,14 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 			// back here judged that very bounce sender-side, so the mailbox is not
 			// the problem and the one retry goes out. An opt-out or a complaint
 			// stops everything, retry included.
+			//
+			// Since v53 the ingest tells the database that a bounce which followed
+			// the sender or the content does not suppress, so such a bounce no longer
+			// leaves the list bounced and this exception is rarely needed. It stays
+			// for the journeys already in flight when v53 lands — their lists were
+			// bounced by the old trigger, and they are exactly the players the retry
+			// exists for — and for a writer that records a bounce without saying
+			// whether it suppresses (the database then suppresses, as it always did).
 			if contactList.Status == domain.ContactListStatusBounced && senderRejectExclusion(params) != "" {
 				e.logger.WithFields(map[string]interface{}{
 					"workspace_id":  params.WorkspaceID,
