@@ -68,17 +68,19 @@ describe("AuditLogsSettings", () => {
     licence.licensed = true;
   });
 
-  it("shows the licence notice when audit logs are not licensed", () => {
+  // Audit logs have one home for reading, filtering, exporting and the "not licensed" notice:
+  // Logs, Audit logs. This page is only the owner's retention setting and a link to that home, so
+  // the notice is not said a second time here, licensed or not.
+  it("does not repeat the licence notice that lives under Logs, whatever the licence", () => {
     licence.licensed = false;
     renderSettings(true);
-    expect(
-      screen.getByText(/Audit logs require a Notifuse Enterprise licence/),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Audit logging is off/)).not.toBeInTheDocument();
   });
 
   it("hides the notice when licensed", () => {
     renderSettings(true);
-    expect(screen.queryByText(/require a Notifuse/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Audit logging is off/)).not.toBeInTheDocument();
   });
 
   it("links to the Logs page audit tab", () => {

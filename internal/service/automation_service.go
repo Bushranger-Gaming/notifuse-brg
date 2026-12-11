@@ -331,6 +331,16 @@ func (s *AutomationService) Update(ctx context.Context, workspaceID string, auto
 	// field the caller never meant to change.
 	automation.Status = existing.Status
 
+	// A live automation is held to what activation demands, on every save. A draft may be
+	// stored half-finished (an email step's recency setting with no field picked yet), which
+	// Activate then refuses; but an edit to one that is already running would put that same
+	// setting straight into the flow, and every email the step sends would fail on it.
+	if existing.Status == domain.AutomationStatusLive {
+		if err := automation.ValidateForActivation(); err != nil {
+			return fmt.Errorf("invalid automation: %w", err)
+		}
+	}
+
 	// Through the status predicate, so the status read a moment ago cannot be written back
 	// over a transition that has landed since. Without it, a Pause completing between the
 	// read above and this write is silently reverted to live — and the trigger it dropped is
@@ -555,8 +565,10 @@ func (s *AutomationService) Activate(ctx context.Context, workspaceID, automatio
 
 	// Validate what is stored before generating DDL from it. A row written before a
 	// validation rule existed can still be structurally unusable, and the generator
-	// dereferences the trigger config without checking.
-	if err := automation.Validate(); err != nil {
+	// dereferences the trigger config without checking. The activation-level check also
+	// refuses a draft saved half-configured: an email step's recency setting with no
+	// field picked yet would fail every email the step sends.
+	if err := automation.ValidateForActivation(); err != nil {
 		return domain.NewTriggerConditionError(fmt.Sprintf("cannot activate automation: %v", err))
 	}
 

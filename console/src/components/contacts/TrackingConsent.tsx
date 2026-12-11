@@ -163,7 +163,8 @@ export function TrackingConsentEditor({
   }
 
   const label = (
-    <span className="font-semibold text-slate-600">
+    // Muted and regular, like every other label in the drawer: the label is the quiet part.
+    <span className="text-gray-500">
       {t`Tracking consent`}
       {changedAt && (
         <Tooltip title={t`Last changed ${changedAt} from ${changedFrom}`} trigger={['hover', 'focus']}>

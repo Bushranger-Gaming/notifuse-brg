@@ -176,6 +176,46 @@ func TestWorkspaceService_UpdateWorkspace_Merge(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("the console block is stored with the update", func(t *testing.T) {
+		svc, deps := covWorkspaceService(gomock.NewController(t), nil, nil, nil)
+		deps.expectOwner(ctx, "ws1", "user-1")
+		deps.repo.EXPECT().GetByID(gomock.Any(), "ws1").
+			Return(existingWorkspaceForUpdate(), nil).Times(1)
+		deps.repo.EXPECT().Update(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+				require.NotNil(t, ws.Settings.Console)
+				assert.True(t, ws.Settings.Console.ShowBlog)
+				assert.False(t, ws.Settings.Console.ShowWebAnalytics)
+				assert.Equal(t, "https://wiki.example.com/help", ws.Settings.Console.HelpURL)
+				return nil
+			}).Times(1)
+
+		_, err := svc.UpdateWorkspace(ctx, "ws1", "Old Name", domain.WorkspaceSettings{
+			Timezone:        "UTC",
+			DefaultLanguage: "en",
+			Languages:       []string{"en"},
+			Console:         &domain.ConsoleSettings{ShowBlog: true, HelpURL: "https://wiki.example.com/help"},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("a bad console help link is refused before anything is stored", func(t *testing.T) {
+		svc, deps := covWorkspaceService(gomock.NewController(t), nil, nil, nil)
+		deps.expectOwner(ctx, "ws1", "user-1")
+		deps.repo.EXPECT().GetByID(gomock.Any(), "ws1").
+			Return(existingWorkspaceForUpdate(), nil).Times(1)
+		// No repo.Update expectation: validation runs first.
+
+		_, err := svc.UpdateWorkspace(ctx, "ws1", "Old Name", domain.WorkspaceSettings{
+			Timezone:        "UTC",
+			DefaultLanguage: "en",
+			Languages:       []string{"en"},
+			Console:         &domain.ConsoleSettings{HelpURL: "javascript:alert(1)"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "help URL must be an http or https address")
+	})
+
 	t.Run("a persist failure surfaces the repo error", func(t *testing.T) {
 		svc, deps := covWorkspaceService(gomock.NewController(t), nil, nil, nil)
 		deps.expectOwner(ctx, "ws1", "user-1")

@@ -491,9 +491,14 @@ type WorkspaceSettings struct {
 	// the automatic slowdown and the defaults of a new email integration. nil means they
 	// never saved it and the defaults apply; read it through EffectiveSendingRules. Written
 	// only through workspaces.updateSendingRules, so a workspaces.update never touches it.
-	SendingRules    *SendingRules `json:"sending_rules,omitempty"`
-	DefaultLanguage string        `json:"default_language"`
-	Languages       []string      `json:"languages"`
+	SendingRules *SendingRules `json:"sending_rules,omitempty"`
+	// Console is what the admin console shows for this workspace: which optional sections
+	// are listed and where Help leads. nil means the defaults, every optional section hidden.
+	// Written through workspaces.update (owners), and preserved across a partial update like
+	// the other owner-only settings.
+	Console         *ConsoleSettings `json:"console,omitempty"`
+	DefaultLanguage string           `json:"default_language"`
+	Languages       []string         `json:"languages"`
 
 	// decoded secret key, not stored in the database
 	SecretKey string `json:"-"`
@@ -611,6 +616,10 @@ func (ws *WorkspaceSettings) Validate(passphrase string) error {
 
 	if err := ws.WebAnalytics.Validate(); err != nil {
 		return fmt.Errorf("invalid web analytics settings: %w", err)
+	}
+
+	if err := ws.Console.Validate(); err != nil {
+		return fmt.Errorf("invalid console settings: %w", err)
 	}
 
 	return nil
@@ -1853,6 +1862,7 @@ var preservableWorkspaceSettingKeys = []string{
 	"email_tracking",
 	"custom_endpoint_url",
 	"audit_logs",
+	"console",
 }
 
 // UnmarshalJSON decodes the request and records which settings the body left out.
@@ -1926,6 +1936,7 @@ func (ws *WorkspaceSettings) PreserveOmitted(stored WorkspaceSettings) {
 	keep("email_tracking", func() { ws.EmailTracking = nil })
 	keep("custom_endpoint_url", func() { ws.CustomEndpointURL = stored.CustomEndpointURL })
 	keep("audit_logs", func() { ws.AuditLogs = stored.AuditLogs })
+	keep("console", func() { ws.Console = stored.Console })
 }
 
 func (r *UpdateWorkspaceRequest) Validate(passphrase string) error {

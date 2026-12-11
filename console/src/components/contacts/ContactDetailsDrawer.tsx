@@ -126,6 +126,9 @@ export function ContactDetailsDrawer({
   const queryClient = useQueryClient()
   const [statusModalVisible, setStatusModalVisible] = React.useState(false)
   const [subscribeModalVisible, setSubscribeModalVisible] = React.useState(false)
+  // A contact has more than twenty fields and most are empty. They stay out of the way, so the
+  // few that hold something are what the eye lands on, until asked for.
+  const [showEmptyFields, setShowEmptyFields] = React.useState(false)
   const [selectedList, setSelectedList] = React.useState<ContactListWithName | null>(null)
   const [statusForm] = Form.useForm()
   const [subscribeForm] = Form.useForm()
@@ -731,6 +734,11 @@ export function ContactDetailsDrawer({
     }
   ]
 
+  const isUnsetValue = (value: unknown) => value === null || value === undefined || value === ''
+  const emptyFieldCount =
+    editableFields.filter((field) => isUnsetValue(field.value)).length +
+    jsonFields.filter((field) => isUnsetValue(field.value)).length
+
   // Prepare contact lists with enhanced information
   const contactListsWithNames = contact?.contact_lists.map((list) => ({
     ...list,
@@ -922,6 +930,33 @@ export function ContactDetailsDrawer({
                 />
               ))}
 
+              {/* Read-only fields */}
+              {readOnlyFields.map((field) => (
+                <div
+                  key={field.key}
+                  className="py-2 px-4 grid grid-cols-2 text-xs gap-1 border-b border-dashed border-gray-300"
+                >
+                  <span className="text-gray-500">{field.label}</span>
+                  <span className="text-primary">{field.value || '—'}</span>
+                </div>
+              ))}
+
+              {emptyFieldCount > 0 && (
+                <div className="px-4 py-2">
+                  <Button
+                    type="link"
+                    size="small"
+                    className="!px-0"
+                    data-testid="toggle-empty-fields"
+                    onClick={() => setShowEmptyFields((shown) => !shown)}
+                  >
+                    {showEmptyFields ? t`Hide empty fields` : t`Show empty fields`}
+                  </Button>
+                </div>
+              )}
+
+              {showEmptyFields && (
+                <>
               {/* Labeled but unset custom fields (priority display) */}
               {editableFields
                 .filter((field) =>
@@ -965,17 +1000,6 @@ export function ContactDetailsDrawer({
                   onSave={handleFieldUpdate}
                   isLoading={isLoadingContact}
                 />
-              ))}
-
-              {/* Read-only fields */}
-              {readOnlyFields.map((field) => (
-                <div
-                  key={field.key}
-                  className="py-2 px-4 grid grid-cols-2 text-xs gap-1 border-b border-dashed border-gray-300"
-                >
-                  <span className="font-semibold text-slate-600">{field.label}</span>
-                  <span className="text-gray-500">{field.value || '—'}</span>
-                </div>
               ))}
 
               {/* Unset standard fields */}
@@ -1122,6 +1146,8 @@ export function ContactDetailsDrawer({
                   />
                 )
               })()}
+                </>
+              )}
             </div>
           </div>
 
