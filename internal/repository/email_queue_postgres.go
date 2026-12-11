@@ -857,17 +857,12 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	return entries, rows.Err()
 }
 
-// GetBySourceAndContact returns the source's queue rows addressed to one contact: what a
-// delay step asks about when it waits for the journey's emails to leave the queue. Served
-// by idx_email_queue_source, which the contact filter narrows. The payload is not read, so
-// only the row's own columns are populated.
-func (r *EmailQueueRepository) GetBySourceAndContact(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, contactEmail string) ([]*domain.EmailQueueEntry, error) {
-	db, err := r.getDB(ctx, workspaceID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get database connection: %w", err)
-	}
-
-	query := `
+// GetBySourceAndContactQuery is the statement GetBySourceAndContact runs. It is exported so that
+// the integration test can EXPLAIN exactly this text against a real Postgres and prove that
+// idx_email_queue_automation_contact (v51; partial on source_type = 'automation', over
+// source_id and contact_email) serves it: change the filter here and that test fails until the
+// index's predicate is changed with it.
+const GetBySourceAndContactQuery = `
 		SELECT id, status, priority, source_type, source_id, integration_id, provider_kind,
 		       contact_email, message_id, template_id, payload, attempts, max_attempts,
 		       last_error, next_retry_at, created_at, updated_at, processed_at
@@ -876,7 +871,21 @@ func (r *EmailQueueRepository) GetBySourceAndContact(ctx context.Context, worksp
 		ORDER BY created_at ASC
 	`
 
-	rows, err := db.QueryContext(ctx, query, sourceType, sourceID, contactEmail)
+// GetBySourceAndContact returns the source's queue rows addressed to one contact: what a
+// delay step asks about when it waits for the journey's emails to leave the queue. Served
+// by idx_email_queue_automation_contact (v51), which reaches the contact's rows of one
+// automation directly; before it, idx_email_queue_source ended at (source_type, source_id,
+// status), so the lookup read every queued row of the automation to find one contact's. The
+// planner only uses that partial index when it can prove source_type = 'automation' from the
+// parameter, which the driver's per-execution (custom) plan does. The payload is not read, so
+// only the row's own columns are populated.
+func (r *EmailQueueRepository) GetBySourceAndContact(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, contactEmail string) ([]*domain.EmailQueueEntry, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, GetBySourceAndContactQuery, sourceType, sourceID, contactEmail)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query by source and contact: %w", err)
 	}

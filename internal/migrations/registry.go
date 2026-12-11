@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"fmt"
 	"sort"
 	"sync"
 )
@@ -16,11 +17,19 @@ type MigrationRegistryImpl struct {
 	migrations map[float64]MajorMigrationInterface
 }
 
-// Register adds a migration to the registry
+// Register adds a migration to the registry. A version registered twice panics: the map would
+// otherwise keep only the last migration to register, and the other one would silently never
+// run. Two branches that each took the next free version number meet exactly here when they
+// merge, so the binary (and every test run, which initialises this package) refuses to start
+// instead of shipping one of the two migrations to nobody.
 func (r *MigrationRegistryImpl) Register(migration MajorMigrationInterface) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.migrations[migration.GetMajorVersion()] = migration
+	version := migration.GetMajorVersion()
+	if existing, taken := r.migrations[version]; taken {
+		panic(fmt.Sprintf("migrations: version %v is registered twice (%T and %T): take the next free version number", version, existing, migration))
+	}
+	r.migrations[version] = migration
 }
 
 // GetMigrations returns all registered migrations sorted by version
