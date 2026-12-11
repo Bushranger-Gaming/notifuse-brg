@@ -150,6 +150,9 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 				SenderDomain: domain.SenderDomain{
 					Domain:   name,
 					DailyCap: domain.SenderDomainSeedDailyCap,
+					// No record means no state was ever written: active, like the
+					// column's default and every record of a pre-state era.
+					State: domain.SenderDomainStateActive,
 				},
 				Integrations: []domain.SenderDomainUse{{
 					IntegrationID:   integration.ID,
@@ -224,7 +227,7 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 		return nil, domain.NewPermissionError(
 			senderDomainResource,
 			senderDomainPermission,
-			"The blocklist verdicts and vendor info of a sender domain are written by the domain check and the sync, not from the console",
+			"The blocklist verdicts and vendor info of a sender domain are written by the domain check and the sync, not from the console, and the gate and blocklist hold states are written by the controllers",
 		)
 	}
 
@@ -280,6 +283,10 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		"blocklist_since":      record.BlocklistSince,
 		"blocklist_checked_at": record.BlocklistCheckedAt,
 		"vendor_info":          vendorInfo,
+		"state":                record.State,
+		"state_reason":         record.StateReason,
+		"state_since":          record.StateSince,
+		"state_by":             record.StateBy,
 		"updated_by":           record.UpdatedBy,
 	}
 }

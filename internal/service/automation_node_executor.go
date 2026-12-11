@@ -630,6 +630,13 @@ type EmailNodeExecutor struct {
 	apiEndpoint     string
 	logger          logger.Logger
 
+	// senderDomainRepo is optional; when set, the pool pick asks each sender's domain the one
+	// eligibility question (poolSenderEligibility, domain.CheckSenderEligibility) before it
+	// picks: a held domain's senders are never picked, and a domain over its day cap's
+	// senders are left for a round that can send them. Without it the pick is what it always
+	// was. Injected via SetSenderDomainRepo, the same way the queue worker's is.
+	senderDomainRepo domain.SenderDomainRepository
+
 	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
 	// once per automation, template and sender instead of once per contact
 	blockedSenderWarned logger.Once
@@ -637,6 +644,12 @@ type EmailNodeExecutor struct {
 	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool; the
 	// zero value uses math/rand
 	randIntn func(n int) int
+}
+
+// SetSenderDomainRepo injects the sender domain repository whose states and caps the pool
+// pick asks. Without it the pick sends as it always did.
+func (e *EmailNodeExecutor) SetSenderDomainRepo(repo domain.SenderDomainRepository) {
+	e.senderDomainRepo = repo
 }
 
 // senderPoolPickKey is the key, in the context of a contact's journey, under which the sender a
@@ -667,13 +680,20 @@ func senderPoolPickKey(nodeID string) string {
 // sending domain, so the pick prefers a sender on a DIFFERENT sender domain than the rejected one
 // when the pool has one, and falls back to any other sender when it does not.
 //
+// A sender whose domain cannot send now — it is held, whoever holds it, or its day cap is spent
+// (domain.CheckSenderEligibility, read once for the pick by poolSenderEligibility) — is skipped
+// like one that cannot send marketing email, and the weights of the others carry on. A pool left
+// with no sender that may send answers wait instead of falling back to the template's sender: the
+// template's sender can sit on the same held domain the pool was held for, so it is no answer.
+// The caller then holds the journey for a later re-check, which never fails it.
+//
 // A step whose email could not be queued is tried again, up to three times, and each try would take
 // another turn. So the turn is taken once for each contact's journey and step: the sender it picked is
 // kept in the journey's context, which the executor stores whether the step succeeds or fails, and a
 // try that finds it there, with that sender still live in the pool, sends with it and takes no turn.
 // The email's queueing clears it (forgetPoolPick). Only the journey of a contact whose step never
 // succeeds, or a crash between the pick and the store, loses a turn, which is one turn of the sequence.
-func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool, excludeAddress string, preferOtherDomain bool) (senderID string, starved bool, err error) {
+func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool, excludeAddress string, preferOtherDomain bool) (senderID string, wait string, err error) {
 	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID
 	fields := func(extra map[string]interface{}) map[string]interface{} {
 		extra["workspace_id"] = params.WorkspaceID
@@ -695,9 +715,25 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		}
 		limited = pool
 	}
-	usable := func(senderID string) bool {
+	// The one eligibility question of each sender of the pool — may its domain send now,
+	// and how many today — read once for the pick (poolSenderEligibility). A sender the
+	// answer does not know is eligible: its domain has no record, or its answer could not
+	// be read, which the helper says its own way. The pick's usability below asks it
+	// after the route.
+	eligibility := e.poolSenderEligibility(ctx, params, emailProvider, integrationID, router, limited)
+	routeUsable := func(senderID string) bool {
 		route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
 		return routeErr == nil && !route.Blocked && (excludeAddress == "" || !sameAddress(route.Sender.Email, excludeAddress))
+	}
+	usable := func(senderID string) bool {
+		if !routeUsable(senderID) {
+			return false
+		}
+		answer, known := eligibility[senderID]
+		if known && !answer.Eligible {
+			return false
+		}
+		return true
 	}
 	resolved := domain.ResolveSenderPool(limited, usable)
 	if preferOtherDomain && excludeAddress != "" && resolved.LiveCount() > 0 {
@@ -721,6 +757,16 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	// warning would say marketing email where the truth is a rejection.
 	if excludeAddress == "" {
 		for _, senderID := range resolved.Skipped() {
+			// A sender skipped for its domain — held, or over its day cap — is said
+			// differently from one that cannot send marketing email: the pool carrying
+			// on around a held domain is the point of the hold, not a misconfiguration.
+			if answer, known := eligibility[senderID]; known && !answer.Eligible {
+				if e.blockedSenderWarned.First(key + "/pool-domain-not-eligible/" + senderID) {
+					e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID, "reason": answer.Reason})).
+						Warn("Sender of the sender pool cannot send now, its domain is held or over its day cap; skipping it and sharing its volume among the others")
+				}
+				continue
+			}
 			if e.blockedSenderWarned.First(key + "/pool-skipped/" + senderID) {
 				e.logger.WithFields(fields(map[string]interface{}{"sender_id": senderID})).
 					Warn("Sender of the sender pool cannot send marketing email, skipping it and sharing its volume among the others")
@@ -733,19 +779,31 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 			// template's sender is no answer to a sender-side rejection, so the
 			// journey is held instead. Not warned once-per-step like the empty pool:
 			// this is one journey's retry, not a configuration everyone hits.
-			return "", true, nil
+			return "", "sender_reject_no_other_sender", nil
+		}
+		// The senders that could serve marketing mail, held back only because their
+		// domains cannot send now: every domain of the pool is held or over its day
+		// cap, and the template's sender is no answer either — it can sit on the very
+		// domain the hold is on. The step waits and looks again later, said once per
+		// automation and step, and the caller holds the journey rather than fails it.
+		if domain.ResolveSenderPool(limited, routeUsable).LiveCount() > 0 {
+			if e.blockedSenderWarned.First(key + "/pool-not-eligible") {
+				e.logger.WithFields(fields(map[string]interface{}{})).
+					Warn("No sender of the sender pool may send now, every domain is held or over its day cap; the step waits and looks again later")
+			}
+			return "", "sender_domain_not_eligible", nil
 		}
 		if e.blockedSenderWarned.First(key + "/pool-empty") {
 			e.logger.WithFields(fields(map[string]interface{}{})).
 				Warn("No sender of the sender pool can send marketing email, sending with the template's sender")
 		}
-		return "", false, nil
+		return "", "", nil
 	}
 
 	pickKey := senderPoolPickKey(params.Node.ID)
 	if params.Contact != nil {
 		if prior, ok := params.Contact.Context[pickKey].(string); ok && resolved.Has(prior) {
-			return prior, false, nil
+			return prior, "", nil
 		}
 	}
 
@@ -766,7 +824,7 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		return e.emailQueueRepo.AdvanceSenderPoolPosition(ctx, params.WorkspaceID, scope, 1)
 	}, intn)
 	if chooseErr != nil {
-		return "", false, fmt.Errorf("failed to pick the sender of the sender pool: %w", chooseErr)
+		return "", "", fmt.Errorf("failed to pick the sender of the sender pool: %w", chooseErr)
 	}
 	if tookTurn && params.Contact != nil {
 		if params.Contact.Context == nil {
@@ -774,7 +832,102 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		}
 		params.Contact.Context[pickKey] = picked
 	}
-	return picked, false, nil
+	return picked, "", nil
+}
+
+// poolSenderEligibility answers the one eligibility question (domain.CheckSenderEligibility)
+// of every sender of the pool: may its domain send now, and how many today. It is asked once
+// per pick, before the pool's own usability, so that a held domain's senders are never picked
+// and a domain over its day cap's senders are left for a round that can send them — the pick
+// is the sending side of the same answer the queue worker asks before the provider call, so a
+// hold stops both at once. A sender absent from the answer is eligible: its domain has no
+// record (it sends as it always did), or its route could not be resolved, which the pick
+// answers its own way below.
+//
+// The day's sends are read with the repository's SendTimesSince, the same reading the
+// destination throttle is seeded from after a restart: one row per campaign message by the
+// domain of its From address, across every integration the domain sends from. The cap itself
+// is enforced where it always was, by the throttle's domain bucket (v52); this answer only
+// chooses, it never counts twice.
+//
+// A read that fails is not a hold: the caps and states are a limit on top of the send, not a
+// safety check that must fail closed, and the worker asks the state again before the provider
+// is called. The failure is said once for the automation and step, and the pick carries on
+// holding no sender back.
+func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool) map[string]domain.SenderEligibility {
+	answer := map[string]domain.SenderEligibility{}
+	if e.senderDomainRepo == nil {
+		return answer
+	}
+
+	// The domain each sender of the pool sends from, by its route — the same reading the
+	// worker counts a row's send under (domain.SenderDomainOfEmail of the sender's address).
+	owned := make(map[string]string, len(pool.Senders))
+	domains := make(map[string]struct{}, len(pool.Senders))
+	for i := range pool.Senders {
+		route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, pool.Senders[i].SenderID, "")
+		if routeErr != nil || route.Blocked {
+			continue
+		}
+		if name := domain.SenderDomainOfEmail(route.Sender.Email); name != "" {
+			owned[pool.Senders[i].SenderID] = name
+			domains[name] = struct{}{}
+		}
+	}
+	if len(domains) == 0 {
+		return answer
+	}
+
+	records, err := e.senderDomainRepo.List(ctx, params.WorkspaceID)
+	if err != nil {
+		e.logger.WithFields(map[string]interface{}{
+			"workspace_id":  params.WorkspaceID,
+			"automation_id": params.Automation.ID,
+			"node_id":        params.Node.ID,
+			"error":          err.Error(),
+		}).Warn("Failed to read the sender domains of the pool; this pick holds no sender back")
+		return answer
+	}
+	byDomain := make(map[string]*domain.SenderDomain, len(domains))
+	for i := range records {
+		if _, ok := domains[records[i].Domain]; ok {
+			record := records[i]
+			byDomain[record.Domain] = &record
+		}
+	}
+	// Only the domains with a record are asked their day: a domain without one sends as
+	// it always did, and there is no cap to read against.
+	capped := make([]string, 0, len(byDomain))
+	for name := range byDomain {
+		capped = append(capped, name)
+	}
+	sends, err := e.senderDomainRepo.SendTimesSince(ctx, params.WorkspaceID, capped, time.Now().Add(-domain.SenderDomainCapWindow))
+	if err != nil {
+		// The states were read, so a held domain still holds its senders out of the pick;
+		// only the day's sends are unknown, so no domain is held back by its cap.
+		e.logger.WithFields(map[string]interface{}{
+			"workspace_id":  params.WorkspaceID,
+			"automation_id": params.Automation.ID,
+			"node_id":        params.Node.ID,
+			"error":          err.Error(),
+		}).Warn("Failed to read the day's sends of the pool's domains; this pick holds no capped sender back")
+		sends = nil
+	}
+
+	// The send's context, which today says only which campaign asked. The planned scope
+	// and role rules (a domain that stops taking new contacts, a COLD campaign that may
+	// contact new addresses) read NewAddress — whether the workspace has ever delivered
+	// to this recipient — and the campaign's own settings here; v54 answers for every
+	// send the same, and the extension points are named in domain.SenderSendContext.
+	ctxt := domain.SenderSendContext{
+		Campaign: domain.CampaignRef{Kind: domain.CampaignKindAutomation, ID: params.Automation.ID},
+	}
+	for senderID, name := range owned {
+		if record := byDomain[name]; record != nil {
+			answer[senderID] = domain.CheckSenderEligibility(record, len(sends[name]), ctxt)
+		}
+	}
+	return answer
 }
 
 // poolForRecipientGroup narrows a sender pool to the entries that may serve a recipient's
@@ -1123,12 +1276,12 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		// the same output field — while a content retry never holds and moves on
 		// (below).
 		exclude := senderRejectExclusion(params)
-		var starved bool
-		nodeSenderID, starved, err = e.pickPoolSender(ctx, params, emailProvider, integrationID, workspace, config.SenderPool, exclude, senderRejectContentRetry(params))
+		var wait string
+		nodeSenderID, wait, err = e.pickPoolSender(ctx, params, emailProvider, integrationID, workspace, config.SenderPool, exclude, senderRejectContentRetry(params))
 		if err != nil {
 			return nil, err
 		}
-		if starved && senderRejectContentRetry(params) {
+		if wait == "sender_reject_no_other_sender" && senderRejectContentRetry(params) {
 			// A content rejection never holds the journey. The pool has no sender
 			// left to retry from (the one that was rejected is the only usable one, or
 			// the others cannot send marketing email), so the one retry is spent
@@ -1159,9 +1312,15 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 				Output:     buildNodeOutput(domain.NodeTypeEmail, output),
 			}, nil
 		}
-		if starved {
+		if wait != "" {
+			// The step waits and looks again later, whichever word stopped it: every
+			// sender it could send with is the rejected one (a sender-reject retry with
+			// no other sender) or its domain cannot send now (held, or over its day cap).
+			// The journey is held, never failed, and its re-check uses the delay's own
+			// backoff; an hourly look that finds the step held exactly as it left it is
+			// not written to the history again.
 			self := params.Node.ID
-			recheckAt := time.Now().UTC().Add(time.Hour)
+			recheckAt := time.Now().UTC().Add(sendRecheckIntervalAfter(time.Hour))
 			return &NodeExecutionResult{
 				NextNodeID:  &self,
 				ScheduledAt: &recheckAt,
@@ -1170,7 +1329,7 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 				Output: buildNodeOutput(domain.NodeTypeEmail, map[string]interface{}{
 					"template_id": config.TemplateID,
 					"skipped":     true,
-					"skip_reason": "sender_reject_no_other_sender",
+					"skip_reason": wait,
 				}),
 			}, nil
 		}

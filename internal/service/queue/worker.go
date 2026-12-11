@@ -526,12 +526,16 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// of the integration's own, not a safety check that must fail closed.
 	domainCaps := w.senderDomainCaps(workspace)
 
+	// The records themselves — the state each domain is in — read once a round the same
+	// way, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState).
+	domainRecords := w.senderDomainRecords(workspace)
+
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
 		lanes.Add(1)
 		go func(integration *domain.Integration) {
 			defer lanes.Done()
-			w.processLane(workspace, integration, domainCaps)
+			w.processLane(workspace, integration, domainCaps, domainRecords)
 		}(integration)
 	}
 
@@ -593,12 +597,38 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[str
 	return caps
 }
 
+// senderDomainRecords reads the workspace's sender domain records, or nil. The records feed
+// two asks of the one eligibility function this round: the lane leaves the held domains'
+// rows out of its fetch, and each row's send asks the state of its sender's domain one
+// last time before the provider is called. A read that fails enforces nothing and says so,
+// exactly as the caps' read does.
+func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) map[string]domain.SenderDomain {
+	if w.senderDomainRepo == nil {
+		return nil
+	}
+	records, err := w.senderDomainRepo.List(w.ctx, workspace.ID)
+	if err != nil {
+		if w.ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
+				"workspace_id": workspace.ID,
+				"error":        err.Error(),
+			}).Error("Failed to read the sender domain records: this round enforces no state")
+		}
+		return nil
+	}
+	byDomain := make(map[string]domain.SenderDomain, len(records))
+	for _, record := range records {
+		byDomain[record.Domain] = record
+	}
+	return byDomain
+}
+
 // processLane sends one round of an integration's queue. It returns at once when the
 // integration's next token falls after the round, then asks the circuit breaker,
 // fetches what the integration's rate allows in a round, and dispatches the rows in
 // order, at most K at a time and each when its token falls due, until the next
 // token falls after the round's deadline. It returns once every send it started is done.
-func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int) {
+func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int, domainRecords map[string]domain.SenderDomain) {
 	ratePerMinute := integrationRate(integration)
 	// A lane whose next token falls after this round would fetch only to send nothing.
 	// Checked before Allow, so that no probe is taken for a round that cannot send it.
@@ -625,6 +655,16 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		// way: their rows are the oldest in the queue and none of them goes until the day
 		// slides, so left in they would fill every batch and starve the other domains.
 		fullDomains = w.destThrottle.BlockedDomains(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
+	}
+	// The sender domains held by their state — a person, the warm-up gate, a blocklist
+	// listing — are left out of the fetch the same way a spent domain's are: their rows
+	// can never go while the hold is on, and fetched they would be claimed and released
+	// again every round. They stay pending as they are, due, until the domain is
+	// released; the pre-send check below catches a hold that lands after this snapshot.
+	for name, record := range domainRecords {
+		if record.SenderDomainHeld() {
+			fullDomains = append(fullDomains, name)
+		}
 	}
 
 	ticket, allowed := w.circuitBreaker.Allow(integration.ID)
@@ -795,7 +835,7 @@ passes:
 					}
 					return
 				}
-				if opened := w.processReservedEntry(workspace, integration, entry, probe, slot.Generation, destSlot); opened != nil {
+				if opened := w.processReservedEntry(workspace, integration, entry, domainRecords, probe, slot.Generation, destSlot); opened != nil {
 					openedMu.Lock()
 					if openedErr == nil {
 						openedErr = opened
@@ -1009,7 +1049,7 @@ func (w *EmailQueueWorker) SetEmailSuppressionRepo(repo domain.EmailSuppressionR
 // reserved in. It returns the classified error when this send's failure opened the
 // circuit, for the lane to act on once its sends are done.
 func (w *EmailQueueWorker) processEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64) *emailerror.ClassifiedError {
-	return w.processReservedEntry(workspace, integration, entry, probe, generation, DestinationSlot{})
+	return w.processReservedEntry(workspace, integration, entry, nil, probe, generation, DestinationSlot{})
 }
 
 // processReservedEntry is processEntry for a row that holds a place in the integration's
@@ -1018,7 +1058,10 @@ func (w *EmailQueueWorker) processEntry(workspace *domain.Workspace, integration
 // that, an outage that opens the circuit mid-round would use up the window's places on
 // emails that never left. A row that is sent moves its place to the moment it is handed to
 // the provider, which is what the window counts. The zero slot holds nothing.
-func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64, place DestinationSlot) *emailerror.ClassifiedError {
+// records is the round's snapshot of the workspace's sender domain records
+// (senderDomainRecords), which the sender state check below asks; nil skips the check,
+// which a round whose records could not be read does.
+func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, records map[string]domain.SenderDomain, probe *Ticket, generation uint64, place DestinationSlot) *emailerror.ClassifiedError {
 	reachedProvider := false
 	claimed := false
 	// marked says the message's history row was written as sent before the provider was called
@@ -1207,6 +1250,17 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		return nil
 	}
 
+	// The sender state, asked one last time before the provider call. This row can have
+	// waited hours behind rate limits since it was queued, and its sender's domain can
+	// have been held — or its day spent — in that time; a hold must stop the mail that is
+	// already in the queue, not only the mail the pool would have queued. The same
+	// question the pool pick asked (domain.CheckSenderEligibility), read from the
+	// round's snapshot: a hold that lands after it goes out with this round's rows and
+	// is caught by the next.
+	if !w.checkSenderDomainState(workspace, integration, entry, records) {
+		return nil
+	}
+
 	// Send the email. The place in the destination window is dated from here, not from when
 	// it was taken: everything above waits on the database, and a window that counted from
 	// the earlier time would let the next email to the group follow this one too soon. The
@@ -1364,6 +1418,66 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		w.onEmailSent(workspace.ID, entry.SourceType, entry.SourceID, entry.MessageID)
 	}
 	return nil
+}
+
+// checkSenderDomainState is the queue worker's ask of the one eligibility question
+// (domain.CheckSenderEligibility) — the same question the pool pick asked before the row
+// was queued: may this row's sender's domain send now, and how many today. A row that
+// cannot is not sent: it is released with the queue's retry delay and its attempt
+// returned, never failed and never counted against the provider, so it goes out the
+// moment the domain can send again. The day's sends are read from the throttle's own
+// domain bucket (DomainSentToday) — the same bucket that enforces the cap, never a second
+// count — and a row with no From domain, or whose domain has no record, sends as it
+// always did.
+func (w *EmailQueueWorker) checkSenderDomainState(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, records map[string]domain.SenderDomain) bool {
+	if records == nil {
+		return true
+	}
+	name := entrySenderDomain(&integration.EmailProvider, entry)
+	if name == "" {
+		return true
+	}
+	record, known := records[name]
+	if !known {
+		return true
+	}
+	answer := domain.CheckSenderEligibility(&record, w.destThrottle.DomainSentToday(workspace.ID, name),
+		domain.SenderSendContext{
+			// NewAddress is not known here today (whether the workspace has ever
+			// delivered to this recipient), which the planned scope and role rules
+			// read; v54 answers for every send the same.
+			Campaign: domain.CampaignRef{Kind: campaignKindOf(entry.SourceType), ID: entry.SourceID},
+		})
+	if answer.Eligible {
+		return true
+	}
+	// One line an hour for each domain an integration's sends are being held back by: a
+	// domain held across a whole campaign's queue would otherwise say it once a row.
+	if w.onceAnHour(&w.refusalMu, w.refusalLogged, workspace.ID+"/"+integration.ID+"/"+name) {
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":      entry.ID,
+			"message_id":    entry.MessageID,
+			"source_type":   entry.SourceType,
+			"workspace_id":  workspace.ID,
+			"sender_domain": name,
+			"reason":        answer.Reason,
+		}).Info("Not sending a queued email: its sender domain cannot send now, released for retry")
+	}
+	w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+		"claim released: the sender domain cannot send now: "+answer.Reason,
+		// The delay a failed send of this attempt gets: the row's attempts, this claim's included.
+		domain.CalculateNextRetryTime(entry.Attempts+1))
+	return false
+}
+
+// campaignKindOf names the campaign kind a queued row's source is: a broadcast or an
+// automation flow, which the eligibility question's context carries for the campaign-side
+// rules that read it (domain.SenderSendContext).
+func campaignKindOf(sourceType domain.EmailQueueSourceType) string {
+	if sourceType == domain.EmailQueueSourceBroadcast {
+		return domain.CampaignKindBroadcast
+	}
+	return domain.CampaignKindAutomation
 }
 
 // rebindToSenderOwner moves a claimed row whose From, or chosen sender, is no longer a sender of

@@ -1455,6 +1455,10 @@ func (a *App) InitServices() error {
 		a.emailQueueRepo,
 		a.contactTimelineRepo,
 		a.messageHistoryRepo,
+		// The email steps of the automations pick their pools' senders against the
+		// sender domains' state and caps (the queue worker's own repository, so a hold
+		// stops the mail both would send).
+		a.senderDomainRepo,
 		a.logger,
 		a.config.APIEndpoint,
 		// Webhook nodes post to a URL whoever holds automations:write typed, so they

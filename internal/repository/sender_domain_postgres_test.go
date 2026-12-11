@@ -34,18 +34,19 @@ func setupSenderDomainRepo(t *testing.T) (*SenderDomainRepository, sqlmock.Sqlmo
 var senderDomainTestColumns = []string{
 	"domain", "daily_cap", "warmup_day", "warmup_status", "warmup_gates_enabled", "warmup_hold",
 	"warmup_start_date", "last_reason", "blocklist_status", "blocklist_since", "blocklist_checked_at",
-	"vendor_info", "updated_at", "updated_by",
+	"vendor_info", "state", "state_reason", "state_since", "state_by", "updated_at", "updated_by",
 }
 
 func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	earlier := now.Add(-time.Hour)
 
 	t.Run("a seeded row reads with every warm-up and blocklist field empty", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectQuery(`SELECT domain, daily_cap.+FROM sender_domains ORDER BY domain`).
 			WillReturnRows(sqlmock.NewRows(senderDomainTestColumns).
-				AddRow("mail.example.com", 480, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, now, "migration"))
+				AddRow("mail.example.com", 480, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, "active", nil, nil, "", now, "migration"))
 
 		records, err := repo.List(ctx, "ws-1")
 
@@ -57,6 +58,9 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 		assert.Nil(t, records[0].WarmupStatus)
 		assert.Nil(t, records[0].BlocklistStatus)
 		assert.Empty(t, records[0].VendorInfo)
+		assert.Equal(t, "active", records[0].State, "the column's default, read back")
+		assert.Nil(t, records[0].StateReason)
+		assert.Nil(t, records[0].StateSince)
 		assert.Equal(t, "migration", records[0].UpdatedBy)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -66,7 +70,7 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 		mock.ExpectQuery(`FROM sender_domains WHERE domain = \$1`).WithArgs("mail.example.com").
 			WillReturnRows(sqlmock.NewRows(senderDomainTestColumns).
 				AddRow("mail.example.com", 976, 5, "warming", true, false, now, "clean day", "listed", now, now,
-					[]byte(`{"daily_limit":2000}`), now, "apikey-1"))
+					[]byte(`{"daily_limit":2000}`), "held_manual", "Bird refusing logins, 11 Dec", earlier, "user-7", now, "apikey-1"))
 
 		record, err := repo.Get(ctx, "ws-1", "mail.example.com")
 
@@ -80,6 +84,12 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 		assert.False(t, *record.WarmupHold)
 		assert.Equal(t, "listed", *record.BlocklistStatus)
 		assert.JSONEq(t, `{"daily_limit":2000}`, string(record.VendorInfo))
+		assert.Equal(t, "held_manual", record.State)
+		require.NotNil(t, record.StateReason)
+		assert.Equal(t, "Bird refusing logins, 11 Dec", *record.StateReason)
+		require.NotNil(t, record.StateSince)
+		assert.Equal(t, earlier, *record.StateSince)
+		assert.Equal(t, "user-7", record.StateBy)
 	})
 
 	t.Run("a domain with no row is nil, not an error", func(t *testing.T) {
@@ -120,7 +130,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	held := func(cap int) *sqlmock.Rows {
 		day, status := 4, "warming"
 		return sqlmock.NewRows(senderDomainTestColumns).
-			AddRow("mail.example.com", cap, day, status, true, false, earlier, "clean day", nil, nil, nil, nil, earlier, "controller")
+			AddRow("mail.example.com", cap, day, status, true, false, earlier, "clean day", nil, nil, nil, nil, "active", nil, nil, "", earlier, "controller")
 	}
 
 	t.Run("names only the request's fields, under a lock taken first, and commits once", func(t *testing.T) {
@@ -150,9 +160,13 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
 		mock.ExpectQuery(`UPDATE sender_domains SET daily_cap = \$2, warmup_day = \$3, warmup_status = \$4, warmup_gates_enabled = \$5, warmup_hold = \$6, `+
-			`warmup_start_date = \$7, last_reason = \$8, blocklist_status = \$9, blocklist_since = \$10, blocklist_checked_at = \$11, vendor_info = \$12, `+
-			`updated_at = \$13, updated_by = \$14 WHERE domain = \$1 RETURNING`).
-			WithArgs("mail.example.com", 976, 5, "held", false, true, earlier, "bounce rate 3%", "listed", earlier, now, []byte(`{"a":1}`), now, "key-1").
+			`warmup_start_date = \$7, last_reason = \$8, blocklist_status = \$9, blocklist_since = \$10, blocklist_checked_at = \$11, `+
+			`state = \$12, state_reason = \$13, state_since = \$14, state_by = \$15, vendor_info = \$16, `+
+			`updated_at = \$17, updated_by = \$18 WHERE domain = \$1 RETURNING`).
+			WithArgs("mail.example.com", 976, 5, "held", false, true, earlier, "bounce rate 3%", "listed", earlier, now,
+				// The verdict names the state of its own hold even when the request names
+				// one too: a listed domain does not send, whoever held it before.
+				"held_blocklist", "Bird refusing logins", now, "key-1", []byte(`{"a":1}`), now, "key-1").
 			WillReturnRows(held(976))
 		mock.ExpectCommit()
 
@@ -162,6 +176,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 			WarmupGatesEnabled: boolPtr(false), WarmupHold: boolPtr(true), WarmupStartDate: &earlier,
 			LastReason: strPtr("  bounce rate 3% "), BlocklistStatus: strPtr("listed"),
 			BlocklistSince: &earlier, BlocklistCheckedAt: &now, VendorInfo: json.RawMessage(`{"a":1}`),
+			State: strPtr("held_manual"), StateReason: strPtr(" Bird refusing logins "),
 		}, now, "key-1")
 
 		require.NoError(t, err)

@@ -28,7 +28,8 @@ func NewSenderDomainRepository(workspaceRepo domain.WorkspaceRepository) *Sender
 // senderDomainColumns is every column of sender_domains, in the order the scans read them.
 const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmup_gates_enabled,
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
-	blocklist_checked_at, vendor_info, updated_at, updated_by`
+	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
+	updated_at, updated_by`
 
 func scanSenderDomain(scanner interface {
 	Scan(dest ...interface{}) error
@@ -50,11 +51,20 @@ func scanSenderDomain(scanner interface {
 		&record.BlocklistSince,
 		&record.BlocklistCheckedAt,
 		&vendorInfo,
+		&record.State,
+		&record.StateReason,
+		&record.StateSince,
+		&record.StateBy,
 		&record.UpdatedAt,
 		&record.UpdatedBy,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if record.State == "" {
+		// The column's default is active; the rows the state columns were added to came
+		// through as active, and so does a record that has not been written since.
+		record.State = domain.SenderDomainStateActive
 	}
 	record.VendorInfo = json.RawMessage(vendorInfo)
 	return record, nil
@@ -124,7 +134,12 @@ func lockSenderDomain(ctx context.Context, tx sqlTx, name string) (*domain.Sende
 
 // patchedColumns lists the columns the request names, with what it writes into each: the
 // request's own fields and no others. Column names are fixed here, never taken from a caller.
-func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, values []interface{}) {
+// The state columns are written whole from the candidate the request makes of the record
+// (req.AppliedTo), because the state moves two ways: by the State the request names, and
+// by the blocklist verdict it names — a listing holds the domain, a delisting releases
+// the hold the listing made — and the second is a change to columns the request never
+// named.
+func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain) (columns []string, values []interface{}) {
 	set := func(column string, value interface{}) {
 		columns = append(columns, column)
 		values = append(values, value)
@@ -158,6 +173,16 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, va
 	}
 	if req.BlocklistCheckedAt != nil {
 		set("blocklist_checked_at", *req.BlocklistCheckedAt)
+	}
+	if req.State != nil || req.BlocklistStatus != nil {
+		// One of the two ways the state moves was named, so all four of its columns are
+		// written together: a state without its reason, since and by is half a hold. The
+		// values are the candidate's, which is the record under the lock with the state
+		// move the request makes of it.
+		set("state", candidate.State)
+		set("state_reason", candidate.StateReason)
+		set("state_since", candidate.StateSince)
+		set("state_by", candidate.StateBy)
 	}
 	if len(req.VendorInfo) > 0 {
 		set("vendor_info", []byte(req.VendorInfo))
@@ -219,7 +244,7 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		return nil, nil, err
 	}
 
-	columns, values := patchedColumns(req)
+	columns, values := patchedColumns(req, &candidate)
 	args := []interface{}{name}
 	assignments := make([]string, 0, len(columns)+2)
 	for i, column := range columns {

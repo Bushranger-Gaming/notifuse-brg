@@ -55,6 +55,44 @@ const (
 	SenderDomainBlocklistClear  = "clear"
 )
 
+// Sender domain states: whether the domain may send at all, and who holds it. Any held_*
+// state makes the domain's senders ineligible (CheckSenderEligibility); active is the only
+// state a domain sends in. The word after held_ names who holds it — the warm-up gate, a
+// blocklist listing, or a person — because a hold's reason is only actionable if whoever
+// lifts it can see it was theirs.
+const (
+	SenderDomainStateActive        = "active"
+	SenderDomainStateHeldGate      = "held_gate"
+	SenderDomainStateHeldBlocklist = "held_blocklist"
+	SenderDomainStateHeldManual    = "held_manual"
+)
+
+// SenderDomainStates is every state a sender domain can be in.
+var SenderDomainStates = []string{
+	SenderDomainStateActive,
+	SenderDomainStateHeldGate,
+	SenderDomainStateHeldBlocklist,
+	SenderDomainStateHeldManual,
+}
+
+// knownSenderDomainState reports whether the word is one of the states.
+func knownSenderDomainState(state string) bool {
+	for _, known := range SenderDomainStates {
+		if state == known {
+			return true
+		}
+	}
+	return false
+}
+
+// SenderDomainHeld reports whether the domain is held by its state: any held_* word. A
+// held domain's senders are not eligible to send (CheckSenderEligibility): a send
+// already queued on one waits in the queue until the domain is released, and a pool pick
+// falls back to the pool's other senders. The state itself says who holds it.
+func (r *SenderDomain) SenderDomainHeld() bool {
+	return strings.HasPrefix(r.State, "held_")
+}
+
 // SenderDomain is one sending domain's pace and health. The warm-up and blocklist fields
 // are NULL until the controller that owns them writes the first value; a domain with no
 // record at all sends as it always did, uncapped by this table.
@@ -79,10 +117,22 @@ type SenderDomain struct {
 	// BlocklistStatus, BlocklistSince and BlocklistCheckedAt are the domain checkers'
 	// verdict, when it was reached, and when it was last looked at. Written by the
 	// blocklist check through the same route, read-only in the console: nobody "edits"
-	// a listing.
+	// a listing. A listing holds the domain's senders: through the same route, it sets
+	// State to held_blocklist; a delisting releases them back to active, never over a
+	// hold another holder made.
 	BlocklistStatus    *string    `json:"blocklist_status,omitempty"`
 	BlocklistSince     *time.Time `json:"blocklist_since,omitempty"`
 	BlocklistCheckedAt *time.Time `json:"blocklist_checked_at,omitempty"`
+	// State is whether the domain may send: active, or held by whoever its word names.
+	// State is active until someone holds it; the migration's column default carries that.
+	State string `json:"state"`
+	// StateReason is why the domain is held, in plain words; StateSince is when the
+	// current state began, and StateBy names the caller that wrote it: a user id or an
+	// API key id. A reason is required for a manual hold, so the release knows what it
+	// released; released domains carry no reason.
+	StateReason *string    `json:"state_reason,omitempty"`
+	StateSince  *time.Time `json:"state_since,omitempty"`
+	StateBy     string     `json:"state_by"`
 	// VendorInfo is what the provider's own API says about the domain (UniOne's limits,
 	// for example), refreshed by the sync. Read-only everywhere in this app.
 	VendorInfo json.RawMessage `json:"vendor_info,omitempty"`
@@ -214,6 +264,14 @@ type UpdateSenderDomainRequest struct {
 	WarmupStartDate    *time.Time `json:"warmup_start_date,omitempty"`
 	LastReason         *string    `json:"last_reason,omitempty"`
 
+	// State and StateReason hold the domain: held_manual with a reason, or active to
+	// release it. The console's Hold button answers these two; held_gate and
+	// held_blocklist are the controllers' words, refused to every caller but an API key
+	// (the same guard the blocklist verdicts have), and a blocklist listing writes
+	// held_blocklist itself through the fields below.
+	State       *string `json:"state,omitempty"`
+	StateReason *string `json:"state_reason,omitempty"`
+
 	// WarmupTargetCap bounds DailyCap while the domain's warm-up is on. It is not
 	// stored: the ramp's numbers live with the warm-up controller until they move into
 	// the sending rules, so the caller that knows the target (the controller) passes it
@@ -227,9 +285,13 @@ type UpdateSenderDomainRequest struct {
 }
 
 // WritableOnlyByAPIKey reports whether the request touches a field the console may not
-// write: the blocklist verdicts and the vendor's own view of the domain.
+// write: the blocklist verdicts and the vendor's own view of the domain, and the states
+// only a controller writes (held_gate is the warm-up gate's, held_blocklist the domain
+// check's; a blocklist listing writes it through the verdict, not through the state).
 func (r *UpdateSenderDomainRequest) WritableOnlyByAPIKey() bool {
-	return r.BlocklistStatus != nil || r.BlocklistSince != nil ||
+	controllerState := r.State != nil &&
+		(*r.State == SenderDomainStateHeldGate || *r.State == SenderDomainStateHeldBlocklist)
+	return controllerState || r.BlocklistStatus != nil || r.BlocklistSince != nil ||
 		r.BlocklistCheckedAt != nil || len(r.VendorInfo) > 0
 }
 
@@ -259,6 +321,21 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	}
 	if r.LastReason != nil && utf8.RuneCountInString(strings.TrimSpace(*r.LastReason)) > MaxSenderDomainReason {
 		return fmt.Errorf("last_reason must be at most %d characters", MaxSenderDomainReason)
+	}
+	if r.State != nil {
+		if !knownSenderDomainState(*r.State) {
+			return fmt.Errorf("state must be one of %s", strings.Join(SenderDomainStates, ", "))
+		}
+		if r.StateReason != nil && utf8.RuneCountInString(strings.TrimSpace(*r.StateReason)) > MaxSenderDomainReason {
+			return fmt.Errorf("state_reason must be at most %d characters", MaxSenderDomainReason)
+		}
+		if *r.State == SenderDomainStateHeldManual &&
+			(r.StateReason == nil || strings.TrimSpace(*r.StateReason) == "") {
+			// A hold without a reason cannot be released by anyone who did not make it:
+			// the console's Hold button asks for one, and the route refuses to hold
+			// without it.
+			return fmt.Errorf("state_reason is required to hold a sender domain")
+		}
 	}
 	if len(r.VendorInfo) > 0 && !json.Valid(r.VendorInfo) {
 		return fmt.Errorf("vendor_info must be valid JSON")
@@ -300,6 +377,16 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.BlocklistSince = existing.BlocklistSince
 		record.BlocklistCheckedAt = existing.BlocklistCheckedAt
 		record.VendorInfo = existing.VendorInfo
+		record.State = existing.State
+		record.StateReason = existing.StateReason
+		record.StateSince = existing.StateSince
+		record.StateBy = existing.StateBy
+	}
+	if record.State == "" {
+		// A record that does not exist yet, or one written before states did, sends as
+		// active: that is the column's default, and what a held word must always be
+		// measured against.
+		record.State = SenderDomainStateActive
 	}
 	if r.DailyCap != nil {
 		record.DailyCap = *r.DailyCap
@@ -331,6 +418,45 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	}
 	if r.BlocklistCheckedAt != nil {
 		record.BlocklistCheckedAt = r.BlocklistCheckedAt
+	}
+	// The state an explicit State request asks for is written first: a person's hold or
+	// release is their own, whatever else the request carries.
+	if r.State != nil {
+		record.State = *r.State
+		record.StateReason = nil
+		if r.StateReason != nil {
+			if reason := strings.TrimSpace(*r.StateReason); reason != "" {
+				record.StateReason = &reason
+			}
+		}
+		record.StateSince = &now
+		record.StateBy = updatedBy
+	}
+	if r.BlocklistStatus != nil {
+		// The verdict moves the state the same way the check would by hand: a listing
+		// holds the domain's senders, whoever held it before — a listed domain does not
+		// send — and a delisting releases the hold the listing made, no other: a manual
+		// hold (or a gate's) survives a delisting, because the listing never made it. A
+		// manual hold the listing replaced is re-made by hand once the verdict is clear:
+		// the audit log records both the hold and the replacement.
+		if *r.BlocklistStatus == SenderDomainBlocklistListed {
+			record.State = SenderDomainStateHeldBlocklist
+			reason := ""
+			if r.StateReason != nil {
+				reason = strings.TrimSpace(*r.StateReason)
+			}
+			if reason == "" {
+				reason = "listed on a domain blocklist"
+			}
+			record.StateReason = &reason
+			record.StateSince = &now
+			record.StateBy = updatedBy
+		} else if record.State == SenderDomainStateHeldBlocklist {
+			record.State = SenderDomainStateActive
+			record.StateReason = nil
+			record.StateSince = &now
+			record.StateBy = updatedBy
+		}
 	}
 	if len(r.VendorInfo) > 0 {
 		record.VendorInfo = r.VendorInfo

@@ -532,7 +532,7 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 		require.False(t, ok, "the one place is held")
 		openCircuit(t, l.w, "intg-1")
 
-		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 
 		assert.Nil(t, opened)
 		assert.Empty(t, l.sent())
@@ -546,7 +546,7 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 		slot, ok := reserve(l)
 		require.True(t, ok)
 
-		l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+		l.w.processReservedEntry(workspace, integration, rows[0], nil, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 
 		assert.Equal(t, []string{"a@gmail.com"}, l.sent())
 		_, ok = reserve(l)
@@ -562,7 +562,7 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 		// The place was taken now; the email reaches the provider five seconds later, after
 		// whatever the worker waited on.
 		l.clock.Advance(5 * time.Second)
-		l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+		l.w.processReservedEntry(workspace, integration, rows[0], nil, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 		require.Equal(t, []string{"a@gmail.com"}, l.sent())
 
 		policy := destinationPolicyFor(&integration.EmailProvider, 6000, nil, l.clock.Now())
@@ -617,9 +617,9 @@ func TestEmailQueueWorker_SpreadGapHoldsWhenAnEarlierPlaceIsHandedOverLate(t *te
 	// reaches the provider 100ms after it: before the gap that follows the second has run out.
 	clock.Advance(500 * time.Millisecond)
 	generation := l.w.rateLimiter.CurrentGeneration("intg-1")
-	l.w.processReservedEntry(workspace, integration, rows[1], nil, generation, second)
+	l.w.processReservedEntry(workspace, integration, rows[1], nil, nil, generation, second)
 	clock.Advance(100 * time.Millisecond)
-	l.w.processReservedEntry(workspace, integration, rows[0], nil, generation, first)
+	l.w.processReservedEntry(workspace, integration, rows[0], nil, nil, generation, first)
 
 	require.Equal(t, []string{"b@gmail.com", "a@gmail.com"}, l.sent())
 	gap := l.sentAt["a@gmail.com"].Sub(l.sentAt["b@gmail.com"])
@@ -723,7 +723,7 @@ func TestEmailQueueWorker_DestinationThrottleAndTheFromGuard(t *testing.T) {
 		_, ok = reserve(l)
 		require.False(t, ok, "the one place is held")
 
-		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+		opened := l.w.processReservedEntry(workspace, integration, rows[0], nil, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 
 		assert.Nil(t, opened)
 		assert.Empty(t, l.sent(), "nothing reached the provider")
@@ -741,7 +741,7 @@ func TestEmailQueueWorker_DestinationThrottleAndTheFromGuard(t *testing.T) {
 		slot, ok := reserve(l)
 		require.True(t, ok)
 
-		l.w.processReservedEntry(workspace, integration, row, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
+		l.w.processReservedEntry(workspace, integration, row, nil, nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 
 		assert.Empty(t, l.sent())
 		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, row.ID))
