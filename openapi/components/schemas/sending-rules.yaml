@@ -65,7 +65,7 @@ SoftBounceRule:
       minimum: 1
       maximum: 100
       description: The number of soft bounces that takes a contact out of the audience.
-      default: 3
+      default: 5
     window_days:
       type: integer
       minimum: 1

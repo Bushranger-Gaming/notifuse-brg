@@ -366,14 +366,55 @@ func TestDelayNodeExecutor_WaitsForActualSend(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, result)
 
+		// Not yet due (a day from a send two hours ago): the journey stays on the
+		// delay node until sent_at + duration, and the waiting pass logs nothing —
+		// the pass that resolves the delay, when it is due, writes the one.
 		require.NotNil(t, result.NextNodeID)
-		assert.Equal(t, "email2", *result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID)
 		require.NotNil(t, result.ScheduledAt)
 		assert.True(t, sentAt.Add(24*time.Hour).Equal(*result.ScheduledAt),
 			"scheduled at sent_at + duration, got %v want %v", *result.ScheduledAt, sentAt.Add(24*time.Hour))
-		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		assert.Equal(t, "waiting_until_due", result.Output["delay_from"])
 		assert.True(t, sentAt.Equal(result.Output["sent_at"].(time.Time)))
-		assert.False(t, result.SuppressLog)
+		assert.True(t, result.SuppressLog)
+	})
+
+	t.Run("a delay that is not yet due stays on the node until sent_at + duration", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		// The normal live case: the email went out ten seconds ago and the delay
+		// counts a minute from the send. The pass that resolves this delay must be
+		// this node's own — scheduling the advance on the next node hands the
+		// journey to it at the due time without this node ever running again, and
+		// what became of the email is judged here, when the delay is due.
+		params := delayWaitsForSendParams(messageID)
+		params.Node.Config = map[string]interface{}{"duration": 1, "unit": "minutes"}
+		sentAt := time.Now().UTC().Add(-10 * time.Second)
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return([]*domain.MessageHistory{{ID: messageID, SentAt: sentAt}}, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return(nil, nil)
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID, "the journey stays on the delay node until the delay is due")
+		require.NotNil(t, result.ScheduledAt)
+		assert.True(t, sentAt.Add(time.Minute).Equal(*result.ScheduledAt),
+			"scheduled at exactly sent_at + duration, got %v want %v", *result.ScheduledAt, sentAt.Add(time.Minute))
+		assert.Equal(t, domain.ContactAutomationStatusActive, result.Status)
+		assert.True(t, result.SuppressLog, "the waiting pass writes no node-execution row")
+		assert.Equal(t, "waiting_until_due", result.Output["delay_from"])
+		assert.True(t, sentAt.Equal(result.Output["sent_at"].(time.Time)))
+		assert.True(t, sentAt.Add(time.Minute).Equal(result.Output["delay_until"].(time.Time)))
+		assert.NotContains(t, result.Output, "fallback_reason")
 	})
 
 	t.Run("sent_at already past the delay continues now", func(t *testing.T) {
@@ -627,9 +668,11 @@ func TestDelayNodeExecutor_WaitsForActualSend(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		require.NotNil(t, result.NextNodeID)
-		assert.Equal(t, "email2", *result.NextNodeID)
+		// Not yet due (a day from a send two hours ago): the journey stays on the
+		// delay node until it is.
+		assert.Equal(t, "delay1", *result.NextNodeID)
 		assert.True(t, sentAt.Add(24*time.Hour).Equal(*result.ScheduledAt))
-		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		assert.Equal(t, "waiting_until_due", result.Output["delay_from"])
 	})
 }
 

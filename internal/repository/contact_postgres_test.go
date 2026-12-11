@@ -15,6 +15,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	sq "github.com/Masterminds/squirrel"
 	"github.com/golang/mock/gomock"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -2830,6 +2831,19 @@ func TestContactRepository_GetBatchForSegment(t *testing.T) {
 	})
 }
 
+// expectBounceSuppressionWrites is what MarkEmailsAsBounced does before the list update: in one
+// transaction it locks every address in the one global order and remembers each, lower-cased and
+// once, in email_suppressions with the statement contactLists.suppress writes.
+func expectBounceSuppressionWrites(mock sqlmock.Sqlmock, remembered []string, at time.Time) {
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+		WithArgs(emailAddressLockClass, pq.Array(remembered)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`INSERT INTO email_suppressions`).
+		WithArgs(pq.Array(remembered), "bounced", "provider_bounce", at).
+		WillReturnResult(sqlmock.NewResult(0, int64(len(remembered))))
+}
+
 func TestMarkEmailsAsBounced_FlipsActiveLists(t *testing.T) {
 	db, mock, cleanup := setupMockDB(t)
 	defer cleanup()
@@ -2846,9 +2860,11 @@ func TestMarkEmailsAsBounced_FlipsActiveLists(t *testing.T) {
 
 	// Only an active or pending row of the two emails flips to bounced: an unsubscribed,
 	// complained or bounced one keeps its status
+	expectBounceSuppressionWrites(mock, emails, at)
 	mock.ExpectExec(`^UPDATE contact_lists SET status = 'bounced', updated_at = \$2 WHERE email = ANY\(\$1\) AND status IN \('active', 'pending'\)$`).
 		WithArgs(sqlmock.AnyArg(), at).
 		WillReturnResult(sqlmock.NewResult(0, 4))
+	mock.ExpectCommit()
 
 	err := repo.MarkEmailsAsBounced(context.Background(), "ws-123", emails, at)
 	require.NoError(t, err)
@@ -2862,6 +2878,9 @@ func TestMarkEmailsAsBounced_ReachesRemovedRowsAndKeepsThemRemoved(t *testing.T)
 	// The statement must neither filter on deleted_at nor write it, wherever in the
 	// query either would appear; the active-or-pending guard stays.
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
+		if !strings.Contains(actual, "UPDATE contact_lists") {
+			return nil // the lock and the suppression write are not the list statement
+		}
 		if strings.Contains(actual, "deleted_at") {
 			return fmt.Errorf("the bounce statement mentions deleted_at: %s", actual)
 		}
@@ -2882,9 +2901,11 @@ func TestMarkEmailsAsBounced_ReachesRemovedRowsAndKeepsThemRemoved(t *testing.T)
 	repo := NewContactRepository(workspaceRepo)
 	at := time.Now().UTC()
 
+	expectBounceSuppressionWrites(mock, []string{"a@example.com"}, at)
 	mock.ExpectExec(`UPDATE contact_lists`).
 		WithArgs(sqlmock.AnyArg(), at).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err = repo.MarkEmailsAsBounced(context.Background(), "ws-123", []string{"a@example.com"}, at)
 	require.NoError(t, err)
@@ -2910,9 +2931,11 @@ func TestMarkEmailsAsBounced_OnlyAnActiveOrPendingRowBecomesBounced(t *testing.T
 	repo := NewContactRepository(workspaceRepo)
 	at := time.Now().UTC()
 
+	expectBounceSuppressionWrites(mock, []string{"a@example.com"}, at)
 	mock.ExpectExec(`AND status IN \('active', 'pending'\)$`).
 		WithArgs(sqlmock.AnyArg(), at).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	err := repo.MarkEmailsAsBounced(context.Background(), "ws-123", []string{"a@example.com"}, at)
 	require.NoError(t, err)
@@ -2933,9 +2956,11 @@ func TestMarkEmailsAsBounced_Idempotent(t *testing.T) {
 	at := time.Now().UTC()
 
 	// Already-bounced rows are excluded by the WHERE clause, so RowsAffected = 0.
+	expectBounceSuppressionWrites(mock, []string{"a@example.com"}, at)
 	mock.ExpectExec(`UPDATE contact_lists`).
 		WithArgs(sqlmock.AnyArg(), at).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	err := repo.MarkEmailsAsBounced(context.Background(), "ws-123", []string{"a@example.com"}, at)
 	require.NoError(t, err, "calling twice on an already-bounced contact should not error")
@@ -2981,14 +3006,58 @@ func TestMarkEmailsAsBounced_ExecError(t *testing.T) {
 	repo := NewContactRepository(workspaceRepo)
 	at := time.Now().UTC()
 
+	expectBounceSuppressionWrites(mock, []string{"a@example.com"}, at)
 	mock.ExpectExec(`UPDATE contact_lists`).
 		WithArgs(sqlmock.AnyArg(), at).
 		WillReturnError(errors.New("db down"))
+	mock.ExpectRollback()
 
 	err := repo.MarkEmailsAsBounced(context.Background(), "ws-123", []string{"a@example.com"}, at)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to mark emails as bounced")
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// The addresses are remembered lower-cased and once, the list rows are still matched by the
+// address as given, and a failure of the suppression write rolls the whole bounce back (the list
+// update never runs), so the two cannot disagree.
+func TestMarkEmailsAsBounced_RemembersEachAddressOnceLowerCased(t *testing.T) {
+	newRepo := func(t *testing.T) (*contactRepository, sqlmock.Sqlmock) {
+		db, mock, cleanup := setupMockDB(t)
+		t.Cleanup(cleanup)
+		ctrl := gomock.NewController(t)
+		t.Cleanup(ctrl.Finish)
+		workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		workspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-123").Return(db, nil)
+		return NewContactRepository(workspaceRepo).(*contactRepository), mock
+	}
+	at := time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC)
+
+	t.Run("mixed case and duplicates", func(t *testing.T) {
+		repo, mock := newRepo(t)
+		expectBounceSuppressionWrites(mock, []string{"a@example.com", "b@example.com"}, at)
+		mock.ExpectExec(`UPDATE contact_lists`).
+			WithArgs(pq.Array([]string{"A@Example.com", "a@example.com", "b@example.com"}), at).
+			WillReturnResult(sqlmock.NewResult(0, 3))
+		mock.ExpectCommit()
+
+		require.NoError(t, repo.MarkEmailsAsBounced(context.Background(), "ws-123",
+			[]string{"A@Example.com", "a@example.com", "b@example.com"}, at))
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a failed suppression write stops before the list update", func(t *testing.T) {
+		repo, mock := newRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectExec(`INSERT INTO email_suppressions`).WillReturnError(errors.New("db down"))
+		mock.ExpectRollback()
+
+		err := repo.MarkEmailsAsBounced(context.Background(), "ws-123", []string{"a@example.com"}, at)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to record email suppressions")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 // TestCreateContactIfAbsent covers the write the web analytics identify() path

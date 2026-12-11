@@ -37,6 +37,15 @@ type MessageEventUpdate struct {
 	Event      MessageEvent `json:"event"`
 	Timestamp  time.Time    `json:"timestamp"`
 	StatusInfo *string      `json:"status_info,omitempty"`
+
+	// BounceSuppresses is for a bounced event: whether this hard bounce suppresses the
+	// contact (the list the message was sent for goes to bounced and the address is
+	// remembered in email_suppressions) or not (it followed the sender or the mail's
+	// content, not the mailbox, so neither is touched). The writer that classified the
+	// reason says; the database's status function reads it from the transaction-local
+	// setting notifuse.bounce_suppresses that SetStatusesIfNotSet sets around the update.
+	// nil — every writer with no opinion — suppresses, as the trigger always did.
+	BounceSuppresses *bool `json:"-"`
 }
 
 // ChannelOptions represents channel-specific delivery options
@@ -293,9 +302,13 @@ type MessageHistoryRepository interface {
 	GetRecipients(ctx context.Context, workspaceID string, ids []string) (map[string]string, error)
 
 	// GetSendTimes returns, for each of ids that names a message, when it was handed
-	// to the provider and whether the attempt failed. Only id, sent_at, failed_at and
-	// created_at are populated; the message data stays unread, so no secret key is
-	// needed. Ids that name no message are absent from the result.
+	// to the provider and whether the attempt failed, and — for a message that was
+	// handed over and then bounced — when and why (bounced_at, the status_info the
+	// delivery events stored, and the sender address the send recorded in
+	// channel_options). Only id, sent_at, failed_at, bounced_at, status_info,
+	// channel_options.from_address and created_at are populated; the message data
+	// stays unread, so no secret key is needed. Ids that name no message are absent
+	// from the result.
 	GetSendTimes(ctx context.Context, workspaceID string, ids []string) ([]*MessageHistory, error)
 
 	// FindRecentMessagesSentToBatch resolves, for a whole batch of delivery

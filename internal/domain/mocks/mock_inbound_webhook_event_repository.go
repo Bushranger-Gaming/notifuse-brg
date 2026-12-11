@@ -36,18 +36,18 @@ func (m *MockInboundWebhookEventRepository) EXPECT() *MockInboundWebhookEventRep
 }
 
 // CountConsecutiveSoftBounces mocks base method.
-func (m *MockInboundWebhookEventRepository) CountConsecutiveSoftBounces(arg0 context.Context, arg1 string, arg2 []string) (map[string]int, error) {
+func (m *MockInboundWebhookEventRepository) CountConsecutiveSoftBounces(arg0 context.Context, arg1 string, arg2 []string, arg3 int) (map[string]int, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CountConsecutiveSoftBounces", arg0, arg1, arg2)
+	ret := m.ctrl.Call(m, "CountConsecutiveSoftBounces", arg0, arg1, arg2, arg3)
 	ret0, _ := ret[0].(map[string]int)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // CountConsecutiveSoftBounces indicates an expected call of CountConsecutiveSoftBounces.
-func (mr *MockInboundWebhookEventRepositoryMockRecorder) CountConsecutiveSoftBounces(arg0, arg1, arg2 interface{}) *gomock.Call {
+func (mr *MockInboundWebhookEventRepositoryMockRecorder) CountConsecutiveSoftBounces(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountConsecutiveSoftBounces", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).CountConsecutiveSoftBounces), arg0, arg1, arg2)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountConsecutiveSoftBounces", reflect.TypeOf((*MockInboundWebhookEventRepository)(nil).CountConsecutiveSoftBounces), arg0, arg1, arg2, arg3)
 }
 
 // DeleteForEmail mocks base method.

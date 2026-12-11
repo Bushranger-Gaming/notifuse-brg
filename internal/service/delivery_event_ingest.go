@@ -205,7 +205,7 @@ func (s *InboundWebhookEventService) IngestDeliveryEvents(ctx context.Context, w
 		// recorded only: the sync job that reports them runs its own soft-bounce
 		// rule, so the threshold the built-in providers' webhooks count must not
 		// fire under it.
-		if err := s.applyStoredEvents(ctx, workspaceID, applied, domain.EmailProviderKindSMTP, false); err != nil {
+		if err := s.applyStoredEvents(ctx, workspaceID, applied, domain.EmailProviderKindSMTP, nil); err != nil {
 			tracing.MarkSpanError(ctx, err)
 			return nil, err
 		}

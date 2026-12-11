@@ -514,6 +514,9 @@ func (r *inboundWebhookEventRepository) MarkDeliveryEventEffectsApplied(ctx cont
 //
 // The ignored-subtype filter must stay in sync with the SoftIgnore branch of
 // ClassifyBounce.
+//
+// $2 is the workspace's soft_bounce_rule.window_days: a positive value leaves out
+// bounces older than that many days, zero counts every bounce since the last delivery.
 const countConsecutiveSoftBouncesSQL = `
 WITH last_delivery AS (
   SELECT contact_email AS email, MAX(delivered_at) AS ts
@@ -531,11 +534,13 @@ SELECT e.recipient_email, COUNT(*)::int
    AND lower(coalesce(e.bounce_category, '')) NOT IN
         ('messagetoolarge','contentrejected','attachmentrejected')
    AND e.timestamp > COALESCE(d.ts, 'epoch'::timestamptz)
+   AND ($2::int <= 0 OR e.timestamp > now() - make_interval(days => $2::int))
  GROUP BY e.recipient_email`
 
 // CountConsecutiveSoftBounces returns, per email, the number of countable soft
-// bounces recorded since that email's last successful delivery.
-func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string) (map[string]int, error) {
+// bounces recorded since that email's last successful delivery, and within the last
+// windowDays days when that is positive.
+func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string, windowDays int) (map[string]int, error) {
 	// codecov:ignore:start
 	ctx, span := tracing.StartServiceSpan(ctx, "InboundWebhookEventRepository", "CountConsecutiveSoftBounces")
 	defer tracing.EndSpan(span, nil)
@@ -556,7 +561,7 @@ func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
-	rows, err := workspaceDB.QueryContext(ctx, countConsecutiveSoftBouncesSQL, pq.Array(emails))
+	rows, err := workspaceDB.QueryContext(ctx, countConsecutiveSoftBouncesSQL, pq.Array(emails), windowDays)
 	if err != nil {
 		// codecov:ignore:start
 		tracing.MarkSpanError(ctx, err)
