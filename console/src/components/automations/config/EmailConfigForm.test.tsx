@@ -934,6 +934,59 @@ describe('EmailConfigForm recency priority', () => {
     expect(lastConfig(onChange).recency_priority?.fields).toHaveLength(9)
   })
 
+  // "Add tier" is a year past the last tier, held to 3650 days and to a strict ascent: the
+  // server refuses a wider tier and a tier that does not rise
+  it('adds a year past the last tier, clamped to 3650 days', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3600] }
+    })
+
+    await userEvent.click(screen.getByText('Add tier'))
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3600, 3650] }
+    })
+  })
+
+  it('still adds the one tier that rises when the last stands one day short of the widest', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3649] }
+    })
+
+    await userEvent.click(screen.getByText('Add tier'))
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3649, 3650] }
+    })
+  })
+
+  it('disables Add tier when no larger valid tier exists', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3650] }
+    })
+
+    const add = screen.getByText('Add tier').closest('button') as HTMLButtonElement
+    expect(add).toBeDisabled()
+
+    await userEvent.click(add)
+
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps Add tier on while a larger valid tier exists', () => {
+    renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+
+    expect(screen.getByText('Add tier').closest('button')).toBeEnabled()
+  })
+
   it('caps a tier at the widest tier the server accepts', () => {
     renderForm({
       template_id: 'tmpl1',

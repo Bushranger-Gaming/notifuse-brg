@@ -864,11 +864,9 @@ func validateEmailNodeDraft(config map[string]interface{}) error {
 	}
 	if recencyProbe.RecencyPriority != nil {
 		// A setting with no field picked yet stays savable, as a draft without a template
-		// does; what it does spell (field names, tiers) must already be valid.
-		if len(recencyProbe.RecencyPriority.Fields) == 0 {
-			return nil
-		}
-		return recencyProbe.RecencyPriority.Validate()
+		// does; what it does spell (field names, tiers) must already be valid, tiers
+		// included when no field is picked yet.
+		return recencyProbe.RecencyPriority.ValidateDraft()
 	}
 	return nil
 }

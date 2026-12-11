@@ -154,12 +154,23 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
     })
   }
 
+  // The tier "Add tier" appends: a year past the last one, held to the widest tier the server
+  // accepts and to a strict ascent. When the last tier already stands at that widest, no
+  // larger valid tier exists and nothing is offered.
+  const nextRecencyTier = (): number | undefined => {
+    const tiers = config.recency_priority?.tiers_days ?? []
+    const last = tiers[tiers.length - 1] ?? 0
+    const next = Math.min(last + 365, RECENCY_PRIORITY_MAX_TIER_DAYS)
+    return next > last ? next : undefined
+  }
+
   const handleRecencyTierAdd = () => {
     if (!config.recency_priority) return
-    const last = config.recency_priority.tiers_days[config.recency_priority.tiers_days.length - 1] ?? 0
+    const next = nextRecencyTier()
+    if (next === undefined) return
     onChange({
       ...config,
-      recency_priority: { ...config.recency_priority, tiers_days: [...config.recency_priority.tiers_days, last + 365] }
+      recency_priority: { ...config.recency_priority, tiers_days: [...config.recency_priority.tiers_days, next] }
     })
   }
 
@@ -318,7 +329,12 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
                 </div>
               ))}
               {config.recency_priority.tiers_days.length < 3 && (
-                <Button type="link" className="self-start" onClick={handleRecencyTierAdd}>
+                <Button
+                  type="link"
+                  className="self-start"
+                  disabled={nextRecencyTier() === undefined}
+                  onClick={handleRecencyTierAdd}
+                >
                   {t`Add tier`}
                 </Button>
               )}

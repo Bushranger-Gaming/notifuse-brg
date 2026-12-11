@@ -38,14 +38,24 @@ func TestRecencyPriority_Validate(t *testing.T) {
 		assert.Contains(t, err.Error(), "field")
 	})
 
-	t.Run("at most ten fields", func(t *testing.T) {
-		fields := make([]string, RecencyPriorityMaxFields+1)
-		for i := range fields {
-			fields[i] = "custom_datetime_" + string(rune('1'+i))
+	t.Run("ten fields validate and eleven are refused", func(t *testing.T) {
+		// Pinned literals, not the constant: a boundary derived from the value it
+		// protects would move with it and fail nothing.
+		fieldList := func(count int) []string {
+			names := []string{
+				"custom_datetime_1", "custom_datetime_2", "custom_datetime_3", "custom_datetime_4", "custom_datetime_5",
+				"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
+				"custom_datetime_11",
+			}
+			return names[:count]
 		}
-		err := RecencyPriority{Fields: fields, TiersDays: []int{180}}.Validate()
+		require.Len(t, fieldList(10), 10)
+		require.Len(t, fieldList(11), 11)
+		assert.NoError(t, RecencyPriority{Fields: fieldList(10), TiersDays: []int{180}}.Validate())
+
+		err := RecencyPriority{Fields: fieldList(11), TiersDays: []int{180}}.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "at most")
+		assert.Contains(t, err.Error(), "at most 10 fields, got 11")
 	})
 
 	for _, field := range []string{
@@ -79,10 +89,12 @@ func TestRecencyPriority_Validate(t *testing.T) {
 		assert.Contains(t, err.Error(), "tier")
 	})
 
-	t.Run("at most three tiers", func(t *testing.T) {
-		err := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{30, 180, 730, 3650}}.Validate()
+	t.Run("three tiers validate and four are refused", func(t *testing.T) {
+		assert.NoError(t, RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{30, 180, 730}}.Validate())
+
+		err := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{30, 180, 730, 1000}}.Validate()
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "at most")
+		assert.Contains(t, err.Error(), "at most 3 tiers, got 4")
 	})
 
 	for _, tiers := range [][]int{
@@ -97,16 +109,15 @@ func TestRecencyPriority_Validate(t *testing.T) {
 		})
 	}
 
-	t.Run("a tier of the widest allowed width validates", func(t *testing.T) {
-		r := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{RecencyPriorityMaxTierDays}}
-		assert.NoError(t, r.Validate())
+	t.Run("a tier of 3650 days validates", func(t *testing.T) {
+		assert.NoError(t, RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{3650}}.Validate())
 	})
 
-	for _, days := range []int{RecencyPriorityMaxTierDays + 1, 1 << 40} {
+	for _, days := range []int{3651, 1 << 40} {
 		t.Run("rejects a tier wider than ten years", func(t *testing.T) {
 			err := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{days}}.Validate()
 			require.Error(t, err, days)
-			assert.Contains(t, err.Error(), "cannot exceed")
+			assert.Contains(t, err.Error(), "cannot exceed 3650 days")
 		})
 	}
 }
@@ -288,7 +299,7 @@ func TestEmailNodeConfig_QueuePriorityWithRecency(t *testing.T) {
 	})
 
 	t.Run("the worst high band stands before the best normal one, for every tier count", func(t *testing.T) {
-		for tiers := 1; tiers <= RecencyPriorityMaxTiers; tiers++ {
+		for tiers := 1; tiers <= 3; tiers++ {
 			days := make([]int, tiers)
 			for i := range days {
 				days[i] = 30 * (i + 1)
@@ -426,6 +437,58 @@ func TestRecencyPriority_Activation(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "email1", "the message names the node")
 		assert.Contains(t, err.Error(), "recency_priority: at least one field is required")
+	})
+
+	// The tiers a draft already spells are checked whether or not a field is picked yet:
+	// they are the half of the setting that can be wrong while the other half is empty.
+	tiersNode := func(fields []interface{}, tiers []interface{}) *AutomationNode {
+		return &AutomationNode{
+			ID:           "email1",
+			AutomationID: "auto1",
+			Type:         NodeTypeEmail,
+			Config: map[string]interface{}{
+				"template_id":      "tmpl123",
+				"recency_priority": map[string]interface{}{"fields": fields, "tiers_days": tiers},
+			},
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		tiers   []interface{}
+		message string
+	}{
+		"more than three tiers":   {[]interface{}{30, 180, 730, 1000}, "at most 3 tiers, got 4"},
+		"descending tiers":        {[]interface{}{730, 180}, "must be ascending"},
+		"equal tiers":             {[]interface{}{180, 180}, "must be ascending"},
+		"a tier of zero":          {[]interface{}{0}, "must be positive"},
+		"a negative tier":         {[]interface{}{-5, 180}, "must be positive"},
+		"a tier of 3651 days":     {[]interface{}{3651}, "cannot exceed 3650 days"},
+		"a tier far past the cap": {[]interface{}{1099511627776}, "cannot exceed 3650 days"},
+		"a tier that falls back":  {[]interface{}{180, 100}, "must be ascending"},
+	} {
+		t.Run("a draft with no field is refused for "+name, func(t *testing.T) {
+			node := tiersNode([]interface{}{}, tc.tiers)
+			err := node.Validate()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.message)
+			// Activation refuses them too, on the same grounds.
+			err = automationWith(node).ValidateForActivation()
+			require.Error(t, err)
+		})
+	}
+
+	t.Run("a draft with no field and valid tiers still saves", func(t *testing.T) {
+		assert.NoError(t, tiersNode([]interface{}{}, []interface{}{180, 730}).Validate())
+		assert.NoError(t, tiersNode([]interface{}{}, []interface{}{30, 180, 730}).Validate())
+		assert.NoError(t, tiersNode([]interface{}{}, []interface{}{3650}).Validate())
+	})
+
+	t.Run("a draft with neither field nor tier still saves, and activation refuses it", func(t *testing.T) {
+		node := tiersNode([]interface{}{}, []interface{}{})
+		assert.NoError(t, node.Validate())
+		err := automationWith(node).ValidateForActivation()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "at least one field is required")
 	})
 
 	t.Run("a complete setting passes both", func(t *testing.T) {

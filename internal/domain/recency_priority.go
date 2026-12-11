@@ -37,6 +37,29 @@ type RecencyPriority struct {
 
 // Validate checks the setting as the console writes it and as the executor reads it.
 func (r RecencyPriority) Validate() error {
+	if err := r.validateFields(); err != nil {
+		return err
+	}
+	return r.validateTiers()
+}
+
+// ValidateDraft is the save-time check of a setting still being set up. A setting with
+// no field picked yet stays savable, as a draft without a template does, and so does one
+// with no tier yet; whatever a draft does spell, fields and tiers alike, must already be
+// valid. A tier list supplied without any field is therefore held to the same count,
+// order and range as a complete one: it is the half of the setting that can be wrong
+// without the other half being filled in.
+func (r RecencyPriority) ValidateDraft() error {
+	if len(r.Fields) == 0 {
+		if len(r.TiersDays) == 0 {
+			return nil
+		}
+		return r.validateTiers()
+	}
+	return r.Validate()
+}
+
+func (r RecencyPriority) validateFields() error {
 	if len(r.Fields) == 0 {
 		return fmt.Errorf("recency_priority: at least one field is required")
 	}
@@ -49,6 +72,10 @@ func (r RecencyPriority) Validate() error {
 				field, CustomDatetimeSlotCount, CustomJSONSlotCount)
 		}
 	}
+	return nil
+}
+
+func (r RecencyPriority) validateTiers() error {
 	if len(r.TiersDays) == 0 {
 		return fmt.Errorf("recency_priority: at least one tier is required")
 	}
