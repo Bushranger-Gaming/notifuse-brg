@@ -416,7 +416,9 @@ func senderPoolPickKey(nodeID string) string {
 // keeps), or "" when no sender of the pool can send marketing email any more, for the template's
 // sender to send: the pool replaces the step's own sender. A pool sender that cannot send is skipped
 // and the weights of the others carry on in proportion. Each is logged once for each automation and
-// step instead of once per contact.
+// step instead of once per contact. Before the pick the pool is narrowed to the entries that may
+// serve the recipient's mailbox provider (poolForRecipientGroup); when no entry serves it the whole
+// pool sends, which is said once per automation, step and group.
 //
 // A step whose email could not be queued is tried again, up to three times, and each try would take
 // another turn. So the turn is taken once for each contact's journey and step: the sender it picked is
