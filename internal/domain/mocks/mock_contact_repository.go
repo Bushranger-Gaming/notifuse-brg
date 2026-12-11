@@ -110,6 +110,21 @@ func (mr *MockContactRepositoryMockRecorder) DeleteContact(arg0, arg1, arg2 inte
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteContact", reflect.TypeOf((*MockContactRepository)(nil).DeleteContact), arg0, arg1, arg2)
 }
 
+// DeliveredEmails mocks base method.
+func (m *MockContactRepository) DeliveredEmails(arg0 context.Context, arg1 string, arg2 []string) (map[string]bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeliveredEmails", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[string]bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeliveredEmails indicates an expected call of DeliveredEmails.
+func (mr *MockContactRepositoryMockRecorder) DeliveredEmails(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeliveredEmails", reflect.TypeOf((*MockContactRepository)(nil).DeliveredEmails), arg0, arg1, arg2)
+}
+
 // GetBatchForSegment mocks base method.
 func (m *MockContactRepository) GetBatchForSegment(arg0 context.Context, arg1 string, arg2 int64, arg3 int) ([]string, error) {
 	m.ctrl.T.Helper()
@@ -197,6 +212,20 @@ func (m *MockContactRepository) MarkEmailsAsBounced(arg0 context.Context, arg1 s
 func (mr *MockContactRepositoryMockRecorder) MarkEmailsAsBounced(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkEmailsAsBounced", reflect.TypeOf((*MockContactRepository)(nil).MarkEmailsAsBounced), arg0, arg1, arg2, arg3)
+}
+
+// SaveEmailChecks mocks base method.
+func (m *MockContactRepository) SaveEmailChecks(arg0 context.Context, arg1 string, arg2 []domain.EmailCheckWrite) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveEmailChecks", arg0, arg1, arg2)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SaveEmailChecks indicates an expected call of SaveEmailChecks.
+func (mr *MockContactRepositoryMockRecorder) SaveEmailChecks(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveEmailChecks", reflect.TypeOf((*MockContactRepository)(nil).SaveEmailChecks), arg0, arg1, arg2)
 }
 
 // UpsertContact mocks base method.

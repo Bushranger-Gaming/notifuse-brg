@@ -27,6 +27,11 @@
                   type: boolean
                   description: Whether the subscription was successful
                   example: true
+                rejected:
+                  type: array
+                  description: One entry (row 1) when the address check refused the address. Empty otherwise.
+                  items:
+                    $ref: '../components/schemas/contact.yaml#/RejectedContact'
       '400':
         description: Bad request - validation failed
         content:
@@ -64,6 +69,8 @@
       Unlike the public `/subscribe` endpoint, this endpoint can subscribe contacts to **any list** (public or private) as long as the authenticated user has write permission on lists.
 
       **Note:** Double opt-in is bypassed for authenticated requests. Contacts are immediately set to `active` status regardless of the list's double opt-in setting. This allows administrators to manually add contacts without requiring email confirmation.
+
+      **Address check.** The address is checked first, with the same rules as `/api/contacts.import`. An invalid address creates no contact and no membership: the answer is still HTTP 200, with `contact_lists` empty and the reason in `rejected`. Send `email_check: "mark_only"` to store the contact marked `invalid` and subscribe it to nothing.
     operationId: subscribeToListsAuthenticated
     security:
       - BearerAuth: []

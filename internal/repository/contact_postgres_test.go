@@ -27,6 +27,11 @@ import (
 // and is derived from it so the two cannot drift apart.
 var contactColumnsPattern = regexp.QuoteMeta(strings.Join(contactColumnsWithPrefix("c"), ", "))
 
+// contactReadColumnsPattern is the same for the two reads that also carry the address check
+// result (the single contact and the contact list): the contact columns, then the four
+// email_check_* columns.
+var contactReadColumnsPattern = regexp.QuoteMeta(strings.Join(contactReadColumnsWithPrefix("c"), ", "))
+
 // setupMockDB creates a mock database and sqlmock for testing
 func setupMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock, func()) {
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
@@ -67,7 +72,7 @@ func TestGetContactByEmail(t *testing.T) {
 		"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 		"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 		"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-		"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+		"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 	}).
 		AddRow(
 			email, "ext123", "Europe/Paris", "en-US",
@@ -80,10 +85,10 @@ func TestGetContactByEmail(t *testing.T) {
 			now, now, now, now, now,
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
-			now, now, now, now, nil, nil, nil, nil,
+			now, now, now, now, nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
-	mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c.email = \$1`).
+	mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE c.email = \$1`).
 		WithArgs(email).
 		WillReturnRows(rows)
 
@@ -120,7 +125,7 @@ func TestGetContactByEmail(t *testing.T) {
 	assert.Equal(t, int64(1), contact.ContactSegments[0].Version)
 
 	// Test case 2: Contact not found
-	mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c.email = \$1`).
+	mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE c.email = \$1`).
 		WithArgs("nonexistent@example.com").
 		WillReturnError(sql.ErrNoRows)
 
@@ -158,7 +163,7 @@ func TestGetContactByExternalID(t *testing.T) {
 		"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 		"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 		"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-		"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+		"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 	}).
 		AddRow(
 			email, externalID, "Europe/Paris", "en-US",
@@ -171,10 +176,10 @@ func TestGetContactByExternalID(t *testing.T) {
 			now, now, now, now, now,
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
-			now, now, now, now, nil, nil, nil, nil,
+			now, now, now, now, nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
-	mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c.external_id = \$1`).
+	mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE c.external_id = \$1`).
 		WithArgs(externalID).
 		WillReturnRows(rows)
 
@@ -211,7 +216,7 @@ func TestGetContactByExternalID(t *testing.T) {
 	assert.Equal(t, "segment1", contact.ContactSegments[0].SegmentID)
 
 	// Test case 2: Contact not found
-	mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c.external_id = \$1`).
+	mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE c.external_id = \$1`).
 		WithArgs("nonexistent-ext-id").
 		WillReturnError(sql.ErrNoRows)
 
@@ -237,7 +242,7 @@ func TestGetContactByExternalID(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			email, "e-123", "Europe/Paris", "en-US",
 			"John", "Doe", "John Doe", "", "",
@@ -249,10 +254,10 @@ func TestGetContactByExternalID(t *testing.T) {
 			time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{},
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"), []byte("{}"),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c.external_id = \$1`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE c.external_id = \$1`).
 			WithArgs(externalID).
 			WillReturnRows(rows)
 
@@ -318,7 +323,7 @@ func TestFetchContact(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).
 			AddRow(
 				email, "ext123", "Europe/Paris", "en-US",
@@ -331,11 +336,11 @@ func TestFetchContact(t *testing.T) {
 				now, now, now, now, now,
 				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
-				now, now, now, now, nil, nil, nil, nil,
+				now, now, now, now, nil, nil, nil, nil, nil, nil, nil, nil,
 			)
 
 		phone := "+1234567890"
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c.phone = \$1`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE c.phone = \$1`).
 			WithArgs(phone).
 			WillReturnRows(rows)
 
@@ -394,7 +399,7 @@ func TestFetchContact(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).
 			AddRow(
 				email, "ext123", "Europe/Paris", "en-US",
@@ -407,10 +412,10 @@ func TestFetchContact(t *testing.T) {
 				now, now, now, now, now,
 				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value1"}`), []byte(`{"key": "value2"}`), []byte(`{"key": "value3"}`), []byte(`{"key": "value4"}`), []byte(`{"key": "value5"}`),
-				now, now, now, now, nil, nil, nil, nil,
+				now, now, now, now, nil, nil, nil, nil, nil, nil, nil, nil,
 			)
 
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c.email = \$1`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE c.email = \$1`).
 			WithArgs(email).
 			WillReturnRows(rows)
 
@@ -455,7 +460,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -467,10 +472,10 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs().
 			WillReturnRows(rows)
 
@@ -543,7 +548,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -555,10 +560,10 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
-		mock.ExpectQuery(`SELECT `+contactColumnsPattern+` FROM contacts c WHERE c\.email ILIKE \$1 AND c\.first_name ILIKE \$2 AND c\.country ILIKE \$3 ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT `+contactReadColumnsPattern+` FROM contacts c WHERE c\.email ILIKE \$1 AND c\.first_name ILIKE \$2 AND c\.country ILIKE \$3 ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs("%test@example.com%", "%John%", "%US%").
 			WillReturnRows(rows)
 
@@ -633,7 +638,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4",
-			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"custom_json_5", "created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		})
 
 		// Add multiple contacts to ensure pagination works
@@ -651,7 +656,7 @@ func TestGetContacts(t *testing.T) {
 				nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
 				[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-				now.Add(time.Duration(-i)*time.Hour), now, now.Add(time.Duration(-i)*time.Hour), now, nil, nil, nil, nil, // Use decreasing created_at times
+				now.Add(time.Duration(-i)*time.Hour), now, now.Add(time.Duration(-i)*time.Hour), now, nil, nil, nil, nil, nil, nil, nil, nil, // Use decreasing created_at times
 			)
 		}
 
@@ -666,7 +671,7 @@ func TestGetContacts(t *testing.T) {
 
 		// The query should have compound condition for cursor-based pagination
 		// Use a simpler regex pattern that's more forgiving of whitespace variations
-		mock.ExpectQuery(`SELECT `+contactColumnsPattern+` FROM contacts c WHERE \(c\.created_at < \$1 OR \(c\.created_at = \$2 AND c\.email > \$3\)\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT `+contactReadColumnsPattern+` FROM contacts c WHERE \(c\.created_at < \$1 OR \(c\.created_at = \$2 AND c\.email > \$3\)\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs(parsedTime, parsedTime, cursorEmail).
 			WillReturnRows(rows)
 
@@ -887,7 +892,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -899,10 +904,10 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
-		mock.ExpectQuery(`SELECT `+contactColumnsPattern+` FROM contacts c WHERE c\.email ILIKE \$1 AND c\.external_id ILIKE \$2 AND c\.first_name ILIKE \$3 AND c\.last_name ILIKE \$4 AND c\.phone ILIKE \$5 AND c\.country ILIKE \$6 ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT `+contactReadColumnsPattern+` FROM contacts c WHERE c\.email ILIKE \$1 AND c\.external_id ILIKE \$2 AND c\.first_name ILIKE \$3 AND c\.last_name ILIKE \$4 AND c\.phone ILIKE \$5 AND c\.country ILIKE \$6 ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs("%test@example.com%", "%ext123%", "%John%", "%Doe%", "%+1234567890%", "%US%").
 			WillReturnRows(rows)
 
@@ -964,7 +969,7 @@ func TestGetContacts(t *testing.T) {
 		repo := NewContactRepository(workspaceRepo)
 
 		// Set up expectations for the query to fail
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs().
 			WillReturnError(errors.New("database query error"))
 
@@ -1008,7 +1013,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -1020,11 +1025,11 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
 		// Match the query using a regex pattern that includes the EXISTS subquery
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_lists cl WHERE cl\.email = c\.email AND cl\.deleted_at IS NULL AND cl\.list_id = \$1\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_lists cl WHERE cl\.email = c\.email AND cl\.deleted_at IS NULL AND cl\.list_id = \$1\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs("list123").
 			WillReturnRows(rows)
 
@@ -1095,7 +1100,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -1107,11 +1112,11 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
 		// Match the query using a regex pattern that includes the EXISTS subquery
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_lists cl WHERE cl\.email = c\.email AND cl\.deleted_at IS NULL AND cl\.status = \$1\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_lists cl WHERE cl\.email = c\.email AND cl\.deleted_at IS NULL AND cl\.status = \$1\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs(string(domain.ContactListStatusActive)).
 			WillReturnRows(rows)
 
@@ -1182,7 +1187,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -1194,11 +1199,11 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
 		// Match the query using a regex pattern that includes the EXISTS subquery with both list_id and status filters
-		mock.ExpectQuery(`SELECT `+contactColumnsPattern+` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_lists cl WHERE cl\.email = c\.email AND cl\.deleted_at IS NULL AND cl\.list_id = \$1 AND cl\.status = \$2\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT `+contactReadColumnsPattern+` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_lists cl WHERE cl\.email = c\.email AND cl\.deleted_at IS NULL AND cl\.list_id = \$1 AND cl\.status = \$2\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs("list123", string(domain.ContactListStatusActive)).
 			WillReturnRows(rows)
 
@@ -1268,7 +1273,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -1280,11 +1285,11 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
 		// Match the query using a regex pattern that includes the EXISTS subquery for segments
-		mock.ExpectQuery(`SELECT `+contactColumnsPattern+` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_segments cs JOIN segments s ON cs\.segment_id = s\.id WHERE cs\.email = c\.email AND cs\.segment_id IN \(\$1,\$2\)\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT `+contactReadColumnsPattern+` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_segments cs JOIN segments s ON cs\.segment_id = s\.id WHERE cs\.email = c\.email AND cs\.segment_id IN \(\$1,\$2\)\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs("segment123", "segment456").
 			WillReturnRows(rows)
 
@@ -1365,7 +1370,7 @@ func TestGetContacts(t *testing.T) {
 			"custom_datetime_6", "custom_datetime_7", "custom_datetime_8", "custom_datetime_9", "custom_datetime_10",
 			"custom_datetime_11", "custom_datetime_12", "custom_datetime_13", "custom_datetime_14", "custom_datetime_15",
 			"custom_json_1", "custom_json_2", "custom_json_3", "custom_json_4", "custom_json_5",
-			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source",
+			"created_at", "updated_at", "db_created_at", "db_updated_at", "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_updated_at", "tracking_consent_source", "email_check_status", "email_check_reason", "email_check_source", "email_check_at",
 		}).AddRow(
 			"test@example.com", "ext123", "UTC", "en",
 			"John", "Doe", "John Doe", "+1234567890", "123 Main St",
@@ -1377,12 +1382,12 @@ func TestGetContacts(t *testing.T) {
 			time.Now(), time.Now(), time.Now(), time.Now(), time.Now(),
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 			[]byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`), []byte(`{"key": "value"}`),
-			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil,
+			time.Now(), time.Now(), time.Now(), time.Now(), nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 
 		// Match the query using a regex pattern that includes the EXISTS subquery for a single segment
 		// Note: Squirrel generates IN ($1) even for single values
-		mock.ExpectQuery(`SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_segments cs JOIN segments s ON cs\.segment_id = s\.id WHERE cs\.email = c\.email AND cs\.segment_id IN \(\$1\)\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
+		mock.ExpectQuery(`SELECT ` + contactReadColumnsPattern + ` FROM contacts c WHERE EXISTS \(SELECT 1 FROM contact_segments cs JOIN segments s ON cs\.segment_id = s\.id WHERE cs\.email = c\.email AND cs\.segment_id IN \(\$1\)\) ORDER BY c\.created_at DESC, c\.email ASC LIMIT 11`).
 			WithArgs("segment123").
 			WillReturnRows(rows)
 

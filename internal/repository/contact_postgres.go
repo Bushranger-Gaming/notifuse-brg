@@ -51,6 +51,47 @@ func contactColumnsWithPrefix(prefix string) []string {
 	return cols
 }
 
+// contactCheckColumns are the address check result columns of a contact. They are written only
+// through SaveEmailChecks, never by an upsert, so they are not in contactColumns (which the
+// insert and update statements share) and only the two reads the API answers with carry them:
+// the single contact (fetchContact) and the contact list (GetContacts), which is what the
+// contact drawer reads.
+var contactCheckColumns = []string{"email_check_status", "email_check_reason", "email_check_source", "email_check_at"}
+
+// contactReadColumnsWithPrefix is contactColumnsWithPrefix followed by the check columns, in the
+// order scanContactWithEmailCheck reads them.
+func contactReadColumnsWithPrefix(prefix string) []string {
+	cols := contactColumnsWithPrefix(prefix)
+	for _, col := range contactCheckColumns {
+		cols = append(cols, prefix+"."+col)
+	}
+	return cols
+}
+
+// scanContactWithEmailCheck scans a row of contactReadColumnsWithPrefix: the contact, then its
+// address check result.
+func scanContactWithEmailCheck(scanner interface {
+	Scan(dest ...interface{}) error
+}) (*domain.Contact, error) {
+	var status, reason, source sql.NullString
+	var at sql.NullTime
+	contact, err := domain.ScanContact(trailingColumnScanner{
+		scanner: scanner,
+		extra:   []interface{}{&status, &reason, &source, &at},
+	})
+	if err != nil {
+		return nil, err
+	}
+	contact.EmailCheckStatus = status.String
+	contact.EmailCheckReason = reason.String
+	contact.EmailCheckSource = source.String
+	if at.Valid {
+		checkedAt := at.Time
+		contact.EmailCheckAt = &checkedAt
+	}
+	return contact, nil
+}
+
 // contactInsertColumnList is every column an INSERT names, in the order
 // contactInsertArgs produces its values. db_created_at and db_updated_at are
 // absent on purpose: the schema defaults them.
@@ -218,7 +259,7 @@ func (r *contactRepository) fetchContact(ctx context.Context, workspaceID string
 	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	query, args, err := psql.Select(contactColumnsWithPrefix("c")...).
+	query, args, err := psql.Select(contactReadColumnsWithPrefix("c")...).
 		From("contacts c").
 		Where(filter).
 		ToSql()
@@ -228,7 +269,7 @@ func (r *contactRepository) fetchContact(ctx context.Context, workspaceID string
 
 	row := db.QueryRowContext(ctx, query, args...)
 
-	contact, err := domain.ScanContact(row)
+	contact, err := scanContactWithEmailCheck(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrContactNotFound
@@ -332,7 +373,7 @@ func (r *contactRepository) GetContacts(ctx context.Context, req *domain.GetCont
 	}
 
 	psql := sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-	sb := psql.Select(contactColumnsWithPrefix("c")...).From("contacts c")
+	sb := psql.Select(contactReadColumnsWithPrefix("c")...).From("contacts c")
 
 	// Add filters using squirrel
 	if req.Email != "" {
@@ -465,7 +506,7 @@ func (r *contactRepository) GetContacts(ctx context.Context, req *domain.GetCont
 	var nextCursor string
 
 	for rows.Next() {
-		contact, err := domain.ScanContact(rows)
+		contact, err := scanContactWithEmailCheck(rows)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan contact: %w", err)
 		}
@@ -1317,5 +1358,86 @@ UPDATE contact_lists
 		return fmt.Errorf("failed to mark emails as bounced: %w", err)
 	}
 
+	return nil
+}
+
+// DeliveredEmails returns the given addresses that already have a delivered message in
+// message_history: the mailbox is known to work, so the address check calls them valid without
+// asking DNS or a validator. One EXISTS per address, served by idx_message_history_contact_email,
+// stops at the first delivered row.
+func (r *contactRepository) DeliveredEmails(ctx context.Context, workspaceID string, emails []string) (map[string]bool, error) {
+	delivered := make(map[string]bool)
+	if len(emails) == 0 {
+		return delivered, nil
+	}
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT e FROM unnest($1::text[]) AS e
+		WHERE EXISTS (SELECT 1 FROM message_history m WHERE m.contact_email = e AND m.delivered_at IS NOT NULL)`,
+		pq.Array(emails))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read delivered addresses: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, fmt.Errorf("failed to scan delivered address: %w", err)
+		}
+		delivered[email] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating delivered addresses: %w", err)
+	}
+	return delivered, nil
+}
+
+// SaveEmailChecks stores address check results on existing contacts, in one statement. An
+// address with no contact is skipped. A result of a background validator (unione_validation,
+// bouncezero) already on the contact is only replaced by an invalid one: the import's rules know
+// less than a validator that asked the provider, but a hard fact (suppressed, a dead domain)
+// outranks it. A contact never goes back to unchecked here.
+func (r *contactRepository) SaveEmailChecks(ctx context.Context, workspaceID string, checks []domain.EmailCheckWrite) error {
+	if len(checks) == 0 {
+		return nil
+	}
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	emails := make([]string, len(checks))
+	statuses := make([]string, len(checks))
+	reasons := make([]string, len(checks))
+	sources := make([]string, len(checks))
+	ats := make([]time.Time, len(checks))
+	for i, check := range checks {
+		emails[i] = check.Email
+		statuses[i] = check.Status
+		reasons[i] = check.Reason
+		sources[i] = check.Source
+		ats[i] = check.At.UTC()
+	}
+
+	_, err = db.ExecContext(ctx, `
+		UPDATE contacts c
+		SET email_check_status = v.status,
+		    email_check_reason = NULLIF(v.reason, ''),
+		    email_check_source = NULLIF(v.source, ''),
+		    email_check_at = v.at
+		FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[]) AS v(email, status, reason, source, at)
+		WHERE c.email = v.email
+		  AND (v.status = 'invalid'
+		       OR c.email_check_source IS NULL
+		       OR c.email_check_source NOT IN ('unione_validation', 'bouncezero'))`,
+		pq.Array(emails), pq.Array(statuses), pq.Array(reasons), pq.Array(sources), pq.Array(ats))
+	if err != nil {
+		return fmt.Errorf("failed to store email check results: %w", err)
+	}
 	return nil
 }
