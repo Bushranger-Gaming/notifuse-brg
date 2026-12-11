@@ -121,6 +121,7 @@ type App struct {
 	taskRepo                      domain.TaskRepository
 	transactionalNotificationRepo domain.TransactionalNotificationRepository
 	messageHistoryRepo            domain.MessageHistoryRepository
+	senderDomainRepo              domain.SenderDomainRepository
 	inboundWebhookEventRepo       domain.InboundWebhookEventRepository
 	telemetryRepo                 domain.TelemetryRepository
 	analyticsRepo                 domain.AnalyticsRepository
@@ -604,6 +605,7 @@ func (a *App) InitRepositories() error {
 	a.broadcastRepo = repository.NewBroadcastRepository(a.workspaceRepo)
 	a.transactionalNotificationRepo = repository.NewTransactionalNotificationRepository(a.workspaceRepo)
 	a.messageHistoryRepo = repository.NewMessageHistoryRepository(a.workspaceRepo)
+	a.senderDomainRepo = repository.NewSenderDomainRepository(a.workspaceRepo)
 	a.inboundWebhookEventRepo = repository.NewInboundWebhookEventRepository(a.workspaceRepo)
 	a.telemetryRepo = repository.NewTelemetryRepository(a.workspaceRepo, a.logger)
 	a.analyticsRepo = repository.NewAnalyticsRepository(a.workspaceRepo, a.logger, a.config.AnalyticsWorkMem)
@@ -1378,6 +1380,9 @@ func (a *App) InitServices() error {
 	// Enable the send-time eligibility check (sending_rules.send_time_eligibility): the
 	// contact's current flags are re-read right before each provider send.
 	a.emailQueueWorker.SetContactRepo(a.contactRepo)
+	// Enable the per-sender-domain daily caps of the sender_domains records: every send
+	// counts against the cap of the domain its From address leaves from.
+	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
 
 	// An open circuit means the provider is refusing everything, so stop the
 	// campaigns riding on it and tell their owners. Without this the breaker only

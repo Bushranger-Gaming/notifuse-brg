@@ -139,6 +139,20 @@ func integrationRate(integration *domain.Integration) int {
 	return defaultRatePerMinute
 }
 
+// entrySenderDomain is the domain a queued row sends from: the domain of its From
+// address, which the row was queued with; a row with none (it lets the provider use its
+// own default sender) is read through the sender it names, and then the provider's
+// default. "" names no domain, which no cap ever matches.
+func entrySenderDomain(provider *domain.EmailProvider, entry *domain.EmailQueueEntry) string {
+	if name := domain.SenderDomainOfEmail(entry.Payload.FromAddress); name != "" {
+		return name
+	}
+	if sender := provider.GetSender(entry.Payload.SenderID); sender != nil {
+		return domain.SenderDomainOfEmail(sender.Email)
+	}
+	return ""
+}
+
 // EmailSentCallback is called when an email is successfully sent
 type EmailSentCallback func(workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, messageID string)
 
@@ -168,6 +182,12 @@ type EmailQueueWorker struct {
 	// via SetContactRepo the same way. Without it a workspace that switched the rules on
 	// fails closed: its rows are released for retry rather than sent unchecked.
 	contactRepo domain.ContactRepository
+	// senderDomainRepo is optional; when set, the worker holds every sender domain of the
+	// workspace to the daily cap of its sender_domains record, on the destination
+	// throttle. Injected via SetSenderDomainRepo the same way. Without it, or when its
+	// read fails, the caps of that round are none: a domain with no record sends as it
+	// always did.
+	senderDomainRepo domain.SenderDomainRepository
 	rateLimiter     *IntegrationRateLimiter
 	destThrottle    *DestinationThrottle
 	circuitBreaker  *IntegrationCircuitBreaker
@@ -448,12 +468,17 @@ func (w *EmailQueueWorker) processAllWorkspaces() {
 func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	integrations := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
 
+	// The caps of the workspace's sender domains, read once a round and shared by its
+	// lanes. A read that fails enforces nothing and says so: the caps are a limit on top
+	// of the integration's own, not a safety check that must fail closed.
+	domainCaps := w.senderDomainCaps(workspace)
+
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
 		lanes.Add(1)
 		go func(integration *domain.Integration) {
 			defer lanes.Done()
-			w.processLane(workspace, integration)
+			w.processLane(workspace, integration, domainCaps)
 		}(integration)
 	}
 
@@ -464,12 +489,30 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	lanes.Wait()
 }
 
+// senderDomainCaps reads the daily caps of the workspace's sender domains, or none.
+func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[string]int {
+	if w.senderDomainRepo == nil {
+		return nil
+	}
+	caps, err := w.senderDomainRepo.DailyCaps(w.ctx, workspace.ID)
+	if err != nil {
+		if w.ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
+				"workspace_id": workspace.ID,
+				"error":        err.Error(),
+			}).Error("Failed to read the sender domain caps: this round enforces none")
+		}
+		return nil
+	}
+	return caps
+}
+
 // processLane sends one round of an integration's queue. It returns at once when the
 // integration's next token falls after the round, then asks the circuit breaker,
 // fetches what the integration's rate allows in a round, and dispatches the rows in
 // order, at most K at a time and each when its token falls due, until the next
 // token falls after the round's deadline. It returns once every send it started is done.
-func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration) {
+func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int) {
 	ratePerMinute := integrationRate(integration)
 	// A lane whose next token falls after this round would fetch only to send nothing.
 	// Checked before Allow, so that no probe is taken for a round that cannot send it.
@@ -477,12 +520,13 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		return
 	}
 
-	// The integration's throttle, when it has one or a slowdown is in force. Groups whose
-	// window is full for this round are left out of the fetch, so that their rows, first
-	// in the queue, cannot hold up the other groups behind them; when every group is full
-	// there is nothing to fetch, and no probe is taken for a round that cannot send it.
+	// The integration's throttle, when it has one or a slowdown is in force, and the caps
+	// of its sender domains. Groups whose window is full for this round are left out of
+	// the fetch, so that their rows, first in the queue, cannot hold up the other groups
+	// behind them; when every group is full there is nothing to fetch, and no probe is
+	// taken for a round that cannot send it.
 	throttleKey := workspace.ID + "/" + integration.ID
-	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, w.destThrottle.now())
+	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, domainCaps, w.destThrottle.now())
 	var fullGroups []domain.DestinationGroup
 	if policy != nil {
 		var allFull bool
@@ -591,12 +635,15 @@ passes:
 			}
 			// A row whose group has no place left in this round stays in the queue as it is:
 			// not claimed, not counted as an attempt, and the rows of the other groups behind
-			// it are still sent.
+			// it are still sent. The same for a row whose sender domain has spent its day:
+			// the group it happens to go to is left out of the next fetch of the round,
+			// which holds back only that group's later rows until the round ends.
 			var destSlot DestinationSlot
 			if policy != nil {
 				group := domain.DestinationGroupOf(entry.ContactEmail)
 				var reserved bool
-				destSlot, reserved = w.destThrottle.Reserve(throttleKey, policy, group, throttleDeadline)
+				destSlot, reserved = w.destThrottle.Reserve(throttleKey, workspace.ID, policy, group,
+					entrySenderDomain(&integration.EmailProvider, entry), throttleDeadline)
 				if !reserved {
 					full[group] = struct{}{}
 					<-slots
@@ -819,6 +866,12 @@ func (w *EmailQueueWorker) SetAutomationRepo(repo domain.AutomationRepository) {
 // not sent, and released for retry until the repository is wired.
 func (w *EmailQueueWorker) SetContactRepo(repo domain.ContactRepository) {
 	w.contactRepo = repo
+}
+
+// SetSenderDomainRepo injects the sender domain repository whose caps the destination
+// throttle holds each domain to. Optional; when unset a domain sends as it always did.
+func (w *EmailQueueWorker) SetSenderDomainRepo(repo domain.SenderDomainRepository) {
+	w.senderDomainRepo = repo
 }
 
 // processEntry claims and sends one row whose token is due. A probe row carries the
