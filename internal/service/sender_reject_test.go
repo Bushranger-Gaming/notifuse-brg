@@ -224,7 +224,15 @@ func TestSenderSideForms_RetryNoSuppress(t *testing.T) {
 		{"hardbounce smtp 550 rejected because 192.0.2.1 is in a block list at b.barracudacentral.org", "sender_blocklisted"},
 		{"hardbounce smtp 554 5.7.1 IP 192.0.2.1 is listed on UCEPROTECT-Level-1 (https://www.uceprotect.net)", "sender_blocklisted"},
 		{"hardbounce smtp 550 Blocked - see https://psbl.org/listing?ip=192.0.2.1", "sender_blocklisted"},
-		{"hardbounce smtp 550 5.7.1 Mail from 192.0.2.1 refused: found in CBL (cbl.abuseat.org)", "sender_blocklisted"},
+		// Round 8b: an IP is bound to a list by a listing phrase, an ownership word
+		// or the list's own lookup URL — never by sitting near a list name.
+		{"hardbounce smtp 550 5.7.1 Mail from 192.0.2.1 refused: listed in cbl.abuseat.org", "sender_blocklisted"},
+		{"hardbounce smtp 550 5.7.1 Mail from 192.0.2.1 was blocked", "sender_blocklisted"},
+		{"hardbounce smtp 550 5.7.1 Your IP 192.0.2.1 is listed", "sender_blocklisted"},
+		{"hardbounce smtp 550 5.7.1 connecting IP address 192.0.2.1 is blocked", "sender_blocklisted"},
+		{"hardbounce smtp 550 Blocked - see https://www.spamcop.net/bl.shtml?192.0.2.1", "sender_blocklisted"},
+		{"hardbounce smtp 554 5.7.1 see http://www.barracudanetworks.com/reputation/?pr=1&ip=192.0.2.1", "sender_blocklisted"},
+		{"hardbounce smtp 550 <promo@sender.example>: Sender address rejected: User unknown in local recipient table", "sender_domain_unresolvable"},
 		{"hardbounce smtp 550 5.7.1 sender mail.sender.example listed at bl.spamcop.net", "sender_blocklisted"},
 		{"hardbounce smtp 550 5.7.1 <ip> is listed on the Invaluement list", "sender_blocklisted"},
 	}
@@ -249,6 +257,13 @@ func TestSenderSideForms_RecipientPrecedenceStillWins(t *testing.T) {
 		"hardbounce smtp 550 5.1.1 user unknown; Sender address rejected: Domain not found",
 		"hardbounce smtp 550 Sender address rejected: Domain not found; Recipient address rejected: User unknown in virtual mailbox table",
 		"hardbounce smtp 550 5.1.8 Bad sender's system address; recipient unknown",
+		// Round 8b: the sender clause is cut at its own first comma, semicolon or
+		// full stop, and explicit recipient evidence is read before any cutting, so
+		// no clause can swallow a recipient failure.
+		"hardbounce smtp 550 Sender address rejected: Domain not found, Recipient address rejected: User unknown",
+		"hardbounce smtp 550 5.7.1 <promo@sender.example>: Sender address rejected: Domain not found: Recipient address rejected: User unknown in virtual mailbox table",
+		"hardbounce smtp 550 Sender address rejected: not owned by user, no such user here",
+		"hardbounce smtp 550 Sender address rejected: Domain not found: unknown recipient",
 		"hardbounce smtp 550 5.1.1 no such user; client host [192.0.2.1] blocked using bl.spamcop.net",
 		"hardbounce smtp 552 5.2.2 mailbox over quota; 192.0.2.1 is listed on the SpamCop Blocking List",
 	}
@@ -273,6 +288,19 @@ func TestSenderSideForms_NoFalsePositives(t *testing.T) {
 		"hardbounce smtp 550 Mail refused: see our blocklist policy page for how we treat unknown senders' content",
 		"hardbounce smtp 550 Delivery failed. We use Barracuda and SpamCop for our own filtering",
 		"hardbounce smtp 550 Delivery failed (relay 192.0.2.9 accepted the message earlier today)",
+		// Round 8b: an IP that "is blocked/listed" without an owner is not the
+		// sender's (it can be the recipient's relay or MX).
+		"hardbounce smtp 550 Delivery failed: relay 192.0.2.9 is blocked for this domain",
+		"hardbounce smtp 550 Delivery failed: relay host 192.0.2.9 is blocked",
+		"hardbounce smtp 554 MX 192.0.2.9 for example.net is listed as unreachable",
+		"hardbounce smtp 550 192.0.2.9 is blocked",
+		// A list name beside an IP, with no listing phrase and no lookup URL.
+		"hardbounce smtp 550 Delivery failed (relay 192.0.2.9 uses Barracuda and SpamCop filtering)",
+		"hardbounce smtp 550 Unable to deliver; 192.0.2.9 returned: see the SpamCop FAQ about forwarding",
+		"hardbounce smtp 550 Unable to deliver, see https://www.spamcop.net/help about our forwarding",
+		// "rejected" and "flagged" can describe a recipient turned away by a gateway.
+		"hardbounce smtp 550 Recipient rejected by Barracuda spam firewall",
+		"hardbounce smtp 550 Message flagged by Barracuda gateway",
 	}
 	for _, reason := range reasons {
 		t.Run(reason, func(t *testing.T) {

@@ -140,13 +140,19 @@ var (
 	policyWordPattern        = regexp.MustCompile(`(?i)\bpolicy\b`)
 	mailboxUnavailablePhrase = regexp.MustCompile(`(?i)\bmailbox unavailable\b`)
 	// senderAddressRejectedPhrase is Postfix's "Sender address rejected: Domain
-	// not found" with the clause that explains it ("... : User unknown in virtual
-	// mailbox table" is about the sender's address too): the SENDER's address is
-	// what was refused, so none of it counts as a recipient phrase, the bare
-	// "address rejected" included. The clause ends at a sentence or ";" so a
-	// recipient failure the same line also names ("...; Recipient address
-	// rejected: User unknown") is still read, and so is a recipient code.
-	senderAddressRejectedPhrase = regexp.MustCompile(`(?i)\bsender address rejected\b[^.;\n]*`)
+	// not found" with the short explanation that follows it ("... : User unknown in
+	// virtual mailbox table" is about the sender's address too): the SENDER's
+	// address is what was refused, so none of it counts as a recipient phrase, the
+	// bare "address rejected" included. Only that explanation goes: it ends at the
+	// first comma, semicolon, full stop or end of line, so a recipient failure the
+	// same line names next to it is still read ("..., Recipient address
+	// rejected: User unknown").
+	senderAddressRejectedPhrase = regexp.MustCompile(`(?i)\bsender address rejected\b[^.;,\n]*`)
+	// explicitRecipientPattern is the recipient evidence that says so in its own
+	// words. It is looked for in the whole text BEFORE the sender address clause is
+	// cut out, so no clause can swallow it ("Sender address rejected: Domain not
+	// found: Recipient address rejected: User unknown").
+	explicitRecipientPattern = regexp.MustCompile(`(?i)\brecipient address rejected\b|\b(?:unknown recipient|recipient unknown|invalid recipient|no such recipient|recipient not found|recipient is invalid)\b`)
 )
 
 // authFooterPattern finds the authentication results many MTAs append to every
@@ -175,6 +181,12 @@ var deferralOnlyPattern = regexp.MustCompile(`(?i)^err_will_retry\b`)
 // name alone is not read as a rejection of the sender: the stems below pair it
 // with a listing verb or with a literal IP.
 const dnsblNames = `(?:spamcop|spamhaus|zen|sbl|xbl|pbl|dbl|cbl|barracuda(?:central)?|sorbs|uceprotect|psbl|invaluement|abuseat|spamrats|mailspike|dnsbl|rbl|(?:black|block)(?:ing)?\s?list)`
+
+// ownerWord is a word that says the IP, host or network that follows is the
+// SENDER's own: the sender, the client or connecting host, the source, "your",
+// "from [ip]". The IP rules need one, because an IP in a bounce is not always the
+// sender's — it can be the recipient's MX or relay.
+const ownerWord = `\b(?:client|sender|sending|source|connecting|originating|your|from|our|my|their)\b`
 
 // ipLiteral is a literal IPv4 address (as it is written in a bounce, bare or in
 // brackets) or the redacted <ip> the sampled texts carry.
@@ -219,19 +231,29 @@ var senderRejectionPatterns = []senderRejectionPattern{
 		// Blocklists and blocks of the sender or its IP, always about the sender's
 		// side: "blocklisted"/"blacklisted", "spamhaus", "listed in/on/by <some
 		// dnsbl>", a sender/sending/client/source or "your IP/host/server/network/
-		// domain" listed, blocked or banned, an IP/host/network listed, blocked or
-		// banned, one of those parties "on our block list", a banned sending IP. Not
-		// the nouns "blocklist"/"blacklist" alone, not "blocked" alone, and not
-		// "your message was blocked": a blocked mailbox, a recipient's own rule
-		// blocking the mail or "listed in our spam policy page" is the recipient's
-		// side (and the recipient-side look above has already run).
+		// domain" listed, blocked or banned, an IP/host/network the words OWN as the
+		// sender's (client, source, connecting, your, "from") listed, blocked or
+		// banned, one of those parties "on our block list", a banned sending IP, a
+		// listing verb with a named list, an IP tied to a named list by a listing
+		// phrase or the list's own lookup URL. Not the nouns "blocklist"/"blacklist"
+		// alone, not "blocked" alone, not an IP that merely "is blocked" (it can be
+		// the recipient's relay or MX), not an IP and a list name merely near each
+		// other, and not "your message was blocked": a blocked mailbox, a recipient's
+		// own rule blocking the mail or "listed in our spam policy page" is the
+		// recipient's side (and the recipient-side look above has already run).
 		name: "sender_blocklisted",
 		pattern: regexp.MustCompile(`(?i)\b(?:block|black)\s?listed\b` +
 			`|spamhaus` +
 			`|\blisted (?:in|on|at|by)\s+[a-z0-9._-]*(?:spamhaus|blocklist|blacklist|bl)\b` +
 			`|\b(?:sender|sending|client|source|originating)\b(?:\s+\S+){0,4}?\s+(?:listed|blocked|banned)\b` +
 			`|\byour\s+(?:\w+\s+)?(?:ip|host|server|network|domain)\b(?:\s+\S+){0,3}?\s+(?:(?:is|are|was|has been)\s+)?(?:listed|blocked|banned)\b` +
-			`|\b(?:ip|host|network)\b(?:\s+\S+){0,3}?\s+(?:(?:is|are|was|has been)\s+)?(?:listed|blocked|banned)\b` +
+			// The sender's own IP, host or network, owned in words (client, sender,
+			// source, connecting, originating, sending, your, "from [ip]"), listed,
+			// blocked or banned: "Client host [192.0.2.1] blocked using ...", "your IP
+			// 192.0.2.1 is listed", "mail from IP 192.0.2.7 was blocked". A bare
+			// "relay 192.0.2.9 is blocked" is not: it can be the recipient's MX.
+			`|` + ownerWord + `\s+(?:(?:ip|ip address|host|server|mta|mail server|network|address)\s+){0,2}` + ipLiteral + `(?:\s+\S+){0,2}?\s+(?:(?:is|are|was|were|has been|have been)\s+)?(?:listed|blocked|banned|blacklisted|blocklisted)\b` +
+			`|` + ownerWord + `\s+(?:\S+\s+){0,2}?(?:ip|host|network)\b(?:\s+\S+){0,3}?\s+(?:(?:is|are|was|has been)\s+)?(?:listed|blocked|banned)\b` +
 			`|\b(?:sender|sending|client|source|your|their|ip|host|network|domain|server)\b(?:\s+\S+){0,6}?\s+(?:on|in|by)\s+(?:our|the|a|their|my)\s+(?:block|black)\s?list\b` +
 			`|\bbanned sending ip\b` +
 			// A listing verb, a preposition and a named list: "listed in
@@ -240,16 +262,17 @@ var senderRejectionPatterns = []senderRejectionPattern{
 			// bl.spamcop.net". The list has to be named (or be a block/black list), so
 			// "blocked by a policy of the recipient's server" and "blocked by the
 			// recipient's block list" do not match.
-			`|\b(?:listed|blocked|blacklisted|blocklisted|banned|rejected|flagged)\b(?:\s+\S+){0,4}?\s+(?:in|on|at|by|using|via|with)\s+(?:the\s+|a\s+)?(?:[a-z0-9-]+\.)*` + dnsblNames + `\b` +
-			// A literal IP that is listed, blocked or banned, or is "in a black list":
-			// "192.0.2.1 is listed on the SpamCop Blocking List", "rejected because
-			// 192.0.2.1 is in a black list at dnsbl.sorbs.net". An IP, never a
-			// hostname: "user@example.com is blocked" is a mailbox.
-			`|` + ipLiteral + `(?:\s+\S+){0,3}?\s+(?:is|are|was|were|has been|have been)\s+(?:listed|blocked|blacklisted|blocklisted|banned|in\s+(?:a|the|our)\s+(?:black|block)\s?list)\b` +
-			// A literal IP and a named list within a short stretch of each other, in
-			// either order: "Blocked - see https://psbl.org/listing?ip=192.0.2.1",
-			// "mail from 192.0.2.1 refused, found in CBL (cbl.abuseat.org)".
-			`|` + ipLiteral + `.{0,80}?\b` + dnsblNames + `\b|\b` + dnsblNames + `\b.{0,80}?` + ipLiteral),
+			`|\b(?:listed|blocked|blacklisted|blocklisted|banned)\b(?:\s+\S+){0,4}?\s+(?:in|on|at|by|using|via|with)\s+(?:the\s+|a\s+)?(?:[a-z0-9-]+\.)*` + dnsblNames + `\b` +
+			// A literal IP bound to a NAMED list by a listing phrase: "192.0.2.1 is
+			// listed on the SpamCop Blocking List", "rejected because 192.0.2.1 is in
+			// a black list at dnsbl.sorbs.net". An IP, never a hostname ("user@
+			// example.com is blocked" is a mailbox), and never an IP that merely "is
+			// blocked" without the list.
+			`|` + ipLiteral + `(?:\s+\S+){0,2}?\s+(?:is|are|was|were|has been|have been)\s+(?:listed|blocked|blacklisted|blocklisted|banned|in\s+(?:a|the|our)\s+(?:black|block)\s?list)\s+(?:in|on|at|by|using|via|with)\s+(?:the\s+|a\s+)?(?:[a-z0-9-]+\.)*` + dnsblNames + `\b` +
+			// A lookup or info URL of a named list that names the IP: "Blocked - see
+			// https://psbl.org/listing?ip=192.0.2.1", "https://www.spamcop.net/bl.shtml?
+			// 192.0.2.1". A list name and an IP merely near each other do not bind.
+			`|\bhttps?://[^\s/]*(?:spamcop|sorbs|psbl|barracuda|spamhaus|uceprotect|abuseat|invaluement|spamrats|mailspike)[^\s]*?[=/?]` + ipLiteral),
 	},
 	{
 		// The sender's address or domain was refused, not the mailbox: iCloud's
@@ -281,6 +304,12 @@ func classifyBounceReason(reason string) string {
 		return "unknown"
 	}
 	uniOneSpam := uniOneContentPattern.MatchString(reason)
+	// Recipient evidence that names the recipient outright — a recipient code, or
+	// "recipient address rejected", "unknown recipient" and the like — wins before
+	// anything is cut out of the text.
+	if explicitRecipientPattern.MatchString(reason) || recipientSideBouncePatterns[0].MatchString(reason) {
+		return "recipient_side"
+	}
 	recipientView := senderAddressRejectedPhrase.ReplaceAllString(reason, " ")
 	if uniOneSpam && policyWordPattern.MatchString(reason) {
 		recipientView = mailboxUnavailablePhrase.ReplaceAllString(recipientView, " ")
