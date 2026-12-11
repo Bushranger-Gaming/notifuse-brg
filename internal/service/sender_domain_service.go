@@ -1,0 +1,237 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/logger"
+)
+
+// SenderDomainService is the sender domains API: the page the console reads, and the one
+// audited route the warm-up controller and the domain checkers write their decisions
+// through. The console edits the cap and the warm-up fields; the blocklist verdicts and
+// the vendor's own view of a domain are written by API keys only.
+type SenderDomainService struct {
+	authService   domain.AuthService
+	workspaceRepo domain.WorkspaceRepository
+	repo          domain.SenderDomainRepository
+	logger        logger.Logger
+	now           func() time.Time
+}
+
+// NewSenderDomainService creates a SenderDomainService.
+func NewSenderDomainService(
+	authService domain.AuthService,
+	workspaceRepo domain.WorkspaceRepository,
+	repo domain.SenderDomainRepository,
+	logger logger.Logger,
+) *SenderDomainService {
+	return &SenderDomainService{
+		authService:   authService,
+		workspaceRepo: workspaceRepo,
+		repo:          repo,
+		logger:        logger,
+		now:           time.Now,
+	}
+}
+
+// senderDomainPermission is what a writer needs: write access to broadcasts, the same
+// grant the slowdown API asks for. The cap changes the pace of the sends of broadcasts
+// and automations alike, and the controllers that write through this route are API keys,
+// not workspace owners.
+const (
+	senderDomainResource   = domain.PermissionResourceBroadcasts
+	senderDomainPermission = domain.PermissionTypeWrite
+)
+
+// List answers every sending domain of the workspace's email integrations, with the
+// stored record where there is one and the seed values where there is not, the
+// integrations that send from the domain, and its last 24 hours. Any member who can read
+// the workspace reads it, like the sending rules.
+func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]domain.SenderDomainView, error) {
+	if _, _, _, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID); err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+
+	workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.repo.List(ctx, workspaceID)
+	if err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to list sender domains")
+		return nil, err
+	}
+	byDomain := make(map[string]domain.SenderDomain, len(records))
+	for _, record := range records {
+		byDomain[record.Domain] = record
+	}
+
+	// The day behind now, read once for every domain. A read that fails leaves the counts
+	// empty rather than the page blank: the pace and the warm-up state are still true.
+	now := s.now()
+	stats := make(map[string]domain.SenderDomainStats)
+	if read, err := s.repo.StatsSince(ctx, workspaceID, now.Add(-domain.SenderDomainCapWindow)); err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the sender domain stats: the page shows no counts")
+	} else {
+		stats = read
+	}
+
+	// Every domain the integrations send from, in the order they are first met, whether or
+	// not it has a record: the page shows what a domain without one would be seeded with,
+	// and marks that no record holds it yet.
+	at := make(map[string]int)
+	var views []domain.SenderDomainView
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		for _, sender := range integration.EmailProvider.Senders {
+			name := domain.SenderDomainOfEmail(sender.Email)
+			if name == "" {
+				continue
+			}
+			if index, ok := at[name]; ok {
+				if use := views[index].UseOf(integration.ID); use != nil {
+					use.SenderAddresses = append(use.SenderAddresses, sender.Email)
+				} else {
+					views[index].Integrations = append(views[index].Integrations, domain.SenderDomainUse{
+						IntegrationID:   integration.ID,
+						IntegrationName: integration.Name,
+						SenderAddresses: []string{sender.Email},
+					})
+				}
+				continue
+			}
+			view := domain.SenderDomainView{
+				SenderDomain: domain.SenderDomain{
+					Domain:   name,
+					DailyCap: domain.SenderDomainSeedDailyCap,
+				},
+				Integrations: []domain.SenderDomainUse{{
+					IntegrationID:   integration.ID,
+					IntegrationName: integration.Name,
+					SenderAddresses: []string{sender.Email},
+				}},
+				Last24h: stats[name],
+			}
+			if record, ok := byDomain[name]; ok {
+				view.SenderDomain = record
+				view.HasRecord = true
+			}
+			at[name] = len(views)
+			views = append(views, view)
+		}
+	}
+
+	// Records of domains no integration sends from any more stay listed: a cap that still
+	// counts (a queued row, a domain about to come back) must stay visible.
+	for _, record := range records {
+		if _, ok := at[record.Domain]; ok {
+			continue
+		}
+		views = append(views, domain.SenderDomainView{
+			SenderDomain: record,
+			HasRecord:    true,
+			Last24h:      stats[record.Domain],
+		})
+	}
+	return views, nil
+}
+
+func viewOf(views []domain.SenderDomainView, domainName string) *domain.SenderDomainView {
+	for i := range views {
+		if views[i].Domain == domainName {
+			return &views[i]
+		}
+	}
+	return nil
+}
+
+// Update writes the fields the request names of one domain's record and answers the record
+// now in force. An absent field is kept; a domain with no record starts from the seed cap,
+// so the first edit of a domain never changes its pace by accident. The blocklist fields
+// and vendor_info are refused to every caller but an API key.
+func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, error) {
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, req.WorkspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if !userWorkspace.HasPermission(senderDomainResource, senderDomainPermission) {
+		return nil, domain.NewPermissionError(
+			senderDomainResource,
+			senderDomainPermission,
+			"Insufficient permissions: write access to broadcasts required",
+		)
+	}
+	if err := req.Validate(); err != nil {
+		return nil, domain.NewValidationError(err.Error())
+	}
+	if req.WritableOnlyByAPIKey() && ctx.Value(domain.UserTypeKey) != string(domain.UserTypeAPIKey) {
+		return nil, domain.NewPermissionError(
+			senderDomainResource,
+			senderDomainPermission,
+			"The blocklist verdicts and vendor info of a sender domain are written by the domain check and the sync, not from the console",
+		)
+	}
+
+	existing, err := s.repo.Get(ctx, req.WorkspaceID, domain.SenderDomainOfEmail("@"+req.Domain))
+	if err != nil {
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
+			WithField("error", err.Error()).Error("Failed to read the sender domain")
+		return nil, err
+	}
+
+	record := req.AppliedTo(existing, s.now(), user.ID)
+	// The ramp's target stays with the warm-up controller until the numbers move into the
+	// sending rules; the caller that knows it passes it, and a cap over it is refused.
+	if record.WarmupOn() && req.WarmupTargetCap != nil && record.DailyCap > *req.WarmupTargetCap {
+		return nil, domain.NewValidationError(fmt.Sprintf(
+			"daily_cap must be at most the warm-up target %d while the domain is warming up", *req.WarmupTargetCap))
+	}
+
+	if err := s.repo.Upsert(ctx, req.WorkspaceID, &record); err != nil {
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
+			WithField("error", err.Error()).Error("Failed to write the sender domain")
+		return nil, err
+	}
+
+	s.audit(ctx, existing, &record)
+	return &record, nil
+}
+
+// audit names what the request changed: the domain, and the record before and after.
+func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain) {
+	record := domain.AuditFromContext(ctx)
+	if record == nil {
+		return
+	}
+	record.SetTarget(domain.AuditTargetSenderDomain, after.Domain, "")
+	record.SetChanges(domain.AuditDiff(senderDomainAuditMap(before), senderDomainAuditMap(after)))
+}
+
+// senderDomainAuditMap is the record as the audit log reads it: every field, so an old and
+// a new map diff into exactly what changed.
+func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
+	if record == nil {
+		return map[string]interface{}{"record": false}
+	}
+	vendorInfo := ""
+	if len(record.VendorInfo) > 0 {
+		vendorInfo = string(record.VendorInfo)
+	}
+	return map[string]interface{}{
+		"record":               true,
+		"daily_cap":            record.DailyCap,
+		"warmup_day":           record.WarmupDay,
+		"warmup_status":        record.WarmupStatus,
+		"warmup_gates_enabled": record.WarmupGatesEnabled,
+		"warmup_hold":          record.WarmupHold,
+		"warmup_start_date":    record.WarmupStartDate,
+		"last_reason":          record.LastReason,
+		"blocklist_status":     record.BlocklistStatus,
+		"blocklist_since":      record.BlocklistSince,
+		"blocklist_checked_at": record.BlocklistCheckedAt,
+		"vendor_info":          vendorInfo,
+		"updated_by":           record.UpdatedBy,
+	}
+}

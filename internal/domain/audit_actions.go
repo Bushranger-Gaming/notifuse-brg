@@ -75,6 +75,7 @@ const (
 	AuditTargetBlogTheme    = "blog_theme"
 	AuditTargetContact      = "contact"
 	AuditTargetAnnotation   = "annotation"
+	AuditTargetSenderDomain = "sender_domain"
 	AuditTargetLicence      = "licence"
 	AuditTargetSettings     = "settings"
 	AuditTargetAuditLog     = "audit_log"
@@ -142,6 +143,10 @@ var AuditedActions = map[string]AuditActionSpec{
 	// email throttling: the slowdown API writes only the integration's destination slowdowns
 	"integrations.setDestinationSlowdown":   {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 	"integrations.clearDestinationSlowdown": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+
+	// sender domains: the daily cap and warm-up state of one sending domain. The blocklist
+	// verdicts and vendor info are written through this route by API keys only.
+	"senderDomains.update": {Category: AuditCategoryIntegrations, TargetType: AuditTargetSenderDomain, TargetKey: "domain"},
 
 	// outbound webhook subscriptions
 	"webhookSubscriptions.create":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, ResponseKey: "subscription.id"},
@@ -326,6 +331,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"segments.contacts":                {},
 	"segments.get":                     {},
 	"segments.list":                    {},
+	"senderDomains.list":               {},
 	"ses.listConfigurationSets":        {},
 	"ses.listTenants":                  {},
 	"ses.verifyTenant":                 {},

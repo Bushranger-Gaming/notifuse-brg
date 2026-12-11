@@ -108,10 +108,25 @@ type SenderDomainUse struct {
 	SenderAddresses []string `json:"sender_addresses"`
 }
 
+// useOf returns the entry of the integration, or nil when it does not send from the
+// domain.
+func (v *SenderDomainView) UseOf(integrationID string) *SenderDomainUse {
+	for i := range v.Integrations {
+		if v.Integrations[i].IntegrationID == integrationID {
+			return &v.Integrations[i]
+		}
+	}
+	return nil
+}
+
 // SenderDomainView is a record as the Sender domains page reads it: the stored fields,
 // which integrations send from the domain, and its last 24 hours.
 type SenderDomainView struct {
 	SenderDomain
+	// HasRecord says whether a sender_domains row holds the domain. A domain without one
+	// is shown with the seed values but is not capped: it sends as it always did until
+	// someone writes its first record.
+	HasRecord bool `json:"has_record"`
 	// Integrations is every email integration with a sender on the domain, so the page
 	// can say what uses it.
 	Integrations []SenderDomainUse `json:"integrations"`
