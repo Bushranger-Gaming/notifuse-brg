@@ -57,9 +57,11 @@ const (
 	BounceClassificationSoftIgnore
 )
 
-// DefaultSoftBounceThreshold is the fallback consecutive-soft-bounce count
-// after which a contact is escalated to Hard. Workspace settings may override
-// this value in the range [1, 20].
+// DefaultSoftBounceThreshold is the consecutive-soft-bounce count after which a
+// contact is escalated to Hard, and the default of the workspace's soft_bounce_rule
+// count (DefaultSendingRules): a workspace that never saved its sending rules runs on it,
+// and so does one that saved them without touching that rule. The workspace's own rule
+// overrides it, in the range [1, SendingRulesMaxSoftBounceCount].
 const DefaultSoftBounceThreshold = 5
 
 // BounceInput carries the raw, provider-specific signal that ClassifyBounce

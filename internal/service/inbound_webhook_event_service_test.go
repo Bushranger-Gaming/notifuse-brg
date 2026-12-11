@@ -3121,6 +3121,13 @@ func TestProcessWebhook_SoftBounceThresholdIsTheWorkspacesSendingRule(t *testing
 		r.SoftBounceRule = rule
 		return &r
 	}
+	// A workspace whose owners saved their sending rules and never touched the soft bounce rule:
+	// the document is decoded over the defaults, so the rule is the default one (five, 30 days).
+	savedWithoutTheRule := func() *domain.SendingRules {
+		var r domain.SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"signup_alert": {"enabled": false}}`), &r))
+		return &r
+	}()
 
 	tests := []struct {
 		name        string
@@ -3136,6 +3143,8 @@ func TestProcessWebhook_SoftBounceThresholdIsTheWorkspacesSendingRule(t *testing
 		{"a rule of 10 is not met by 5", rules(domain.SoftBounceRule{Enabled: true, Count: 10, WindowDays: 30}), 5, 30, false, true},
 		{"rules never saved: still five, so 4 does not escalate", nil, 4, 0, false, true},
 		{"rules never saved: still five, so 5 escalates", nil, 5, 0, true, true},
+		{"rules saved without touching this one: 4 does not escalate", savedWithoutTheRule, 4, 30, false, true},
+		{"rules saved without touching this one: five escalates", savedWithoutTheRule, 5, 30, true, true},
 		{"a rule that is switched off counts nothing", rules(domain.SoftBounceRule{Enabled: false, Count: 3, WindowDays: 30}), 99, 0, false, false},
 	}
 	for i, tt := range tests {

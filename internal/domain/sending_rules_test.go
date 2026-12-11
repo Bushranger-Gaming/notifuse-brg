@@ -19,7 +19,7 @@ const defaultSendingRulesJSON = `{
 		"hard_bounce_red_pct": 5
 	},
 	"bounce_alert": {"enabled": true, "rate_pct": 3, "min_sent": 200},
-	"soft_bounce_rule": {"enabled": true, "count": 3, "window_days": 30},
+	"soft_bounce_rule": {"enabled": true, "count": 5, "window_days": 30},
 	"signup_alert": {"enabled": true},
 	"auto_slowdown": {"enabled": true, "trigger_421_pct": 3, "factor": 0.25, "duration_minutes": 60},
 	"default_integration_throttle": {
@@ -40,6 +40,36 @@ func TestDefaultSendingRules_AreTheAgreedNumbers(t *testing.T) {
 	encoded, err := json.Marshal(DefaultSendingRules())
 	require.NoError(t, err)
 	assert.JSONEq(t, defaultSendingRulesJSON, string(encoded))
+}
+
+// The soft-bounce count has always been five where nothing said otherwise, and the default of the
+// rule says five too, so that nothing changes silently: a workspace that saved its sending rules
+// without touching the soft bounce rule runs on five, whatever else the document says, and so does
+// one that saved only part of the rule. An owner lowers it on purpose, in the console.
+func TestDefaultSendingRules_SoftBounceCountIsFiveAndASavedDocumentThatLeavesItOutKeepsIt(t *testing.T) {
+	assert.Equal(t, 5, DefaultSendingRules().SoftBounceRule.Count)
+	assert.Equal(t, DefaultSoftBounceThreshold, DefaultSendingRules().SoftBounceRule.Count,
+		"one number: the counter's fallback and the rule's default")
+
+	for name, saved := range map[string]string{
+		"a document that never names the rule":    `{"signup_alert": {"enabled": false}}`,
+		"a document that names only the window":   `{"soft_bounce_rule": {"window_days": 7}}`,
+		"a document that names only the switch":   `{"soft_bounce_rule": {"enabled": true}}`,
+		"a document of the other sections, saved": `{"bounce_alert": {"enabled": true, "rate_pct": 4, "min_sent": 300}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var rules SendingRules
+			require.NoError(t, json.Unmarshal([]byte(saved), &rules))
+			assert.Equal(t, 5, rules.SoftBounceRule.Count)
+			assert.NoError(t, rules.Validate())
+		})
+	}
+
+	t.Run("an owner who lowered it keeps what was saved", func(t *testing.T) {
+		var rules SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"soft_bounce_rule": {"enabled": true, "count": 3, "window_days": 30}}`), &rules))
+		assert.Equal(t, 3, rules.SoftBounceRule.Count)
+	})
 }
 
 func TestDefaultSendingRules_ArePassedByValidate(t *testing.T) {
