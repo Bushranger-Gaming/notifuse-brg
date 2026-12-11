@@ -48,11 +48,23 @@ const (
 
 // List answers every sending domain of the workspace's email integrations, with the
 // stored record where there is one and the seed values where there is not, the
-// integrations that send from the domain, and its last 24 hours. Any member who can read
-// the workspace reads it, like the sending rules.
+// integrations and the sender pools that send from the domain, and its last 24 hours.
+// Read access to the workspace is what it takes, as for the sending rules: a member who can
+// read the workspace's settings, or an API key with that access, which is how the warm-up
+// controller reads the records it acts on. Write access counts as read access, because the
+// console shows Settings to a member who holds only that.
 func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]domain.SenderDomainView, error) {
-	if _, _, _, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID); err != nil {
+	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
 		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if !userWorkspace.HasPermission(domain.PermissionResourceWorkspace, domain.PermissionTypeRead) &&
+		!userWorkspace.HasPermission(domain.PermissionResourceWorkspace, domain.PermissionTypeWrite) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceWorkspace,
+			domain.PermissionTypeRead,
+			"Insufficient permissions: read access to workspace required",
+		)
 	}
 
 	workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
@@ -77,6 +89,37 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the sender domain stats: the page shows no counts")
 	} else {
 		stats = read
+	}
+
+	// The sender pools of the broadcasts and automations, by the domain of the senders in
+	// them. A read that fails leaves the column empty, like the counts: the pace and the
+	// warm-up state are still true.
+	poolsByDomain := make(map[string][]domain.SenderDomainPool)
+	senderDomainByID := make(map[string]string)
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		for _, sender := range integration.EmailProvider.Senders {
+			if name := domain.SenderDomainOfEmail(sender.Email); name != "" {
+				senderDomainByID[sender.ID] = name
+			}
+		}
+	}
+	if users, err := s.repo.PoolUsers(ctx, workspaceID); err != nil {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Failed to read the sender pools: the page shows none")
+	} else {
+		for _, user := range users {
+			named := make(map[string]struct{})
+			for _, senderID := range user.SenderIDs {
+				name, ok := senderDomainByID[senderID]
+				if !ok {
+					continue
+				}
+				if _, done := named[name]; done {
+					continue
+				}
+				named[name] = struct{}{}
+				poolsByDomain[name] = append(poolsByDomain[name], domain.SenderDomainPool{Kind: user.Kind, ID: user.ID, Name: user.Name})
+			}
+		}
 	}
 
 	// Every domain the integrations send from, in the order they are first met, whether or
@@ -112,7 +155,11 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 					IntegrationName: integration.Name,
 					SenderAddresses: []string{sender.Email},
 				}},
+				Pools:   poolsByDomain[name],
 				Last24h: stats[name],
+			}
+			if view.Pools == nil {
+				view.Pools = []domain.SenderDomainPool{}
 			}
 			if record, ok := byDomain[name]; ok {
 				view.SenderDomain = record
@@ -129,9 +176,15 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 		if _, ok := at[record.Domain]; ok {
 			continue
 		}
+		pools := poolsByDomain[record.Domain]
+		if pools == nil {
+			pools = []domain.SenderDomainPool{}
+		}
 		views = append(views, domain.SenderDomainView{
 			SenderDomain: record,
 			HasRecord:    true,
+			Integrations: []domain.SenderDomainUse{},
+			Pools:        pools,
 			Last24h:      stats[record.Domain],
 		})
 	}
@@ -174,7 +227,8 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 		)
 	}
 
-	existing, err := s.repo.Get(ctx, req.WorkspaceID, domain.SenderDomainOfEmail("@"+req.Domain))
+	req.Domain = domain.NormalizeSenderDomain(req.Domain)
+	existing, err := s.repo.Get(ctx, req.WorkspaceID, req.Domain)
 	if err != nil {
 		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
 			WithField("error", err.Error()).Error("Failed to read the sender domain")

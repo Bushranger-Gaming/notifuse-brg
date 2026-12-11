@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -39,6 +41,7 @@ func newSenderDomainFixture(t *testing.T) *senderDomainFixture {
 	log := pkgmocks.NewMockLogger(ctrl)
 	log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
 	log.EXPECT().Error(gomock.Any()).AnyTimes()
+	log.EXPECT().Warn(gomock.Any()).AnyTimes()
 
 	f := &senderDomainFixture{
 		auth:   mocks.NewMockAuthService(ctrl),
@@ -92,6 +95,7 @@ func (f *senderDomainFixture) holdRecords() {
 		}).AnyTimes()
 	f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).
 		Return(map[string]domain.SenderDomainStats{}, nil).AnyTimes()
+	f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil).AnyTimes()
 }
 
 // senderDomainWorkspace is a workspace with one email integration of three senders on two
@@ -164,15 +168,98 @@ func TestSenderDomainServiceList(t *testing.T) {
 		assert.Empty(t, views[2].Integrations)
 	})
 
-	t.Run("a member who can read the workspace reads it", func(t *testing.T) {
+	t.Run("a member who can read the workspace reads it, one who can only write it does too", func(t *testing.T) {
+		for name, permissions := range map[string]domain.ResourcePermissions{
+			"read":  {Read: true},
+			"write": {Write: true},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newSenderDomainFixture(t)
+				f.workspace = senderDomainWorkspace()
+				membership := member("member")
+				membership.Permissions = domain.UserPermissions{domain.PermissionResourceWorkspace: permissions}
+				f.authenticate(context.Background(), membership, domain.UserTypeUser)
+				f.holdWorkspace()
+				f.holdRecords()
+
+				_, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+				require.NoError(t, err)
+			})
+		}
+	})
+
+	t.Run("a member with no access to the workspace is refused, before anything is read", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
-		f.workspace = senderDomainWorkspace()
-		f.authenticate(context.Background(), member("member"), domain.UserTypeUser)
-		f.holdWorkspace()
-		f.holdRecords()
+		membership := member("member")
+		membership.Permissions = domain.UserPermissions{domain.PermissionResourceBroadcasts: {Read: true, Write: true}}
+		f.authenticate(context.Background(), membership, domain.UserTypeUser)
 
 		_, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+
+		var permissionErr *domain.PermissionError
+		require.ErrorAs(t, err, &permissionErr)
+	})
+
+	t.Run("the sender pools of the broadcasts and the automations, by the domain of their senders", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		for i := range f.workspace.Integrations[0].EmailProvider.Senders {
+			f.workspace.Integrations[0].EmailProvider.Senders[i].ID = fmt.Sprintf("sender-%d", i+1)
+		}
+		f.records = map[string]*domain.SenderDomain{}
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.repo.EXPECT().List(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
+		f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, nil)
+		f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return([]domain.SenderPoolUser{
+			// sender-1 and sender-2 are both on mail.example.com: one entry, not two; sender-3 is
+			// on shop.example.org; a sender no integration has any more names no domain.
+			{Kind: domain.SenderPoolKindBroadcast, ID: "b1", Name: "Newsletter", SenderIDs: []string{"sender-1", "sender-2", "sender-3"}},
+			{Kind: domain.SenderPoolKindAutomation, ID: "a1", Name: "Welcome", SenderIDs: []string{"sender-1", "sender-gone"}},
+		}, nil)
+
+		views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+
 		require.NoError(t, err)
+		require.Len(t, views, 2)
+		assert.Equal(t, []domain.SenderDomainPool{
+			{Kind: "broadcast", ID: "b1", Name: "Newsletter"},
+			{Kind: "automation", ID: "a1", Name: "Welcome"},
+		}, views[0].Pools)
+		assert.Equal(t, []domain.SenderDomainPool{{Kind: "broadcast", ID: "b1", Name: "Newsletter"}}, views[1].Pools)
+	})
+
+	t.Run("a read of the counts that fails leaves them at zero, not the page", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.repo.EXPECT().List(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
+		f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, errors.New("boom"))
+		f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
+
+		views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+
+		require.NoError(t, err)
+		require.Len(t, views, 2)
+		assert.Equal(t, domain.SenderDomainStats{}, views[0].Last24h)
+	})
+
+	t.Run("a read of the pools that fails leaves the column empty, not the page", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.repo.EXPECT().List(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil)
+		f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).Return(nil, nil)
+		f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, errors.New("boom"))
+
+		views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+
+		require.NoError(t, err)
+		require.Len(t, views, 2)
+		assert.NotNil(t, views[0].Pools, "an empty list, so the page never reads null")
+		assert.Empty(t, views[0].Pools)
 	})
 }
 
@@ -213,6 +300,28 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		}))
 		require.NoError(t, err)
 		assert.Equal(t, domain.SenderDomainSeedDailyCap, record.DailyCap)
+	})
+
+	t.Run("a domain named with capitals or padding is the stored record, not a new one", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		warm := domain.SenderWarmupStatusWarm
+		f.records = map[string]*domain.SenderDomain{
+			"mail.example.com": {Domain: "mail.example.com", DailyCap: 976, WarmupStatus: &warm},
+		}
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdRecords()
+
+		record, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
+			r.Domain = "  Mail.Example.com "
+			r.DailyCap = senderDomainIntPtr(1000)
+		}))
+
+		require.NoError(t, err)
+		assert.Equal(t, "mail.example.com", record.Domain)
+		assert.Equal(t, 1000, record.DailyCap)
+		require.NotNil(t, record.WarmupStatus, "the warm-up state of the stored record is kept, not seeded over")
+		assert.Equal(t, warm, *record.WarmupStatus)
+		assert.Len(t, f.records, 1, "no second record under the padded name")
 	})
 
 	t.Run("the console may not write the blocklist fields", func(t *testing.T) {
