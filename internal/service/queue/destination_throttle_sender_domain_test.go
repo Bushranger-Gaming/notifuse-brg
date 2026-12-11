@@ -215,7 +215,9 @@ func TestDestinationThrottleBlockedDomainsAndRefusals(t *testing.T) {
 // Day one: the migration seeds every domain at 480 a day, "today's effective per-domain pace"
 // of the Kanga integration (5 an hour-quarter, 480 a day in all). For that setup the seeded cap
 // binds nowhere: over two days of attempts every minute the throttle lets exactly as many
-// sends through with the seeded rows as without them.
+// sends through with the seeded rows as without them. The seed is the literal 480 here, not the
+// constant the code seeds with: the day-one claim is about the number, and a change of the
+// constant must fail it.
 func TestSeededSenderDomainCapChangesNoPaceOfTheExistingSetup(t *testing.T) {
 	const (
 		workspace = "ws-1"
@@ -250,7 +252,7 @@ func TestSeededSenderDomainCapChangesNoPaceOfTheExistingSetup(t *testing.T) {
 	}
 
 	without, withoutPerDay := run(nil)
-	with, withPerDay := run(map[string]int{name: domain.SenderDomainSeedDailyCap})
+	with, withPerDay := run(map[string]int{name: 480})
 
 	assert.Equal(t, 480, withoutPerDay[0], "the integration alone lets 480 through in the first day")
 	assert.Equal(t, without, with, "the seeded cap changes nothing over two days")
@@ -344,4 +346,40 @@ func TestDestinationThrottleKeepsADayOnlyForSenderDomains(t *testing.T) {
 	th.Sweep()
 	assert.Zero(t, slotsOf(day), "a day on, nothing is left of either")
 	assert.Zero(t, slotsOf(total))
+}
+
+// The seeded marker of a domain lives as long as its bucket: once Sweep forgets a bucket whose
+// day is over, the marker goes with it, so the markers of domains removed from the workspace do
+// not stay in memory as long as the process runs. A bucket that still holds a send keeps its
+// marker, and a domain still capped is started again from the day behind it.
+func TestDestinationThrottleSweepForgetsTheSeededMarkerWithTheExpiredBucket(t *testing.T) {
+	const workspace = "ws-1"
+	th, clock := clockedThrottle(0)
+	seededMarkers := func() int {
+		th.mu.Lock()
+		defer th.mu.Unlock()
+		return len(th.seeded)
+	}
+
+	th.SeedDomain(workspace, "gone.example.com", []time.Time{clock.Now().Add(-time.Hour)})
+	th.SeedDomain(workspace, "live.example.com", []time.Time{clock.Now()})
+	require.Equal(t, 2, seededMarkers())
+
+	// 23 hours and a minute on: the first domain's only send is more than a day old, the second's
+	// is still inside the day.
+	clock.Advance(23*time.Hour + time.Minute)
+	th.Sweep()
+
+	assert.False(t, th.DomainSeeded(workspace, "gone.example.com"), "its bucket expired and took the marker with it")
+	assert.True(t, th.DomainSeeded(workspace, "live.example.com"), "a bucket that still holds a send keeps its marker")
+	assert.Equal(t, 1, seededMarkers(), "nothing of the expired domain is left in memory")
+
+	// A domain still capped is started from the day behind it again, and only once.
+	th.SeedDomain(workspace, "gone.example.com", []time.Time{clock.Now().Add(-time.Minute)})
+	assert.True(t, th.DomainSeeded(workspace, "gone.example.com"))
+
+	// And once a day has gone by with nothing of the domain's own sent, both are forgotten.
+	clock.Advance(domain.SenderDomainCapWindow + time.Minute)
+	th.Sweep()
+	assert.Zero(t, seededMarkers())
 }

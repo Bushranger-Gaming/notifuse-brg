@@ -632,6 +632,13 @@ func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, polic
 // as the process runs. They go once their last send is older than the longest window an
 // integration can have, which is as soon as nothing about them can matter, whatever window
 // the integration has by then.
+//
+// A sender domain's bucket takes its seeded marker with it: the marker says the bucket was
+// started from the sends of before the process, and a bucket that is gone has nothing of them
+// left. Left behind, the markers of the domains that were removed from the workspace would stay
+// as long as the process runs, as the buckets would. A domain that is still capped is started
+// again from the day behind it on the next round, which finds nothing the bucket did not hold:
+// every send of the last day this process made was in the bucket until this moment.
 func (t *DestinationThrottle) Sweep() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -641,6 +648,7 @@ func (t *DestinationThrottle) Sweep() {
 		n := len(bucket.slots)
 		if n == 0 || !bucket.slots[n-1].at.Add(retentionOf(id)).After(now) {
 			delete(t.buckets, id)
+			delete(t.seeded, id)
 		}
 	}
 }

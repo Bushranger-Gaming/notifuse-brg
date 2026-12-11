@@ -95,12 +95,12 @@ func TestV52SenderDomainsMigrationDayOne(t *testing.T) {
 
 	require.Len(t, seeded, 2, "one row per sending domain, lower-cased, not per sender")
 	assert.Equal(t, "mail.example.com", seeded[0].domain)
-	assert.Equal(t, domain.SenderDomainSeedDailyCap, seeded[0].dailyCap)
+	assert.Equal(t, 480, seeded[0].dailyCap)
 	assert.Nil(t, seeded[0].warmupDay)
 	assert.Nil(t, seeded[0].warmupStatus)
 	assert.Nil(t, seeded[0].blocklistStatus)
 	assert.Equal(t, "shop.example.org", seeded[1].domain)
-	assert.Equal(t, domain.SenderDomainSeedDailyCap, seeded[1].dailyCap)
+	assert.Equal(t, 480, seeded[1].dailyCap)
 
 	// The integration's settings, and so the effective pace, are untouched.
 	assert.Equal(t, before, integrationsJSON(), "the migration never writes the integrations")

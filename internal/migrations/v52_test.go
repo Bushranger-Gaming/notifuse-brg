@@ -106,7 +106,7 @@ func TestV52Migration_UpdateWorkspaceRunsTheSeed(t *testing.T) {
 		`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by)
 				VALUES ($1, $2, NOW(), 'migration')
 				ON CONFLICT (domain) DO NOTHING`),
-	).WithArgs("mail.example.com", domain.SenderDomainSeedDailyCap).
+	).WithArgs("mail.example.com", 480).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	require.NoError(t, (&V52Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, workspace, db))
@@ -132,7 +132,7 @@ func TestV52Migration_UpdateWorkspaceStopsOnError(t *testing.T) {
 		`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by)
 				VALUES ($1, $2, NOW(), 'migration')
 				ON CONFLICT (domain) DO NOTHING`),
-	).WithArgs("mail.example.com", domain.SenderDomainSeedDailyCap).
+	).WithArgs("mail.example.com", 480).
 		WillReturnError(errors.New("boom"))
 
 	err = (&V52Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, workspace, db)
