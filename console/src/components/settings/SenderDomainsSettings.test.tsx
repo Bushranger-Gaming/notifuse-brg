@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from 'antd'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -203,6 +203,27 @@ describe('SenderDomainsSettings — the drawer', () => {
     // shown in says it is read only.
     expect(screen.queryByLabelText('Blocklist status')).not.toBeInTheDocument()
     expect(screen.getByText('Read only')).toBeInTheDocument()
+  })
+
+  it('offers the five warm-up statuses in the language of the console, not in English only', async () => {
+    // A catalogue that translates only these five: whatever the drawer shows, in the status
+    // field, has to come out of it. A label written as a plain string would stay English.
+    const labels = ['Warming up', 'Held', 'Stepped back', 'Warm (ramp finished)', 'Off']
+    const messages = Object.fromEntries(labels.map((label) => [label, `xx ${label}`]))
+    i18n.loadAndActivate({ locale: 'xx', messages })
+    try {
+      vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+      await openDrawer()
+
+      fireEvent.mouseDown(screen.getByLabelText('Warm-up status'))
+
+      for (const label of labels) {
+        expect(await screen.findByText(`xx ${label}`)).toBeInTheDocument()
+      }
+      expect(screen.queryByText('Warming up')).not.toBeInTheDocument()
+    } finally {
+      i18n.loadAndActivate({ locale: 'en', messages: {} })
+    }
   })
 
   it('a member who cannot manage reads but never edits', async () => {

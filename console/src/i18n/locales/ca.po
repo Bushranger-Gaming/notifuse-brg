@@ -7687,6 +7687,7 @@ msgstr "Controls de salut"
 msgid "Height"
 msgstr "Alçada"
 
+#: src/components/settings/SenderDomainsSettings.tsx:51
 #: src/components/settings/SenderDomainsSettings.tsx:90
 msgid "Held"
 msgstr "Retingut"
@@ -10513,6 +10514,7 @@ msgstr "de {tracked} amb seguiment"
 msgid "of the following conditions match:"
 msgstr "de les condicions següents coincideixen:"
 
+#: src/components/settings/SenderDomainsSettings.tsx:54
 #: src/components/settings/SenderDomainsSettings.tsx:94
 #: src/components/settings/SenderDomainsSettings.tsx:106
 #: src/components/settings/SenderDomainsSettings.tsx:289
@@ -14416,6 +14418,7 @@ msgstr "estat canviat"
 msgid "Status unknown"
 msgstr "Estat desconegut"
 
+#: src/components/settings/SenderDomainsSettings.tsx:52
 #: src/components/settings/SenderDomainsSettings.tsx:92
 msgid "Stepped back"
 msgstr "Reculat"
@@ -16940,6 +16943,10 @@ msgstr "Esperant el reinici del servidor..."
 msgid "Warm"
 msgstr "Escalfat"
 
+#: src/components/settings/SenderDomainsSettings.tsx:53
+msgid "Warm (ramp finished)"
+msgstr "Escalfat (rampa acabada)"
+
 #: src/components/settings/SenderDomainsSettings.tsx:80
 msgid "Warm-up"
 msgstr "Escalfament"
@@ -16958,6 +16965,10 @@ msgstr "Estat de l'escalfament"
 
 #: src/components/settings/SenderDomainsSettings.tsx:88
 msgid "Warming"
+msgstr "Escalfant-se"
+
+#: src/components/settings/SenderDomainsSettings.tsx:50
+msgid "Warming up"
 msgstr "Escalfant-se"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:137

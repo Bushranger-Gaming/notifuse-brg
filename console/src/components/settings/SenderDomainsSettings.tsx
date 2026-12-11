@@ -11,15 +11,6 @@ interface SenderDomainsSettingsProps {
   canManage: boolean
 }
 
-/** The warm-up statuses the server accepts, with the words the warm-up controller uses. */
-const WARMUP_STATUSES = [
-  { value: 'warming', label: 'Warming up' },
-  { value: 'held', label: 'Held' },
-  { value: 'stepped_back', label: 'Stepped back' },
-  { value: 'warm', label: 'Warm (ramp finished)' },
-  { value: 'off', label: 'Off' }
-] as const
-
 interface SenderDomainFormValues {
   daily_cap: number | null
   warmup_day: number | null
@@ -53,6 +44,15 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
   const [editing, setEditing] = useState<SenderDomainView | null>(null)
 
   const domains = data?.sender_domains ?? []
+
+  // The warm-up statuses the server accepts, with the words the warm-up controller uses.
+  const warmupStatusOptions = [
+    { value: 'warming', label: t`Warming up` },
+    { value: 'held', label: t`Held` },
+    { value: 'stepped_back', label: t`Stepped back` },
+    { value: 'warm', label: t`Warm (ramp finished)` },
+    { value: 'off', label: t`Off` }
+  ]
 
   const columns = useMemo(
     () => [
@@ -275,7 +275,7 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
                 label={t`Warm-up status`}
                 extra={t`The warm-up controller writes this each morning; set it by hand only to take a domain in or out of the ramp.`}
               >
-                <Select allowClear options={WARMUP_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
+                <Select allowClear options={warmupStatusOptions} />
               </Form.Item>
               <Form.Item
                 name="warmup_gates_enabled"

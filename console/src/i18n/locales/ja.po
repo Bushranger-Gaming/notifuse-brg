@@ -7687,6 +7687,7 @@ msgstr "健全性ゲート"
 msgid "Height"
 msgstr "高さ"
 
+#: src/components/settings/SenderDomainsSettings.tsx:51
 #: src/components/settings/SenderDomainsSettings.tsx:90
 msgid "Held"
 msgstr "維持"
@@ -10513,6 +10514,7 @@ msgstr "トラッキング対象 {tracked} 件中"
 msgid "of the following conditions match:"
 msgstr "の以下の条件に一致:"
 
+#: src/components/settings/SenderDomainsSettings.tsx:54
 #: src/components/settings/SenderDomainsSettings.tsx:94
 #: src/components/settings/SenderDomainsSettings.tsx:106
 #: src/components/settings/SenderDomainsSettings.tsx:289
@@ -14416,6 +14418,7 @@ msgstr "ステータス変更"
 msgid "Status unknown"
 msgstr "ステータス不明"
 
+#: src/components/settings/SenderDomainsSettings.tsx:52
 #: src/components/settings/SenderDomainsSettings.tsx:92
 msgid "Stepped back"
 msgstr "後退"
@@ -16940,6 +16943,10 @@ msgstr "サーバーの再起動を待機中..."
 msgid "Warm"
 msgstr "ウォーム完了"
 
+#: src/components/settings/SenderDomainsSettings.tsx:53
+msgid "Warm (ramp finished)"
+msgstr "ウォーム完了（ランプ終了）"
+
 #: src/components/settings/SenderDomainsSettings.tsx:80
 msgid "Warm-up"
 msgstr "ウォームアップ"
@@ -16958,6 +16965,10 @@ msgstr "ウォームアップ状態"
 
 #: src/components/settings/SenderDomainsSettings.tsx:88
 msgid "Warming"
+msgstr "ウォームアップ中"
+
+#: src/components/settings/SenderDomainsSettings.tsx:50
+msgid "Warming up"
 msgstr "ウォームアップ中"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:137

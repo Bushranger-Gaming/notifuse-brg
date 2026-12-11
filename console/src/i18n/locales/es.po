@@ -7687,6 +7687,7 @@ msgstr "Controles de salud"
 msgid "Height"
 msgstr "Alto"
 
+#: src/components/settings/SenderDomainsSettings.tsx:51
 #: src/components/settings/SenderDomainsSettings.tsx:90
 msgid "Held"
 msgstr "Retenido"
@@ -10513,6 +10514,7 @@ msgstr "de {tracked} con seguimiento"
 msgid "of the following conditions match:"
 msgstr "de las siguientes condiciones coinciden:"
 
+#: src/components/settings/SenderDomainsSettings.tsx:54
 #: src/components/settings/SenderDomainsSettings.tsx:94
 #: src/components/settings/SenderDomainsSettings.tsx:106
 #: src/components/settings/SenderDomainsSettings.tsx:289
@@ -14416,6 +14418,7 @@ msgstr "estado cambiado"
 msgid "Status unknown"
 msgstr "Estado desconocido"
 
+#: src/components/settings/SenderDomainsSettings.tsx:52
 #: src/components/settings/SenderDomainsSettings.tsx:92
 msgid "Stepped back"
 msgstr "Retrasado"
@@ -16940,6 +16943,10 @@ msgstr "Esperando reinicio del servidor..."
 msgid "Warm"
 msgstr "Calentado"
 
+#: src/components/settings/SenderDomainsSettings.tsx:53
+msgid "Warm (ramp finished)"
+msgstr "Calentado (rampa terminada)"
+
 #: src/components/settings/SenderDomainsSettings.tsx:80
 msgid "Warm-up"
 msgstr "Calentamiento"
@@ -16958,6 +16965,10 @@ msgstr "Estado del calentamiento"
 
 #: src/components/settings/SenderDomainsSettings.tsx:88
 msgid "Warming"
+msgstr "Calentándose"
+
+#: src/components/settings/SenderDomainsSettings.tsx:50
+msgid "Warming up"
 msgstr "Calentándose"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:137
