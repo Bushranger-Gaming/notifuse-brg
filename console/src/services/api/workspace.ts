@@ -520,24 +520,6 @@ export interface DefaultIntegrationThrottle {
   throttle: ThrottleSettings
 }
 
-/** One field the send-time check reads, and what its current value must or must not be. */
-export interface SendTimeEligibilityCheck {
-  field: string
-  block_if_equals?: string[]
-  require_equals?: string[]
-}
-
-/**
- * Re-checks the contact's current custom fields at the moment a queued email is sent, and
- * blocks the send when a check fails. Off by default; the checks themselves are written
- * through the API, the page only switches the block on and off.
- */
-export interface SendTimeEligibilityRule {
-  enabled: boolean
-  sources?: string[]
-  rules?: SendTimeEligibilityCheck[]
-}
-
 /** How the workspace sends and what watches it. The server fills in the default of every absent field. */
 export interface SendingRules {
   deliverability_thresholds: DeliverabilityThresholds
@@ -546,7 +528,6 @@ export interface SendingRules {
   signup_alert: SignupAlertRule
   auto_slowdown: AutoSlowdownRule
   default_integration_throttle: DefaultIntegrationThrottle
-  send_time_eligibility: SendTimeEligibilityRule
 }
 
 export interface GetSendingRulesResponse {
