@@ -39,9 +39,10 @@ import (
 //
 // Run on Postgres 17 + Mailpit (the micasa test bed); also compile-checked with
 // `go vet -tags integration,licdev ./tests/integration/...`. On the round-5 code
-// it fails twice: the content-rejected contact's day-1 template is never retried
-// (one send, not two) and never from the other domain's sender, and the contact
-// is marked bounced on every list it is on, not only the message's own.
+// it fails at the first wait: the content-rejected contact's day-1 template is
+// never retried (one send, not two). Past that point the witness-list assertion
+// guards the ingest: a hard bounce whose class does not suppress must not mark
+// the contact bounced on every list it is on.
 func TestAutomationContentRejectRetry(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
