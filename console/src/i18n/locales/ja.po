@@ -5659,6 +5659,22 @@ msgstr "メールがバウンス"
 msgid "Email check"
 msgstr "メールの確認"
 
+#: src/components/segment/table_schemas.ts:203
+msgid "Email Check At"
+msgstr "メール確認の日時"
+
+#: src/components/segment/table_schemas.ts:177
+msgid "Email Check Reason"
+msgstr "メール確認の理由"
+
+#: src/components/segment/table_schemas.ts:190
+msgid "Email Check Source"
+msgstr "メール確認のソース"
+
+#: src/components/segment/table_schemas.ts:158
+msgid "Email Check Status"
+msgstr "メール確認のステータス"
+
 #: src/components/settings/GeneralSettings.tsx:189
 #: src/components/settings/GeneralSettings.tsx:304
 msgid "Email clicks tracking"
@@ -8246,6 +8262,7 @@ msgid "Integrations"
 msgstr "連携"
 
 #: src/components/contacts/EmailCheck.tsx:27
+#: src/components/segment/table_schemas.ts:169
 msgid "Invalid"
 msgstr "無効"
 
@@ -12516,6 +12533,10 @@ msgstr "下書きを復元しますか？"
 msgid "Resubscribed"
 msgstr "再購読"
 
+#: src/components/segment/table_schemas.ts:161
+msgid "Result of the last check of the email address"
+msgstr "メールアドレスの前回の確認結果"
+
 #: src/components/web_analytics/filters/TestFilterModal.tsx:189
 msgid "Result value"
 msgstr "結果の値"
@@ -12606,6 +12627,7 @@ msgid "Right to Left"
 msgstr "右から左"
 
 #: src/components/contacts/EmailCheck.tsx:25
+#: src/components/segment/table_schemas.ts:168
 msgid "Risky"
 msgstr "リスクあり"
 
@@ -16222,6 +16244,7 @@ msgid "Uncategorized"
 msgstr "未分類"
 
 #: src/components/contacts/EmailCheck.tsx:29
+#: src/components/segment/table_schemas.ts:170
 msgid "Unchecked"
 msgstr "未確認"
 
@@ -16731,6 +16754,7 @@ msgid "UTM Term"
 msgstr "UTMタグ"
 
 #: src/components/contacts/EmailCheck.tsx:23
+#: src/components/segment/table_schemas.ts:167
 msgid "Valid"
 msgstr "有効"
 
@@ -17104,6 +17128,10 @@ msgstr "私が洞察を共有するブログへようこそ..."
 msgid "What gets exported"
 msgstr "エクスポートされる内容"
 
+#: src/components/segment/table_schemas.ts:194
+msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
+msgstr "結果の生成元: import_rules, delivery_history, unione_validation, bouncezero"
+
 #: src/components/settings/Integrations.tsx:2882
 msgid "What this sender is for"
 msgstr "この送信者の用途"
@@ -17170,6 +17198,10 @@ msgstr "一致した場合、次の操作を実行します:"
 msgid "When off (recommended), only already-invited users can sign in via SSO. When on, a verified email in an allowed domain creates an account automatically."
 msgstr "オフ (推奨) の場合、SSOでサインインできるのはすでに招待済みのユーザーのみです。オンの場合、許可されたドメインの検証済みメールアドレスがあれば自動的にアカウントが作成されます。"
 
+#: src/components/segment/table_schemas.ts:206
+msgid "When the email address was last checked"
+msgstr "メールアドレスが最後に確認された日時"
+
 #: src/components/templates/CreateTemplateDrawer.tsx:1371
 msgid "When you select a block, its settings appear here. Modify colors, text, spacing, alignment, and other properties to customize your email design."
 msgstr "ブロックを選択すると、その設定がここに表示されます。色、テキスト、間隔、配置、その他のプロパティを変更してメールデザインをカスタマイズできます。"
@@ -17193,6 +17225,10 @@ msgstr "デプロイメント全体"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:491
 msgid "Why did traffic change?"
 msgstr "トラフィックが変化した理由は？"
+
+#: src/components/segment/table_schemas.ts:181
+msgid "Why the email address got that result (mailbox_unknown, role, typo_domain, ...)"
+msgstr "メールアドレスがその結果になった理由 (mailbox_unknown, role, typo_domain, ...)"
 
 #: src/components/email_builder/blocks/MjBodyBlock.tsx:44
 #: src/components/email_builder/blocks/MjButtonBlock.tsx:345

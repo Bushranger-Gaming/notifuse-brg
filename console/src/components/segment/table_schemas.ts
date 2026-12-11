@@ -1,4 +1,6 @@
+import { msg } from '@lingui/core/macro'
 import { TableSchema } from '../../services/api/segment'
+import { i18n } from '../../i18n'
 import { CountriesFormOptions } from '../../lib/countries_timezones'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
 import { Languages } from '../../lib/languages'
@@ -147,37 +149,62 @@ export const ContactsTableSchema: TableSchema = {
       shown: true
     },
     // Address check: the last check of the contact's email address (valid, risky, invalid, unchecked).
+    // The texts are getters: this object is built when the module loads, before any catalogue is
+    // active, so each is rendered through i18n._() at the moment a consumer reads it and follows
+    // the language the console is in. Field names and the reason and source codes stay as they are.
     email_check_status: {
       name: 'email_check_status',
-      title: 'Email Check Status',
-      description: 'Result of the last check of the email address',
+      get title() {
+        return i18n._(msg`Email Check Status`)
+      },
+      get description() {
+        return i18n._(msg`Result of the last check of the email address`)
+      },
       type: 'string',
       shown: true,
-      options: [
-        { value: 'valid', label: 'Valid' },
-        { value: 'risky', label: 'Risky' },
-        { value: 'invalid', label: 'Invalid' },
-        { value: 'unchecked', label: 'Unchecked' }
-      ]
+      get options() {
+        return [
+          { value: 'valid', label: i18n._(msg`Valid`) },
+          { value: 'risky', label: i18n._(msg`Risky`) },
+          { value: 'invalid', label: i18n._(msg`Invalid`) },
+          { value: 'unchecked', label: i18n._(msg`Unchecked`) }
+        ]
+      }
     },
     email_check_reason: {
       name: 'email_check_reason',
-      title: 'Email Check Reason',
-      description: 'Why the email address got that result (mailbox_unknown, role, typo_domain, ...)',
+      get title() {
+        return i18n._(msg`Email Check Reason`)
+      },
+      get description() {
+        return i18n._(
+          msg`Why the email address got that result (mailbox_unknown, role, typo_domain, ...)`
+        )
+      },
       type: 'string',
       shown: true
     },
     email_check_source: {
       name: 'email_check_source',
-      title: 'Email Check Source',
-      description: 'What produced the result: import_rules, delivery_history, unione_validation, bouncezero',
+      get title() {
+        return i18n._(msg`Email Check Source`)
+      },
+      get description() {
+        return i18n._(
+          msg`What produced the result: import_rules, delivery_history, unione_validation, bouncezero`
+        )
+      },
       type: 'string',
       shown: true
     },
     email_check_at: {
       name: 'email_check_at',
-      title: 'Email Check At',
-      description: 'When the email address was last checked',
+      get title() {
+        return i18n._(msg`Email Check At`)
+      },
+      get description() {
+        return i18n._(msg`When the email address was last checked`)
+      },
       type: 'time',
       shown: true
     },

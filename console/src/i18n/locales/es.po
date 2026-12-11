@@ -5659,6 +5659,22 @@ msgstr "Correo rebotado"
 msgid "Email check"
 msgstr "Comprobación del correo"
 
+#: src/components/segment/table_schemas.ts:203
+msgid "Email Check At"
+msgstr "Fecha de la comprobación del correo"
+
+#: src/components/segment/table_schemas.ts:177
+msgid "Email Check Reason"
+msgstr "Motivo de la comprobación del correo"
+
+#: src/components/segment/table_schemas.ts:190
+msgid "Email Check Source"
+msgstr "Origen de la comprobación del correo"
+
+#: src/components/segment/table_schemas.ts:158
+msgid "Email Check Status"
+msgstr "Estado de la comprobación del correo"
+
 #: src/components/settings/GeneralSettings.tsx:189
 #: src/components/settings/GeneralSettings.tsx:304
 msgid "Email clicks tracking"
@@ -8246,6 +8262,7 @@ msgid "Integrations"
 msgstr "Integraciones"
 
 #: src/components/contacts/EmailCheck.tsx:27
+#: src/components/segment/table_schemas.ts:169
 msgid "Invalid"
 msgstr "No válido"
 
@@ -12516,6 +12533,10 @@ msgstr "¿Restaurar borrador?"
 msgid "Resubscribed"
 msgstr "Resuscrito"
 
+#: src/components/segment/table_schemas.ts:161
+msgid "Result of the last check of the email address"
+msgstr "Resultado de la última comprobación de la dirección de correo"
+
 #: src/components/web_analytics/filters/TestFilterModal.tsx:189
 msgid "Result value"
 msgstr "Valor del resultado"
@@ -12606,6 +12627,7 @@ msgid "Right to Left"
 msgstr "De derecha a izquierda"
 
 #: src/components/contacts/EmailCheck.tsx:25
+#: src/components/segment/table_schemas.ts:168
 msgid "Risky"
 msgstr "Riesgoso"
 
@@ -16222,6 +16244,7 @@ msgid "Uncategorized"
 msgstr "Sin categoría"
 
 #: src/components/contacts/EmailCheck.tsx:29
+#: src/components/segment/table_schemas.ts:170
 msgid "Unchecked"
 msgstr "Sin comprobar"
 
@@ -16731,6 +16754,7 @@ msgid "UTM Term"
 msgstr "Término UTM"
 
 #: src/components/contacts/EmailCheck.tsx:23
+#: src/components/segment/table_schemas.ts:167
 msgid "Valid"
 msgstr "Válido"
 
@@ -17104,6 +17128,10 @@ msgstr "Bienvenido a mi blog donde comparto ideas sobre..."
 msgid "What gets exported"
 msgstr "Qué se exporta"
 
+#: src/components/segment/table_schemas.ts:194
+msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
+msgstr "Qué produjo el resultado: import_rules, delivery_history, unione_validation, bouncezero"
+
 #: src/components/settings/Integrations.tsx:2882
 msgid "What this sender is for"
 msgstr "Para qué sirve este remitente"
@@ -17170,6 +17198,10 @@ msgstr "Cuando coincida, ejecuta estas operaciones:"
 msgid "When off (recommended), only already-invited users can sign in via SSO. When on, a verified email in an allowed domain creates an account automatically."
 msgstr "Cuando está desactivado (recomendado), solo los usuarios ya invitados pueden iniciar sesión mediante SSO. Cuando está activado, un correo verificado de un dominio permitido crea una cuenta automáticamente."
 
+#: src/components/segment/table_schemas.ts:206
+msgid "When the email address was last checked"
+msgstr "Cuándo se comprobó por última vez la dirección de correo"
+
 #: src/components/templates/CreateTemplateDrawer.tsx:1371
 msgid "When you select a block, its settings appear here. Modify colors, text, spacing, alignment, and other properties to customize your email design."
 msgstr "Cuando seleccionas un bloque, su configuración aparece aquí. Modifica colores, texto, espaciado, alineación y otras propiedades para personalizar el diseño de tu correo."
@@ -17193,6 +17225,10 @@ msgstr "Todo el despliegue"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:491
 msgid "Why did traffic change?"
 msgstr "¿Por qué cambió el tráfico?"
+
+#: src/components/segment/table_schemas.ts:181
+msgid "Why the email address got that result (mailbox_unknown, role, typo_domain, ...)"
+msgstr "Por qué la dirección de correo obtuvo ese resultado (mailbox_unknown, role, typo_domain, ...)"
 
 #: src/components/email_builder/blocks/MjBodyBlock.tsx:44
 #: src/components/email_builder/blocks/MjButtonBlock.tsx:345
