@@ -85,12 +85,14 @@ func knownSenderDomainState(state string) bool {
 	return false
 }
 
-// SenderDomainHeld reports whether the domain is held by its state: any held_* word. A
-// held domain's senders are not eligible to send (CheckSenderEligibility): a send
-// already queued on one waits in the queue until the domain is released, and a pool pick
-// falls back to the pool's other senders. The state itself says who holds it.
+// SenderDomainHeld reports whether the domain is held by its state: anything that is not
+// active. The CHECK constraint on the column keeps the words to the four states, so a word
+// nobody knows holds rather than sends — a held domain's senders are not eligible to send
+// (CheckSenderEligibility): a send already queued on one waits in the queue until the
+// domain is released, and a pool pick falls back to the pool's other senders. The state
+// itself says who holds it.
 func (r *SenderDomain) SenderDomainHeld() bool {
-	return strings.HasPrefix(r.State, "held_")
+	return r.State != SenderDomainStateActive
 }
 
 // SenderDomain is one sending domain's pace and health. The warm-up and blocklist fields
@@ -118,8 +120,10 @@ type SenderDomain struct {
 	// verdict, when it was reached, and when it was last looked at. Written by the
 	// blocklist check through the same route, read-only in the console: nobody "edits"
 	// a listing. A listing holds the domain's senders: through the same route, it sets
-	// State to held_blocklist; a delisting releases them back to active, never over a
-	// hold another holder made.
+	// State to held_blocklist — only where the state is active, never over a hold
+	// another holder made — and a delisting releases the hold the listing made, back to
+	// active. A domain whose other hold is released while the verdict still says listed
+	// lands in held_blocklist, not active: a listed domain does not send.
 	BlocklistStatus    *string    `json:"blocklist_status,omitempty"`
 	BlocklistSince     *time.Time `json:"blocklist_since,omitempty"`
 	BlocklistCheckedAt *time.Time `json:"blocklist_checked_at,omitempty"`
@@ -322,13 +326,15 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.LastReason != nil && utf8.RuneCountInString(strings.TrimSpace(*r.LastReason)) > MaxSenderDomainReason {
 		return fmt.Errorf("last_reason must be at most %d characters", MaxSenderDomainReason)
 	}
+	if r.State != nil && !knownSenderDomainState(*r.State) {
+		return fmt.Errorf("state must be one of %s", strings.Join(SenderDomainStates, ", "))
+	}
+	// The reason's length is checked whenever one is present, not only beside a State: the
+	// domain check sends a listing's reason with its verdict and no state of its own.
+	if r.StateReason != nil && utf8.RuneCountInString(strings.TrimSpace(*r.StateReason)) > MaxSenderDomainReason {
+		return fmt.Errorf("state_reason must be at most %d characters", MaxSenderDomainReason)
+	}
 	if r.State != nil {
-		if !knownSenderDomainState(*r.State) {
-			return fmt.Errorf("state must be one of %s", strings.Join(SenderDomainStates, ", "))
-		}
-		if r.StateReason != nil && utf8.RuneCountInString(strings.TrimSpace(*r.StateReason)) > MaxSenderDomainReason {
-			return fmt.Errorf("state_reason must be at most %d characters", MaxSenderDomainReason)
-		}
 		if *r.State == SenderDomainStateHeldManual &&
 			(r.StateReason == nil || strings.TrimSpace(*r.StateReason) == "") {
 			// A hold without a reason cannot be released by anyone who did not make it:
@@ -432,31 +438,46 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.StateSince = &now
 		record.StateBy = updatedBy
 	}
-	if r.BlocklistStatus != nil {
-		// The verdict moves the state the same way the check would by hand: a listing
-		// holds the domain's senders, whoever held it before — a listed domain does not
-		// send — and a delisting releases the hold the listing made, no other: a manual
-		// hold (or a gate's) survives a delisting, because the listing never made it. A
-		// manual hold the listing replaced is re-made by hand once the verdict is clear:
-		// the audit log records both the hold and the replacement.
-		if *r.BlocklistStatus == SenderDomainBlocklistListed {
-			record.State = SenderDomainStateHeldBlocklist
-			reason := ""
-			if r.StateReason != nil {
-				reason = strings.TrimSpace(*r.StateReason)
-			}
-			if reason == "" {
-				reason = "listed on a domain blocklist"
-			}
-			record.StateReason = &reason
-			record.StateSince = &now
-			record.StateBy = updatedBy
-		} else if record.State == SenderDomainStateHeldBlocklist {
-			record.State = SenderDomainStateActive
-			record.StateReason = nil
-			record.StateSince = &now
-			record.StateBy = updatedBy
+	listed := r.BlocklistStatus != nil && *r.BlocklistStatus == SenderDomainBlocklistListed
+	if listed && record.State == SenderDomainStateActive {
+		// The verdict holds the domain's senders, but it never lifts another holder's
+		// hand: a listing sets held_blocklist only where the state is active, so a manual
+		// hold (or a gate's) rides a listing out untouched, and a repeated listed write
+		// finds its own hold already down and moves nothing — the since, by and reason of
+		// the hold the first listing made stay as they are. The domain is held either way
+		// while the listing stands: whoever releases the other hold lands in held_blocklist,
+		// not active, below.
+		record.State = SenderDomainStateHeldBlocklist
+		reason := ""
+		if r.StateReason != nil {
+			reason = strings.TrimSpace(*r.StateReason)
 		}
+		if reason == "" {
+			reason = "listed on a domain blocklist"
+		}
+		record.StateReason = &reason
+		record.StateSince = &now
+		record.StateBy = updatedBy
+	} else if r.BlocklistStatus != nil && !listed && record.State == SenderDomainStateHeldBlocklist {
+		// A delisting releases the hold the listing made, no other, and only to active:
+		// a manual or gate hold survives a delisting, because the listing never made it.
+		record.State = SenderDomainStateActive
+		record.StateReason = nil
+		record.StateSince = &now
+		record.StateBy = updatedBy
+	}
+	if r.State != nil && *r.State == SenderDomainStateActive && record.State == SenderDomainStateActive &&
+		record.BlocklistStatus != nil && *record.BlocklistStatus == SenderDomainBlocklistListed {
+		// A release that lands while the verdict still says listed does not send: the
+		// domain goes to held_blocklist — the hold the listing made, with its own words —
+		// whoever the release released (a person letting go of a manual hold, the gate of
+		// its own). The verdict itself is written above the state, so a release that
+		// clears it in the same request has already made BlocklistStatus clear here.
+		record.State = SenderDomainStateHeldBlocklist
+		reason := "listed on a domain blocklist"
+		record.StateReason = &reason
+		record.StateSince = &now
+		record.StateBy = updatedBy
 	}
 	if len(r.VendorInfo) > 0 {
 		record.VendorInfo = r.VendorInfo

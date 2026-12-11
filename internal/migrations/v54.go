@@ -45,16 +45,30 @@ func (m *V54Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db 
 	return nil
 }
 
-// v54WorkspaceStatements is every statement the workspace update runs, in order. All
-// four are IF NOT EXISTS, so a workspace that already has the columns (a failed run
-// retried, a manual copy) passes through untouched, and none writes a row: state takes
-// its default, the reason, since and by stay NULL until the first hold.
+// v54WorkspaceStatements is every statement the workspace update runs, in order. The
+// four column adds are IF NOT EXISTS, so a workspace that already has the columns (a
+// failed run retried, a manual copy) passes through untouched, and none writes a row:
+// state takes its default, the reason, since and by stay NULL until the first hold. The
+// CHECK keeps the column to the four states — every row that exists holds 'active', the
+// default, so it takes on no workspace — and is added only when no constraint of its
+// name is there, which keeps the statement idempotent the same way.
 func v54WorkspaceStatements() []string {
 	return []string{
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS state TEXT NOT NULL DEFAULT 'active'`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS state_reason TEXT`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS state_since TIMESTAMPTZ`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS state_by TEXT NOT NULL DEFAULT ''`,
+		`DO $$
+		BEGIN
+			IF NOT EXISTS (
+				SELECT 1 FROM pg_constraint
+				WHERE conname = 'sender_domains_state_check'
+					AND conrelid = 'sender_domains'::regclass
+			) THEN
+				ALTER TABLE sender_domains ADD CONSTRAINT sender_domains_state_check
+					CHECK (state IN ('active', 'held_gate', 'held_blocklist', 'held_manual'));
+			END IF;
+		END $$`,
 	}
 }
 

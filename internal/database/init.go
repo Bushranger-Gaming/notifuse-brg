@@ -673,7 +673,8 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			blocklist_since TIMESTAMPTZ,
 			blocklist_checked_at TIMESTAMPTZ,
 			vendor_info JSONB,
-			state TEXT NOT NULL DEFAULT 'active',
+			state TEXT NOT NULL DEFAULT 'active'
+				CHECK (state IN ('active', 'held_gate', 'held_blocklist', 'held_manual')),
 			state_reason TEXT,
 			state_since TIMESTAMPTZ,
 			state_by TEXT NOT NULL DEFAULT '',

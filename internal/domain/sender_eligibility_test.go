@@ -139,18 +139,38 @@ func TestUpdateSenderDomainRequestState(t *testing.T) {
 		assert.Equal(t, "user-8", record.StateBy, "whoever wrote the record last")
 	})
 
-	t.Run("a listing holds the domain, whoever held it before", func(t *testing.T) {
-		for _, held := range []string{SenderDomainStateActive, SenderDomainStateHeldManual, SenderDomainStateHeldGate} {
-			existing := &SenderDomain{Domain: "mail.example.com", DailyCap: 480, State: held}
-			record := (&UpdateSenderDomainRequest{
+	t.Run("a listing holds an active domain and never overwrites another holder's hold", func(t *testing.T) {
+		// Active: the listing makes its own hold.
+		existing := &SenderDomain{Domain: "mail.example.com", DailyCap: 480, State: SenderDomainStateActive}
+		record := (&UpdateSenderDomainRequest{
+			BlocklistStatus: senderDomainStrPtr(SenderDomainBlocklistListed),
+			BlocklistSince:  &now,
+		}).AppliedTo(existing, now, "key-1")
+		assert.Equal(t, SenderDomainStateHeldBlocklist, record.State, "a listed domain does not send")
+		require.NotNil(t, record.StateReason)
+		assert.Equal(t, "listed on a domain blocklist", *record.StateReason)
+		assert.Equal(t, "key-1", record.StateBy)
+
+		// A manual or gate hold rides the listing out untouched — the domain is held
+		// either way while the listing stands — and its release lands in held_blocklist.
+		for _, holder := range []string{SenderDomainStateHeldManual, SenderDomainStateHeldGate} {
+			before := &SenderDomain{Domain: "mail.example.com", DailyCap: 480, State: holder,
+				StateReason: &reason, StateSince: &now, StateBy: "holder-1"}
+			listed := (&UpdateSenderDomainRequest{
 				BlocklistStatus: senderDomainStrPtr(SenderDomainBlocklistListed),
 				BlocklistSince:  &now,
-			}).AppliedTo(existing, now, "key-1")
+			}).AppliedTo(before, now.Add(time.Minute), "key-1")
+			assert.Equal(t, holder, listed.State, "the hold stays whose it was")
+			assert.Equal(t, &reason, listed.StateReason)
+			require.NotNil(t, listed.StateSince)
+			assert.Equal(t, now, *listed.StateSince)
+			assert.Equal(t, "holder-1", listed.StateBy)
 
-			assert.Equal(t, SenderDomainStateHeldBlocklist, record.State, "a listed domain does not send")
-			require.NotNil(t, record.StateReason)
-			assert.Equal(t, "listed on a domain blocklist", *record.StateReason)
-			assert.Equal(t, "key-1", record.StateBy)
+			released := (&UpdateSenderDomainRequest{State: senderDomainStrPtr(SenderDomainStateActive)}).
+				AppliedTo(&listed, now.Add(2*time.Minute), "holder-1")
+			assert.Equal(t, SenderDomainStateHeldBlocklist, released.State, "the verdict still says listed, so the domain does not send")
+			require.NotNil(t, released.StateReason)
+			assert.Equal(t, "listed on a domain blocklist", *released.StateReason)
 		}
 	})
 
@@ -195,6 +215,8 @@ func TestSenderDomainHeld(t *testing.T) {
 	assert.True(t, (&SenderDomain{State: SenderDomainStateHeldGate}).SenderDomainHeld())
 	assert.True(t, (&SenderDomain{State: SenderDomainStateHeldBlocklist}).SenderDomainHeld())
 	// A record never written a state (a zero value in code, before the scan fixes it) is
-	// active by the column's default, not held.
-	assert.False(t, (&SenderDomain{}).SenderDomainHeld())
+	// not one of the four words, and anything that is not active holds: the CHECK on the
+	// column keeps the stored words to the four, and a word nobody knows holds rather
+	// than sends.
+	assert.True(t, (&SenderDomain{}).SenderDomainHeld())
 }
