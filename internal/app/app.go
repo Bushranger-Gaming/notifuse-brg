@@ -70,6 +70,7 @@ type AppInterface interface {
 	GetAuthService() interface{} // Returns *service.AuthService but defined as interface{} to avoid import cycle
 	GetTransactionalNotificationService() domain.TransactionalNotificationService
 	GetEmailQueueWorker() *queue.EmailQueueWorker
+	GetEmailValidationService() *service.EmailValidationService
 	GetEmailService() domain.EmailServiceInterface
 	GetAutomationScheduler() *service.AutomationScheduler
 	GetTaskScheduler() *service.TaskScheduler
@@ -207,6 +208,8 @@ type App struct {
 	integrationSlowdownService *service.IntegrationSlowdownService
 	// senderDomainService reads and writes the workspace's sender domain records
 	senderDomainService *service.SenderDomainService
+	// emailValidationService is the email validation API and its mailbox probe client
+	emailValidationService *service.EmailValidationService
 
 	// Cache
 	blogCache         cache.Cache // Dedicated cache for blog rendering
@@ -917,6 +920,7 @@ func (a *App) InitServices() error {
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
 	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
+	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
 	// Initialize email service
@@ -1704,6 +1708,7 @@ func (a *App) InitHandlers() error {
 	sesHandler := httpHandler.NewSESHandler(a.sesDiscoveryService, getJWTSecret, a.logger)
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
 	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
+	emailValidationHandler := httpHandler.NewEmailValidationHandler(a.emailValidationService, getJWTSecret, a.logger, a.config.IsDemo())
 	supabaseWebhookHandler := httpHandler.NewSupabaseWebhookHandler(a.supabaseService, a.logger)
 	messageHistoryHandler := httpHandler.NewMessageHistoryHandler(
 		a.messageHistoryService,
@@ -1805,6 +1810,7 @@ func (a *App) InitHandlers() error {
 	sesHandler.RegisterRoutes(a.mux)
 	integrationSlowdownHandler.RegisterRoutes(a.mux)
 	senderDomainHandler.RegisterRoutes(a.mux)
+	emailValidationHandler.RegisterRoutes(a.mux)
 	supabaseWebhookHandler.RegisterRoutes(a.mux)
 	messageHistoryHandler.RegisterRoutes(a.mux)
 	deliverabilityHandler.RegisterRoutes(a.mux)
@@ -2518,6 +2524,12 @@ func (a *App) GetEmailQueueRepository() domain.EmailQueueRepository {
 
 func (a *App) GetTaskRepository() domain.TaskRepository {
 	return a.taskRepo
+}
+
+// GetEmailValidationService returns the email validation service (the integration tests drive
+// its worker and point its connection test at a local probe).
+func (a *App) GetEmailValidationService() *service.EmailValidationService {
+	return a.emailValidationService
 }
 
 func (a *App) GetEmailQueueWorker() *queue.EmailQueueWorker {

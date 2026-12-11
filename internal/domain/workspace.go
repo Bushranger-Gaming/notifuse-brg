@@ -179,6 +179,9 @@ const (
 	IntegrationTypeLLM       IntegrationType = "llm"
 	IntegrationTypeFirecrawl IntegrationType = "firecrawl"
 	IntegrationTypeZapier    IntegrationType = "zapier"
+	// IntegrationTypeEmailValidation is the mailbox probe (Reacher) that checks the addresses of
+	// verified uploads and of the "check a list" page.
+	IntegrationTypeEmailValidation IntegrationType = "email_validation"
 )
 
 // Integrations is a slice of Integration with database serialization methods
@@ -218,6 +221,8 @@ type Integration struct {
 	LLMProvider       *LLMProvider                 `json:"llm_provider,omitempty"`
 	FirecrawlSettings *FirecrawlSettings           `json:"firecrawl_settings,omitempty"`
 	ZapierSettings    *ZapierSettings              `json:"zapier_settings,omitempty"`
+	// EmailValidationSettings configures the mailbox probe of an email_validation integration.
+	EmailValidationSettings *EmailValidationSettings `json:"email_validation_settings,omitempty"`
 	// CredentialHints maps a credential to its last few characters, so an owner
 	// can tell which key is configured without the key being served. Computed by
 	// Redact at the API boundary and cleared by BeforeSave — never stored.
@@ -282,6 +287,13 @@ func (i *Integration) Validate(passphrase string) error {
 		if err := i.ZapierSettings.Validate(); err != nil {
 			return fmt.Errorf("invalid zapier settings: %w", err)
 		}
+	case IntegrationTypeEmailValidation:
+		if i.EmailValidationSettings == nil {
+			return fmt.Errorf("email validation settings are required for email validation integration")
+		}
+		if err := i.EmailValidationSettings.Validate(passphrase); err != nil {
+			return fmt.Errorf("invalid email validation settings: %w", err)
+		}
 	default:
 		return fmt.Errorf("unsupported integration type: %s", i.Type)
 	}
@@ -320,6 +332,12 @@ func (i *Integration) BeforeSave(secretkey string) error {
 				return fmt.Errorf("failed to encrypt firecrawl secret keys: %w", err)
 			}
 		}
+	case IntegrationTypeEmailValidation:
+		if i.EmailValidationSettings != nil {
+			if err := i.EmailValidationSettings.EncryptSecretKeys(secretkey); err != nil {
+				return fmt.Errorf("failed to encrypt email validation secret keys: %w", err)
+			}
+		}
 	}
 
 	return nil
@@ -349,6 +367,12 @@ func (i *Integration) AfterLoad(secretkey string) error {
 		if i.FirecrawlSettings != nil {
 			if err := i.FirecrawlSettings.DecryptSecretKeys(secretkey); err != nil {
 				return fmt.Errorf("failed to decrypt firecrawl secret keys: %w", err)
+			}
+		}
+	case IntegrationTypeEmailValidation:
+		if i.EmailValidationSettings != nil {
+			if err := i.EmailValidationSettings.DecryptSecretKeys(secretkey); err != nil {
+				return fmt.Errorf("failed to decrypt email validation secret keys: %w", err)
 			}
 		}
 	}
@@ -1631,6 +1655,8 @@ type CreateIntegrationRequest struct {
 	SupabaseSettings  *SupabaseIntegrationSettings `json:"supabase_settings,omitempty"`  // For Supabase integrations
 	LLMProvider       *LLMProvider                 `json:"llm_provider,omitempty"`       // For LLM integrations
 	FirecrawlSettings *FirecrawlSettings           `json:"firecrawl_settings,omitempty"` // For Firecrawl integrations
+	// EmailValidationSettings is for email_validation integrations.
+	EmailValidationSettings *EmailValidationSettings `json:"email_validation_settings,omitempty"`
 }
 
 func (r *CreateIntegrationRequest) Validate(passphrase string) error {
@@ -1683,6 +1709,13 @@ func (r *CreateIntegrationRequest) Validate(passphrase string) error {
 		if err := r.FirecrawlSettings.Validate(passphrase); err != nil {
 			return fmt.Errorf("invalid firecrawl settings: %w", err)
 		}
+	case IntegrationTypeEmailValidation:
+		if r.EmailValidationSettings == nil {
+			return fmt.Errorf("email validation settings are required for email validation integration")
+		}
+		if err := r.EmailValidationSettings.Validate(passphrase); err != nil {
+			return fmt.Errorf("invalid email validation settings: %w", err)
+		}
 	case IntegrationTypeZapier:
 		// Cosmetic, not a gate: the default below rejects zapier just as firmly once the
 		// constant exists. This only trades "unsupported integration type" for a message
@@ -1709,6 +1742,8 @@ type UpdateIntegrationRequest struct {
 	SupabaseSettings  *SupabaseIntegrationSettings `json:"supabase_settings,omitempty"`  // For Supabase integrations
 	LLMProvider       *LLMProvider                 `json:"llm_provider,omitempty"`       // For LLM integrations
 	FirecrawlSettings *FirecrawlSettings           `json:"firecrawl_settings,omitempty"` // For Firecrawl integrations
+	// EmailValidationSettings is for email_validation integrations.
+	EmailValidationSettings *EmailValidationSettings `json:"email_validation_settings,omitempty"`
 
 	// providerOmitted records that the body named no provider. The three settings
 	// above are pointers, so nil already says that for them; Provider is a value,
@@ -1780,6 +1815,12 @@ func (r *UpdateIntegrationRequest) Validate(passphrase string) error {
 	} else if r.FirecrawlSettings != nil {
 		if err := r.FirecrawlSettings.Validate(passphrase); err != nil {
 			return fmt.Errorf("invalid firecrawl settings: %w", err)
+		}
+	} else if r.EmailValidationSettings != nil {
+		// A settings block that carries no secret (the console leaves it blank to keep the stored
+		// one) is checked as a whole after the service has put the stored secret back.
+		if err := r.EmailValidationSettings.ValidateForUpdate(); err != nil {
+			return fmt.Errorf("invalid email validation settings: %w", err)
 		}
 	}
 

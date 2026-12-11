@@ -1,0 +1,340 @@
+package reacher
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func fixture(t *testing.T, name string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name)
+	require.NoError(t, err)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(data, &out))
+	return out
+}
+
+func encode(t *testing.T, v map[string]any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	require.NoError(t, err)
+	return data
+}
+
+// set writes a value at a path of nested keys in a recorded reply.
+func set(v map[string]any, value any, path ...string) {
+	node := v
+	for _, key := range path[:len(path)-1] {
+		node = node[key].(map[string]any)
+	}
+	node[path[len(path)-1]] = value
+}
+
+// The reply of the live probe (11 Dec 2026, address replaced) maps to safe, with nothing to say.
+func TestParseResult_RecordedSafeReply(t *testing.T) {
+	data, err := os.ReadFile("testdata/safe.json")
+	require.NoError(t, err)
+	got, err := ParseResult(data)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeSafe, got.Outcome)
+	assert.Empty(t, got.SubReasons)
+	assert.True(t, got.SMTPAttempted)
+	assert.True(t, got.Pass())
+	assert.Equal(t, "0.11.11", got.ReacherVersion)
+}
+
+// A reserved domain is decided from DNS: invalid, no_mx, and no connection to a mail server.
+func TestParseResult_RecordedInvalidReplyMadeNoSMTPAttempt(t *testing.T) {
+	data, err := os.ReadFile("testdata/invalid-skipped.json")
+	require.NoError(t, err)
+	got, err := ParseResult(data)
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeInvalid, got.Outcome)
+	assert.Equal(t, []string{SubNoMX}, got.SubReasons)
+	assert.False(t, got.SMTPAttempted, "the probe decided from DNS: no port 25 traffic")
+	assert.False(t, got.Pass())
+}
+
+func TestParseResult_MapsEveryVerdictAndKeepsTheSubReasons(t *testing.T) {
+	cases := []struct {
+		name    string
+		mutate  func(v map[string]any)
+		outcome Outcome
+		subs    []string
+		pass    bool
+	}{
+		{"safe", func(v map[string]any) {}, OutcomeSafe, nil, true},
+		{"risky catch-all", func(v map[string]any) {
+			set(v, "risky", "is_reachable")
+			set(v, true, "smtp", "is_catch_all")
+		}, OutcomeRisky, []string{SubCatchAll}, true},
+		{"risky full inbox and role", func(v map[string]any) {
+			set(v, "risky", "is_reachable")
+			set(v, true, "smtp", "has_full_inbox")
+			set(v, true, "misc", "is_role_account")
+		}, OutcomeRisky, []string{SubRole, SubFullInbox}, true},
+		{"invalid disabled", func(v map[string]any) {
+			set(v, "invalid", "is_reachable")
+			set(v, true, "smtp", "is_disabled")
+			set(v, false, "smtp", "is_deliverable")
+		}, OutcomeInvalid, []string{SubDisabled}, false},
+		{"invalid no mx", func(v map[string]any) {
+			set(v, "invalid", "is_reachable")
+			set(v, false, "mx", "accepts_mail")
+		}, OutcomeInvalid, []string{SubNoMX}, false},
+		{"invalid disposable", func(v map[string]any) {
+			set(v, "invalid", "is_reachable")
+			set(v, true, "misc", "is_disposable")
+		}, OutcomeInvalid, []string{SubDisposable}, false},
+		{"unknown, could not connect", func(v map[string]any) {
+			set(v, "unknown", "is_reachable")
+			set(v, false, "smtp", "can_connect_smtp")
+		}, OutcomeUnknown, []string{SubCannotConnect}, false},
+		{"unknown, smtp error block", func(v map[string]any) {
+			set(v, "unknown", "is_reachable")
+			set(v, map[string]any{"error": map[string]any{"type": "Timeout", "message": "timed out"}}, "smtp")
+		}, OutcomeUnknown, []string{SubSMTPError}, false},
+		{"an unrecognised verdict is unknown", func(v map[string]any) {
+			set(v, "maybe", "is_reachable")
+		}, OutcomeUnknown, nil, false},
+		{"a typo suggestion is kept", func(v map[string]any) {
+			set(v, "risky", "is_reachable")
+			set(v, "qa@gmail.com", "syntax", "suggestion")
+		}, OutcomeRisky, nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v := fixture(t, "safe.json")
+			tc.mutate(v)
+			got, err := ParseResult(encode(t, v))
+			require.NoError(t, err)
+			assert.Equal(t, tc.outcome, got.Outcome)
+			assert.Equal(t, tc.subs, got.SubReasons)
+			assert.Equal(t, tc.pass, got.Pass())
+			if tc.name == "a typo suggestion is kept" {
+				assert.Equal(t, "qa@gmail.com", got.Suggestion)
+			}
+		})
+	}
+}
+
+func TestParseResult_RefusesAReplyThatIsNotAVerdict(t *testing.T) {
+	for _, body := range []string{``, `<html>login</html>`, `{}`, `{"is_reachable":null}`, `[]`} {
+		_, err := ParseResult([]byte(body))
+		assert.Error(t, err, body)
+	}
+}
+
+func TestResult_DetailJoinsInOrder(t *testing.T) {
+	assert.Equal(t, "role,catch_all", Result{SubReasons: []string{SubRole, SubCatchAll}}.Detail())
+	assert.Equal(t, "", Result{}.Detail())
+}
+
+// capture is the server side of the header test: it records what arrives and answers with a
+// recorded reply. It records; it decides nothing about the client's behaviour.
+type capture struct {
+	mu      sync.Mutex
+	headers http.Header
+	method  string
+	path    string
+	body    string
+}
+
+func (c *capture) handler(t *testing.T, reply []byte) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		c.headers = r.Header.Clone()
+		c.method, c.path = r.Method, r.URL.Path
+		raw := new(strings.Builder)
+		buf := make([]byte, 4096)
+		for {
+			n, err := r.Body.Read(buf)
+			raw.Write(buf[:n])
+			if err != nil {
+				break
+			}
+		}
+		c.body = raw.String()
+		c.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(reply)
+	})
+}
+
+// Every call carries the Cloudflare Access service token from the integration, in the two
+// headers Access reads. The server here only records the request.
+func TestClient_SendsTheAccessTokenOnEveryCall(t *testing.T) {
+	data, err := os.ReadFile("testdata/safe.json")
+	require.NoError(t, err)
+	rec := &capture{}
+	server := httptest.NewServer(rec.handler(t, data))
+	defer server.Close()
+
+	client := &Client{BaseURL: server.URL + "/", AccessClientID: "id-123.access", AccessClientSecret: "s3cret-value"}
+	got, err := client.Check(context.Background(), "qa+safe@example.test")
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeSafe, got.Outcome)
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	assert.Equal(t, http.MethodPost, rec.method)
+	assert.Equal(t, "/v0/check_email", rec.path)
+	assert.Equal(t, "id-123.access", rec.headers.Get("CF-Access-Client-Id"))
+	assert.Equal(t, "s3cret-value", rec.headers.Get("CF-Access-Client-Secret"))
+	assert.Equal(t, "application/json", rec.headers.Get("Content-Type"))
+	assert.JSONEq(t, `{"to_email":"qa+safe@example.test","hotmailb2c_verif_method":"Smtp","yahoo_verif_method":"Smtp"}`, rec.body)
+}
+
+func TestClient_PingSendsTheTokenToo(t *testing.T) {
+	rec := &capture{}
+	server := httptest.NewServer(rec.handler(t, []byte(`{"version":"0.11.11"}`)))
+	defer server.Close()
+
+	client := &Client{BaseURL: server.URL, AccessClientID: "id", AccessClientSecret: "secret"}
+	version, err := client.Ping(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "0.11.11", version)
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	assert.Equal(t, http.MethodGet, rec.method)
+	assert.Equal(t, "/version", rec.path)
+	assert.Equal(t, "id", rec.headers.Get("CF-Access-Client-Id"))
+	assert.Equal(t, "secret", rec.headers.Get("CF-Access-Client-Secret"))
+}
+
+// A bare local probe has no token: no Access header is sent at all.
+func TestClient_NoTokenMeansNoAccessHeaders(t *testing.T) {
+	rec := &capture{}
+	server := httptest.NewServer(rec.handler(t, []byte(`{"version":"0.11.11"}`)))
+	defer server.Close()
+
+	_, err := (&Client{BaseURL: server.URL}).Ping(context.Background())
+	require.NoError(t, err)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	_, hasID := rec.headers["Cf-Access-Client-Id"]
+	_, hasSecret := rec.headers["Cf-Access-Client-Secret"]
+	assert.False(t, hasID)
+	assert.False(t, hasSecret)
+}
+
+func TestClient_RefusedTokenIsAccessRejected(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte("<html>Forbidden</html>"))
+		}))
+		client := &Client{BaseURL: server.URL, AccessClientID: "id", AccessClientSecret: "secret"}
+		_, err := client.Check(context.Background(), "qa@example.test")
+		assert.ErrorIs(t, err, ErrAccessRejected, status)
+		_, err = client.Ping(context.Background())
+		assert.ErrorIs(t, err, ErrAccessRejected, status)
+		server.Close()
+	}
+}
+
+// Cloudflare Access answers a missing token with a redirect to its login page. It is a refusal,
+// and it is not followed (following it would end in an HTML page that says 200).
+func TestClient_RedirectToALoginPageIsAccessRejectedAndNotFollowed(t *testing.T) {
+	followed := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login" {
+			followed = true
+			_, _ = w.Write([]byte("<html>login</html>"))
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusFound)
+	}))
+	defer server.Close()
+
+	_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test")
+	assert.ErrorIs(t, err, ErrAccessRejected)
+	assert.False(t, followed)
+}
+
+func TestClient_ServerErrorsAreNotAnswers(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusNotFound} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		_, err := (&Client{BaseURL: server.URL}).Check(context.Background(), "qa@example.test")
+		var statusErr *StatusError
+		require.ErrorAs(t, err, &statusErr, status)
+		assert.Equal(t, status, statusErr.Code)
+		server.Close()
+	}
+}
+
+func TestClient_AnEndpointThatIsNotReacherIsNotAVersion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>hello</html>")) }))
+	defer server.Close()
+	_, err := (&Client{BaseURL: server.URL}).Ping(context.Background())
+	assert.Error(t, err)
+}
+
+func TestClient_BadEndpointAndUnreachableHost(t *testing.T) {
+	for _, base := range []string{"", "not a url", "ftp://host", "http://"} {
+		_, err := (&Client{BaseURL: base}).Check(context.Background(), "qa@example.test")
+		assert.ErrorIs(t, err, ErrBadEndpoint, base)
+	}
+	// Nothing listens on a closed server's port: a transport error, carrying neither the address nor the token.
+	server := httptest.NewServer(http.NotFoundHandler())
+	url := server.URL
+	server.Close()
+	_, err := (&Client{BaseURL: url, AccessClientID: "id", AccessClientSecret: "topsecret"}).Check(context.Background(), "qa+leak@example.test")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "qa+leak")
+	assert.NotContains(t, err.Error(), "topsecret")
+	assert.NotContains(t, err.Error(), url, "the URL of a failed call is not repeated in the error")
+}
+
+func TestClient_TimeoutEndsTheCall(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+
+	started := time.Now()
+	_, err := (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test")
+	require.Error(t, err)
+	assert.Less(t, time.Since(started), 3*time.Second)
+}
+
+// Reacher's default for consumer Microsoft and Yahoo mailboxes is a browser on the provider's
+// password-reset page. No request may leave without forbidding it, whoever the address is with.
+func TestCheckRequest_AlwaysForbidsTheBrowserMethods(t *testing.T) {
+	for _, email := range []string{"a@hotmail.com", "a@outlook.com", "a@yahoo.com", "a@btinternet.com", "a@example.test", ""} {
+		body, err := json.Marshal(newCheckRequest(email))
+		require.NoError(t, err)
+		var sent map[string]string
+		require.NoError(t, json.Unmarshal(body, &sent))
+		assert.Equal(t, map[string]string{"to_email": email, "hotmailb2c_verif_method": "Smtp", "yahoo_verif_method": "Smtp"}, sent)
+	}
+}
+
+func TestParseResult_RefusesAnAnswerFoundWithABrowser(t *testing.T) {
+	reply := func(method string) []byte {
+		return []byte(`{"is_reachable":"safe","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":true},"debug":{"smtp":{"verif_method":{"type":"` + method + `"}}}}`)
+	}
+	for _, method := range []string{"Headless", "Api", "SomethingNew"} {
+		_, err := ParseResult(reply(method))
+		assert.ErrorIs(t, err, ErrBrowserMethod, method)
+	}
+	result, err := ParseResult(reply("Smtp"))
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeSafe, result.Outcome)
+}

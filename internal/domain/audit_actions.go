@@ -358,6 +358,9 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"workspaces.members":               {},
 	"workspaces.pendingInvitations":    {},
 	"workspaces.verifyInvitationToken": {},
+
+	// the email validation integration's connection test
+	"emailValidation.testConnection": {},
 }
 
 // AuditSystemActions are written by the server itself, outside any request.
