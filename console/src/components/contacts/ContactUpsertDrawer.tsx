@@ -350,11 +350,22 @@ export function ContactUpsertDrawer({
 
       const response = await contactsApi.upsert({
         workspace_id: workspace.id,
-        contact: contactData
+        contact: contactData,
+        // Editing a stored contact never refuses its address; a new contact is checked first
+        ...(contact ? { email_check: 'mark_only' as const } : {})
       })
 
       if (response.action === UpsertContactOperationAction.Error) {
         message.error(response.error || t`Failed to save contact`)
+        return
+      }
+
+      if (response.action === UpsertContactOperationAction.Rejected) {
+        // The address check refused the address: say why and offer the fix, and keep the form open
+        const refusal = response.rejected?.[0]
+        const reason = refusal?.reason || t`This email address was refused`
+        const suggestion = refusal?.suggestion
+        message.error(suggestion ? t`${reason}. Did you mean ${suggestion}?` : reason)
         return
       }
 

@@ -1,0 +1,138 @@
+import { useState } from 'react'
+import { App, Button, Input, Modal, Tag, Tooltip } from 'antd'
+import { InfoCircleOutlined } from '@ant-design/icons'
+import dayjs from '../../lib/dayjs'
+import { useLingui } from '@lingui/react/macro'
+import { ApiError } from '../../services/api/errors'
+import type { Contact, EmailCheckStatus } from '../../services/api/contacts'
+import { emailSuppressionsApi } from '../../services/api/contacts'
+import { mayHaveSuppression, useEmailCheckReasonLabel, useEmailCheckSourceLabel } from './emailCheckLabels'
+
+const STATUS_COLORS: Record<EmailCheckStatus, string> = {
+  valid: 'green',
+  risky: 'orange',
+  invalid: 'red',
+  unchecked: 'default'
+}
+
+/** The status of an address check as a tag; a contact from before the check is unchecked. */
+export function EmailCheckStatusTag({ status }: { status?: string }) {
+  const { t } = useLingui()
+  switch (status) {
+    case 'valid':
+      return <Tag color={STATUS_COLORS.valid}>{t`Valid`}</Tag>
+    case 'risky':
+      return <Tag color={STATUS_COLORS.risky}>{t`Risky`}</Tag>
+    case 'invalid':
+      return <Tag color={STATUS_COLORS.invalid}>{t`Invalid`}</Tag>
+    default:
+      return <Tag>{t`Unchecked`}</Tag>
+  }
+}
+
+interface EmailCheckPanelProps {
+  workspaceId: string
+  contact?: Contact
+  disabled?: boolean
+  /** Called after a suppression was lifted, to read the contact and its timeline again. */
+  onLifted?: () => void
+}
+
+/**
+ * The address check row of the contact details: the result of the last check (status, reason,
+ * where it came from, when), and a button to lift the address's suppression after asking why.
+ */
+export function EmailCheckPanel({ workspaceId, contact, disabled, onLifted }: EmailCheckPanelProps) {
+  const { t } = useLingui()
+  const { message } = App.useApp()
+  const reasonLabel = useEmailCheckReasonLabel()
+  const sourceLabel = useEmailCheckSourceLabel()
+  const [lifting, setLifting] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [reason, setReason] = useState('')
+
+  if (!contact) return null
+
+  const checkedAt = contact.email_check_at ? dayjs(contact.email_check_at).format('LLL') : ''
+  const canLift = mayHaveSuppression(contact)
+
+  const close = () => {
+    setLifting(false)
+    setReason('')
+  }
+
+  const lift = async () => {
+    const trimmed = reason.trim()
+    if (!trimmed) return
+    setSaving(true)
+    try {
+      await emailSuppressionsApi.lift({ workspace_id: workspaceId, email: contact.email, reason: trimmed })
+      message.success(t`Suppression lifted`)
+      close()
+      onLifted?.()
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        message.warning(t`This address has no suppression to lift`)
+        close()
+      } else {
+        message.error((error as Error)?.message || t`Failed to lift the suppression`)
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="py-2 px-4 text-xs border-b border-dashed border-gray-300" data-testid="email-check">
+      <div className="grid grid-cols-2 gap-1 items-start">
+        <span className="font-semibold text-slate-600">
+          {t`Email check`}
+          {checkedAt && (
+            <Tooltip title={t`Checked ${checkedAt}`} trigger={['hover', 'focus']}>
+              <InfoCircleOutlined
+                className="ml-1 text-gray-400"
+                role="img"
+                tabIndex={0}
+                aria-label={t`Last check`}
+                data-testid="email-check-at"
+              />
+            </Tooltip>
+          )}
+        </span>
+        <span>
+          <EmailCheckStatusTag status={contact.email_check_status} />
+        </span>
+        <span className="text-slate-600">{t`Reason`}</span>
+        <span data-testid="email-check-reason">{reasonLabel(contact.email_check_reason)}</span>
+        <span className="text-slate-600">{t`Source`}</span>
+        <span data-testid="email-check-source">{sourceLabel(contact.email_check_source)}</span>
+      </div>
+      {canLift && (
+        <div className="mt-2 flex justify-end">
+          <Button size="small" disabled={disabled} onClick={() => setLifting(true)}>
+            {t`Lift suppression`}
+          </Button>
+        </div>
+      )}
+      <Modal
+        title={t`Lift suppression`}
+        open={lifting}
+        onCancel={close}
+        onOk={lift}
+        okText={t`Lift suppression`}
+        okButtonProps={{ disabled: reason.trim() === '', loading: saving }}
+        cancelButtonProps={{ disabled: saving }}
+        destroyOnHidden
+      >
+        <p>{t`The address will be mailed again. Say why, so the next person can see it.`}</p>
+        <Input.TextArea
+          aria-label={t`Reason`}
+          value={reason}
+          maxLength={500}
+          rows={3}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </Modal>
+    </div>
+  )
+}

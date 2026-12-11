@@ -17,7 +17,8 @@ import {
   PauseCircleOutlined,
   PlayCircleOutlined,
   CloseCircleOutlined,
-  UserAddOutlined
+  UserAddOutlined,
+  DownloadOutlined
 } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
 import type { UploadProps } from 'antd'
@@ -28,6 +29,8 @@ import { contactsApi } from '../../services/api/contacts'
 import { List } from '../../services/api/types'
 import { useAuth } from '../../contexts/AuthContext'
 import { getCustomFieldLabel } from '../../hooks/useCustomFieldLabel'
+import { downloadFailedEmails, toFailedEmailRows } from './failedEmails'
+import type { FailedEmailRow } from './failedEmails'
 
 const { Text } = Typography
 const { Option } = Select
@@ -175,6 +178,9 @@ export function ContactsCsvUploadDrawer({
   const [uploadComplete, setUploadComplete] = useState<boolean>(false)
   const [successCount, setSuccessCount] = useState<number>(0)
   const [failureCount, setFailureCount] = useState<number>(0)
+  // Rows the address check left out. Held in memory only, to build the failed-emails file in the
+  // browser once the import is done: the server never stores it, because it holds player addresses.
+  const [rejectedRows, setRejectedRows] = useState<FailedEmailRow[]>([])
   const [errorDetails, setErrorDetails] = useState<
     Array<{ line: number; email: string; error: string }>
   >([])
@@ -516,6 +522,7 @@ export function ContactsCsvUploadDrawer({
       setUploadError(null)
       setSuccessCount(0)
       setFailureCount(0)
+      setRejectedRows([])
       setErrorDetails([])
       setUploadComplete(false)
 
@@ -535,7 +542,22 @@ export function ContactsCsvUploadDrawer({
       let batch = currentBatch || 1
       let successCount = 0
       let failureCount = 0
+      const rejectedAll: FailedEmailRow[] = []
       const errors: Array<{ line: number; email: string; error: string }> = []
+
+      // "Imported 1,240 contacts, 37 rejected (download the failed emails below)" and the
+      // failures that were neither: one sentence, built the same way at both ways out of the loop.
+      const finishMessage = () => {
+        if (rejectedAll.length > 0 && failureCount > 0) {
+          return t`Imported ${successCount.toLocaleString()} contacts, ${rejectedAll.length.toLocaleString()} rejected, ${failureCount.toLocaleString()} failed (see details below)`
+        }
+        if (rejectedAll.length > 0) {
+          return t`Imported ${successCount.toLocaleString()} contacts, ${rejectedAll.length.toLocaleString()} rejected (download the failed emails below)`
+        }
+        return failureCount > 0
+          ? t`Imported ${successCount.toLocaleString()} contacts (${failureCount.toLocaleString()} failed, see details below)`
+          : t`Imported ${successCount.toLocaleString()} contacts`
+      }
 
       const processNextBatch = async () => {
         if (processingCancelled) {
@@ -559,11 +581,7 @@ export function ContactsCsvUploadDrawer({
             onSuccess()
           }
 
-          message.success(
-            failureCount > 0
-              ? t`Imported ${successCount.toLocaleString()} contacts (${failureCount.toLocaleString()} failed, see details below)`
-              : t`Imported ${successCount.toLocaleString()} contacts`
-          )
+          message.success(finishMessage())
           return
         }
 
@@ -613,8 +631,17 @@ export function ContactsCsvUploadDrawer({
           return contact
         })
 
-        // Filter out contacts without email
-        const validContacts = contacts.filter((contact) => contact.email)
+        // Filter out contacts without email. fileLines keeps, for each row that stays, its row
+        // number in the uploaded file (the header is row 1), which is what the error list and the
+        // failed-emails file name.
+        const validContacts: Partial<Contact>[] = []
+        const fileLines: number[] = []
+        contacts.forEach((contact, i) => {
+          if (contact.email) {
+            validContacts.push(contact)
+            fileLines.push(rowIndex + i + 2)
+          }
+        })
 
         // Check if paused before processing
         while (uploadRef.current.isPaused && !processingCancelled) {
@@ -653,9 +680,24 @@ export function ContactsCsvUploadDrawer({
             })
             setErrorDetails(errors)
           } else {
-            // Process per-contact results
+            // Rows the address check left out: counted apart from the failures, and kept for the
+            // failed-emails file. An answer without the array is a server that predates the check.
+            const batchRejected = toFailedEmailRows(batchResult.rejected ?? [], fileLines)
+            if (batchRejected.length > 0) {
+              rejectedAll.push(...batchRejected)
+              setRejectedRows([...rejectedAll])
+            }
+
+            // Process per-contact results. An operation is matched to its row by address, since
+            // the rows the check rejected are not among the operations.
+            const lineByEmail = new Map<string, number>()
+            validContacts.forEach((contact, i) => {
+              const key = String(contact.email).trim().toLowerCase()
+              if (!lineByEmail.has(key)) lineByEmail.set(key, fileLines[i])
+            })
             batchResult.operations.forEach((operation, i) => {
-              const csvLineNumber = rowIndex + i + 2
+              const csvLineNumber =
+                lineByEmail.get((operation.email || '').trim().toLowerCase()) ?? rowIndex + i + 2
 
               if (operation.action === 'error') {
                 failureCount++
@@ -726,11 +768,7 @@ export function ContactsCsvUploadDrawer({
             onSuccess()
           }
 
-          message.success(
-            failureCount > 0
-              ? t`Imported ${successCount.toLocaleString()} contacts (${failureCount.toLocaleString()} failed, see details below)`
-              : t`Imported ${successCount.toLocaleString()} contacts`
-          )
+          message.success(finishMessage())
         }
       }
 
@@ -924,8 +962,27 @@ export function ContactsCsvUploadDrawer({
         <div style={{ marginTop: 24, marginBottom: 24 }}>
           <Alert
             title={t`Upload Complete`}
-            description={t`Processed ${totalRows.toLocaleString()} contacts: ${successCount.toLocaleString()} successful, ${failureCount.toLocaleString()} failed`}
-            type={failureCount === 0 ? 'success' : 'warning'}
+            description={
+              <>
+                <div>
+                  {t`${successCount.toLocaleString()} imported, ${rejectedRows.length.toLocaleString()} rejected`}
+                </div>
+                <div>
+                  {t`Processed ${totalRows.toLocaleString()} contacts: ${successCount.toLocaleString()} successful, ${failureCount.toLocaleString()} failed`}
+                </div>
+                {rejectedRows.length > 0 && (
+                  <div style={{ marginTop: 12 }}>
+                    <Button
+                      icon={<DownloadOutlined />}
+                      onClick={() => downloadFailedEmails(rejectedRows)}
+                    >
+                      {t`Download failed emails (.csv)`}
+                    </Button>
+                  </div>
+                )}
+              </>
+            }
+            type={failureCount === 0 && rejectedRows.length === 0 ? 'success' : 'warning'}
             showIcon
             style={{ marginBottom: 24 }}
           />

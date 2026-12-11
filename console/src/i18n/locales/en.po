@@ -25,7 +25,7 @@ msgstr " - Failed"
 msgid " · {seconds}s"
 msgstr " · {seconds}s"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:908
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:946
 msgid " (Paused)"
 msgstr " (Paused)"
 
@@ -167,6 +167,12 @@ msgstr "{0} emails successfully delivered - Click to view details"
 #: src/components/analytics/EmailMetricsChart.tsx:346
 msgid "{0} emails successfully delivered (hidden from chart)"
 msgstr "{0} emails successfully delivered (hidden from chart)"
+
+#. placeholder {0}: successCount.toLocaleString()
+#. placeholder {1}: rejectedRows.length.toLocaleString()
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:968
+msgid "{0} imported, {1} rejected"
+msgstr "{0} imported, {1} rejected"
 
 #. placeholder {0}: dayjs(dateString).format('lll')
 #. placeholder {1}: currentWorkspace?.settings.timezone || 'UTC'
@@ -475,6 +481,10 @@ msgstr "{percent}% of the normal limit, until {until}"
 msgid "{propertyCount} properties"
 msgstr "{propertyCount} properties"
 
+#: src/components/contacts/ContactUpsertDrawer.tsx:368
+msgid "{reason}. Did you mean {suggestion}?"
+msgstr "{reason}. Did you mean {suggestion}?"
+
 #: src/components/contacts/ExportContactsModal.tsx:134
 msgid "{seconds} second"
 msgstr "{seconds} second"
@@ -748,7 +758,7 @@ msgstr "A previous {operation} operation for \"{0}\" was found. Would you like t
 
 #. placeholder {0}: file.name
 #. placeholder {1}: new Date(savedProgress.timestamp).toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:406
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:412
 msgid "A previous upload for \"{0}\" was found ({1}). Would you like to resume from where you left off?"
 msgstr "A previous upload for \"{0}\" was found ({1}). Would you like to resume from where you left off?"
 
@@ -851,7 +861,7 @@ msgstr "Activate automation?"
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:48
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:60
 #: src/components/automations/nodes/StatNode.tsx:277
-#: src/components/contacts/ContactDetailsDrawer.tsx:737
+#: src/components/contacts/ContactDetailsDrawer.tsx:747
 #: src/components/contacts/SegmentsFilter.tsx:53
 #: src/components/lists/ListStats.tsx:66
 #: src/components/settings/LicenseSettings.tsx:108
@@ -880,7 +890,7 @@ msgstr "Active slowdowns"
 msgid "Active subscriber"
 msgstr "Active subscriber"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1210
+#: src/components/contacts/ContactDetailsDrawer.tsx:1230
 #: src/components/segment/form_leaf.tsx:335
 #: src/components/segment/input.tsx:777
 #: src/components/segment/table_tag.tsx:30
@@ -936,7 +946,7 @@ msgstr "Add a sender..."
 msgid "Add an annotation to the analytics timeline"
 msgstr "Add an annotation to the analytics timeline"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:588
+#: src/components/contacts/ContactUpsertDrawer.tsx:599
 msgid "Add an optional field"
 msgstr "Add an optional field"
 
@@ -997,8 +1007,8 @@ msgstr "Add condition"
 msgid "Add conditions to define your contact segment"
 msgstr "Add conditions to define your contact segment"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:520
-#: src/components/contacts/ContactUpsertDrawer.tsx:525
+#: src/components/contacts/ContactUpsertDrawer.tsx:531
+#: src/components/contacts/ContactUpsertDrawer.tsx:536
 msgid "Add Contact"
 msgstr "Add Contact"
 
@@ -1101,7 +1111,7 @@ msgstr "Add to list"
 msgid "Add to List"
 msgstr "Add to List"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1035
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1092
 msgid "Add to Lists"
 msgstr "Add to Lists"
 
@@ -1124,14 +1134,14 @@ msgid "Address"
 msgstr "Address"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:126
-#: src/components/contacts/ContactDetailsDrawer.tsx:450
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:97
+#: src/components/contacts/ContactDetailsDrawer.tsx:460
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:100
 msgid "Address Line 1"
 msgstr "Address Line 1"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:127
-#: src/components/contacts/ContactDetailsDrawer.tsx:451
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:98
+#: src/components/contacts/ContactDetailsDrawer.tsx:461
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:101
 msgid "Address Line 2"
 msgstr "Address Line 2"
 
@@ -1581,7 +1591,7 @@ msgstr "Apply to all email integrations?"
 msgid "Are you sure you want to cancel the operation? Progress will be saved and you can resume later."
 msgstr "Are you sure you want to cancel the operation? Progress will be saved and you can resume later."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:333
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:339
 msgid "Are you sure you want to cancel the upload process? Progress will be saved and you can resume later."
 msgstr "Are you sure you want to cancel the upload process? Progress will be saved and you can resume later."
 
@@ -1662,7 +1672,7 @@ msgstr "Are you sure you want to remove this author from the post?"
 msgid "Are you sure you want to remove this custom field label?"
 msgstr "Are you sure you want to remove this custom field label?"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:570
+#: src/components/contacts/ContactUpsertDrawer.tsx:581
 msgid "Are you sure you want to remove this field?"
 msgstr "Are you sure you want to remove this field?"
 
@@ -2059,7 +2069,7 @@ msgstr "Base64 encoded TLS private key. Run: cat privkey.pem | base64 -w 0"
 msgid "Basic Authentication (Username/Password)"
 msgstr "Basic Authentication (Username/Password)"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1160
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1217
 msgid "Basic Information"
 msgstr "Basic Information"
 
@@ -2328,7 +2338,7 @@ msgstr "Bounce Type"
 #: src/components/automations/config/TriggerConfigForm.tsx:81
 #: src/components/automations/config/TriggerConfigForm.tsx:101
 #: src/components/common/MessageStatTiles.tsx:331
-#: src/components/contacts/ContactDetailsDrawer.tsx:740
+#: src/components/contacts/ContactDetailsDrawer.tsx:750
 #: src/components/deliverability/SuppressedTable.tsx:152
 #: src/components/lists/ListStats.tsx:134
 #: src/components/messages/MessageHistoryTab.tsx:169
@@ -2342,6 +2352,10 @@ msgstr "Bounced"
 #: src/pages/DeliverabilityPage.tsx:260
 msgid "Bounced and complained"
 msgstr "Bounced and complained"
+
+#: src/components/contacts/emailCheckLabels.ts:45
+msgid "BounceZero"
+msgstr "BounceZero"
 
 #: src/components/automations/AddNodeButton.tsx:86
 #: src/components/automations/nodes/StatNode.tsx:85
@@ -2612,10 +2626,10 @@ msgstr "Campaigns"
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:419
 #: src/components/contacts/BulkActionProgressModal.tsx:60
 #: src/components/contacts/BulkUpdateDrawer.tsx:576
-#: src/components/contacts/ContactDetailsDrawer.tsx:1278
-#: src/components/contacts/ContactDetailsDrawer.tsx:1310
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:852
-#: src/components/contacts/ContactUpsertDrawer.tsx:532
+#: src/components/contacts/ContactDetailsDrawer.tsx:1298
+#: src/components/contacts/ContactDetailsDrawer.tsx:1330
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:890
+#: src/components/contacts/ContactUpsertDrawer.tsx:543
 #: src/components/contacts/DeleteContactModal.tsx:30
 #: src/components/contacts/ExportContactsModal.tsx:405
 #: src/components/contacts/InlineEditableField.tsx:291
@@ -2708,7 +2722,7 @@ msgstr "Cancel broadcast?"
 msgid "Cancel Operation?"
 msgstr "Cancel Operation?"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:331
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:337
 msgid "Cancel Upload?"
 msgstr "Cancel Upload?"
 
@@ -2726,7 +2740,7 @@ msgstr "Cannot reach the configured API endpoint"
 msgid "Cannot remove list while email nodes exist. Delete email nodes first."
 msgstr "Cannot remove list while email nodes exist. Delete email nodes first."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:274
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:280
 msgid "Cannot restore progress: CSV data is not available"
 msgstr "Cannot restore progress: CSV data is not available"
 
@@ -2848,12 +2862,12 @@ msgstr "Change a template's content, in any language"
 msgid "Change provider"
 msgstr "Change provider"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1185
+#: src/components/contacts/ContactDetailsDrawer.tsx:1205
 msgid "Change Status"
 msgstr "Change Status"
 
 #. placeholder {0}: selectedList?.name || 'List'
-#: src/components/contacts/ContactDetailsDrawer.tsx:1260
+#: src/components/contacts/ContactDetailsDrawer.tsx:1280
 msgid "Change Status for {0}"
 msgstr "Change Status for {0}"
 
@@ -2905,6 +2919,10 @@ msgstr "Check"
 #: src/pages/SetupWizard.tsx:566
 msgid "Check for Updates"
 msgstr "Check for Updates"
+
+#: src/components/contacts/EmailCheck.tsx:91
+msgid "Checked {checkedAt}"
+msgstr "Checked {checkedAt}"
 
 #: src/components/email_builder/ui/BlockToolbar.tsx:249
 msgid "Choose a saved block to update"
@@ -2985,7 +3003,7 @@ msgid "Click for options"
 msgstr "Click for options"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:645
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:877
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:915
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Click or drag a CSV file to this area to upload"
 
@@ -3064,7 +3082,7 @@ msgstr "Clicks tracking consent"
 msgid "Clicks Tracking Consent"
 msgstr "Clicks Tracking Consent"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:103
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:106
 msgid "Clicks tracking consent (granted or denied)"
 msgstr "Clicks tracking consent (granted or denied)"
 
@@ -3113,7 +3131,7 @@ msgstr "Clone Template"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:40
 #: src/components/broadcasts/GlobalFeedSettings.tsx:137
 #: src/components/contacts/BulkActionProgressModal.tsx:65
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:865
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:903
 #: src/components/settings/WebhookCard.tsx:447
 #: src/components/settings/WorkspaceMembers.tsx:537
 #: src/components/transactional/ApiCommandModal.tsx:1110
@@ -3232,7 +3250,7 @@ msgstr "Complain email"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:82
 #: src/components/automations/config/TriggerConfigForm.tsx:102
-#: src/components/contacts/ContactDetailsDrawer.tsx:741
+#: src/components/contacts/ContactDetailsDrawer.tsx:751
 #: src/components/deliverability/SuppressedTable.tsx:154
 #: src/components/messages/MessageHistoryTab.tsx:185
 #: src/components/messages/MessageHistoryTab.tsx:187
@@ -3478,11 +3496,11 @@ msgstr "Console"
 msgid "Contact"
 msgstr "Contact"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:295
+#: src/components/contacts/ContactDetailsDrawer.tsx:303
 msgid "Contact added to list successfully"
 msgstr "Contact added to list successfully"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:363
+#: src/components/contacts/ContactUpsertDrawer.tsx:374
 msgid "Contact created successfully"
 msgstr "Contact created successfully"
 
@@ -3490,7 +3508,7 @@ msgstr "Contact created successfully"
 msgid "Contact deleted successfully"
 msgstr "Contact deleted successfully"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:778
+#: src/components/contacts/ContactDetailsDrawer.tsx:788
 msgid "Contact Details"
 msgstr "Contact Details"
 
@@ -3550,7 +3568,7 @@ msgstr "Contact records and their fields, contact timelines, and custom events r
 #~ msgid "Contact timeline"
 #~ msgstr "Contact timeline"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:364
+#: src/components/contacts/ContactUpsertDrawer.tsx:375
 msgid "Contact updated successfully"
 msgstr "Contact updated successfully"
 
@@ -3577,7 +3595,7 @@ msgstr "Contacts matching these conditions follow the 'Yes' path. Others follow 
 msgid "Contacts whose journey through this flow failed"
 msgstr "Contacts whose journey through this flow failed"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1066
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1123
 msgid "Contacts will be added to these lists on import (optional)"
 msgstr "Contacts will be added to these lists on import (optional)"
 
@@ -3801,8 +3819,8 @@ msgstr "Countries"
 
 #: src/components/analytics/NewContactsTable.tsx:178
 #: src/components/automations/config/TriggerConfigForm.tsx:128
-#: src/components/contacts/ContactDetailsDrawer.tsx:452
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:94
+#: src/components/contacts/ContactDetailsDrawer.tsx:462
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:97
 #: src/components/contacts/ExportContactsModal.tsx:70
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:224
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:232
@@ -4055,7 +4073,7 @@ msgstr "created"
 msgid "Created"
 msgstr "Created"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:691
+#: src/components/contacts/ContactDetailsDrawer.tsx:701
 #: src/components/messages/MessageHistoryTable.tsx:171
 #: src/components/messages/MessageHistoryTable.tsx:420
 #: src/pages/ContactsPage.tsx:483
@@ -4205,7 +4223,7 @@ msgstr "Custom Date 9"
 msgid "Custom Date Fields"
 msgstr "Custom Date Fields"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1053
+#: src/components/contacts/ContactDetailsDrawer.tsx:1073
 msgid "Custom Datetime Fields"
 msgstr "Custom Datetime Fields"
 
@@ -4250,7 +4268,7 @@ msgstr "Custom field label removed successfully"
 msgid "Custom field label saved successfully"
 msgstr "Custom field label saved successfully"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1176
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1233
 #: src/components/settings/CustomFieldsConfiguration.tsx:156
 #: src/components/settings/SettingsSidebar.tsx:138
 msgid "Custom Fields"
@@ -4293,7 +4311,7 @@ msgid "Custom JSON 5"
 msgstr "Custom JSON 5"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:201
-#: src/components/contacts/ContactDetailsDrawer.tsx:1075
+#: src/components/contacts/ContactDetailsDrawer.tsx:1095
 msgid "Custom JSON Fields"
 msgstr "Custom JSON Fields"
 
@@ -4362,7 +4380,7 @@ msgid "Custom Number 9"
 msgstr "Custom Number 9"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:161
-#: src/components/contacts/ContactDetailsDrawer.tsx:1031
+#: src/components/contacts/ContactDetailsDrawer.tsx:1051
 msgid "Custom Number Fields"
 msgstr "Custom Number Fields"
 
@@ -4463,7 +4481,7 @@ msgid "Custom String 9"
 msgstr "Custom String 9"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:141
-#: src/components/contacts/ContactDetailsDrawer.tsx:1009
+#: src/components/contacts/ContactDetailsDrawer.tsx:1029
 msgid "Custom String Fields"
 msgstr "Custom String Fields"
 
@@ -4937,6 +4955,10 @@ msgstr "Delivering"
 #~ msgid "Delivery"
 #~ msgstr "Delivery"
 
+#: src/components/contacts/emailCheckLabels.ts:41
+msgid "Delivery history"
+msgstr "Delivery history"
+
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:488
 msgid "Delivery ID:"
 msgstr "Delivery ID:"
@@ -5079,6 +5101,10 @@ msgstr "Discard unsaved changes?"
 msgid "Display video player controls"
 msgstr "Display video player controls"
 
+#: src/components/contacts/emailCheckLabels.ts:18
+msgid "Disposable email domain"
+msgstr "Disposable email domain"
+
 #: src/components/automations/config/ABTestConfigForm.tsx:171
 msgid "Distribute evenly"
 msgstr "Distribute evenly"
@@ -5188,6 +5214,10 @@ msgstr "Double Opt-in Template"
 #: src/components/web_analytics/explore/CsvExportModal.tsx:143
 msgid "Download"
 msgstr "Download"
+
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:979
+msgid "Download failed emails (.csv)"
+msgstr "Download failed emails (.csv)"
 
 #: src/components/file_manager/fileManager.tsx:920
 msgid "Download file"
@@ -5578,11 +5608,11 @@ msgstr "email"
 #: src/components/automations/nodes/EmailNode.tsx:76
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:89
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:960
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1082
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1156
-#: src/components/contacts/ContactUpsertDrawer.tsx:548
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:92
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1017
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1139
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1213
+#: src/components/contacts/ContactUpsertDrawer.tsx:559
 #: src/components/contacts/ExportContactsModal.tsx:55
 #: src/components/deliverability/SuppressedTable.tsx:247
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:338
@@ -5598,7 +5628,7 @@ msgstr "email"
 msgid "Email"
 msgstr "Email"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1119
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1176
 msgid "Email (Required)"
 msgstr "Email (Required)"
 
@@ -5625,12 +5655,16 @@ msgstr "Email Body Payload"
 msgid "Email bounced"
 msgstr "Email bounced"
 
+#: src/components/contacts/EmailCheck.tsx:89
+msgid "Email check"
+msgstr "Email check"
+
 #: src/components/settings/GeneralSettings.tsx:189
 #: src/components/settings/GeneralSettings.tsx:304
 msgid "Email clicks tracking"
 msgstr "Email clicks tracking"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:487
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:493
 msgid "Email field mapping is required"
 msgstr "Email field mapping is required"
 
@@ -5640,7 +5674,7 @@ msgid "Email Integration"
 msgstr "Email Integration"
 
 #: src/components/broadcasts/SendVariationTestModal.tsx:158
-#: src/components/contacts/ContactUpsertDrawer.tsx:550
+#: src/components/contacts/ContactUpsertDrawer.tsx:561
 msgid "Email is required"
 msgstr "Email is required"
 
@@ -5652,15 +5686,15 @@ msgstr "Email link"
 msgid "Email links cannot identify contacts until a domain is listed."
 msgstr "Email links cannot identify contacts until a domain is listed."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:297
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:303
 msgid "Email mapping from previous session is invalid for this CSV. Please map fields manually."
 msgstr "Email mapping from previous session is invalid for this CSV. Please map fields manually."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:509
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:515
 msgid "Email mapping is missing or invalid"
 msgstr "Email mapping is missing or invalid"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1088
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1145
 msgid "Email mapping required"
 msgstr "Email mapping required"
 
@@ -5885,9 +5919,9 @@ msgstr "Enrolled and Active are current counts. The other columns cover the sele
 #. placeholder {0}: fieldInfo.label.toLowerCase()
 #. placeholder {0}: labels[key]
 #. placeholder {0}: option.label
-#: src/components/contacts/ContactUpsertDrawer.tsx:431
-#: src/components/contacts/ContactUpsertDrawer.tsx:439
-#: src/components/contacts/ContactUpsertDrawer.tsx:509
+#: src/components/contacts/ContactUpsertDrawer.tsx:442
+#: src/components/contacts/ContactUpsertDrawer.tsx:450
+#: src/components/contacts/ContactUpsertDrawer.tsx:520
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:204
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:293
 msgid "Enter {0}"
@@ -6012,7 +6046,7 @@ msgstr "Enter custom HTML code. When placed in mj-head, use for CSS styles, meta
 msgid "Enter duration"
 msgstr "Enter duration"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:554
+#: src/components/contacts/ContactUpsertDrawer.tsx:565
 #: src/components/settings/WorkspaceMembers.tsx:499
 msgid "Enter email address"
 msgstr "Enter email address"
@@ -6146,7 +6180,7 @@ msgstr "equals"
 #: src/components/analytics/EmailMetricsChart.tsx:307
 #: src/components/analytics/FailedMessagesTable.tsx:68
 #: src/components/analytics/NewContactsTable.tsx:208
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:970
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1027
 #: src/components/messages/MessageHistoryTable.tsx:170
 #: src/components/messages/MessageHistoryTable.tsx:402
 #: src/pages/BroadcastsPage.tsx:608
@@ -6174,7 +6208,7 @@ msgid "Error loading template: Invalid template data"
 msgstr "Error loading template: Invalid template data"
 
 #. placeholder {0}: error.message
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:431
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:437
 msgid "Error parsing CSV: {0}"
 msgstr "Error parsing CSV: {0}"
 
@@ -6201,7 +6235,7 @@ msgstr "Errors"
 
 #. placeholder {0}: Math.min(failureCount, 100)
 #. placeholder {1}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:936
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:993
 msgid "Errors ({0} of {1} shown)"
 msgstr "Errors ({0} of {1} shown)"
 
@@ -6405,8 +6439,8 @@ msgstr "Exporting all contacts"
 #~ msgstr "Exports the current filter, up to {AUDIT_LOG_EXPORT_MAX_ROWS} rows"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:118
-#: src/components/contacts/ContactDetailsDrawer.tsx:458
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:90
+#: src/components/contacts/ContactDetailsDrawer.tsx:468
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:93
 #: src/components/contacts/ExportContactsModal.tsx:58
 #: src/components/messages/MessageHistoryTab.tsx:229
 #: src/components/messages/MessageHistoryTable.tsx:161
@@ -6467,7 +6501,7 @@ msgstr "Failed to accept invitation"
 msgid "Failed to activate automation"
 msgstr "Failed to activate automation"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:318
+#: src/components/contacts/ContactDetailsDrawer.tsx:326
 msgid "Failed to add to list: {error}"
 msgstr "Failed to add to list: {error}"
 
@@ -6695,6 +6729,10 @@ msgstr "Failed to invite member"
 msgid "Failed to join the workspace"
 msgstr "Failed to join the workspace"
 
+#: src/components/contacts/EmailCheck.tsx:78
+msgid "Failed to lift the suppression"
+msgstr "Failed to lift the suppression"
+
 #: src/components/segment/BroadcastSelectorInput.tsx:71
 msgid "Failed to load broadcasts"
 msgstr "Failed to load broadcasts"
@@ -6795,11 +6833,11 @@ msgstr "Failed to resume broadcast"
 msgid "Failed to retry the recipients"
 msgstr "Failed to retry the recipients"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:357
+#: src/components/contacts/ContactUpsertDrawer.tsx:359
 msgid "Failed to save contact"
 msgstr "Failed to save contact"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:401
+#: src/components/contacts/ContactUpsertDrawer.tsx:412
 msgid "Failed to save contact. Please try again."
 msgstr "Failed to save contact. Please try again."
 
@@ -6929,8 +6967,8 @@ msgstr "Failed to update category: {0}"
 msgid "Failed to update custom field label"
 msgstr "Failed to update custom field label"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:344
-#: src/components/contacts/ContactDetailsDrawer.tsx:357
+#: src/components/contacts/ContactDetailsDrawer.tsx:352
+#: src/components/contacts/ContactDetailsDrawer.tsx:367
 #: src/components/contacts/TrackingConsent.tsx:159
 msgid "Failed to update field"
 msgstr "Failed to update field"
@@ -6961,7 +6999,7 @@ msgstr "Failed to update post: {0}"
 msgid "Failed to update segment"
 msgstr "Failed to update segment"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:287
+#: src/components/contacts/ContactDetailsDrawer.tsx:288
 msgid "Failed to update status: {error}"
 msgstr "Failed to update status: {error}"
 
@@ -7028,7 +7066,7 @@ msgstr "Fetching: {0}"
 msgid "field is required"
 msgstr "field is required"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1082
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1139
 msgid "field is required."
 msgstr "field is required."
 
@@ -7037,7 +7075,7 @@ msgstr "field is required."
 msgid "field: {0}"
 msgstr "field: {0}"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1007
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1064
 msgid "File"
 msgstr "File"
 
@@ -7175,8 +7213,8 @@ msgid "Firecrawl integration saved successfully"
 msgstr "Firecrawl integration saved successfully"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:115
-#: src/components/contacts/ContactDetailsDrawer.tsx:446
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:91
+#: src/components/contacts/ContactDetailsDrawer.tsx:456
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:94
 #: src/components/contacts/ExportContactsModal.tsx:61
 #: src/pages/ContactsPage.tsx:407
 #: src/pages/ContactsPage.tsx:474
@@ -7358,7 +7396,7 @@ msgstr "Full Access"
 msgid "Full content"
 msgstr "Full content"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:448
+#: src/components/contacts/ContactDetailsDrawer.tsx:458
 #: src/pages/ContactsPage.tsx:409
 #: src/pages/ContactsPage.tsx:476
 #: src/pages/ContactsPage.tsx:768
@@ -7906,7 +7944,7 @@ msgstr "Identify recipients who click a tracked email link"
 msgid "If \"true\", will be full width on mobile even if width is set"
 msgstr "If \"true\", will be full width on mobile even if width is set"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:541
+#: src/components/contacts/ContactUpsertDrawer.tsx:552
 msgid "If a contact with this email already exists, the provided fields will be overwritten. Fields not included in the form will remain unchanged."
 msgstr "If a contact with this email already exists, the provided fields will be overwritten. Fields not included in the form will remain unchanged."
 
@@ -7959,7 +7997,7 @@ msgstr "Import & Export Templates"
 msgid "Import cancelled"
 msgstr "Import cancelled"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:822
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:860
 #: src/components/contacts/ContactsCsvUploadProvider.tsx:102
 msgid "Import Contacts from CSV"
 msgstr "Import Contacts from CSV"
@@ -7994,6 +8032,10 @@ msgstr "Import MJML"
 msgid "Import MJML markup"
 msgstr "Import MJML markup"
 
+#: src/components/contacts/emailCheckLabels.ts:39
+msgid "Import rules"
+msgstr "Import rules"
+
 #: src/components/templates/ImportExportButton.tsx:189
 msgid "Import Validation Failed"
 msgstr "Import Validation Failed"
@@ -8003,17 +8045,28 @@ msgid "Important Notes"
 msgstr "Important Notes"
 
 #. placeholder {0}: successCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:565
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:732
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:559
 msgid "Imported {0} contacts"
 msgstr "Imported {0} contacts"
 
 #. placeholder {0}: successCount.toLocaleString()
 #. placeholder {1}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:564
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:731
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:558
 msgid "Imported {0} contacts ({1} failed, see details below)"
 msgstr "Imported {0} contacts ({1} failed, see details below)"
+
+#. placeholder {0}: successCount.toLocaleString()
+#. placeholder {1}: rejectedAll.length.toLocaleString()
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:555
+msgid "Imported {0} contacts, {1} rejected (download the failed emails below)"
+msgstr "Imported {0} contacts, {1} rejected (download the failed emails below)"
+
+#. placeholder {0}: successCount.toLocaleString()
+#. placeholder {1}: rejectedAll.length.toLocaleString()
+#. placeholder {2}: failureCount.toLocaleString()
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:552
+msgid "Imported {0} contacts, {1} rejected, {2} failed (see details below)"
+msgstr "Imported {0} contacts, {1} rejected, {2} failed (see details below)"
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:87
 msgid "Imported Fonts"
@@ -8192,6 +8245,10 @@ msgstr "Integration updated successfully"
 msgid "Integrations"
 msgstr "Integrations"
 
+#: src/components/contacts/EmailCheck.tsx:27
+msgid "Invalid"
+msgstr "Invalid"
+
 #: src/components/settings/SystemSettingsDrawer.tsx:409
 msgid "Invalid email"
 msgstr "Invalid email"
@@ -8364,8 +8421,8 @@ msgstr "Italic"
 msgid "Items per feed"
 msgstr "Items per feed"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:455
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:101
+#: src/components/contacts/ContactDetailsDrawer.tsx:465
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:104
 #: src/pages/ContactsPage.tsx:482
 #: src/pages/ContactsPage.tsx:824
 msgid "Job Title"
@@ -8460,8 +8517,8 @@ msgstr "Landing pages"
 #: src/components/analytics/NewContactsTable.tsx:166
 #: src/components/automations/config/TriggerConfigForm.tsx:120
 #: src/components/blog_editor/toolbars/components/CodeBlockToolbar.tsx:221
-#: src/components/contacts/ContactDetailsDrawer.tsx:457
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:96
+#: src/components/contacts/ContactDetailsDrawer.tsx:467
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:99
 #: src/components/contacts/ExportContactsModal.tsx:73
 #: src/components/templates/SendTemplateModal.tsx:326
 #: src/components/templates/TemplatePreviewDrawer.tsx:360
@@ -8511,6 +8568,10 @@ msgstr "Last change"
 msgid "Last changed {changedAt} from {changedFrom}"
 msgstr "Last changed {changedAt} from {changedFrom}"
 
+#: src/components/contacts/EmailCheck.tsx:96
+msgid "Last check"
+msgstr "Last check"
+
 #: src/components/blog/RecentThemesTable.tsx:165
 msgid "Last Edited"
 msgstr "Last Edited"
@@ -8524,8 +8585,8 @@ msgid "Last modified"
 msgstr "Last modified"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:116
-#: src/components/contacts/ContactDetailsDrawer.tsx:447
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:92
+#: src/components/contacts/ContactDetailsDrawer.tsx:457
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:95
 #: src/components/contacts/ExportContactsModal.tsx:64
 #: src/pages/ContactsPage.tsx:408
 #: src/pages/ContactsPage.tsx:475
@@ -8638,6 +8699,12 @@ msgstr "Licensed capability"
 msgid "Licensed to {0}"
 msgstr "Licensed to {0}"
 
+#: src/components/contacts/EmailCheck.tsx:113
+#: src/components/contacts/EmailCheck.tsx:118
+#: src/components/contacts/EmailCheck.tsx:122
+msgid "Lift suppression"
+msgstr "Lift suppression"
+
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:287
 msgid "Lighter"
 msgstr "Lighter"
@@ -8661,7 +8728,7 @@ msgid "Limits how many emails are sent per window, on top of the rate limit abov
 msgstr "Limits how many emails are sent per window, on top of the rate limit above. Emails over the limit wait in the queue and go out later; none are dropped."
 
 #: src/components/blog/ThemePreview.tsx:92
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:950
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1007
 msgid "Line"
 msgstr "Line"
 
@@ -8794,7 +8861,7 @@ msgid "List ID"
 msgstr "List ID"
 
 #. placeholder {0}: record.list_id
-#: src/components/contacts/ContactDetailsDrawer.tsx:1140
+#: src/components/contacts/ContactDetailsDrawer.tsx:1160
 msgid "List ID: {0}"
 msgstr "List ID: {0}"
 
@@ -8821,7 +8888,7 @@ msgstr "List Status"
 msgid "List subscription"
 msgstr "List subscription"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1113
+#: src/components/contacts/ContactDetailsDrawer.tsx:1133
 msgid "List Subscriptions"
 msgstr "List Subscriptions"
 
@@ -9056,6 +9123,10 @@ msgstr "lowercase"
 msgid "Magic code sent to your email"
 msgstr "Magic code sent to your email"
 
+#: src/components/contacts/emailCheckLabels.ts:26
+msgid "Mailbox not verified yet"
+msgstr "Mailbox not verified yet"
+
 #: src/components/settings/Integrations.tsx:260
 msgid "Mailgun (mxa.mailgun.org / mxb.mailgun.org)"
 msgstr "Mailgun (mxa.mailgun.org / mxb.mailgun.org)"
@@ -9119,7 +9190,7 @@ msgstr "Map"
 msgid "Map traffic to channels, fill custom dimensions and rewrite traffic source fields as sessions come in."
 msgstr "Map traffic to channels, fill custom dimensions and rewrite traffic source fields as sessions come in."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1082
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1139
 msgid "Map your CSV columns to contact fields. The"
 msgstr "Map your CSV columns to contact fields. The"
 
@@ -9274,7 +9345,7 @@ msgstr "Message ID"
 msgid "Message Stream"
 msgstr "Message Stream"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1236
+#: src/components/contacts/ContactDetailsDrawer.tsx:1256
 msgid "Messages"
 msgstr "Messages"
 
@@ -9646,7 +9717,7 @@ msgstr "Next Run"
 #: src/components/broadcasts/HeadersEditor.tsx:66
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:341
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:949
-#: src/components/contacts/ContactUpsertDrawer.tsx:573
+#: src/components/contacts/ContactUpsertDrawer.tsx:584
 #: src/components/contacts/SegmentsFilter.tsx:150
 #: src/components/contacts/SegmentsFilter.tsx:165
 #: src/components/messages/MessageHistoryTab.tsx:111
@@ -9828,7 +9899,7 @@ msgstr "No contacts match this search"
 msgid "No country data"
 msgstr "No country data"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:495
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:501
 msgid "No CSV data available"
 msgstr "No CSV data available"
 
@@ -10085,7 +10156,7 @@ msgstr "No rule carries the selected tag"
 msgid "No rule matches this visit"
 msgstr "No rule matches this visit"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1227
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1284
 msgid "No sample values available"
 msgstr "No sample values available"
 
@@ -10203,6 +10274,10 @@ msgstr "None"
 #: src/components/email_builder/ui/FontStyleInput.tsx:123
 msgid "Normal"
 msgstr "Normal"
+
+#: src/components/contacts/emailCheckLabels.ts:10
+msgid "Not a valid email address"
+msgstr "Not a valid email address"
 
 #: src/components/web_analytics/goals/GoalCard.tsx:122
 msgid "Not all visitors come with the same intent. This rate should be interpreted with caution as it includes all traffic regardless of purpose."
@@ -10351,13 +10426,13 @@ msgstr "notifuse-…"
 msgid "Now"
 msgstr "Now"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:429
-#: src/components/contacts/ContactUpsertDrawer.tsx:439
-#: src/components/contacts/ContactUpsertDrawer.tsx:444
-#: src/components/contacts/ContactUpsertDrawer.tsx:462
-#: src/components/contacts/ContactUpsertDrawer.tsx:479
-#: src/components/contacts/ContactUpsertDrawer.tsx:496
-#: src/components/contacts/ContactUpsertDrawer.tsx:509
+#: src/components/contacts/ContactUpsertDrawer.tsx:440
+#: src/components/contacts/ContactUpsertDrawer.tsx:450
+#: src/components/contacts/ContactUpsertDrawer.tsx:455
+#: src/components/contacts/ContactUpsertDrawer.tsx:473
+#: src/components/contacts/ContactUpsertDrawer.tsx:490
+#: src/components/contacts/ContactUpsertDrawer.tsx:507
+#: src/components/contacts/ContactUpsertDrawer.tsx:520
 msgid "Null"
 msgstr "Null"
 
@@ -10629,7 +10704,7 @@ msgstr "Opens tracking consent"
 msgid "Opens Tracking Consent"
 msgstr "Opens Tracking Consent"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:102
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:105
 msgid "Opens tracking consent (granted or denied)"
 msgstr "Opens tracking consent (granted or denied)"
 
@@ -10841,7 +10916,7 @@ msgstr "Path-style access"
 
 #: src/components/contacts/BulkActionProgressModal.tsx:50
 #: src/components/contacts/BulkUpdateDrawer.tsx:571
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:842
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:880
 msgid "Pause"
 msgstr "Pause"
 
@@ -10890,7 +10965,7 @@ msgstr "Payload:"
 #: src/components/automations/config/AddToListConfigForm.tsx:18
 #: src/components/automations/config/TriggerConfigForm.tsx:83
 #: src/components/automations/nodes/AddToListNode.tsx:59
-#: src/components/contacts/ContactDetailsDrawer.tsx:738
+#: src/components/contacts/ContactDetailsDrawer.tsx:748
 #: src/components/lists/ListStats.tsx:90
 #: src/components/settings/WorkspaceMembers.tsx:123
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:85
@@ -10976,8 +11051,8 @@ msgid "Permissions updated successfully"
 msgstr "Permissions updated successfully"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:117
-#: src/components/contacts/ContactDetailsDrawer.tsx:449
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:93
+#: src/components/contacts/ContactDetailsDrawer.tsx:459
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:96
 #: src/components/contacts/ExportContactsModal.tsx:67
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:339
 #: src/pages/ContactsPage.tsx:410
@@ -11126,7 +11201,7 @@ msgid "Please enter a valid 6-digit code!"
 msgstr "Please enter a valid 6-digit code!"
 
 #: src/components/broadcasts/SendVariationTestModal.tsx:159
-#: src/components/contacts/ContactUpsertDrawer.tsx:551
+#: src/components/contacts/ContactUpsertDrawer.tsx:562
 msgid "Please enter a valid email"
 msgstr "Please enter a valid email"
 
@@ -11230,7 +11305,7 @@ msgid "Please select a JSON file"
 msgstr "Please select a JSON file"
 
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:645
-#: src/components/contacts/ContactDetailsDrawer.tsx:1295
+#: src/components/contacts/ContactDetailsDrawer.tsx:1315
 #: src/components/segment/form_leaf.tsx:238
 msgid "Please select a list"
 msgstr "Please select a list"
@@ -11248,7 +11323,7 @@ msgstr "Please select a model"
 msgid "Please select a page size"
 msgstr "Please select a page size"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1269
+#: src/components/contacts/ContactDetailsDrawer.tsx:1289
 #: src/components/segment/form_leaf.tsx:266
 msgid "Please select a status"
 msgstr "Please select a status"
@@ -11360,8 +11435,8 @@ msgid "Post updated successfully"
 msgstr "Post updated successfully"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:130
-#: src/components/contacts/ContactDetailsDrawer.tsx:454
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:99
+#: src/components/contacts/ContactDetailsDrawer.tsx:464
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:102
 msgid "Postcode"
 msgstr "Postcode"
 
@@ -11535,7 +11610,7 @@ msgstr "Previous period"
 msgid "Previous quarter"
 msgstr "Previous quarter"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:325
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:331
 msgid "Previous upload progress restored"
 msgstr "Previous upload progress restored"
 
@@ -11579,7 +11654,7 @@ msgstr "Processed"
 #. placeholder {2}: failureCount.toLocaleString()
 #. placeholder {2}: progress.failed
 #: src/components/contacts/BulkUpdateDrawer.tsx:752
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:927
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:971
 msgid "Processed {0} contacts: {1} successful, {2} failed"
 msgstr "Processed {0} contacts: {1} successful, {2} failed"
 
@@ -11589,7 +11664,7 @@ msgstr "Processed {successful} contacts successfully, {failed} failed"
 
 #. placeholder {0}: currentRow.toLocaleString()
 #. placeholder {1}: totalRows.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:907
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:945
 msgid "Processing batch {currentBatch} of {totalBatches} ({0} of {1} rows)"
 msgstr "Processing batch {currentBatch} of {totalBatches} ({0} of {1} rows)"
 
@@ -11943,6 +12018,8 @@ msgstr "Ready to send"
 msgid "Ready to use"
 msgstr "Ready to use"
 
+#: src/components/contacts/EmailCheck.tsx:105
+#: src/components/contacts/EmailCheck.tsx:129
 #: src/components/deliverability/SuppressedTable.tsx:221
 #: src/components/deliverability/SuppressedTable.tsx:267
 msgid "Reason"
@@ -12077,7 +12154,7 @@ msgstr "Referrer:"
 msgid "Referrers"
 msgstr "Referrers"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:785
+#: src/components/contacts/ContactDetailsDrawer.tsx:795
 #: src/components/logs/AuditLogActions.tsx:32
 #: src/components/logs/AuditLogActions.tsx:37
 #: src/components/messages/MessageHistoryTable.tsx:477
@@ -12101,7 +12178,7 @@ msgstr "Refresh the broadcast's data feed by calling the configured external URL
 msgid "Refresh the list"
 msgstr "Refresh the list"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:835
+#: src/components/contacts/ContactDetailsDrawer.tsx:845
 msgid "Refreshing contact data..."
 msgstr "Refreshing contact data..."
 
@@ -12186,7 +12263,7 @@ msgstr "Remove custom field label"
 msgid "Remove dimension"
 msgstr "Remove dimension"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:569
+#: src/components/contacts/ContactUpsertDrawer.tsx:580
 msgid "Remove field"
 msgstr "Remove field"
 
@@ -12328,7 +12405,7 @@ msgstr "Request ID"
 msgid "Required"
 msgstr "Required"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1150
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1207
 msgid "Required Fields"
 msgstr "Required Fields"
 
@@ -12459,8 +12536,8 @@ msgstr "Results:"
 #: src/components/contacts/BulkActionProgressModal.tsx:55
 #: src/components/contacts/BulkUpdateDrawer.tsx:399
 #: src/components/contacts/BulkUpdateDrawer.tsx:581
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:407
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:847
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:413
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:885
 msgid "Resume"
 msgstr "Resume"
 
@@ -12480,11 +12557,11 @@ msgstr "Resume broadcast?"
 msgid "Resume Previous Operation"
 msgstr "Resume Previous Operation"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:405
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:411
 msgid "Resume Previous Upload"
 msgstr "Resume Previous Upload"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:837
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:875
 msgid "Resume Upload"
 msgstr "Resume Upload"
 
@@ -12528,6 +12605,10 @@ msgstr "Right"
 msgid "Right to Left"
 msgstr "Right to Left"
 
+#: src/components/contacts/EmailCheck.tsx:25
+msgid "Risky"
+msgstr "Risky"
+
 #: src/components/settings/WorkspaceMembers.tsx:96
 msgid "Role"
 msgstr "Role"
@@ -12541,7 +12622,7 @@ msgstr "Root Email"
 msgid "Round"
 msgstr "Round"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1009
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1066
 msgid "rows"
 msgstr "rows"
 
@@ -12668,7 +12749,7 @@ msgstr "Same Window"
 msgid "Sample Percentage"
 msgstr "Sample Percentage"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1206
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1263
 msgid "Sample values"
 msgstr "Sample values"
 
@@ -12685,7 +12766,7 @@ msgstr "Sandbox Mode"
 #: src/components/blog/ThemeEditorDrawer.tsx:318
 #: src/components/blog/ThemeEditorDrawer.tsx:468
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:462
-#: src/components/contacts/ContactUpsertDrawer.tsx:535
+#: src/components/contacts/ContactUpsertDrawer.tsx:546
 #: src/components/contacts/InlineEditableField.tsx:318
 #: src/components/contacts/TrackingConsent.tsx:214
 #: src/components/email_builder/panels/Preview.tsx:197
@@ -13022,7 +13103,7 @@ msgstr "Select a category"
 msgid "Select a custom date range"
 msgstr "Select a custom date range"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:591
+#: src/components/contacts/ContactUpsertDrawer.tsx:602
 #: src/components/segment/input_dimension_filters.tsx:213
 msgid "Select a field"
 msgstr "Select a field"
@@ -13030,7 +13111,7 @@ msgstr "Select a field"
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:51
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:650
 #: src/components/contacts/BulkActionsBar.tsx:203
-#: src/components/contacts/ContactDetailsDrawer.tsx:1302
+#: src/components/contacts/ContactDetailsDrawer.tsx:1322
 #: src/components/segment/form_leaf.tsx:240
 msgid "Select a list"
 msgstr "Select a list"
@@ -13121,7 +13202,7 @@ msgstr "Select columns"
 msgid "Select confirmation email template"
 msgstr "Select confirmation email template"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:452
+#: src/components/contacts/ContactUpsertDrawer.tsx:463
 msgid "Select consent"
 msgstr "Select consent"
 
@@ -13129,7 +13210,7 @@ msgstr "Select consent"
 msgid "Select content mode"
 msgstr "Select content mode"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:480
+#: src/components/contacts/ContactUpsertDrawer.tsx:491
 msgid "Select country"
 msgstr "Select country"
 
@@ -13173,7 +13254,7 @@ msgstr "Select feed size"
 msgid "Select field"
 msgstr "Select field"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1127
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1184
 msgid "Select field to map to"
 msgstr "Select field to map to"
 
@@ -13194,7 +13275,7 @@ msgstr "Select Image"
 msgid "Select indexing option"
 msgstr "Select indexing option"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:497
+#: src/components/contacts/ContactUpsertDrawer.tsx:508
 msgid "Select language"
 msgstr "Select language"
 
@@ -13207,7 +13288,7 @@ msgstr "Select language..."
 msgid "Select list"
 msgstr "Select list"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1294
+#: src/components/contacts/ContactDetailsDrawer.tsx:1314
 msgid "Select List"
 msgstr "Select List"
 
@@ -13215,7 +13296,7 @@ msgstr "Select List"
 msgid "Select lists (optional)"
 msgstr "Select lists (optional)"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1039
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1096
 msgid "Select lists to add contacts to"
 msgstr "Select lists to add contacts to"
 
@@ -13268,7 +13349,7 @@ msgstr "Select time"
 
 #: src/components/blog/PublishModal.tsx:195
 #: src/components/broadcasts/SendOrScheduleModal.tsx:276
-#: src/components/contacts/ContactUpsertDrawer.tsx:463
+#: src/components/contacts/ContactUpsertDrawer.tsx:474
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:175
 #: src/pages/AnalyticsPage.tsx:86
 msgid "Select timezone"
@@ -13781,6 +13862,10 @@ msgstr "Share link"
 msgid "Share of a provider's sends in the last 15 minutes that were refused with a 421 or another rate-limit soft bounce."
 msgstr "Share of a provider's sends in the last 15 minutes that were refused with a 421 or another rate-limit soft bounce."
 
+#: src/components/contacts/emailCheckLabels.ts:24
+msgid "Shared role address"
+msgstr "Shared role address"
+
 #: src/components/settings/Integrations.tsx:2631
 msgid "shared with the rest of this AWS account"
 msgstr "shared with the rest of this AWS account"
@@ -14115,6 +14200,10 @@ msgstr "Someone saved version {0} while you were editing (you started from {1}).
 msgid "Something went wrong"
 msgstr "Something went wrong"
 
+#: src/components/contacts/EmailCheck.tsx:107
+msgid "Source"
+msgstr "Source"
+
 #. placeholder {0}: node.leaf?.source
 #: src/components/segment/input.tsx:468
 msgid "source {0} not found"
@@ -14186,12 +14275,12 @@ msgstr "Start a historical backfill of web analytics data"
 msgid "Start date cannot be in the future"
 msgstr "Start date cannot be in the future"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:896
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:934
 msgid "Start Fresh"
 msgstr "Start Fresh"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:400
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:408
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:414
 msgid "Start New"
 msgstr "Start New"
 
@@ -14203,7 +14292,7 @@ msgstr "Start Time"
 msgid "Start typing..."
 msgstr "Start typing..."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:837
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:875
 msgid "Start Upload"
 msgstr "Start Upload"
 
@@ -14233,8 +14322,8 @@ msgid "STARTTLS required"
 msgstr "STARTTLS required"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:129
-#: src/components/contacts/ContactDetailsDrawer.tsx:453
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:100
+#: src/components/contacts/ContactDetailsDrawer.tsx:463
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:103
 msgid "State"
 msgstr "State"
 
@@ -14257,7 +14346,7 @@ msgstr "Stats for {0}"
 #: src/components/automations/AutomationsTable.tsx:301
 #: src/components/blog/PostsTable.tsx:245
 #: src/components/blog/RecentThemesTable.tsx:122
-#: src/components/contacts/ContactDetailsDrawer.tsx:1146
+#: src/components/contacts/ContactDetailsDrawer.tsx:1166
 #: src/components/deliverability/SuppressedTable.tsx:214
 #: src/components/deliverability/SuppressedTable.tsx:253
 #: src/components/messages/MessageHistoryTab.tsx:572
@@ -14361,7 +14450,7 @@ msgstr "Subject preview ({0})"
 msgid "Submitting batch request to the server..."
 msgstr "Submitting batch request to the server..."
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1308
+#: src/components/contacts/ContactDetailsDrawer.tsx:1328
 msgid "Subscribe"
 msgstr "Subscribe"
 
@@ -14373,9 +14462,9 @@ msgstr "Subscribe an address to any list, public or not — and create or overwr
 msgid "Subscribe imported contacts to lists — required only when the import names lists (also needs Contacts write)"
 msgstr "Subscribe imported contacts to lists — required only when the import names lists (also needs Contacts write)"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1123
-#: src/components/contacts/ContactDetailsDrawer.tsx:1203
-#: src/components/contacts/ContactDetailsDrawer.tsx:1286
+#: src/components/contacts/ContactDetailsDrawer.tsx:1143
+#: src/components/contacts/ContactDetailsDrawer.tsx:1223
+#: src/components/contacts/ContactDetailsDrawer.tsx:1306
 msgid "Subscribe to List"
 msgstr "Subscribe to List"
 
@@ -14398,7 +14487,7 @@ msgid "Subscribed"
 msgstr "Subscribed"
 
 #: src/components/analytics/NewContactsTable.tsx:132
-#: src/components/contacts/ContactDetailsDrawer.tsx:1157
+#: src/components/contacts/ContactDetailsDrawer.tsx:1177
 msgid "Subscribed on"
 msgstr "Subscribed on"
 
@@ -14427,16 +14516,16 @@ msgstr "Subscription form"
 msgid "Subscription ID:"
 msgstr "Subscription ID:"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1135
+#: src/components/contacts/ContactDetailsDrawer.tsx:1155
 msgid "Subscription list"
 msgstr "Subscription list"
 
 #: src/components/automations/config/AddToListConfigForm.tsx:49
-#: src/components/contacts/ContactDetailsDrawer.tsx:1268
+#: src/components/contacts/ContactDetailsDrawer.tsx:1288
 msgid "Subscription Status"
 msgstr "Subscription Status"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:264
+#: src/components/contacts/ContactDetailsDrawer.tsx:265
 msgid "Subscription status updated successfully"
 msgstr "Subscription status updated successfully"
 
@@ -14504,6 +14593,18 @@ msgstr "Supports reply_to, cc, bcc, and attachments"
 #: src/pages/DeliverabilityPage.tsx:255
 msgid "Suppressed contacts"
 msgstr "Suppressed contacts"
+
+#: src/components/contacts/emailCheckLabels.ts:14
+msgid "Suppressed: complaint"
+msgstr "Suppressed: complaint"
+
+#: src/components/contacts/emailCheckLabels.ts:12
+msgid "Suppressed: hard bounce"
+msgstr "Suppressed: hard bounce"
+
+#: src/components/contacts/EmailCheck.tsx:70
+msgid "Suppression lifted"
+msgstr "Suppression lifted"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:1378
 msgid "Switch to Preview mode to see how your email will look to recipients. This shows the final rendered version with all styling applied."
@@ -14914,6 +15015,10 @@ msgstr "The"
 #~ msgid "The address must already belong to a contact: identifying someone who is not one records nothing, by design. Visitors arriving from a tracked email link are identified automatically, with no code."
 #~ msgstr "The address must already belong to a contact: identifying someone who is not one records nothing, by design. Visitors arriving from a tracked email link are identified automatically, with no code."
 
+#: src/components/contacts/EmailCheck.tsx:127
+msgid "The address will be mailed again. Say why, so the next person can see it."
+msgstr "The address will be mailed again. Say why, so the next person can see it."
+
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
 msgstr "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
@@ -14952,7 +15057,7 @@ msgstr "The comparison period as extra columns"
 #~ msgid "The contact is no longer on this list"
 #~ msgstr "The contact is no longer on this list"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:427
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:433
 msgid "The CSV file appears to be empty or invalid."
 msgstr "The CSV file appears to be empty or invalid."
 
@@ -14960,7 +15065,7 @@ msgstr "The CSV file appears to be empty or invalid."
 msgid "The CSV file should have a column containing email addresses"
 msgstr "The CSV file should have a column containing email addresses"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:878
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:916
 msgid "The CSV file should have headers in the first row."
 msgstr "The CSV file should have headers in the first row."
 
@@ -14971,6 +15076,18 @@ msgstr "The current date range, filters and session threshold"
 #: src/components/blog/RecentThemesTable.tsx:96
 msgid "The currently published theme will be unpublished automatically."
 msgstr "The currently published theme will be unpublished automatically."
+
+#: src/components/contacts/emailCheckLabels.ts:20
+msgid "The domain cannot receive email"
+msgstr "The domain cannot receive email"
+
+#: src/components/contacts/emailCheckLabels.ts:22
+msgid "The domain could not be checked"
+msgstr "The domain could not be checked"
+
+#: src/components/contacts/emailCheckLabels.ts:16
+msgid "The domain looks like a typo"
+msgstr "The domain looks like a typo"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:1022
 msgid "The editor mode can't be changed after the template is created. To use the other editor, create a new template and copy the content with Import MJML or Export MJML."
@@ -15268,6 +15385,10 @@ msgstr "This action will permanently delete {0} contact(s)"
 msgid "This action will unsubscribe {0} contact(s)"
 msgstr "This action will unsubscribe {0} contact(s)"
 
+#: src/components/contacts/EmailCheck.tsx:75
+msgid "This address has no suppression to lift"
+msgstr "This address has no suppression to lift"
+
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:28
 msgid "This annotation was created automatically when a broadcast started. Deleting it will not affect the broadcast."
 msgstr "This annotation was created automatically when a broadcast started. Deleting it will not affect the broadcast."
@@ -15317,7 +15438,7 @@ msgstr "This cannot be undone."
 #~ msgid "This console is read-only: single sign-on is enabled and this deployment's licence does not include it."
 #~ msgstr "This console is read-only: single sign-on is enabled and this deployment's licence does not include it."
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1194
+#: src/components/contacts/ContactDetailsDrawer.tsx:1214
 msgid "This contact is not subscribed to any lists"
 msgstr "This contact is not subscribed to any lists"
 
@@ -15332,6 +15453,10 @@ msgstr "This deployment has reached the number of workspaces its licence allows.
 #: src/components/license/LicenceGateNotice.tsx:67
 #~ msgid "This deployment keeps working without them."
 #~ msgstr "This deployment keeps working without them."
+
+#: src/components/contacts/ContactUpsertDrawer.tsx:366
+msgid "This email address was refused"
+msgstr "This email address was refused"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:886
 msgid "This email carries a link that opens every list"
@@ -15608,7 +15733,7 @@ msgstr "Time patterns"
 msgid "timeframe"
 msgstr "timeframe"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1218
+#: src/components/contacts/ContactDetailsDrawer.tsx:1238
 msgid "Timeline"
 msgstr "Timeline"
 
@@ -15654,8 +15779,8 @@ msgstr "Timestamp"
 #: src/components/automations/config/TriggerConfigForm.tsx:119
 #: src/components/blog/PublishModal.tsx:184
 #: src/components/broadcasts/SendOrScheduleModal.tsx:265
-#: src/components/contacts/ContactDetailsDrawer.tsx:456
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:95
+#: src/components/contacts/ContactDetailsDrawer.tsx:466
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:98
 #: src/components/settings/GeneralSettings.tsx:181
 #: src/components/settings/GeneralSettings.tsx:251
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:169
@@ -16096,6 +16221,10 @@ msgstr "Type:"
 msgid "Uncategorized"
 msgstr "Uncategorized"
 
+#: src/components/contacts/EmailCheck.tsx:29
+msgid "Unchecked"
+msgstr "Unchecked"
+
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:329
 #: src/components/email_builder/ui/FontStyleInput.tsx:137
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:547
@@ -16115,6 +16244,10 @@ msgstr "Undo"
 #: src/components/automations/UpsertAutomationDrawer.tsx:162
 msgid "Undo (Ctrl+Z)"
 msgstr "Undo (Ctrl+Z)"
+
+#: src/components/contacts/emailCheckLabels.ts:43
+msgid "UniOne validation"
+msgstr "UniOne validation"
 
 #: src/components/common/LinkClicksTable.tsx:110
 msgid "Unique clicks"
@@ -16153,7 +16286,7 @@ msgid "Unique clicks counts each recipient once per link: someone who clicks sev
 msgstr "Unique clicks counts each recipient once per link: someone who clicks several links appears in every row, so these won't add up to this variation's total number of clickers."
 
 #: src/components/blog/PostsTable.tsx:170
-#: src/components/contacts/ContactUpsertDrawer.tsx:451
+#: src/components/contacts/ContactUpsertDrawer.tsx:462
 #: src/components/contacts/SegmentsFilter.tsx:89
 #: src/components/contacts/TrackingConsent.tsx:13
 #: src/components/contacts/TrackingConsent.tsx:49
@@ -16269,7 +16402,7 @@ msgstr "Unsubscribe from list"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:78
 #: src/components/automations/config/TriggerConfigForm.tsx:103
-#: src/components/contacts/ContactDetailsDrawer.tsx:739
+#: src/components/contacts/ContactDetailsDrawer.tsx:749
 #: src/components/deliverability/SuppressedTable.tsx:156
 #: src/components/messages/MessageHistoryTab.tsx:198
 #: src/components/messages/MessageHistoryTab.tsx:203
@@ -16309,8 +16442,8 @@ msgstr "Up to 64 letters, numbers, hyphens or underscores."
 msgid "Update"
 msgstr "Update"
 
-#: src/components/contacts/ContactUpsertDrawer.tsx:520
-#: src/components/contacts/ContactUpsertDrawer.tsx:525
+#: src/components/contacts/ContactUpsertDrawer.tsx:531
+#: src/components/contacts/ContactUpsertDrawer.tsx:536
 msgid "Update Contact"
 msgstr "Update Contact"
 
@@ -16326,7 +16459,7 @@ msgstr "Update Link"
 msgid "Update segment"
 msgstr "Update segment"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:1276
+#: src/components/contacts/ContactDetailsDrawer.tsx:1296
 msgid "Update Status"
 msgstr "Update Status"
 
@@ -16346,7 +16479,7 @@ msgstr "Updated"
 msgid "Updated {updated} of {total} email integrations"
 msgstr "Updated {updated} of {total} email integrations"
 
-#: src/components/contacts/ContactDetailsDrawer.tsx:692
+#: src/components/contacts/ContactDetailsDrawer.tsx:702
 msgid "Updated At"
 msgstr "Updated At"
 
@@ -16359,20 +16492,20 @@ msgstr "Updated At"
 msgid "Upload"
 msgstr "Upload"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:926
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:964
 msgid "Upload Complete"
 msgstr "Upload Complete"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:916
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:954
 msgid "Upload Error"
 msgstr "Upload Error"
 
 #. placeholder {0}: error instanceof Error ? error.message : 'Unknown error'
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:764
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:802
 msgid "Upload failed: {0}"
 msgstr "Upload failed: {0}"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:765
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:803
 msgid "Upload failed. Please try again."
 msgstr "Upload failed. Please try again."
 
@@ -16596,6 +16729,10 @@ msgstr "UTM Source"
 #: src/pages/BroadcastsPage.tsx:1289
 msgid "UTM Term"
 msgstr "UTM Term"
+
+#: src/components/contacts/EmailCheck.tsx:23
+msgid "Valid"
+msgstr "Valid"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:125
 msgid "Validation Error"
@@ -17071,7 +17208,7 @@ msgid "Will be removed"
 msgstr "Will be removed"
 
 #. placeholder {0}: currentRow.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1012
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1069
 msgid "Will resume from row {0}"
 msgstr "Will resume from row {0}"
 
@@ -17264,7 +17401,7 @@ msgstr "Yearly"
 #: src/components/broadcasts/HeadersEditor.tsx:65
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:340
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:948
-#: src/components/contacts/ContactUpsertDrawer.tsx:572
+#: src/components/contacts/ContactUpsertDrawer.tsx:583
 #: src/components/contacts/SegmentsFilter.tsx:149
 #: src/components/contacts/SegmentsFilter.tsx:164
 #: src/components/messages/MessageHistoryTab.tsx:110
@@ -17340,7 +17477,7 @@ msgstr "Yes, Select Winner"
 msgid "Yesterday"
 msgstr "Yesterday"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:354
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:360
 msgid "You can only upload CSV files!"
 msgstr "You can only upload CSV files!"
 
@@ -17450,7 +17587,7 @@ msgid "You need read template and write contact permissions to send test emails"
 msgstr "You need read template and write contact permissions to send test emails"
 
 #. placeholder {0}: currentRow + 1
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:884
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:922
 msgid "You're continuing a previous upload session of \"{fileName}\". The upload will resume from row {0} of {totalRows}."
 msgstr "You're continuing a previous upload session of \"{fileName}\". The upload will resume from row {0} of {totalRows}."
 
