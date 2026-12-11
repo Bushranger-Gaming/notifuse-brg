@@ -742,6 +742,25 @@ describe('EmailConfigForm recency priority', () => {
   const fieldsSelect = () =>
     within(screen.getByText('Activity fields').closest('.ant-form-item') as HTMLElement).getByRole('combobox')
 
+  // The form is controlled by its caller, the node config panel: keep the config it reports
+  // so that each click starts from what the previous one saved
+  const renderStateful = (initial: EmailNodeConfig) => {
+    const Harness = () => {
+      const [config, setConfig] = useState<EmailNodeConfig>(initial)
+      return (
+        <I18nProvider i18n={i18n}>
+          <EmailConfigForm
+            config={config}
+            onChange={setConfig}
+            workspaceId="ws1"
+            workspace={workspace}
+          />
+        </I18nProvider>
+      )
+    }
+    render(<Harness />)
+  }
+
   it('offers a switch with its help text, off for a step without the setting', () => {
     renderForm({ template_id: 'tmpl1' })
 
@@ -997,5 +1016,53 @@ describe('EmailConfigForm recency priority', () => {
     for (const input of within(tiers).getAllByRole('spinbutton')) {
       expect(input).toHaveAttribute('aria-valuemax', '3650')
     }
+  })
+
+  // A config that carries `recency_priority: null` is one without the setting, as the server
+  // reads it: the switch is off and offers nothing to edit, rather than showing on with no
+  // controls under it
+  it('shows a null setting as off, with none of its controls', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: null
+    } as unknown as EmailNodeConfig)
+
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText('Activity fields')).not.toBeInTheDocument()
+    expect(screen.queryByText('Activity tiers (days)')).not.toBeInTheDocument()
+
+    // One click turns it on, with the default tiers and no field yet
+    await userEvent.click(recencySwitch())
+
+    expect(lastConfig(onChange).recency_priority).toEqual({ fields: [], tiers_days: [180, 730] })
+  })
+
+  it('opens the controls of a null setting with a single click', async () => {
+    renderStateful({ template_id: 'tmpl1', recency_priority: null } as unknown as EmailNodeConfig)
+
+    await userEvent.click(recencySwitch())
+
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('Activity fields')).toBeInTheDocument()
+    expect(screen.getByText('Activity tiers (days)')).toBeInTheDocument()
+  })
+
+  // The message belongs to the setting being edited: switching the setting off and on
+  // again must not bring back the complaint about a field list that is no longer there
+  it('drops the "at most 10" message when the setting is switched off and on again', async () => {
+    const fields = Array.from({ length: 10 }, (_, i) => `custom_datetime_${i + 1}`)
+    renderStateful({ template_id: 'tmpl1', recency_priority: { fields, tiers_days: [180, 730] } })
+
+    await userEvent.click(fieldsSelect())
+    await userEvent.type(fieldsSelect(), 'custom_json_2.last_play_at,')
+    expect(screen.getByText('At most 10 activity fields can be set.')).toBeInTheDocument()
+
+    await userEvent.click(recencySwitch())
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'false')
+
+    await userEvent.click(recencySwitch())
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('Activity fields')).toBeInTheDocument()
+    expect(screen.queryByText('At most 10 activity fields can be set.')).not.toBeInTheDocument()
   })
 })

@@ -105,10 +105,15 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
     }
   }
 
+  // The message of a field picker that was handed an eleventh field. It belongs to the
+  // setting being edited, so switching the setting off or on starts it afresh.
+  const [recencyFieldsOverflow, setRecencyFieldsOverflow] = React.useState(false)
+
   // Off is no key at all, as for a step that never had the setting; on starts from the
   // tiers the server expects when none are spelled (180 and 730 days) and from whatever
   // the step already stored, so turning it off and on again loses nothing.
   const handleRecencyChange = (on: boolean) => {
+    setRecencyFieldsOverflow(false)
     if (!on) {
       const { recency_priority, ...rest } = config
       void recency_priority
@@ -127,7 +132,6 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
   // The server refuses a setting with more than the ten fields it allows; the picker
   // keeps the first ten and says why, so the config stays one the flow can be saved and
   // activated with.
-  const [recencyFieldsOverflow, setRecencyFieldsOverflow] = React.useState(false)
   const maxActivityFields = RECENCY_PRIORITY_MAX_FIELDS
   const handleRecencyFieldsChange = (fields: string[]) => {
     if (!config.recency_priority) return
@@ -285,7 +289,7 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
         label={t`Send recently active players first`}
         extra={t`Players with the most recent activity on the chosen fields are sent first, within this step's place in the queue. Players with no activity date are sent last.`}
       >
-        <Switch checked={config.recency_priority !== undefined} onChange={handleRecencyChange} />
+        <Switch checked={config.recency_priority != null} onChange={handleRecencyChange} />
       </Form.Item>
 
       {config.recency_priority && (
