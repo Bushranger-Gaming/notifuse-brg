@@ -1,5 +1,5 @@
 import React from 'react'
-import { Form, Select, Switch } from 'antd'
+import { Button, Form, InputNumber, Select, Switch } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import TemplateSelectorInput from '../../templates/TemplateSelectorInput'
 import { emailProviders } from '../../integrations/EmailProviders'
@@ -11,10 +11,21 @@ import {
 } from '../../../utils/marketingSenders'
 import { evenWeights } from '../../../utils/senderPool'
 import { SenderControl, type SenderSelection } from '../../senders/SenderControl'
-import type { EmailNodeConfig } from '../../../services/api/automation'
+import {
+  RECENCY_PRIORITY_MAX_FIELDS,
+  RECENCY_PRIORITY_MAX_TIER_DAYS,
+  type EmailNodeConfig
+} from '../../../services/api/automation'
 import type { Workspace } from '../../../services/api/types'
 
 const { Option } = Select
+
+// The custom datetime fields a recency can be read from, offered for picking; a
+// custom_json_N.key field can be typed in beside them.
+const datetimeFieldOptions = Array.from({ length: 15 }, (_, i) => ({
+  value: `custom_datetime_${i + 1}`,
+  label: `custom_datetime_${i + 1}`
+}))
 
 interface EmailConfigFormProps {
   config: EmailNodeConfig
@@ -92,6 +103,79 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
       void priority
       onChange(rest)
     }
+  }
+
+  // The message of a field picker that was handed an eleventh field. It belongs to the
+  // setting being edited, so switching the setting off or on starts it afresh.
+  const [recencyFieldsOverflow, setRecencyFieldsOverflow] = React.useState(false)
+
+  // Off is no key at all, as for a step that never had the setting; on starts from the
+  // tiers the server expects when none are spelled (180 and 730 days) and from whatever
+  // the step already stored, so turning it off and on again loses nothing.
+  const handleRecencyChange = (on: boolean) => {
+    setRecencyFieldsOverflow(false)
+    if (!on) {
+      const { recency_priority, ...rest } = config
+      void recency_priority
+      onChange(rest)
+      return
+    }
+    onChange({
+      ...config,
+      recency_priority: {
+        fields: config.recency_priority?.fields ?? [],
+        tiers_days: config.recency_priority?.tiers_days ?? [180, 730]
+      }
+    })
+  }
+
+  // The server refuses a setting with more than the ten fields it allows; the picker
+  // keeps the first ten and says why, so the config stays one the flow can be saved and
+  // activated with.
+  const maxActivityFields = RECENCY_PRIORITY_MAX_FIELDS
+  const handleRecencyFieldsChange = (fields: string[]) => {
+    if (!config.recency_priority) return
+    const capped = fields.slice(0, RECENCY_PRIORITY_MAX_FIELDS)
+    setRecencyFieldsOverflow(fields.length > capped.length)
+    onChange({ ...config, recency_priority: { ...config.recency_priority, fields: capped } })
+  }
+
+  const handleRecencyTierChange = (index: number, days: number | null) => {
+    if (!config.recency_priority) return
+    const tiersDays = [...config.recency_priority.tiers_days]
+    tiersDays[index] = days ?? 0
+    onChange({ ...config, recency_priority: { ...config.recency_priority, tiers_days: tiersDays } })
+  }
+
+  const handleRecencyTierRemove = (index: number) => {
+    if (!config.recency_priority) return
+    onChange({
+      ...config,
+      recency_priority: {
+        ...config.recency_priority,
+        tiers_days: config.recency_priority.tiers_days.filter((_, i) => i !== index)
+      }
+    })
+  }
+
+  // The tier "Add tier" appends: a year past the last one, held to the widest tier the server
+  // accepts and to a strict ascent. When the last tier already stands at that widest, no
+  // larger valid tier exists and nothing is offered.
+  const nextRecencyTier = (): number | undefined => {
+    const tiers = config.recency_priority?.tiers_days ?? []
+    const last = tiers[tiers.length - 1] ?? 0
+    const next = Math.min(last + 365, RECENCY_PRIORITY_MAX_TIER_DAYS)
+    return next > last ? next : undefined
+  }
+
+  const handleRecencyTierAdd = () => {
+    if (!config.recency_priority) return
+    const next = nextRecencyTier()
+    if (next === undefined) return
+    onChange({
+      ...config,
+      recency_priority: { ...config.recency_priority, tiers_days: [...config.recency_priority.tiers_days, next] }
+    })
   }
 
   const handleSenderChange = (next: SenderSelection) => {
@@ -200,6 +284,68 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
       >
         <Switch checked={config.priority === 'high'} onChange={handlePriorityChange} />
       </Form.Item>
+
+      <Form.Item
+        label={t`Send recently active players first`}
+        extra={t`Players with the most recent activity on the chosen fields are sent first, within this step's place in the queue. Players with no activity date are sent last.`}
+      >
+        <Switch checked={config.recency_priority != null} onChange={handleRecencyChange} />
+      </Form.Item>
+
+      {config.recency_priority && (
+        <>
+          <Form.Item
+            label={t`Activity fields`}
+            extra={t`The contact fields the last activity is read from. Pick a custom datetime field, or type one like custom_json_2.last_play_at that holds a date.`}
+            validateStatus={recencyFieldsOverflow ? 'error' : undefined}
+            help={recencyFieldsOverflow ? t`At most ${maxActivityFields} activity fields can be set.` : undefined}
+          >
+            <Select
+              mode="tags"
+              className="w-full"
+              value={config.recency_priority.fields}
+              onChange={handleRecencyFieldsChange}
+              placeholder={t`Pick or type a field...`}
+              tokenSeparators={[',']}
+              options={datetimeFieldOptions}
+            />
+          </Form.Item>
+
+          <Form.Item
+            label={t`Activity tiers (days)`}
+            extra={t`A player within the first tier is sent first, within the second next; older players and players with no date are sent last.`}
+          >
+            <div className="flex flex-col gap-2">
+              {config.recency_priority.tiers_days.map((days, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <InputNumber
+                    className="w-full"
+                    min={1}
+                    max={RECENCY_PRIORITY_MAX_TIER_DAYS}
+                    value={days}
+                    onChange={(value) => handleRecencyTierChange(index, value)}
+                  />
+                  {config.recency_priority!.tiers_days.length > 1 && (
+                    <Button type="link" onClick={() => handleRecencyTierRemove(index)}>
+                      {t`Remove`}
+                    </Button>
+                  )}
+                </div>
+              ))}
+              {config.recency_priority.tiers_days.length < 3 && (
+                <Button
+                  type="link"
+                  className="self-start"
+                  disabled={nextRecencyTier() === undefined}
+                  onClick={handleRecencyTierAdd}
+                >
+                  {t`Add tier`}
+                </Button>
+              )}
+            </div>
+          </Form.Item>
+        </>
+      )}
     </Form>
   )
 }

@@ -741,6 +741,10 @@ msgstr "Una nuova integrazione email parte con questi valori quando la sua richi
 msgid "A newer draft was found in local storage. Would you like to restore it or discard it?"
 msgstr "È stata trovata una bozza più recente nella memoria locale. Vuoi ripristinarla o scartarla?"
 
+#: src/components/automations/config/EmailConfigForm.tsx:316
+msgid "A player within the first tier is sent first, within the second next; older players and players with no date are sent last."
+msgstr "Un giocatore del primo livello viene inviato per primo, poi quello del secondo; i giocatori più datati e quelli senza data vengono inviati per ultimi."
+
 #. placeholder {0}: csvData.fileName
 #: src/components/contacts/BulkUpdateDrawer.tsx:398
 msgid "A previous {operation} operation for \"{0}\" was found. Would you like to resume from where you left off?"
@@ -890,6 +894,14 @@ msgstr "Iscritto attivo"
 #: src/components/segment/table_tag.tsx:30
 msgid "Activity"
 msgstr "Attività"
+
+#: src/components/automations/config/EmailConfigForm.tsx:298
+msgid "Activity fields"
+msgstr "Campi di attività"
+
+#: src/components/automations/config/EmailConfigForm.tsx:315
+msgid "Activity tiers (days)"
+msgstr "Livelli di attività (giorni)"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:117
 #: src/components/settings/audit_logs/AuditLogTable.tsx:190
@@ -1092,6 +1104,10 @@ msgstr "Aggiungi elementi social a questo blocco social"
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:141
 msgid "Add tags..."
 msgstr "Aggiungi tag..."
+
+#: src/components/automations/config/EmailConfigForm.tsx:342
+msgid "Add tier"
+msgstr "Aggiungi un livello"
 
 #: src/components/contacts/BulkActionsBar.tsx:92
 #: src/components/contacts/BulkActionsBar.tsx:134
@@ -1405,7 +1421,7 @@ msgstr "Annotazione aggiornata"
 
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:109
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:374
-#: src/layouts/WorkspaceLayout.tsx:372
+#: src/layouts/WorkspaceLayout.tsx:373
 #: src/pages/WebAnalyticsPage.tsx:98
 msgid "Annotations"
 msgstr "Annotazioni"
@@ -1733,6 +1749,10 @@ msgstr "È richiesta almeno un'email root"
 msgid "at most"
 msgstr "al massimo"
 
+#: src/components/automations/config/EmailConfigForm.tsx:301
+msgid "At most {maxActivityFields} activity fields can be set."
+msgstr "È possibile impostare al massimo {maxActivityFields} campi di attività."
+
 #: src/components/settings/SendingRulesSettings.tsx:519
 msgid "At most 1440, which is 24 hours."
 msgstr "Al massimo 1440, cioè 24 ore."
@@ -1926,7 +1946,7 @@ msgid "automations"
 msgstr "automazioni"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
-#: src/layouts/WorkspaceLayout.tsx:446
+#: src/layouts/WorkspaceLayout.tsx:447
 #: src/pages/AutomationsPage.tsx:352
 #: src/services/api/errors.ts:90
 msgid "Automations"
@@ -2163,7 +2183,7 @@ msgstr "Blocchi"
 #: src/components/settings/GeneralSettings.tsx:410
 #: src/components/settings/PermissionsMatrix.tsx:140
 #: src/components/settings/SettingsSidebar.tsx:135
-#: src/layouts/WorkspaceLayout.tsx:279
+#: src/layouts/WorkspaceLayout.tsx:280
 #: src/services/api/errors.ts:89
 msgid "Blog"
 msgstr "Blog"
@@ -2476,7 +2496,7 @@ msgstr "broadcast"
 
 #: src/components/analytics/EmailMetricsChart.tsx:298
 #: src/components/settings/PermissionsMatrix.tsx:136
-#: src/layouts/WorkspaceLayout.tsx:420
+#: src/layouts/WorkspaceLayout.tsx:421
 #: src/pages/BroadcastsPage.tsx:1726
 #: src/services/api/errors.ts:85
 msgid "Broadcasts"
@@ -3151,7 +3171,7 @@ msgid "Code Editor"
 msgstr "Editor di codice"
 
 #: src/components/email_builder/ui/CodePreview.tsx:61
-#: src/layouts/WorkspaceLayout.tsx:632
+#: src/layouts/WorkspaceLayout.tsx:633
 msgid "Collapse"
 msgstr "Comprimi"
 
@@ -3564,7 +3584,7 @@ msgid "Contact updated successfully"
 msgstr "Contatto aggiornato con successo"
 
 #: src/components/settings/PermissionsMatrix.tsx:133
-#: src/layouts/WorkspaceLayout.tsx:401
+#: src/layouts/WorkspaceLayout.tsx:402
 #: src/pages/ContactsPage.tsx:1275
 #: src/services/api/errors.ts:82
 msgid "Contacts"
@@ -3623,7 +3643,7 @@ msgstr "Padding contenitore"
 msgid "contains"
 msgstr "contiene"
 
-#: src/layouts/WorkspaceLayout.tsx:482
+#: src/layouts/WorkspaceLayout.tsx:483
 msgid "Content"
 msgstr "Contenuto"
 
@@ -4502,8 +4522,8 @@ msgstr "Esiti giornalieri"
 msgid "Danger Zone"
 msgstr "Zona di pericolo"
 
-#: src/layouts/WorkspaceLayout.tsx:301
-#: src/layouts/WorkspaceLayout.tsx:320
+#: src/layouts/WorkspaceLayout.tsx:302
+#: src/layouts/WorkspaceLayout.tsx:321
 #: src/pages/AnalyticsPage.tsx:77
 #: src/pages/WebAnalyticsLivePage.tsx:126
 msgid "Dashboard"
@@ -4903,7 +4923,7 @@ msgstr "L'eliminazione revoca la API Key creata da questa connessione, quindi og
 msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switched on in Zapier and reports no error — it simply stops receiving events."
 msgstr "Eliminando questo webhook, lo Zap che lo ha creato smette di funzionare. Lo Zap resta attivo in Zapier e non segnala alcun errore: semplicemente smette di ricevere eventi."
 
-#: src/layouts/WorkspaceLayout.tsx:516
+#: src/layouts/WorkspaceLayout.tsx:517
 #: src/pages/DeliverabilityPage.tsx:179
 msgid "Deliverability"
 msgstr "Recapitabilità"
@@ -5643,7 +5663,7 @@ msgstr "Tracciamento dei clic"
 msgid "Email field mapping is required"
 msgstr "Mappatura campo email richiesta"
 
-#: src/components/automations/config/EmailConfigForm.tsx:166
+#: src/components/automations/config/EmailConfigForm.tsx:250
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "Integrazione email"
@@ -5727,7 +5747,7 @@ msgstr "Subject email"
 msgid "Email subject ({0})"
 msgstr "Oggetto email ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:151
+#: src/components/automations/config/EmailConfigForm.tsx:235
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:321
 msgid "Email Template"
 msgstr "Template email"
@@ -6363,7 +6383,7 @@ msgid "Expires:"
 msgstr "Scade:"
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:371
-#: src/layouts/WorkspaceLayout.tsx:339
+#: src/layouts/WorkspaceLayout.tsx:340
 #: src/pages/WebAnalyticsPage.tsx:95
 msgid "Explore"
 msgstr "Esplora"
@@ -6987,7 +7007,7 @@ msgstr "Impossibile aggiornare le impostazioni delle web analytics"
 msgid "Failed to update workspace settings"
 msgstr "Impossibile aggiornare le impostazioni dello spazio di lavoro"
 
-#: src/layouts/WorkspaceLayout.tsx:254
+#: src/layouts/WorkspaceLayout.tsx:255
 msgid "Failed to update workspace settings: {errorMessage}"
 msgstr "Impossibile aggiornare le impostazioni dello spazio di lavoro: {errorMessage}"
 
@@ -7069,7 +7089,7 @@ msgid "File is too large. Maximum size is 1MB."
 msgstr "Il file è troppo grande. La dimensione massima è 1MB."
 
 #: src/components/file_manager/context.tsx:155
-#: src/layouts/WorkspaceLayout.tsx:288
+#: src/layouts/WorkspaceLayout.tsx:289
 #: src/pages/FileManagerPage.tsx:119
 msgid "File Manager"
 msgstr "File Manager"
@@ -7132,7 +7152,7 @@ msgstr "Filtra su una proprietà dell'evento"
 
 #: src/components/messages/MessageHistoryTab.tsx:578
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:373
-#: src/layouts/WorkspaceLayout.tsx:361
+#: src/layouts/WorkspaceLayout.tsx:362
 #: src/pages/WebAnalyticsPage.tsx:97
 msgid "Filters"
 msgstr "Filtri"
@@ -7519,7 +7539,7 @@ msgstr "Obiettivo:"
 #: src/components/web_analytics/tabs/DashboardTab.tsx:246
 #: src/components/web_analytics/tabs/DashboardTab.tsx:256
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:372
-#: src/layouts/WorkspaceLayout.tsx:350
+#: src/layouts/WorkspaceLayout.tsx:351
 #: src/pages/WebAnalyticsPage.tsx:96
 msgid "Goals"
 msgstr "Obiettivi"
@@ -7652,8 +7672,8 @@ msgstr "Altezza"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:720
 #: src/components/templates/CreateTemplateDrawer.tsx:168
-#: src/layouts/WorkspaceLayout.tsx:767
-#: src/layouts/WorkspaceLayout.tsx:770
+#: src/layouts/WorkspaceLayout.tsx:768
+#: src/layouts/WorkspaceLayout.tsx:771
 msgid "Help"
 msgstr "Aiuto"
 
@@ -7661,7 +7681,7 @@ msgstr "Aiuto"
 msgid "Help & Support"
 msgstr "Aiuto e Supporto"
 
-#: src/layouts/WorkspaceLayout.tsx:755
+#: src/layouts/WorkspaceLayout.tsx:756
 msgid "Help and support"
 msgstr "Aiuto e assistenza"
 
@@ -7694,7 +7714,7 @@ msgstr "Nascondi i campi vuoti"
 msgid "High"
 msgstr "Alto"
 
-#: src/components/automations/config/EmailConfigForm.tsx:198
+#: src/components/automations/config/EmailConfigForm.tsx:282
 #: src/components/automations/nodes/EmailNode.tsx:98
 msgid "High priority"
 msgstr "Priorità alta"
@@ -8904,7 +8924,7 @@ msgstr "Lista:"
 #: src/components/analytics/NewContactsTable.tsx:73
 #: src/components/deliverability/SuppressedTable.tsx:260
 #: src/components/settings/PermissionsMatrix.tsx:134
-#: src/layouts/WorkspaceLayout.tsx:411
+#: src/layouts/WorkspaceLayout.tsx:412
 #: src/pages/ContactsPage.tsx:472
 #: src/pages/ContactsPage.tsx:625
 #: src/pages/ListsPage.tsx:331
@@ -8924,7 +8944,7 @@ msgstr "La scrittura Liste concede anche la scrittura dei contatti. Iscrivere un
 #: src/components/automations/AutomationsTable.tsx:149
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
-#: src/layouts/WorkspaceLayout.tsx:328
+#: src/layouts/WorkspaceLayout.tsx:329
 #: src/pages/AutomationsPage.tsx:395
 msgid "Live"
 msgstr "Attivo"
@@ -9041,11 +9061,11 @@ msgstr "Anteprima Logo"
 msgid "Logo URL"
 msgstr "URL Logo"
 
-#: src/layouts/WorkspaceLayout.tsx:783
+#: src/layouts/WorkspaceLayout.tsx:784
 msgid "Logout"
 msgstr "Esci"
 
-#: src/layouts/WorkspaceLayout.tsx:490
+#: src/layouts/WorkspaceLayout.tsx:491
 #: src/pages/LogsPage.tsx:95
 msgid "Logs"
 msgstr "Log"
@@ -9639,7 +9659,7 @@ msgstr "Nuovo Tema"
 msgid "New Window"
 msgstr "Nuova Finestra"
 
-#: src/layouts/WorkspaceLayout.tsx:730
+#: src/layouts/WorkspaceLayout.tsx:731
 #: src/pages/CreateWorkspacePage.tsx:108
 msgid "New workspace"
 msgstr "Nuovo spazio di lavoro"
@@ -10576,7 +10596,7 @@ msgstr "Apri in una finestra"
 msgid "Open in new tab"
 msgstr "Apri in una nuova scheda"
 
-#: src/layouts/WorkspaceLayout.tsx:687
+#: src/layouts/WorkspaceLayout.tsx:688
 msgid "Open menu"
 msgstr "Apri il menu"
 
@@ -10774,11 +10794,11 @@ msgstr "Sopralineato"
 msgid "Override the default sender name for this test email"
 msgstr "Sostituisci il nome mittente predefinito per questa email di test"
 
-#: src/components/automations/config/EmailConfigForm.tsx:181
+#: src/components/automations/config/EmailConfigForm.tsx:265
 msgid "Override the sender of the template for this node"
 msgstr "Sovrascrivi il mittente del template per questo nodo"
 
-#: src/components/automations/config/EmailConfigForm.tsx:167
+#: src/components/automations/config/EmailConfigForm.tsx:251
 msgid "Override the workspace default email provider for this node"
 msgstr "Sovrascrivi il provider email predefinito del workspace per questo nodo"
 
@@ -11036,6 +11056,10 @@ msgstr "Scegli una dimensione qui sotto"
 msgid "Pick a report to start from, or build your own."
 msgstr "Scegli un report da cui partire, o creane uno tuo."
 
+#: src/components/automations/config/EmailConfigForm.tsx:308
+msgid "Pick or type a field..."
+msgstr "Scegliere o digitare un campo..."
+
 #: src/services/api/permissions.ts:567
 msgid "Pick the winning A/B variation and send it to the remaining audience"
 msgstr "Scegli la variazione A/B vincente e inviala al pubblico rimanente"
@@ -11059,6 +11083,10 @@ msgstr "Opzioni di riproduzione"
 #: src/components/blog_editor/components/youtube/YoutubeNodeView.tsx:598
 msgid "Playback Options"
 msgstr "Opzioni di Riproduzione"
+
+#: src/components/automations/config/EmailConfigForm.tsx:290
+msgid "Players with the most recent activity on the chosen fields are sent first, within this step's place in the queue. Players with no activity date are sent last."
+msgstr "I giocatori con l'attività più recente nei campi scelti vengono inviati per primi, entro la posizione di questo passaggio nella coda. I giocatori senza data di attività vengono inviati per ultimi."
 
 #: src/components/blog/PostDrawer.tsx:899
 msgid "Please add at least one author"
@@ -12189,6 +12217,7 @@ msgstr "Ricarica l'ultima versione"
 
 #: src/components/automations/config/ConditionsField.tsx:119
 #: src/components/automations/config/ConditionsField.tsx:124
+#: src/components/automations/config/EmailConfigForm.tsx:330
 #: src/components/blog_editor/toolbars/components/LinkPopover.tsx:119
 msgid "Remove"
 msgstr "Rimuovi"
@@ -13189,7 +13218,7 @@ msgstr "Seleziona dimensione"
 msgid "Select email template"
 msgstr "Seleziona template email"
 
-#: src/components/automations/config/EmailConfigForm.tsx:159
+#: src/components/automations/config/EmailConfigForm.tsx:243
 msgid "Select email template..."
 msgstr "Seleziona template email..."
 
@@ -13289,7 +13318,7 @@ msgstr "Seleziona template"
 msgid "Select Template"
 msgstr "Seleziona template"
 
-#: src/components/automations/config/EmailConfigForm.tsx:153
+#: src/components/automations/config/EmailConfigForm.tsx:237
 msgid "Select the email template to send"
 msgstr "Seleziona il template email da inviare"
 
@@ -13342,7 +13371,7 @@ msgstr "Seleziona a quale segmento si applica questo trigger"
 msgid "Select Winner"
 msgstr "Seleziona vincitore"
 
-#: src/layouts/WorkspaceLayout.tsx:697
+#: src/layouts/WorkspaceLayout.tsx:698
 #: src/pages/DashboardPage.tsx:32
 msgid "Select workspace"
 msgstr "Seleziona workspace"
@@ -13426,6 +13455,10 @@ msgstr "Invia o programma"
 msgid "Send or Schedule Broadcast"
 msgstr "Invia o programma broadcast"
 
+#: src/components/automations/config/EmailConfigForm.tsx:289
+msgid "Send recently active players first"
+msgstr "Invia prima i giocatori attivi di recente"
+
 #: src/components/settings/WebhookCard.tsx:243
 #: src/components/settings/WebhookCard.tsx:457
 msgid "Send Test"
@@ -13450,7 +13483,7 @@ msgid "Send-time eligibility"
 msgstr "Idoneità al momento dell'invio"
 
 #: src/components/automations/AutomationsTable.tsx:326
-#: src/components/automations/config/EmailConfigForm.tsx:180
+#: src/components/automations/config/EmailConfigForm.tsx:264
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
 #: src/components/messages/MessageHistoryTable.tsx:174
 #: src/components/messages/MessageHistoryTable.tsx:470
@@ -13520,7 +13553,7 @@ msgstr ""
 msgid "Sending to {label} returns to its normal limit now."
 msgstr "L'invio a {label} torna subito al limite normale."
 
-#: src/components/automations/config/EmailConfigForm.tsx:199
+#: src/components/automations/config/EmailConfigForm.tsx:283
 msgid "Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails."
 msgstr "Viene inviata prima dei broadcast e delle altre email di automazione in coda. Da usare per le email di benvenuto, di verifica e altre email urgenti."
 
@@ -13793,7 +13826,7 @@ msgid "Setting up..."
 msgstr "Configurazione in corso..."
 
 #: src/components/settings/SettingsSidebar.tsx:194
-#: src/layouts/WorkspaceLayout.tsx:525
+#: src/layouts/WorkspaceLayout.tsx:526
 #: src/pages/WorkspaceSettingsPage.tsx:257
 msgid "Settings"
 msgstr "Impostazioni"
@@ -14728,7 +14761,7 @@ msgstr "Nome template"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "Il nome del template deve essere di al massimo {TEMPLATE_NAME_MAX_LENGTH} caratteri"
 
-#: src/components/automations/config/EmailConfigForm.tsx:130
+#: src/components/automations/config/EmailConfigForm.tsx:214
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:207
 msgid "Template sender"
 msgstr "Mittente del template"
@@ -14764,7 +14797,7 @@ msgid "Template:"
 msgstr "Template:"
 
 #: src/components/settings/PermissionsMatrix.tsx:135
-#: src/layouts/WorkspaceLayout.tsx:268
+#: src/layouts/WorkspaceLayout.tsx:269
 #: src/pages/TemplatesPage.tsx:470
 #: src/services/api/errors.ts:84
 msgid "Templates"
@@ -14989,6 +15022,10 @@ msgstr "Il broadcast interromperà l'invio e potrà essere ripreso in seguito."
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
 msgstr "Il periodo di confronto come colonne aggiuntive"
+
+#: src/components/automations/config/EmailConfigForm.tsx:299
+msgid "The contact fields the last activity is read from. Pick a custom datetime field, or type one like custom_json_2.last_play_at that holds a date."
+msgstr "I campi del contatto da cui si legge l'ultima attività. Scegli un campo data personalizzato o digita un campo come custom_json_2.last_play_at che contenga una data."
 
 #: src/components/deliverability/SuppressedTable.tsx:69
 #~ msgid "The contact is no longer on this list"
@@ -15991,7 +16028,7 @@ msgstr "Traffico che nessuna regola di filtro ha classificato"
 #: src/components/analytics/EmailMetricsChart.tsx:299
 #: src/components/settings/PermissionsMatrix.tsx:137
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:413
-#: src/layouts/WorkspaceLayout.tsx:458
+#: src/layouts/WorkspaceLayout.tsx:459
 #: src/pages/TemplatesPage.tsx:193
 #: src/services/api/errors.ts:86
 msgid "Transactional"
@@ -16212,7 +16249,7 @@ msgstr "Sconosciuto"
 msgid "Unknown date"
 msgstr "Data sconosciuta"
 
-#: src/layouts/WorkspaceLayout.tsx:253
+#: src/layouts/WorkspaceLayout.tsx:254
 msgid "Unknown error"
 msgstr "Errore sconosciuto"
 
@@ -16539,7 +16576,7 @@ msgstr "Usa questo tema"
 msgid "Use TLS"
 msgstr "Usa TLS"
 
-#: src/components/automations/config/EmailConfigForm.tsx:174
+#: src/components/automations/config/EmailConfigForm.tsx:258
 msgid "Use workspace default"
 msgstr "Usa il valore predefinito del workspace"
 
@@ -16832,7 +16869,7 @@ msgstr "Rileveremo e useremo automaticamente la favicon del tuo sito web"
 #: src/components/settings/WebAnalyticsSettings.tsx:242
 #: src/components/settings/WebAnalyticsSettings.tsx:291
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:370
-#: src/layouts/WorkspaceLayout.tsx:311
+#: src/layouts/WorkspaceLayout.tsx:312
 #: src/pages/BroadcastsPage.tsx:1268
 #: src/pages/WebAnalyticsPage.tsx:94
 #: src/services/api/errors.ts:92
@@ -17237,14 +17274,14 @@ msgstr "Il nome del workspace deve essere di almeno 3 caratteri"
 msgid "Workspace name must be at most {WORKSPACE_NAME_MAX_LENGTH} characters long"
 msgstr "Il nome del workspace deve essere di al massimo {WORKSPACE_NAME_MAX_LENGTH} caratteri"
 
-#: src/layouts/WorkspaceLayout.tsx:232
+#: src/layouts/WorkspaceLayout.tsx:233
 #: src/pages/AnalyticsPage.tsx:68
 #: src/pages/FileManagerPage.tsx:56
 msgid "Workspace not found"
 msgstr "Workspace non trovato"
 
 #: src/components/settings/GeneralSettings.tsx:136
-#: src/layouts/WorkspaceLayout.tsx:250
+#: src/layouts/WorkspaceLayout.tsx:251
 msgid "Workspace settings updated successfully"
 msgstr "Impostazioni workspace aggiornate con successo"
 

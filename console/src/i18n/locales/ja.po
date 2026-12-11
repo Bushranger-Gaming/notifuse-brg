@@ -741,6 +741,10 @@ msgstr "新しいメール連携は、リクエストで独自の値が指定さ
 msgid "A newer draft was found in local storage. Would you like to restore it or discard it?"
 msgstr "ローカルストレージに新しい下書きが見つかりました。復元しますか、それとも破棄しますか?"
 
+#: src/components/automations/config/EmailConfigForm.tsx:316
+msgid "A player within the first tier is sent first, within the second next; older players and players with no date are sent last."
+msgstr "第1階層のプレイヤーが最初に、第2階層が次に送信され、それより古いプレイヤーと日付のないプレイヤーは最後に送信されます。"
+
 #. placeholder {0}: csvData.fileName
 #: src/components/contacts/BulkUpdateDrawer.tsx:398
 msgid "A previous {operation} operation for \"{0}\" was found. Would you like to resume from where you left off?"
@@ -890,6 +894,14 @@ msgstr "アクティブ購読者"
 #: src/components/segment/table_tag.tsx:30
 msgid "Activity"
 msgstr "アクティビティ"
+
+#: src/components/automations/config/EmailConfigForm.tsx:298
+msgid "Activity fields"
+msgstr "アクティビティフィールド"
+
+#: src/components/automations/config/EmailConfigForm.tsx:315
+msgid "Activity tiers (days)"
+msgstr "アクティビティ階層（日数）"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:117
 #: src/components/settings/audit_logs/AuditLogTable.tsx:190
@@ -1092,6 +1104,10 @@ msgstr "このソーシャルブロックにソーシャル要素を追加"
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:141
 msgid "Add tags..."
 msgstr "タグを追加..."
+
+#: src/components/automations/config/EmailConfigForm.tsx:342
+msgid "Add tier"
+msgstr "階層を追加"
 
 #: src/components/contacts/BulkActionsBar.tsx:92
 #: src/components/contacts/BulkActionsBar.tsx:134
@@ -1405,7 +1421,7 @@ msgstr "注釈を更新しました"
 
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:109
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:374
-#: src/layouts/WorkspaceLayout.tsx:372
+#: src/layouts/WorkspaceLayout.tsx:373
 #: src/pages/WebAnalyticsPage.tsx:98
 msgid "Annotations"
 msgstr "注釈"
@@ -1733,6 +1749,10 @@ msgstr "少なくとも1つのルートメールアドレスが必要です"
 msgid "at most"
 msgstr "最大"
 
+#: src/components/automations/config/EmailConfigForm.tsx:301
+msgid "At most {maxActivityFields} activity fields can be set."
+msgstr "設定できるアクティビティフィールドは最大 {maxActivityFields} 個です。"
+
 #: src/components/settings/SendingRulesSettings.tsx:519
 msgid "At most 1440, which is 24 hours."
 msgstr "最大1440（24時間）です。"
@@ -1926,7 +1946,7 @@ msgid "automations"
 msgstr "オートメーション"
 
 #: src/components/settings/PermissionsMatrix.tsx:141
-#: src/layouts/WorkspaceLayout.tsx:446
+#: src/layouts/WorkspaceLayout.tsx:447
 #: src/pages/AutomationsPage.tsx:352
 #: src/services/api/errors.ts:90
 msgid "Automations"
@@ -2163,7 +2183,7 @@ msgstr "ブロック"
 #: src/components/settings/GeneralSettings.tsx:410
 #: src/components/settings/PermissionsMatrix.tsx:140
 #: src/components/settings/SettingsSidebar.tsx:135
-#: src/layouts/WorkspaceLayout.tsx:279
+#: src/layouts/WorkspaceLayout.tsx:280
 #: src/services/api/errors.ts:89
 msgid "Blog"
 msgstr "ブログ"
@@ -2476,7 +2496,7 @@ msgstr "ブロードキャスト"
 
 #: src/components/analytics/EmailMetricsChart.tsx:298
 #: src/components/settings/PermissionsMatrix.tsx:136
-#: src/layouts/WorkspaceLayout.tsx:420
+#: src/layouts/WorkspaceLayout.tsx:421
 #: src/pages/BroadcastsPage.tsx:1726
 #: src/services/api/errors.ts:85
 msgid "Broadcasts"
@@ -3151,7 +3171,7 @@ msgid "Code Editor"
 msgstr "コードエディター"
 
 #: src/components/email_builder/ui/CodePreview.tsx:61
-#: src/layouts/WorkspaceLayout.tsx:632
+#: src/layouts/WorkspaceLayout.tsx:633
 msgid "Collapse"
 msgstr "折りたたむ"
 
@@ -3564,7 +3584,7 @@ msgid "Contact updated successfully"
 msgstr "コンタクトを更新しました"
 
 #: src/components/settings/PermissionsMatrix.tsx:133
-#: src/layouts/WorkspaceLayout.tsx:401
+#: src/layouts/WorkspaceLayout.tsx:402
 #: src/pages/ContactsPage.tsx:1275
 #: src/services/api/errors.ts:82
 msgid "Contacts"
@@ -3623,7 +3643,7 @@ msgstr "コンテナパディング"
 msgid "contains"
 msgstr "含む"
 
-#: src/layouts/WorkspaceLayout.tsx:482
+#: src/layouts/WorkspaceLayout.tsx:483
 msgid "Content"
 msgstr "コンテンツ"
 
@@ -4502,8 +4522,8 @@ msgstr "日次の結果"
 msgid "Danger Zone"
 msgstr "危険な操作"
 
-#: src/layouts/WorkspaceLayout.tsx:301
-#: src/layouts/WorkspaceLayout.tsx:320
+#: src/layouts/WorkspaceLayout.tsx:302
+#: src/layouts/WorkspaceLayout.tsx:321
 #: src/pages/AnalyticsPage.tsx:77
 #: src/pages/WebAnalyticsLivePage.tsx:126
 msgid "Dashboard"
@@ -4903,7 +4923,7 @@ msgstr "削除するとこの接続が作成したAPIキーが取り消され、
 msgid "Deleting this webhook breaks the Zap that created it. The Zap stays switched on in Zapier and reports no error — it simply stops receiving events."
 msgstr "このWebhookを削除すると、これを作成したZapが動作しなくなります。ZapはZapier上でオンのまま、エラーも報告せず、単にイベントを受信しなくなります。"
 
-#: src/layouts/WorkspaceLayout.tsx:516
+#: src/layouts/WorkspaceLayout.tsx:517
 #: src/pages/DeliverabilityPage.tsx:179
 msgid "Deliverability"
 msgstr "配信到達性"
@@ -5643,7 +5663,7 @@ msgstr "クリックトラッキング"
 msgid "Email field mapping is required"
 msgstr "メールフィールドのマッピングが必要です"
 
-#: src/components/automations/config/EmailConfigForm.tsx:166
+#: src/components/automations/config/EmailConfigForm.tsx:250
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "メール連携"
@@ -5727,7 +5747,7 @@ msgstr "メール件名"
 msgid "Email subject ({0})"
 msgstr "メールの件名 ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:151
+#: src/components/automations/config/EmailConfigForm.tsx:235
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:321
 msgid "Email Template"
 msgstr "メールテンプレート"
@@ -6363,7 +6383,7 @@ msgid "Expires:"
 msgstr "有効期限:"
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:371
-#: src/layouts/WorkspaceLayout.tsx:339
+#: src/layouts/WorkspaceLayout.tsx:340
 #: src/pages/WebAnalyticsPage.tsx:95
 msgid "Explore"
 msgstr "探索"
@@ -6987,7 +7007,7 @@ msgstr "Webアナリティクス設定の更新に失敗しました"
 msgid "Failed to update workspace settings"
 msgstr "ワークスペース設定の更新に失敗しました"
 
-#: src/layouts/WorkspaceLayout.tsx:254
+#: src/layouts/WorkspaceLayout.tsx:255
 msgid "Failed to update workspace settings: {errorMessage}"
 msgstr "ワークスペース設定の更新に失敗しました: {errorMessage}"
 
@@ -7069,7 +7089,7 @@ msgid "File is too large. Maximum size is 1MB."
 msgstr "ファイルが大きすぎます。最大サイズは1MBです。"
 
 #: src/components/file_manager/context.tsx:155
-#: src/layouts/WorkspaceLayout.tsx:288
+#: src/layouts/WorkspaceLayout.tsx:289
 #: src/pages/FileManagerPage.tsx:119
 msgid "File Manager"
 msgstr "ファイルマネージャー"
@@ -7132,7 +7152,7 @@ msgstr "イベントプロパティでフィルター"
 
 #: src/components/messages/MessageHistoryTab.tsx:578
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:373
-#: src/layouts/WorkspaceLayout.tsx:361
+#: src/layouts/WorkspaceLayout.tsx:362
 #: src/pages/WebAnalyticsPage.tsx:97
 msgid "Filters"
 msgstr "フィルター"
@@ -7519,7 +7539,7 @@ msgstr "ゴール:"
 #: src/components/web_analytics/tabs/DashboardTab.tsx:246
 #: src/components/web_analytics/tabs/DashboardTab.tsx:256
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:372
-#: src/layouts/WorkspaceLayout.tsx:350
+#: src/layouts/WorkspaceLayout.tsx:351
 #: src/pages/WebAnalyticsPage.tsx:96
 msgid "Goals"
 msgstr "ゴール"
@@ -7652,8 +7672,8 @@ msgstr "高さ"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:720
 #: src/components/templates/CreateTemplateDrawer.tsx:168
-#: src/layouts/WorkspaceLayout.tsx:767
-#: src/layouts/WorkspaceLayout.tsx:770
+#: src/layouts/WorkspaceLayout.tsx:768
+#: src/layouts/WorkspaceLayout.tsx:771
 msgid "Help"
 msgstr "ヘルプ"
 
@@ -7661,7 +7681,7 @@ msgstr "ヘルプ"
 msgid "Help & Support"
 msgstr "ヘルプ＆サポート"
 
-#: src/layouts/WorkspaceLayout.tsx:755
+#: src/layouts/WorkspaceLayout.tsx:756
 msgid "Help and support"
 msgstr "ヘルプとサポート"
 
@@ -7694,7 +7714,7 @@ msgstr "空のフィールドを非表示"
 msgid "High"
 msgstr "高"
 
-#: src/components/automations/config/EmailConfigForm.tsx:198
+#: src/components/automations/config/EmailConfigForm.tsx:282
 #: src/components/automations/nodes/EmailNode.tsx:98
 msgid "High priority"
 msgstr "高優先度"
@@ -8904,7 +8924,7 @@ msgstr "リスト:"
 #: src/components/analytics/NewContactsTable.tsx:73
 #: src/components/deliverability/SuppressedTable.tsx:260
 #: src/components/settings/PermissionsMatrix.tsx:134
-#: src/layouts/WorkspaceLayout.tsx:411
+#: src/layouts/WorkspaceLayout.tsx:412
 #: src/pages/ContactsPage.tsx:472
 #: src/pages/ContactsPage.tsx:625
 #: src/pages/ListsPage.tsx:331
@@ -8924,7 +8944,7 @@ msgstr "リストの書き込みは、コンタクトの書き込みも付与し
 #: src/components/automations/AutomationsTable.tsx:149
 #: src/components/blog/RecentThemesTable.tsx:128
 #: src/components/web_analytics/LiveButton.tsx:46
-#: src/layouts/WorkspaceLayout.tsx:328
+#: src/layouts/WorkspaceLayout.tsx:329
 #: src/pages/AutomationsPage.tsx:395
 msgid "Live"
 msgstr "ライブ"
@@ -9041,11 +9061,11 @@ msgstr "ロゴプレビュー"
 msgid "Logo URL"
 msgstr "ロゴURL"
 
-#: src/layouts/WorkspaceLayout.tsx:783
+#: src/layouts/WorkspaceLayout.tsx:784
 msgid "Logout"
 msgstr "ログアウト"
 
-#: src/layouts/WorkspaceLayout.tsx:490
+#: src/layouts/WorkspaceLayout.tsx:491
 #: src/pages/LogsPage.tsx:95
 msgid "Logs"
 msgstr "ログ"
@@ -9639,7 +9659,7 @@ msgstr "新規テーマ"
 msgid "New Window"
 msgstr "新しいウィンドウ"
 
-#: src/layouts/WorkspaceLayout.tsx:730
+#: src/layouts/WorkspaceLayout.tsx:731
 #: src/pages/CreateWorkspacePage.tsx:108
 msgid "New workspace"
 msgstr "新規ワークスペース"
@@ -10576,7 +10596,7 @@ msgstr "新しいウィンドウで開く"
 msgid "Open in new tab"
 msgstr "新しいタブで開く"
 
-#: src/layouts/WorkspaceLayout.tsx:687
+#: src/layouts/WorkspaceLayout.tsx:688
 msgid "Open menu"
 msgstr "メニューを開く"
 
@@ -10774,11 +10794,11 @@ msgstr "上線"
 msgid "Override the default sender name for this test email"
 msgstr "このテストメールのデフォルト送信者名を上書き"
 
-#: src/components/automations/config/EmailConfigForm.tsx:181
+#: src/components/automations/config/EmailConfigForm.tsx:265
 msgid "Override the sender of the template for this node"
 msgstr "このノードでテンプレートの送信者を上書きする"
 
-#: src/components/automations/config/EmailConfigForm.tsx:167
+#: src/components/automations/config/EmailConfigForm.tsx:251
 msgid "Override the workspace default email provider for this node"
 msgstr "このノードでワークスペースのデフォルトメールプロバイダーを上書きする"
 
@@ -11036,6 +11056,10 @@ msgstr "下からディメンションを選択してください"
 msgid "Pick a report to start from, or build your own."
 msgstr "出発点となるレポートを選ぶか、自分で作成してください。"
 
+#: src/components/automations/config/EmailConfigForm.tsx:308
+msgid "Pick or type a field..."
+msgstr "フィールドを選択または入力..."
+
 #: src/services/api/permissions.ts:567
 msgid "Pick the winning A/B variation and send it to the remaining audience"
 msgstr "勝利したA/Bバリエーションを選び、残りのオーディエンスに送信する"
@@ -11059,6 +11083,10 @@ msgstr "再生オプション"
 #: src/components/blog_editor/components/youtube/YoutubeNodeView.tsx:598
 msgid "Playback Options"
 msgstr "再生オプション"
+
+#: src/components/automations/config/EmailConfigForm.tsx:290
+msgid "Players with the most recent activity on the chosen fields are sent first, within this step's place in the queue. Players with no activity date are sent last."
+msgstr "選択したフィールドで最も新しいアクティビティを持つプレイヤーが、このステップのキュー内の位置に従って先に送信されます。アクティビティ日付のないプレイヤーは最後に送信されます。"
 
 #: src/components/blog/PostDrawer.tsx:899
 msgid "Please add at least one author"
@@ -12189,6 +12217,7 @@ msgstr "最新を再読み込み"
 
 #: src/components/automations/config/ConditionsField.tsx:119
 #: src/components/automations/config/ConditionsField.tsx:124
+#: src/components/automations/config/EmailConfigForm.tsx:330
 #: src/components/blog_editor/toolbars/components/LinkPopover.tsx:119
 msgid "Remove"
 msgstr "削除"
@@ -13189,7 +13218,7 @@ msgstr "ディメンションを選択"
 msgid "Select email template"
 msgstr "メールテンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:159
+#: src/components/automations/config/EmailConfigForm.tsx:243
 msgid "Select email template..."
 msgstr "メールテンプレートを選択..."
 
@@ -13289,7 +13318,7 @@ msgstr "テンプレートを選択"
 msgid "Select Template"
 msgstr "テンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:153
+#: src/components/automations/config/EmailConfigForm.tsx:237
 msgid "Select the email template to send"
 msgstr "送信するメールテンプレートを選択"
 
@@ -13342,7 +13371,7 @@ msgstr "このトリガーを適用するセグメントを選択"
 msgid "Select Winner"
 msgstr "勝者を選択"
 
-#: src/layouts/WorkspaceLayout.tsx:697
+#: src/layouts/WorkspaceLayout.tsx:698
 #: src/pages/DashboardPage.tsx:32
 msgid "Select workspace"
 msgstr "ワークスペースを選択"
@@ -13426,6 +13455,10 @@ msgstr "送信または予約"
 msgid "Send or Schedule Broadcast"
 msgstr "ブロードキャストを送信または予約"
 
+#: src/components/automations/config/EmailConfigForm.tsx:289
+msgid "Send recently active players first"
+msgstr "最近アクティブなプレイヤーを先に送信"
+
 #: src/components/settings/WebhookCard.tsx:243
 #: src/components/settings/WebhookCard.tsx:457
 msgid "Send Test"
@@ -13450,7 +13483,7 @@ msgid "Send-time eligibility"
 msgstr "送信時の適格性"
 
 #: src/components/automations/AutomationsTable.tsx:326
-#: src/components/automations/config/EmailConfigForm.tsx:180
+#: src/components/automations/config/EmailConfigForm.tsx:264
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
 #: src/components/messages/MessageHistoryTable.tsx:174
 #: src/components/messages/MessageHistoryTable.tsx:470
@@ -13520,7 +13553,7 @@ msgstr ""
 msgid "Sending to {label} returns to its normal limit now."
 msgstr "{label} への送信は今すぐ通常の上限に戻ります。"
 
-#: src/components/automations/config/EmailConfigForm.tsx:199
+#: src/components/automations/config/EmailConfigForm.tsx:283
 msgid "Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails."
 msgstr "キュー内のブロードキャストや他のオートメーションメールより先に送信されます。ウェルカムメール、認証メール、その他の時間が重要なメールに使用してください。"
 
@@ -13793,7 +13826,7 @@ msgid "Setting up..."
 msgstr "セットアップ中..."
 
 #: src/components/settings/SettingsSidebar.tsx:194
-#: src/layouts/WorkspaceLayout.tsx:525
+#: src/layouts/WorkspaceLayout.tsx:526
 #: src/pages/WorkspaceSettingsPage.tsx:257
 msgid "Settings"
 msgstr "設定"
@@ -14728,7 +14761,7 @@ msgstr "テンプレート名"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "テンプレート名は{TEMPLATE_NAME_MAX_LENGTH}文字以内にしてください"
 
-#: src/components/automations/config/EmailConfigForm.tsx:130
+#: src/components/automations/config/EmailConfigForm.tsx:214
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:207
 msgid "Template sender"
 msgstr "テンプレートの送信者"
@@ -14764,7 +14797,7 @@ msgid "Template:"
 msgstr "テンプレート:"
 
 #: src/components/settings/PermissionsMatrix.tsx:135
-#: src/layouts/WorkspaceLayout.tsx:268
+#: src/layouts/WorkspaceLayout.tsx:269
 #: src/pages/TemplatesPage.tsx:470
 #: src/services/api/errors.ts:84
 msgid "Templates"
@@ -14989,6 +15022,10 @@ msgstr "ブロードキャストは送信を停止し、後で再開できます
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
 msgstr "比較期間を追加の列として表示"
+
+#: src/components/automations/config/EmailConfigForm.tsx:299
+msgid "The contact fields the last activity is read from. Pick a custom datetime field, or type one like custom_json_2.last_play_at that holds a date."
+msgstr "最終アクティビティの読み取り元となる連絡先フィールド。カスタム日時フィールドを選択するか、日付を持つ custom_json_2.last_play_at のようなフィールドを入力してください。"
 
 #: src/components/deliverability/SuppressedTable.tsx:69
 #~ msgid "The contact is no longer on this list"
@@ -15991,7 +16028,7 @@ msgstr "どのフィルタールールも分類していないトラフィック
 #: src/components/analytics/EmailMetricsChart.tsx:299
 #: src/components/settings/PermissionsMatrix.tsx:137
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:413
-#: src/layouts/WorkspaceLayout.tsx:458
+#: src/layouts/WorkspaceLayout.tsx:459
 #: src/pages/TemplatesPage.tsx:193
 #: src/services/api/errors.ts:86
 msgid "Transactional"
@@ -16212,7 +16249,7 @@ msgstr "不明"
 msgid "Unknown date"
 msgstr "日付不明"
 
-#: src/layouts/WorkspaceLayout.tsx:253
+#: src/layouts/WorkspaceLayout.tsx:254
 msgid "Unknown error"
 msgstr "不明なエラー"
 
@@ -16539,7 +16576,7 @@ msgstr "このテーマを使用"
 msgid "Use TLS"
 msgstr "TLSを使用"
 
-#: src/components/automations/config/EmailConfigForm.tsx:174
+#: src/components/automations/config/EmailConfigForm.tsx:258
 msgid "Use workspace default"
 msgstr "ワークスペースのデフォルトを使用"
 
@@ -16832,7 +16869,7 @@ msgstr "ウェブサイトのファビコンを自動検出して使用します
 #: src/components/settings/WebAnalyticsSettings.tsx:242
 #: src/components/settings/WebAnalyticsSettings.tsx:291
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:370
-#: src/layouts/WorkspaceLayout.tsx:311
+#: src/layouts/WorkspaceLayout.tsx:312
 #: src/pages/BroadcastsPage.tsx:1268
 #: src/pages/WebAnalyticsPage.tsx:94
 #: src/services/api/errors.ts:92
@@ -17237,14 +17274,14 @@ msgstr "ワークスペース名は3文字以上必要です"
 msgid "Workspace name must be at most {WORKSPACE_NAME_MAX_LENGTH} characters long"
 msgstr "ワークスペース名は{WORKSPACE_NAME_MAX_LENGTH}文字以内にしてください"
 
-#: src/layouts/WorkspaceLayout.tsx:232
+#: src/layouts/WorkspaceLayout.tsx:233
 #: src/pages/AnalyticsPage.tsx:68
 #: src/pages/FileManagerPage.tsx:56
 msgid "Workspace not found"
 msgstr "ワークスペースが見つかりません"
 
 #: src/components/settings/GeneralSettings.tsx:136
-#: src/layouts/WorkspaceLayout.tsx:250
+#: src/layouts/WorkspaceLayout.tsx:251
 msgid "Workspace settings updated successfully"
 msgstr "ワークスペース設定が正常に更新されました"
 

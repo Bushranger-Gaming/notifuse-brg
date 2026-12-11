@@ -249,13 +249,13 @@ type AutomationNodeStats struct {
 
 // Automation represents an email marketing automation workflow
 type Automation struct {
-	ID          string                 `json:"id"`
-	WorkspaceID string                 `json:"workspace_id"`
-	Name        string                 `json:"name"`
-	Status      AutomationStatus       `json:"status"`
-	ListID      string                 `json:"list_id"`
+	ID          string           `json:"id"`
+	WorkspaceID string           `json:"workspace_id"`
+	Name        string           `json:"name"`
+	Status      AutomationStatus `json:"status"`
+	ListID      string           `json:"list_id"`
 	// Category groups the automation on the list page. Empty means none.
-	Category    string                 `json:"category"`
+	Category string `json:"category"`
 	// Tags are short lowercase labels, normalised on save (see NormalizeAutomationTags).
 	Tags        []string               `json:"tags"`
 	ExitOnReply bool                   `json:"exit_on_reply"` // Stop the journey when the contact replies (see inbound reply detection)
@@ -434,6 +434,25 @@ func (a *Automation) Validate() error {
 	return nil
 }
 
+// ValidateForActivation validates the automation as it goes live: everything Validate
+// demands of it as a draft, plus the completeness a running flow needs — the settings a
+// draft saves half-finished (an email step's recency priority with no field picked yet)
+// are refused here, where the executor would otherwise fail them per contact.
+func (a *Automation) ValidateForActivation() error {
+	if err := a.Validate(); err != nil {
+		return err
+	}
+	for _, node := range a.Nodes {
+		if node == nil {
+			continue
+		}
+		if err := node.ValidateForActivation(); err != nil {
+			return fmt.Errorf("invalid node %s: %w", node.ID, err)
+		}
+	}
+	return nil
+}
+
 // HasEmailNodeRestriction returns true if email nodes are not allowed for this automation.
 // Email nodes require a list to be configured because emails need contact data from list membership.
 func (a *Automation) HasEmailNodeRestriction() bool {
@@ -523,6 +542,22 @@ func (n *AutomationNode) ValidateForAutomation(automation *Automation) error {
 		return fmt.Errorf("email nodes require a list to be configured - emails need contact data from list membership")
 	}
 
+	return nil
+}
+
+// ValidateForActivation validates the node as its automation goes live: everything the
+// save-time check demands, plus the settings a running step can no longer do without.
+// A recency setting that is switched on but has no field picked yet saved fine as a
+// draft; a live step would fail every email on it, so it is refused here instead.
+func (n *AutomationNode) ValidateForActivation() error {
+	if err := n.Validate(); err != nil {
+		return err
+	}
+	if n.Type == NodeTypeEmail {
+		if err := validateEmailNodeActivation(n.Config); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -743,6 +778,10 @@ type EmailNodeConfig struct {
 	// Priority is "high" for a step whose emails go ahead of broadcasts and of the other
 	// automation emails waiting in the queue. Absent or "normal" queues them as before.
 	Priority string `json:"priority,omitempty"`
+	// RecencyPriority sends the step's emails to recently active contacts first, within
+	// the band of the step's own priority (high or marketing). Absent keeps the plain
+	// high/marketing priority exactly as it was.
+	RecencyPriority *RecencyPriority `json:"recency_priority,omitempty"`
 }
 
 // Validate validates the email node config
@@ -760,15 +799,30 @@ func (c EmailNodeConfig) Validate() error {
 			return err
 		}
 	}
+	if c.RecencyPriority != nil {
+		if err := c.RecencyPriority.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// QueuePriority is the priority the emails of this step are queued with.
-func (c EmailNodeConfig) QueuePriority() int {
-	if c.Priority == EmailNodePriorityHigh {
-		return EmailQueuePriorityHigh
+// QueuePriority is the priority the emails of this step are queued with. A contact is
+// read only by a step with a recency setting, which spreads its emails across the band
+// of the step's priority by the contact's freshest timestamp; a step without one queues
+// exactly as it always did, whatever the contact.
+func (c EmailNodeConfig) QueuePriority(contact *Contact) int {
+	if c.RecencyPriority == nil {
+		if c.Priority == EmailNodePriorityHigh {
+			return EmailQueuePriorityHigh
+		}
+		return EmailQueuePriorityMarketing
 	}
-	return EmailQueuePriorityMarketing
+	base := RecencyPriorityNormalBase
+	if c.Priority == EmailNodePriorityHigh {
+		base = RecencyPriorityHighBase
+	}
+	return base + c.RecencyPriority.PriorityOffset(contact, time.Now().UTC())
 }
 
 func validateEmailNodePriority(priority string) error {
@@ -781,25 +835,62 @@ func validateEmailNodePriority(priority string) error {
 }
 
 // validateEmailNodeDraft is the save-time check of an email node's config bag: a priority
-// that is present must be "high" or "normal"; nothing is required, so a node still being
-// set up stays savable. The bag is read as the node executor reads it (a JSON round trip
-// into EmailNodeConfig, which matches keys whatever their case), so that a key spelled
+// that is present must be "high" or "normal", and a recency setting that is present must
+// name fields the contact model has; nothing is required, so a node still being set up
+// stays savable. The bag is read as the node executor reads it (a JSON round trip into
+// EmailNodeConfig, which matches keys whatever their case), so that a key spelled
 // "PRIORITY" is checked as the priority it is sent with. A null or missing key is absent.
 func validateEmailNodeDraft(config map[string]interface{}) error {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return fmt.Errorf("invalid email node config: %w", err)
 	}
-	var probe struct {
+	var priorityProbe struct {
 		Priority *string `json:"priority"`
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
+	if err := json.Unmarshal(data, &priorityProbe); err != nil {
 		return fmt.Errorf("invalid email node priority: must be a string, %s or %s", EmailNodePriorityNormal, EmailNodePriorityHigh)
 	}
-	if probe.Priority == nil {
+	if priorityProbe.Priority != nil {
+		if err := validateEmailNodePriority(*priorityProbe.Priority); err != nil {
+			return err
+		}
+	}
+	var recencyProbe struct {
+		RecencyPriority *RecencyPriority `json:"recency_priority"`
+	}
+	if err := json.Unmarshal(data, &recencyProbe); err != nil {
+		return fmt.Errorf("invalid email node recency_priority: must be an object with fields (an array of strings) and tiers_days (an array of numbers)")
+	}
+	if recencyProbe.RecencyPriority != nil {
+		// A setting with no field picked yet stays savable, as a draft without a template
+		// does; what it does spell (field names, tiers) must already be valid, tiers
+		// included when no field is picked yet.
+		return recencyProbe.RecencyPriority.ValidateDraft()
+	}
+	return nil
+}
+
+// validateEmailNodeActivation is the go-live check of an email node's config bag: the
+// recency setting must be complete, fields and all, or every email the step tries to
+// send fails the validation the executor runs. What the save-time check lets through
+// for a node still being set up is caught here instead, while it can still be fixed at
+// the activate button rather than per contact at runtime.
+func validateEmailNodeActivation(config map[string]interface{}) error {
+	data, err := json.Marshal(config)
+	if err != nil {
+		return fmt.Errorf("invalid email node config: %w", err)
+	}
+	var recencyProbe struct {
+		RecencyPriority *RecencyPriority `json:"recency_priority"`
+	}
+	if err := json.Unmarshal(data, &recencyProbe); err != nil {
+		return fmt.Errorf("invalid email node recency_priority: must be an object with fields (an array of strings) and tiers_days (an array of numbers)")
+	}
+	if recencyProbe.RecencyPriority == nil {
 		return nil
 	}
-	return validateEmailNodePriority(*probe.Priority)
+	return recencyProbe.RecencyPriority.Validate()
 }
 
 // BranchPath represents a branch path in a branch node
@@ -1081,10 +1172,10 @@ type AutomationFilter struct {
 	Tags []string
 	// Sort names a whitelisted column with an optional ":asc"/":desc" suffix; empty keeps
 	// the default order (created_at DESC).
-	Sort            string
-	IncludeDeleted  bool // When true, includes soft-deleted automations in results
-	Limit           int
-	Offset          int
+	Sort           string
+	IncludeDeleted bool // When true, includes soft-deleted automations in results
+	Limit          int
+	Offset         int
 }
 
 // AutomationNoCategory is the filter value that selects automations without a category.
