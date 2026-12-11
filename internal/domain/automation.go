@@ -249,13 +249,13 @@ type AutomationNodeStats struct {
 
 // Automation represents an email marketing automation workflow
 type Automation struct {
-	ID          string                 `json:"id"`
-	WorkspaceID string                 `json:"workspace_id"`
-	Name        string                 `json:"name"`
-	Status      AutomationStatus       `json:"status"`
-	ListID      string                 `json:"list_id"`
+	ID          string           `json:"id"`
+	WorkspaceID string           `json:"workspace_id"`
+	Name        string           `json:"name"`
+	Status      AutomationStatus `json:"status"`
+	ListID      string           `json:"list_id"`
 	// Category groups the automation on the list page. Empty means none.
-	Category    string                 `json:"category"`
+	Category string `json:"category"`
 	// Tags are short lowercase labels, normalised on save (see NormalizeAutomationTags).
 	Tags        []string               `json:"tags"`
 	ExitOnReply bool                   `json:"exit_on_reply"` // Stop the journey when the contact replies (see inbound reply detection)
@@ -434,6 +434,25 @@ func (a *Automation) Validate() error {
 	return nil
 }
 
+// ValidateForActivation validates the automation as it goes live: everything Validate
+// demands of it as a draft, plus the completeness a running flow needs — the settings a
+// draft saves half-finished (an email step's recency priority with no field picked yet)
+// are refused here, where the executor would otherwise fail them per contact.
+func (a *Automation) ValidateForActivation() error {
+	if err := a.Validate(); err != nil {
+		return err
+	}
+	for _, node := range a.Nodes {
+		if node == nil {
+			continue
+		}
+		if err := node.ValidateForActivation(); err != nil {
+			return fmt.Errorf("invalid node %s: %w", node.ID, err)
+		}
+	}
+	return nil
+}
+
 // HasEmailNodeRestriction returns true if email nodes are not allowed for this automation.
 // Email nodes require a list to be configured because emails need contact data from list membership.
 func (a *Automation) HasEmailNodeRestriction() bool {
@@ -523,6 +542,22 @@ func (n *AutomationNode) ValidateForAutomation(automation *Automation) error {
 		return fmt.Errorf("email nodes require a list to be configured - emails need contact data from list membership")
 	}
 
+	return nil
+}
+
+// ValidateForActivation validates the node as its automation goes live: everything the
+// save-time check demands, plus the settings a running step can no longer do without.
+// A recency setting that is switched on but has no field picked yet saved fine as a
+// draft; a live step would fail every email on it, so it is refused here instead.
+func (n *AutomationNode) ValidateForActivation() error {
+	if err := n.Validate(); err != nil {
+		return err
+	}
+	if n.Type == NodeTypeEmail {
+		if err := validateEmailNodeActivation(n.Config); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -838,6 +873,28 @@ func validateEmailNodeDraft(config map[string]interface{}) error {
 	return nil
 }
 
+// validateEmailNodeActivation is the go-live check of an email node's config bag: the
+// recency setting must be complete, fields and all, or every email the step tries to
+// send fails the validation the executor runs. What the save-time check lets through
+// for a node still being set up is caught here instead, while it can still be fixed at
+// the activate button rather than per contact at runtime.
+func validateEmailNodeActivation(config map[string]interface{}) error {
+	data, err := json.Marshal(config)
+	if err != nil {
+		return fmt.Errorf("invalid email node config: %w", err)
+	}
+	var recencyProbe struct {
+		RecencyPriority *RecencyPriority `json:"recency_priority"`
+	}
+	if err := json.Unmarshal(data, &recencyProbe); err != nil {
+		return fmt.Errorf("invalid email node recency_priority: must be an object with fields (an array of strings) and tiers_days (an array of numbers)")
+	}
+	if recencyProbe.RecencyPriority == nil {
+		return nil
+	}
+	return recencyProbe.RecencyPriority.Validate()
+}
+
 // BranchPath represents a branch path in a branch node
 type BranchPath struct {
 	ID         string    `json:"id"`
@@ -1117,10 +1174,10 @@ type AutomationFilter struct {
 	Tags []string
 	// Sort names a whitelisted column with an optional ":asc"/":desc" suffix; empty keeps
 	// the default order (created_at DESC).
-	Sort            string
-	IncludeDeleted  bool // When true, includes soft-deleted automations in results
-	Limit           int
-	Offset          int
+	Sort           string
+	IncludeDeleted bool // When true, includes soft-deleted automations in results
+	Limit          int
+	Offset         int
 }
 
 // AutomationNoCategory is the filter value that selects automations without a category.

@@ -158,6 +158,10 @@ export interface RecencyPriority {
   tiers_days: number[]
 }
 
+// The limits the server's validation of a recency setting enforces
+export const RECENCY_PRIORITY_MAX_FIELDS = 10
+export const RECENCY_PRIORITY_MAX_TIER_DAYS = 3650
+
 export interface EmailNodeConfig extends NodeConfigBase {
   template_id: string
   integration_id?: string

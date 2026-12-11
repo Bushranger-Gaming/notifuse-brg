@@ -11,7 +11,11 @@ import {
 } from '../../../utils/marketingSenders'
 import { evenWeights } from '../../../utils/senderPool'
 import { SenderControl, type SenderSelection } from '../../senders/SenderControl'
-import type { EmailNodeConfig } from '../../../services/api/automation'
+import {
+  RECENCY_PRIORITY_MAX_FIELDS,
+  RECENCY_PRIORITY_MAX_TIER_DAYS,
+  type EmailNodeConfig
+} from '../../../services/api/automation'
 import type { Workspace } from '../../../services/api/types'
 
 const { Option } = Select
@@ -120,9 +124,16 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
     })
   }
 
+  // The server refuses a setting with more than the ten fields it allows; the picker
+  // keeps the first ten and says why, so the config stays one the flow can be saved and
+  // activated with.
+  const [recencyFieldsOverflow, setRecencyFieldsOverflow] = React.useState(false)
+  const maxActivityFields = RECENCY_PRIORITY_MAX_FIELDS
   const handleRecencyFieldsChange = (fields: string[]) => {
     if (!config.recency_priority) return
-    onChange({ ...config, recency_priority: { ...config.recency_priority, fields } })
+    const capped = fields.slice(0, RECENCY_PRIORITY_MAX_FIELDS)
+    setRecencyFieldsOverflow(fields.length > capped.length)
+    onChange({ ...config, recency_priority: { ...config.recency_priority, fields: capped } })
   }
 
   const handleRecencyTierChange = (index: number, days: number | null) => {
@@ -271,6 +282,8 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
           <Form.Item
             label={t`Activity fields`}
             extra={t`The contact fields the last activity is read from. Pick a custom datetime field, or type one like custom_json_2.last_play_at that holds a date.`}
+            validateStatus={recencyFieldsOverflow ? 'error' : undefined}
+            help={recencyFieldsOverflow ? t`At most ${maxActivityFields} activity fields can be set.` : undefined}
           >
             <Select
               mode="tags"
@@ -293,6 +306,7 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
                   <InputNumber
                     className="w-full"
                     min={1}
+                    max={RECENCY_PRIORITY_MAX_TIER_DAYS}
                     value={days}
                     onChange={(value) => handleRecencyTierChange(index, value)}
                   />

@@ -741,7 +741,7 @@ msgstr "Una nuova integrazione email parte con questi valori quando la sua richi
 msgid "A newer draft was found in local storage. Would you like to restore it or discard it?"
 msgstr "È stata trovata una bozza più recente nella memoria locale. Vuoi ripristinarla o scartarla?"
 
-#: src/components/automations/config/EmailConfigForm.tsx:288
+#: src/components/automations/config/EmailConfigForm.tsx:301
 msgid "A player within the first tier is sent first, within the second next; older players and players with no date are sent last."
 msgstr "Un giocatore del primo livello viene inviato per primo, poi quello del secondo; i giocatori più datati e quelli senza data vengono inviati per ultimi."
 
@@ -891,11 +891,11 @@ msgstr "Iscritto attivo"
 msgid "Activity"
 msgstr "Attività"
 
-#: src/components/automations/config/EmailConfigForm.tsx:272
+#: src/components/automations/config/EmailConfigForm.tsx:283
 msgid "Activity fields"
 msgstr "Campi di attività"
 
-#: src/components/automations/config/EmailConfigForm.tsx:287
+#: src/components/automations/config/EmailConfigForm.tsx:300
 msgid "Activity tiers (days)"
 msgstr "Livelli di attività (giorni)"
 
@@ -1101,7 +1101,7 @@ msgstr "Aggiungi elementi social a questo blocco social"
 msgid "Add tags..."
 msgstr "Aggiungi tag..."
 
-#: src/components/automations/config/EmailConfigForm.tsx:308
+#: src/components/automations/config/EmailConfigForm.tsx:322
 msgid "Add tier"
 msgstr "Aggiungi un livello"
 
@@ -1744,6 +1744,11 @@ msgstr "È richiesta almeno un'email root"
 #: src/components/segment/input.tsx:812
 msgid "at most"
 msgstr "al massimo"
+
+#: src/components/automations/config/EmailConfigForm.tsx:286
+msgid "At most {maxActivityFields} activity fields can be set."
+msgstr "È possibile impostare al massimo {maxActivityFields} campi di attività."
+
 
 #: src/components/settings/SendingRulesSettings.tsx:508
 msgid "At most 1440, which is 24 hours."
@@ -5650,7 +5655,7 @@ msgstr "Tracciamento dei clic"
 msgid "Email field mapping is required"
 msgstr "Mappatura campo email richiesta"
 
-#: src/components/automations/config/EmailConfigForm.tsx:224
+#: src/components/automations/config/EmailConfigForm.tsx:235
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "Integrazione email"
@@ -5734,7 +5739,7 @@ msgstr "Subject email"
 msgid "Email subject ({0})"
 msgstr "Oggetto email ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:209
+#: src/components/automations/config/EmailConfigForm.tsx:220
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:321
 msgid "Email Template"
 msgstr "Template email"
@@ -7688,7 +7693,7 @@ msgstr "Nascondi Dettagli"
 msgid "High"
 msgstr "Alto"
 
-#: src/components/automations/config/EmailConfigForm.tsx:256
+#: src/components/automations/config/EmailConfigForm.tsx:267
 #: src/components/automations/nodes/EmailNode.tsx:98
 msgid "High priority"
 msgstr "Priorità alta"
@@ -10760,11 +10765,11 @@ msgstr "Sopralineato"
 msgid "Override the default sender name for this test email"
 msgstr "Sostituisci il nome mittente predefinito per questa email di test"
 
-#: src/components/automations/config/EmailConfigForm.tsx:239
+#: src/components/automations/config/EmailConfigForm.tsx:250
 msgid "Override the sender of the template for this node"
 msgstr "Sovrascrivi il mittente del template per questo nodo"
 
-#: src/components/automations/config/EmailConfigForm.tsx:225
+#: src/components/automations/config/EmailConfigForm.tsx:236
 msgid "Override the workspace default email provider for this node"
 msgstr "Sovrascrivi il provider email predefinito del workspace per questo nodo"
 
@@ -11022,7 +11027,7 @@ msgstr "Scegli una dimensione qui sotto"
 msgid "Pick a report to start from, or build your own."
 msgstr "Scegli un report da cui partire, o creane uno tuo."
 
-#: src/components/automations/config/EmailConfigForm.tsx:280
+#: src/components/automations/config/EmailConfigForm.tsx:293
 msgid "Pick or type a field..."
 msgstr "Scegliere o digitare un campo..."
 
@@ -11050,7 +11055,7 @@ msgstr "Opzioni di riproduzione"
 msgid "Playback Options"
 msgstr "Opzioni di Riproduzione"
 
-#: src/components/automations/config/EmailConfigForm.tsx:264
+#: src/components/automations/config/EmailConfigForm.tsx:275
 msgid "Players with the most recent activity on the chosen fields are sent first, within this step's place in the queue. Players with no activity date are sent last."
 msgstr "I giocatori con l'attività più recente nei campi scelti vengono inviati per primi, entro la posizione di questo passaggio nella coda. I giocatori senza data di attività vengono inviati per ultimi."
 
@@ -12181,7 +12186,7 @@ msgstr "Ricarica l'ultima versione"
 
 #: src/components/automations/config/ConditionsField.tsx:119
 #: src/components/automations/config/ConditionsField.tsx:124
-#: src/components/automations/config/EmailConfigForm.tsx:301
+#: src/components/automations/config/EmailConfigForm.tsx:315
 #: src/components/blog_editor/toolbars/components/LinkPopover.tsx:119
 msgid "Remove"
 msgstr "Rimuovi"
@@ -13178,7 +13183,7 @@ msgstr "Seleziona dimensione"
 msgid "Select email template"
 msgstr "Seleziona template email"
 
-#: src/components/automations/config/EmailConfigForm.tsx:217
+#: src/components/automations/config/EmailConfigForm.tsx:228
 msgid "Select email template..."
 msgstr "Seleziona template email..."
 
@@ -13278,7 +13283,7 @@ msgstr "Seleziona template"
 msgid "Select Template"
 msgstr "Seleziona template"
 
-#: src/components/automations/config/EmailConfigForm.tsx:211
+#: src/components/automations/config/EmailConfigForm.tsx:222
 msgid "Select the email template to send"
 msgstr "Seleziona il template email da inviare"
 
@@ -13415,7 +13420,7 @@ msgstr "Invia o programma"
 msgid "Send or Schedule Broadcast"
 msgstr "Invia o programma broadcast"
 
-#: src/components/automations/config/EmailConfigForm.tsx:263
+#: src/components/automations/config/EmailConfigForm.tsx:274
 msgid "Send recently active players first"
 msgstr "Invia prima i giocatori attivi di recente"
 
@@ -13443,7 +13448,7 @@ msgid "Send-time eligibility"
 msgstr ""
 
 #: src/components/automations/AutomationsTable.tsx:326
-#: src/components/automations/config/EmailConfigForm.tsx:238
+#: src/components/automations/config/EmailConfigForm.tsx:249
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
 #: src/components/messages/MessageHistoryTable.tsx:164
 #: src/components/messages/MessageHistoryTable.tsx:440
@@ -13513,7 +13518,7 @@ msgstr ""
 msgid "Sending to {label} returns to its normal limit now."
 msgstr "L'invio a {label} torna subito al limite normale."
 
-#: src/components/automations/config/EmailConfigForm.tsx:257
+#: src/components/automations/config/EmailConfigForm.tsx:268
 msgid "Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails."
 msgstr "Viene inviata prima dei broadcast e delle altre email di automazione in coda. Da usare per le email di benvenuto, di verifica e altre email urgenti."
 
@@ -14715,7 +14720,7 @@ msgstr "Nome template"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "Il nome del template deve essere di al massimo {TEMPLATE_NAME_MAX_LENGTH} caratteri"
 
-#: src/components/automations/config/EmailConfigForm.tsx:188
+#: src/components/automations/config/EmailConfigForm.tsx:199
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:207
 msgid "Template sender"
 msgstr "Mittente del template"
@@ -14977,7 +14982,7 @@ msgstr "Il broadcast interromperà l'invio e potrà essere ripreso in seguito."
 msgid "The comparison period as extra columns"
 msgstr "Il periodo di confronto come colonne aggiuntive"
 
-#: src/components/automations/config/EmailConfigForm.tsx:273
+#: src/components/automations/config/EmailConfigForm.tsx:284
 msgid "The contact fields the last activity is read from. Pick a custom datetime field, or type one like custom_json_2.last_play_at that holds a date."
 msgstr "I campi del contatto da cui si legge l'ultima attività. Scegli un campo data personalizzato o digita un campo come custom_json_2.last_play_at che contenga una data."
 
@@ -16530,7 +16535,7 @@ msgstr "Usa questo tema"
 msgid "Use TLS"
 msgstr "Usa TLS"
 
-#: src/components/automations/config/EmailConfigForm.tsx:232
+#: src/components/automations/config/EmailConfigForm.tsx:243
 msgid "Use workspace default"
 msgstr "Usa il valore predefinito del workspace"
 

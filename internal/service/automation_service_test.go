@@ -1335,6 +1335,73 @@ func TestAutomationService_Activate(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
+	t.Run("email node with an empty recency setting - rejected before the status flips", func(t *testing.T) {
+		userWorkspace := &domain.UserWorkspace{
+			UserID:      "user-123",
+			WorkspaceID: workspaceID,
+			Role:        "admin",
+			Permissions: domain.FullPermissions,
+		}
+		existingAutomation := createTestAutomationService(automationID, workspaceID)
+		existingAutomation.Status = domain.AutomationStatusDraft
+		existingAutomation.Nodes = []*domain.AutomationNode{
+			{
+				ID:           "node-1",
+				AutomationID: automationID,
+				Type:         domain.NodeTypeEmail,
+				Config: map[string]interface{}{
+					"template_id":      "tmpl123",
+					"recency_priority": map[string]interface{}{"fields": []interface{}{}, "tiers_days": []interface{}{180, 730}},
+				},
+				Position: domain.NodePosition{X: 100, Y: 200},
+			},
+		}
+		existingAutomation.RootNodeID = "node-1"
+
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockRepo.EXPECT().GetByID(ctx, workspaceID, automationID).Return(existingAutomation, nil)
+
+		// No UpdateIfStatus or CreateAutomationTrigger: the automation never goes live,
+		// so the executor never sees the setting that fails every email.
+		err := service.Activate(ctx, workspaceID, automationID)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cannot activate automation")
+		assert.Contains(t, err.Error(), "recency_priority: at least one field is required")
+		assert.Equal(t, domain.AutomationStatusDraft, existingAutomation.Status)
+	})
+
+	t.Run("email node with a complete recency setting - activated", func(t *testing.T) {
+		userWorkspace := &domain.UserWorkspace{
+			UserID:      "user-123",
+			WorkspaceID: workspaceID,
+			Role:        "admin",
+			Permissions: domain.FullPermissions,
+		}
+		existingAutomation := createTestAutomationService(automationID, workspaceID)
+		existingAutomation.Status = domain.AutomationStatusDraft
+		existingAutomation.Nodes = []*domain.AutomationNode{
+			{
+				ID:           "node-1",
+				AutomationID: automationID,
+				Type:         domain.NodeTypeEmail,
+				Config: map[string]interface{}{
+					"template_id":      "tmpl123",
+					"recency_priority": map[string]interface{}{"fields": []interface{}{"custom_datetime_3"}, "tiers_days": []interface{}{180, 730}},
+				},
+				Position: domain.NodePosition{X: 100, Y: 200},
+			},
+		}
+		existingAutomation.RootNodeID = "node-1"
+
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockRepo.EXPECT().GetByID(ctx, workspaceID, automationID).Return(existingAutomation, nil)
+		mockRepo.EXPECT().UpdateIfStatus(ctx, workspaceID, gomock.Any(), domain.AutomationStatusDraft).Return(true, nil)
+		mockRepo.EXPECT().CreateAutomationTrigger(ctx, workspaceID, gomock.Any()).Return(nil)
+
+		err := service.Activate(ctx, workspaceID, automationID)
+		assert.NoError(t, err)
+	})
+
 	t.Run("no email nodes with no list_id - allowed", func(t *testing.T) {
 		userWorkspace := &domain.UserWorkspace{
 			UserID:      "user-123",

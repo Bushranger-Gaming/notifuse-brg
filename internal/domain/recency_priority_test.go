@@ -96,6 +96,19 @@ func TestRecencyPriority_Validate(t *testing.T) {
 			require.Error(t, err, tiers)
 		})
 	}
+
+	t.Run("a tier of the widest allowed width validates", func(t *testing.T) {
+		r := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{RecencyPriorityMaxTierDays}}
+		assert.NoError(t, r.Validate())
+	})
+
+	for _, days := range []int{RecencyPriorityMaxTierDays + 1, 1 << 40} {
+		t.Run("rejects a tier wider than ten years", func(t *testing.T) {
+			err := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{days}}.Validate()
+			require.Error(t, err, days)
+			assert.Contains(t, err.Error(), "cannot exceed")
+		})
+	}
 }
 
 // The setting is read off the contact as it was stored: a custom datetime column, or
@@ -196,6 +209,39 @@ func TestRecencyPriority_PriorityOffset(t *testing.T) {
 		assert.Equal(t, 0, recency().PriorityOffset(contact, now), "exactly 180 days is within the first tier")
 		contact = recencyContact(now.AddDate(0, 0, -180).Add(-time.Second), nil)
 		assert.Equal(t, 1, recency().PriorityOffset(contact, now), "a second past 180 days is in the second tier")
+	})
+
+	t.Run("a plain date is aged by whole calendar days, UTC on both sides", func(t *testing.T) {
+		// A tier exactly as wide as the calendar-day distance: "2026-11-21" is exactly
+		// 20 days old on 2026-12-11, whatever the hour of the send.
+		onDate := func(day string) *Contact {
+			return &Contact{
+				Email:       "player@example.com",
+				CustomJSON2: &NullableJSON{Data: map[string]interface{}{"last_play_at": day}, IsNull: false},
+			}
+		}
+		byDay := &RecencyPriority{Fields: []string{"custom_json_2.last_play_at"}, TiersDays: []int{20}}
+
+		assert.Equal(t, 0, byDay.PriorityOffset(onDate("2026-11-21"), now),
+			"a date exactly at the tier's edge falls within it")
+		assert.Equal(t, 1, byDay.PriorityOffset(onDate("2026-11-20"), now),
+			"a calendar day past the edge is in the next band")
+		// The edge falls on the date, not at its midnight: the same send compares the
+		// date-only value by calendar day while a timestamp of the same stored moment is
+		// aged to it.
+		olderMoment := recencyContact(now.AddDate(0, 0, -20).Add(-12*time.Hour), nil)
+		assert.Equal(t, 1, byDay.PriorityOffset(olderMoment, now),
+			"a timestamp 20.5 days old is past the tier, as before")
+	})
+
+	t.Run("a date-only value that wins the latest-timestamp race is still aged by calendar day", func(t *testing.T) {
+		// The JSON date is newer than the datetime column, so the calendar-day reading
+		// is the one the offset takes, not the column's moment — exactly 180 calendar
+		// days old, at the first tier's edge.
+		contact := recencyContact(now.AddDate(0, 0, -400), map[string]interface{}{
+			"last_play_at": now.AddDate(0, 0, -180).Format("2006-01-02"),
+		})
+		assert.Equal(t, 0, recency().PriorityOffset(contact, now))
 	})
 
 	t.Run("an older contact offsets past the last tier", func(t *testing.T) {
@@ -336,5 +382,65 @@ func TestRecencyPriority_ConfigBag(t *testing.T) {
 		err := node.Validate()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "recency_priority")
+	})
+}
+
+// A draft saves a recency setting with no field picked yet; an automation going live must
+// not run one, for the executor would fail every email on it. The activation check is the
+// gate: it runs the setting's full validation, which the save-time check deliberately
+// softens for a node still being set up.
+func TestRecencyPriority_Activation(t *testing.T) {
+	nodeWithFields := func(fields []interface{}) *AutomationNode {
+		return &AutomationNode{
+			ID:           "email1",
+			AutomationID: "auto1",
+			Type:         NodeTypeEmail,
+			Config: map[string]interface{}{
+				"template_id":      "tmpl123",
+				"recency_priority": map[string]interface{}{"fields": fields, "tiers_days": []interface{}{180, 730}},
+			},
+		}
+	}
+	automationWith := func(node *AutomationNode) *Automation {
+		return &Automation{
+			ID:          "auto1",
+			WorkspaceID: "ws1",
+			Name:        "Welcome",
+			Status:      AutomationStatusDraft,
+			ListID:      "list1",
+			Trigger:     &TimelineTriggerConfig{EventKind: "email.opened", Frequency: TriggerFrequencyOnce},
+			RootNodeID:  node.ID,
+			Nodes:       []*AutomationNode{node},
+		}
+	}
+
+	t.Run("a setting with no field saves as a draft", func(t *testing.T) {
+		node := nodeWithFields([]interface{}{})
+		assert.NoError(t, node.Validate())
+		assert.NoError(t, automationWith(node).Validate())
+	})
+
+	t.Run("but is refused when the automation goes live", func(t *testing.T) {
+		automation := automationWith(nodeWithFields([]interface{}{}))
+		err := automation.ValidateForActivation()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "email1", "the message names the node")
+		assert.Contains(t, err.Error(), "recency_priority: at least one field is required")
+	})
+
+	t.Run("a complete setting passes both", func(t *testing.T) {
+		node := nodeWithFields([]interface{}{"custom_datetime_3"})
+		assert.NoError(t, node.Validate())
+		assert.NoError(t, automationWith(node).ValidateForActivation())
+	})
+
+	t.Run("a step without the setting is not asked for one at activation", func(t *testing.T) {
+		node := &AutomationNode{
+			ID:           "email1",
+			AutomationID: "auto1",
+			Type:         NodeTypeEmail,
+			Config:       map[string]interface{}{"template_id": "tmpl123"},
+		}
+		assert.NoError(t, automationWith(node).ValidateForActivation())
 	})
 }

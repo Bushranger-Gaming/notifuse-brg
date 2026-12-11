@@ -911,4 +911,38 @@ describe('EmailConfigForm recency priority', () => {
 
     expect(screen.getByText('Send recently active players first')).toBeInTheDocument()
   })
+
+  // The server refuses a setting with more than ten fields; the picker keeps the first
+  // ten and says why, so the config stays one the flow can be activated with
+  it('keeps the picker at ten fields and says why when an eleventh arrives', async () => {
+    const fields = Array.from({ length: 10 }, (_, i) => `custom_datetime_${i + 1}`)
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields, tiers_days: [180, 730] }
+    })
+
+    await userEvent.click(fieldsSelect())
+    await userEvent.type(fieldsSelect(), 'custom_json_2.last_play_at,')
+
+    expect(lastConfig(onChange).recency_priority?.fields).toEqual(fields)
+    expect(screen.getByText('At most 10 activity fields can be set.')).toBeInTheDocument()
+
+    // Taking a field away clears the message again
+    const remove = document.querySelector('.ant-select-selection-item-remove') as HTMLElement
+    await userEvent.click(remove)
+    expect(screen.queryByText('At most 10 activity fields can be set.')).not.toBeInTheDocument()
+    expect(lastConfig(onChange).recency_priority?.fields).toHaveLength(9)
+  })
+
+  it('caps a tier at the widest tier the server accepts', () => {
+    renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+
+    const tiers = screen.getByText('Activity tiers (days)').closest('.ant-form-item') as HTMLElement
+    for (const input of within(tiers).getAllByRole('spinbutton')) {
+      expect(input).toHaveAttribute('aria-valuemax', '3650')
+    }
+  })
 })
