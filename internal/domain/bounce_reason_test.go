@@ -583,3 +583,45 @@ func TestBounceStoredReason_MatchesTheMessage(t *testing.T) {
 	assert.Equal(t, want, event.BounceStoredReason())
 	assert.Equal(t, "hardbounce general 550 5.1.1 user unknown", event.BounceStoredReason())
 }
+
+// TestEventBounceInput pins the one construction of the classifier input: the event's own
+// bounce fields under the provider kind it is judged as — the same construction the ingest
+// classifies with, which is why the soft-bounce count uses it too.
+func TestEventBounceInput(t *testing.T) {
+	event := &InboundWebhookEvent{BounceType: "HardBounce", BounceCategory: "HardBounce", BounceDiagnostic: "550 5.1.1 user unknown"}
+	assert.Equal(t, BounceInput{
+		Provider:   EmailProviderKindPostmark,
+		Type:       "HardBounce",
+		Subtype:    "HardBounce",
+		Diagnostic: "550 5.1.1 user unknown",
+	}, event.BounceInput(EmailProviderKindPostmark))
+	// The stored reason is provider-independent, so the provider of the construction it is
+	// built through changes nothing.
+	assert.Equal(t,
+		event.BounceInput(EmailProviderKindSES).StoredReason(),
+		event.BounceInput("").StoredReason())
+}
+
+// TestWebhookSource_BounceProviderKind pins the source-to-kind mapping the soft-bounce count
+// derives the provider kind of a stored row from: each built-in provider's own source maps to
+// its provider kind, and every other source — the sync provider's name an ingested delivery
+// event stores — maps to SMTP, the kind that ingest applies its effects with.
+func TestWebhookSource_BounceProviderKind(t *testing.T) {
+	kinds := map[WebhookSource]EmailProviderKind{
+		WebhookSourceSES:       EmailProviderKindSES,
+		WebhookSourcePostmark:  EmailProviderKindPostmark,
+		WebhookSourceMailgun:   EmailProviderKindMailgun,
+		WebhookSourceSparkPost: EmailProviderKindSparkPost,
+		WebhookSourceMailjet:   EmailProviderKindMailjet,
+		WebhookSourceSendGrid:  EmailProviderKindSendGrid,
+		WebhookSourceSMTP:      EmailProviderKindSMTP,
+		// The sync providers of ingested delivery events, as they are stored in source.
+		WebhookSource("unione"):    EmailProviderKindSMTP,
+		WebhookSource("microsoft"): EmailProviderKindSMTP,
+		WebhookSource("supabase"):  EmailProviderKindSMTP,
+		WebhookSource(""):          EmailProviderKindSMTP,
+	}
+	for source, kind := range kinds {
+		assert.Equal(t, kind, source.BounceProviderKind(), string(source))
+	}
+}

@@ -414,15 +414,12 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 			}
 
 		case domain.EmailEventBounce:
-			// One classifier, one call: how permanent the bounce is (the provider's own
-			// fields) and whose fault its stored reason reads as (the domain's bounce
-			// reason classes, the same ones the flow's delay reads later).
-			verdict := domain.ClassifyBounceEvent(domain.BounceInput{
-				Provider:   providerKind,
-				Type:       event.BounceType,
-				Subtype:    event.BounceCategory,
-				Diagnostic: event.BounceDiagnostic,
-			})
+			// One classifier, one call, one construction of its input: how permanent the
+			// bounce is (the provider's own fields) and whose fault its stored reason
+			// reads as (the domain's bounce reason classes, the same ones the flow's
+			// delay reads later). The soft-bounce count builds the same input from the
+			// stored row (event.BounceInput), so it can never disagree with this call.
+			verdict := domain.ClassifyBounceEvent(event.BounceInput(providerKind))
 			switch verdict.Classification {
 			case domain.BounceClassificationHard:
 				suppress := true
@@ -456,6 +453,17 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 				}
 
 			case domain.BounceClassificationSoftCount:
+				// Only a soft bounce about the mailbox starts the count. A soft bounce
+				// whose reason followed the sender or the mail's content never counts
+				// (the count filters its rows by the same ruling), so it must not even
+				// trigger the query.
+				if !verdict.Behaviour.Suppress {
+					s.logger.WithField("recipient_email", event.RecipientEmail).
+						WithField("bounce_type", event.BounceType).
+						WithField("bounce_category", event.BounceCategory).
+						Debug("soft bounce followed the sender or the content, not the mailbox: it does not count toward the threshold")
+					break
+				}
 				softCountEmails = append(softCountEmails, event.RecipientEmail)
 				s.logger.WithField("recipient_email", event.RecipientEmail).
 					WithField("bounce_type", event.BounceType).

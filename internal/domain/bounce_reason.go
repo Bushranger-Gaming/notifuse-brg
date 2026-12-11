@@ -402,15 +402,49 @@ func BounceCountsTowardSuppression(reason string) bool {
 	return behaviour.Suppress
 }
 
+// BounceInput is the classifier input of a stored bounce event: the event's own bounce
+// fields under the provider kind it is judged as. It is the one construction of that input —
+// the ingest classifies with it (applyStoredEvents), and the soft-bounce count classifies with
+// it too, so the two can never disagree about a bounce.
+func (event *InboundWebhookEvent) BounceInput(provider EmailProviderKind) BounceInput {
+	return BounceInput{
+		Provider:   provider,
+		Type:       event.BounceType,
+		Subtype:    event.BounceCategory,
+		Diagnostic: event.BounceDiagnostic,
+	}
+}
+
 // BounceStoredReason is the reason text of a stored bounce event: the same construction the
 // message stores (BounceInput.StoredReason of the event's own fields), so the soft-bounce
 // count classifies at count time exactly the text the ingest classified.
 func (event *InboundWebhookEvent) BounceStoredReason() string {
-	return BounceInput{
-		Type:       event.BounceType,
-		Subtype:    event.BounceCategory,
-		Diagnostic: event.BounceDiagnostic,
-	}.StoredReason()
+	return event.BounceInput("").StoredReason()
+}
+
+// BounceProviderKind is the provider kind a stored bounce event of this source is classified
+// with. A built-in provider's webhook rows carry that provider's own source, one per provider
+// kind; every other source is the sync provider's name an ingested delivery event stores, and
+// those rows classify as SMTP — the kind their ingest applies their effects with (the ingest
+// types every one of their bounces hardbounce/softbounce, which the SMTP kind reads exactly
+// as the ingest means them).
+func (source WebhookSource) BounceProviderKind() EmailProviderKind {
+	switch source {
+	case WebhookSourceSES:
+		return EmailProviderKindSES
+	case WebhookSourcePostmark:
+		return EmailProviderKindPostmark
+	case WebhookSourceMailgun:
+		return EmailProviderKindMailgun
+	case WebhookSourceSparkPost:
+		return EmailProviderKindSparkPost
+	case WebhookSourceMailjet:
+		return EmailProviderKindMailjet
+	case WebhookSourceSendGrid:
+		return EmailProviderKindSendGrid
+	default:
+		return EmailProviderKindSMTP
+	}
 }
 
 // BounceVerdict is everything the code learns from one bounce event.

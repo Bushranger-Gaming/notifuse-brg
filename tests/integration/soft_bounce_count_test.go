@@ -18,11 +18,13 @@ import (
 )
 
 // The consecutive-soft-bounce count counts only bounces that suppress the address — the
-// classifier's ruling on the stored reason (domain.BounceCountsTowardSuppression), not the
-// raw number of bounce events. A sender-side rejection (a blocklist, a DMARC refusal) and a
-// content rejection are not about the mailbox: they never count toward the threshold and
-// never break the streak either — the count's "consecutive" stays "since the last successful
-// delivery". Before the filter, the count took every stored bounce event, so rejections of
+// classifier's ruling, the same one the ingest ruled by, read at count time from the stored
+// row through the one construction of the classifier input (event.BounceInput, the provider
+// kind mapped from the event's source). A sender-side rejection (a blocklist, a DMARC
+// refusal) and a content rejection are not about the mailbox: they never count toward the
+// threshold and never break the streak either — the count's "consecutive" stays "since the
+// last successful delivery". A hard verdict never counts either: it is the hard path's
+// business. Before the filter, the count took every stored bounce event, so rejections of
 // the sender or of the mail could push a valid address over the threshold and suppress it.
 
 // countFixture is one address on the env's list with a bounce history, and the count the
@@ -33,31 +35,53 @@ type countFixture struct {
 }
 
 // bounceFor records one stored bounce event of one message sent to the fixture's address.
-// type, category and diagnostic are the event's own fields — the same three the classifier
-// reads at ingest and the count reads from the stored row.
-func (f countFixture) bounce(bounceType, category, diagnostic string, ago time.Duration) {
+// source, type, category and diagnostic are the event's own fields — the same four the
+// classifier's input is built from, at ingest and at count time alike.
+func (f countFixture) bounce(source, bounceType, category, diagnostic string, ago time.Duration) {
 	f.e.t.Helper()
 	messageID := f.e.sentMessage(f.email, f.e.list.ID)
 	_, err := f.e.db.Exec(`INSERT INTO inbound_webhook_events
 		(id, type, source, integration_id, recipient_email, message_id, timestamp, raw_payload, bounce_type, bounce_category, bounce_diagnostic, created_at)
-		VALUES ($1, 'bounce', 'ses', 'int1', $2, $3, $4, '{}', $5, $6, $7, $4)`,
-		uuid.New().String(), f.email, messageID, time.Now().UTC().Add(-ago), bounceType, category, diagnostic)
+		VALUES ($1, 'bounce', $2, 'int1', $3, $4, $5, '{}', $6, $7, $8, $5)`,
+		uuid.New().String(), source, f.email, messageID, time.Now().UTC().Add(-ago), bounceType, category, diagnostic)
+	require.NoError(f.e.t, err)
+}
+
+// legacyBounceAt records one stored bounce event with no bounce fields at all, the shape a
+// row stored before the bounce columns existed keeps.
+var legacyBounceAt = func(f countFixture, ago time.Duration) {
+	f.e.t.Helper()
+	messageID := f.e.sentMessage(f.email, f.e.list.ID)
+	_, err := f.e.db.Exec(`INSERT INTO inbound_webhook_events
+		(id, type, source, integration_id, recipient_email, message_id, timestamp, raw_payload, created_at)
+		VALUES ($1, 'bounce', 'ses', 'int1', $2, $3, $4, '{}', $4)`,
+		uuid.New().String(), f.email, messageID, time.Now().UTC().Add(-ago))
 	require.NoError(f.e.t, err)
 }
 
 // soft, contentReject and senderReject record one bounce of each dress the CRM sees.
 var (
 	softBounceAt = func(f countFixture, ago time.Duration) {
-		f.bounce("Transient", "General", "421 temporary", ago)
+		f.bounce("ses", "Transient", "General", "421 temporary", ago)
 	}
 	contentRejectAt = func(f countFixture, ago time.Duration) {
-		f.bounce("hardbounce", "gmail", "550 5.7.1 This message was blocked because its content is likely unsolicited mail", ago)
+		f.bounce("ses", "hardbounce", "gmail", "550 5.7.1 This message was blocked because its content is likely unsolicited mail", ago)
 	}
 	senderBlockRejectAt = func(f countFixture, ago time.Duration) {
-		f.bounce("hardbounce", "smtp", "554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example", ago)
+		f.bounce("ses", "hardbounce", "smtp", "554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example", ago)
 	}
 	senderAuthRejectAt = func(f countFixture, ago time.Duration) {
-		f.bounce("hardbounce", "bird", "550 5.7.26 Unauthenticated email from domain example.com. This message does not pass our DMARC requirements", ago)
+		f.bounce("ses", "hardbounce", "bird", "550 5.7.26 Unauthenticated email from domain example.com. This message does not pass our DMARC requirements", ago)
+	}
+	postmarkMessageContentAt = func(f countFixture, ago time.Duration) {
+		// Postmark stores its Type in both bounce_type and bounce_category.
+		f.bounce("postmark", "MessageContent", "MessageContent", "The message content was rejected", ago)
+	}
+	postmarkRuleBlockedAt = func(f countFixture, ago time.Duration) {
+		f.bounce("postmark", "RuleBlocked", "RuleBlocked", "A local mail rule blocked the message", ago)
+	}
+	hardBounceAt = func(f countFixture, ago time.Duration) {
+		f.bounce("ses", "Permanent", "General", "550 5.1.1 user unknown", ago)
 	}
 )
 
@@ -106,14 +130,45 @@ func TestSoftBounceCount_CountsSuppressingBouncesOnly(t *testing.T) {
 		f := newCountFixture(t, e, "content")
 		f.history(contentRejectAt, contentRejectAt, contentRejectAt, softBounceAt, softBounceAt)
 
-		assert.Less(t, f.count(t), rule.Count, "the rejections of the mail are not the address's")
+		assert.Equal(t, 2, f.count(t), "the rejections of the mail are not the address's: only the two soft bounces count")
 	})
 
 	t.Run("three sender-side rejections then two soft bounces do not suppress", func(t *testing.T) {
 		f := newCountFixture(t, e, "sender")
 		f.history(senderBlockRejectAt, senderAuthRejectAt, senderBlockRejectAt, softBounceAt, softBounceAt)
 
-		assert.Less(t, f.count(t), rule.Count, "the rejections of the sender are not the address's")
+		assert.Equal(t, 2, f.count(t), "the rejections of the sender are not the address's: only the two soft bounces count")
+	})
+
+	// The message-level rejections a hand-kept SQL list of subtypes once missed: Postmark
+	// stores its Type in both bounce fields, and MessageContent/RuleBlocked are the
+	// classifier's SoftIgnore — the count must read that from the classifier, judged as
+	// Postmark (the kind the row's source maps to), not from a list of SES subtypes.
+	t.Run("Postmark message-level rejections then two soft bounces do not suppress", func(t *testing.T) {
+		f := newCountFixture(t, e, "postmark")
+		f.history(postmarkMessageContentAt, postmarkRuleBlockedAt, postmarkMessageContentAt, softBounceAt, softBounceAt)
+
+		assert.Equal(t, 2, f.count(t), "the rejections of the mail are not the address's: only the two soft bounces count")
+	})
+
+	// A hard verdict is the hard path's business: it never counts toward the soft threshold,
+	// whatever its reason says.
+	t.Run("hard bounces then two soft bounces count only the soft ones", func(t *testing.T) {
+		f := newCountFixture(t, e, "hard")
+		f.history(hardBounceAt, hardBounceAt, hardBounceAt, softBounceAt, softBounceAt)
+
+		assert.Equal(t, 2, f.count(t), "a hard verdict never counts toward the soft-bounce threshold")
+	})
+
+	// A bounce stored before the bounce columns existed has neither type nor category nor
+	// diagnostic. Its empty fields classify as SoftCount (the classifier's safe default) and
+	// its empty reason as unknown — suppressing — so it counts: unknown -> suppressing ->
+	// counts, exactly as it did when the count read only the reason.
+	t.Run("a legacy row with no bounce fields counts", func(t *testing.T) {
+		f := newCountFixture(t, e, "legacy")
+		f.history(softBounceAt, legacyBounceAt, softBounceAt)
+
+		assert.Equal(t, 3, f.count(t), "unknown -> suppressing -> counts")
 	})
 
 	t.Run("five genuine soft bounces still suppress", func(t *testing.T) {
