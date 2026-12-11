@@ -283,7 +283,7 @@ func TestCheck_AFuzzyTypoIsRejectedOnlyWhenTheDomainCannotReceiveMail(t *testing
 	r.mailable("iclud.com") // one deletion from icloud.com, and it takes mail
 	r.hosts["gmaill.co.nz"] = resolverAnswer[[]string]{value: []string{"192.0.2.7"}}
 	r.mx["gmail.cpm"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
-	r.mx["hotmial.co.uk"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
+	r.mx["hotmail.co.ukk"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
 	r.mx["bigpondd.com"] = resolverAnswer[[]*net.MX]{err: errTimeout}
 	r.mx["bigponde.com"] = resolverAnswer[[]*net.MX]{err: errServfail}
 	r.mx["outlook.com.ay"] = resolverAnswer[[]*net.MX]{value: []*net.MX{{Host: ".", Pref: 0}}} // a null MX
@@ -315,7 +315,7 @@ func TestCheck_AFuzzyTypoIsRejectedOnlyWhenTheDomainCannotReceiveMail(t *testing
 	})
 
 	t.Run("a near miss that does not exist is a typo, with the suggestion", func(t *testing.T) {
-		for domain, fixed := range map[string]string{"gmail.cpm": "gmail.com", "hotmial.co.uk": "hotmail.co.uk"} {
+		for domain, fixed := range map[string]string{"gmail.cpm": "gmail.com", "hotmail.co.ukk": "hotmail.co.uk"} {
 			got := c.Check(ctx, "sam@"+domain, Known{})
 
 			assert.Equal(t, StatusInvalid, got.Status, domain)

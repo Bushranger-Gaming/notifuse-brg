@@ -3303,6 +3303,105 @@ func TestProcessWebhook_SES_MessageTooLarge_NoOp(t *testing.T) {
 	_ = contactRepo
 }
 
+// A soft bounce whose reason followed the sender or the mail's content must not even start
+// the count: the count filters its rows by the same ruling, so querying for the address
+// changes nothing, and an address whose every soft bounce is such a rejection is never
+// counted at all.
+func TestProcessWebhook_SoftBounceThatDoesNotSuppressIsNotCounted(t *testing.T) {
+	service, repo, workspaceRepo, messageHistoryRepo, contactRepo, ctrl := newClassificationTestService(t)
+	defer ctrl.Finish()
+
+	workspaceID, integrationID := "ws1", "int1"
+	// Transient/General is SoftCount, but the diagnostic is a blocklist rejection of the
+	// sender, whose class does not suppress.
+	payload := domain.SESWebhookPayload{
+		Message: `{"eventType":"Bounce","bounce":{"bounceType":"Transient","bounceSubType":"General","bouncedRecipients":[{"emailAddress":"blocked@example.com","diagnosticCode":"smtp; 554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example"}],"timestamp":"2026-05-12T10:00:00Z"},"mail":{"messageId":"msg-6"}}`,
+	}
+	rawPayload, err := json.Marshal(payload)
+	require.NoError(t, err)
+
+	workspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(sesWorkspace(workspaceID, integrationID), nil)
+	messageHistoryRepo.EXPECT().GetRecipients(gomock.Any(), workspaceID, []string{"msg-6"}).
+		Return(map[string]string{"msg-6": "blocked@example.com"}, nil)
+	repo.EXPECT().StoreEvents(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
+	messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+			assert.Empty(t, updates, "a soft bounce that does not suppress touches no message")
+			return nil
+		})
+	// No CountConsecutiveSoftBounces EXPECT — the count query must not run — and no
+	// MarkEmailsAsBounced EXPECT either.
+
+	require.NoError(t, service.ProcessWebhook(context.Background(), workspaceID, integrationID, rawPayload))
+	_ = contactRepo
+}
+
+// The ingest and the soft-bounce count classify a bounce through one construction of the
+// classifier input (InboundWebhookEvent.BounceInput): the count rebuilds it from the stored
+// row, with the provider kind derived from the event's source. This pins that the two inputs
+// are the same for both ingest paths — the built-in providers' webhooks (Postmark here,
+// whose Type is stored in both bounce fields and whose message-level rejections are the
+// SoftIgnore the hand-kept SQL list once missed) and the delivery-event ingest (whose rows
+// carry the sync provider's name and classify as SMTP).
+func TestBounceInput_TheIngestAndTheCountBuildItAlike(t *testing.T) {
+	t.Run("a built-in provider's webhook", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		service := &InboundWebhookEventService{}
+
+		for _, bounceType := range []string{"SoftBounce", "MessageContent", "RuleBlocked", "HardBounce"} {
+			rawPayload, err := json.Marshal(map[string]interface{}{
+				"RecordType": "Bounce",
+				"MessageID":  "message1",
+				"Email":      "test@example.com",
+				"Type":       bounceType,
+				"Details":    "The receive server was down",
+				"BouncedAt":  "2026-05-12T10:00:00Z",
+			})
+			require.NoError(t, err)
+
+			events, err := service.processPostmarkWebhook("integration1", rawPayload)
+			require.NoError(t, err)
+			require.Len(t, events, 1)
+			event := events[0]
+
+			// What the ingest classifies with: the event's fields under the integration's
+			// provider kind (a Postmark integration's webhooks run through applyStoredEvents
+			// with EmailProviderKindPostmark).
+			inIngest := event.BounceInput(domain.EmailProviderKindPostmark)
+			// What the count classifies with: the stored row's fields under the kind its
+			// source maps to.
+			inCount := event.BounceInput(event.Source.BounceProviderKind())
+
+			assert.Equal(t, domain.EmailProviderKindPostmark, event.Source.BounceProviderKind(),
+				"a Postmark row's source must map back to the Postmark kind, or the count judges it as another provider")
+			assert.Equal(t, inIngest, inCount, "type %s: the count must classify exactly the input the ingest classified", bounceType)
+		}
+	})
+
+	t.Run("an ingested delivery event", func(t *testing.T) {
+		reported := domain.DeliveryEventIngest{
+			Type:            domain.DeliveryEventBounceSoft,
+			Provider:        domain.NormalizeDeliveryEventProvider("UniOne"),
+			ProviderEventID: "unione-1",
+			EventTime:       time.Date(2026, 5, 12, 10, 0, 0, 0, time.UTC),
+			ContactEmail:    "test@example.com",
+			Reason:          "451 temporary local problem",
+		}
+		event := deliveryEventToStored(reported, "id-1",
+			&domain.MessageHistory{ID: "message1", ContactEmail: "test@example.com"})
+
+		// What the ingest classifies with: IngestDeliveryEvents applies the effects with
+		// EmailProviderKindSMTP.
+		inIngest := event.BounceInput(domain.EmailProviderKindSMTP)
+		// What the count classifies with: the kind the sync provider's name maps to.
+		inCount := event.BounceInput(event.Source.BounceProviderKind())
+
+		assert.Equal(t, domain.WebhookSource("unione"), event.Source)
+		assert.Equal(t, inIngest, inCount, "a delivery-event row must be judged by the count exactly as its ingest judged it")
+	})
+}
+
 func TestProcessWebhook_BatchedMixedClassifications(t *testing.T) {
 	service, repo, workspaceRepo, messageHistoryRepo, contactRepo, ctrl := newClassificationTestService(t)
 	defer ctrl.Finish()
