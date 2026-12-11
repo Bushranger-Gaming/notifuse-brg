@@ -77,6 +77,9 @@ var (
 	// ErrAccessRejected: the endpoint answered 401 or 403, or redirected to a login page. The
 	// Cloudflare Access service token is missing, wrong or expired.
 	ErrAccessRejected = errors.New("access token rejected")
+	// ErrBrowserMethod: the probe said it used a browser (or a provider's web API) on the address
+	// although every request forbids it. The answer is thrown away and the caller must stop asking.
+	ErrBrowserMethod = errors.New("the probe used a browser method that is not allowed")
 	// ErrBadEndpoint: the configured endpoint is not a usable http(s) URL.
 	ErrBadEndpoint = errors.New("the endpoint URL is not valid")
 )
@@ -207,9 +210,28 @@ func (c *Client) Ping(ctx context.Context) (string, error) {
 	return payload.Version, nil
 }
 
+// verifMethodSMTP is the only way this client lets the probe verify a mailbox: an SMTP
+// conversation that stops before any message.
+const verifMethodSMTP = "Smtp"
+
+// checkRequest is the whole body of a probe. Both methods are always "Smtp", and there is no
+// setting for them on purpose: left out, Reacher checks mailboxes hosted by consumer Microsoft
+// and by Yahoo with a browser that types the address into the provider's password-reset page,
+// which on Yahoo can send the person a reset code. Reacher chooses by the domain's MX, so this
+// covers every domain those two host, not only their own names.
+type checkRequest struct {
+	ToEmail               string `json:"to_email"`
+	HotmailB2CVerifMethod string `json:"hotmailb2c_verif_method"`
+	YahooVerifMethod      string `json:"yahoo_verif_method"`
+}
+
+func newCheckRequest(email string) checkRequest {
+	return checkRequest{ToEmail: email, HotmailB2CVerifMethod: verifMethodSMTP, YahooVerifMethod: verifMethodSMTP}
+}
+
 // Check asks the probe about one address. An error is not an answer about the address.
 func (c *Client) Check(ctx context.Context, email string) (Result, error) {
-	body, err := json.Marshal(map[string]string{"to_email": email})
+	body, err := json.Marshal(newCheckRequest(email))
 	if err != nil {
 		return Result{}, err
 	}
@@ -268,6 +290,13 @@ func ParseResult(data []byte) (Result, error) {
 	}
 	if a.IsReachable == nil {
 		return Result{}, errors.New("the probe's answer had no verdict")
+	}
+
+	// Belt and braces: a probe that ignored the request's methods must not be asked again.
+	switch method := a.Debug.SMTP.Method.Type; {
+	case method == "", strings.EqualFold(method, verifMethodSMTP), strings.EqualFold(method, "Skipped"):
+	default:
+		return Result{}, ErrBrowserMethod
 	}
 
 	var smtp smtpBlock

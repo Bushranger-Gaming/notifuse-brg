@@ -192,7 +192,7 @@ func TestClient_SendsTheAccessTokenOnEveryCall(t *testing.T) {
 	assert.Equal(t, "id-123.access", rec.headers.Get("CF-Access-Client-Id"))
 	assert.Equal(t, "s3cret-value", rec.headers.Get("CF-Access-Client-Secret"))
 	assert.Equal(t, "application/json", rec.headers.Get("Content-Type"))
-	assert.JSONEq(t, `{"to_email":"qa+safe@example.test"}`, rec.body)
+	assert.JSONEq(t, `{"to_email":"qa+safe@example.test","hotmailb2c_verif_method":"Smtp","yahoo_verif_method":"Smtp"}`, rec.body)
 }
 
 func TestClient_PingSendsTheTokenToo(t *testing.T) {
@@ -312,4 +312,29 @@ func TestClient_TimeoutEndsTheCall(t *testing.T) {
 	_, err := (&Client{BaseURL: server.URL, Timeout: 100 * time.Millisecond}).Check(context.Background(), "qa@example.test")
 	require.Error(t, err)
 	assert.Less(t, time.Since(started), 3*time.Second)
+}
+
+// Reacher's default for consumer Microsoft and Yahoo mailboxes is a browser on the provider's
+// password-reset page. No request may leave without forbidding it, whoever the address is with.
+func TestCheckRequest_AlwaysForbidsTheBrowserMethods(t *testing.T) {
+	for _, email := range []string{"a@hotmail.com", "a@outlook.com", "a@yahoo.com", "a@btinternet.com", "a@example.test", ""} {
+		body, err := json.Marshal(newCheckRequest(email))
+		require.NoError(t, err)
+		var sent map[string]string
+		require.NoError(t, json.Unmarshal(body, &sent))
+		assert.Equal(t, map[string]string{"to_email": email, "hotmailb2c_verif_method": "Smtp", "yahoo_verif_method": "Smtp"}, sent)
+	}
+}
+
+func TestParseResult_RefusesAnAnswerFoundWithABrowser(t *testing.T) {
+	reply := func(method string) []byte {
+		return []byte(`{"is_reachable":"safe","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":true},"debug":{"smtp":{"verif_method":{"type":"` + method + `"}}}}`)
+	}
+	for _, method := range []string{"Headless", "Api", "SomethingNew"} {
+		_, err := ParseResult(reply(method))
+		assert.ErrorIs(t, err, ErrBrowserMethod, method)
+	}
+	result, err := ParseResult(reply("Smtp"))
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeSafe, result.Outcome)
 }
