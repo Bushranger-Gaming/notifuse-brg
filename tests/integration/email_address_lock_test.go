@@ -134,8 +134,32 @@ func TestEmailAddressWriters_NeverDeadlockOnReversedAddresses(t *testing.T) {
 		}
 	})
 
+	t.Run("a bounce batch and MarkEmailsAsBounced and a suppress, all three over the same addresses in different orders", func(t *testing.T) {
+		contacts := e.factory.ContactRepository()
+		for iteration := 0; iteration < iterations; iteration++ {
+			emails, first, _, reversedEmails := fresh()
+			at := time.Now().UTC()
+			// A third order: the middle out.
+			shuffled := append(append([]string{}, emails[addresses/2:]...), emails[:addresses/2]...)
+			err := race(map[string]func() error{
+				"bounce batch, forward": func() error {
+					return messages.SetStatusesIfNotSet(ctx, e.ws.ID, updates(first, forward, at))
+				},
+				"MarkEmailsAsBounced, reversed": func() error {
+					return contacts.MarkEmailsAsBounced(ctx, e.ws.ID, reversedEmails, at)
+				},
+				"suppress, shuffled": func() error {
+					_, err := lists.SuppressEmails(ctx, e.ws.ID, shuffled, domain.ContactListStatusBounced,
+						domain.SuppressionMeta{Source: "message_history", SeenAt: at})
+					return err
+				},
+			})
+			require.NoError(t, err, "iteration %d (a deadlock between writers of the same addresses?)", iteration)
+		}
+	})
+
 	// Whatever the interleaving, every address ended remembered, once.
 	var remembered int
 	require.NoError(t, e.db.QueryRow(`SELECT count(*) FROM email_suppressions WHERE email LIKE 'lock-%-%'`).Scan(&remembered))
-	assert.Equal(t, 2*iterations*addresses, remembered)
+	assert.Equal(t, 3*iterations*addresses, remembered)
 }

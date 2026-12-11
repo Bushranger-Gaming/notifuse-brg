@@ -292,6 +292,16 @@ func (tdf *TestDataFactory) MessageHistoryRepository() domain.MessageHistoryRepo
 	return tdf.messageHistoryRepo
 }
 
+// ContactRepository is the contact repository the app under test uses.
+func (tdf *TestDataFactory) ContactRepository() domain.ContactRepository {
+	return tdf.contactRepo
+}
+
+// WorkspaceRepository is the workspace repository the app under test uses.
+func (tdf *TestDataFactory) WorkspaceRepository() domain.WorkspaceRepository {
+	return tdf.workspaceRepo
+}
+
 // ContactListRepository is the contact list repository the app under test uses.
 func (tdf *TestDataFactory) ContactListRepository() domain.ContactListRepository {
 	return tdf.contactListRepo

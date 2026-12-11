@@ -21,7 +21,7 @@ import (
 // those rejections and retries from another sender, but the status it could not stop made the
 // retry the only email the player would ever get.
 //
-// From 53 the writer says. The ingest classifies the reason it is storing (ClassifyBounce, the
+// From 53 the writer says. The ingest classifies the reason it is storing (domain.ClassifyBounceEvent, the
 // one home of the classes) and sets the transaction-local setting notifuse.bounce_suppresses to
 // 'off' for a bounce that does not suppress; the function then changes no list status and
 // writes no email_suppressions row. 'on', an absent setting and an empty one — every other

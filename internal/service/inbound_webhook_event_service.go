@@ -353,7 +353,33 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 		return fmt.Errorf("failed to store inbound webhook events: %w", err)
 	}
 
-	return s.applyStoredEvents(ctx, workspaceID, events, integration.EmailProvider.Kind, true)
+	return s.applyStoredEvents(ctx, workspaceID, events, integration.EmailProvider.Kind, softBounceEscalationOf(workspace))
+}
+
+// softBounceEscalation is how many consecutive soft bounces turn into a bounce, and over how
+// many days they are counted.
+type softBounceEscalation struct {
+	// Threshold is the count that escalates: a recipient with this many countable soft bounces
+	// since its last delivery is treated as bounced.
+	Threshold int
+	// WindowDays, when positive, counts only the soft bounces of the last that many days.
+	WindowDays int
+}
+
+// softBounceEscalationOf reads the workspace's sending rule for soft bounces, the one the
+// Sending rules page edits (soft_bounce_rule). A workspace whose owners never saved the rules
+// keeps what this code always did: five consecutive soft bounces since the last delivery, with
+// no window. A workspace that saved them gets its own count and window; a rule that is switched
+// off escalates nothing (nil: the bounces are recorded only).
+func softBounceEscalationOf(workspace *domain.Workspace) *softBounceEscalation {
+	if workspace == nil || workspace.Settings.SendingRules == nil {
+		return &softBounceEscalation{Threshold: domain.DefaultSoftBounceThreshold}
+	}
+	rule := workspace.Settings.SendingRules.SoftBounceRule
+	if !rule.Enabled || rule.Count < 1 {
+		return nil
+	}
+	return &softBounceEscalation{Threshold: rule.Count, WindowDays: rule.WindowDays}
 }
 
 // applyStoredEvents takes events already stored in inbound_webhook_events and applies
@@ -361,13 +387,13 @@ func (s *InboundWebhookEventService) ProcessWebhook(ctx context.Context, workspa
 // complaint statuses, and provider-reported unsubscribes. Both delivery paths end
 // here — the built-in provider webhooks and the ingested delivery events of the sync
 // job — so an event takes the same effects whichever way it arrived. providerKind
-// drives ClassifyBounce for the stored bounce strings. countSoftBounces decides
-// whether soft bounces also run the consecutive-soft-bounce threshold: the
-// built-in providers' webhooks count (a provider retry schedule is the only
-// soft-bounce policy those sends have), while the ingest path records them only —
-// the sync job that reports them runs its own soft-bounce rule and must not have
-// this one fire under it.
-func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, workspaceID string, events []*domain.InboundWebhookEvent, providerKind domain.EmailProviderKind, countSoftBounces bool) error {
+// drives ClassifyBounceEvent for the stored bounce strings. softBounce decides
+// whether soft bounces also run the consecutive-soft-bounce threshold, and with which
+// numbers: the built-in providers' webhooks count (a provider retry schedule is the
+// only soft-bounce policy those sends have), by the workspace's own sending rule, while
+// the ingest path passes nil and records them only — the sync job that reports them
+// runs its own soft-bounce rule and must not have this one fire under it.
+func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, workspaceID string, events []*domain.InboundWebhookEvent, providerKind domain.EmailProviderKind, softBounce *softBounceEscalation) error {
 	updates := []domain.MessageEventUpdate{}
 	var hardEmails []string
 	var softCountEmails []string
@@ -385,32 +411,29 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 			}
 
 		case domain.EmailEventBounce:
-			class := domain.ClassifyBounce(domain.BounceInput{
+			// One classifier, one call: how permanent the bounce is (the provider's own
+			// fields) and whose fault its stored reason reads as (the domain's bounce
+			// reason classes, the same ones the flow's delay reads later).
+			verdict := domain.ClassifyBounceEvent(domain.BounceInput{
 				Provider:   providerKind,
 				Type:       event.BounceType,
 				Subtype:    event.BounceCategory,
 				Diagnostic: event.BounceDiagnostic,
 			})
-			switch class {
+			switch verdict.Classification {
 			case domain.BounceClassificationHard:
 				suppress := true
 				if event.MessageID != nil && *event.MessageID != "" {
-					reason := fmt.Sprintf("%s %s %s", event.BounceType, event.BounceCategory, event.BounceDiagnostic)
-					// Cut at a character: half of one is not UTF-8, which
-					// PostgreSQL refuses, and that fails the whole batch update.
-					reason = domain.TruncateUTF8(reason, 255)
-					// The reason the message now stores is the one the flow's
-					// classifier reads (this service's own ClassifyBounce, not the
-					// domain's provider-shape one above), and its class says whether
-					// the bounce suppresses: a bounce that followed the sender or the
-					// mail's content — not the mailbox — does not. The message is still
-					// marked bounced, so the delay behind its step judges it and answers
-					// with the retry; the update tells the database's status function
-					// (BounceSuppresses) whether to bounce the message's own list and
-					// remember the address, and the contact-wide MarkEmailsAsBounced
-					// below is skipped.
-					_, behaviour := ClassifyBounce(reason)
-					bounceSuppresses := behaviour.Suppress
+					// The reason the message now stores is the one the flow's delay
+					// classifies later, and its class says whether the bounce suppresses:
+					// a bounce that followed the sender or the mail's content — not the
+					// mailbox — does not. The message is still marked bounced, so the
+					// delay behind its step judges it and answers with the retry; the
+					// update tells the database's status function (BounceSuppresses)
+					// whether to bounce the message's own list and remember the address,
+					// and the contact-wide MarkEmailsAsBounced below is skipped.
+					reason := verdict.Reason
+					bounceSuppresses := verdict.Behaviour.Suppress
 					updates = append(updates, domain.MessageEventUpdate{
 						ID:               *event.MessageID,
 						Event:            domain.MessageEventBounced,
@@ -466,9 +489,9 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 		return fmt.Errorf("failed to update message status: %w", err)
 	}
 
-	if countSoftBounces && len(softCountEmails) > 0 {
-		threshold := domain.DefaultSoftBounceThreshold
-		counts, err := s.repo.CountConsecutiveSoftBounces(ctx, workspaceID, softCountEmails)
+	if softBounce != nil && len(softCountEmails) > 0 {
+		threshold := softBounce.Threshold
+		counts, err := s.repo.CountConsecutiveSoftBounces(ctx, workspaceID, softCountEmails, softBounce.WindowDays)
 		if err != nil {
 			// codecov:ignore:start
 			tracing.MarkSpanError(ctx, err)

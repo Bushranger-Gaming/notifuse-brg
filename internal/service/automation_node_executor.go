@@ -418,7 +418,7 @@ func queuedFor(messageID string, queued []*domain.EmailQueueEntry) bool {
 
 // senderRejectDecision answers the bounce of the journey's newest email at the
 // moment the delay is due to advance, reading each class's behaviour from
-// ClassifyBounce rather than its name. handled says the delay did not advance
+// domain.ClassifyBounceReason rather than its name. handled says the delay did not advance
 // and the returned result is the journey's next step; a class whose behaviour
 // retries gets that answer — the content class too, which never holds: once its
 // one retry is spent (or there is no pool, or the step that sent the email
@@ -460,7 +460,7 @@ func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, new
 	if newest.StatusInfo != nil {
 		reason = *newest.StatusInfo
 	}
-	class, behaviour := ClassifyBounce(reason)
+	class, behaviour := domain.ClassifyBounceReason(reason)
 	if !behaviour.Retry {
 		return nil, nil, false
 	}

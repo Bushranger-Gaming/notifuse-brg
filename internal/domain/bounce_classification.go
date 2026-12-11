@@ -37,7 +37,6 @@
 package domain
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -70,23 +69,6 @@ type BounceInput struct {
 	Type       string
 	Subtype    string
 	Diagnostic string
-}
-
-// retryExhaustedRe matches the SMTP enhanced status code SES emits after it
-// has retried for 840 minutes and given up.
-var retryExhaustedRe = regexp.MustCompile(`\b4\.4\.7\b`)
-
-// isRetryExhaustedDiagnostic reports whether the SMTP diagnostic indicates
-// SES retry exhaustion (effectively undeliverable).
-func isRetryExhaustedDiagnostic(diagnostic string) bool {
-	if diagnostic == "" {
-		return false
-	}
-	lower := strings.ToLower(diagnostic)
-	if strings.Contains(lower, "message expired") {
-		return true
-	}
-	return retryExhaustedRe.MatchString(lower)
 }
 
 // ClassifyBounce decides how a bounce event should affect downstream state.
