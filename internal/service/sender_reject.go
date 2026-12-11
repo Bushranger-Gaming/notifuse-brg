@@ -140,9 +140,13 @@ var (
 	policyWordPattern        = regexp.MustCompile(`(?i)\bpolicy\b`)
 	mailboxUnavailablePhrase = regexp.MustCompile(`(?i)\bmailbox unavailable\b`)
 	// senderAddressRejectedPhrase is Postfix's "Sender address rejected: Domain
-	// not found": the SENDER's address is what was refused, so it must not count
-	// as the bare recipient phrase "address rejected".
-	senderAddressRejectedPhrase = regexp.MustCompile(`(?i)\bsender address rejected\b`)
+	// not found" with the clause that explains it ("... : User unknown in virtual
+	// mailbox table" is about the sender's address too): the SENDER's address is
+	// what was refused, so none of it counts as a recipient phrase, the bare
+	// "address rejected" included. The clause ends at a sentence or ";" so a
+	// recipient failure the same line also names ("...; Recipient address
+	// rejected: User unknown") is still read, and so is a recipient code.
+	senderAddressRejectedPhrase = regexp.MustCompile(`(?i)\bsender address rejected\b[^.;\n]*`)
 )
 
 // authFooterPattern finds the authentication results many MTAs append to every
@@ -163,6 +167,18 @@ var authFooterPattern = regexp.MustCompile(`(?i)\b(?:dmarc|spf|dkim|arc|policy|c
 // only messages with bounced_at set, so this is what ClassifyBounce answers to
 // the delivery-event code for a deferral that is still only a deferral.
 var deferralOnlyPattern = regexp.MustCompile(`(?i)^err_will_retry\b`)
+
+// dnsblNames is the set of block-list names a sender-side line may name: the
+// public DNSBL brands and zones (SpamCop, Spamhaus and its zen/SBL/XBL/PBL/DBL
+// zones, Barracuda, SORBS, UCEPROTECT, PSBL, Invaluement, CBL/abuseat, SpamRats,
+// Mailspike, the generic dnsbl/rbl) and a generic "block list"/"black list". A
+// name alone is not read as a rejection of the sender: the stems below pair it
+// with a listing verb or with a literal IP.
+const dnsblNames = `(?:spamcop|spamhaus|zen|sbl|xbl|pbl|dbl|cbl|barracuda(?:central)?|sorbs|uceprotect|psbl|invaluement|abuseat|spamrats|mailspike|dnsbl|rbl|(?:black|block)(?:ing)?\s?list)`
+
+// ipLiteral is a literal IPv4 address (as it is written in a bounce, bare or in
+// brackets) or the redacted <ip> the sampled texts carry.
+const ipLiteral = `(?:\[?\d{1,3}(?:\.\d{1,3}){3}\]?|<ip>)`
 
 // senderRejectionPatterns is the one list of sender-side rejection signatures:
 // each entry is matched against a bounced message's status_info (as the delivery
@@ -217,13 +233,35 @@ var senderRejectionPatterns = []senderRejectionPattern{
 			`|\byour\s+(?:\w+\s+)?(?:ip|host|server|network|domain)\b(?:\s+\S+){0,3}?\s+(?:(?:is|are|was|has been)\s+)?(?:listed|blocked|banned)\b` +
 			`|\b(?:ip|host|network)\b(?:\s+\S+){0,3}?\s+(?:(?:is|are|was|has been)\s+)?(?:listed|blocked|banned)\b` +
 			`|\b(?:sender|sending|client|source|your|their|ip|host|network|domain|server)\b(?:\s+\S+){0,6}?\s+(?:on|in|by)\s+(?:our|the|a|their|my)\s+(?:block|black)\s?list\b` +
-			`|\bbanned sending ip\b`),
+			`|\bbanned sending ip\b` +
+			// A listing verb, a preposition and a named list: "listed in
+			// zen.spamhaus.org", "listed on the SpamCop Blocking List", "blocked using
+			// Barracuda Reputation", "blocked using dnsbl.sorbs.net", "listed at
+			// bl.spamcop.net". The list has to be named (or be a block/black list), so
+			// "blocked by a policy of the recipient's server" and "blocked by the
+			// recipient's block list" do not match.
+			`|\b(?:listed|blocked|blacklisted|blocklisted|banned|rejected|flagged)\b(?:\s+\S+){0,4}?\s+(?:in|on|at|by|using|via|with)\s+(?:the\s+|a\s+)?(?:[a-z0-9-]+\.)*` + dnsblNames + `\b` +
+			// A literal IP that is listed, blocked or banned, or is "in a black list":
+			// "192.0.2.1 is listed on the SpamCop Blocking List", "rejected because
+			// 192.0.2.1 is in a black list at dnsbl.sorbs.net". An IP, never a
+			// hostname: "user@example.com is blocked" is a mailbox.
+			`|` + ipLiteral + `(?:\s+\S+){0,3}?\s+(?:is|are|was|were|has been|have been)\s+(?:listed|blocked|blacklisted|blocklisted|banned|in\s+(?:a|the|our)\s+(?:black|block)\s?list)\b` +
+			// A literal IP and a named list within a short stretch of each other, in
+			// either order: "Blocked - see https://psbl.org/listing?ip=192.0.2.1",
+			// "mail from 192.0.2.1 refused, found in CBL (cbl.abuseat.org)".
+			`|` + ipLiteral + `.{0,80}?\b` + dnsblNames + `\b|\b` + dnsblNames + `\b.{0,80}?` + ipLiteral),
 	},
 	{
-		// iCloud: "550 4.1.8 <sender> sender rejected / domain of sender address
-		// does not resolve" — the sender's domain, not the mailbox.
+		// The sender's address or domain was refused, not the mailbox: iCloud's
+		// "550 4.1.8 <sender> sender rejected / domain of sender address does not
+		// resolve", the enhanced codes 5.1.7 (bad sender mailbox address syntax) and
+		// 5.1.8 (bad sender system address) in either 4.x.x or 5.x.x form, and
+		// Postfix's "Sender address rejected: Domain not found / not owned by user /
+		// User unknown in ...". A recipient failure named on the same line still
+		// wins (the recipient-side look runs first, on the text without the sender
+		// address clause).
 		name:    "sender_domain_unresolvable",
-		pattern: regexp.MustCompile(`\b4\.1\.8\b`),
+		pattern: regexp.MustCompile(`(?i)\b[45]\.1\.[78]\b|\bsender address rejected\b`),
 	},
 }
 

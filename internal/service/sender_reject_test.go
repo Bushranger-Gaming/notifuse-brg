@@ -179,9 +179,8 @@ func TestClassifyBounceReason_HostileFooters(t *testing.T) {
 		{"hardbounce smtp 550 Delivery failed. Authentication-Results: spf=pass; dkim=pass; dmarc=pass (p=none sp=none dis=none)", "unknown"},
 		{"hardbounce smtp 550 Your message to <<addr>> was blocked by a policy of the recipient's server", "unknown"},
 		{"hardbounce smtp 550 Mail refused: see our blocklist policy page for how we treat unknown senders' content", "unknown"},
-		// Postfix's "Sender address rejected" is about the sender: it is not the
-		// recipient phrase "address rejected", so it is not suppressed as one.
-		{"hardbounce smtp 550 5.7.1 <promo@sender.example>: Sender address rejected: Domain not found", "unknown"},
+		// (Postfix's "Sender address rejected" used to sit here as unknown; since
+		// round 8a it is a sender-side rejection — see TestSenderSideForms_*.)
 	}
 	for _, tt := range tests {
 		t.Run(tt.reason, func(t *testing.T) {
@@ -190,6 +189,97 @@ func TestClassifyBounceReason_HostileFooters(t *testing.T) {
 			assert.True(t, behaviour.Suppress, "a dead address stays suppressed")
 			assert.False(t, behaviour.Retry, "a recipient-side bounce is not worth a retry")
 			assert.Empty(t, matchSenderRejection(tt.reason))
+		})
+	}
+}
+
+// TestSenderSideForms_RetryNoSuppress pins round 8a: the wordings of a rejection
+// of the SENDER that the narrowed round-7 stems missed, which fell through to
+// unknown and suppressed a valid player. Each is a sender-side class — not
+// suppressed, worth one retry from another sender, never an advance on its own
+// (so a second rejection holds the journey) — and matchSenderRejection names it.
+func TestSenderSideForms_RetryNoSuppress(t *testing.T) {
+	tests := []struct {
+		reason string
+		class  string
+	}{
+		// The sender's address or domain: Postfix, and the enhanced codes 5.1.7 /
+		// 5.1.8 in 4.x.x and 5.x.x form.
+		{"hardbounce smtp 450 4.1.8 <promo@sender.example>: Sender address rejected: Domain not found", "sender_domain_unresolvable"},
+		{"hardbounce smtp 550 <promo@sender.example>: Sender address rejected: Domain not found", "sender_domain_unresolvable"},
+		{"hardbounce smtp 553 5.7.1 <promo@sender.example>: Sender address rejected: not owned by user bounce@sender.example", "sender_domain_unresolvable"},
+		{"hardbounce smtp 550 5.1.8 Bad sender's system address", "sender_domain_unresolvable"},
+		{"hardbounce smtp 553 5.1.7 Bad sender's mailbox address syntax", "sender_domain_unresolvable"},
+		{"hardbounce smtp 451 4.1.7 Bad sender's mailbox address syntax", "sender_domain_unresolvable"},
+		// "User unknown" after "Sender address rejected:" is about the sender's
+		// address (reject_unlisted_sender), not the recipient's.
+		{"hardbounce smtp 550 <promo@sender.example>: Sender address rejected: User unknown in virtual mailbox table", "sender_domain_unresolvable"},
+		// Block lists, as the big ones word them.
+		{"hardbounce smtp 554 5.7.1 Service unavailable; Client host [192.0.2.1] blocked using bl.spamcop.net; Blocked - see https://www.spamcop.net/bl.shtml?192.0.2.1", "sender_blocklisted"},
+		{"hardbounce smtp 550 5.7.1 192.0.2.1 is listed on the SpamCop Blocking List", "sender_blocklisted"},
+		{"hardbounce smtp 554 5.7.1 Service unavailable; 192.0.2.1 listed in zen.spamhaus.org", "sender_blocklisted"},
+		{"hardbounce smtp 554 5.7.1 Service unavailable; Client host [192.0.2.1] blocked using Barracuda Reputation; http://www.barracudanetworks.com/reputation/?pr=1&ip=192.0.2.1", "sender_blocklisted"},
+		{"hardbounce smtp 554 5.7.1 Service unavailable; Client host [192.0.2.1] blocked using dnsbl.sorbs.net; Currently Sending Spam See: http://www.sorbs.net/lookup.shtml?192.0.2.1", "sender_blocklisted"},
+		{"hardbounce smtp 550 rejected because 192.0.2.1 is in a black list at dnsbl.sorbs.net", "sender_blocklisted"},
+		{"hardbounce smtp 550 rejected because 192.0.2.1 is in a block list at b.barracudacentral.org", "sender_blocklisted"},
+		{"hardbounce smtp 554 5.7.1 IP 192.0.2.1 is listed on UCEPROTECT-Level-1 (https://www.uceprotect.net)", "sender_blocklisted"},
+		{"hardbounce smtp 550 Blocked - see https://psbl.org/listing?ip=192.0.2.1", "sender_blocklisted"},
+		{"hardbounce smtp 550 5.7.1 Mail from 192.0.2.1 refused: found in CBL (cbl.abuseat.org)", "sender_blocklisted"},
+		{"hardbounce smtp 550 5.7.1 sender mail.sender.example listed at bl.spamcop.net", "sender_blocklisted"},
+		{"hardbounce smtp 550 5.7.1 <ip> is listed on the Invaluement list", "sender_blocklisted"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.reason, func(t *testing.T) {
+			class, behaviour := ClassifyBounce(tt.reason)
+			assert.Equal(t, tt.class, class)
+			assert.False(t, behaviour.Suppress, "a refusal of the sender never suppresses the player")
+			assert.True(t, behaviour.Retry, "one retry from another sender")
+			assert.False(t, behaviour.Advance, "and a hold after it, not an advance")
+			assert.Equal(t, tt.class, matchSenderRejection(tt.reason))
+		})
+	}
+}
+
+// TestSenderSideForms_RecipientPrecedenceStillWins: a line that names a sender-side
+// wording AND a recipient failure is the recipient's: the player's address is
+// dead whatever else the line says.
+func TestSenderSideForms_RecipientPrecedenceStillWins(t *testing.T) {
+	reasons := []string{
+		"hardbounce smtp 550 5.1.1 <rcpt@example.com>: Recipient address rejected: User unknown in virtual mailbox table",
+		"hardbounce smtp 550 5.1.1 user unknown; Sender address rejected: Domain not found",
+		"hardbounce smtp 550 Sender address rejected: Domain not found; Recipient address rejected: User unknown in virtual mailbox table",
+		"hardbounce smtp 550 5.1.8 Bad sender's system address; recipient unknown",
+		"hardbounce smtp 550 5.1.1 no such user; client host [192.0.2.1] blocked using bl.spamcop.net",
+		"hardbounce smtp 552 5.2.2 mailbox over quota; 192.0.2.1 is listed on the SpamCop Blocking List",
+	}
+	for _, reason := range reasons {
+		t.Run(reason, func(t *testing.T) {
+			class, behaviour := ClassifyBounce(reason)
+			assert.Equal(t, "recipient_side", class)
+			assert.True(t, behaviour.Suppress)
+			assert.Empty(t, matchSenderRejection(reason))
+		})
+	}
+}
+
+// TestSenderSideForms_NoFalsePositives: the wider stems still need a listing verb
+// with a named list, or a literal IP: a mailbox "is blocked", a recipient's own
+// block list, a bare list name in a footer are not a refusal of the sender.
+func TestSenderSideForms_NoFalsePositives(t *testing.T) {
+	reasons := []string{
+		"hardbounce smtp 550 user@example.com is blocked",
+		"hardbounce smtp 550 message blocked by the recipient's block list",
+		"hardbounce smtp 550 Your message to <<addr>> was blocked by a policy of the recipient's server",
+		"hardbounce smtp 550 Mail refused: see our blocklist policy page for how we treat unknown senders' content",
+		"hardbounce smtp 550 Delivery failed. We use Barracuda and SpamCop for our own filtering",
+		"hardbounce smtp 550 Delivery failed (relay 192.0.2.9 accepted the message earlier today)",
+	}
+	for _, reason := range reasons {
+		t.Run(reason, func(t *testing.T) {
+			class, behaviour := ClassifyBounce(reason)
+			assert.Equal(t, "unknown", class)
+			assert.True(t, behaviour.Suppress, "not a sender-side wording: suppressed as before")
+			assert.Empty(t, matchSenderRejection(reason))
 		})
 	}
 }

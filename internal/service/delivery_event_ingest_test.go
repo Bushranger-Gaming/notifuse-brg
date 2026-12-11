@@ -432,6 +432,10 @@ func TestIngestDeliveryEvents_RejectionThatFollowsTheSenderDoesNotSuppress(t *te
 		"err_spam_rejected: 550 5.7.1 [192.0.2.13 12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked",
 		"err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy. Please visit <url>",
 		"550 5.7.26 Unauthenticated email from domain example.com: rejected by the recipient domain's DMARC policy",
+		// Round 8a: a refusal of the sender's address, and a block list as SpamCop
+		// words it.
+		"550 5.1.8 <promo@sender.example>: Sender address rejected: Domain not found",
+		"554 5.7.1 Service unavailable; Client host [192.0.2.1] blocked using bl.spamcop.net",
 	}
 	for _, reason := range reasons {
 		t.Run(reason, func(t *testing.T) {
