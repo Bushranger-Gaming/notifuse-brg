@@ -489,7 +489,9 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 // for each message, which is all the pool pick asks. A domain that sent nothing is absent from the
 // answer. The sent_at index carries the range, and the database counts what it filters, so what
 // comes back is as many numbers as there are domains asked about, never as many rows as the caps
-// let through in a day.
+// let through in a day. The OFFSET 0 keeps the From domain, a regular expression over the stored
+// address, to one evaluation per message of the window: without it the planner folds the inner
+// select into the outer one and evaluates the expression again for the filter and the grouping.
 func (r *SenderDomainRepository) SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error) {
 	counts := make(map[string]int, len(domains))
 	if len(domains) == 0 {
@@ -512,6 +514,7 @@ func (r *SenderDomainRepository) SendCountsSince(ctx context.Context, workspaceI
 			WHERE sent_at >= $1
 				AND channel = 'email'
 				AND (broadcast_id IS NOT NULL OR automation_id IS NOT NULL)
+			OFFSET 0
 		) sends
 		WHERE sender_domain = ANY($2)
 		GROUP BY sender_domain
