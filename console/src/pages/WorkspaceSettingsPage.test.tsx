@@ -26,6 +26,7 @@ vi.mock('../components/settings/GeneralSettings', () => ({ GeneralSettings: () =
 vi.mock('../components/settings/SMTPBridgeSettings', () => ({ SMTPBridgeSettings: () => <div data-testid="section-smtp-bridge" /> }))
 vi.mock('../components/settings/Integrations', () => ({ Integrations: () => <div data-testid="section-integrations" /> }))
 vi.mock('../components/settings/SendingRulesSettings', () => ({ SendingRulesSettings: () => <div data-testid="section-sending-rules" /> }))
+vi.mock('../components/settings/SenderDomainsSettings', () => ({ SenderDomainsSettings: () => <div data-testid="section-sender-domains" /> }))
 vi.mock('../components/settings/CustomFieldsConfiguration', () => ({ CustomFieldsConfiguration: () => <div data-testid="section-custom-fields" /> }))
 vi.mock('../components/settings/BlogSettings', () => ({ BlogSettings: () => <div data-testid="section-blog" /> }))
 vi.mock('../components/settings/WebAnalyticsSettings', () => ({ WebAnalyticsSettings: () => <div data-testid="section-web-analytics" /> }))
@@ -74,6 +75,14 @@ describe('WorkspaceSettingsPage', () => {
   afterEach(() => setViewportNarrow(false))
 
   describe('at desktop width', () => {
+    it('lists Sender domains in the menu and opens its page', async () => {
+      currentSection = 'sender-domains'
+      render(<WorkspaceSettingsPage />)
+
+      expect(await screen.findByTestId('section-sender-domains')).toBeInTheDocument()
+      expect(menuLabels()).toContain('Sender domains')
+    })
+
     it('shows the Settings menu beside the section, with no menu button', async () => {
       render(<WorkspaceSettingsPage />)
 
