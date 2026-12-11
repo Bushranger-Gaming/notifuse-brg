@@ -93,25 +93,30 @@ var popularSet = func() map[string]struct{} {
 // "" when it is not a typo: a popular domain is never one, nor a real domain on notTypos.
 // The reviewed map decides first; the Damerau-Levenshtein distance-1 match against the
 // popular list catches the slips the map lacks.
-func suggestDomain(domain string) string {
+//
+// reviewed says which of the two answered. A reviewed misspelling (gmial.com) is a typo whatever
+// DNS says. A distance-1 match alone is only a hint: a real domain can be one edit from a popular
+// one (cloud.com is icloud.com minus a letter, and a company's), so the caller rejects it only
+// when DNS says the domain cannot receive mail.
+func suggestDomain(domain string) (fixed string, reviewed bool) {
 	if _, ok := popularSet[domain]; ok {
-		return ""
+		return "", false
 	}
 	if fixed, ok := typoDomains[domain]; ok {
-		return fixed
+		return fixed, true
 	}
 	if _, ok := notTypos[domain]; ok {
-		return ""
+		return "", false
 	}
 	for _, candidate := range popularDomains {
 		if !fuzzyEligible(candidate) {
 			continue
 		}
 		if withinOneEdit(domain, candidate) {
-			return candidate
+			return candidate, false
 		}
 	}
-	return ""
+	return "", false
 }
 
 func fuzzyEligible(candidate string) bool {

@@ -245,8 +245,17 @@ func TestTypos(t *testing.T) {
 		"optusnet.com.a": "optusnet.com.au",
 	}
 	for typo, want := range fixes {
-		assert.Equal(t, want, suggestDomain(typo), typo)
+		got, _ := suggestDomain(typo)
+		assert.Equal(t, want, got, typo)
 	}
+
+	// Only a reviewed misspelling is a typo whatever DNS says: a distance-1 match alone is a hint.
+	reviewed, isReviewed := suggestDomain("gmial.com")
+	assert.Equal(t, "gmail.com", reviewed)
+	assert.True(t, isReviewed)
+	fuzzy, isReviewed := suggestDomain("gmaiil.com")
+	assert.Equal(t, "gmail.com", fuzzy)
+	assert.False(t, isReviewed, "a distance-1 match is not reviewed")
 
 	notTypo := []string{
 		"gmail.com", "hotmail.com.au", "yahoo.co.uk", // popular
@@ -256,8 +265,96 @@ func TestTypos(t *testing.T) {
 		"yahoo.com.ar", "hotmail.com.ar", "outlook.com.ar", // one letter from the .au ones, and real
 	}
 	for _, domain := range notTypo {
-		assert.Empty(t, suggestDomain(domain), domain)
+		got, _ := suggestDomain(domain)
+		assert.Empty(t, got, domain)
 	}
+}
+
+// A distance-1 match against the popular domains is only a hint: a real domain can sit one edit
+// from a popular one (cloud.com is icloud.com minus a letter). It is a typo only when DNS says the
+// domain cannot receive mail; a reviewed misspelling is a typo without asking.
+func TestCheck_AFuzzyTypoIsRejectedOnlyWhenTheDomainCannotReceiveMail(t *testing.T) {
+	ctx := context.Background()
+	r := newFakeResolver()
+	r.mailable("cloud.com") // one deletion from icloud.com, and a real company
+	r.hosts["gmaill.co.nz"] = resolverAnswer[[]string]{value: []string{"192.0.2.7"}}
+	r.mx["gmail.cpm"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
+	r.mx["hotmial.co.uk"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
+	r.mx["gmaiil.com"] = resolverAnswer[[]*net.MX]{err: errTimeout}
+	r.mx["gmaiil.net"] = resolverAnswer[[]*net.MX]{err: errServfail}
+	r.mx["outlook.com.ay"] = resolverAnswer[[]*net.MX]{value: []*net.MX{{Host: ".", Pref: 0}}} // a null MX
+	c := New(r)
+
+	t.Run("a real domain one edit from a popular one is not a typo", func(t *testing.T) {
+		got := c.Check(ctx, "jane@cloud.com", Known{})
+
+		assert.Equal(t, StatusRisky, got.Status, "it has a mail server: a normal address")
+		assert.Equal(t, ReasonMailboxUnknown, got.ReasonCode)
+		assert.Empty(t, got.Suggestion)
+		assert.Equal(t, 1, r.calls("cloud.com"), "the domain was asked about")
+	})
+
+	t.Run("a domain with only an address record is real too", func(t *testing.T) {
+		got := c.Check(ctx, "jane@gmaill.co.nz", Known{})
+
+		assert.NotEqual(t, ReasonTypoDomain, got.ReasonCode)
+		assert.Equal(t, StatusRisky, got.Status)
+	})
+
+	t.Run("a reviewed misspelling is a typo without asking DNS", func(t *testing.T) {
+		got := c.Check(ctx, "Sam@Gmial.com", Known{})
+
+		assert.Equal(t, StatusInvalid, got.Status)
+		assert.Equal(t, ReasonTypoDomain, got.ReasonCode)
+		assert.Equal(t, "sam@gmail.com", got.Suggestion)
+		assert.Zero(t, r.calls("gmial.com"), "no lookup: the map decided")
+	})
+
+	t.Run("a near miss that does not exist is a typo, with the suggestion", func(t *testing.T) {
+		for domain, fixed := range map[string]string{"gmail.cpm": "gmail.com", "hotmial.co.uk": "hotmail.co.uk"} {
+			got := c.Check(ctx, "sam@"+domain, Known{})
+
+			assert.Equal(t, StatusInvalid, got.Status, domain)
+			assert.Equal(t, ReasonTypoDomain, got.ReasonCode, domain)
+			assert.Equal(t, "sam@"+fixed, got.Suggestion, domain)
+			assert.NotEmpty(t, got.Reason)
+			assert.Equal(t, 1, r.calls(domain), "DNS decided")
+		}
+	})
+
+	t.Run("a near miss with a null MX is a typo too", func(t *testing.T) {
+		got := c.Check(ctx, "sam@outlook.com.ay", Known{})
+
+		assert.Equal(t, ReasonTypoDomain, got.ReasonCode)
+		assert.Equal(t, "sam@outlook.com.au", got.Suggestion)
+	})
+
+	t.Run("a near miss DNS cannot answer for is not rejected", func(t *testing.T) {
+		for _, domain := range []string{"gmaiil.com", "gmaiil.net"} {
+			got := c.Check(ctx, "sam@"+domain, Known{})
+
+			assert.Equal(t, StatusRisky, got.Status, domain)
+			assert.Equal(t, ReasonDNSUnavailable, got.ReasonCode, domain)
+			assert.Empty(t, got.Suggestion, domain)
+		}
+	})
+
+	t.Run("a near miss is not rejected when the DNS rules are off", func(t *testing.T) {
+		got := NewWithoutDNS().Check(ctx, "sam@gmail.cpm", Known{})
+
+		assert.Equal(t, StatusRisky, got.Status)
+		assert.Equal(t, ReasonMailboxUnknown, got.ReasonCode)
+		assert.Equal(t, StatusInvalid, NewWithoutDNS().Check(ctx, "sam@gmial.com", Known{}).Status, "a reviewed misspelling still is")
+	})
+
+	t.Run("a batch decides each near miss by its own domain", func(t *testing.T) {
+		got := c.CheckBatch(ctx, []string{"a@cloud.com", "b@gmail.cpm", "c@gmial.com"}, Known{})
+
+		assert.Equal(t, ReasonMailboxUnknown, got[0].ReasonCode)
+		assert.Equal(t, ReasonTypoDomain, got[1].ReasonCode)
+		assert.Equal(t, "b@gmail.com", got[1].Suggestion)
+		assert.Equal(t, ReasonTypoDomain, got[2].ReasonCode)
+	})
 }
 
 func TestWithinOneEdit(t *testing.T) {

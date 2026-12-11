@@ -71,6 +71,9 @@ func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) 
 		index  int
 		local  string
 		domain string
+		// fuzzy is the popular domain a distance-1 match found (never a reviewed misspelling,
+		// which is decided before DNS): it is a typo only when DNS says the domain cannot receive mail.
+		fuzzy string
 	}
 	var queue []pending
 	domains := make(map[string]struct{})
@@ -101,7 +104,8 @@ func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) 
 			results[i].Source = SourceDeliveryHistory
 			continue
 		}
-		if fixed := suggestDomain(domain); fixed != "" {
+		fixed, reviewed := suggestDomain(domain)
+		if fixed != "" && reviewed {
 			results[i].decide(StatusInvalid, ReasonTypoDomain,
 				fmt.Sprintf("The domain %s looks like a typo of %s", domain, fixed), local+"@"+fixed)
 			continue
@@ -111,7 +115,7 @@ func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) 
 				fmt.Sprintf("The domain %s is a disposable email service", domain), "")
 			continue
 		}
-		queue = append(queue, pending{index: i, local: local, domain: domain})
+		queue = append(queue, pending{index: i, local: local, domain: domain, fuzzy: fixed})
 		domains[domain] = struct{}{}
 	}
 
@@ -119,6 +123,12 @@ func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) 
 	for _, p := range queue {
 		switch states[p.domain] {
 		case domainNoMail:
+			if p.fuzzy != "" {
+				// One edit from a popular domain, and no mail server: a slip of the finger.
+				results[p.index].decide(StatusInvalid, ReasonTypoDomain,
+					fmt.Sprintf("The domain %s looks like a typo of %s", p.domain, p.fuzzy), p.local+"@"+p.fuzzy)
+				continue
+			}
 			results[p.index].decide(StatusInvalid, ReasonNoMailDomain,
 				fmt.Sprintf("The domain %s cannot receive email", p.domain), "")
 		case domainUnknown:
