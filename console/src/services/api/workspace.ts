@@ -55,8 +55,22 @@ export interface WorkspaceSettings {
   audit_logs?: import('./audit_log').AuditLogSettings
   /** Absent until the owners save them; read the rules in force through getSendingRules. */
   sending_rules?: SendingRules
+  /** What the console lists for this workspace. Absent means the defaults: see lib/consoleSections. */
+  console?: ConsoleSettings | null
   default_language: string
   languages: string[]
+}
+
+/**
+ * What the admin console shows for one workspace; none of it changes what the server does. The
+ * optional sections are off until an owner turns them on, and an empty help link hides the Help
+ * menu. Mirrors domain.ConsoleSettings.
+ */
+export interface ConsoleSettings {
+  show_blog: boolean
+  show_web_analytics: boolean
+  show_smtp_bridge: boolean
+  help_url?: string
 }
 
 export type UnknownTrackingConsent = 'track' | 'no_track'

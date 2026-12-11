@@ -47,7 +47,9 @@ export function ListStats({ workspaceId, listId }: ListStatsProps) {
   }
 
   return (
-    <Row gutter={[16, 16]} wrap={false}>
+    // The five counts stay in one row. Each keeps room for its label, and the row scrolls inside
+    // the card on a screen too narrow for all five, instead of printing them over each other.
+    <Row gutter={[16, 16]} wrap={false} className="overflow-x-auto [&>.ant-col]:!min-w-[88px]">
       <Col flex="1">
         <Statistic
           title={

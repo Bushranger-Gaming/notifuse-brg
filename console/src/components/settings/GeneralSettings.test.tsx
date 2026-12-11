@@ -173,6 +173,84 @@ describe('GeneralSettings', () => {
     expect(sentSettings().custom_endpoint_url).toBe('https://track.example.com')
   })
 
+  // What the console lists is saved with the rest of the general settings, whole: the server keeps
+  // the stored block only for a body that leaves the key out, and an emptied help link has to clear.
+  describe('console menus', () => {
+    it('starts with every optional section off and no help link for a workspace that never saved them', () => {
+      renderComponent(true)
+
+      expect(screen.getByLabelText('Blog')).not.toBeChecked()
+      expect(screen.getByLabelText('Web Analytics')).not.toBeChecked()
+      expect(screen.getByLabelText('SMTP Bridge')).not.toBeChecked()
+      expect(screen.getByLabelText('Help link')).toHaveValue('')
+    })
+
+    it('shows what the workspace saved', () => {
+      renderComponent(
+        true,
+        makeWorkspace({
+          console: { show_blog: true, show_web_analytics: false, show_smtp_bridge: true, help_url: 'https://wiki.example.invalid/help' }
+        })
+      )
+
+      expect(screen.getByLabelText('Blog')).toBeChecked()
+      expect(screen.getByLabelText('Web Analytics')).not.toBeChecked()
+      expect(screen.getByLabelText('SMTP Bridge')).toBeChecked()
+      expect(screen.getByLabelText('Help link')).toHaveValue('https://wiki.example.invalid/help')
+    })
+
+    it('saves the switches and the help link as one block', async () => {
+      renderComponent(true)
+
+      fireEvent.click(screen.getByLabelText('Web Analytics'))
+      fireEvent.change(screen.getByLabelText('Help link'), { target: { value: ' https://wiki.example.invalid/crm-help ' } })
+      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
+
+      await waitFor(() => expect(workspaceService.update).toHaveBeenCalled())
+      expect(sentSettings().console).toEqual({
+        show_blog: false,
+        show_web_analytics: true,
+        show_smtp_bridge: false,
+        help_url: 'https://wiki.example.invalid/crm-help'
+      })
+    })
+
+    it('sends the block even when nothing in it was touched, so a save never drops it', async () => {
+      renderComponent(true, makeWorkspace({ console: { show_blog: true, show_web_analytics: false, show_smtp_bridge: false, help_url: 'https://wiki.example.invalid/help' } }))
+
+      fireEvent.change(screen.getByLabelText(/Workspace Name/i), { target: { value: 'Renamed WS' } })
+      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
+
+      await waitFor(() => expect(workspaceService.update).toHaveBeenCalled())
+      expect(sentSettings().console).toEqual({
+        show_blog: true,
+        show_web_analytics: false,
+        show_smtp_bridge: false,
+        help_url: 'https://wiki.example.invalid/help'
+      })
+    })
+
+    it('clears the help link when the field is emptied', async () => {
+      renderComponent(true, makeWorkspace({ console: { show_blog: false, show_web_analytics: false, show_smtp_bridge: false, help_url: 'https://wiki.example.invalid/help' } }))
+
+      fireEvent.change(screen.getByLabelText('Help link'), { target: { value: '' } })
+      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
+
+      await waitFor(() => expect(workspaceService.update).toHaveBeenCalled())
+      expect((sentSettings().console as { help_url: string }).help_url).toBe('')
+    })
+
+    it('refuses a help link that is not an http or https address', async () => {
+      renderComponent(true)
+
+      fireEvent.change(screen.getByLabelText('Help link'), { target: { value: 'javascript:alert(1)' } })
+      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
+
+      await waitFor(() => expect(screen.getByText('Please enter a valid URL')).toBeInTheDocument())
+      expect(workspaceService.update).not.toHaveBeenCalled()
+    })
+  })
+
   it('refuses to save an empty workspace name', async () => {
     renderComponent(true)
 

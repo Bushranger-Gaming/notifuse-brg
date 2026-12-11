@@ -1,14 +1,10 @@
-import { Layout, Menu, Select, Space, Button, Dropdown, message, Avatar } from 'antd'
+import { Layout, Menu, Select, Space, Button, Dropdown, Drawer, message, Avatar } from 'antd'
 import type { MenuProps } from 'antd'
 import { Outlet, Link, useParams, useMatches, useNavigate } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useLingui } from '@lingui/react/macro'
 import md5 from 'blueimp-md5'
-import {
-  faPaperPlane,
-  faFileLines,
-  faQuestionCircle
-} from '@fortawesome/free-regular-svg-icons'
+import { faPaperPlane, faQuestionCircle } from '@fortawesome/free-regular-svg-icons'
 import {
   faPlus,
   faPowerOff,
@@ -27,13 +23,15 @@ import { FileManagerSettings } from '../components/file_manager/interfaces'
 import { workspaceService } from '../services/api/workspace'
 import { createEmptyPermissions, createFullPermissions } from '../services/api/permissions'
 import { isRootUser } from '../services/api/auth'
+import { useIsNarrow } from '../hooks/useIsNarrow'
+import { getConsoleSections } from '../lib/consoleSections'
 import { minusBannerOffset, withBannerOffset } from '../components/license/bannerOffset'
 import {
   AppstoreOutlined,
   FolderOpenOutlined,
   LineChartOutlined,
   SettingOutlined,
-  WarningOutlined,
+  MenuOutlined,
   DownOutlined
 } from '@ant-design/icons'
 
@@ -63,12 +61,21 @@ export function WorkspaceLayout() {
   const { signout, workspaces, user, refreshWorkspaces } = useAuth()
   const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
+  // Under 768px the side navigation is a drawer behind a menu button, and the manual
+  // collapse to an 80px rail does not apply: there is no rail to collapse.
+  const isNarrow = useIsNarrow()
+  const [navOpen, setNavOpen] = useState(false)
+  const railCollapsed = collapsed && !isNarrow
   const [userPermissions, setUserPermissions] = useState<UserPermissions | null>(null)
   const [loadingPermissions, setLoadingPermissions] = useState(true)
 
   // Use useMatches to determine the current route path
   const matches = useMatches()
   const currentPath = matches[matches.length - 1]?.pathname || ''
+  const currentWorkspace = workspaces.find((w) => w.id === workspaceId)
+  // Blog, Web Analytics and SMTP Bridge are listed only for a workspace that switched them on,
+  // and Help only where the workspace says where it leads.
+  const sections = getConsoleSections(currentWorkspace?.settings)
   const isSettingsPage = currentPath.includes('/settings') || currentPath.includes('/blog')
 
   // The web analytics settings live at /settings/web-analytics and belong to
@@ -88,9 +95,15 @@ export function WorkspaceLayout() {
   // alone for as long as you stay put. While collapsed the rail shows flyouts
   // and rc-menu drives openKeys itself; this restores them on expanding back.
   useEffect(() => {
-    if (collapsed) return
+    if (railCollapsed) return
     setOpenKeys(activeGroup ? [activeGroup] : [])
-  }, [activeGroup, collapsed])
+  }, [activeGroup, railCollapsed])
+
+  // The drawer closes when the route changes and when the screen grows past the breakpoint,
+  // so it can never be left open behind the desktop layout.
+  useEffect(() => {
+    setNavOpen(false)
+  }, [currentPath, isNarrow])
 
   // Fetch user permissions for the current workspace
   useEffect(() => {
@@ -146,7 +159,7 @@ export function WorkspaceLayout() {
   const handleOpenChange: MenuProps['onOpenChange'] = (keys) => {
     const opened = keys.find((key) => !openKeys.includes(key))
     setOpenKeys(keys)
-    if (collapsed || !opened) return
+    if (railCollapsed || !opened) return
     if (opened === 'web-analytics') {
       navigate({
         to: '/console/workspace/$workspaceId/web-analytics/$tab',
@@ -156,8 +169,10 @@ export function WorkspaceLayout() {
       // Mirrors the first child the group actually renders.
       if (hasAccess('templates')) {
         navigate({ to: '/console/workspace/$workspaceId/templates', params: { workspaceId } })
-      } else {
+      } else if (sections.blog) {
         navigate({ to: '/console/workspace/$workspaceId/blog', params: { workspaceId } })
+      } else {
+        navigate({ to: '/console/workspace/$workspaceId/file-manager', params: { workspaceId } })
       }
     }
   }
@@ -256,24 +271,24 @@ export function WorkspaceLayout() {
     })
   }
   if (hasAccess('workspace')) {
-    contentChildren.push(
-      {
+    if (sections.blog) {
+      contentChildren.push({
         key: 'blog',
         label: (
           <Link to="/console/workspace/$workspaceId/blog" params={{ workspaceId }}>
             {t`Blog`}
           </Link>
         )
-      },
-      {
-        key: 'file-manager',
-        label: (
-          <Link to="/console/workspace/$workspaceId/file-manager" params={{ workspaceId }}>
-            {t`File Manager`}
-          </Link>
-        )
-      }
-    )
+      })
+    }
+    contentChildren.push({
+      key: 'file-manager',
+      label: (
+        <Link to="/console/workspace/$workspaceId/file-manager" params={{ workspaceId }}>
+          {t`File Manager`}
+        </Link>
+      )
+    })
   }
 
   const menuItems = [
@@ -287,7 +302,8 @@ export function WorkspaceLayout() {
         </Link>
       )
     },
-    hasAccess('web_analytics') && {
+    hasAccess('web_analytics') &&
+      sections.webAnalytics && {
       key: 'web-analytics',
       icon: <LineChartOutlined />,
       // A submenu rather than a link: the caret on the right toggles the
@@ -512,203 +528,249 @@ export function WorkspaceLayout() {
     }
   ].filter((item) => Boolean(item)) as Array<{ key: string; icon: React.ReactNode; label: React.ReactNode }>
 
+  // The logo row of the side navigation, in the rail and in the drawer.
+  const navLogo = (isCollapsedRail: boolean) => (
+    <div
+      style={{
+        flex: '0 0 auto',
+        padding: '16px 0 16px 27px',
+        textAlign: 'center',
+        borderBottom: '1px solid #f0f0f0'
+      }}
+    >
+      <img
+        src={isCollapsedRail ? '/console/icon.png' : '/console/logo.png'}
+        alt=""
+        style={{
+          height: '31px',
+          width: 'auto',
+          transition: 'height 0.2s'
+        }}
+      />
+    </div>
+  )
+
+  const navMenu = (
+    <Menu
+      mode="inline"
+      selectedKeys={[selectedKey]}
+      openKeys={openKeys}
+      onOpenChange={handleOpenChange}
+      // A link in the drawer closes it; a group title only opens or closes the group.
+      onClick={isNarrow ? () => setNavOpen(false) : undefined}
+      style={{
+        borderRight: 0,
+        backgroundColor: '#F9F9F9',
+        fontSize: '13px',
+        // Item labels are <Link> anchors, which index.css pins to 500.
+        // Submenu titles are plain text and inherit this instead, so it
+        // has to match or the group rows read heavier than the rest.
+        fontWeight: 500
+      }}
+      items={loadingPermissions ? [] : menuItems}
+      theme="light"
+    />
+  )
+
+  const versionLabel = (
+    <div
+      style={{
+        textAlign: 'center',
+        fontSize: '9px',
+        color: '#000',
+        opacity: 0.7,
+        marginBottom: '8px'
+      }}
+    >
+      v{window.VERSION || '1.0'}
+    </div>
+  )
+
   return (
     <ContactsCsvUploadProvider>
       <Layout style={{ minHeight: '100vh', backgroundColor: '#F9F9F9' }}>
         <Layout>
-          <Sider
-            width={250}
-            theme="light"
-            style={{
-              position: 'fixed',
-              // Both follow the licence banner, which is fixed at the top of the viewport and
-              // mounted above this layout. The variable is 0px when there is no banner.
-              height: minusBannerOffset('100vh'),
-              left: 0,
-              top: withBannerOffset('0px'),
-              // The nav inside owns the scrolling; the panel must not also
-              // scroll, or the logo and the collapse button travel with it.
-              overflow: 'hidden',
-              zIndex: 10,
-              backgroundColor: '#F9F9F9'
-            }}
-            collapsible
-            collapsed={collapsed}
-            trigger={null}
-            className="workspace-sider border-r border-gray-200"
-          >
-            <div
+          {!isNarrow && (
+            <Sider
+              width={250}
+              theme="light"
               style={{
-                flex: '0 0 auto',
-                padding: '16px 0 16px 27px',
-                textAlign: 'center',
-                borderBottom: '1px solid #f0f0f0'
-              }}
-            >
-              <img
-                src={collapsed ? '/console/icon.png' : '/console/logo.png'}
-                alt=""
-                style={{
-                  height: '31px',
-                  width: 'auto',
-                  transition: 'height 0.2s'
-                }}
-              />
-            </div>
-            <div className="workspace-sider-nav">
-              <Menu
-                mode="inline"
-                selectedKeys={[selectedKey]}
-                openKeys={openKeys}
-                onOpenChange={handleOpenChange}
-                style={{
-                  borderRight: 0,
-                  backgroundColor: '#F9F9F9',
-                  fontSize: '13px',
-                  // Item labels are <Link> anchors, which index.css pins to 500.
-                  // Submenu titles are plain text and inherit this instead, so it
-                  // has to match or the group rows read heavier than the rest.
-                  fontWeight: 500
-                }}
-                items={loadingPermissions ? [] : menuItems}
-                theme="light"
-              />
-            </div>
-            <div
-              style={{
-                flex: '0 0 auto',
-                padding: '16px',
-                borderTop: '1px solid #f0f0f0',
+                position: 'fixed',
+                // Both follow the licence banner, which is fixed at the top of the viewport and
+                // mounted above this layout. The variable is 0px when there is no banner.
+                height: minusBannerOffset('100vh'),
+                left: 0,
+                top: withBannerOffset('0px'),
+                // The nav inside owns the scrolling; the panel must not also
+                // scroll, or the logo and the collapse button travel with it.
+                overflow: 'hidden',
+                zIndex: 10,
                 backgroundColor: '#F9F9F9'
               }}
+              collapsible
+              collapsed={collapsed}
+              trigger={null}
+              className="workspace-sider border-r border-gray-200"
             >
+              {navLogo(collapsed)}
+              <div className="workspace-sider-nav">{navMenu}</div>
               <div
                 style={{
-                  textAlign: 'center',
-                  fontSize: '9px',
-                  color: '#000',
-                  opacity: 0.7,
-                  marginBottom: '8px'
+                  flex: '0 0 auto',
+                  padding: '16px',
+                  borderTop: '1px solid #f0f0f0',
+                  backgroundColor: '#F9F9F9'
                 }}
               >
-                v{window.VERSION || '1.0'}
+                {versionLabel}
+                <Button
+                  type="text"
+                  block
+                  icon={<FontAwesomeIcon icon={collapsed ? faAngleRight : faAngleLeft} />}
+                  onClick={() => setCollapsed(!collapsed)}
+                >
+                  {!collapsed && t`Collapse`}
+                </Button>
               </div>
-              <Button
-                type="text"
-                block
-                icon={<FontAwesomeIcon icon={collapsed ? faAngleRight : faAngleLeft} />}
-                onClick={() => setCollapsed(!collapsed)}
-              >
-                {!collapsed && t`Collapse`}
-              </Button>
-            </div>
-          </Sider>
+            </Sider>
+          )}
+          {isNarrow && (
+            <Drawer
+              placement="left"
+              size={280}
+              open={navOpen}
+              onClose={() => setNavOpen(false)}
+              closable={false}
+              title={null}
+              className="workspace-nav-drawer"
+              styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', backgroundColor: '#F9F9F9' } }}
+              data-testid="nav-drawer"
+            >
+              {navLogo(false)}
+              <div className="workspace-sider-nav">{navMenu}</div>
+              <div style={{ flex: '0 0 auto', padding: '16px', borderTop: '1px solid #f0f0f0' }}>
+                {versionLabel}
+              </div>
+            </Drawer>
+          )}
           <Header
             style={{
               position: 'fixed',
               top: withBannerOffset('0px'),
               right: 0,
-              width: `calc(100% - ${collapsed ? '80px' : '250px'})`,
+              width: isNarrow ? '100%' : `calc(100% - ${collapsed ? '80px' : '250px'})`,
               height: '64px',
               backgroundColor: '#F9F9F9',
               borderBottom: '1px solid #f0f0f0',
-              padding: '0 24px',
+              padding: isNarrow ? '0 12px' : '0 24px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: isNarrow ? 8 : 0,
               zIndex: 9,
               transition: 'width 0.2s'
             }}
           >
-            <Select
-              value={workspaceId}
-              variant="filled"
-              onChange={handleWorkspaceChange}
-              style={{ width: '200px' }}
-              placeholder={t`Select workspace`}
-              options={[
-                ...workspaces.map((workspace: Workspace) => ({
-                  label: (
-                    <Space size="small">
-                      {workspace.settings.logo_url && (
-                        <img
-                          src={workspace.settings.logo_url}
-                          alt=""
-                          style={{
-                            height: '14px',
-                            width: '14px',
-                            objectFit: 'contain',
-                            verticalAlign: 'middle',
-                            display: 'inline-block'
-                          }}
-                        />
-                      )}
-                      {workspace.name}
-                    </Space>
-                  ),
-                  value: workspace.id
-                })),
-                ...(isRootUser(user?.email)
-                  ? [
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                minWidth: 0,
+                flex: isNarrow ? '1 1 0%' : undefined
+              }}
+            >
+              {isNarrow && (
+                <Button
+                  type="text"
+                  data-testid="nav-menu-button"
+                  aria-label={t`Open menu`}
+                  icon={<MenuOutlined />}
+                  onClick={() => setNavOpen(true)}
+                />
+              )}
+              <Select
+                value={workspaceId}
+                variant="filled"
+                onChange={handleWorkspaceChange}
+                style={{ width: isNarrow ? undefined : '200px', flex: isNarrow ? '1 1 0%' : undefined, minWidth: 0 }}
+                placeholder={t`Select workspace`}
+                options={[
+                  ...workspaces.map((workspace: Workspace) => ({
+                    label: (
+                      <Space size="small">
+                        {workspace.settings.logo_url && (
+                          <img
+                            src={workspace.settings.logo_url}
+                            alt=""
+                            style={{
+                              height: '14px',
+                              width: '14px',
+                              objectFit: 'contain',
+                              verticalAlign: 'middle',
+                              display: 'inline-block'
+                            }}
+                          />
+                        )}
+                        {workspace.name}
+                      </Space>
+                    ),
+                    value: workspace.id
+                  })),
+                  ...(isRootUser(user?.email)
+                    ? [
+                        {
+                          // Never greyed by the licence. The workspace ceiling is a quota, not a
+                          // capability: how many a deployment already holds decides whether the
+                          // next one is refused, and the server answers that with a 402 naming
+                          // the number. Guessing it here would grey the control out on a
+                          // deployment that has room.
+                          label: (
+                            <Space className="text-indigo-500">
+                              <FontAwesomeIcon icon={faPlus} /> {t`New workspace`}
+                            </Space>
+                          ),
+                          value: 'new-workspace'
+                        }
+                      ]
+                    : [])
+                ]}
+              />
+            </div>
+            <Space size={isNarrow ? 'small' : 'middle'} style={{ flex: '0 0 auto' }}>
+              {/* The console ships no help of its own, and its old links led to the vendor's
+                  public docs and issue tracker, where nothing from this deployment may go. Help
+                  leads to the page the workspace names (Settings, General, Console), and
+                  without one there is no Help menu. */}
+              {sections.helpUrl && (
+                <Dropdown
+                  trigger={['click']}
+                  menu={{
+                    items: [
                       {
-                        // Never greyed by the licence. The workspace ceiling is a quota, not a
-                        // capability: how many a deployment already holds decides whether the
-                        // next one is refused, and the server answers that with a 402 naming
-                        // the number. Guessing it here would grey the control out on a
-                        // deployment that has room.
+                        key: 'help',
                         label: (
-                          <Space className="text-indigo-500">
-                            <FontAwesomeIcon icon={faPlus} /> {t`New workspace`}
-                          </Space>
-                        ),
-                        value: 'new-workspace'
+                          <a href={sections.helpUrl} target="_blank" rel="noopener noreferrer">
+                            <FontAwesomeIcon icon={faQuestionCircle} className="mr-2" />
+                            {t`Help and support`}
+                          </a>
+                        )
                       }
                     ]
-                  : [])
-              ]}
-            />
-            <Space size="middle">
-              <Dropdown
-                trigger={['click']}
-                menu={{
-                  items: [
-                    {
-                      key: 'docs',
-                      label: (
-                        <a
-                          href="https://docs.notifuse.com/"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <FontAwesomeIcon icon={faFileLines} className="mr-2" /> {t`Documentation`}
-                        </a>
-                      )
-                    },
-                    {
-                      key: 'report-issue',
-                      label: (
-                        <a
-                          href="https://github.com/notifuse/notifuse/issues"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <WarningOutlined className="mr-2" />
-                          {t`Report An Issue`}
-                        </a>
-                      )
-                    }
-                  ]
-                }}
-                placement="bottomRight"
-              >
-                <Button
-                  color="default"
-                  variant="filled"
-                  icon={<FontAwesomeIcon icon={faQuestionCircle} />}
+                  }}
+                  placement="bottomRight"
                 >
-                  {t`Help`}
-                </Button>
-              </Dropdown>
+                  <Button
+                    color="default"
+                    variant="filled"
+                    data-testid="header-help"
+                    aria-label={t`Help`}
+                    icon={<FontAwesomeIcon icon={faQuestionCircle} />}
+                  >
+                    {!isNarrow && t`Help`}
+                  </Button>
+                </Dropdown>
+              )}
               <LanguageSwitcher />
               <Dropdown
                 menu={{
@@ -728,10 +790,10 @@ export function WorkspaceLayout() {
                 trigger={['click']}
                 placement="bottomRight"
               >
-                <Button type="text">
+                <Button type="text" data-testid="header-user-menu" aria-label={user?.email}>
                   <Space size="small">
                     <Avatar src={getGravatarUrl(user?.email)} size={24} />
-                    {user?.email}
+                    {!isNarrow && user?.email}
                     <DownOutlined style={{ fontSize: '10px' }} />
                   </Space>
                 </Button>
@@ -740,14 +802,17 @@ export function WorkspaceLayout() {
           </Header>
           <Layout
             style={{
-              marginLeft: collapsed ? '80px' : '250px',
+              marginLeft: isNarrow ? 0 : collapsed ? '80px' : '250px',
               marginTop: withBannerOffset('64px'),
-              padding: isSettingsPage ? '0' : '24px',
+              padding: isSettingsPage ? '0' : isNarrow ? '12px' : '24px',
               transition: 'margin-left 0.2s',
-              backgroundColor: '#F9F9F9'
+              backgroundColor: '#F9F9F9',
+              // A flex item will not shrink below its widest child unless told it may, which is
+              // how one wide table used to push the whole page sideways.
+              minWidth: 0
             }}
           >
-            <Content style={{ backgroundColor: '#F9F9F9' }}>
+            <Content style={{ backgroundColor: '#F9F9F9', minWidth: 0 }}>
               <FileManagerProvider
                 key={`fm-${workspaceId}-${!userPermissions?.templates?.write}`}
                 settings={workspaces.find((w) => w.id === workspaceId)?.settings.file_manager}

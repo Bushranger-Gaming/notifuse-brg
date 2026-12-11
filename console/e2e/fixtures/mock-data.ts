@@ -14,7 +14,10 @@ export const mockWorkspace = {
     custom_fields: {
       company: { type: 'string', label: 'Company' },
       plan: { type: 'string', label: 'Plan' }
-    }
+    },
+    // The optional menu sections are hidden until a workspace switches them on; the specs that walk
+    // the Blog and Web Analytics menus run against one that has.
+    console: { show_blog: true, show_web_analytics: true, show_smtp_bridge: true }
   },
   created_at: '2024-01-01T00:00:00Z',
   updated_at: '2024-01-01T00:00:00Z'
