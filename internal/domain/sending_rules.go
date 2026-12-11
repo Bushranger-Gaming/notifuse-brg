@@ -142,7 +142,7 @@ func DefaultSendingRules() SendingRules {
 			HardBounceRedPct:   5,
 		},
 		BounceAlert:    BounceAlertRule{Enabled: true, RatePct: 3, MinSent: 200},
-		SoftBounceRule: SoftBounceRule{Enabled: true, Count: 3, WindowDays: 30},
+		SoftBounceRule: SoftBounceRule{Enabled: true, Count: DefaultSoftBounceThreshold, WindowDays: 30},
 		SignupAlert:    SignupAlertRule{Enabled: true},
 		AutoSlowdown: AutoSlowdownRule{
 			Enabled:         true,

@@ -43,6 +43,18 @@ func poolWorkspace() *domain.Workspace {
 			Kind:    domain.EmailProviderKindMailjet,
 			Senders: []domain.EmailSender{{ID: "sender-mailjet", Email: "mailjet@example.com", Name: "Mailjet", IsDefault: true}},
 		}},
+		// The kp-shaped pool of the owner's evidence: two senders on one domain
+		// (kp1) and one on another (kp2) — the same template lands in the inbox
+		// from kp2 where kp1 is rejected as unsolicited.
+		domain.Integration{ID: "kp-integration", Name: "Kanga", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{
+			Kind:               domain.EmailProviderKindSMTP,
+			RateLimitPerMinute: 40,
+			Senders: []domain.EmailSender{
+				{ID: "kp1a", Email: "kp1a@kp1.example", Name: "Kanga One A", IsDefault: true},
+				{ID: "kp1b", Email: "kp1b@kp1.example", Name: "Kanga One B"},
+				{ID: "kp2", Email: "kp2@kp2.example", Name: "Kanga Two"},
+			},
+		}},
 	)
 	return workspace
 }

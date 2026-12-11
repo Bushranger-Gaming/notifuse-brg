@@ -144,13 +144,13 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
 			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
 				expected := domain.DefaultSendingRules()
-				expected.SoftBounceRule.Count = 5
+				expected.SoftBounceRule.Count = 7
 				assert.Equal(t, expected, *rules)
 				return rules, nil
 			})
 
 		rec := httptest.NewRecorder()
-		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"soft_bounce_rule": {"count": 5}}}`))
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"soft_bounce_rule": {"count": 7}}}`))
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		var body struct {
@@ -159,7 +159,7 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		assert.Equal(t, "success", body.Status)
-		assert.Equal(t, 5, body.SendingRules.SoftBounceRule.Count)
+		assert.Equal(t, 7, body.SendingRules.SoftBounceRule.Count)
 	})
 
 	t.Run("a non-owner is a 403 and a failure a 500", func(t *testing.T) {

@@ -37,7 +37,6 @@
 package domain
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -58,9 +57,11 @@ const (
 	BounceClassificationSoftIgnore
 )
 
-// DefaultSoftBounceThreshold is the fallback consecutive-soft-bounce count
-// after which a contact is escalated to Hard. Workspace settings may override
-// this value in the range [1, 20].
+// DefaultSoftBounceThreshold is the default of the workspace's soft_bounce_rule count: it is
+// what DefaultSendingRules says, and the counter reads the defaults through the workspace's
+// effective sending rules (count and window together), so a workspace that never saved its
+// rules and one that saved them without touching that rule run on the same numbers. The
+// workspace's own rule overrides it, in the range [1, SendingRulesMaxSoftBounceCount].
 const DefaultSoftBounceThreshold = 5
 
 // BounceInput carries the raw, provider-specific signal that ClassifyBounce
@@ -70,23 +71,6 @@ type BounceInput struct {
 	Type       string
 	Subtype    string
 	Diagnostic string
-}
-
-// retryExhaustedRe matches the SMTP enhanced status code SES emits after it
-// has retried for 840 minutes and given up.
-var retryExhaustedRe = regexp.MustCompile(`\b4\.4\.7\b`)
-
-// isRetryExhaustedDiagnostic reports whether the SMTP diagnostic indicates
-// SES retry exhaustion (effectively undeliverable).
-func isRetryExhaustedDiagnostic(diagnostic string) bool {
-	if diagnostic == "" {
-		return false
-	}
-	lower := strings.ToLower(diagnostic)
-	if strings.Contains(lower, "message expired") {
-		return true
-	}
-	return retryExhaustedRe.MatchString(lower)
 }
 
 // ClassifyBounce decides how a bounce event should affect downstream state.
