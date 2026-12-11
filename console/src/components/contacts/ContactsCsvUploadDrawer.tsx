@@ -31,6 +31,14 @@ import { useAuth } from '../../contexts/AuthContext'
 import { getCustomFieldLabel } from '../../hooks/useCustomFieldLabel'
 import { downloadFailedEmails, toFailedEmailRows } from './failedEmails'
 import type { FailedEmailRow } from './failedEmails'
+import {
+  carryOver,
+  pointAfterBatch,
+  pointFromSavedProgress,
+  savedCounts
+} from './importResume'
+import type { ImportErrorDetail, ProcessedPoint, ResumeGap } from './importResume'
+import { ImportResumeNotice } from './ImportResumeNotice'
 
 const { Text } = Typography
 const { Option } = Select
@@ -72,6 +80,22 @@ interface SavedProgress {
   mappings: Record<string, string>
   selectedListIds: string[]
   timestamp: number
+  // What the batches so far came to. Numbers only: the rejected rows are player addresses and are
+  // never saved. A progress saved before these existed has none, and a resume says so.
+  successCount?: number
+  failureCount?: number
+  rejectedCount?: number
+  countsComplete?: boolean
+}
+
+// What a save writes when the caller has fresher values than the render it was built in.
+interface ProgressSnapshot {
+  currentRow: number
+  currentBatch: number
+  successCount: number
+  failureCount: number
+  rejectedCount: number
+  gap: ResumeGap | null
 }
 
 export function ContactsCsvUploadDrawer({
@@ -181,9 +205,15 @@ export function ContactsCsvUploadDrawer({
   // Rows the address check left out. Held in memory only, to build the failed-emails file in the
   // browser once the import is done: the server never stores it, because it holds player addresses.
   const [rejectedRows, setRejectedRows] = useState<FailedEmailRow[]>([])
-  const [errorDetails, setErrorDetails] = useState<
-    Array<{ line: number; email: string; error: string }>
-  >([])
+  // How many rows the check rejected in all, the ones of earlier batches included. It is the
+  // number the result screen shows; rejectedRows is only what is held to build the file from.
+  const [rejectedCount, setRejectedCount] = useState<number>(0)
+  // Set when the failed-emails file and the error list cannot cover the whole file, because the
+  // import was resumed from progress saved by an earlier page session.
+  const [resumeGap, setResumeGap] = useState<ResumeGap | null>(null)
+  // What this page session holds of the batches processed so far, to carry on from after a stop.
+  const processedRef = useRef<ProcessedPoint | null>(null)
+  const [errorDetails, setErrorDetails] = useState<ImportErrorDetail[]>([])
   const progressSaveInterval = useRef<number | null>(null)
   const uploadRef = useRef<{
     abort: () => void
@@ -202,20 +232,34 @@ export function ContactsCsvUploadDrawer({
     }
   }, [selectedList])
 
-  // Save progress to localStorage
-  const saveProgress = () => {
+  // Save progress to localStorage. The upload loop passes its own snapshot: the state this
+  // function closes over is that of the render the upload started in. The counts travel with the
+  // row they were reached at, so a resume never counts a batch twice.
+  const saveProgress = (snapshot?: ProgressSnapshot) => {
     if (!fileName || !csvData) return
 
     try {
+      const now: ProgressSnapshot = snapshot ?? {
+        currentRow,
+        currentBatch,
+        successCount,
+        failureCount,
+        rejectedCount,
+        gap: resumeGap
+      }
       const progressData: SavedProgress = {
         fileName,
-        currentRow,
+        currentRow: now.currentRow,
         totalRows,
-        currentBatch,
+        currentBatch: now.currentBatch,
         totalBatches,
         mappings,
         selectedListIds,
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        ...savedCounts(
+          { imported: now.successCount, failed: now.failureCount, rejected: now.rejectedCount },
+          now.gap
+        )
       }
 
       localStorage.setItem(
@@ -327,6 +371,19 @@ export function ContactsCsvUploadDrawer({
     setCurrentBatch(savedProgress.currentBatch > 0 ? savedProgress.currentBatch : 1)
     setTotalBatches(Math.ceil(dataToUse.rows.length / BATCH_SIZE))
     setUploadProgress(Math.round((startRow / dataToUse.rows.length) * 100))
+
+    // The counts come with the saved progress; the rejected rows do not (they are addresses). A
+    // page session that still holds the batches it processed itself needs neither: it carries on
+    // from what it holds, rejected rows included.
+    const held = processedRef.current
+    const heldHere = held && held.fileName === savedProgress.fileName && held.upToRow === startRow
+    if (!heldHere) {
+      const point = pointFromSavedProgress(savedProgress, savedProgress.fileName, startRow)
+      processedRef.current = startRow > 0 ? point : null
+      setSuccessCount(point.counts.imported)
+      setFailureCount(point.counts.failed)
+      setRejectedCount(point.counts.rejected)
+    }
 
     message.success(t`Previous upload progress restored`)
   }
@@ -462,6 +519,8 @@ export function ContactsCsvUploadDrawer({
       // console.log('Clearing progress for:', fileToUse)
       localStorage.removeItem(getProgressStorageKey(workspaceId, fileToUse))
       setSavedProgressExists(false)
+      // Nothing is carried on from the rows processed before: the next start is a fresh one.
+      processedRef.current = null
 
       // Reset progress-related state
       setCurrentRow(0)
@@ -520,14 +579,22 @@ export function ContactsCsvUploadDrawer({
       setProcessingCancelled(false)
       setPaused(false)
       setUploadError(null)
-      setSuccessCount(0)
-      setFailureCount(0)
-      setRejectedRows([])
-      setErrorDetails([])
       setUploadComplete(false)
 
-      // Calculate total rows and batches if starting fresh
+      // A start at row 0 begins empty. A resume carries on from what the rows before it came to:
+      // the counts always, and the rejected rows and failures when this page session processed
+      // them itself. After a resume from an earlier page session the file and the error list start
+      // at the resume, and the result screen says so (resumeGap).
       const startRow = currentRow
+      const carried = carryOver(startRow, fileName, processedRef.current)
+      setSuccessCount(carried.counts.imported)
+      setFailureCount(carried.counts.failed)
+      setRejectedCount(carried.counts.rejected)
+      setRejectedRows([...carried.rejectedRows])
+      setErrorDetails([...carried.errors])
+      setResumeGap(carried.gap)
+
+      // Calculate total rows and batches if starting fresh
       if (startRow === 0) {
         const totalBatches = Math.ceil(dataToUse.rows.length / BATCH_SIZE)
         setTotalRows(dataToUse.rows.length)
@@ -540,19 +607,20 @@ export function ContactsCsvUploadDrawer({
       // Process in batches
       let rowIndex = startRow
       let batch = currentBatch || 1
-      let successCount = 0
-      let failureCount = 0
-      const rejectedAll: FailedEmailRow[] = []
-      const errors: Array<{ line: number; email: string; error: string }> = []
+      let successCount = carried.counts.imported
+      let failureCount = carried.counts.failed
+      let rejectedTotal = carried.counts.rejected
+      const rejectedAll: FailedEmailRow[] = [...carried.rejectedRows]
+      const errors: ImportErrorDetail[] = [...carried.errors]
 
       // "Imported 1,240 contacts, 37 rejected (download the failed emails below)" and the
       // failures that were neither: one sentence, built the same way at both ways out of the loop.
       const finishMessage = () => {
-        if (rejectedAll.length > 0 && failureCount > 0) {
-          return t`Imported ${successCount.toLocaleString()} contacts, ${rejectedAll.length.toLocaleString()} rejected, ${failureCount.toLocaleString()} failed (see details below)`
+        if (rejectedTotal > 0 && failureCount > 0) {
+          return t`Imported ${successCount.toLocaleString()} contacts, ${rejectedTotal.toLocaleString()} rejected, ${failureCount.toLocaleString()} failed (see details below)`
         }
-        if (rejectedAll.length > 0) {
-          return t`Imported ${successCount.toLocaleString()} contacts, ${rejectedAll.length.toLocaleString()} rejected (download the failed emails below)`
+        if (rejectedTotal > 0) {
+          return t`Imported ${successCount.toLocaleString()} contacts, ${rejectedTotal.toLocaleString()} rejected (download the failed emails below)`
         }
         return failureCount > 0
           ? t`Imported ${successCount.toLocaleString()} contacts (${failureCount.toLocaleString()} failed, see details below)`
@@ -685,7 +753,9 @@ export function ContactsCsvUploadDrawer({
             const batchRejected = toFailedEmailRows(batchResult.rejected ?? [], fileLines)
             if (batchRejected.length > 0) {
               rejectedAll.push(...batchRejected)
+              rejectedTotal += batchRejected.length
               setRejectedRows([...rejectedAll])
+              setRejectedCount(rejectedTotal)
             }
 
             // Process per-contact results. An operation is matched to its row by address, since
@@ -740,8 +810,25 @@ export function ContactsCsvUploadDrawer({
         const progress = Math.min(Math.round((rowIndex / totalRows) * 100), 100)
         setUploadProgress(progress)
 
-        // Save progress after each batch
-        saveProgress()
+        // What this page session now holds of the rows processed, for a resume after a stop...
+        processedRef.current = pointAfterBatch(
+          fileName,
+          rowIndex,
+          { imported: successCount, failed: failureCount, rejected: rejectedTotal },
+          rejectedAll,
+          errors,
+          carried.gap
+        )
+
+        // ...and the progress saved after each batch: the row and the counts reached with it.
+        saveProgress({
+          currentRow: rowIndex,
+          currentBatch: batch,
+          successCount,
+          failureCount,
+          rejectedCount: rejectedTotal,
+          gap: carried.gap
+        })
 
         if (rowIndex < totalRows && !processingCancelled) {
           batch++
@@ -965,7 +1052,7 @@ export function ContactsCsvUploadDrawer({
             description={
               <>
                 <div>
-                  {t`${successCount.toLocaleString()} imported, ${rejectedRows.length.toLocaleString()} rejected`}
+                  {t`${successCount.toLocaleString()} imported, ${rejectedCount.toLocaleString()} rejected`}
                 </div>
                 <div>
                   {t`Processed ${totalRows.toLocaleString()} contacts: ${successCount.toLocaleString()} successful, ${failureCount.toLocaleString()} failed`}
@@ -982,10 +1069,12 @@ export function ContactsCsvUploadDrawer({
                 )}
               </>
             }
-            type={failureCount === 0 && rejectedRows.length === 0 ? 'success' : 'warning'}
+            type={failureCount === 0 && rejectedCount === 0 ? 'success' : 'warning'}
             showIcon
             style={{ marginBottom: 24 }}
           />
+
+          <ImportResumeNotice gap={resumeGap} />
 
           {failureCount > 0 && (
             <>
