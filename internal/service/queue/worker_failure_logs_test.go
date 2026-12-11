@@ -1,0 +1,77 @@
+package queue
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/golang/mock/gomock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The logs of a failed send name the row and its message, never the person: the log
+// is read where the address has no use, and the queue row keeps it for those who
+// need it. The SMTP client already words its timeout errors with a stage and no
+// address, so nothing the failure path writes may add one — a recipient field of
+// its own making, or a server reply the classified error quotes verbatim.
+
+// logLines renders the captured records, message and fields, as the lines they are
+// logged as.
+func logLines(records []logRecord) []string {
+	var lines []string
+	for _, record := range records {
+		line := record.message
+		for k, v := range record.fields {
+			line += " " + k + "=" + fmt.Sprint(v)
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// TestEmailQueueWorker_FailureLogsOnATimeoutCarryNoAddress runs a send that timed
+// out waiting for the relay and pins that no line the failure path logs carries an
+// address: not the settlement's warning, not the classification's debug line.
+func TestEmailQueueWorker_FailureLogsOnATimeoutCarryNoAddress(t *testing.T) {
+	records := &logRecords{}
+	rows := queuedRows("ses-1", 1)
+	lt := newLaneTestWithLogger(t, DefaultWorkerConfig(), &capturingLogger{records: records}, rows...)
+
+	// The SMTP client's own wording for a timed-out exchange: the stage and the
+	// bound, no address.
+	lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
+		Return(errors.New("failed to send email: RCPT TO timed out after 30s"))
+
+	within(t, 5*time.Second, func() {
+		lt.w.processWorkspace(eligibilityWorkspace(nil))
+	})
+
+	require.NotEmpty(t, records.matching("Failed to send email"), "the failure was settled and logged")
+	require.NotEmpty(t, records.matching("Classified send error"), "the classification was logged")
+	records.assertNoAddress(t, rows[0].ContactEmail)
+}
+
+// TestEmailQueueWorker_ClassifiedErrorLogRedactsTheAddressTheServerErrorCarried
+// covers the reply the server itself may name an address in: a rejection the SMTP
+// client reports with the recipient in it. The classified error's debug line keeps
+// the diagnosis without the address.
+func TestEmailQueueWorker_ClassifiedErrorLogRedactsTheAddressTheServerErrorCarried(t *testing.T) {
+	records := &logRecords{}
+	rows := queuedRows("ses-1", 1)
+	lt := newLaneTestWithLogger(t, DefaultWorkerConfig(), &capturingLogger{records: records}, rows...)
+
+	lt.email.EXPECT().SendEmail(gomock.Any(), gomock.Any(), true).
+		Return(errors.New("failed to send email: RCPT TO rejected for " + rows[0].ContactEmail + " with code 550: mailbox unavailable"))
+
+	within(t, 5*time.Second, func() {
+		lt.w.processWorkspace(eligibilityWorkspace(nil))
+	})
+
+	classified := records.matching("Classified send error")
+	require.NotEmpty(t, classified, "the classification was logged")
+	for _, line := range logLines(classified) {
+		assert.NotContains(t, line, "@", "the classified error's debug line carries no address: %q", line)
+	}
+}

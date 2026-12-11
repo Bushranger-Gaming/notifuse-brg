@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -1279,14 +1280,16 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		// Classify the error
 		classifiedErr := w.errorClassifier.Classify(err, integration.EmailProvider.Kind)
 
-		// Log the classification for debugging
+		// Log the classification for debugging. The original error is redacted: a
+		// server's own refusal may name the recipient, and the log is not where the
+		// address goes — the queue row keeps it.
 		w.logger.WithFields(map[string]interface{}{
 			"entry_id":    entry.ID,
 			"error_type":  classifiedErr.Type,
 			"provider":    classifiedErr.Provider,
 			"http_status": classifiedErr.HTTPStatus,
 			"retryable":   classifiedErr.Retryable,
-			"original":    err.Error(),
+			"original":    redactEmailAddresses(err.Error()),
 		}).Debug("Classified send error")
 
 		// A refusal for the sending pace slows the integration down and gives the email
@@ -1696,7 +1699,6 @@ func (w *EmailQueueWorker) settleFailure(workspace *domain.Workspace, integratio
 	logFields := map[string]interface{}{
 		"entry_id":     entry.ID,
 		"message_id":   entry.MessageID,
-		"recipient":    entry.ContactEmail,
 		"attempts":     entry.Attempts,
 		"max_attempts": entry.MaxAttempts,
 		"error":        sendErr.Error(),
@@ -1986,6 +1988,18 @@ func shortError(err error) string {
 		return text[:limit]
 	}
 	return text
+}
+
+// emailAddressPattern matches an email address where an error message may carry one:
+// a server's own refusal often quotes the recipient it refused ("RCPT TO rejected
+// for name@domain with code 550").
+var emailAddressPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+
+// redactEmailAddresses replaces the email addresses in a message with a marker, for
+// the logs: the queue row keeps the address, and everything the worker needs from
+// the error — its stage, its code, its classification — survives without it.
+func redactEmailAddresses(message string) string {
+	return emailAddressPattern.ReplaceAllString(message, "[address redacted]")
 }
 
 // cleanupTerminallyFailed sweeps abandoned entries past the retention window. It runs

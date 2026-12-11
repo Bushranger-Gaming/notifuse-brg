@@ -25,21 +25,36 @@ import (
 // retryable provider error and no address in the failure.
 
 // hangSMTPServer is a real TCP SMTP stand-in that stops answering at a chosen
-// stage: "greeting" never sends its banner; "mail" answers EHLO and then never
-// replies to MAIL FROM; "rcpt" replies to MAIL FROM and then never to RCPT TO;
-// "body" answers DATA with 354 and then stops reading (the sender's body write
-// fills the socket and waits); "final" reads the whole body and then never sends
-// the final reply.
+// stage: "greeting" never sends its banner; "ehlo" sends it and never answers
+// EHLO; "auth" advertises AUTH and never answers it; "starttls" advertises
+// STARTTLS and never answers it; "mail" answers EHLO and then never replies to
+// MAIL FROM; "rcpt" replies to MAIL FROM and then never to RCPT TO; "body"
+// answers DATA with 354 and then stops reading (the sender's body write fills
+// the socket and waits); "final" reads the whole body and then never sends the
+// final reply; "quit" answers everything and then never the QUIT.
+//
+// delay, when set, slows every reply by it: a server that is slow but alive,
+// which no single exchange's deadline refuses but a whole conversation may
+// outlast.
 type hangSMTPServer struct {
 	listener net.Listener
 	stage    string
+	delay    time.Duration
 }
 
 func startHangSMTPServer(t *testing.T, stage string) *hangSMTPServer {
 	t.Helper()
+	return startDelayedHangSMTPServer(t, stage, 0)
+}
+
+// startDelayedHangSMTPServer is startHangSMTPServer with every reply slowed by
+// delay: a server that is slow but alive, which no single exchange's deadline
+// refuses but a whole conversation may outlast.
+func startDelayedHangSMTPServer(t *testing.T, stage string, delay time.Duration) *hangSMTPServer {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	server := &hangSMTPServer{listener: listener, stage: stage}
+	server := &hangSMTPServer{listener: listener, stage: stage, delay: delay}
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -58,7 +73,12 @@ func (s *hangSMTPServer) Port() int { return s.listener.Addr().(*net.TCPAddr).Po
 func (s *hangSMTPServer) serve(conn net.Conn) {
 	defer conn.Close()
 	hang := func() { <-make(chan struct{}) }
-	reply := func(line string) { fmt.Fprintf(conn, "%s\r\n", line) }
+	reply := func(line string) {
+		if s.delay > 0 {
+			time.Sleep(s.delay)
+		}
+		fmt.Fprintf(conn, "%s\r\n", line)
+	}
 	if s.stage == "greeting" {
 		hang()
 	}
@@ -72,8 +92,29 @@ func (s *hangSMTPServer) serve(conn net.Conn) {
 		command := strings.ToUpper(strings.TrimSpace(line))
 		switch {
 		case strings.HasPrefix(command, "EHLO "), strings.HasPrefix(command, "HELO "):
+			if s.stage == "ehlo" {
+				hang()
+			}
 			reply("250-hang.test")
-			reply("250 8BITMIME")
+			switch s.stage {
+			case "auth":
+				reply("250 AUTH PLAIN LOGIN")
+			case "starttls":
+				reply("250-STARTTLS")
+				reply("250 HELP")
+			default:
+				reply("250 8BITMIME")
+			}
+		case command == "STARTTLS":
+			if s.stage == "starttls" {
+				hang()
+			}
+			reply("220 ready to start TLS")
+		case strings.HasPrefix(command, "AUTH"):
+			if s.stage == "auth" {
+				hang()
+			}
+			reply("235 ok")
 		case strings.HasPrefix(command, "MAIL FROM:"):
 			if s.stage == "mail" {
 				hang()
@@ -103,6 +144,9 @@ func (s *hangSMTPServer) serve(conn net.Conn) {
 			}
 			reply("250 queued")
 		case command == "QUIT":
+			if s.stage == "quit" {
+				hang()
+			}
 			reply("221 bye")
 			return
 		default:
@@ -130,10 +174,16 @@ func TestSendRawEmailWithSettings_HangsFailWithinTheDeadline(t *testing.T) {
 	t.Setenv("SMTP_COMMAND_TIMEOUT", "300ms")
 	t.Setenv("SMTP_MESSAGE_TIMEOUT", "3s")
 
-	for _, stage := range []string{"greeting", "mail", "rcpt", "body", "final"} {
+	for _, stage := range []string{"greeting", "ehlo", "auth", "starttls", "mail", "rcpt", "body", "final"} {
 		t.Run(stage, func(t *testing.T) {
 			server := startHangSMTPServer(t, stage)
 			settings := &domain.SMTPSettings{Host: "127.0.0.1", Port: server.Port()}
+			switch stage {
+			case "auth":
+				settings.Username, settings.Password = "user", "pass"
+			case "starttls":
+				settings.UseTLS = true
+			}
 
 			msg := hangTestMessage
 			if stage == "body" {
@@ -169,8 +219,14 @@ func TestSendRawEmailWithSettings_HangsFailWithinTheDeadline(t *testing.T) {
 			assert.Equal(t, emailerror.ErrorTypeProvider, classified.Type, "and it is the provider that is blamed: %v", err)
 
 			// The failure says the timeout and names no address: it is what the queue
-			// row's last_error and the log line keep.
-			assert.Contains(t, err.Error(), "timed out", "the failure says the timeout: %v", err)
+			// row's last_error and the log line keep. The final reply is the one
+			// exchange whose own patience outlasts the message deadline of this test,
+			// so there it is the message cap that is named.
+			expected := "timed out"
+			if stage == "final" {
+				expected = "message deadline reached"
+			}
+			assert.Contains(t, err.Error(), expected, "the failure says the timeout: %v", err)
 			assert.NotContains(t, err.Error(), "recipient@example.com", "the failure names no recipient: %v", err)
 			assert.NotContains(t, err.Error(), "sender@example.com", "the failure names no sender: %v", err)
 		})
@@ -221,5 +277,221 @@ func TestSendRawEmailWithSettings_TheMessageDeadlineCapsTheConversation(t *testi
 		"sender@example.com", []string{"recipient@example.com"}, hangTestMessage, nil)
 	require.Error(t, err)
 	assert.Less(t, time.Since(started), 5*time.Second, "the message deadline failed the send, not the test")
+	assert.Contains(t, err.Error(), "message deadline reached", "the failure names the cap that fired, not a command timeout that did not: %v", err)
+}
+
+// TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer pins the cumulative
+// side of the message deadline: a server that answers everything, never stalling any
+// single exchange past its own deadline, but always slower than the message cap adds
+// up to. The send must fail at the cap and say so — not at a command timeout, which
+// no exchange reached.
+func TestSendRawEmailWithSettings_AMessageCapOnASlowButLiveServer(t *testing.T) {
+	// Every reply arrives within the command timeout; the conversation as a whole
+	// outlasts the message cap.
+	t.Setenv("SMTP_COMMAND_TIMEOUT", "1s")
+	t.Setenv("SMTP_MESSAGE_TIMEOUT", "600ms")
+
+	server := startDelayedHangSMTPServer(t, "", 150*time.Millisecond)
+	settings := &domain.SMTPSettings{Host: "127.0.0.1", Port: server.Port()}
+
+	started := time.Now()
+	err := sendRawEmailWithSettings(context.Background(), settings,
+		"sender@example.com", []string{"recipient@example.com"}, hangTestMessage, nil)
+	require.Error(t, err)
+	assert.Less(t, time.Since(started), 5*time.Second, "the message deadline failed the send, not the test")
+	assert.Contains(t, err.Error(), "message deadline reached", "the cumulative cap is what fired: %v", err)
+	assert.NotContains(t, err.Error(), "after 1s", "no single exchange stalled for its own deadline: %v", err)
+
+	classified := emailerror.NewClassifier().Classify(err, domain.EmailProviderKindSMTP)
+	require.NotNil(t, classified)
+	assert.True(t, classified.Retryable, "a slow server is retried, not bounced: %v", err)
+	assert.Equal(t, emailerror.ErrorTypeProvider, classified.Type, "and it is the provider that is blamed: %v", err)
+}
+
+// TestSMTPTimeoutEnvironmentFallbacks pins that a non-positive timeout in the
+// environment is a misconfiguration, not a request for no deadline at all: the
+// dial-and-command timeout of 0 the old code accepted turned every exchange
+// deadline off, and the whole point of the deadlines is that they cannot be off.
+func TestSMTPTimeoutEnvironmentFallbacks(t *testing.T) {
+	for _, env := range []string{"SMTP_COMMAND_TIMEOUT", "SMTP_MESSAGE_TIMEOUT"} {
+		defaults := map[string]time.Duration{
+			"SMTP_COMMAND_TIMEOUT": 30 * time.Second,
+			"SMTP_MESSAGE_TIMEOUT": 120 * time.Second,
+		}
+		getter := map[string]func() time.Duration{
+			"SMTP_COMMAND_TIMEOUT": getSMTPCommandTimeout,
+			"SMTP_MESSAGE_TIMEOUT": getSMTPMessageTimeout,
+		}
+		t.Run(env, func(t *testing.T) {
+			for _, value := range []string{"0", "0s", "-5s"} {
+				t.Setenv(env, value)
+				assert.Equal(t, defaults[env], getter[env](),
+					"%s=%s falls back to the default: no deadline at all is not on offer", env, value)
+			}
+			t.Setenv(env, "45s")
+			assert.Equal(t, 45*time.Second, getter[env](), "a positive override is honoured")
+			t.Setenv(env, "not-a-duration")
+			assert.Equal(t, defaults[env], getter[env](), "an unparseable value falls back to the default")
+		})
+	}
+}
+
+// dripBodyMessage is a body of about 2 MB: more than any socket buffer, so a server
+// that does not keep reading leaves the sender's write waiting.
+var dripBodyMessage = func() []byte {
+	longLine := strings.Repeat("a", 76) + "\r\n"
+	body := strings.Repeat(longLine, 26*1024) // ~2 MB
+	return []byte("From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: big\r\n\r\n" + body)
+}()
+
+// dripSMTPServer reads a large DATA body at a steady, slow pace: slower than the
+// command timeout covers for the whole body, but never idle for even a fraction of
+// it. stall stops reading after the first chunk instead.
+type dripSMTPServer struct {
+	listener  net.Listener
+	chunk     int
+	pause     time.Duration
+	stall     bool
+	completed bool
+}
+
+func startDripSMTPServer(t *testing.T, chunk int, pause time.Duration, stall bool) *dripSMTPServer {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	server := &dripSMTPServer{listener: listener, chunk: chunk, pause: pause, stall: stall}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go server.serve(conn)
+		}
+	}()
+	t.Cleanup(func() { listener.Close() })
+	return server
+}
+
+func (s *dripSMTPServer) Port() int { return s.listener.Addr().(*net.TCPAddr).Port }
+
+// Completed reports whether a full body, terminating dot included, was read.
+func (s *dripSMTPServer) Completed() bool { return s.completed }
+
+func (s *dripSMTPServer) serve(conn net.Conn) {
+	defer conn.Close()
+	reply := func(line string) { fmt.Fprintf(conn, "%s\r\n", line) }
+	reply("220 drip.test ESMTP")
+	reader := bufio.NewReader(conn)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+		command := strings.ToUpper(strings.TrimSpace(line))
+		switch {
+		case strings.HasPrefix(command, "EHLO "), strings.HasPrefix(command, "HELO "):
+			reply("250-drip.test")
+			reply("250 8BITMIME")
+		case strings.HasPrefix(command, "MAIL FROM:"), strings.HasPrefix(command, "RCPT TO:"):
+			reply("250 ok")
+		case command == "DATA":
+			reply("354 go ahead")
+			buf := make([]byte, s.chunk)
+			var tail []byte
+			for {
+				n, err := reader.Read(buf)
+				if err != nil {
+					return
+				}
+				tail = append(tail, buf[:n]...)
+				if len(tail) > 5 {
+					tail = tail[len(tail)-5:]
+				}
+				if s.stall {
+					<-make(chan struct{})
+				}
+				if string(tail) == "\r\n.\r\n" {
+					break
+				}
+				if s.pause > 0 {
+					time.Sleep(s.pause)
+				}
+			}
+			s.completed = true
+			reply("250 queued")
+		case command == "QUIT":
+			reply("221 bye")
+			return
+		default:
+			return
+		}
+	}
+}
+
+// TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds pins the body deadline's
+// shape: one deadline for the whole DATA body failed a 2 MB body on a relay that
+// reads it slowly but steadily — big attachments on slow relays, permanently. The
+// body is bounded by progress instead: each chunk that goes out re-arms the
+// patience, and only the message deadline caps the total.
+func TestSendRawEmailWithSettings_SlowButSteadyBodySucceeds(t *testing.T) {
+	// An idle patience far shorter than the body takes altogether on this server:
+	// only progress, not total time, can keep the write alive.
+	t.Setenv("SMTP_COMMAND_TIMEOUT", "400ms")
+	t.Setenv("SMTP_MESSAGE_TIMEOUT", "30s")
+
+	server := startDripSMTPServer(t, 64*1024, 50*time.Millisecond, false)
+	settings := &domain.SMTPSettings{Host: "127.0.0.1", Port: server.Port()}
+
+	started := time.Now()
+	err := sendRawEmailWithSettings(context.Background(), settings,
+		"sender@example.com", []string{"recipient@example.com"}, dripBodyMessage, nil)
+	require.NoError(t, err, "a relay that keeps reading, however slowly, gets the whole body: %v", err)
+	assert.True(t, server.Completed(), "the terminating dot arrived")
+	assert.Greater(t, time.Since(started), 400*time.Millisecond, "the body took longer than one exchange's patience: the test exercised what it means to")
+}
+
+// TestSendRawEmailWithSettings_StalledBodyStillTimesOut is the other side of the
+// progress deadline: a relay that reads a little and then stops is refused within
+// one idle period, not waited on for the whole message deadline. The body is the
+// big one on purpose: it has to outlast the socket buffers, or the sender's writes
+// all complete into them and it is the final reply, not the stalled write, that
+// waits.
+func TestSendRawEmailWithSettings_StalledBodyStillTimesOut(t *testing.T) {
+	t.Setenv("SMTP_COMMAND_TIMEOUT", "300ms")
+	t.Setenv("SMTP_MESSAGE_TIMEOUT", "30s")
+
+	server := startDripSMTPServer(t, 64*1024, 0, true)
+	settings := &domain.SMTPSettings{Host: "127.0.0.1", Port: server.Port()}
+
+	started := time.Now()
+	err := sendRawEmailWithSettings(context.Background(), settings,
+		"sender@example.com", []string{"recipient@example.com"}, hangBodyMessage, nil)
+	require.Error(t, err, "a relay that stops reading mid-body does not get to hold the send")
+	assert.Less(t, time.Since(started), 5*time.Second, "the idle deadline failed the send, not the test")
 	assert.Contains(t, err.Error(), "timed out", "the failure says the timeout: %v", err)
+	assert.False(t, server.Completed())
+}
+
+// TestSendRawEmailWithSettings_QuitHasAShortBoundAndNeverFailsTheSend pins the end
+// of the conversation: the message was accepted before QUIT is sent, so nothing
+// QUIT can do — least of all a server that does not answer it — fails the send, and
+// the patience for the reply is seconds, not a command timeout, so a silent goodbye
+// does not hold the integration's SMTP lane.
+func TestSendRawEmailWithSettings_QuitHasAShortBoundAndNeverFailsTheSend(t *testing.T) {
+	t.Setenv("SMTP_COMMAND_TIMEOUT", "30s")
+	t.Setenv("SMTP_MESSAGE_TIMEOUT", "60s")
+
+	prev := smtpQuitTimeout
+	smtpQuitTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { smtpQuitTimeout = prev })
+
+	server := startHangSMTPServer(t, "quit")
+	settings := &domain.SMTPSettings{Host: "127.0.0.1", Port: server.Port()}
+
+	started := time.Now()
+	err := sendRawEmailWithSettings(context.Background(), settings,
+		"sender@example.com", []string{"recipient@example.com"}, hangTestMessage, nil)
+	require.NoError(t, err, "the message was accepted: an unanswered QUIT cannot fail the send")
+	assert.Less(t, time.Since(started), 5*time.Second, "the send did not wait a command timeout for the QUIT reply")
 }

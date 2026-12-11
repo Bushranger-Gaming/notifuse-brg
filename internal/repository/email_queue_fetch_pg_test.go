@@ -195,6 +195,143 @@ func TestEmailQueueFetchKeepsThePriorityOrderAcrossLocks(t *testing.T) {
 		[]string{entries[0].ID, entries[1].ID}, "priority first, then age, past the row held at the head")
 }
 
+// seedDueQueueRow inserts one due row of an integration in any of the three due
+// statuses: a pending row needs no extra dates, a failed one a retry time already
+// past, a processing one an updated_at more than two minutes old.
+func seedDueQueueRow(t *testing.T, db *sql.DB, integrationID, id, status string, priority int, createdAgo time.Duration, attempts int) {
+	t.Helper()
+	created := time.Now().UTC().Add(-createdAgo)
+	var nextRetry interface{}
+	updated := created
+	if status == "failed" {
+		nextRetry = time.Now().UTC().Add(-time.Minute)
+	}
+	if status == "processing" {
+		updated = time.Now().UTC().Add(-5 * time.Minute)
+	}
+	_, err := db.Exec(`
+		INSERT INTO email_queue
+		(id, status, priority, source_type, source_id, integration_id, provider_kind,
+		 contact_email, message_id, template_id, payload, attempts, max_attempts,
+		 next_retry_at, created_at, updated_at)
+		VALUES ($1, $2, $3, 'broadcast', 'source-1', $4, 'smtp',
+		        'contact-' || $5 || '@example.com', $5, 'template-1', '{}'::jsonb, $6, 3,
+		        $7, $8, $9)
+	`, id, status, priority, integrationID, id, attempts, nextRetry, created, updated)
+	require.NoError(t, err)
+}
+
+// TestEmailQueueFetchOrdersTheThreeBranchesGlobally populates all three due kinds at
+// once — pending, retry and stuck — and pins that one round still reads them as one
+// queue: the global priority-then-age order across the branches, capped at the limit,
+// with each row returned in the status it is due in.
+func TestEmailQueueFetchOrdersTheThreeBranchesGlobally(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	ctx := context.Background()
+	const integrationID = "integration-1"
+
+	// Marketing priority, mixed ages: the stuck row is the oldest, then the retry
+	// row, then two pending rows behind them.
+	seedDueQueueRow(t, db, integrationID, "stuck-old", "processing", domain.EmailQueuePriorityMarketing, 4*time.Hour, 1)
+	seedDueQueueRow(t, db, integrationID, "retry-old", "failed", domain.EmailQueuePriorityMarketing, 3*time.Hour, 1)
+	seedDueQueueRow(t, db, integrationID, "pending-mid", "pending", domain.EmailQueuePriorityMarketing, 2*time.Hour, 0)
+	seedDueQueueRow(t, db, integrationID, "pending-new", "pending", domain.EmailQueuePriorityMarketing, 1*time.Hour, 0)
+	// A high-priority retry row, younger than all of them.
+	seedDueQueueRow(t, db, integrationID, "retry-high", "failed", domain.EmailQueuePriorityHigh, 30*time.Minute, 1)
+
+	// A round of three: the high-priority row first whatever its age, then the
+	// oldest two of the rest, across the branches; the round is capped, so the two
+	// pending rows behind wait for the next one.
+	entries, err := repo.FetchPendingForIntegration(ctx, emailQueueFetchPGWorkspace, integrationID, 3)
+	require.NoError(t, err)
+	require.Len(t, entries, 3, "the round is capped at its limit")
+	assert.Equal(t, []string{"retry-high", "stuck-old", "retry-old"},
+		[]string{entries[0].ID, entries[1].ID, entries[2].ID},
+		"priority first, then age, across the three due kinds")
+	assert.Equal(t, domain.EmailQueueStatusFailed, entries[0].Status)
+	assert.Equal(t, domain.EmailQueueStatusProcessing, entries[1].Status)
+	assert.Equal(t, domain.EmailQueueStatusFailed, entries[2].Status)
+}
+
+// TestEmailQueueFetchReturnsTheRowTheLockSaw pins what a mocked connection cannot
+// show: a row another transaction updates and commits after the fetch's statement
+// took its snapshot but before its FOR UPDATE reaches the row — here, while the
+// statement is still reading the backlog it sorts before it locks anything. The lock
+// re-reads the committed version, and the columns the fetch returns must be that
+// version's, not the snapshot's stale ones: the queue row the worker is handed is the
+// one that exists when the round starts, not the one that existed a moment earlier.
+func TestEmailQueueFetchReturnsTheRowTheLockSaw(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+	ctx := context.Background()
+	const integrationID = "integration-1"
+
+	// A backlog big enough that the fetch's own scan and sort of it outlast the
+	// update below: the branches read every due row of the integration before they
+	// lock the first of them.
+	_, err := db.Exec(`
+		INSERT INTO email_queue
+		(id, status, priority, source_type, source_id, integration_id, provider_kind,
+		 contact_email, message_id, template_id, payload, attempts, max_attempts, created_at, updated_at)
+		SELECT 'bulk-' || g, 'pending', $2, 'broadcast', 'source-1', $1, 'smtp',
+		       'contact-' || g || '@example.com', 'msg-' || g, 'template-1', '{}'::jsonb, 0, 3,
+		       NOW() - make_interval(mins => 60 + g), NOW() - make_interval(mins => 60 + g)
+		FROM generate_series(1, 30000) g
+	`, integrationID, domain.EmailQueuePriorityMarketing)
+	require.NoError(t, err)
+	_, err = db.Exec(`ANALYZE email_queue`)
+	require.NoError(t, err)
+
+	// The row the other transaction will move: the oldest of all, so it is the
+	// first the branches lock once their sort is done.
+	seedQueueRow(t, db, integrationID, "row-x", 10*time.Hour)
+
+	// The interleave is a race the backlog makes wide, so it is run until it is
+	// won: each attempt restores the row, starts a fetch under it, and moves the
+	// row — priority only, nothing the branch's own conditions re-check — while
+	// the fetch's statement is running.
+	var sawLockedVersion bool
+	for attempt := 0; attempt < 20 && !sawLockedVersion; attempt++ {
+		_, err = db.Exec(`UPDATE email_queue SET priority = $1 WHERE id = 'row-x'`, domain.EmailQueuePriorityMarketing)
+		require.NoError(t, err)
+
+		fetched := make(chan []*domain.EmailQueueEntry, 1)
+		fetchErr := make(chan error, 1)
+		go func() {
+			entries, err := repo.FetchPendingForIntegration(ctx, emailQueueFetchPGWorkspace, integrationID, 5)
+			fetched <- entries
+			fetchErr <- err
+		}()
+
+		// Wait until the fetch's statement is running, then commit the move under
+		// it: after its snapshot, before its lock. The probe excludes its own
+		// backend, whose query text also names the branches.
+		require.Eventually(t, func() bool {
+			var running bool
+			err := db.QueryRow(`
+				SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+				               WHERE state = 'active' AND pid <> pg_backend_pid()
+				                 AND query LIKE '%due_pending%')
+			`).Scan(&running)
+			return err == nil && running
+		}, 5*time.Second, time.Millisecond, "the fetch's statement is running")
+
+		_, err = db.Exec(`UPDATE email_queue SET priority = $1 WHERE id = 'row-x'`, domain.EmailQueuePriorityHigh)
+		require.NoError(t, err)
+
+		entries := <-fetched
+		require.NoError(t, <-fetchErr)
+		if len(entries) > 0 && entries[0].ID == "row-x" &&
+			entries[0].Priority == domain.EmailQueuePriorityHigh {
+			sawLockedVersion = true
+		}
+		// Any other outcome — the row skipped because the update's own lock happened
+		// to overlap the lock attempt, or the statement done before the commit — is
+		// an attempt the interleave missed, not one it disproved: run it again.
+	}
+	require.True(t, sawLockedVersion,
+		"the fetch never returned the row another transaction moved under it: every round handed the worker the snapshot's stale version")
+}
+
 // TestEmailQueueFetchExplainOnARealBacklog runs the fetch's own statement against a
 // queue the size of a real one (60,000 due rows) and pins the plan: no branch may fall
 // back to a sequential scan of the table — a fetch that locks a whole queue's worth of

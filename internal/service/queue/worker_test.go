@@ -15,6 +15,7 @@ import (
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
+	"github.com/Notifuse/notifuse/pkg/logger"
 	pkgmocks "github.com/Notifuse/notifuse/pkg/mocks"
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
@@ -2407,6 +2408,15 @@ func newLaneTest(t *testing.T, cfg *EmailQueueWorkerConfig, rows ...*domain.Emai
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
+	return newLaneTestWithLogger(t, cfg, quietLogger(ctrl), rows...)
+}
+
+// newLaneTestWithLogger is newLaneTest with the worker's logger given by the test,
+// for the tests that read back what the worker logged.
+func newLaneTestWithLogger(t *testing.T, cfg *EmailQueueWorkerConfig, log logger.Logger, rows ...*domain.EmailQueueEntry) *laneTest {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
 
 	lt := &laneTest{
 		queue:         newFakeQueue(rows...),
@@ -2427,7 +2437,7 @@ func newLaneTest(t *testing.T, cfg *EmailQueueWorkerConfig, rows ...*domain.Emai
 			return nil
 		}).AnyTimes()
 
-	lt.w = NewEmailQueueWorker(queueRepo, lt.workspaceRepo, lt.email, history, cfg, quietLogger(ctrl))
+	lt.w = NewEmailQueueWorker(queueRepo, lt.workspaceRepo, lt.email, history, cfg, log)
 	lt.w.initContexts(context.Background())
 	return lt
 }

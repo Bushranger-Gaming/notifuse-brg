@@ -43,10 +43,13 @@ func getSMTPDialTimeout() time.Duration {
 // pre-composed message to a relay it authenticates with, where half a minute without
 // a reply is a server that has hung. A hung send holds the integration's only SMTP
 // lane slot (SMTP send concurrency is one), so every second it waits past a real
-// reply time is a second the queue's other rows wait with it.
+// reply time is a second the queue's other rows wait with it. A non-positive value
+// is a misconfiguration, not a request for no bound: the deadlines exist so that no
+// server can hold the send for ever, so they cannot be turned off from the
+// environment, and the default is what a non-positive or unparseable value leaves.
 func getSMTPCommandTimeout() time.Duration {
 	if timeout := os.Getenv("SMTP_COMMAND_TIMEOUT"); timeout != "" {
-		if d, err := time.ParseDuration(timeout); err == nil {
+		if d, err := time.ParseDuration(timeout); err == nil && d > 0 {
 			return d
 		}
 	}
@@ -62,10 +65,12 @@ func getSMTPCommandTimeout() time.Duration {
 // conversation of a dozen exchanges (a message with CC and BCC recipients) needs
 // when every reply takes as long as the command timeout allows, so a normal-sized
 // conversation never runs into it, but a server that answers every command just
-// inside its own deadline cannot hold the lane for as long as its patience.
+// inside its own deadline cannot hold the lane for as long as its patience. As with
+// the command timeout, a non-positive value falls back to the default rather than
+// lifting the cap.
 func getSMTPMessageTimeout() time.Duration {
 	if timeout := os.Getenv("SMTP_MESSAGE_TIMEOUT"); timeout != "" {
-		if d, err := time.ParseDuration(timeout); err == nil {
+		if d, err := time.ParseDuration(timeout); err == nil && d > 0 {
 			return d
 		}
 	}
@@ -87,6 +92,18 @@ var smtpTLSConfig = func(host string) *tls.Config {
 	}
 }
 
+// smtpFinalReplyTimeout bounds the reply to the message body's terminating dot.
+// Longer than a command timeout: this is the reply content scanners on the relay
+// send after reading the whole message, and a scan of a big message legitimately
+// takes longer than a command round-trip. Package variable so tests can shorten it.
+var smtpFinalReplyTimeout = 2 * time.Minute
+
+// smtpQuitTimeout bounds the QUIT exchange. The message was accepted before QUIT is
+// sent, so the send does not fail whatever this reply does — but it does not wait a
+// full command timeout for a goodbye either. Package variable so tests can shorten
+// it.
+var smtpQuitTimeout = 5 * time.Second
+
 // smtpConnection wraps a connection to an SMTP server and provides low-level
 // command sending that avoids the SMTP extension issues (BODY=8BITMIME, SMTPUTF8)
 // that both go-mail and net/smtp.Client.Mail() add when the server advertises
@@ -97,7 +114,10 @@ var smtpTLSConfig = func(host string) *tls.Config {
 // a command and its reply, or a write and the reply it waits for — waits at most
 // commandTimeout for the server, and no exchange's deadline goes past
 // messageDeadline, so a server that accepts the connection and then stops answering
-// can hold the send for one exchange at most, not for ever.
+// can hold the send for one exchange at most, not for ever. The body of the message
+// is bounded by progress instead of by one exchange (see writeDotBody): a large
+// body on a slow relay takes longer than any single exchange, and what must not
+// happen is the writing going idle.
 type smtpConnection struct {
 	conn   net.Conn
 	reader *bufio.Reader
@@ -113,6 +133,10 @@ type smtpConnection struct {
 	// exchangeBound is the bound beginExchange set for the current exchange, which
 	// is what endExchange names when the deadline passes.
 	exchangeBound time.Duration
+	// exchangeCapped says the bound the current exchange ran into was the message
+	// deadline rather than the exchange's own patience, which endExchange names
+	// when it reports the timeout.
+	exchangeCapped bool
 }
 
 // newSMTPConnection wraps a connection to an SMTP server with the send's context
@@ -127,28 +151,37 @@ func newSMTPConnection(conn net.Conn, ctx context.Context, commandTimeout time.D
 	}
 }
 
-// beginExchange bounds the next SMTP exchange by the command timeout, capped at the
+// beginExchange bounds the next SMTP exchange by the given bound, capped at the
 // message deadline, and refuses to start one after the send was cancelled. The
 // deadline lands on the net.Conn, so it covers the command's write and its reply's
-// read alike.
-func (c *smtpConnection) beginExchange(op string) error {
+// read alike. The cancellation is re-checked after the deadline is set: the watcher
+// may have set a past deadline on the connection while this exchange was between
+// its check and its own SetDeadline, and the later call wins — so the check after
+// it must be the one that refuses.
+func (c *smtpConnection) beginExchange(op string, bound time.Duration) error {
 	ctxErr := c.ctx.Err()
 	if ctxErr != nil {
 		return fmt.Errorf("%s: the send was cancelled: %w", op, ctxErr)
 	}
-	if c.commandTimeout <= 0 {
+	if bound <= 0 {
 		return nil
 	}
-	deadline := time.Now().Add(c.commandTimeout)
-	bound := c.commandTimeout
+	deadline := time.Now().Add(bound)
+	capped := false
 	if !c.messageDeadline.IsZero() && deadline.After(c.messageDeadline) {
 		deadline = c.messageDeadline
 		bound = time.Until(c.messageDeadline)
+		capped = true
 	}
 	if err := c.conn.SetDeadline(deadline); err != nil {
 		return fmt.Errorf("%s: setting the exchange deadline failed: %w", op, err)
 	}
+	if ctxErr := c.ctx.Err(); ctxErr != nil {
+		_ = c.conn.SetDeadline(time.Now())
+		return fmt.Errorf("%s: the send was cancelled: %w", op, ctxErr)
+	}
 	c.exchangeBound = bound
+	c.exchangeCapped = capped
 	return nil
 }
 
@@ -156,7 +189,10 @@ func (c *smtpConnection) beginExchange(op string) error {
 // (the worker leaves the row in processing, as for a crash: nothing refused
 // anything), and a deadline that passed is named as the timeout it is — the stage,
 // the bound, and no address, which is what the queue row's last_error and its log
-// line keep. Anything else is the transport error itself, with its stage prefixed.
+// line keep. When the deadline the exchange ran into was the message cap, that is
+// what the error says, so a cumulative timeout is not read as one exchange the
+// server failed to answer. Anything else is the transport error itself, with its
+// stage prefixed.
 func (c *smtpConnection) endExchange(op string, err error) error {
 	if err == nil {
 		return nil
@@ -165,6 +201,9 @@ func (c *smtpConnection) endExchange(op string, err error) error {
 		return fmt.Errorf("%s: the send was cancelled: %w", op, ctxErr)
 	}
 	if errors.Is(err, os.ErrDeadlineExceeded) {
+		if c.exchangeCapped {
+			return fmt.Errorf("%s timed out: message deadline reached after %s of the send", op, c.exchangeBound.Round(time.Millisecond))
+		}
 		return fmt.Errorf("%s timed out after %s", op, c.exchangeBound.Round(time.Millisecond))
 	}
 	return fmt.Errorf("%s: %w", op, err)
@@ -255,7 +294,7 @@ func (c *smtpConnection) sendCommand(cmd string) (int, string, error) {
 // caller: some commands' text would name no stage anyone can read (the AUTH LOGIN
 // handshake's legs send a base64 string as their whole command).
 func (c *smtpConnection) sendCommandAs(op string, cmd string) (int, string, error) {
-	if err := c.beginExchange(op); err != nil {
+	if err := c.beginExchange(op, c.commandTimeout); err != nil {
 		return 0, "", err
 	}
 	if _, err := fmt.Fprintf(c.conn, "%s\r\n", cmd); err != nil {
@@ -272,7 +311,7 @@ func (c *smtpConnection) sendCommandAs(op string, cmd string) (int, string, erro
 // lines (an EHLO's advertised capabilities).
 func (c *smtpConnection) sendCommandMultilineWithLines(cmd string) (int, []string, error) {
 	op, _, _ := strings.Cut(cmd, " ")
-	if err := c.beginExchange(op); err != nil {
+	if err := c.beginExchange(op, c.commandTimeout); err != nil {
 		return 0, nil, err
 	}
 	if _, err := fmt.Fprintf(c.conn, "%s\r\n", cmd); err != nil {
@@ -289,7 +328,7 @@ func (c *smtpConnection) sendCommandMultilineWithLines(cmd string) (int, []strin
 // exchange deadline: a relay that accepts the connection and then never greets is
 // the plainest hang there is.
 func (c *smtpConnection) readGreeting() (int, error) {
-	if err := c.beginExchange("the greeting"); err != nil {
+	if err := c.beginExchange("the greeting", c.commandTimeout); err != nil {
 		return 0, err
 	}
 	code, err := c.readMultilineResponse()
@@ -300,9 +339,10 @@ func (c *smtpConnection) readGreeting() (int, error) {
 }
 
 // readFinalReply reads the reply that ends a message: the response to its body's
-// terminating dot.
+// terminating dot. Its bound is the scanner patience, not the command timeout, and
+// the message deadline caps it like every exchange.
 func (c *smtpConnection) readFinalReply() (int, string, error) {
-	if err := c.beginExchange("the message reply"); err != nil {
+	if err := c.beginExchange("the message reply", smtpFinalReplyTimeout); err != nil {
 		return 0, "", err
 	}
 	code, text, err := c.readResponse()
@@ -312,16 +352,33 @@ func (c *smtpConnection) readFinalReply() (int, string, error) {
 	return code, text, nil
 }
 
-// writeDotBody writes the message body with dot-stuffing (RFC 5321 section 4.5.2) and
-// the terminating dot, within the exchange deadline: a server that answers DATA
-// with 354 and then stops reading cannot make the send wait for it past the
-// deadline. The deadline covers the flushes too, which the writes of a large body
-// are interrupted by.
+// bodyChunkWriter is the writer the message body goes out through: every chunk it is
+// handed re-arms the exchange deadline before it is written, so the body is bounded
+// by progress — a relay that keeps reading, however slowly, is never timed out for
+// the total, and a relay that stops reading is refused within one idle period —
+// with the message deadline still capping the whole send.
+type bodyChunkWriter struct {
+	c *smtpConnection
+}
+
+func (w bodyChunkWriter) Write(p []byte) (int, error) {
+	if err := w.c.beginExchange("the message body", w.c.commandTimeout); err != nil {
+		return 0, err
+	}
+	return w.c.conn.Write(p)
+}
+
+// writeDotBody writes the message body with dot-stuffing (RFC 5321 section 4.5.2)
+// and the terminating dot, within the progress deadline bodyChunkWriter keeps
+// re-arming: a server that answers DATA with 354 and then stops reading cannot make
+// the send wait for it past one idle period, and a big body on a slow relay — which
+// takes longer than any single exchange, and used to fail on the whole-body
+// deadline — goes through.
 func (c *smtpConnection) writeDotBody(msg []byte) error {
-	if err := c.beginExchange("the message body"); err != nil {
+	if err := c.beginExchange("the message body", c.commandTimeout); err != nil {
 		return err
 	}
-	tw := textproto.NewWriter(bufio.NewWriter(c.conn))
+	tw := textproto.NewWriter(bufio.NewWriter(bodyChunkWriter{c: c}))
 	dw := tw.DotWriter()
 	if _, err := dw.Write(msg); err != nil {
 		dw.Close()
@@ -331,6 +388,20 @@ func (c *smtpConnection) writeDotBody(msg []byte) error {
 		return c.endExchange("the message body", err)
 	}
 	return nil
+}
+
+// sendQuit ends the conversation. The message was accepted before QUIT is sent, so
+// nothing this exchange does — least of all a server that never answers it — fails
+// the send: the errors are discarded, and the patience is smtpQuitTimeout seconds,
+// capped by the message deadline like every exchange.
+func (c *smtpConnection) sendQuit() {
+	if err := c.beginExchange("QUIT", smtpQuitTimeout); err != nil {
+		return
+	}
+	if _, err := fmt.Fprintf(c.conn, "QUIT\r\n"); err != nil {
+		return
+	}
+	_, _, _ = c.readResponse()
 }
 
 func (c *smtpConnection) Close() error {
@@ -455,10 +526,15 @@ func sendRawEmail(host string, port int, username, password string, useTLS bool,
 func sendRawEmailWithSettings(ctx context.Context, settings *domain.SMTPSettings, from string, to []string, msg []byte, oauth2Provider OAuth2TokenProvider) error {
 	addr := net.JoinHostPort(settings.Host, fmt.Sprintf("%d", settings.Port))
 
-	// Connect to SMTP server with configurable timeout
+	// Connect to SMTP server with configurable timeout, on the send's context: a
+	// cancelled send surfaces as a cancellation, not as the timeout the dialer
+	// would otherwise report for it.
 	dialer := &net.Dialer{Timeout: getSMTPDialTimeout()}
-	conn, err := dialer.Dial("tcp", addr)
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("connecting: the send was cancelled: %w", ctxErr)
+		}
 		return fmt.Errorf("failed to connect: %w", err)
 	}
 
@@ -475,14 +551,18 @@ func sendRawEmailWithSettings(ctx context.Context, settings *domain.SMTPSettings
 	// the next one to arrive. Setting a deadline on a net.Conn is safe from another
 	// goroutine while an operation is blocked on it, and a past deadline wakes that
 	// operation at once with the deadline error, which the exchange reports as the
-	// cancellation it is. The watcher reads the conn variable, so it stays with the
-	// connection the STARTTLS upgrade swaps in below.
+	// cancellation it is. The deadline is set on the raw connection the dial
+	// returned — captured here, before the goroutine starts, because the variable
+	// below is reassigned by the TLS upgrades, and a watcher reading it would race
+	// with that write — so a blocked exchange wakes wherever in the stack it waits:
+	// the TLS layer sits on the same connection.
+	rawConn := conn
 	watchDone := make(chan struct{})
 	defer close(watchDone)
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = conn.SetDeadline(time.Now())
+			_ = rawConn.SetDeadline(time.Now())
 		case <-watchDone:
 		}
 	}()
@@ -496,14 +576,18 @@ func sendRawEmailWithSettings(ctx context.Context, settings *domain.SMTPSettings
 		// The dialer timeout only covers the TCP connect; bound the handshake too —
 		// by the dial, and by the message deadline like every exchange — so a
 		// server that accepts the connection but never speaks TLS cannot block the
-		// sender forever.
+		// sender forever. The handshake runs on the send's context as well, and a
+		// cancellation in it surfaces as the cancellation it is.
 		handshakeDeadline := time.Now().Add(getSMTPDialTimeout())
 		if handshakeDeadline.After(messageDeadline) {
 			handshakeDeadline = messageDeadline
 		}
 		conn.SetDeadline(handshakeDeadline)
-		if err := tlsConn.Handshake(); err != nil {
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
 			conn.Close()
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return fmt.Errorf("implicit TLS handshake: the send was cancelled: %w", ctxErr)
+			}
 			return fmt.Errorf("implicit TLS handshake failed: %w", err)
 		}
 		conn.SetDeadline(time.Time{})
@@ -554,15 +638,19 @@ func sendRawEmailWithSettings(ctx context.Context, settings *domain.SMTPSettings
 			return fmt.Errorf("STARTTLS rejected with code %s", smtpReplyDetail(code, startTLSResp))
 		}
 
-		// Upgrade connection to TLS, bounding the handshake like the dial, and by
-		// the message deadline like every exchange.
+		// Upgrade connection to TLS, bounding the handshake like the dial, by the
+		// message deadline like every exchange, and by the send's context, whose
+		// cancellation surfaces as the cancellation it is.
 		tlsConn := tls.Client(conn, smtpTLSConfig(settings.Host))
 		handshakeDeadline := time.Now().Add(getSMTPDialTimeout())
 		if handshakeDeadline.After(messageDeadline) {
 			handshakeDeadline = messageDeadline
 		}
 		conn.SetDeadline(handshakeDeadline)
-		if err := tlsConn.Handshake(); err != nil {
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return fmt.Errorf("TLS handshake: the send was cancelled: %w", ctxErr)
+			}
 			return fmt.Errorf("TLS handshake failed: %w", err)
 		}
 		conn.SetDeadline(time.Time{})
@@ -718,10 +806,12 @@ func sendRawEmailWithSettings(ctx context.Context, settings *domain.SMTPSettings
 	}
 
 	// QUIT
-	_, _, _ = smtpConn.sendCommand("QUIT")
+	smtpConn.sendQuit()
 
 	return nil
-} // smtpReplyDetail formats a rejection so the server's own explanation survives.
+}
+
+// smtpReplyDetail formats a rejection so the server's own explanation survives.
 // The code comes first because status_info is stored truncated at 255 characters:
 // whatever else is lost, the code has to reach the log. The text is bounded so one
 // verbose server cannot crowd out the rest of the message.

@@ -257,6 +257,22 @@ var emailQueueDueBranchNames = []string{"due_pending", "due_retry", "due_stuck"}
 // a head held by a longer transaction made it empty. The locks are taken by the one
 // statement, so they end with it, exactly one round long.
 //
+// The branches select the rows' own columns, not just their ids: the lock is where
+// the latest version of a row is read (a row another transaction updated and
+// committed after this statement's snapshot is re-checked on that committed version),
+// and an outer re-select by id read the snapshot's stale version back — the worker
+// was handed a row that no longer existed as returned. With the columns flowing from
+// the branches themselves, what the fetch returns is what it locked.
+//
+// The lock bound: each branch locks at most $2 rows, and the three branches are
+// disjoint by status (a row is pending, failed or processing, never two), so the
+// statement locks at most 3·$2 rows — fewer whenever a status has fewer due rows
+// than the limit, which is the steady state, where the pending branch alone fills
+// the round. Locking only the rows the outer pick keeps is not on offer: it would
+// mean taking the locks after the branches' limits instead of inside them, which is
+// the shape that let a locked head empty the round. The locks last exactly the one
+// statement either way.
+//
 // The outer WHERE repeats the conditions so the branches, the outer select and the
 // claim (markAsProcessingSQL) cannot drift apart.
 func dueRowsSQL(filter string) string {
@@ -265,25 +281,25 @@ func dueRowsSQL(filter string) string {
 	for i, due := range emailQueueDueKinds {
 		name := emailQueueDueBranchNames[i]
 		branches[i] = name + ` AS (
-			SELECT id FROM email_queue
+			SELECT ` + emailQueueEntryColumns + `
+			FROM email_queue
 			WHERE (` + filter + `) AND (` + due + `)
 			ORDER BY priority ASC, created_at ASC
 			LIMIT $2
 			FOR UPDATE SKIP LOCKED
 		)`
-		unions[i] = `SELECT id FROM ` + name
+		unions[i] = `SELECT ` + emailQueueEntryColumns + ` FROM ` + name
 	}
 	return `
 	WITH ` + strings.Join(branches, `,
 	`) + `
 	SELECT ` + emailQueueEntryColumns + `
-	FROM email_queue
-	WHERE id IN (
+	FROM (
 		` + strings.Join(unions, `
 		UNION ALL
 		`) + `
-	)
-	AND (` + filter + `) AND ` + emailQueueDue + `
+	) AS due_rows
+	WHERE (` + filter + `) AND ` + emailQueueDue + `
 	ORDER BY priority ASC, created_at ASC
 	LIMIT $2
 `

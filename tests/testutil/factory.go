@@ -576,8 +576,8 @@ func (tdf *TestDataFactory) CreateIntegration(workspaceID string, opts ...Integr
 				domain.NewEmailSender("test@example.com", "Test Sender"),
 			},
 			SMTP: &domain.SMTPSettings{
-				Host:     "localhost",
-				Port:     1025,
+				Host:     TestSMTPHost(),
+				Port:     TestSMTPPort(),
 				Username: "",
 				Password: "",
 				UseTLS:   false,
@@ -618,8 +618,8 @@ func (tdf *TestDataFactory) CreateSMTPIntegration(workspaceID string, opts ...In
 				domain.NewEmailSender("test@example.com", "Test Sender"),
 			},
 			SMTP: &domain.SMTPSettings{
-				Host:     "localhost",
-				Port:     1025,
+				Host:     TestSMTPHost(),
+				Port:     TestSMTPPort(),
 				Username: "",
 				Password: "",
 				UseTLS:   false,
@@ -679,8 +679,8 @@ func (tdf *TestDataFactory) CreateMailpitSMTPIntegration(workspaceID string, opt
 				queueEntrySender(),
 			},
 			SMTP: &domain.SMTPSettings{
-				Host:     "localhost", // Mailpit SMTP server
-				Port:     1025,        // Mailpit SMTP port
+				Host:     TestSMTPHost(), // the test SMTP relay
+				Port:     TestSMTPPort(),      // its port
 				Username: "",          // Mailpit doesn't require auth
 				Password: "",
 				UseTLS:   false, // Mailpit doesn't use TLS by default
