@@ -150,8 +150,9 @@ func TestSenderDomainReadsOfMessageHistoryAgreeOnTheDomainOfAQuotedAddress(t *te
 }
 
 // What the day's seed counts after a restart: the places the throttle held, which are the
-// messages of the queue, one for each, dated by their first attempt. See SendTimesSince for where
-// that differs from every attempt the throttle charged.
+// messages of the queue, one for each, dated by their first attempt (by the send that went out, for
+// a message that failed and was sent again). See SendTimesSince for where that differs from every
+// attempt the throttle charged.
 func TestSenderDomainSendTimesSinceCountsTheQueuesMessagesOnly(t *testing.T) {
 	repo, db := newSenderDomainPG(t)
 	ctx := context.Background()
@@ -360,4 +361,60 @@ func TestSenderDomainPatchRefusedLeavesNothingBehind(t *testing.T) {
 		assert.Equal(t, 1200, record.DailyCap)
 		assert.Equal(t, "controller", record.UpdatedBy)
 	})
+}
+
+// A message that failed and is sent again is a place the throttle holds on the day of the send that
+// went out, and the restart's seed counts it there: the history row is dated at that send (the
+// upsert moves sent_at over a failed row, and the worker marks the row just before the provider
+// call), not at the attempt that failed days before. A message sent for the first time, or that
+// failed and was never sent again, keeps the date of its first attempt.
+func TestSenderDomainSendTimesSinceCountsAReSentMessageOnItsReSendDay(t *testing.T) {
+	repo, db := newSenderDomainPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	since := now.Add(-24 * time.Hour)
+
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
+	history := NewMessageHistoryRepository(workspaceRepo)
+
+	write := func(id string, at time.Time, failure string) {
+		broadcast := "b1"
+		message := &domain.MessageHistory{
+			ID: id, ContactEmail: "r@example.net", BroadcastID: &broadcast, TemplateID: "tpl", TemplateVersion: 1, Channel: "email",
+			ChannelOptions: &domain.ChannelOptions{FromAddress: "news@mail.example.com"},
+			SentAt:         at, CreatedAt: at, UpdatedAt: at,
+		}
+		if failure != "" {
+			message.FailedAt = &at
+			message.StatusInfo = &failure
+		}
+		require.NoError(t, history.Upsert(ctx, senderDomainPGWorkspace, "secret", message))
+	}
+	counted := func() int {
+		times, err := repo.SendTimesSince(ctx, senderDomainPGWorkspace, []string{"mail.example.com"}, since)
+		require.NoError(t, err)
+		return len(times["mail.example.com"])
+	}
+
+	// Failed three days ago: not on today's day
+	write("resent", now.Add(-72*time.Hour), "535 refused")
+	write("never-resent", now.Add(-72*time.Hour), "535 refused")
+	write("first-send", now.Add(-time.Hour), "")
+	assert.Equal(t, 1, counted(), "a failure of three days ago is not on today's day")
+
+	// Sent again through the upsert: the send that went out is today's
+	write("resent", now.Add(-time.Minute), "")
+	assert.Equal(t, 2, counted(), "the re-sent message is on its re-send day")
+
+	// Sent again through the mark the worker writes first, and the send's own write after it
+	write("marked", now.Add(-72*time.Hour), "535 refused")
+	resent, err := history.BeginResend(ctx, senderDomainPGWorkspace, "marked", now.Add(-30*time.Second))
+	require.NoError(t, err)
+	require.True(t, resent)
+	assert.Equal(t, 3, counted(), "marked as sent again, it is on the day of the mark")
+	write("marked", now.Add(-20*time.Second), "")
+	assert.Equal(t, 3, counted(), "and the write after the send does not count it twice or move it out of the day")
 }
