@@ -105,4 +105,30 @@ describe('CodeSnippet', () => {
     )
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
   })
+
+  // The button used to float over the top-right corner of the code and cover the end of a long
+  // line. It has a row of its own above the code now, and long lines wrap instead of scrolling out.
+  it('keeps the copy button in a header row above the code, never inside it', () => {
+    renderSnippet()
+
+    const button = screen.getByRole('button', { name: 'Copy' })
+    const code = document.querySelector('pre') as HTMLElement
+    expect(code).not.toBeNull()
+    expect(code.contains(button)).toBe(false)
+    // Above in the document, and not positioned out of the flow over the code.
+    expect(button.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(button.className).not.toContain('absolute')
+    expect(button.closest('.ant-btn')!.parentElement).not.toBe(code.parentElement)
+  })
+
+  it('wraps long lines instead of letting them run out of the box', () => {
+    renderSnippet()
+
+    const code = document.querySelector('pre') as HTMLElement
+    expect(code.className).toContain('whitespace-pre-wrap')
+    expect(code.className).toContain('overflow-wrap:anywhere')
+    expect(code.className).not.toContain('overflow-x-auto')
+    // No right padding reserved for a button that is no longer there.
+    expect(code.className).not.toContain('pr-24')
+  })
 })

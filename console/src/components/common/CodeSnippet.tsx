@@ -61,7 +61,10 @@ export interface CodeSnippetProps {
   language: string
 }
 
-/** Syntax-highlighted code block with a copy button floating over its top-right corner. */
+/**
+ * Syntax-highlighted code block. The copy button sits in a header row above the code, never over
+ * it, and long lines wrap instead of running out of the box.
+ */
 export function CodeSnippet({ code, language }: CodeSnippetProps) {
   const { t } = useLingui()
   const { message } = App.useApp()
@@ -83,19 +86,24 @@ export function CodeSnippet({ code, language }: CodeSnippetProps) {
   }
 
   return (
-    <div className="relative overflow-hidden rounded border border-gray-200">
-      <Button
-        size="small"
-        onClick={handleCopy}
-        className="!absolute right-2 top-2 z-10"
-        icon={<FontAwesomeIcon icon={copied ? faCheck : faCopy} className="opacity-70" size="sm" />}
-      >
-        {copied ? t`Copied` : t`Copy`}
-      </Button>
+    <div className="overflow-hidden rounded border border-gray-200" data-testid="code-snippet">
+      <div className="flex justify-end border-b border-gray-200 bg-gray-50 px-2 py-1">
+        <Button
+          size="small"
+          onClick={handleCopy}
+          icon={<FontAwesomeIcon icon={copied ? faCheck : faCopy} className="opacity-70" size="sm" />}
+        >
+          {copied ? t`Copied` : t`Copy`}
+        </Button>
+      </div>
       <Highlight theme={themes.github} code={code} language={language}>
         {({ className, style, tokens, getLineProps, getTokenProps }) => (
-          // The right padding keeps long lines from scrolling under the button.
-          <pre className={`${className} !m-0 overflow-x-auto p-3 pr-24 text-xs`} style={style}>
+          // pre-wrap keeps the code's own line breaks and indentation but lets a long line wrap;
+          // anywhere-breaking is for the tokens with no space to wrap at (an endpoint, a signature).
+          <pre
+            className={`${className} !m-0 whitespace-pre-wrap p-3 text-xs [overflow-wrap:anywhere]`}
+            style={style}
+          >
             {tokens.map((line, index) => (
               <div key={index} {...getLineProps({ line })}>
                 {line.map((token, key) => (
