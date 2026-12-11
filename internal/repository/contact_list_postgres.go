@@ -379,6 +379,14 @@ func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Every address is locked first, in one global order (lockEmailAddresses): the message
+	// status function's row triggers write email_suppressions and list rows too, in the
+	// order a bulk update reaches its rows, and a writer that locks A then B against this one
+	// locking B then A would deadlock with it.
+	if err := lockEmailAddresses(ctx, tx, emails); err != nil {
+		return nil, err
+	}
+
 	// Remembered first: the address memory is the part that must not be lost, and the list
 	// update below is idempotent.
 	if status == domain.ContactListStatusBounced || status == domain.ContactListStatusComplained {

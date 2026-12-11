@@ -55,10 +55,16 @@ package schema
 //     behaviour before 53 is the default, and the safe one.
 //   - A bounce that suppresses and every complaint write email_suppressions, through
 //     record_email_suppression(): the address stays blocked after its contact is deleted, and
-//     the queue worker's per-send lookup refuses it. The address is written BEFORE the list
-//     row is touched, the order contactLists.suppress takes (the address memory first, then the
-//     lists), so the two writers cannot deadlock on an address and its list row. A message
-//     with no list writes neither, as before.
+//     the queue worker's per-send lookup refuses it. For one address the function writes the
+//     address BEFORE the list row, the order contactLists.suppress takes. That alone does not
+//     keep two writers of SEVERAL addresses from deadlocking: a bulk update fires this
+//     function row by row in whatever order it reaches the rows (A, then B), and a suppress of
+//     [B, A] would hold B and wait for A. So the order across addresses is fixed by the
+//     callers, not here: the message status batch (MessageHistoryRepository.SetStatusesIfNotSet)
+//     and contactLists.suppress each take the advisory lock of every address they will write,
+//     in ascending key order, before writing any (repository.lockEmailAddresses). A writer that
+//     does not take them (a single message's update) holds one address at a time and cannot
+//     close a cycle. A message with no list writes neither, as before.
 func ApplyMessageStatusToContactListsFunction() string {
 	return `CREATE OR REPLACE FUNCTION apply_message_status_to_contact_lists(
 			p_email VARCHAR, p_list_id VARCHAR, p_complained_at TIMESTAMPTZ, p_bounced_at TIMESTAMPTZ)

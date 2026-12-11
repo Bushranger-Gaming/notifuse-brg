@@ -197,9 +197,11 @@ func TestApplyMessageStatusToContactListsFunction_ABounceReadsTheWritersSay(t *t
 	assert.NotContains(t, body[complaint:bounce], "v_bounce_suppresses")
 }
 
-// A complaint and a bounce that suppresses are remembered by address, and the address is
-// written BEFORE the list row, the order contactLists.suppress takes: the other order would
-// let the two writers deadlock on an address and its list row.
+// A complaint and a bounce that suppresses are remembered by address, and for one address
+// the address is written BEFORE the list row, the order contactLists.suppress takes: the
+// other order would let two writers deadlock on one address and its list row. The order
+// ACROSS addresses is not this function's: its callers lock every address first
+// (TestEmailAddressWriters_NeverDeadlockOnReversedAddresses, tests/integration).
 func TestApplyMessageStatusToContactListsFunction_RemembersTheAddressBeforeTheList(t *testing.T) {
 	body := normalizeIndent(ApplyMessageStatusToContactListsFunction())
 

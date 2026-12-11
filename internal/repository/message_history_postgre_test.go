@@ -849,6 +849,16 @@ func TestMessageHistoryRepository_GetBroadcastVariationStats(t *testing.T) {
 	})
 }
 
+// expectStatusBatchTransaction is what a batch with a bounce or a complaint runs first: a
+// transaction that takes the advisory lock of every address of those messages, in the one
+// global order, before any update.
+func expectStatusBatchTransaction(mock sqlmock.Sqlmock, messageIDs ...string) {
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock\(\$1::integer, k\)\s+FROM \(SELECT DISTINCT hashtext\(lower\(contact_email\)\) AS k FROM message_history WHERE id = ANY\(\$2::text\[\]\)\) AS keys\s+ORDER BY k`).
+		WithArgs(emailAddressLockClass, pq.Array(messageIDs)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+}
+
 func TestMessageHistoryRepository_SetStatusesIfNotSet(t *testing.T) {
 	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
 	defer cleanup()
@@ -927,7 +937,8 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet(t *testing.T) {
 			GetConnection(gomock.Any(), workspaceID).
 			Return(db, nil)
 
-		// Expect batch query for bounced status updates (1 message)
+		// Expect batch query for bounced status updates (1 message), after the address locks
+		expectStatusBatchTransaction(mock, "msg-789")
 		mock.ExpectExec(`UPDATE message_history SET bounced_at = updates\.timestamp, status_info = COALESCE\(LEFT\(updates\.status_info, 255\), message_history\.status_info\), updated_at = \$1::TIMESTAMP WITH TIME ZONE FROM \(VALUES \(\$2, \$3::TIMESTAMP WITH TIME ZONE, \$4\)\) AS updates\(id, timestamp, status_info\) WHERE message_history\.id = updates\.id AND bounced_at IS NULL`).
 			WithArgs(
 				sqlmock.AnyArg(), // updated_at timestamp
@@ -936,6 +947,7 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet(t *testing.T) {
 				nil, // status_info for msg-789
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		err := repo.SetStatusesIfNotSet(ctx, workspaceID, bouncedUpdates)
 		require.NoError(t, err)
@@ -1091,6 +1103,7 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet(t *testing.T) {
 			Return(db, nil)
 
 		// Expect batch query for bounced status updates (1 message with status_info)
+		expectStatusBatchTransaction(mock, "msg-123")
 		mock.ExpectExec(`UPDATE message_history SET bounced_at = updates\.timestamp, status_info = COALESCE\(LEFT\(updates\.status_info, 255\), message_history\.status_info\), updated_at = \$1::TIMESTAMP WITH TIME ZONE FROM \(VALUES \(\$2, \$3::TIMESTAMP WITH TIME ZONE, \$4\)\) AS updates\(id, timestamp, status_info\) WHERE message_history\.id = updates\.id AND bounced_at IS NULL`).
 			WithArgs(
 				sqlmock.AnyArg(), // updated_at timestamp
@@ -1099,6 +1112,7 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet(t *testing.T) {
 				&statusInfo1, // status_info for msg-123
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		err := repo.SetStatusesIfNotSet(ctx, workspaceID, updatesWithStatusInfo)
 		require.NoError(t, err)
@@ -1134,6 +1148,7 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet(t *testing.T) {
 			GetConnection(gomock.Any(), workspaceID).
 			Return(db, nil)
 
+		expectStatusBatchTransaction(mock, "msg-123")
 		mock.ExpectExec(`UPDATE message_history SET complained_at = updates\.timestamp, status_info = COALESCE\(LEFT\(updates\.status_info, 255\), message_history\.status_info\), updated_at = \$1::TIMESTAMP WITH TIME ZONE FROM \(VALUES \(\$2, \$3::TIMESTAMP WITH TIME ZONE, \$4\)\) AS updates\(id, timestamp, status_info\) WHERE message_history\.id = updates\.id AND complained_at IS NULL`).
 			WithArgs(
 				sqlmock.AnyArg(), // updated_at timestamp
@@ -1142,6 +1157,7 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet(t *testing.T) {
 				nil, // status_info for msg-123
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		err := repo.SetStatusesIfNotSet(ctx, workspaceID, []domain.MessageEventUpdate{
 			{ID: "msg-123", Event: domain.MessageEventComplained, Timestamp: now},
@@ -2582,7 +2598,7 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet_BounceSuppressionSetting(t
 		defer cleanup()
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws1").Return(db, nil)
 
-		mock.ExpectBegin()
+		expectStatusBatchTransaction(mock, "msg-dead", "msg-content", "msg-nosay")
 		for _, say := range []string{"on", "off", ""} {
 			mock.ExpectExec(`SELECT set_config\('notifuse\.bounce_suppresses', \$1, true\)`).
 				WithArgs(say).WillReturnResult(sqlmock.NewResult(0, 0))
@@ -2600,13 +2616,15 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet_BounceSuppressionSetting(t
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("a batch with no answer runs with no transaction and no setting", func(t *testing.T) {
+	t.Run("a bounce with no answer sets no setting, and a batch with no bounce or complaint runs with no transaction", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
 		defer cleanup()
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws1").Return(db, nil)
 
+		expectStatusBatchTransaction(mock, "msg-nosay")
 		mock.ExpectExec(`UPDATE message_history SET bounced_at = updates\.timestamp`).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		err := repo.SetStatusesIfNotSet(context.Background(), "ws1", []domain.MessageEventUpdate{
 			{ID: "msg-nosay", Event: domain.MessageEventBounced, Timestamp: now, StatusInfo: &reason},
@@ -2621,7 +2639,7 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet_BounceSuppressionSetting(t
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws1").Return(db, nil)
 
 		sentinel := errors.New("boom")
-		mock.ExpectBegin()
+		expectStatusBatchTransaction(mock, "msg-content")
 		mock.ExpectExec(`SELECT set_config`).WithArgs("off").WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE message_history SET bounced_at`).WillReturnError(sentinel)
 		mock.ExpectRollback()

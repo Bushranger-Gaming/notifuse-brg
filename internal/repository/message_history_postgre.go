@@ -626,9 +626,16 @@ func (r *MessageHistoryRepository) SetStatusesIfNotSet(ctx context.Context, work
 
 	// Group updates by status type for more efficient processing
 	messageEventGroups := make(map[domain.MessageEvent][]domain.MessageEventUpdate)
+	// statusIDs are the messages whose update fires the database's status function (a
+	// bounce or a complaint): its row trigger writes email_suppressions and the list row of
+	// the message's contact.
+	var statusIDs []string
 	bounceHasSay := false
 	for _, update := range updates {
 		messageEventGroups[update.Event] = append(messageEventGroups[update.Event], update)
+		if update.Event == domain.MessageEventBounced || update.Event == domain.MessageEventComplained {
+			statusIDs = append(statusIDs, update.ID)
+		}
 		if update.Event == domain.MessageEventBounced && update.BounceSuppresses != nil {
 			bounceHasSay = true
 		}
@@ -636,22 +643,32 @@ func (r *MessageHistoryRepository) SetStatusesIfNotSet(ctx context.Context, work
 
 	now := time.Now().UTC()
 
-	// The bounce's setting lives as long as its transaction, so a batch that sets it runs
-	// in one: the updates of every status of the batch commit together.
+	// A batch with a bounce or a complaint runs in one transaction: the bounce's setting
+	// lives as long as its transaction, and the address locks below are held until it ends.
+	// The updates of every status of the batch commit together.
 	var tx *sql.Tx
 	var execer statusUpdateExecer = workspaceDB
-	if bounceHasSay {
+	if len(statusIDs) > 0 {
 		tx, err = workspaceDB.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("failed to begin the message status transaction: %w", err)
 		}
 		defer func() { _ = tx.Rollback() }()
 		execer = tx
+		// The status function's row triggers lock one address after another, in the order
+		// the update happens to reach the rows. contactLists.suppress locks its addresses in
+		// the order it was given them. Two such writers on the same addresses in opposite
+		// orders would each wait for the address the other holds, so every address of the
+		// batch is locked first, in one global order (lockEmailAddresses), and the triggers
+		// then find their addresses already ours.
+		if err := lockEmailAddressesOfMessages(ctx, tx, statusIDs); err != nil {
+			return err
+		}
 	}
 
 	// Process each status group with a single query
 	for messageEvent, groupUpdates := range messageEventGroups {
-		if messageEvent == domain.MessageEventBounced && tx != nil {
+		if messageEvent == domain.MessageEventBounced && bounceHasSay {
 			// One query for each answer, the setting set just before it.
 			for _, say := range []string{"on", "off", ""} {
 				var batch []domain.MessageEventUpdate

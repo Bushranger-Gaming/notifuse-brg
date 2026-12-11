@@ -127,6 +127,7 @@ func TestIngestedOutcomesLandInTheColumnsBroadcastStatsSums(t *testing.T) {
 	// The bounce carries the writer's answer (it suppresses: 5.1.1), so the batch runs in
 	// a transaction that sets notifuse.bounce_suppresses just before the bounce's update.
 	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`SELECT set_config\('notifuse\.bounce_suppresses', \$1, true\)`).
 		WithArgs("on").WillReturnResult(sqlmock.NewResult(0, 0))
 	for _, column := range []string{"delivered_at", "bounced_at", "complained_at"} {

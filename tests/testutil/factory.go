@@ -286,6 +286,17 @@ func (tdf *TestDataFactory) CreateSegment(workspaceID string) (*domain.Segment, 
 	return segment, nil
 }
 
+// MessageHistoryRepository is the message history repository the app under test uses, for
+// tests that drive a write path directly (without the HTTP handlers in front of it).
+func (tdf *TestDataFactory) MessageHistoryRepository() domain.MessageHistoryRepository {
+	return tdf.messageHistoryRepo
+}
+
+// ContactListRepository is the contact list repository the app under test uses.
+func (tdf *TestDataFactory) ContactListRepository() domain.ContactListRepository {
+	return tdf.contactListRepo
+}
+
 // CreateMessageHistory creates a test message history using the message history repository
 func (tdf *TestDataFactory) CreateMessageHistory(workspaceID string, opts ...MessageHistoryOption) (*domain.MessageHistory, error) {
 	now := time.Now().UTC()
