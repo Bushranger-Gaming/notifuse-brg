@@ -179,7 +179,8 @@ func (r *SenderDomainRepository) DailyCaps(ctx context.Context, workspaceID stri
 		if err := rows.Scan(&name, &cap); err != nil {
 			return nil, fmt.Errorf("failed to read a sender domain cap: %w", err)
 		}
-		caps[name] = cap
+		// Keyed the way the worker reads a row's From domain, whoever wrote the row's key.
+		caps[domain.NormalizeSenderDomain(name)] = cap
 	}
 	return caps, rows.Err()
 }

@@ -153,12 +153,13 @@ func TestSenderDomainRepository_DailyCaps(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectQuery(`SELECT domain, daily_cap FROM sender_domains`).
 			WillReturnRows(sqlmock.NewRows([]string{"domain", "daily_cap"}).
-				AddRow("a.example.com", 2).AddRow("b.example.com", 0))
+				AddRow("a.example.com", 2).AddRow("B.Example.com", 0))
 
 		caps, err := repo.DailyCaps(ctx, "ws-1")
 
 		require.NoError(t, err)
-		assert.Equal(t, map[string]int{"a.example.com": 2, "b.example.com": 0}, caps)
+		assert.Equal(t, map[string]int{"a.example.com": 2, "b.example.com": 0}, caps,
+			"keyed the way the worker reads a From domain, whoever wrote the key")
 	})
 
 	t.Run("an error is an error, never an empty answer the worker would read as no caps", func(t *testing.T) {
