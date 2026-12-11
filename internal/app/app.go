@@ -1083,6 +1083,10 @@ func (a *App) InitServices() error {
 		true, // useQueueSender - use queue-based message sender for broadcasts
 	)
 
+	// A broadcast's sender pools leave out the senders whose sender domain is held: the queue
+	// worker would hold their rows back anyway, and the other senders share the volume.
+	broadcastFactory.SetSenderDomainRepo(a.senderDomainRepo)
+
 	// Register the broadcast factory with the task service
 	broadcastFactory.RegisterWithTaskService(a.taskService)
 
