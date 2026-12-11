@@ -54,6 +54,13 @@ func TestSenderPool_Validate(t *testing.T) {
 		{name: "the same sender twice", pool: SenderPool{Mode: SenderPoolModeSequential, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50}, {SenderID: "a", Weight: 50}}}, wantErr: "sender a is listed twice"},
 		{name: "an empty sender id", pool: SenderPool{Mode: SenderPoolModeSequential, Senders: []SenderPoolEntry{{SenderID: "", Weight: 50}, {SenderID: "b", Weight: 50}}}, wantErr: "sender 1 has no sender_id"},
 		{name: "a blank sender id", pool: SenderPool{Mode: SenderPoolModeSequential, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50}, {SenderID: "  ", Weight: 50}}}, wantErr: "sender 2 has no sender_id"},
+		{name: "only_groups", pool: SenderPool{Mode: SenderPoolModeRandom, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50, OnlyGroups: []DestinationGroup{DestinationGroupGmail, DestinationGroupMicrosoft}}, {SenderID: "b", Weight: 50, OnlyGroups: []DestinationGroup{DestinationGroupOther}}}}},
+		{name: "except_groups", pool: SenderPool{Mode: SenderPoolModeRandom, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50, ExceptGroups: []DestinationGroup{DestinationGroupMicrosoft}}, {SenderID: "b", Weight: 50}}}},
+		{name: "only_groups names an unknown group", pool: SenderPool{Mode: SenderPoolModeRandom, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50, OnlyGroups: []DestinationGroup{"outlook"}}, {SenderID: "b", Weight: 50}}}, wantErr: `sender a only_groups names an unknown group "outlook": use gmail, microsoft, yahoo, apple, other`},
+		{name: "except_groups names an unknown group", pool: SenderPool{Mode: SenderPoolModeRandom, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50, ExceptGroups: []DestinationGroup{"gmail.com"}}, {SenderID: "b", Weight: 50}}}, wantErr: `sender a except_groups names an unknown group "gmail.com"`},
+		{name: "both lists on one entry", pool: SenderPool{Mode: SenderPoolModeRandom, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50, OnlyGroups: []DestinationGroup{DestinationGroupMicrosoft}, ExceptGroups: []DestinationGroup{DestinationGroupGmail}}, {SenderID: "b", Weight: 50}}}, wantErr: "sender a has both only_groups and except_groups"},
+		{name: "only_groups lists a group twice", pool: SenderPool{Mode: SenderPoolModeRandom, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50, OnlyGroups: []DestinationGroup{DestinationGroupMicrosoft, DestinationGroupMicrosoft}}, {SenderID: "b", Weight: 50}}}, wantErr: "sender a only_groups lists microsoft twice"},
+		{name: "except_groups lists a group twice", pool: SenderPool{Mode: SenderPoolModeRandom, Senders: []SenderPoolEntry{{SenderID: "a", Weight: 50, ExceptGroups: []DestinationGroup{DestinationGroupGmail, DestinationGroupGmail}}, {SenderID: "b", Weight: 50}}}, wantErr: "sender a except_groups lists gmail twice"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -127,6 +134,26 @@ func TestSenderPool_JSONContract(t *testing.T) {
 		assert.Error(t, json.Unmarshal([]byte(`{"mode":"random","senders":[{"sender_id":"a","weight":40.5},{"sender_id":"b","weight":59.5}]}`), &pool))
 	})
 
+	t.Run("an entry carries its group lists as the contract spells them", func(t *testing.T) {
+		var config EmailNodeConfig
+		require.NoError(t, json.Unmarshal([]byte(`{"template_id":"tpl","sender_pool":{"mode":"random","senders":[`+
+			`{"sender_id":"a","weight":50,"only_groups":["microsoft"]},`+
+			`{"sender_id":"b","weight":50,"except_groups":["gmail","microsoft"]}]}}`), &config))
+		require.NotNil(t, config.SenderPool)
+		assert.Equal(t, []SenderPoolEntry{
+			{SenderID: "a", Weight: 50, OnlyGroups: []DestinationGroup{DestinationGroupMicrosoft}},
+			{SenderID: "b", Weight: 50, ExceptGroups: []DestinationGroup{DestinationGroupGmail, DestinationGroupMicrosoft}},
+		}, config.SenderPool.Senders)
+
+		out, err := json.Marshal(SenderPoolEntry{SenderID: "a", Weight: 50, OnlyGroups: []DestinationGroup{DestinationGroupMicrosoft}})
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"sender_id":"a","weight":50,"only_groups":["microsoft"]}`, string(out))
+		assert.NotContains(t, func() string {
+			out, _ := json.Marshal(SenderPoolEntry{SenderID: "b", Weight: 50})
+			return string(out)
+		}(), "groups", "an entry without lists does not grow the keys")
+	})
+
 	t.Run("the pool of the variation that sends a template is found by its template", func(t *testing.T) {
 		pool := twoSenderPool(SenderPoolModeRandom)
 		broadcast := &Broadcast{TestSettings: BroadcastTestSettings{Variations: []BroadcastVariation{
@@ -138,6 +165,17 @@ func TestSenderPool_JSONContract(t *testing.T) {
 		assert.Nil(t, broadcast.SenderPoolForTemplate("tpl-unknown"))
 		assert.Nil(t, (*Broadcast)(nil).SenderPoolForTemplate("tpl-b"))
 	})
+}
+
+func TestSenderPoolEntry_ServesGroup(t *testing.T) {
+	unlimited := SenderPoolEntry{SenderID: "a", Weight: 50}
+	microsoftOnly := SenderPoolEntry{SenderID: "b", Weight: 50, OnlyGroups: []DestinationGroup{DestinationGroupMicrosoft, DestinationGroupYahoo}}
+	notMicrosoft := SenderPoolEntry{SenderID: "c", Weight: 50, ExceptGroups: []DestinationGroup{DestinationGroupMicrosoft}}
+	for _, group := range DestinationGroups {
+		assert.True(t, unlimited.ServesGroup(group), "an entry without lists serves %s", group)
+		assert.Equal(t, group == DestinationGroupMicrosoft || group == DestinationGroupYahoo, microsoftOnly.ServesGroup(group), "an only_groups entry and %s", group)
+		assert.Equal(t, group != DestinationGroupMicrosoft, notMicrosoft.ServesGroup(group), "an except_groups entry and %s", group)
+	}
 }
 
 func TestValidateVariationPools(t *testing.T) {

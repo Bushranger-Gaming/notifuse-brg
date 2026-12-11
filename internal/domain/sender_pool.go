@@ -30,10 +30,61 @@ const (
 	SenderPoolTotalWeight = 100
 )
 
-// SenderPoolEntry is one sender of a pool and its share of the volume, in percent.
+// SenderPoolEntry is one sender of a pool and its share of the volume, in percent, with the
+// mailbox providers it may be limited to: OnlyGroups the only groups it serves, ExceptGroups
+// the groups it does not. An entry that lists neither serves every group, as every entry did
+// before the lists existed.
 type SenderPoolEntry struct {
-	SenderID string `json:"sender_id"`
-	Weight   int    `json:"weight"`
+	SenderID     string             `json:"sender_id"`
+	Weight       int                `json:"weight"`
+	OnlyGroups   []DestinationGroup `json:"only_groups,omitempty"`
+	ExceptGroups []DestinationGroup `json:"except_groups,omitempty"`
+}
+
+// ServesGroup reports whether the entry's sender may take a recipient of the destination group.
+func (e *SenderPoolEntry) ServesGroup(group DestinationGroup) bool {
+	if len(e.OnlyGroups) > 0 && !listsGroup(e.OnlyGroups, group) {
+		return false
+	}
+	return !listsGroup(e.ExceptGroups, group)
+}
+
+// listsGroup reports whether groups names group.
+func listsGroup(groups []DestinationGroup, group DestinationGroup) bool {
+	for _, listed := range groups {
+		if listed == group {
+			return true
+		}
+	}
+	return false
+}
+
+// validateGroups checks the groups an entry is limited to: known groups, at most one of the two
+// lists, and no group listed twice. The errors name the sender's entry, as the weight errors do.
+func (e *SenderPoolEntry) validateGroups() error {
+	if len(e.OnlyGroups) > 0 && len(e.ExceptGroups) > 0 {
+		return fmt.Errorf("has both only_groups and except_groups")
+	}
+	lists := []struct {
+		name   string
+		groups []DestinationGroup
+	}{
+		{"only_groups", e.OnlyGroups},
+		{"except_groups", e.ExceptGroups},
+	}
+	for _, list := range lists {
+		seen := make(map[DestinationGroup]bool, len(list.groups))
+		for _, group := range list.groups {
+			if !group.IsValid() {
+				return fmt.Errorf("%s names an unknown group %q: use %s", list.name, group, joinGroups())
+			}
+			if seen[group] {
+				return fmt.Errorf("%s lists %s twice", list.name, group)
+			}
+			seen[group] = true
+		}
+	}
+	return nil
 }
 
 // SenderPool spreads one email's recipients across several senders, each of which goes out
@@ -69,6 +120,9 @@ func (p *SenderPool) Validate() error {
 		seen[entry.SenderID] = struct{}{}
 		if entry.Weight < 1 || entry.Weight > SenderPoolTotalWeight {
 			return fmt.Errorf("sender_pool: the weight of sender %s must be a whole percent from 1 to %d, got %d", entry.SenderID, SenderPoolTotalWeight, entry.Weight)
+		}
+		if err := entry.validateGroups(); err != nil {
+			return fmt.Errorf("sender_pool: sender %s %s", entry.SenderID, err)
 		}
 		total += entry.Weight
 	}
