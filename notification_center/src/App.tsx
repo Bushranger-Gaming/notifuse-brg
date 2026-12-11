@@ -97,8 +97,13 @@ function App() {
   const [linkedListName, setLinkedListName] = useState<string | null>(null)
   // Unsubscribe-all in flight
   const [processingAllUnsubscribe, setProcessingAllUnsubscribe] = useState(false)
-  // List the visitor is asked to confirm unsubscribing from (action=confirm_unsubscribe)
+  // List the visitor is asked to confirm unsubscribing from (action=unsubscribe or
+  // confirm_unsubscribe)
   const [pendingUnsubscribeListId, setPendingUnsubscribeListId] = useState<string | null>(null)
+  // List the visitor is asked to confirm subscribing to (the double opt-in link,
+  // action=confirm), and its name for the card
+  const [pendingConfirmListId, setPendingConfirmListId] = useState<string | null>(null)
+  const [confirmListName, setConfirmListName] = useState('')
   // What the workspace tracks and what is tracked for this contact
   const [tracking, setTracking] = useState<ContactTrackingState | null>(null)
   const [savingTracking, setSavingTracking] = useState(false)
@@ -221,41 +226,10 @@ function App() {
           setUnsubscribeScope(params.ut || params.lid ? 'list' : 'all')
         }
 
-        // Handle confirmation action. Never from an unsubscribe link: its token (ut)
-        // authorises one unsubscribe only, so an edited action must not subscribe anyone
-        if (params.action === 'confirm' && params.lid && !params.ut) {
-          try {
-            // Use the existing API client to subscribe to lists
-            const response = await subscribeToLists({
-              workspace_id: params.wid,
-              contact: {
-                id: '', // Will be populated by the backend
-                email: params.email,
-                email_hmac: params.email_hmac
-              },
-              list_ids: [params.lid]
-            })
-
-            if (response.success) {
-              setConfirmationResult({
-                success: true,
-                messageKey: 'confirmSubscriptionSuccess',
-                listId: params.lid
-              })
-            } else {
-              setConfirmationResult({
-                success: false,
-                messageKey: 'confirmSubscriptionFailed'
-              })
-            }
-          } catch (err) {
-            console.error('Failed to confirm subscription:', err)
-            setConfirmationResult({
-              success: false,
-              messageKey: 'confirmSubscriptionFailed'
-            })
-          }
-        }
+        // Like an unsubscribe link, the double opt-in link (action=confirm) changes nothing on
+        // load: scanners and headless renderers open every link of a message, and one that
+        // subscribed would confirm a subscription its owner never asked for. The card shown
+        // further down asks, and the visitor's click on its button is what subscribes.
 
         // An unsubscribe link never unsubscribes on load - not the footer link of an
         // email (action=unsubscribe) and not the List-Unsubscribe header link
@@ -371,6 +345,28 @@ function App() {
           setTrackingDialog('manage')
         }
 
+        // The double opt-in link asks before it subscribes. Never from an unsubscribe link:
+        // its token (ut) authorises one unsubscribe only, so an edited action must not
+        // subscribe anyone - not on load, and not on a click, since no card is shown for it
+        if (params.action === 'confirm' && params.lid && !params.ut) {
+          const row = data.contact_lists?.find((cl) => cl.list_id === params.lid)
+          if (row?.status === 'active') {
+            // Already confirmed, by an earlier click: said, not asked again
+            setConfirmationResult({
+              success: true,
+              messageKey: 'confirmSubscriptionSuccess',
+              listId: params.lid
+            })
+          } else if (row?.status !== 'bounced' && row?.status !== 'complained') {
+            // Pending is the usual row; no row at all, or an unsubscribed one, is asked too:
+            // the click is the contact's own act, as the link always was
+            setConfirmListName(
+              combinedLists.find((list) => list.id === params.lid)?.name || params.lname || ''
+            )
+            setPendingConfirmListId(params.lid)
+          }
+        }
+
         // Both unsubscribe links land here: the footer link of an email
         // (action=unsubscribe, which every email already sent carries) and the
         // List-Unsubscribe header link opened rather than one-click POSTed
@@ -406,8 +402,8 @@ function App() {
     }
 
     loadNotificationData()
-    // Runs exactly once, on purpose: the load performs the URL's one-shot action
-    // (action=confirm), which must never repeat
+    // Runs exactly once, on purpose: the load reads what the URL's link names and changes
+    // nothing - every link action waits for the visitor's click
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -610,6 +606,55 @@ function App() {
       toast.error(t('failedUnsubscribe'))
     } finally {
       // Clear processing state
+      setProcessingLists((prev) => ({ ...prev, [listId]: false }))
+    }
+  }
+
+  // The visitor's click on the double opt-in card: the one request that subscribes. The
+  // token of an unsubscribe link never gets here - no card is shown for it - and is refused
+  // again here, so no other path can send a subscribe with it
+  const confirmSubscription = async (listId: string) => {
+    const params = parseNotificationCenterParams()
+    if (!params || params.ut || !params.email_hmac) {
+      return
+    }
+
+    setProcessingLists((prev) => ({ ...prev, [listId]: true }))
+
+    try {
+      const response = await subscribeToLists({
+        workspace_id: params.wid,
+        contact: {
+          id: '', // Will be populated by the backend
+          email: params.email,
+          email_hmac: params.email_hmac
+        },
+        list_ids: [listId]
+      })
+
+      if (!response.success) {
+        throw new Error('Subscription was not confirmed')
+      }
+
+      setSubscriptions((prev) => ({ ...prev, [listId]: true }))
+      setAllLists((prev) =>
+        prev.map((list) => (list.id === listId ? { ...list, status: 'active' } : list))
+      )
+      setPendingConfirmListId(null)
+      focusConfirmationResultRef.current = true
+      setConfirmationResult({
+        success: true,
+        messageKey: 'confirmSubscriptionSuccess',
+        listId
+      })
+    } catch (err) {
+      console.error('Failed to confirm subscription:', err)
+      // The card stays: its button is the way to try again
+      setConfirmationResult({
+        success: false,
+        messageKey: 'confirmSubscriptionFailed'
+      })
+    } finally {
       setProcessingLists((prev) => ({ ...prev, [listId]: false }))
     }
   }
@@ -951,6 +996,28 @@ function App() {
                 </div>
               )}
 
+              {/* Double opt-in confirmation: the page of the confirmation email's link. It
+                  asks, and subscribes on the click only */}
+              {pendingConfirmListId && (
+                <div
+                  className="mb-6 p-4 rounded-sm border border-gray-300 bg-gray-50"
+                  data-testid="confirm-subscription"
+                >
+                  {confirmListName && <div className="font-medium">{confirmListName}</div>}
+                  <p className="mt-1 text-sm text-gray-700">{t('confirmSubscriptionPrompt')}</p>
+                  <Button
+                    size="lg"
+                    onClick={() => confirmSubscription(pendingConfirmListId)}
+                    disabled={processingLists[pendingConfirmListId]}
+                    className="mt-4 w-full cursor-pointer sm:w-auto"
+                  >
+                    {processingLists[pendingConfirmListId]
+                      ? t('processing')
+                      : t('confirmSubscription')}
+                  </Button>
+                </div>
+              )}
+
               {/* Unsubscribe confirmation: the page of the footer link and of the
                   List-Unsubscribe header link. It asks, and unsubscribes on the click only */}
               {pendingUnsubscribeList && (
@@ -1021,7 +1088,12 @@ function App() {
               {allLists.length > 0 && (
                 <div className="mb-6">
                   <div className="space-y-3">
-                    {allLists.map((list) => {
+                    {/* The list the confirmation card is about is that card's: its row, with a
+                        second way to subscribe beside the Confirm button, comes back once
+                        the card is answered */}
+                    {allLists
+                      .filter((list) => list.id !== pendingConfirmListId)
+                      .map((list) => {
                       const isSubscribed = subscriptions[list.id] || false
                       const isActive = list.status === 'active'
                       const isPublic =

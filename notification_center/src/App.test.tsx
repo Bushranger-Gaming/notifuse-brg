@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
@@ -889,77 +889,217 @@ describe('Notification Center App', () => {
     })
   })
 
-  describe('Auto-confirm action', () => {
-    it('should automatically subscribe when URL has action=confirm and lid', async () => {
-      const mockSubscribe = vi.mocked(notificationCenterApi.subscribeToLists)
-      const mockParseParams = vi.mocked(notificationCenterApi.parseNotificationCenterParams)
+  // The confirmation email of a double opt-in list links here (action=confirm). Scanners and
+  // headless renderers open every link of a message, so loading the page must never
+  // subscribe anyone: only the visitor's click on the card's button does.
+  describe('Double opt-in confirmation link (action=confirm)', () => {
+    const confirmParams = { ...testData.validParams, action: 'confirm' }
+    const rowOn = (status: string) => ({
+      email: testData.contact.email,
+      list_id: 'newsletter',
+      list_name: 'Newsletter',
+      status,
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+    })
+    const preferencesWith = (status: string | null) => ({
+      contact: testData.contact,
+      public_lists: [{ id: 'newsletter', name: 'Newsletter' }],
+      contact_lists: status ? [rowOn(status)] : [],
+    })
 
-      mockParseParams.mockReturnValue({
-        ...testData.validParams,
-        action: 'confirm',
-      })
+    beforeEach(() => {
+      // Earlier tests leave answers and rejections behind; clearAllMocks keeps those
+      vi.mocked(notificationCenterApi.subscribeToLists).mockReset()
+      vi.mocked(notificationCenterApi.subscribeToLists).mockResolvedValue({ success: true })
+      vi.mocked(notificationCenterApi.getContactPreferences).mockReset()
+      vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValue(preferencesWith('pending'))
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(confirmParams)
+      mockURLSearchParams(confirmParams)
+    })
 
-      mockURLSearchParams({
-        ...testData.validParams,
-        action: 'confirm',
-      })
-
-      render(<App />)
-
-      await waitFor(() => {
-        expect(mockSubscribe).toHaveBeenCalledWith({
-          workspace_id: testData.validParams.wid,
-          contact: {
-            id: '',
-            email: testData.validParams.email,
-            email_hmac: testData.validParams.email_hmac,
-          },
-          list_ids: [testData.validParams.lid],
-        })
+    afterEach(() => {
+      // Put back what the module mock answers by default, for the tests that follow
+      vi.mocked(notificationCenterApi.subscribeToLists).mockReset()
+      vi.mocked(notificationCenterApi.subscribeToLists).mockResolvedValue({ success: true })
+      vi.mocked(notificationCenterApi.getContactPreferences).mockReset()
+      vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValue({
+        contact: {
+          id: 'contact-123',
+          email: 'test@example.com',
+          first_name: 'John',
+          last_name: 'Doe',
+        },
+        public_lists: [{ id: 'newsletter', name: 'Newsletter', description: 'Weekly newsletter' }],
+        contact_lists: [rowOn('active')],
+        logo_url: 'https://example.com/logo.png',
+        website_url: 'https://example.com',
       })
     })
 
-    it('should show success message after auto-confirm', async () => {
-      const mockParseParams = vi.mocked(notificationCenterApi.parseNotificationCenterParams)
+    it('asks to confirm for the linked list and subscribes nobody on load', async () => {
+      // Fake timers so the assertion also covers work deferred past the render that shows
+      // the card, not only what ran before it appeared
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        render(<App />)
 
-      mockParseParams.mockReturnValue({
-        ...testData.validParams,
-        action: 'confirm',
-      })
+        const card = await screen.findByTestId('confirm-subscription')
+        expect(within(card).getByText('Newsletter')).toBeInTheDocument()
+        expect(
+          within(card).getByText('Do you want to confirm your subscription to this list?')
+        ).toBeInTheDocument()
+        expect(within(card).getByRole('button', { name: 'Confirm subscription' })).toBeEnabled()
 
-      mockURLSearchParams({
-        ...testData.validParams,
-        action: 'confirm',
-      })
-
-      render(<App />)
-
-      await waitFor(() => {
-        expect(screen.getByText(/subscription confirmed successfully/i)).toBeInTheDocument()
-      })
+        await act(() => vi.runAllTimersAsync())
+        // A scanner that loads the page leaves the contact pending, and the page does not
+        // claim otherwise
+        expect(notificationCenterApi.subscribeToLists).not.toHaveBeenCalled()
+        expect(notificationCenterApi.unsubscribeOneClick).not.toHaveBeenCalled()
+        expect(notificationCenterApi.updateContactPreferences).not.toHaveBeenCalled()
+        expect(screen.queryByText(/subscription confirmed successfully/i)).not.toBeInTheDocument()
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        expect(screen.getByTestId('confirm-subscription')).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
-    it('should show error message if auto-confirm fails', async () => {
+    it('offers one way to subscribe to the linked list while the card is open', async () => {
+      render(<App />)
+
+      await screen.findByTestId('confirm-subscription')
+      // The card is that list's row: no second Subscribe button beside the Confirm button
+      expect(screen.queryByRole('button', { name: /^subscribe$/i })).not.toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: /confirm subscription/i })).toHaveLength(1)
+    })
+
+    it('subscribes with exactly one request when the visitor clicks, then shows the success banner', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-subscription')
+      expect(notificationCenterApi.subscribeToLists).not.toHaveBeenCalled()
+
+      await user.click(within(card).getByRole('button', { name: 'Confirm subscription' }))
+
+      expect(notificationCenterApi.subscribeToLists).toHaveBeenCalledTimes(1)
+      expect(notificationCenterApi.subscribeToLists).toHaveBeenCalledWith({
+        workspace_id: testData.validParams.wid,
+        contact: {
+          id: '',
+          email: testData.validParams.email,
+          email_hmac: testData.validParams.email_hmac,
+        },
+        list_ids: [testData.validParams.lid],
+      })
+      expect(await screen.findByText(/subscription confirmed successfully/i)).toBeInTheDocument()
+      expect(screen.queryByTestId('confirm-subscription')).not.toBeInTheDocument()
+      // The result is announced, and takes the focus the removed button had
+      const banner = screen.getByText(/subscription confirmed successfully/i).closest('[role="status"]')
+      expect(banner).not.toBeNull()
+      expect(banner).toHaveFocus()
+      // The list now reads as the contact's own, and nothing is sent again
+      expect(screen.getByRole('button', { name: /^unsubscribe$/i })).toBeInTheDocument()
+      expect(notificationCenterApi.subscribeToLists).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the card and shows the failure when the click fails, and a retry subscribes', async () => {
+      const user = userEvent.setup()
       const mockSubscribe = vi.mocked(notificationCenterApi.subscribeToLists)
-      const mockParseParams = vi.mocked(notificationCenterApi.parseNotificationCenterParams)
+      mockSubscribe.mockRejectedValueOnce(new Error('Subscribe failed'))
+      render(<App />)
 
-      mockParseParams.mockReturnValue({
-        ...testData.validParams,
-        action: 'confirm',
+      const card = await screen.findByTestId('confirm-subscription')
+      await user.click(within(card).getByRole('button', { name: 'Confirm subscription' }))
+
+      expect(await screen.findByText(/failed to confirm subscription/i)).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toBeInTheDocument()
+      expect(mockSubscribe).toHaveBeenCalledTimes(1)
+      const again = within(screen.getByTestId('confirm-subscription')).getByRole('button', {
+        name: 'Confirm subscription',
       })
+      expect(again).toBeEnabled()
 
-      mockSubscribe.mockRejectedValue(new Error('Subscribe failed'))
+      await user.click(again)
 
-      mockURLSearchParams({
-        ...testData.validParams,
+      expect(mockSubscribe).toHaveBeenCalledTimes(2)
+      expect(await screen.findByText(/subscription confirmed successfully/i)).toBeInTheDocument()
+      expect(screen.queryByTestId('confirm-subscription')).not.toBeInTheDocument()
+    })
+
+    it('keeps the same retry when the server answers success: false', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.subscribeToLists).mockResolvedValue({ success: false })
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-subscription')
+      await user.click(within(card).getByRole('button', { name: 'Confirm subscription' }))
+
+      expect(await screen.findByText(/failed to confirm subscription/i)).toBeInTheDocument()
+      expect(screen.getByTestId('confirm-subscription')).toBeInTheDocument()
+    })
+
+    it('asks a contact with no row on the list, and one who unsubscribed, and subscribes on the click only', async () => {
+      const user = userEvent.setup()
+      vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValue(preferencesWith('unsubscribed'))
+      render(<App />)
+
+      const card = await screen.findByTestId('confirm-subscription')
+      expect(notificationCenterApi.subscribeToLists).not.toHaveBeenCalled()
+      await user.click(within(card).getByRole('button', { name: 'Confirm subscription' }))
+      expect(notificationCenterApi.subscribeToLists).toHaveBeenCalledTimes(1)
+    })
+
+    it('says a contact who already confirmed is confirmed, without asking or subscribing', async () => {
+      vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValue(preferencesWith('active'))
+      render(<App />)
+
+      expect(await screen.findByText(/subscription confirmed successfully/i)).toBeInTheDocument()
+      expect(screen.queryByTestId('confirm-subscription')).not.toBeInTheDocument()
+      expect(notificationCenterApi.subscribeToLists).not.toHaveBeenCalled()
+    })
+
+    it('does not ask a bounced or complained contact to subscribe', async () => {
+      vi.mocked(notificationCenterApi.getContactPreferences).mockResolvedValue(preferencesWith('bounced'))
+      render(<App />)
+
+      expect(await screen.findByText(/welcome/i)).toBeInTheDocument()
+      expect(screen.queryByTestId('confirm-subscription')).not.toBeInTheDocument()
+      expect(notificationCenterApi.subscribeToLists).not.toHaveBeenCalled()
+    })
+
+    // The token of an unsubscribe link authorises one unsubscribe: an edited action must not
+    // subscribe anyone, on load or on any click - and no card is offered to click
+    it('never subscribes from a link that carries an unsubscribe token, on load or on a click', async () => {
+      const user = userEvent.setup()
+      const edited = {
+        wid: testData.validParams.wid,
+        email: testData.validParams.email,
+        ut: 'list-scoped-token',
+        lid: 'newsletter',
+        lname: 'Newsletter',
+        mid: testData.validParams.mid,
         action: 'confirm',
-      })
-
+      }
+      vi.mocked(notificationCenterApi.parseNotificationCenterParams).mockReturnValue(edited)
+      mockURLSearchParams(edited)
       render(<App />)
 
       await waitFor(() => {
-        expect(screen.getByText(/failed to confirm subscription/i)).toBeInTheDocument()
+        expect(notificationCenterApi.getContactPreferences).toHaveBeenCalled()
       })
+      await screen.findByTestId('unsubscribe-list')
+      expect(screen.queryByTestId('confirm-subscription')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /confirm/i })).not.toBeInTheDocument()
+
+      // Every button of the page, clicked: none subscribes
+      for (const button of screen.getAllByRole('button')) {
+        await user.click(button)
+      }
+      await act(() => Promise.resolve())
+
+      expect(notificationCenterApi.subscribeToLists).not.toHaveBeenCalled()
     })
   })
 

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -15,10 +16,11 @@ import (
 
 // Link scanners (Microsoft Safe Links, Proofpoint, Mimecast) and headless renderers open every
 // link of a message with a GET or HEAD, and then load what the page it lands on asks for. No
-// such request may change a subscription: only a person's POST does. This registers the public
-// routes on a mux, as the server does, and sends each of them the requests a scanner can send
-// with the parameters of a real footer link, with a list service that fails the test on any
-// call - an unsubscribe or a subscribe has no expectation to meet.
+// such request may change a subscription - not an unsubscribe link, not the double opt-in
+// confirmation link: only a person's POST does. This registers the public routes on a mux, as
+// the server does, and sends each of them the requests a scanner can send with the parameters
+// of a real footer link and of a real confirmation link, with a list service that fails the
+// test on any call - an unsubscribe or a subscribe has no expectation to meet.
 func TestNotificationCenterHandler_GetAndHeadNeverChangeASubscription(t *testing.T) {
 	const ut = "token-for-list1"
 	// What notification_center/src/App.tsx asks for while it loads, and the link's own
@@ -36,6 +38,13 @@ func TestNotificationCenterHandler_GetAndHeadNeverChangeASubscription(t *testing
 		return q.Encode()
 	}
 
+	// The double opt-in link carries the email HMAC, not a list-scoped token
+	const hmac = "hmac-of-the-address"
+	confirmQuery := url.Values{
+		"workspace_id": {"ws123"}, "wid": {"ws123"}, "email": {"qa+get-safe@example.test"},
+		"email_hmac": {hmac}, "lid": {"list1"}, "lids": {"list1"}, "mid": {"msg-1"}, "action": {"confirm"},
+	}.Encode()
+
 	routes := []struct {
 		name   string
 		method string
@@ -44,7 +53,8 @@ func TestNotificationCenterHandler_GetAndHeadNeverChangeASubscription(t *testing
 	}{
 		{"the page's preferences request, footer link", http.MethodGet, "/preferences?" + preferencesQuery("unsubscribe"), http.StatusOK},
 		{"the page's preferences request, header link", http.MethodGet, "/preferences?" + preferencesQuery("confirm_unsubscribe"), http.StatusOK},
-		{"the page's preferences request, double opt-in link", http.MethodGet, "/preferences?" + preferencesQuery("confirm"), http.StatusOK},
+		{"the page's preferences request, a token link edited to action=confirm", http.MethodGet, "/preferences?" + preferencesQuery("confirm"), http.StatusOK},
+		{"the page's preferences request, double opt-in confirmation link", http.MethodGet, "/preferences?" + confirmQuery, http.StatusOK},
 		{"the page's preferences request, HEAD", http.MethodHead, "/preferences?" + preferencesQuery("unsubscribe"), http.StatusMethodNotAllowed},
 		{"the List-Unsubscribe URL, GET", http.MethodGet, "/unsubscribe-oneclick?" + footerQuery.Encode(), http.StatusSeeOther},
 		{"the List-Unsubscribe URL, HEAD", http.MethodHead, "/unsubscribe-oneclick?" + footerQuery.Encode(), http.StatusSeeOther},
@@ -66,15 +76,24 @@ func TestNotificationCenterHandler_GetAndHeadNeverChangeASubscription(t *testing
 			mux := http.NewServeMux()
 			handler.RegisterRoutes(mux)
 
-			// The preferences read is the one call the page's load makes into the service
+			// The preferences read is the one call the page's load makes into the service: with
+			// the list-scoped token of an unsubscribe link, or with the email HMAC of the
+			// double opt-in link
 			if route.want == http.StatusOK {
-				mockService.EXPECT().
-					GetContactPreferencesForUnsubscribeToken(gomock.Any(), "ws123", "qa+get-safe@example.test", "list1", ut).
-					Return(&domain.ContactPreferencesResponse{
-						Contact:      &domain.Contact{Email: "qa+get-safe@example.test"},
-						PublicLists:  []*domain.List{{ID: "list1", Name: "Kanga welcome"}},
-						ContactLists: []*domain.ContactList{{Email: "qa+get-safe@example.test", ListID: "list1", Status: domain.ContactListStatusActive}},
-					}, nil)
+				answer := &domain.ContactPreferencesResponse{
+					Contact:      &domain.Contact{Email: "qa+get-safe@example.test"},
+					PublicLists:  []*domain.List{{ID: "list1", Name: "Kanga welcome"}},
+					ContactLists: []*domain.ContactList{{Email: "qa+get-safe@example.test", ListID: "list1", Status: domain.ContactListStatusPending}},
+				}
+				if strings.Contains(route.target, "email_hmac=") {
+					mockService.EXPECT().
+						GetContactPreferences(gomock.Any(), "ws123", "qa+get-safe@example.test", hmac).
+						Return(answer, nil)
+				} else {
+					mockService.EXPECT().
+						GetContactPreferencesForUnsubscribeToken(gomock.Any(), "ws123", "qa+get-safe@example.test", "list1", ut).
+						Return(answer, nil)
+				}
 			}
 
 			rec := httptest.NewRecorder()
