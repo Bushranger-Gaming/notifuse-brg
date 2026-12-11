@@ -398,6 +398,7 @@ func TestBroadcastSenderDomainCapCountsSendsMadeBeforeTheProcessBegan(t *testing
 		age  time.Duration
 	}{{from, time.Hour}, {from, 3 * time.Hour}, {"news@other-" + tag + ".example.org", time.Hour}, {from, 48 * time.Hour}} {
 		_, err := factory.CreateMessageHistory(workspace.ID, func(m *domain.MessageHistory) {
+			m.TemplateID = "tpl-" + uuid.New().String()[:8] // the column holds 32 characters, a UUID has 36
 			m.ChannelOptions = &domain.ChannelOptions{FromAddress: sent.from}
 			m.SentAt = time.Now().UTC().Add(-sent.age)
 		})

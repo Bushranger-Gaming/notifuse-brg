@@ -13,6 +13,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/Notifuse/notifuse/tests/testutil"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -249,6 +250,7 @@ func TestSenderDomainRoutes(t *testing.T) {
 
 		send := func(from string, age time.Duration, mutate func(*domain.MessageHistory)) {
 			_, err := f.factory.CreateMessageHistory(workspaceID, func(m *domain.MessageHistory) {
+				m.TemplateID = "tpl-" + uuid.New().String()[:8] // the column holds 32 characters, a UUID has 36
 				m.ChannelOptions = &domain.ChannelOptions{FromAddress: from}
 				m.SentAt = now.Add(-age)
 				if mutate != nil {
