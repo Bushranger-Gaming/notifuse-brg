@@ -72,6 +72,7 @@ type AppInterface interface {
 	GetTransactionalNotificationService() domain.TransactionalNotificationService
 	GetEmailQueueWorker() *queue.EmailQueueWorker
 	GetEmailValidationService() *service.EmailValidationService
+	NewEmailValidationWorker() *service.EmailValidationWorker
 	// GetEmailService lets a test build a second queue worker on the same database.
 	GetEmailService() domain.EmailServiceInterface
 	GetAutomationScheduler() *service.AutomationScheduler

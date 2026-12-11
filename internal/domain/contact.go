@@ -753,6 +753,17 @@ type BatchImportContactsRequest struct {
 	// EmailCheck is "mark_only" for a caller whose rows must never be rejected (the casino sync):
 	// an invalid address is imported, marked invalid and kept out of every list. Empty rejects.
 	EmailCheck string `json:"email_check,omitempty"`
+	// The fields below are for email_check "verified" only (the cold upload, staged and checked in
+	// the background) and refused with any other mode.
+	// VerifiedName labels the job; VerifiedJobID appends the rows to a running upload of an earlier
+	// request (a file sent in several calls); ImportAllAnyway stages addresses an earlier upload
+	// already holds; DryRun answers the new / already-in-a-job split and stages nothing;
+	// ContentHash is the hash of the whole file when it is sent in several calls.
+	VerifiedName    string `json:"verified_name,omitempty"`
+	VerifiedJobID   string `json:"verified_job_id,omitempty"`
+	ImportAllAnyway bool   `json:"import_all_anyway,omitempty"`
+	DryRun          bool   `json:"dry_run,omitempty"`
+	ContentHash     string `json:"content_hash,omitempty"`
 }
 
 func (r *BatchImportContactsRequest) Validate() (contacts []*Contact, workspaceID string, err error) {
@@ -820,6 +831,15 @@ func (r *UpsertContactRequest) Validate() (contact *Contact, workspaceID string,
 	return contact, r.WorkspaceID, nil
 }
 
+// VerifiedImportOptions are the options of a verified import.
+type VerifiedImportOptions struct {
+	Name            string
+	JobID           string
+	ImportAllAnyway bool
+	DryRun          bool
+	ContentHash     string
+}
+
 type BatchImportContactsResponse struct {
 	Operations []*UpsertContactOperation `json:"operations"`
 	// Rejected lists the rows left out because of their address, one entry per row, in request
@@ -827,6 +847,10 @@ type BatchImportContactsResponse struct {
 	// row is rejected is still a 200 with every row here and no operations.
 	Rejected []RejectedContact `json:"rejected"`
 	Error    string            `json:"error,omitempty"`
+	// Verified is the answer of a verified (cold) import: the job the rows were staged in and the
+	// new / already-in-a-job split. Operations and Rejected are empty then: nothing is inserted
+	// until the address passes.
+	Verified *EmailValidationStageResult `json:"verified,omitempty"`
 
 	// Err carries the typed error behind Error when the import was refused — for
 	// lack of a permission, or because the credential could not be authenticated
@@ -900,6 +924,10 @@ type ContactService interface {
 	// unless the mode is EmailCheckMarkOnly, which imports it, marks it invalid and keeps it off
 	// every list. Without a mode the check enforces.
 	BatchImportContacts(ctx context.Context, workspaceID string, contacts []*Contact, listIDs []string, mode ...EmailCheckMode) *BatchImportContactsResponse
+
+	// StageVerifiedImport is the verified (cold) mode of contacts.import: the rows are staged in a
+	// job, not inserted, and the answer says which are new and which an earlier upload holds.
+	StageVerifiedImport(ctx context.Context, workspaceID string, contacts []*Contact, listIDs []string, opts VerifiedImportOptions) (*EmailValidationStageResult, error)
 
 	// UpsertContact creates a new contact or updates an existing one. It runs no address check:
 	// the transactional send, the Supabase hook and the demo seeder call it, and their mail is

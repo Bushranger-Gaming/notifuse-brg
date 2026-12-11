@@ -2,45 +2,117 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/logger"
 	"github.com/Notifuse/notifuse/pkg/reacher"
+	"github.com/google/uuid"
 )
 
-// EmailValidationService is the email validation API: the connection test, and (further down
-// this file's neighbours) the status, the upload jobs and the "check a list" page. Every probe
-// call it makes goes through the email validation integration of the workspace; nothing about
-// the probe lives anywhere else.
+// Limits of one request.
+const (
+	// emailValidationMaxRows is the most rows one staging request carries.
+	emailValidationMaxRows = 250000
+	// emailValidationFeedSize is how many validations the live feed of a job shows.
+	emailValidationFeedSize = 50
+	// emailValidationStatusTTL is how long the reachability answer and the block list verdicts
+	// are kept: the status block is read often and each check is a network call.
+	emailValidationStatusTTL = 5 * time.Minute
+	// emailValidationTestWait is how long Test connection waits for a free probe slot.
+	emailValidationTestWait = 20 * time.Second
+	// emailValidationRetention is how long a finished job and its rows are kept for the report.
+	emailValidationRetention = 90 * 24 * time.Hour
+)
+
+// DefaultProbeIP is the address of the dedicated probe box, asked about on the block lists until
+// the integration names another.
+const DefaultProbeIP = "187.7.64.238"
+
+// dnsblZones are the block lists the probe's IP is checked on.
+var dnsblZones = []string{"zen.spamhaus.org", "b.barracudacentral.org"}
+
+// hostLooker is the part of a DNS resolver the block list check uses.
+type hostLooker interface {
+	LookupHost(ctx context.Context, host string) ([]string, error)
+}
+
+type reachEntry struct {
+	at      time.Time
+	ok      bool
+	version string
+	errText string
+}
+
+type dnsblEntry struct {
+	at       time.Time
+	verdicts []domain.DNSBLVerdict
+}
+
+// EmailValidationService is the email validation API: the connection test, the status of the
+// probe, the upload jobs and their reports, and the "check a list" page. Every probe call it
+// makes goes through the email validation integration of the workspace; nothing about the probe
+// lives anywhere else. The worker (EmailValidationWorker) does the checking.
 type EmailValidationService struct {
 	authService   domain.AuthService
 	workspaceRepo domain.WorkspaceRepository
+	repo          domain.EmailValidationRepository
+	listRepo      domain.ListRepository
 	logger        logger.Logger
 	// httpClient is the transport of every probe call; nil means a default client.
 	httpClient *http.Client
 	now        func() time.Time
 	// testAddress is the one address Test connection checks.
 	testAddress string
+	dnsbl       hostLooker
+	newToken    func() string
+
+	cacheMu    sync.Mutex
+	reachCache map[string]reachEntry
+	dnsblCache map[string]dnsblEntry
+}
+
+// NewEmailValidationService creates the service.
+func NewEmailValidationService(authService domain.AuthService, workspaceRepo domain.WorkspaceRepository, repo domain.EmailValidationRepository, listRepo domain.ListRepository, log logger.Logger) *EmailValidationService {
+	return &EmailValidationService{
+		authService:   authService,
+		workspaceRepo: workspaceRepo,
+		repo:          repo,
+		listRepo:      listRepo,
+		logger:        log,
+		now:           time.Now,
+		testAddress:   domain.EmailValidationTestAddress,
+		dnsbl:         net.DefaultResolver,
+		newToken:      func() string { return uuid.New().String() },
+		reachCache:    map[string]reachEntry{},
+		dnsblCache:    map[string]dnsblEntry{},
+	}
 }
 
 // SetTestAddress points Test connection at another address. It exists for the test bed, whose
 // probe may only ever be asked about reserved domains; production keeps the fixed address.
 func (s *EmailValidationService) SetTestAddress(address string) { s.testAddress = address }
 
-// NewEmailValidationService creates the service.
-func NewEmailValidationService(authService domain.AuthService, workspaceRepo domain.WorkspaceRepository, log logger.Logger) *EmailValidationService {
-	return &EmailValidationService{
-		authService:   authService,
-		workspaceRepo: workspaceRepo,
-		logger:        log,
-		now:           time.Now,
-		testAddress:   domain.EmailValidationTestAddress,
-	}
-}
+// SetClock replaces the clock (tests).
+func (s *EmailValidationService) SetClock(now func() time.Time) { s.now = now }
+
+// SetDNSBLResolver replaces the resolver the block list check uses (tests).
+func (s *EmailValidationService) SetDNSBLResolver(r hostLooker) { s.dnsbl = r }
+
+// SetHTTPClient replaces the transport of probe calls (tests).
+func (s *EmailValidationService) SetHTTPClient(c *http.Client) { s.httpClient = c }
 
 // reacherClient is a client for one set of integration settings.
 func (s *EmailValidationService) reacherClient(settings *domain.EmailValidationSettings) *reacher.Client {
@@ -70,8 +142,74 @@ func classifyProbeError(err error) (code, message string, status int) {
 	}
 }
 
+// ---- workspace, permissions, time ----------------------------------------------------------------
+
+// validationContext is what one request needs to know about the workspace's validator.
+type validationContext struct {
+	workspace *domain.Workspace
+	settings  *domain.EmailValidationSettings // nil when the workspace has no such integration
+	loc       *time.Location
+}
+
+func (s *EmailValidationService) validationContext(ctx context.Context, workspaceID string) (*validationContext, error) {
+	workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return newValidationContext(workspace), nil
+}
+
+func newValidationContext(workspace *domain.Workspace) *validationContext {
+	vc := &validationContext{workspace: workspace, loc: time.UTC}
+	if tz := workspace.Settings.Timezone; tz != "" {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			vc.loc = loc
+		}
+	}
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmailValidation) {
+		if integration.EmailValidationSettings != nil {
+			stored := *integration.EmailValidationSettings
+			vc.settings = &stored
+			break
+		}
+	}
+	return vc
+}
+
+// day is the workspace-timezone day of an instant, the one the daily count lives in.
+func (vc *validationContext) day(t time.Time) string { return t.In(vc.loc).Format("2006-01-02") }
+
+// nextMidnight is the next workspace-timezone midnight after t, when the daily count restarts.
+func (vc *validationContext) nextMidnight(t time.Time) time.Time {
+	local := t.In(vc.loc)
+	return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, vc.loc)
+}
+
+func (s *EmailValidationService) authorize(ctx context.Context, workspaceID string, write bool, lists bool) (context.Context, *domain.User, error) {
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return ctx, nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	need, word := domain.PermissionTypeRead, "read"
+	if write {
+		need, word = domain.PermissionTypeWrite, "write"
+	}
+	if !userWorkspace.HasPermission(domain.PermissionResourceContacts, need) {
+		return ctx, nil, domain.NewPermissionError(domain.PermissionResourceContacts, need,
+			fmt.Sprintf("Insufficient permissions: %s access to contacts required", word))
+	}
+	if lists && !userWorkspace.HasPermission(domain.PermissionResourceLists, domain.PermissionTypeWrite) {
+		return ctx, nil, domain.NewPermissionError(domain.PermissionResourceLists, domain.PermissionTypeWrite,
+			"Insufficient permissions: write access to lists required")
+	}
+	return ctx, user, nil
+}
+
+// ---- TestConnection ------------------------------------------------------------------------------
+
 // TestConnection checks the fixed test address through the endpoint and token it is given. It
 // needs the owner of the workspace, as the integration itself does: it may use the stored secret.
+// It takes a probe slot like every other probe, so it too keeps the pace of the one gate.
 func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.TestEmailValidationRequest) (*domain.TestEmailValidationResult, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -85,18 +223,20 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 		return nil, &domain.ErrUnauthorized{Message: "user is not an owner of the workspace"}
 	}
 
+	vc, err := s.validationContext(ctx, req.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
 	settings := &domain.EmailValidationSettings{}
+	stored := vc.settings
 	if req.IntegrationID != "" {
-		workspace, err := s.workspaceRepo.GetByID(ctx, req.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		integration := workspace.GetIntegrationByID(req.IntegrationID)
+		integration := vc.workspace.GetIntegrationByID(req.IntegrationID)
 		if integration == nil || integration.Type != domain.IntegrationTypeEmailValidation || integration.EmailValidationSettings == nil {
 			return nil, fmt.Errorf("integration not found")
 		}
-		stored := *integration.EmailValidationSettings
-		settings = &stored
+		copied := *integration.EmailValidationSettings
+		settings = &copied
+		stored = settings
 	}
 	// What was typed wins over what is stored. The secret falls back to the stored one only
 	// while the client id is the stored one too: a new id with a blank secret is a new token
@@ -115,18 +255,903 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	}
 
 	result := &domain.TestEmailValidationResult{TestAddress: s.testAddress}
+
+	// The probe slot: the same gate as the worker's, so a test never starts within a gap of another probe.
+	pace := domain.EmailValidationDefaultPacePerMinute
+	if stored != nil {
+		pace = stored.EffectivePacePerMinute()
+	}
+	token := s.newToken()
+	acquired := false
+	// The wait is wall time, whatever clock the pipeline runs on.
+	deadline := time.Now().Add(emailValidationTestWait)
+	for {
+		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
+			Now: s.now(), Gap: probeGap(pace), Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), Token: token,
+		})
+		if err != nil {
+			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("error", err.Error()).Warn("Failed to take a probe slot for the connection test")
+			break // the test still runs: a broken gate must not hide a broken endpoint
+		}
+		if slot.Acquired {
+			acquired = true
+			break
+		}
+		if !time.Now().Before(deadline) {
+			result.ErrorCode = domain.EmailValidationErrorBusy
+			result.Error = "The validator is busy with another check: try again in a moment"
+			return result, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+
 	started := s.now()
 	probed, err := s.reacherClient(settings).Check(ctx, s.testAddress)
 	result.DurationMS = s.now().Sub(started).Milliseconds()
+	if acquired {
+		// A call that never reached a mail server does not count against the day.
+		_ = s.repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, err != nil && !errors.Is(err, context.DeadlineExceeded))
+	}
+	test := domain.EmailValidationLastTest{At: started}
 	if err != nil {
 		result.ErrorCode, result.Error, result.HTTPStatus = classifyProbeError(err)
+		test.Error = result.Error
 		// No address and no token in the log line.
 		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("error_code", result.ErrorCode).Info("Email validation connection test failed")
+	} else {
+		result.Reachable = true
+		result.Status = string(probed.Outcome)
+		result.SubReasons = probed.SubReasons
+		result.ReacherVersion = probed.ReacherVersion
+		test.OK = true
+		test.Status = result.Status
+	}
+	if recordErr := s.repo.RecordTest(ctx, req.WorkspaceID, test); recordErr != nil {
+		s.logger.WithField("workspace_id", req.WorkspaceID).Warn("Failed to record the connection test")
+	}
+	return result, nil
+}
+
+// probeGap is the least time between two probe starts at a pace.
+func probeGap(pacePerMinute int) time.Duration {
+	if pacePerMinute <= 0 {
+		pacePerMinute = domain.EmailValidationDefaultPacePerMinute
+	}
+	return time.Minute / time.Duration(pacePerMinute)
+}
+
+// ---- staging -------------------------------------------------------------------------------------
+
+// stagedContactJSON is the contact as it is kept until its address is decided: the row the caller
+// sent, read back by domain.FromJSON as an import reads it. A timestamp the row did not carry is
+// left out (a zero time written out is a date FromJSON refuses), and so are the memberships, which
+// an import row does not hold.
+func stagedContactJSON(contact *domain.Contact) (json.RawMessage, error) {
+	raw, err := json.Marshal(contact)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	delete(fields, "contact_lists")
+	delete(fields, "contact_segments")
+	if contact.CreatedAt.IsZero() {
+		delete(fields, "created_at")
+	}
+	if contact.UpdatedAt.IsZero() {
+		delete(fields, "updated_at")
+	}
+	return json.Marshal(fields)
+}
+
+// contentHash is the sha256 of the sorted, normalised addresses: the same list of addresses has the
+// same hash whatever the file is called, however its rows are ordered, and whatever its other columns hold.
+func contentHash(emails []string) string {
+	sorted := append([]string(nil), emails...)
+	sort.Strings(sorted)
+	sum := sha256.New()
+	for _, email := range sorted {
+		_, _ = io.WriteString(sum, email)
+		_, _ = io.WriteString(sum, "\n")
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+// StageAuthorized stages the rows of an upload or a check. The caller has authenticated the user
+// and checked the permissions. It never writes an address to a log.
+func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceID string, in VerifiedStageInput) (*domain.EmailValidationStageResult, error) {
+	vc, err := s.validationContext(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	kind := in.Kind
+	if kind == "" {
+		kind = domain.EmailValidationJobUpload
+	}
+	if kind == domain.EmailValidationJobUpload && s.listRepo != nil {
+		for _, listID := range in.ListIDs {
+			if _, err := s.listRepo.GetListByID(ctx, workspaceID, listID); err != nil {
+				return nil, domain.NewValidationError(fmt.Sprintf("list %q was not found", listID))
+			}
+		}
+	}
+
+	now := s.now()
+	// Rows: the last occurrence of an address wins (the import's rule), repeats are counted.
+	byEmail := map[string]int{}
+	var rows []domain.EmailValidationNewRow
+	result := &domain.EmailValidationStageResult{DryRun: in.DryRun}
+	add := func(number int, email string, contact *domain.Contact) {
+		email = domain.NormalizeEmail(email)
+		if email == "" {
+			result.Unusable++
+			return
+		}
+		result.TotalRows++
+		row := domain.EmailValidationNewRow{RowNumber: number, Email: email, CheckedAt: now}
+		if contact != nil {
+			if err := contact.Validate(); err != nil {
+				row.RejectedCode = domain.EmailValidationReasonInvalidContact
+				if strings.Count(email, "@") != 1 {
+					row.RejectedCode = "syntax"
+				}
+				row.RejectedReason = err.Error()
+			} else if raw, err := stagedContactJSON(contact); err == nil {
+				row.Contact = raw
+			}
+		}
+		if at, seen := byEmail[email]; seen {
+			result.DuplicatesInFile++
+			rows[at] = row
+			return
+		}
+		byEmail[email] = len(rows)
+		rows = append(rows, row)
+	}
+	if kind == domain.EmailValidationJobUpload {
+		for i, contact := range in.Contacts {
+			if contact == nil {
+				result.Unusable++
+				continue
+			}
+			add(i+1, contact.Email, contact)
+		}
+	} else {
+		for i, email := range in.Emails {
+			add(i+1, email, nil)
+		}
+	}
+	if len(rows) > emailValidationMaxRows {
+		return nil, domain.NewValidationError(fmt.Sprintf("a request carries at most %d addresses: send the file in several calls with job_id", emailValidationMaxRows))
+	}
+
+	emails := make([]string, len(rows))
+	for i, r := range rows {
+		emails[i] = r.Email
+	}
+	result.ContentHash = in.ContentHash
+	if result.ContentHash == "" {
+		result.ContentHash = contentHash(emails)
+	}
+
+	// What an earlier upload already holds, and whether this is a file already uploaded.
+	existing := map[string]struct{}{}
+	if kind == domain.EmailValidationJobUpload && !in.ImportAllAnyway {
+		if existing, err = s.repo.ExistingUploadAddresses(ctx, workspaceID, emails); err != nil {
+			return nil, err
+		}
+	}
+	if kind == domain.EmailValidationJobUpload {
+		same, err := s.repo.FindUploadByHash(ctx, workspaceID, result.ContentHash)
+		if err != nil {
+			return nil, err
+		}
+		if same != nil {
+			result.SameFileJob = &domain.EmailValidationJobRef{ID: same.ID, Name: same.Name, State: same.State, CreatedAt: same.CreatedAt}
+		}
+	}
+
+	var toStage []domain.EmailValidationNewRow
+	for _, row := range rows {
+		if _, held := existing[row.Email]; held && row.RejectedCode == "" {
+			result.AlreadyInJob++
+			continue
+		}
+		if row.RejectedCode != "" {
+			result.Unusable++
+		} else {
+			result.NewRows++
+		}
+		toStage = append(toStage, row)
+	}
+	if in.DryRun || len(toStage) == 0 {
 		return result, nil
 	}
-	result.Reachable = true
-	result.Status = string(probed.Outcome)
-	result.SubReasons = probed.SubReasons
-	result.ReacherVersion = probed.ReacherVersion
+
+	var written int
+	var job *domain.EmailValidationJob
+	if in.JobID != "" {
+		written, err = s.repo.AppendRows(ctx, workspaceID, in.JobID, toStage)
+		if err == nil {
+			job, err = s.repo.GetJob(ctx, workspaceID, in.JobID)
+		}
+	} else {
+		name := strings.TrimSpace(in.Name)
+		if name == "" {
+			label := "Upload"
+			if kind == domain.EmailValidationJobCheck {
+				label = "Check"
+			}
+			name = fmt.Sprintf("%s %s", label, now.In(vc.loc).Format("2006-01-02 15:04"))
+		}
+		job = &domain.EmailValidationJob{Kind: kind, Name: name, ContentHash: result.ContentHash, ListIDs: in.ListIDs, CreatedBy: in.CreatedBy}
+		written, err = s.repo.CreateJob(ctx, workspaceID, job, toStage)
+		if err == nil {
+			job, err = s.repo.GetJob(ctx, workspaceID, job.ID)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Rows another request staged first (a race between two uploads of the same file) are not new.
+	if written < len(toStage) {
+		result.NewRows -= len(toStage) - written
+		if result.NewRows < 0 {
+			result.NewRows = 0
+		}
+		result.AlreadyInJob += len(toStage) - written
+	}
+	result.JobID = job.ID
+	view := s.jobView(job, nil)
+	result.Job = &view
+	// Counts only: no address is logged.
+	s.logger.WithField("workspace_id", workspaceID).WithField("job_id", job.ID).WithField("rows", written).Info("Email validation rows staged")
 	return result, nil
+}
+
+// Check stages the addresses of "check a list": pasted or from an uploaded CSV. Nothing is inserted.
+func (s *EmailValidationService) Check(ctx context.Context, req domain.EmailValidationStageRequest) (*domain.EmailValidationStageResult, error) {
+	if strings.TrimSpace(req.WorkspaceID) == "" {
+		return nil, domain.NewValidationError("workspace_id is required")
+	}
+	ctx, user, err := s.authorize(ctx, req.WorkspaceID, true, false)
+	if err != nil {
+		return nil, err
+	}
+	emails := append([]string(nil), req.Emails...)
+	if strings.TrimSpace(req.CSV) != "" {
+		parsed, err := parseCheckCSV(req.CSV)
+		if err != nil {
+			return nil, domain.NewValidationError(err.Error())
+		}
+		emails = append(emails, parsed...)
+	}
+	if len(emails) == 0 {
+		return nil, domain.NewValidationError("emails or csv is required")
+	}
+	createdBy := user.Email
+	if createdBy == "" {
+		createdBy = user.ID
+	}
+	return s.StageAuthorized(ctx, req.WorkspaceID, VerifiedStageInput{
+		Kind: domain.EmailValidationJobCheck, Name: req.Name, Emails: emails, DryRun: req.DryRun, CreatedBy: createdBy,
+	})
+}
+
+// parseCheckCSV reads the addresses of a pasted or uploaded file: the first column of each line
+// (comma, semicolon or tab separated), a first line with no @ taken as a header, blank lines and
+// quotes ignored.
+func parseCheckCSV(text string) ([]string, error) {
+	reader := csv.NewReader(strings.NewReader(strings.ReplaceAll(text, "\r\n", "\n")))
+	reader.FieldsPerRecord = -1
+	reader.LazyQuotes = true
+	reader.TrimLeadingSpace = true
+	first, _, _ := strings.Cut(text, "\n")
+	switch {
+	case strings.Count(first, ";") > strings.Count(first, ","):
+		reader.Comma = ';'
+	case strings.Count(first, "\t") > strings.Count(first, ","):
+		reader.Comma = '\t'
+	}
+	var emails []string
+	for line := 0; ; line++ {
+		record, err := reader.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the CSV could not be read at line %d", line+1)
+		}
+		if len(record) == 0 {
+			continue
+		}
+		cell := strings.TrimSpace(record[0])
+		if cell == "" || (line == 0 && !strings.Contains(cell, "@")) {
+			continue
+		}
+		emails = append(emails, cell)
+	}
+	return emails, nil
+}
+
+// ---- jobs ----------------------------------------------------------------------------------------
+
+// jobTiming is a job's ETA and the reason it is not moving.
+type jobTiming struct {
+	waiting string
+	eta     *domain.EmailValidationETA
+}
+
+// jobView is a job as the API serves it; timing is nil for a job that has none.
+func (s *EmailValidationService) jobView(job *domain.EmailValidationJob, timing *jobTiming) domain.EmailValidationJobView {
+	rejects := job.RejectReasons
+	if rejects == nil {
+		rejects = map[string]int{}
+	}
+	listIDs := job.ListIDs
+	if listIDs == nil {
+		listIDs = []string{}
+	}
+	view := domain.EmailValidationJobView{
+		ID: job.ID, Kind: job.Kind, Name: job.Name, ContentHash: job.ContentHash, ListIDs: listIDs, State: job.State,
+		CreatedBy: job.CreatedBy, CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Counts: job.Counts(), Rejects: rejects,
+	}
+	if timing != nil {
+		view.WaitingReason = timing.waiting
+		view.ETA = timing.eta
+	}
+	return view
+}
+
+// validatorView is the validator side of the timing of every job of a workspace, read once.
+type validatorView struct {
+	vc        *validationContext
+	gate      domain.EmailValidationGate
+	now       time.Time
+	reachable *reachEntry
+}
+
+func (s *EmailValidationService) validatorView(ctx context.Context, vc *validationContext) (*validatorView, error) {
+	now := s.now()
+	gate, err := s.repo.GateState(ctx, vc.workspace.ID, vc.day(now))
+	if err != nil {
+		return nil, err
+	}
+	view := &validatorView{vc: vc, gate: gate, now: now}
+	if vc.settings != nil {
+		s.cacheMu.Lock()
+		if entry, ok := s.reachCache[reachKey(vc.workspace.ID, vc.settings)]; ok {
+			copied := entry
+			view.reachable = &copied
+		}
+		s.cacheMu.Unlock()
+	}
+	return view, nil
+}
+
+func reachKey(workspaceID string, settings *domain.EmailValidationSettings) string {
+	return workspaceID + "|" + settings.EndpointURL + "|" + settings.AccessClientID
+}
+
+// unreachable: the last probe or reachability call failed more recently than anything worked.
+func (v *validatorView) unreachable() bool {
+	if v.reachable != nil && !v.reachable.ok && v.now.Sub(v.reachable.at) < 15*time.Minute {
+		return true
+	}
+	g := v.gate
+	if g.LastErrorAt == nil || v.now.Sub(*g.LastErrorAt) > 15*time.Minute {
+		return false
+	}
+	return g.LastSuccessAt == nil || g.LastSuccessAt.Before(*g.LastErrorAt)
+}
+
+// slotTime is the time the k-th probe (0 is the next) can start, under the pace, the daily cap and
+// the workspace's midnight: probes are spaced by the gap, and a day's count never passes the cap.
+func (v *validatorView) slotTime(k int) time.Time {
+	settings := v.vc.settings
+	gap := probeGap(settings.EffectivePacePerMinute())
+	t := v.now
+	if v.gate.LastStartedAt != nil {
+		if earliest := v.gate.LastStartedAt.Add(gap); earliest.After(t) {
+			t = earliest
+		}
+	}
+	if v.gate.InFlightUntil != nil && v.gate.InFlightUntil.After(t) {
+		t = *v.gate.InFlightUntil
+	}
+	used := v.gate.ProbesToday
+	remaining := k + 1
+	for guard := 0; guard < 4000 && remaining > 0; guard++ {
+		dayEnd := v.vc.nextMidnight(t)
+		byTime := 0
+		if dayEnd.Sub(t) > 0 {
+			byTime = int((dayEnd.Sub(t)-1)/gap) + 1
+		}
+		byCap := remaining
+		if settings.DailyCap > 0 {
+			byCap = settings.DailyCap - used
+			if byCap < 0 {
+				byCap = 0
+			}
+		}
+		n := remaining
+		if byTime < n {
+			n = byTime
+		}
+		if byCap < n {
+			n = byCap
+		}
+		if n == remaining {
+			return t.Add(time.Duration(remaining-1) * gap)
+		}
+		remaining -= n
+		next := t.Add(time.Duration(n) * gap)
+		if dayEnd.After(next) || n == byCap {
+			next = dayEnd
+		}
+		t, used = next, 0
+	}
+	return t
+}
+
+// timing is a job's ETA and why it waits. The estimate counts every undecided address as one
+// probe, which is the most it can take: the rules and the delivery history decide some of them
+// without one.
+func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int) *jobTiming {
+	timing := &jobTiming{}
+	settings := v.vc.settings
+	if job.State == domain.EmailValidationJobPaused {
+		timing.waiting = domain.EmailValidationWaitingPaused
+		return timing
+	}
+	if job.State != domain.EmailValidationJobRunning {
+		return timing
+	}
+	switch {
+	case settings == nil || !settings.Ready():
+		timing.waiting = domain.EmailValidationWaitingValidatorOff
+	case v.unreachable():
+		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
+	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && job.NeedProbe() > 0:
+		timing.waiting = domain.EmailValidationWaitingDailyCap
+	case ahead > 0 && job.NeedProbe() > 0:
+		timing.waiting = domain.EmailValidationWaitingQueued
+	}
+	if settings == nil {
+		return timing
+	}
+	eta := &domain.EmailValidationETA{
+		RowsAhead:       ahead,
+		SecondsPerProbe: int(probeGap(settings.EffectivePacePerMinute()) / time.Second),
+	}
+	resets := v.vc.nextMidnight(v.now)
+	eta.CapResetsAt = &resets
+	if need := job.NeedProbe(); need > 0 && timing.waiting != domain.EmailValidationWaitingValidatorOff {
+		next := v.slotTime(ahead)
+		finish := v.slotTime(ahead + need - 1)
+		eta.NextStartAt, eta.FinishAt = &next, &finish
+	}
+	timing.eta = eta
+	return timing
+}
+
+func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
+	summary := domain.EmailValidationValidatorSummary{ProbesToday: v.gate.ProbesToday}
+	if settings := v.vc.settings; settings != nil {
+		summary.Configured = true
+		summary.On = settings.Ready()
+		summary.DailyCapacity = settings.DailyCapacity()
+		summary.PacePerMinute = settings.EffectivePacePerMinute()
+	}
+	if v.reachable != nil {
+		ok, at := v.reachable.ok, v.reachable.at
+		summary.Reachable, summary.CheckedAt = &ok, &at
+		if !ok {
+			summary.LastError = v.reachable.errText
+		}
+	}
+	g := v.gate
+	if summary.LastError == "" && g.LastError != "" && g.LastErrorAt != nil && (g.LastSuccessAt == nil || g.LastSuccessAt.Before(*g.LastErrorAt)) {
+		summary.LastError = g.LastError
+	}
+	summary.LastTest = g.LastTest
+	return summary
+}
+
+// ListJobs is the job history of the workspace, newest first, with each running job's ETA.
+func (s *EmailValidationService) ListJobs(ctx context.Context, workspaceID, kind string, limit int) ([]domain.EmailValidationJobView, error) {
+	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	if err != nil {
+		return nil, err
+	}
+	vc, err := s.validationContext(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := s.repo.ListJobs(ctx, workspaceID, kind, limit)
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.validatorView(ctx, vc)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.EmailValidationJobView, 0, len(jobs))
+	for _, job := range jobs {
+		var timing *jobTiming
+		if job.State == domain.EmailValidationJobRunning || job.State == domain.EmailValidationJobPaused {
+			ahead := 0
+			if job.State == domain.EmailValidationJobRunning {
+				if ahead, err = s.repo.RowsAhead(ctx, workspaceID, job); err != nil {
+					return nil, err
+				}
+			}
+			timing = view.timing(job, ahead)
+		}
+		out = append(out, s.jobView(job, timing))
+	}
+	return out, nil
+}
+
+// GetJob is the small status of one job a page polls every few seconds: the counters, the state,
+// the ETA and the next start, and the validator's status. It reads the job's counters and the
+// gate, never a count over rows.
+func (s *EmailValidationService) GetJob(ctx context.Context, workspaceID, jobID string) (*domain.EmailValidationJobStatus, error) {
+	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	if err != nil {
+		return nil, err
+	}
+	vc, err := s.validationContext(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	job, err := s.repo.GetJob(ctx, workspaceID, jobID)
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.validatorView(ctx, vc)
+	if err != nil {
+		return nil, err
+	}
+	ahead := 0
+	if job.State == domain.EmailValidationJobRunning {
+		if ahead, err = s.repo.RowsAhead(ctx, workspaceID, job); err != nil {
+			return nil, err
+		}
+	}
+	return &domain.EmailValidationJobStatus{Job: s.jobView(job, view.timing(job, ahead)), Validator: view.summary()}, nil
+}
+
+// JobRows pages the rows of a job in order (the live results of "check a list").
+func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
+	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.GetJob(ctx, workspaceID, jobID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListRows(ctx, workspaceID, jobID, afterID, limit, states)
+}
+
+// Feed is the last validations of a job that is still running. It is not kept afterwards: a
+// finished or cancelled job answers an empty feed, and its rows live on in the report only.
+func (s *EmailValidationService) Feed(ctx context.Context, workspaceID, jobID string) ([]domain.EmailValidationFeedEntry, error) {
+	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	if err != nil {
+		return nil, err
+	}
+	job, err := s.repo.GetJob(ctx, workspaceID, jobID)
+	if err != nil {
+		return nil, err
+	}
+	if job.State != domain.EmailValidationJobRunning && job.State != domain.EmailValidationJobPaused {
+		return []domain.EmailValidationFeedEntry{}, nil
+	}
+	return s.repo.Feed(ctx, workspaceID, jobID, emailValidationFeedSize)
+}
+
+// PauseJob stops a running job from taking probe slots; ResumeJob lets it go on.
+func (s *EmailValidationService) PauseJob(ctx context.Context, workspaceID, jobID string) error {
+	ctx, _, err := s.authorize(ctx, workspaceID, true, false)
+	if err != nil {
+		return err
+	}
+	return s.repo.PauseJob(ctx, workspaceID, jobID)
+}
+
+// ResumeJob lets a paused job go on.
+func (s *EmailValidationService) ResumeJob(ctx context.Context, workspaceID, jobID string) error {
+	ctx, _, err := s.authorize(ctx, workspaceID, true, false)
+	if err != nil {
+		return err
+	}
+	return s.repo.ResumeJob(ctx, workspaceID, jobID)
+}
+
+// CancelJob ends a job. The contacts it already inserted stay; what was not decided is cancelled.
+func (s *EmailValidationService) CancelJob(ctx context.Context, workspaceID, jobID string) error {
+	ctx, _, err := s.authorize(ctx, workspaceID, true, false)
+	if err != nil {
+		return err
+	}
+	return s.repo.CancelJob(ctx, workspaceID, jobID, s.now())
+}
+
+// ---- the report ----------------------------------------------------------------------------------
+
+// csvSafe keeps a spreadsheet from running an address as a formula.
+func csvSafe(value string) string {
+	if value != "" && strings.ContainsRune("=+-@\t\r", rune(value[0])) {
+		return "'" + value
+	}
+	return value
+}
+
+// Report writes the CSV report of a job: email, outcome (passed, rejected, or cancelled / pending
+// for what is not decided), reason, checked_at, then the reason code, the result, the suggestion
+// and the stage. It returns the file name to offer.
+func (s *EmailValidationService) Report(ctx context.Context, workspaceID, jobID string, w io.Writer) (string, error) {
+	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	if err != nil {
+		return "", err
+	}
+	job, err := s.repo.GetJob(ctx, workspaceID, jobID)
+	if err != nil {
+		return "", err
+	}
+	out := csv.NewWriter(w)
+	if err := out.Write([]string{"email", "outcome", "reason", "checked_at", "reason_code", "result", "suggestion", "stage"}); err != nil {
+		return "", err
+	}
+	err = s.repo.StreamRows(ctx, workspaceID, jobID, func(row domain.EmailValidationRowView) error {
+		checked := ""
+		if row.CheckedAt != nil {
+			checked = row.CheckedAt.UTC().Format(time.RFC3339)
+		}
+		reason := row.Reason
+		if reason == "" && row.Detail != "" {
+			reason = row.Detail
+		}
+		return out.Write([]string{csvSafe(row.Email), row.Outcome, csvSafe(reason), checked, row.ReasonCode, row.Result, csvSafe(row.Suggestion), row.Stage})
+	})
+	if err != nil {
+		return "", err
+	}
+	out.Flush()
+	name := strings.NewReplacer(" ", "-", "/", "-", "\\", "-", "\"", "", ":", "-").Replace(strings.ToLower(strings.TrimSpace(job.Name)))
+	if name == "" {
+		name = job.ID
+	}
+	return fmt.Sprintf("email-validation-%s.csv", name), out.Error()
+}
+
+// ---- totals --------------------------------------------------------------------------------------
+
+// Totals is the roll-up of the last N days (30 by default): what passed (safe, risky, skipped as
+// already delivered) and what was rejected, by reason.
+func (s *EmailValidationService) Totals(ctx context.Context, workspaceID string, days int) (*domain.EmailValidationTotals, error) {
+	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	if err != nil {
+		return nil, err
+	}
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	vc, err := s.validationContext(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	from := vc.day(s.now().AddDate(0, 0, -(days - 1)))
+	cells, err := s.repo.Totals(ctx, workspaceID, from)
+	if err != nil {
+		return nil, err
+	}
+	totals := &domain.EmailValidationTotals{Days: days, RejectsByReason: map[string]int{}, ByDay: []domain.EmailValidationDayTotals{}}
+	byDay := map[string]*domain.EmailValidationDayTotals{}
+	var order []string
+	for _, cell := range cells {
+		day := byDay[cell.Day]
+		if day == nil {
+			day = &domain.EmailValidationDayTotals{Day: cell.Day}
+			byDay[cell.Day] = day
+			order = append(order, cell.Day)
+		}
+		switch cell.Outcome {
+		case "safe":
+			totals.PassedSafe += cell.N
+			day.PassedSafe += cell.N
+		case "risky":
+			totals.PassedRisky += cell.N
+			day.PassedRisky += cell.N
+		case "skipped":
+			totals.SkippedDelivered += cell.N
+			day.SkippedDelivered += cell.N
+		case "rejected":
+			totals.Rejected += cell.N
+			day.Rejected += cell.N
+			totals.RejectsByReason[cell.Code] += cell.N
+		}
+	}
+	totals.Passed = totals.PassedSafe + totals.PassedRisky + totals.SkippedDelivered
+	for _, key := range order {
+		totals.ByDay = append(totals.ByDay, *byDay[key])
+	}
+	return totals, nil
+}
+
+// ---- status --------------------------------------------------------------------------------------
+
+// Status is the validator's status block, the one implementation the dashboard (and crm-verify,
+// later) reads: whether it is on, whether the endpoint answers through the integration (a cheap
+// call, kept five minutes), the probe's IP on the block lists with a canary per list, the day's
+// probes against its capacity, and the last error.
+func (s *EmailValidationService) Status(ctx context.Context, workspaceID string) (*domain.EmailValidationStatus, error) {
+	ctx, _, err := s.authorize(ctx, workspaceID, false, false)
+	if err != nil {
+		return nil, err
+	}
+	vc, err := s.validationContext(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	gate, err := s.repo.GateState(ctx, workspaceID, vc.day(now))
+	if err != nil {
+		return nil, err
+	}
+	status := &domain.EmailValidationStatus{
+		DNSBL: []domain.DNSBLVerdict{}, ProbesToday: gate.ProbesToday, Timezone: vc.loc.String(), LastTest: gate.LastTest,
+		LastSuccessAt: gate.LastSuccessAt, ProbeIP: DefaultProbeIP,
+	}
+	resets := vc.nextMidnight(now)
+	status.CapResetsAt = &resets
+	if gate.LastError != "" {
+		status.LastError, status.LastErrorAt = gate.LastError, gate.LastErrorAt
+	}
+	if vc.settings == nil {
+		return status, nil
+	}
+	settings := vc.settings
+	status.Configured = true
+	status.On = settings.Ready()
+	status.DailyCapacity = settings.DailyCapacity()
+	status.PacePerMinute = settings.EffectivePacePerMinute()
+	status.DailyCap = settings.DailyCap
+	if settings.ProbeIP != "" {
+		status.ProbeIP = settings.ProbeIP
+	}
+
+	if strings.TrimSpace(settings.EndpointURL) != "" {
+		entry := s.reachability(ctx, workspaceID, settings)
+		ok, at := entry.ok, entry.at
+		status.Reachable, status.CheckedAt = &ok, &at
+		status.ReacherVersion = entry.version
+		if !ok {
+			status.ReachableError = entry.errText
+		}
+	}
+	status.DNSBL = s.blocklists(ctx, status.ProbeIP)
+	return status, nil
+}
+
+// reachability asks the probe for its version through the integration, at most once in five minutes.
+func (s *EmailValidationService) reachability(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings) reachEntry {
+	key := reachKey(workspaceID, settings)
+	s.cacheMu.Lock()
+	if entry, ok := s.reachCache[key]; ok && s.now().Sub(entry.at) < emailValidationStatusTTL {
+		s.cacheMu.Unlock()
+		return entry
+	}
+	s.cacheMu.Unlock()
+
+	entry := reachEntry{at: s.now()}
+	version, err := s.reacherClient(settings).Ping(ctx)
+	if err != nil {
+		_, entry.errText, _ = classifyProbeError(err)
+	} else {
+		entry.ok, entry.version = true, version
+	}
+	s.cacheMu.Lock()
+	s.reachCache[key] = entry
+	s.cacheMu.Unlock()
+	return entry
+}
+
+// noteReachability records what a probe call just showed, so the status of every job can say the
+// validator is unreachable (or back) without asking again.
+func (s *EmailValidationService) noteReachability(workspaceID string, settings *domain.EmailValidationSettings, ok bool, errText string) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	s.reachCache[reachKey(workspaceID, settings)] = reachEntry{at: s.now(), ok: ok, errText: errText}
+}
+
+// blocklists asks each block list about the probe's IP, with a canary: 127.0.0.2 is on every
+// list as a test entry, so a resolver that cannot answer for the list (Spamhaus refuses public
+// resolvers) says "can't tell" instead of "not listed".
+func (s *EmailValidationService) blocklists(ctx context.Context, ip string) []domain.DNSBLVerdict {
+	s.cacheMu.Lock()
+	if entry, ok := s.dnsblCache[ip]; ok && s.now().Sub(entry.at) < emailValidationStatusTTL {
+		verdicts := entry.verdicts
+		s.cacheMu.Unlock()
+		return verdicts
+	}
+	s.cacheMu.Unlock()
+
+	verdicts := make([]domain.DNSBLVerdict, 0, len(dnsblZones))
+	for _, zone := range dnsblZones {
+		verdicts = append(verdicts, s.checkBlocklist(ctx, zone, ip))
+	}
+	s.cacheMu.Lock()
+	s.dnsblCache[ip] = dnsblEntry{at: s.now(), verdicts: verdicts}
+	s.cacheMu.Unlock()
+	return verdicts
+}
+
+func reverseIPv4(ip string) (string, bool) {
+	parsed := net.ParseIP(ip).To4()
+	if parsed == nil {
+		return "", false
+	}
+	return fmt.Sprintf("%d.%d.%d.%d", parsed[3], parsed[2], parsed[1], parsed[0]), true
+}
+
+// listedAnswer reads a block list's answer: listed, or an error code of the list itself (Spamhaus
+// answers 127.255.255.x to a resolver it refuses).
+func listedAnswer(addrs []string) (listed bool, refused bool) {
+	for _, addr := range addrs {
+		parsed := net.ParseIP(addr).To4()
+		if parsed == nil || parsed[0] != 127 {
+			continue
+		}
+		if parsed[1] == 255 && parsed[2] == 255 {
+			refused = true
+			continue
+		}
+		listed = true
+	}
+	return listed, refused && !listed
+}
+
+func (s *EmailValidationService) checkBlocklist(ctx context.Context, zone, ip string) domain.DNSBLVerdict {
+	verdict := domain.DNSBLVerdict{Zone: zone}
+	reversed, ok := reverseIPv4(ip)
+	if !ok {
+		verdict.CantTell, verdict.Detail = true, "the probe IP is not an IPv4 address"
+		return verdict
+	}
+	lookup := func(name string) ([]string, error) {
+		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		return s.dnsbl.LookupHost(ctx, name)
+	}
+	// The canary: the list's own test entry must read as listed, or this resolver's answers mean nothing.
+	canary, err := lookup("2.0.0.127." + zone)
+	if listed, _ := listedAnswer(canary); err != nil || !listed {
+		verdict.CantTell, verdict.Detail = true, "the resolver does not answer for this list"
+		return verdict
+	}
+	answers, err := lookup(reversed + "." + zone)
+	var dnsErr *net.DNSError
+	switch {
+	case err == nil:
+		listed, refused := listedAnswer(answers)
+		if refused {
+			verdict.CantTell, verdict.Detail = true, "the list refused the question"
+			return verdict
+		}
+		verdict.Listed = &listed
+	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+		notListed := false
+		verdict.Listed = &notListed
+	default:
+		verdict.CantTell, verdict.Detail = true, "the lookup failed"
+	}
+	return verdict
 }

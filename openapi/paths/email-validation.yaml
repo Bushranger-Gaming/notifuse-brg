@@ -1,0 +1,430 @@
+/api/emailValidation.testConnection:
+  post:
+    summary: Test the email validation (Reacher) connection
+    description: |
+      Checks one fixed address (the operator's QA inbox) through the endpoint and Cloudflare Access service token in the body, or those of the stored
+      integration named by `integration_id` (a blank secret falls back to the stored one, never together with another client id). Owners only. The test
+      takes a probe slot like any other probe, so it keeps the pace. A refused token, an unreachable endpoint and a verdict are all HTTP 200 with the
+      outcome in the body: `reachable`, then `status` (safe, risky, invalid, unknown) or `error_code` (`access_rejected`, `unreachable`, `bad_endpoint`,
+      `http_status`, `busy`) with `error` in words ("Access token rejected").
+    operationId: testEmailValidationConnection
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [workspace_id]
+            properties:
+              workspace_id: {type: string}
+              integration_id: {type: string, description: The stored integration to take the secret from}
+              endpoint_url: {type: string, example: 'https://validator-api.brgdesk.com'}
+              access_client_id: {type: string}
+              access_client_secret: {type: string}
+    responses:
+      '200':
+        description: What the test found
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reachable: {type: boolean}
+                status: {type: string, enum: [safe, risky, invalid, unknown]}
+                sub_reasons: {type: array, items: {type: string}}
+                reacher_version: {type: string}
+                error_code: {type: string}
+                error: {type: string}
+                http_status: {type: integer}
+                duration_ms: {type: integer}
+                test_address: {type: string}
+      '403':
+        description: Only the owner of the workspace may test a connection
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/emailValidation.status:
+  get:
+    summary: The validator's status block
+    description: |
+      The one shared implementation behind the Email validation dashboard (and, later, crm-verify): whether the integration is on, whether the endpoint
+      answers through it (a cheap `/version` call, cached five minutes), the probe's IP on zen.spamhaus.org and b.barracudacentral.org with a canary per
+      list (a list whose canary 127.0.0.2 does not answer as listed is `cant_tell`, never "not listed"), the probes started today (workspace day)
+      against the capacity the pace and the daily cap allow, the last error and the last Test connection. Needs read access to contacts.
+    operationId: getEmailValidationStatus
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    parameters:
+      - {name: workspace_id, in: query, required: true, schema: {type: string}}
+    responses:
+      '200':
+        description: The status block
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                configured: {type: boolean}
+                on: {type: boolean}
+                reachable: {type: boolean}
+                reachable_error: {type: string}
+                reacher_version: {type: string}
+                checked_at: {type: string, format: date-time}
+                probe_ip: {type: string}
+                dnsbl:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      zone: {type: string}
+                      listed: {type: boolean}
+                      cant_tell: {type: boolean}
+                      detail: {type: string}
+                probes_today: {type: integer}
+                daily_capacity: {type: integer}
+                pace_per_minute: {type: integer}
+                daily_cap: {type: integer}
+                cap_resets_at: {type: string, format: date-time}
+                timezone: {type: string}
+                last_error: {type: string}
+                last_success_at: {type: string, format: date-time}
+                last_test:
+                  type: object
+                  properties:
+                    at: {type: string, format: date-time}
+                    ok: {type: boolean}
+                    status: {type: string}
+                    error: {type: string}
+
+/api/emailValidation.check:
+  post:
+    summary: Check a list (nothing is inserted)
+    description: |
+      Stages pasted addresses (`emails`) or the text of an uploaded CSV (`csv`: the first column of each line; a first line with no @ is a header)
+      for the same rules-then-probe pipeline as a verified upload, through the same worker, pace and daily cap, and inserts nothing. The answer is
+      the job: poll `emailValidation.job`, read the live results with `emailValidation.jobRows`, download `emailValidation.jobReport`. A check does not
+      hold an address: the same list can be checked twice. Needs write access to contacts.
+    operationId: checkEmailList
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [workspace_id]
+            properties:
+              workspace_id: {type: string}
+              name: {type: string}
+              emails: {type: array, items: {type: string}}
+              csv: {type: string}
+              dry_run: {type: boolean}
+    responses:
+      '200':
+        description: The job (or, for a dry run, the split)
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/StageResult'
+
+/api/emailValidation.jobs:
+  get:
+    summary: The upload and check history
+    description: |
+      Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,
+      the most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`validator_off`, `validator_unreachable`, `daily_cap`, `queued`,
+      `paused`). Read from the jobs' own counters: it never counts rows.
+    operationId: listEmailValidationJobs
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    parameters:
+      - {name: workspace_id, in: query, required: true, schema: {type: string}}
+      - {name: kind, in: query, schema: {type: string, enum: [upload, check]}}
+      - {name: limit, in: query, schema: {type: integer, default: 50, maximum: 200}}
+    responses:
+      '200':
+        description: The jobs
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobs:
+                  type: array
+                  items:
+                    $ref: '#/components/Job'
+
+/api/emailValidation.job:
+  get:
+    summary: One job's status (cheap, meant to be polled every few seconds)
+    description: |
+      The job's counters (`total`, `staged`, `checked`, `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `rejected`,
+      `unknown_retrying`, `cancelled`, `inserted`), its state, `waiting_reason`, the rejects by reason, the ETA (`next_start_at`, `finish_at`,
+      `rows_ahead`, `cap_resets_at`) and the validator's summary. Two primary-key reads and no count over rows.
+    operationId: getEmailValidationJob
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    parameters:
+      - {name: workspace_id, in: query, required: true, schema: {type: string}}
+      - {name: job_id, in: query, required: true, schema: {type: string}}
+    responses:
+      '200':
+        description: The status
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                job:
+                  $ref: '#/components/Job'
+                validator:
+                  type: object
+                  properties:
+                    configured: {type: boolean}
+                    "on": {type: boolean}
+                    reachable: {type: boolean}
+                    last_error: {type: string}
+                    probes_today: {type: integer}
+                    daily_capacity: {type: integer}
+                    pace_per_minute: {type: integer}
+      '404':
+        description: No such job
+
+/api/emailValidation.jobRows:
+  get:
+    summary: The rows of a job
+    description: Pages the job's rows in order (`after_id` is the `next_after_id` of the previous page). `state` filters (comma separated).
+    operationId: listEmailValidationJobRows
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    parameters:
+      - {name: workspace_id, in: query, required: true, schema: {type: string}}
+      - {name: job_id, in: query, required: true, schema: {type: string}}
+      - {name: after_id, in: query, schema: {type: integer}}
+      - {name: limit, in: query, schema: {type: integer, default: 200, maximum: 1000}}
+      - {name: state, in: query, schema: {type: string}, description: 'staged, waiting, retry, approved, passed, rejected, cancelled'}
+    responses:
+      '200':
+        description: A page of rows
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rows:
+                  type: array
+                  items:
+                    $ref: '#/components/Row'
+                next_after_id: {type: integer}
+
+/api/emailValidation.feed:
+  get:
+    summary: The last 50 validations of a running job
+    description: |
+      The latest decisions of a job that is running or paused (address, outcome, result, reason, stage `rules` or `probe`), newest first. It is
+      empty once the job has finished or been cancelled: it is not kept. Addresses are served only here, by the job rows and by the report, all behind
+      authentication; none is in a log.
+    operationId: getEmailValidationFeed
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    parameters:
+      - {name: workspace_id, in: query, required: true, schema: {type: string}}
+      - {name: job_id, in: query, required: true, schema: {type: string}}
+    responses:
+      '200':
+        description: The feed
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                feed:
+                  type: array
+                  items:
+                    $ref: '#/components/Row'
+
+/api/emailValidation.jobReport:
+  get:
+    summary: Download the CSV report of a job
+    description: |
+      One line per address: `email, outcome` (passed, rejected, cancelled or pending), `reason` (in words), `checked_at`, then `reason_code`, `result`
+      (safe, risky or delivered), `suggestion` (the corrected address of a typo) and `stage` (rules or probe). A cell that would run as a spreadsheet
+      formula is quoted with a leading apostrophe.
+    operationId: downloadEmailValidationReport
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    parameters:
+      - {name: workspace_id, in: query, required: true, schema: {type: string}}
+      - {name: job_id, in: query, required: true, schema: {type: string}}
+    responses:
+      '200':
+        description: The report
+        content:
+          text/csv:
+            schema:
+              type: string
+
+/api/emailValidation.totals:
+  get:
+    summary: The roll-up of the last days
+    description: What passed (safe, risky, skipped as already delivered) and what was rejected by reason, over the last `days` workspace days (30 by default).
+    operationId: getEmailValidationTotals
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    parameters:
+      - {name: workspace_id, in: query, required: true, schema: {type: string}}
+      - {name: days, in: query, schema: {type: integer, default: 30, maximum: 365}}
+    responses:
+      '200':
+        description: The totals
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                days: {type: integer}
+                passed: {type: integer}
+                passed_safe: {type: integer}
+                passed_risky: {type: integer}
+                skipped_delivered: {type: integer}
+                rejected: {type: integer}
+                rejects_by_reason: {type: object, additionalProperties: {type: integer}}
+                by_day: {type: array, items: {type: object}}
+
+/api/emailValidation.pauseJob:
+  post:
+    summary: Pause a running job
+    operationId: pauseEmailValidationJob
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/JobAction'}
+    responses:
+      '200': {description: Paused}
+      '404': {description: No such job}
+      '409': {description: The job is not running}
+
+/api/emailValidation.resumeJob:
+  post:
+    summary: Resume a paused job
+    operationId: resumeEmailValidationJob
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/JobAction'}
+    responses:
+      '200': {description: Resumed}
+      '404': {description: No such job}
+      '409': {description: The job is not paused}
+
+/api/emailValidation.cancelJob:
+  post:
+    summary: Cancel a job
+    description: Ends the job. The contacts it already inserted stay (and an address approved but not yet inserted is still inserted); the addresses not decided become `cancelled` and are never probed.
+    operationId: cancelEmailValidationJob
+    tags: [Email validation]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/JobAction'}
+    responses:
+      '200': {description: Cancelled}
+      '404': {description: No such job}
+      '409': {description: The job already ended}
+
+components:
+  JobAction:
+    type: object
+    required: [workspace_id, job_id]
+    properties:
+      workspace_id: {type: string}
+      job_id: {type: string}
+  Row:
+    type: object
+    properties:
+      id: {type: integer}
+      row: {type: integer}
+      email: {type: string}
+      state: {type: string}
+      outcome: {type: string, enum: [passed, rejected, cancelled, pending]}
+      result: {type: string, enum: [safe, risky, delivered]}
+      reason_code: {type: string}
+      reason: {type: string}
+      detail: {type: string, description: The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)}
+      suggestion: {type: string}
+      stage: {type: string, enum: [rules, probe]}
+      attempts: {type: integer}
+      last_error: {type: string}
+      checked_at: {type: string, format: date-time}
+  Job:
+    type: object
+    properties:
+      id: {type: string}
+      kind: {type: string, enum: [upload, check]}
+      name: {type: string}
+      state: {type: string, enum: [running, paused, cancelled, finished]}
+      waiting_reason: {type: string}
+      list_ids: {type: array, items: {type: string}}
+      created_at: {type: string, format: date-time}
+      finished_at: {type: string, format: date-time}
+      counts:
+        type: object
+        properties:
+          total: {type: integer}
+          staged: {type: integer}
+          checked: {type: integer}
+          passed: {type: integer}
+          passed_safe: {type: integer}
+          passed_risky: {type: integer}
+          skipped_delivered: {type: integer}
+          rejected: {type: integer}
+          unknown_retrying: {type: integer}
+          cancelled: {type: integer}
+          inserted: {type: integer}
+      rejects: {type: object, additionalProperties: {type: integer}}
+      eta:
+        type: object
+        properties:
+          rows_ahead: {type: integer}
+          seconds_per_probe: {type: integer}
+          next_start_at: {type: string, format: date-time}
+          finish_at: {type: string, format: date-time}
+          cap_resets_at: {type: string, format: date-time}
+  StageResult:
+    type: object
+    properties:
+      dry_run: {type: boolean}
+      job_id: {type: string, description: Empty for a dry run, and when every address was already in a job}
+      content_hash: {type: string, description: The sha256 of the sorted, normalised addresses}
+      total_rows: {type: integer}
+      new_rows: {type: integer}
+      already_in_job: {type: integer}
+      duplicates_in_file: {type: integer}
+      unusable: {type: integer}
+      same_file_job: {type: object, description: The earlier upload with the same content hash}
+      job: {$ref: '#/components/Job'}

@@ -2,8 +2,12 @@ package domain
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"time"
 )
 
 //go:generate mockgen -destination mocks/mock_email_validation_service.go -package mocks github.com/Notifuse/notifuse/internal/domain EmailValidationService
@@ -13,6 +17,28 @@ type EmailValidationService interface {
 	// TestConnection runs ONE probe of the fixed test address through the endpoint and token it is
 	// given, and answers what happened. A failed test is an answer, not an error.
 	TestConnection(ctx context.Context, req TestEmailValidationRequest) (*TestEmailValidationResult, error)
+
+	// Status is the validator's status block: on, reachable, the probe IP on the block lists, the
+	// day's probes against its capacity, the last error and the last test.
+	Status(ctx context.Context, workspaceID string) (*EmailValidationStatus, error)
+	// Check stages the addresses of "check a list": the same pipeline as an upload, nothing inserted.
+	Check(ctx context.Context, req EmailValidationStageRequest) (*EmailValidationStageResult, error)
+	// ListJobs is the job history, newest first, with each running job's ETA.
+	ListJobs(ctx context.Context, workspaceID, kind string, limit int) ([]EmailValidationJobView, error)
+	// GetJob is the small status of one job, cheap enough to poll every few seconds.
+	GetJob(ctx context.Context, workspaceID, jobID string) (*EmailValidationJobStatus, error)
+	// JobRows pages the rows of a job.
+	JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]EmailValidationRowView, error)
+	// Feed is the last 50 validations of a job that is still running.
+	Feed(ctx context.Context, workspaceID, jobID string) ([]EmailValidationFeedEntry, error)
+	PauseJob(ctx context.Context, workspaceID, jobID string) error
+	ResumeJob(ctx context.Context, workspaceID, jobID string) error
+	// CancelJob ends a job; the contacts it already inserted stay.
+	CancelJob(ctx context.Context, workspaceID, jobID string) error
+	// Report writes the job's CSV report and returns the file name to offer.
+	Report(ctx context.Context, workspaceID, jobID string, w io.Writer) (string, error)
+	// Totals is the roll-up of the last N days.
+	Totals(ctx context.Context, workspaceID string, days int) (*EmailValidationTotals, error)
 }
 
 // TestEmailValidationRequest is the body of emailValidation.testConnection. The form may test
@@ -69,4 +95,543 @@ type TestEmailValidationResult struct {
 	DurationMS int64 `json:"duration_ms"`
 	// TestAddress is the fixed address that was checked.
 	TestAddress string `json:"test_address"`
+}
+
+// ---- The verified (cold) upload pipeline and the "check a list" page ----------------------------
+
+// Job kinds.
+const (
+	// EmailValidationJobUpload stages contacts and inserts the ones that pass.
+	EmailValidationJobUpload = "upload"
+	// EmailValidationJobCheck only checks: nothing is inserted.
+	EmailValidationJobCheck = "check"
+)
+
+// Job states. A job that runs may still be waiting (for the validator, for a pace slot, for the
+// jobs ahead of it): that is WaitingReason, derived, never stored.
+const (
+	EmailValidationJobRunning   = "running"
+	EmailValidationJobPaused    = "paused"
+	EmailValidationJobCancelled = "cancelled"
+	EmailValidationJobFinished  = "finished"
+)
+
+// Row states.
+const (
+	// EmailValidationRowStaged: waiting for the rules stage.
+	EmailValidationRowStaged = "staged"
+	// EmailValidationRowWaiting: passed the rules, waiting for a probe slot.
+	EmailValidationRowWaiting = "waiting"
+	// EmailValidationRowRetry: the probe could not tell; waiting for its one retry.
+	EmailValidationRowRetry = "retry"
+	// EmailValidationRowApproved: decided pass, waiting to be inserted (uploads only).
+	EmailValidationRowApproved = "approved"
+	// EmailValidationRowPassed: decided pass (and inserted, for an upload).
+	EmailValidationRowPassed = "passed"
+	// EmailValidationRowRejected: decided reject.
+	EmailValidationRowRejected = "rejected"
+	// EmailValidationRowCancelled: the job was cancelled before the address was decided.
+	EmailValidationRowCancelled = "cancelled"
+)
+
+// Results of a pass.
+const (
+	EmailValidationResultSafe      = "safe"
+	EmailValidationResultRisky     = "risky"
+	EmailValidationResultDelivered = "delivered"
+)
+
+// Stages that decide a row.
+const (
+	EmailValidationStageRules = "rules"
+	EmailValidationStageProbe = "probe"
+)
+
+// Reason codes of the probe stage (the rules stage's are pkg/addresscheck's).
+const (
+	// EmailValidationReasonInvalid: the probe says the mailbox does not exist.
+	EmailValidationReasonInvalid = "invalid"
+	// EmailValidationReasonUnknown: the probe could not tell, twice.
+	EmailValidationReasonUnknown = "unknown"
+	// EmailValidationReasonNotImported: the address passed, and its contact could not be written.
+	EmailValidationReasonNotImported = "not_imported"
+	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
+	EmailValidationReasonInvalidContact = "invalid_contact"
+)
+
+// What the contact's email_check_source says about a probed address.
+const EmailCheckSourceSMTPProbe = "smtp_probe"
+
+// Waiting reasons of a running job.
+const (
+	EmailValidationWaitingValidatorOff         = "validator_off"
+	EmailValidationWaitingValidatorUnreachable = "validator_unreachable"
+	EmailValidationWaitingDailyCap             = "daily_cap"
+	EmailValidationWaitingQueued               = "queued"
+	EmailValidationWaitingPaused               = "paused"
+)
+
+// EmailValidationJob is a job as stored.
+type EmailValidationJob struct {
+	ID          string
+	Kind        string
+	Name        string
+	ContentHash string
+	ListIDs     []string
+	State       string
+	CreatedBy   string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	FinishedAt  *time.Time
+
+	Total         int
+	Staged        int
+	Waiting       int
+	Retry         int
+	Approved      int
+	PassedSafe    int
+	PassedRisky   int
+	Skipped       int
+	Rejected      int
+	Cancelled     int
+	RejectReasons map[string]int
+}
+
+// ToDo is how many addresses of the job are not decided yet.
+func (j *EmailValidationJob) ToDo() int { return j.Staged + j.Waiting + j.Retry }
+
+// NeedProbe is the most addresses of the job that can still ask the probe for a slot: every
+// undecided one (a staged address may yet be decided by the rules or by its delivery history).
+func (j *EmailValidationJob) NeedProbe() int { return j.Staged + j.Waiting + j.Retry }
+
+// EmailValidationCounts is the progress of a job, in the words the page uses.
+type EmailValidationCounts struct {
+	Total int `json:"total"`
+	// Staged: waiting for a check (the rules or a probe slot), unknown retries not included.
+	Staged int `json:"staged"`
+	// Checked: decided, passed or rejected.
+	Checked int `json:"checked"`
+	// Passed is PassedSafe + PassedRisky + SkippedDelivered.
+	Passed int `json:"passed"`
+	// PassedSafe: the probe said safe.
+	PassedSafe int `json:"passed_safe"`
+	// PassedRisky: passed with a caveat (catch-all domain, mailbox unconfirmed).
+	PassedRisky int `json:"passed_risky"`
+	// SkippedDelivered: passed without a probe because an earlier email to the address was delivered.
+	SkippedDelivered int `json:"skipped_delivered"`
+	Rejected         int `json:"rejected"`
+	// UnknownRetrying: the probe could not tell once; waiting for the one retry.
+	UnknownRetrying int `json:"unknown_retrying"`
+	// Cancelled: left undecided by a cancelled job.
+	Cancelled int `json:"cancelled"`
+	// Inserted: passed rows already written to the contacts (uploads).
+	Inserted int `json:"inserted"`
+}
+
+// Counts reads the job's counters.
+func (j *EmailValidationJob) Counts() EmailValidationCounts {
+	passed := j.PassedSafe + j.PassedRisky + j.Skipped
+	return EmailValidationCounts{
+		Total:            j.Total,
+		Staged:           j.Staged + j.Waiting,
+		Checked:          passed + j.Rejected,
+		Passed:           passed,
+		PassedSafe:       j.PassedSafe,
+		PassedRisky:      j.PassedRisky,
+		SkippedDelivered: j.Skipped,
+		Rejected:         j.Rejected,
+		UnknownRetrying:  j.Retry,
+		Cancelled:        j.Cancelled,
+		Inserted:         passed - j.Approved,
+	}
+}
+
+// EmailValidationETA says when the job's probes can start and finish at the current pace, the
+// daily cap and the jobs ahead of it (first in, first out).
+type EmailValidationETA struct {
+	// RowsAhead is the addresses of earlier jobs that will be probed first.
+	RowsAhead int `json:"rows_ahead"`
+	// SecondsPerProbe is the gap the pace imposes between two probe starts.
+	SecondsPerProbe int `json:"seconds_per_probe"`
+	// NextStartAt is when the job's next probe can start; empty when nothing is waiting for one
+	// or the validator cannot run.
+	NextStartAt *time.Time `json:"next_start_at,omitempty"`
+	// FinishAt is when the last probe of the job is expected to start.
+	FinishAt *time.Time `json:"finish_at,omitempty"`
+	// CapResetsAt is the next workspace-timezone midnight, when the daily count starts again.
+	CapResetsAt *time.Time `json:"cap_resets_at,omitempty"`
+}
+
+// EmailValidationJobView is a job as the API serves it.
+type EmailValidationJobView struct {
+	ID          string   `json:"id"`
+	Kind        string   `json:"kind"`
+	Name        string   `json:"name"`
+	ContentHash string   `json:"content_hash,omitempty"`
+	ListIDs     []string `json:"list_ids"`
+	State       string   `json:"state"`
+	// WaitingReason is set while a running job is not progressing: the validator is off or
+	// unreachable, the daily cap is reached, or it is queued behind an earlier job.
+	WaitingReason string                `json:"waiting_reason,omitempty"`
+	CreatedBy     string                `json:"created_by,omitempty"`
+	CreatedAt     time.Time             `json:"created_at"`
+	FinishedAt    *time.Time            `json:"finished_at,omitempty"`
+	Counts        EmailValidationCounts `json:"counts"`
+	// Rejects counts the rejected addresses by reason code.
+	Rejects map[string]int      `json:"rejects"`
+	ETA     *EmailValidationETA `json:"eta,omitempty"`
+}
+
+// EmailValidationValidatorSummary is the part of the validator's status a job poll carries.
+type EmailValidationValidatorSummary struct {
+	// Configured: the workspace has an email validation integration.
+	Configured bool `json:"configured"`
+	// On: the integration is enabled.
+	On bool `json:"on"`
+	// Reachable is the cached answer of the reachability call; absent when it was never asked.
+	Reachable *bool      `json:"reachable,omitempty"`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
+	// LastError is the last failure of a probe or of the reachability call, in words, with no address.
+	LastError string `json:"last_error,omitempty"`
+	// LastTest is the last Test connection.
+	LastTest *EmailValidationLastTest `json:"last_test,omitempty"`
+	// ProbesToday counts the probes started today (the workspace's day) against DailyCapacity.
+	ProbesToday   int `json:"probes_today"`
+	DailyCapacity int `json:"daily_capacity"`
+	// PacePerMinute is the pace in force.
+	PacePerMinute int `json:"pace_per_minute"`
+}
+
+// EmailValidationLastTest is the outcome of the last Test connection.
+type EmailValidationLastTest struct {
+	At     time.Time `json:"at"`
+	OK     bool      `json:"ok"`
+	Status string    `json:"status,omitempty"`
+	Error  string    `json:"error,omitempty"`
+}
+
+// EmailValidationJobStatus is what the page polls every few seconds for one job: small, and read
+// from counters, never from a count over rows.
+type EmailValidationJobStatus struct {
+	Job       EmailValidationJobView          `json:"job"`
+	Validator EmailValidationValidatorSummary `json:"validator"`
+}
+
+// EmailValidationRowView is one address of a job as the API serves it (only through the
+// authenticated routes: addresses are in no log).
+type EmailValidationRowView struct {
+	ID         int64      `json:"id"`
+	Row        int        `json:"row"`
+	Email      string     `json:"email"`
+	State      string     `json:"state"`
+	Outcome    string     `json:"outcome"`
+	Result     string     `json:"result,omitempty"`
+	ReasonCode string     `json:"reason_code,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
+	Detail     string     `json:"detail,omitempty"`
+	Suggestion string     `json:"suggestion,omitempty"`
+	Stage      string     `json:"stage,omitempty"`
+	Attempts   int        `json:"attempts,omitempty"`
+	LastError  string     `json:"last_error,omitempty"`
+	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+}
+
+// OutcomeOf is the outcome word of a row state in the report and the feed: passed, rejected, or
+// pending / cancelled while it is undecided.
+func EmailValidationOutcomeOf(state string) string {
+	switch state {
+	case EmailValidationRowPassed, EmailValidationRowApproved:
+		return "passed"
+	case EmailValidationRowRejected:
+		return "rejected"
+	case EmailValidationRowCancelled:
+		return "cancelled"
+	default:
+		return "pending"
+	}
+}
+
+// EmailValidationStageRequest stages the addresses of an upload (Contacts) or a check (Emails).
+type EmailValidationStageRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	Name        string `json:"name,omitempty"`
+	// ListIDs are the lists the contacts that pass are subscribed to (uploads).
+	ListIDs  []string        `json:"list_ids,omitempty"`
+	Contacts json.RawMessage `json:"contacts,omitempty"`
+	Emails   []string        `json:"emails,omitempty"`
+	// CSV is an alternative to Emails for a check: the text of a pasted or uploaded file, one
+	// address per line or the first column of a CSV.
+	CSV string `json:"csv,omitempty"`
+	// ImportAllAnyway stages addresses that are already in an earlier upload too.
+	ImportAllAnyway bool `json:"import_all_anyway,omitempty"`
+	// DryRun answers the new / already-in-a-job split and stages nothing.
+	DryRun bool `json:"dry_run,omitempty"`
+	// JobID appends to an upload that is still running (a file sent in several requests).
+	JobID string `json:"job_id,omitempty"`
+	// ContentHash is the hash of the whole file when it is sent in several requests; absent,
+	// the hash of this request's rows is used.
+	ContentHash string `json:"content_hash,omitempty"`
+}
+
+// EmailValidationJobRef names a job in an answer.
+type EmailValidationJobRef struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	State     string    `json:"state"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// EmailValidationStageResult is the answer of a stage or check, a dry run included.
+type EmailValidationStageResult struct {
+	DryRun bool   `json:"dry_run"`
+	JobID  string `json:"job_id,omitempty"`
+	// ContentHash is the sha256 of the sorted, normalised addresses of the request.
+	ContentHash string `json:"content_hash"`
+	// TotalRows is the rows of the request that carry an address.
+	TotalRows int `json:"total_rows"`
+	// NewRows are staged (or would be).
+	NewRows int `json:"new_rows"`
+	// AlreadyInJob are skipped because an earlier upload holds them.
+	AlreadyInJob int `json:"already_in_job"`
+	// DuplicatesInFile are the repeats of an address inside the request.
+	DuplicatesInFile int `json:"duplicates_in_file"`
+	// Unusable are staged as rejected at once: no usable address or contact fields.
+	Unusable int `json:"unusable"`
+	// SameFileJob is the earlier upload with the same content hash.
+	SameFileJob *EmailValidationJobRef  `json:"same_file_job,omitempty"`
+	Job         *EmailValidationJobView `json:"job,omitempty"`
+}
+
+// EmailValidationFeedEntry is one of the latest validations of a running job.
+type EmailValidationFeedEntry = EmailValidationRowView
+
+// EmailValidationTotals are the day-by-day roll-up of the last N days.
+type EmailValidationTotals struct {
+	Days int `json:"days"`
+	// Passed is PassedSafe + PassedRisky + SkippedDelivered.
+	Passed           int `json:"passed"`
+	PassedSafe       int `json:"passed_safe"`
+	PassedRisky      int `json:"passed_risky"`
+	SkippedDelivered int `json:"skipped_delivered"`
+	Rejected         int `json:"rejected"`
+	// RejectsByReason maps a reason code to its count.
+	RejectsByReason map[string]int `json:"rejects_by_reason"`
+	// ByDay is one entry per day with anything checked, newest first.
+	ByDay []EmailValidationDayTotals `json:"by_day"`
+}
+
+// EmailValidationDayTotals is one day of the roll-up.
+type EmailValidationDayTotals struct {
+	Day              string `json:"day"`
+	PassedSafe       int    `json:"passed_safe"`
+	PassedRisky      int    `json:"passed_risky"`
+	SkippedDelivered int    `json:"skipped_delivered"`
+	Rejected         int    `json:"rejected"`
+}
+
+// DNSBLVerdict is one block list's answer about the probe's IP.
+type DNSBLVerdict struct {
+	Zone string `json:"zone"`
+	// Listed is true, false, or absent when the list cannot be read from here.
+	Listed *bool `json:"listed,omitempty"`
+	// CantTell is set when the resolver's answer cannot be trusted: its canary entry (127.0.0.2)
+	// did not answer as a listed address.
+	CantTell bool   `json:"cant_tell"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+// EmailValidationStatus is the validator's status block: the one shared implementation behind
+// the dashboard (and, later, crm-verify).
+type EmailValidationStatus struct {
+	Configured bool `json:"configured"`
+	On         bool `json:"on"`
+	// Reachable is the cached result of the reachability call through the integration.
+	Reachable *bool `json:"reachable,omitempty"`
+	// ReachableError says why it was not reached, with no address and no token.
+	ReachableError string     `json:"reachable_error,omitempty"`
+	ReacherVersion string     `json:"reacher_version,omitempty"`
+	CheckedAt      *time.Time `json:"checked_at,omitempty"`
+	// ProbeIP is the address the block lists were asked about.
+	ProbeIP string         `json:"probe_ip,omitempty"`
+	DNSBL   []DNSBLVerdict `json:"dnsbl"`
+	// ProbesToday is the probes started in the workspace's day; DailyCapacity what the pace and
+	// the daily cap allow in a day.
+	ProbesToday   int                      `json:"probes_today"`
+	DailyCapacity int                      `json:"daily_capacity"`
+	PacePerMinute int                      `json:"pace_per_minute"`
+	DailyCap      int                      `json:"daily_cap"`
+	CapResetsAt   *time.Time               `json:"cap_resets_at,omitempty"`
+	LastError     string                   `json:"last_error,omitempty"`
+	LastErrorAt   *time.Time               `json:"last_error_at,omitempty"`
+	LastSuccessAt *time.Time               `json:"last_success_at,omitempty"`
+	LastTest      *EmailValidationLastTest `json:"last_test,omitempty"`
+	// Timezone is the workspace's, the one the daily count resets in.
+	Timezone string `json:"timezone"`
+}
+
+// ---- Repository ---------------------------------------------------------------------------------
+
+//go:generate mockgen -destination mocks/mock_email_validation_repository.go -package mocks github.com/Notifuse/notifuse/internal/domain EmailValidationRepository
+
+// ErrEmailValidationJobNotFound is returned when a job does not exist.
+var ErrEmailValidationJobNotFound = errors.New("email validation job not found")
+
+// ErrEmailValidationJobState is returned when a job is not in a state the action applies to.
+var ErrEmailValidationJobState = errors.New("email validation job is not in a state this applies to")
+
+// EmailValidationNewRow is an address to stage.
+type EmailValidationNewRow struct {
+	RowNumber int
+	Email     string
+	// Contact is the whole import row (uploads), kept until the contact is inserted.
+	Contact json.RawMessage
+	// Rejected, when set, stages the row as rejected at once with this reason (an address or a
+	// contact that cannot be used).
+	RejectedCode   string
+	RejectedReason string
+	CheckedAt      time.Time
+}
+
+// EmailValidationClaimedRow is a row a worker claimed.
+type EmailValidationClaimedRow struct {
+	ID        int64
+	JobID     string
+	JobKind   string
+	ListIDs   []string
+	RowNumber int
+	Email     string
+	Contact   json.RawMessage
+	State     string
+	// Result is the pass result an approved row carries (safe, risky or delivered), and ReasonCode
+	// the caveat of a risky one.
+	Result     string
+	ReasonCode string
+	Attempts   int
+	Suggestion string
+}
+
+// EmailValidationDecision is what a worker decided about a claimed row.
+type EmailValidationDecision struct {
+	RowID int64
+	// State is the new state: waiting, retry, approved, passed or rejected. Empty leaves the row
+	// as it is (a transport error: only LastError is recorded).
+	State      string
+	Result     string
+	ReasonCode string
+	Reason     string
+	Detail     string
+	Suggestion string
+	Stage      string
+	Attempts   int
+	RetryAt    *time.Time
+	LastError  string
+	CheckedAt  time.Time
+	// Day is the workspace-timezone day the decision is rolled up under (YYYY-MM-DD).
+	Day string
+}
+
+// EmailValidationGate is the pace gate's state.
+type EmailValidationGate struct {
+	Day           string
+	ProbesToday   int
+	LastStartedAt *time.Time
+	InFlightUntil *time.Time
+	LastSuccessAt *time.Time
+	LastError     string
+	LastErrorAt   *time.Time
+	LastTest      *EmailValidationLastTest
+}
+
+// EmailValidationSlotRequest asks for the next probe slot.
+type EmailValidationSlotRequest struct {
+	Now time.Time
+	// Gap is the least time between two probe starts (60s / pace).
+	Gap time.Duration
+	// Lease is how long the probe in flight holds the gate: its timeout plus a margin. A worker
+	// that dies mid-probe frees the gate when the lease runs out.
+	Lease time.Duration
+	// Day is the workspace-timezone day; the count restarts when it changes.
+	Day string
+	// DailyCap is the most probes started in a day; zero means only the pace limits.
+	DailyCap int
+	Token    string
+}
+
+// EmailValidationSlot is the answer to a slot request.
+type EmailValidationSlot struct {
+	Acquired bool
+	// Previous is the gate before this slot took it, for AbortProbeSlot.
+	Previous EmailValidationGate
+	// Current is the gate after the attempt.
+	Current EmailValidationGate
+}
+
+// EmailValidationRepository stores the verified upload pipeline.
+type EmailValidationRepository interface {
+	// ExistingUploadAddresses returns which of the addresses an upload job already holds (any row
+	// not cancelled).
+	ExistingUploadAddresses(ctx context.Context, workspaceID string, emails []string) (map[string]struct{}, error)
+	// FindUploadByHash returns the latest upload with this content hash that was not cancelled, or nil.
+	FindUploadByHash(ctx context.Context, workspaceID, hash string) (*EmailValidationJob, error)
+	// CreateJob writes the job and its first rows in one transaction.
+	CreateJob(ctx context.Context, workspaceID string, job *EmailValidationJob, rows []EmailValidationNewRow) (int, error)
+	// AppendRows adds rows to a running upload; it returns how many were new.
+	AppendRows(ctx context.Context, workspaceID, jobID string, rows []EmailValidationNewRow) (int, error)
+
+	GetJob(ctx context.Context, workspaceID, jobID string) (*EmailValidationJob, error)
+	ListJobs(ctx context.Context, workspaceID, kind string, limit int) ([]*EmailValidationJob, error)
+	// RowsAhead is the undecided rows of the running jobs created before the job.
+	RowsAhead(ctx context.Context, workspaceID string, job *EmailValidationJob) (int, error)
+	// RunningToDo is the undecided rows of every running job.
+	RunningToDo(ctx context.Context, workspaceID string) (int, error)
+	ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]EmailValidationRowView, error)
+	Feed(ctx context.Context, workspaceID, jobID string, limit int) ([]EmailValidationRowView, error)
+	StreamRows(ctx context.Context, workspaceID, jobID string, fn func(EmailValidationRowView) error) error
+	Totals(ctx context.Context, workspaceID, fromDay string) ([]EmailValidationDailyTotal, error)
+
+	// Pause, Resume and Cancel change a job's state. Cancel leaves the rows already passed or
+	// rejected as they are and marks the undecided ones cancelled.
+	PauseJob(ctx context.Context, workspaceID, jobID string) error
+	ResumeJob(ctx context.Context, workspaceID, jobID string) error
+	CancelJob(ctx context.Context, workspaceID, jobID string, at time.Time) error
+
+	// ProcessStaged claims up to limit staged rows of running jobs (first job first), hands them to
+	// decide, and applies what it returns, in one transaction. Rows another worker holds are skipped.
+	ProcessStaged(ctx context.Context, workspaceID string, limit int, decide func([]EmailValidationClaimedRow) ([]EmailValidationDecision, error)) (int, error)
+	// ProcessApproved claims up to limit approved rows of upload jobs and hands them to insert, which
+	// returns the rows that could not be written (id to reason) and an error for a failure that
+	// leaves every row approved to be tried again. at and day (the workspace's) stamp the outcome.
+	ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func([]EmailValidationClaimedRow) (map[int64]string, error)) (int, error)
+	// ProcessNextProbe claims the next row that needs a probe (first job first, a retry only when
+	// due), hands it to probe and applies the decision, in one transaction. It returns false when
+	// there was no row to claim.
+	ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, probe func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
+	// HasProbeWork reports whether a row waits for a probe (a retry only when due).
+	HasProbeWork(ctx context.Context, workspaceID string, now time.Time) (bool, error)
+
+	AcquireProbeSlot(ctx context.Context, workspaceID string, req EmailValidationSlotRequest) (EmailValidationSlot, error)
+	// ReleaseProbeSlot frees the gate if the token still holds it. refund takes the probe back off
+	// the day's count (a call that never reached a mail server).
+	ReleaseProbeSlot(ctx context.Context, workspaceID, token string, refund bool) error
+	// AbortProbeSlot returns a slot that found no row to probe, leaving the pace and the count as they were.
+	AbortProbeSlot(ctx context.Context, workspaceID, token string, previous EmailValidationGate) error
+	GateState(ctx context.Context, workspaceID, day string) (EmailValidationGate, error)
+	RecordProbeResult(ctx context.Context, workspaceID string, at time.Time, errText string) error
+	RecordTest(ctx context.Context, workspaceID string, test EmailValidationLastTest) error
+
+	// FinishDoneJobs marks the running jobs with nothing left to do finished.
+	FinishDoneJobs(ctx context.Context, workspaceID string, at time.Time) (int, error)
+	// RecountJob recomputes a job's counters from its rows (used to prove the counters).
+	RecountJob(ctx context.Context, workspaceID, jobID string) (*EmailValidationJob, error)
+	// Purge deletes the finished and cancelled jobs older than the cut-off, and the roll-up older than rollupBefore.
+	Purge(ctx context.Context, workspaceID string, jobsBefore time.Time, rollupBefore string) (int, error)
+}
+
+// EmailValidationDailyTotal is one cell of the day roll-up.
+type EmailValidationDailyTotal struct {
+	Day     string
+	Kind    string
+	Outcome string
+	Code    string
+	N       int
 }

@@ -1,0 +1,595 @@
+package repository
+
+// Real-PostgreSQL checks for the email validation repository (v55). They run only when
+// NOTIFUSE_TEST_PG_DSN names a PostgreSQL server the test may create databases on and are
+// skipped otherwise. Each test makes its own database with the real workspace schema.
+//
+// What a mocked connection cannot show is what these pin: that the job counters are exactly the
+// rows' own numbers after every kind of decision, that the pace gate lets one probe through at a
+// time whatever the number of workers, that two workers never claim the same row, and that the
+// polled queries stay on the small tables and their indexes at 50 000 rows.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/database"
+	"github.com/Notifuse/notifuse/internal/database/schema"
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/domain/mocks"
+	"github.com/golang/mock/gomock"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const evWorkspace = "ws-email-validation"
+
+func newEmailValidationPG(t *testing.T) (domain.EmailValidationRepository, *sql.DB) {
+	t.Helper()
+	dsn := os.Getenv("NOTIFUSE_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("NOTIFUSE_TEST_PG_DSN is not set; skipping the real-PostgreSQL check")
+	}
+	admin, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Close() })
+
+	name := fmt.Sprintf("email_validation_test_%d", time.Now().UnixNano())
+	_, err = admin.Exec("CREATE DATABASE " + name)
+	require.NoError(t, err)
+	parsed, err := url.Parse(dsn)
+	require.NoError(t, err)
+	parsed.Path = "/" + name
+	db, err := sql.Open("postgres", parsed.String())
+	require.NoError(t, err)
+	db.SetMaxOpenConns(32)
+	t.Cleanup(func() {
+		_ = db.Close()
+		_, _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)")
+	})
+	require.NoError(t, database.InitializeWorkspaceDatabase(db))
+
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
+	return NewEmailValidationRepository(workspaceRepo), db
+}
+
+func evRows(prefix string, n int, withContact bool) []domain.EmailValidationNewRow {
+	rows := make([]domain.EmailValidationNewRow, n)
+	for i := range rows {
+		rows[i] = domain.EmailValidationNewRow{RowNumber: i + 1, Email: fmt.Sprintf("%s%d@example.test", prefix, i)}
+		if withContact {
+			rows[i].Contact = json.RawMessage(fmt.Sprintf(`{"email":"%s%d@example.test"}`, prefix, i))
+		}
+	}
+	return rows
+}
+
+func evCreate(t *testing.T, repo domain.EmailValidationRepository, kind, name string, rows []domain.EmailValidationNewRow) *domain.EmailValidationJob {
+	t.Helper()
+	job := &domain.EmailValidationJob{Kind: kind, Name: name, ListIDs: []string{"newsletter"}}
+	_, err := repo.CreateJob(context.Background(), evWorkspace, job, rows)
+	require.NoError(t, err)
+	return job
+}
+
+// assertCountersMatchRows is the identity the polled counters rest on.
+func assertCountersMatchRows(t *testing.T, repo domain.EmailValidationRepository, jobID string) *domain.EmailValidationJob {
+	t.Helper()
+	stored, err := repo.GetJob(context.Background(), evWorkspace, jobID)
+	require.NoError(t, err)
+	counted, err := repo.RecountJob(context.Background(), evWorkspace, jobID)
+	require.NoError(t, err)
+	assert.Equal(t, counted.Total, stored.Total, "total")
+	assert.Equal(t, counted.Staged, stored.Staged, "staged")
+	assert.Equal(t, counted.Waiting, stored.Waiting, "waiting")
+	assert.Equal(t, counted.Retry, stored.Retry, "retry")
+	assert.Equal(t, counted.Approved, stored.Approved, "approved")
+	assert.Equal(t, counted.PassedSafe, stored.PassedSafe, "passed safe")
+	assert.Equal(t, counted.PassedRisky, stored.PassedRisky, "passed risky")
+	assert.Equal(t, counted.Skipped, stored.Skipped, "skipped")
+	assert.Equal(t, counted.Rejected, stored.Rejected, "rejected")
+	assert.Equal(t, counted.Cancelled, stored.Cancelled, "cancelled")
+	assert.Equal(t, counted.RejectReasons, stored.RejectReasons, "rejects by reason")
+	sum := stored.Staged + stored.Waiting + stored.Retry + stored.PassedSafe + stored.PassedRisky + stored.Skipped + stored.Rejected + stored.Cancelled
+	assert.Equal(t, stored.Total, sum, "every row of the job is in exactly one counter")
+	return stored
+}
+
+func TestEmailValidationRepo_CountersStayTheRowsOwnNumbers(t *testing.T) {
+	repo, db := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	rows := evRows("a", 9, true)
+	rows[8].RejectedCode, rows[8].RejectedReason, rows[8].CheckedAt = domain.EmailValidationReasonInvalidContact, "bad field", now
+	job := evCreate(t, repo, domain.EmailValidationJobUpload, "counters", rows)
+	stored := assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, 9, stored.Total)
+	assert.Equal(t, 8, stored.Staged)
+	assert.Equal(t, 1, stored.Rejected, "a row rejected at staging is counted at once")
+	assert.Equal(t, map[string]int{domain.EmailValidationReasonInvalidContact: 1}, stored.RejectReasons)
+
+	// The rules stage: one reject, one delivered, six wait for a probe.
+	day := now.Format("2006-01-02")
+	n, err := repo.ProcessStaged(ctx, evWorkspace, 100, func(claimed []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+		require.Len(t, claimed, 8)
+		decisions := make([]domain.EmailValidationDecision, len(claimed))
+		for i, c := range claimed {
+			d := domain.EmailValidationDecision{RowID: c.ID, Stage: domain.EmailValidationStageRules, CheckedAt: now, Day: day}
+			switch i {
+			case 0:
+				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, "disposable", "disposable domain"
+			case 1:
+				d.State, d.Result = domain.EmailValidationRowApproved, domain.EmailValidationResultDelivered
+			default:
+				d.State = domain.EmailValidationRowWaiting
+			}
+			decisions[i] = d
+		}
+		return decisions, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 8, n)
+	stored = assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, 6, stored.Waiting)
+	assert.Equal(t, 1, stored.Skipped)
+	assert.Equal(t, 1, stored.Approved, "approved is a gauge inside the passed counters")
+	assert.Equal(t, 2, stored.Rejected)
+
+	// Probes: safe, risky, invalid, unknown (retry), then the retry once due is rejected as unknown.
+	verdicts := []domain.EmailValidationDecision{
+		{State: domain.EmailValidationRowApproved, Result: domain.EmailValidationResultSafe},
+		{State: domain.EmailValidationRowApproved, Result: domain.EmailValidationResultRisky, ReasonCode: "catch_all"},
+		{State: domain.EmailValidationRowRejected, ReasonCode: domain.EmailValidationReasonInvalid, Reason: "no mailbox"},
+		{State: domain.EmailValidationRowRetry, Attempts: 1, RetryAt: ptrTime(now.Add(30 * time.Minute))},
+	}
+	for i, v := range verdicts {
+		v.Stage, v.CheckedAt, v.Day = domain.EmailValidationStageProbe, now, day
+		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) { return v, nil })
+		require.NoError(t, err)
+		require.True(t, had, "probe %d", i)
+		assertCountersMatchRows(t, repo, job.ID)
+	}
+	// Two waiting rows remain and the retry is not due: the next two probes take the waiting ones.
+	var probed int
+	for {
+		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+			probed++
+			return domain.EmailValidationDecision{State: domain.EmailValidationRowApproved, Result: domain.EmailValidationResultSafe, Stage: domain.EmailValidationStageProbe, CheckedAt: now, Day: day}, nil
+		})
+		require.NoError(t, err)
+		if !had {
+			break
+		}
+	}
+	assert.Equal(t, 2, probed, "the retry is not due yet, so it is not claimed")
+	stored = assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, 1, stored.Retry)
+
+	due := now.Add(31 * time.Minute)
+	had, err := repo.ProcessNextProbe(ctx, evWorkspace, due, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		assert.Equal(t, 1, c.Attempts)
+		return domain.EmailValidationDecision{State: domain.EmailValidationRowRejected, ReasonCode: domain.EmailValidationReasonUnknown, Stage: domain.EmailValidationStageProbe, Attempts: 2, CheckedAt: due, Day: day}, nil
+	})
+	require.NoError(t, err)
+	require.True(t, had)
+	stored = assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, 0, stored.Retry)
+
+	// The insert stage: one of the approved rows cannot be written and moves from passed to rejected.
+	var bad int64
+	n, err = repo.ProcessApproved(ctx, evWorkspace, 100, now, now.Format("2006-01-02"), func(claimed []domain.EmailValidationClaimedRow) (map[int64]string, error) {
+		require.NotEmpty(t, claimed)
+		require.Equal(t, []string{"newsletter"}, claimed[0].ListIDs)
+		bad = claimed[0].ID
+		return map[int64]string{bad: "the contact could not be written"}, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 5, n)
+	stored = assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, 0, stored.Approved, "every approved row was inserted or rejected")
+	assert.Equal(t, 1, stored.RejectReasons[domain.EmailValidationReasonNotImported])
+
+	var contact sql.NullString
+	require.NoError(t, db.QueryRow(`SELECT contact FROM email_validation_rows WHERE id = $1`, bad).Scan(&contact))
+	assert.False(t, contact.Valid, "the staged contact is dropped once the row is decided")
+
+	finished, err := repo.FinishDoneJobs(ctx, evWorkspace, now)
+	require.NoError(t, err)
+	assert.Equal(t, 1, finished)
+	stored, _ = repo.GetJob(ctx, evWorkspace, job.ID)
+	assert.Equal(t, domain.EmailValidationJobFinished, stored.State)
+
+	// The roll-up has every decision under its day.
+	cells, err := repo.Totals(ctx, evWorkspace, day)
+	require.NoError(t, err)
+	total := map[string]int{}
+	for _, c := range cells {
+		total[c.Outcome+"/"+c.Code] += c.N
+	}
+	assert.Equal(t, 1, total["rejected/"+domain.EmailValidationReasonInvalid], "the probe said invalid")
+	assert.Equal(t, 1, total["rejected/disposable"], "the rules said disposable")
+	assert.Equal(t, 1, total["rejected/"+domain.EmailValidationReasonUnknown])
+	assert.Equal(t, 1, total["rejected/"+domain.EmailValidationReasonNotImported])
+	assert.Equal(t, 0, total["skipped/"], "the delivered row was the one whose contact could not be written: its pass was taken back")
+}
+
+
+// Cancel keeps what was decided and inserted; what was not decided becomes cancelled and is never
+// claimed again; an approved row still gets inserted.
+func TestEmailValidationRepo_CancelKeepsDecidedRowsAndStopsTheRest(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	job := evCreate(t, repo, domain.EmailValidationJobUpload, "cancel", evRows("c", 6, true))
+
+	_, err := repo.ProcessStaged(ctx, evWorkspace, 3, func(claimed []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+		out := make([]domain.EmailValidationDecision, len(claimed))
+		for i, c := range claimed {
+			out[i] = domain.EmailValidationDecision{RowID: c.ID, State: domain.EmailValidationRowWaiting, Stage: domain.EmailValidationStageRules, CheckedAt: now}
+		}
+		return out, nil
+	})
+	require.NoError(t, err)
+	_, err = repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		return domain.EmailValidationDecision{State: domain.EmailValidationRowApproved, Result: domain.EmailValidationResultSafe, Stage: domain.EmailValidationStageProbe, CheckedAt: now}, nil
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, repo.CancelJob(ctx, evWorkspace, job.ID, now))
+	stored := assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, domain.EmailValidationJobCancelled, stored.State)
+	assert.Equal(t, 5, stored.Cancelled, "the three staged and two waiting rows")
+	assert.Equal(t, 1, stored.PassedSafe, "the passed row keeps its outcome")
+
+	had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		t.Fatal("a cancelled job's rows are never probed")
+		return domain.EmailValidationDecision{}, nil
+	})
+	require.NoError(t, err)
+	assert.False(t, had)
+	n, err := repo.ProcessStaged(ctx, evWorkspace, 10, func(claimed []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+		t.Fatal("a cancelled job's rows are never decided")
+		return nil, nil
+	})
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	// The approved row is inserted after the cancel: cancel keeps inserted rows, it does not undo a pass.
+	n, err = repo.ProcessApproved(ctx, evWorkspace, 10, now, now.Format("2006-01-02"), func(claimed []domain.EmailValidationClaimedRow) (map[int64]string, error) { return nil, nil })
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assertCountersMatchRows(t, repo, job.ID)
+
+	assert.ErrorIs(t, repo.CancelJob(ctx, evWorkspace, job.ID, now), domain.ErrEmailValidationJobState, "a cancelled job cannot be cancelled again")
+	assert.ErrorIs(t, repo.PauseJob(ctx, evWorkspace, job.ID), domain.ErrEmailValidationJobState)
+}
+
+func TestEmailValidationRepo_PauseStopsTheWorkAndResumeLetsItGo(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	job := evCreate(t, repo, domain.EmailValidationJobCheck, "pause", evRows("p", 2, false))
+
+	require.NoError(t, repo.PauseJob(ctx, evWorkspace, job.ID))
+	n, err := repo.ProcessStaged(ctx, evWorkspace, 10, func([]domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+		t.Fatal("a paused job is not worked on")
+		return nil, nil
+	})
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	require.NoError(t, repo.ResumeJob(ctx, evWorkspace, job.ID))
+	n, err = repo.ProcessStaged(ctx, evWorkspace, 10, func(c []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+		out := make([]domain.EmailValidationDecision, len(c))
+		for i := range c {
+			out[i] = domain.EmailValidationDecision{RowID: c[i].ID, State: domain.EmailValidationRowPassed, Result: domain.EmailValidationResultDelivered, CheckedAt: now, Day: now.Format("2006-01-02")}
+		}
+		return out, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	stored := assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, 2, stored.Skipped)
+	assert.Equal(t, 0, stored.Approved, "a check passes straight to passed: there is nothing to insert")
+}
+
+// First in, first out: the probe takes the oldest running job's rows first, and a later job only
+// when the earlier one has none left to probe.
+func TestEmailValidationRepo_JobsAreServedFirstInFirstOut(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	first := evCreate(t, repo, domain.EmailValidationJobUpload, "first", evRows("f", 2, true))
+	time.Sleep(10 * time.Millisecond)
+	second := evCreate(t, repo, domain.EmailValidationJobCheck, "second", evRows("s", 2, false))
+	for _, job := range []*domain.EmailValidationJob{first, second} {
+		_, err := repo.ProcessStaged(ctx, evWorkspace, 10, func(c []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+			out := make([]domain.EmailValidationDecision, 0, len(c))
+			for _, row := range c {
+				if row.JobID == job.ID {
+					out = append(out, domain.EmailValidationDecision{RowID: row.ID, State: domain.EmailValidationRowWaiting, CheckedAt: now})
+				}
+			}
+			return out, nil
+		})
+		require.NoError(t, err)
+	}
+
+	var order []string
+	for {
+		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+			order = append(order, c.JobID)
+			return domain.EmailValidationDecision{State: domain.EmailValidationRowRejected, ReasonCode: "invalid", CheckedAt: now, Day: now.Format("2006-01-02")}, nil
+		})
+		require.NoError(t, err)
+		if !had {
+			break
+		}
+	}
+	assert.Equal(t, []string{first.ID, first.ID, second.ID, second.ID}, order)
+
+	ahead, err := repo.RowsAhead(ctx, evWorkspace, second)
+	require.NoError(t, err)
+	assert.Zero(t, ahead, "the earlier job has nothing left")
+}
+
+// Two workers claiming at once never take the same row: the rows one holds are skipped by the other.
+func TestEmailValidationRepo_TwoWorkersNeverClaimTheSameRow(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	evCreate(t, repo, domain.EmailValidationJobCheck, "race", evRows("r", 40, false))
+
+	var mu sync.Mutex
+	seen := map[int64]int{}
+	holding := make(chan struct{})
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	claim := func(limit int, hold bool) {
+		defer wg.Done()
+		_, err := repo.ProcessStaged(ctx, evWorkspace, limit, func(c []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+			mu.Lock()
+			for _, row := range c {
+				seen[row.ID]++
+			}
+			mu.Unlock()
+			if hold {
+				close(holding)
+				<-release
+			}
+			out := make([]domain.EmailValidationDecision, len(c))
+			for i := range c {
+				out[i] = domain.EmailValidationDecision{RowID: c[i].ID, State: domain.EmailValidationRowWaiting, CheckedAt: now}
+			}
+			return out, nil
+		})
+		assert.NoError(t, err)
+	}
+	wg.Add(2)
+	go claim(25, true)
+	<-holding // the first worker holds its 25 rows, in an open transaction
+	go claim(25, false)
+	time.Sleep(300 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	assert.Len(t, seen, 40, "between them the two workers decided all 40 rows")
+	for id, n := range seen {
+		assert.Equal(t, 1, n, "row %d was claimed %d times", id, n)
+	}
+}
+
+func TestEmailValidationRepo_TheGateLetsOneProbeThroughAtATime(t *testing.T) {
+	repo, db := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	req := func(at time.Time, token string, cap int, day string) domain.EmailValidationSlotRequest {
+		return domain.EmailValidationSlotRequest{Now: at, Gap: 15 * time.Second, Lease: 105 * time.Second, Day: day, DailyCap: cap, Token: token}
+	}
+
+	// Sixteen workers ask at the same instant: one gets the slot.
+	var acquired atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, req(now, fmt.Sprintf("w%d", i), 0, "2026-12-12"))
+			assert.NoError(t, err)
+			if slot.Acquired {
+				acquired.Add(1)
+			}
+		}(i)
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), acquired.Load())
+
+	// While it is in flight, nobody else gets one, even long after the gap.
+	slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(60*time.Second), "late", 0, "2026-12-12"))
+	require.NoError(t, err)
+	assert.False(t, slot.Acquired, "the probe in flight holds the gate until its lease runs out")
+
+	// Releasing it still leaves the gap: the next start is >= 15 s after the last one.
+	gate, err := repo.GateState(ctx, evWorkspace, "2026-12-12")
+	require.NoError(t, err)
+	require.NotNil(t, gate.InFlightUntil)
+	var holder string
+	require.NoError(t, db.QueryRow(`SELECT in_flight_token FROM email_validation_state WHERE id = 1`).Scan(&holder))
+	require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, holder, false))
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(14*time.Second), "a", 0, "2026-12-12"))
+	assert.False(t, slot.Acquired, "14 s after the last start is inside the gap")
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(15*time.Second), "b", 0, "2026-12-12"))
+	assert.True(t, slot.Acquired, "15 s after is not")
+
+	// A worker that died mid-probe frees the gate when its lease runs out.
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(15*time.Second+104*time.Second), "c", 0, "2026-12-12"))
+	assert.False(t, slot.Acquired)
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(15*time.Second+106*time.Second), "d", 0, "2026-12-12"))
+	assert.True(t, slot.Acquired)
+}
+
+func TestEmailValidationRepo_TheDailyCapIsSharedAndResetsWithTheDay(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	ask := func(at time.Time, day string, cap int) bool {
+		slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: at, Gap: 15 * time.Second, Lease: time.Minute, Day: day, DailyCap: cap, Token: at.String()})
+		require.NoError(t, err)
+		if slot.Acquired {
+			require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, at.String(), false))
+		}
+		return slot.Acquired
+	}
+	assert.True(t, ask(start, "2026-12-12", 2))
+	assert.True(t, ask(start.Add(15*time.Second), "2026-12-12", 2))
+	assert.False(t, ask(start.Add(30*time.Second), "2026-12-12", 2), "the cap of two is reached")
+	assert.False(t, ask(start.Add(5*time.Hour), "2026-12-12", 2), "and stays reached all day")
+	assert.True(t, ask(start.Add(14*time.Hour), "2026-12-13", 2), "a new workspace day starts the count again")
+	gate, err := repo.GateState(ctx, evWorkspace, "2026-12-13")
+	require.NoError(t, err)
+	assert.Equal(t, 1, gate.ProbesToday)
+
+	// A refunded probe (one that never reached a mail server) does not count; an aborted one leaves everything as it was.
+	slot, _ := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(15 * time.Hour), Gap: 15 * time.Second, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "refund"})
+	require.True(t, slot.Acquired)
+	require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, "refund", true))
+	gate, _ = repo.GateState(ctx, evWorkspace, "2026-12-13")
+	assert.Equal(t, 1, gate.ProbesToday)
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(16 * time.Hour), Gap: 15 * time.Second, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "abort"})
+	require.True(t, slot.Acquired)
+	require.NoError(t, repo.AbortProbeSlot(ctx, evWorkspace, "abort", slot.Previous))
+	gate, _ = repo.GateState(ctx, evWorkspace, "2026-12-13")
+	assert.Equal(t, 1, gate.ProbesToday, "the aborted slot is given back")
+	assert.Nil(t, gate.InFlightUntil)
+}
+
+func TestEmailValidationRepo_StagingFindsAddressesAlreadyInAnUpload(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	upload := evCreate(t, repo, domain.EmailValidationJobUpload, "held", evRows("h", 3, true))
+	evCreate(t, repo, domain.EmailValidationJobCheck, "check", evRows("k", 3, false))
+
+	held, err := repo.ExistingUploadAddresses(ctx, evWorkspace, []string{"h0@example.test", "h2@example.test", "k0@example.test", "new@example.test"})
+	require.NoError(t, err)
+	assert.Len(t, held, 2, "the addresses of an upload; a check does not hold an address")
+	assert.Contains(t, held, "h0@example.test")
+
+	// Cancelled rows are free to be uploaded again; the decided ones are not.
+	require.NoError(t, repo.CancelJob(ctx, evWorkspace, upload.ID, time.Now()))
+	held, err = repo.ExistingUploadAddresses(ctx, evWorkspace, []string{"h0@example.test"})
+	require.NoError(t, err)
+	assert.Empty(t, held)
+
+	// Content hash: the latest upload that was not cancelled.
+	hashed := &domain.EmailValidationJob{Kind: domain.EmailValidationJobUpload, Name: "hashed", ContentHash: "abc123"}
+	_, err = repo.CreateJob(ctx, evWorkspace, hashed, evRows("x", 1, true))
+	require.NoError(t, err)
+	same, err := repo.FindUploadByHash(ctx, evWorkspace, "abc123")
+	require.NoError(t, err)
+	require.NotNil(t, same)
+	assert.Equal(t, hashed.ID, same.ID)
+	none, err := repo.FindUploadByHash(ctx, evWorkspace, "other")
+	require.NoError(t, err)
+	assert.Nil(t, none)
+
+	// Appending a row the job holds again is a no-op, and the counters follow.
+	added, err := repo.AppendRows(ctx, evWorkspace, hashed.ID, append(evRows("x", 1, true), evRows("y", 2, true)...))
+	require.NoError(t, err)
+	assert.Equal(t, 2, added)
+	assertCountersMatchRows(t, repo, hashed.ID)
+	_, err = repo.AppendRows(ctx, evWorkspace, "00000000-0000-0000-0000-000000000000", evRows("z", 1, true))
+	assert.ErrorIs(t, err, domain.ErrEmailValidationJobNotFound)
+}
+
+// The v55 DDL runs twice without error (a migration is idempotent) and a fresh workspace has the
+// same tables an upgraded one gets.
+func TestEmailValidationRepo_TheSchemaIsIdempotent(t *testing.T) {
+	_, db := newEmailValidationPG(t)
+	for _, statement := range schema.EmailValidationTableDefinitions() {
+		_, err := db.Exec(statement)
+		require.NoError(t, err, statement)
+	}
+	var tables int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'email_validation_%'`).Scan(&tables))
+	assert.Equal(t, 4, tables)
+}
+
+// The queries a page polls read the small tables and indexes, whatever the number of rows: this
+// seeds 50 000 staged rows and prints the plans (EXPLAIN ANALYZE, BUFFERS) of the job list, the
+// job status and the live feed, and fails if any of them reads the rows table without an index.
+func TestEmailValidationRepo_PolledQueriesStayCheapAt50kRows(t *testing.T) {
+	repo, db := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	running := evCreate(t, repo, domain.EmailValidationJobUpload, "big upload", evRows("big", 50000, true))
+	for i := 0; i < 5; i++ {
+		evCreate(t, repo, domain.EmailValidationJobCheck, fmt.Sprintf("small %d", i), evRows(fmt.Sprintf("s%d_", i), 20, false))
+	}
+	// Decide some of the big job's rows so the feed has something to read.
+	_, err := repo.ProcessStaged(ctx, evWorkspace, 200, func(c []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+		out := make([]domain.EmailValidationDecision, len(c))
+		for i := range c {
+			out[i] = domain.EmailValidationDecision{RowID: c[i].ID, State: domain.EmailValidationRowRejected, ReasonCode: "invalid", Stage: "probe", CheckedAt: now.Add(time.Duration(i) * time.Second), Day: now.Format("2006-01-02")}
+		}
+		return out, nil
+	})
+	require.NoError(t, err)
+	_, err = db.Exec(`ANALYZE email_validation_jobs; ANALYZE email_validation_rows`)
+	require.NoError(t, err)
+	var rowCount int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM email_validation_rows`).Scan(&rowCount))
+	require.GreaterOrEqual(t, rowCount, 50000)
+
+	queries := []struct {
+		name, sql string
+		args      []interface{}
+		// forbidden are plan fragments that would mean the query counts or scans rows.
+		forbidden []string
+	}{
+		{"job list", `SELECT ` + emailValidationJobColumns + ` FROM email_validation_jobs ORDER BY created_at DESC LIMIT 50`, nil, []string{"on email_validation_rows"}},
+		{"job status (the job's counters)", `SELECT ` + emailValidationJobColumns + ` FROM email_validation_jobs WHERE id = $1`, []interface{}{running.ID}, []string{"on email_validation_rows"}},
+		{"rows ahead of a job", `SELECT COALESCE(SUM(n_staged + n_waiting + n_retry), 0) FROM email_validation_jobs WHERE state = 'running' AND created_at < $1 AND id <> $2`, []interface{}{now.Add(time.Hour), running.ID}, []string{"on email_validation_rows"}},
+		{"pace gate", `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until FROM email_validation_state WHERE id = 1`, nil, []string{"on email_validation_rows"}},
+		{"live feed (last 50)", `SELECT ` + emailValidationRowColumns + ` FROM email_validation_rows WHERE job_id = $1 AND checked_at IS NOT NULL ORDER BY checked_at DESC, id DESC LIMIT 50`, []interface{}{running.ID}, []string{"Seq Scan", "Sort Method: external"}},
+		{"next row to probe / decide", `SELECT r.id FROM email_validation_rows r WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.id LIMIT 200 FOR UPDATE OF r SKIP LOCKED`, []interface{}{running.ID}, []string{"Seq Scan"}},
+		{"duplicate check at staging (5000 addresses)", emailValidationExistingSQL, []interface{}{pq.Array(evEmails("big", 5000))}, []string{"Seq Scan on email_validation_rows", "Bitmap Index Scan on idx_email_validation_rows_job"}},
+	}
+	for _, q := range queries {
+		rows, err := db.Query(`EXPLAIN (ANALYZE, BUFFERS) `+q.sql, q.args...)
+		require.NoError(t, err, q.name)
+		var plan []string
+		for rows.Next() {
+			var line string
+			require.NoError(t, rows.Scan(&line))
+			plan = append(plan, line)
+		}
+		require.NoError(t, rows.Close())
+		text := strings.Join(plan, "\n")
+		t.Logf("EXPLAIN (ANALYZE, BUFFERS) %s, %d rows in email_validation_rows:\n%s\n", q.name, rowCount, text)
+		for _, bad := range q.forbidden {
+			assert.NotContains(t, text, bad, q.name)
+		}
+	}
+}
+
+func evEmails(prefix string, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("%s%d@example.test", prefix, i)
+	}
+	return out
+}

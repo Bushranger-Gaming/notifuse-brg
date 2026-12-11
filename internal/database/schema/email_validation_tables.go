@@ -1,0 +1,107 @@
+package schema
+
+// The verified (cold) upload pipeline and the "check a list" page: what the fork stages, checks
+// and reports before an address becomes a contact.
+//
+//   - email_validation_jobs is one upload or one check. Its counters are kept on the row, updated
+//     in the transaction of every row decision, so a job's progress, ETA and history are served
+//     from this small table and never from a count over its rows (a job holds up to hundreds of
+//     thousands of them). The identity the counters keep is
+//     total = staged + waiting + retry + passed_safe + passed_risky + skipped + rejected + cancelled
+//     where approved is a gauge inside the passed counters (passed, not yet inserted).
+//   - email_validation_rows is one address of a job and what became of it. The staged contact
+//     (the whole import row) is kept only until the address is decided and inserted, then nulled.
+//     Partial indexes serve the worker's claims (rows still to do), the live feed (the latest
+//     decisions of a job) and the duplicate check at staging (an address already in a job).
+//   - email_validation_state is the one row that holds the pace gate shared by every job and
+//     "check a list": when the last probe started, the lease of the probe in flight, the probes
+//     started today (workspace day) and what the validator last said.
+//   - email_validation_daily is the day-by-day roll-up the 30-day totals read.
+
+// EmailValidationTableDefinitions returns the DDL of the verified upload pipeline. Shared
+// verbatim by internal/database/init.go and the v55 migration, so a fresh install and an
+// upgraded one cannot drift.
+func EmailValidationTableDefinitions() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS email_validation_jobs (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	kind TEXT NOT NULL CHECK (kind IN ('upload', 'check')),
+	name TEXT NOT NULL DEFAULT '',
+	content_hash TEXT NOT NULL DEFAULT '',
+	list_ids TEXT[] NOT NULL DEFAULT '{}',
+	state TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'paused', 'cancelled', 'finished')),
+	created_by TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	finished_at TIMESTAMPTZ,
+	total INTEGER NOT NULL DEFAULT 0,
+	n_staged INTEGER NOT NULL DEFAULT 0,
+	n_waiting INTEGER NOT NULL DEFAULT 0,
+	n_retry INTEGER NOT NULL DEFAULT 0,
+	n_approved INTEGER NOT NULL DEFAULT 0,
+	n_passed_safe INTEGER NOT NULL DEFAULT 0,
+	n_passed_risky INTEGER NOT NULL DEFAULT 0,
+	n_skipped INTEGER NOT NULL DEFAULT 0,
+	n_rejected INTEGER NOT NULL DEFAULT 0,
+	n_cancelled INTEGER NOT NULL DEFAULT 0,
+	rejects JSONB NOT NULL DEFAULT '{}'
+)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_jobs_created ON email_validation_jobs (created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_jobs_hash ON email_validation_jobs (content_hash) WHERE content_hash <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_jobs_running ON email_validation_jobs (created_at) WHERE state = 'running'`,
+		`CREATE TABLE IF NOT EXISTS email_validation_rows (
+	id BIGSERIAL PRIMARY KEY,
+	job_id UUID NOT NULL REFERENCES email_validation_jobs (id) ON DELETE CASCADE,
+	row_number INTEGER NOT NULL DEFAULT 0,
+	email TEXT NOT NULL,
+	contact JSONB,
+	state TEXT NOT NULL DEFAULT 'staged' CHECK (state IN ('staged', 'waiting', 'retry', 'approved', 'passed', 'rejected', 'cancelled')),
+	result TEXT,
+	reason_code TEXT,
+	reason TEXT,
+	detail TEXT,
+	suggestion TEXT,
+	stage TEXT,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	retry_at TIMESTAMPTZ,
+	last_error TEXT,
+	checked_at TIMESTAMPTZ,
+	UNIQUE (job_id, email)
+)`,
+		// The worker's claims, one small index per kind of work, each in job order: rows for the rules
+		// stage, rows waiting for a probe (or its retry), rows approved and waiting to be inserted.
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_staged ON email_validation_rows (job_id, id) WHERE state = 'staged'`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_probe ON email_validation_rows (job_id, id) WHERE state IN ('waiting', 'retry')`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_approved ON email_validation_rows (job_id, id) WHERE state = 'approved'`,
+		// A job's rows in order (the rows page and the report).
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job ON email_validation_rows (job_id, id)`,
+		// The live feed: the latest decisions of a job.
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_decided ON email_validation_rows (job_id, checked_at DESC) WHERE checked_at IS NOT NULL`,
+		// The duplicate check at staging: is this address already in a job.
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_email ON email_validation_rows (email) WHERE state <> 'cancelled'`,
+		`CREATE TABLE IF NOT EXISTS email_validation_state (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	day DATE,
+	probes_today INTEGER NOT NULL DEFAULT 0,
+	last_started_at TIMESTAMPTZ,
+	in_flight_until TIMESTAMPTZ,
+	in_flight_token TEXT,
+	last_success_at TIMESTAMPTZ,
+	last_error TEXT,
+	last_error_at TIMESTAMPTZ,
+	last_test_at TIMESTAMPTZ,
+	last_test_ok BOOLEAN,
+	last_test_status TEXT,
+	last_test_error TEXT
+)`,
+		`INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`,
+		`CREATE TABLE IF NOT EXISTS email_validation_daily (
+	day DATE NOT NULL,
+	kind TEXT NOT NULL,
+	outcome TEXT NOT NULL,
+	code TEXT NOT NULL DEFAULT '',
+	n INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (day, kind, outcome, code)
+)`,
+	}
+}

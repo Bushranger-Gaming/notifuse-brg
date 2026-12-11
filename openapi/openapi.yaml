@@ -186,6 +186,30 @@ paths:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.list'
   /api/senderDomains.update:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.update'
+  /api/emailValidation.testConnection:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.testConnection'
+  /api/emailValidation.status:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.status'
+  /api/emailValidation.check:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.check'
+  /api/emailValidation.jobs:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.jobs'
+  /api/emailValidation.job:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.job'
+  /api/emailValidation.jobRows:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.jobRows'
+  /api/emailValidation.feed:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.feed'
+  /api/emailValidation.jobReport:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.jobReport'
+  /api/emailValidation.totals:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.totals'
+  /api/emailValidation.pauseJob:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.pauseJob'
+  /api/emailValidation.resumeJob:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.resumeJob'
+  /api/emailValidation.cancelJob:
+    $ref: './paths/email-validation.yaml#/~1api~1emailValidation.cancelJob'
   /subscribe:
     $ref: './paths/subscribe.yaml#/~1subscribe'
   /api/lists.subscribe:

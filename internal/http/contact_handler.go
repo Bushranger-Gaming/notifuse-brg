@@ -246,9 +246,35 @@ func (h *ContactHandler) handleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mode, err := domain.ParseEmailCheckMode(req.EmailCheck)
+	mode, err := domain.ParseImportEmailCheckMode(req.EmailCheck)
 	if err != nil {
 		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if mode != domain.EmailCheckVerified && (req.VerifiedName != "" || req.VerifiedJobID != "" || req.ImportAllAnyway || req.DryRun || req.ContentHash != "") {
+		WriteJSONError(w, "verified_name, verified_job_id, import_all_anyway, dry_run and content_hash are for email_check \"verified\"", http.StatusBadRequest)
+		return
+	}
+
+	if mode == domain.EmailCheckVerified {
+		// The cold upload: staged now, checked and inserted by the background worker. The answer
+		// is the job, not the contacts.
+		staged, err := h.service.StageVerifiedImport(r.Context(), workspaceID, contacts, req.SubscribeToLists, domain.VerifiedImportOptions{
+			Name: req.VerifiedName, JobID: req.VerifiedJobID, ImportAllAnyway: req.ImportAllAnyway, DryRun: req.DryRun, ContentHash: req.ContentHash,
+		})
+		if err != nil {
+			if writeVerifiedError(w, err) {
+				return
+			}
+			h.logger.WithField("error", err.Error()).Error("Failed to stage a verified import")
+			WriteJSONError(w, "Failed to stage the import", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, &domain.BatchImportContactsResponse{
+			Operations: []*domain.UpsertContactOperation{},
+			Rejected:   []domain.RejectedContact{},
+			Verified:   staged,
+		})
 		return
 	}
 

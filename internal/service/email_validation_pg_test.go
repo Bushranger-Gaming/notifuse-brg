@@ -1,0 +1,1059 @@
+package service_test
+
+// The verified (cold) upload pipeline on real PostgreSQL: the real repository, the real worker
+// and the real gate, with the probe's replies served from a fixture server that answers with the
+// shapes of Reacher's recorded replies (the live reply of 11 Dec 2026, addresses replaced). The
+// fixture server only records and answers; the same pipeline runs against the stock Reacher image
+// in tests/integration. They run only when NOTIFUSE_TEST_PG_DSN names a server the test may
+// create databases on, and are skipped otherwise.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/database"
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/domain/mocks"
+	"github.com/Notifuse/notifuse/internal/repository"
+	"github.com/Notifuse/notifuse/internal/service"
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
+	"github.com/Notifuse/notifuse/pkg/logger"
+	"github.com/golang/mock/gomock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const evWS = "ws-ev"
+
+// ---- fakes: the rules stage's facts and the contact import -------------------------------------
+
+// evChecker is the rules stage: an address named delivered-* has a delivery on record, bad-* is a
+// disposable domain, everything else is risky (the domain takes mail, nobody confirmed the mailbox).
+type evChecker struct {
+	mu    sync.Mutex
+	calls int
+	opts  []addresscheck.Options
+}
+
+func (c *evChecker) CheckEmailsWith(_ context.Context, _ string, emails []string, opts addresscheck.Options) ([]addresscheck.Result, error) {
+	c.mu.Lock()
+	c.calls++
+	c.opts = append(c.opts, opts)
+	c.mu.Unlock()
+	out := make([]addresscheck.Result, len(emails))
+	for i, email := range emails {
+		r := addresscheck.Result{Email: email, Status: addresscheck.StatusRisky, ReasonCode: addresscheck.ReasonMailboxUnknown, Source: addresscheck.SourceImportRules}
+		switch {
+		case strings.HasPrefix(email, "delivered"):
+			r = addresscheck.Result{Email: email, Status: addresscheck.StatusValid, Source: addresscheck.SourceDeliveryHistory}
+		case strings.HasPrefix(email, "bad"):
+			r = addresscheck.Result{Email: email, Status: addresscheck.StatusInvalid, ReasonCode: addresscheck.ReasonDisposable, Reason: "The domain is a disposable email service", Source: addresscheck.SourceImportRules}
+		case strings.HasPrefix(email, "slip"):
+			r.Suggestion = strings.Replace(email, "@example.test", "@gmail.com", 1)
+		}
+		out[i] = r
+	}
+	return out, nil
+}
+
+type evImported struct {
+	row   service.VerifiedRow
+	lists []string
+}
+
+type evImporter struct {
+	mu       sync.Mutex
+	imported []evImported
+	failures map[string]string
+	err      error
+}
+
+func (i *evImporter) ImportVerified(_ context.Context, _ string, rows []service.VerifiedRow, listIDs []string, _ time.Time) (map[string]string, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.err != nil {
+		return nil, i.err
+	}
+	failed := map[string]string{}
+	for _, row := range rows {
+		if reason, bad := i.failures[row.Contact.Email]; bad {
+			failed[row.Contact.Email] = reason
+			continue
+		}
+		i.imported = append(i.imported, evImported{row: row, lists: listIDs})
+	}
+	return failed, nil
+}
+
+func (i *evImporter) emails() []string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	out := make([]string, len(i.imported))
+	for n, row := range i.imported {
+		out[n] = row.row.Contact.Email
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (i *evImporter) find(email string) (evImported, bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for _, row := range i.imported {
+		if row.row.Contact.Email == email {
+			return row, true
+		}
+	}
+	return evImported{}, false
+}
+
+// ---- the clock, the log and the probe fixture -----------------------------------------------------
+
+type evClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *evClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *evClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+// evLog records every line the pipeline logs, with its fields, so a test can prove no address is in them.
+type evLog struct {
+	mu    *sync.Mutex
+	lines *[]string
+	extra string
+}
+
+func newEvLog() *evLog { return &evLog{mu: &sync.Mutex{}, lines: &[]string{}} }
+
+func (l *evLog) add(level, msg string) {
+	l.mu.Lock()
+	*l.lines = append(*l.lines, level+" "+msg+" "+l.extra)
+	l.mu.Unlock()
+}
+func (l *evLog) Debug(msg string) { l.add("debug", msg) }
+func (l *evLog) Info(msg string)  { l.add("info", msg) }
+func (l *evLog) Warn(msg string)  { l.add("warn", msg) }
+func (l *evLog) Error(msg string) { l.add("error", msg) }
+func (l *evLog) Fatal(msg string) { l.add("fatal", msg) }
+func (l *evLog) WithField(key string, value interface{}) logger.Logger {
+	return &evLog{mu: l.mu, lines: l.lines, extra: l.extra + fmt.Sprintf("%s=%v ", key, value)}
+}
+func (l *evLog) WithFields(fields map[string]interface{}) logger.Logger {
+	out := l.extra
+	for k, v := range fields {
+		out += fmt.Sprintf("%s=%v ", k, v)
+	}
+	return &evLog{mu: l.mu, lines: l.lines, extra: out}
+}
+func (l *evLog) text() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(*l.lines, "\n")
+}
+
+// evProbe serves recorded Reacher replies by the local part of the address asked about.
+type evProbe struct {
+	server *httptest.Server
+	mu     sync.Mutex
+	asked  []evAsk
+	live   int32
+	maxLive int32
+	delay  time.Duration
+	clock  func() time.Time
+	pings  int32
+	headers http.Header
+}
+
+type evAsk struct {
+	email string
+	at    time.Time
+}
+
+func evReply(t *testing.T, verdict string, mutate func(map[string]any)) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../../pkg/reacher/testdata/safe.json")
+	require.NoError(t, err)
+	var v map[string]any
+	require.NoError(t, json.Unmarshal(data, &v))
+	v["is_reachable"] = verdict
+	if mutate != nil {
+		mutate(v)
+	}
+	out, err := json.Marshal(v)
+	require.NoError(t, err)
+	return out
+}
+
+func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
+	t.Helper()
+	p := &evProbe{clock: clock}
+	safe := evReply(t, "safe", nil)
+	risky := evReply(t, "risky", func(v map[string]any) { v["smtp"].(map[string]any)["is_catch_all"] = true })
+	invalidData, err := os.ReadFile("../../pkg/reacher/testdata/invalid-skipped.json")
+	require.NoError(t, err)
+	unknown := evReply(t, "unknown", func(v map[string]any) { v["smtp"].(map[string]any)["can_connect_smtp"] = false })
+
+	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/version" {
+			atomic.AddInt32(&p.pings, 1)
+			_, _ = w.Write([]byte(`{"version":"0.11.11"}`))
+			return
+		}
+		var body struct {
+			To string `json:"to_email"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		live := atomic.AddInt32(&p.live, 1)
+		defer atomic.AddInt32(&p.live, -1)
+		for {
+			seen := atomic.LoadInt32(&p.maxLive)
+			if live <= seen || atomic.CompareAndSwapInt32(&p.maxLive, seen, live) {
+				break
+			}
+		}
+		p.mu.Lock()
+		p.asked = append(p.asked, evAsk{email: body.To, at: p.clock()})
+		p.headers = r.Header.Clone()
+		p.mu.Unlock()
+		if p.delay > 0 {
+			time.Sleep(p.delay)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		local := strings.SplitN(body.To, "@", 2)[0]
+		switch {
+		case strings.HasPrefix(local, "risky"):
+			_, _ = w.Write(risky)
+		case strings.HasPrefix(local, "invalid"):
+			_, _ = w.Write(invalidData)
+		case strings.HasPrefix(local, "unknown"):
+			_, _ = w.Write(unknown)
+		case strings.HasPrefix(local, "forbidden"):
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			_, _ = w.Write(safe)
+		}
+	}))
+	t.Cleanup(p.server.Close)
+	return p
+}
+
+func (p *evProbe) askedFor(email string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, a := range p.asked {
+		if a.email == email {
+			n++
+		}
+	}
+	return n
+}
+
+func (p *evProbe) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.asked)
+}
+
+func (p *evProbe) times() []time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]time.Time, len(p.asked))
+	for i, a := range p.asked {
+		out[i] = a.at
+	}
+	return out
+}
+
+// ---- the bed ---------------------------------------------------------------------------------------
+
+type evBed struct {
+	t        *testing.T
+	db       *sql.DB
+	repo     domain.EmailValidationRepository
+	svc      *service.EmailValidationService
+	worker   *service.EmailValidationWorker
+	checker  *evChecker
+	importer *evImporter
+	probe    *evProbe
+	clock    *evClock
+	log      *evLog
+	ws       *domain.Workspace
+	ctx      context.Context
+}
+
+func newEvBed(t *testing.T, tz string, settings domain.EmailValidationSettings) *evBed {
+	t.Helper()
+	dsn := os.Getenv("NOTIFUSE_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("NOTIFUSE_TEST_PG_DSN is not set; skipping the real-PostgreSQL check")
+	}
+	admin, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Close() })
+	name := fmt.Sprintf("email_validation_svc_%d", time.Now().UnixNano())
+	_, err = admin.Exec("CREATE DATABASE " + name)
+	require.NoError(t, err)
+	parsed, _ := url.Parse(dsn)
+	parsed.Path = "/" + name
+	db, err := sql.Open("postgres", parsed.String())
+	require.NoError(t, err)
+	db.SetMaxOpenConns(32)
+	t.Cleanup(func() {
+		_ = db.Close()
+		_, _ = admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)")
+	})
+	require.NoError(t, database.InitializeWorkspaceDatabase(db))
+
+	clock := &evClock{t: time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC)}
+	probe := newEvProbe(t, clock.Now)
+	if settings.EndpointURL == "" {
+		settings.EndpointURL = probe.server.URL
+	}
+
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	bed := &evBed{t: t, db: db, probe: probe, clock: clock, checker: &evChecker{}, importer: &evImporter{failures: map[string]string{}},
+		log: newEvLog(), ctx: context.Background()}
+	bed.ws = &domain.Workspace{ID: evWS, Settings: domain.WorkspaceSettings{Timezone: tz}, Integrations: []domain.Integration{{
+		ID: "ev1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation, EmailValidationSettings: &settings,
+	}}}
+	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	workspaceRepo.EXPECT().GetConnection(gomock.Any(), gomock.Any()).Return(db, nil).AnyTimes()
+	workspaceRepo.EXPECT().GetByID(gomock.Any(), evWS).DoAndReturn(func(context.Context, string) (*domain.Workspace, error) { return bed.ws, nil }).AnyTimes()
+	workspaceRepo.EXPECT().List(gomock.Any()).DoAndReturn(func(context.Context) ([]*domain.Workspace, error) { return []*domain.Workspace{bed.ws}, nil }).AnyTimes()
+	auth := mocks.NewMockAuthService(ctrl)
+	auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), evWS).
+		Return(context.Background(), &domain.User{ID: "u1", Email: "owner@example.test"}, &domain.UserWorkspace{UserID: "u1", WorkspaceID: evWS, Role: "owner"}, nil).AnyTimes()
+
+	bed.repo = repository.NewEmailValidationRepository(workspaceRepo)
+	bed.svc = service.NewEmailValidationService(auth, workspaceRepo, bed.repo, nil, bed.log)
+	bed.worker = service.NewEmailValidationWorker(bed.svc, bed.checker, bed.importer, bed.log)
+	bed.worker.SetClock(clock.Now)
+	return bed
+}
+
+func (b *evBed) upload(name string, emails ...string) *domain.EmailValidationStageResult {
+	b.t.Helper()
+	contacts := make([]*domain.Contact, len(emails))
+	for i, e := range emails {
+		contacts[i] = &domain.Contact{Email: e}
+	}
+	res, err := b.svc.StageAuthorized(b.ctx, evWS, service.VerifiedStageInput{Kind: domain.EmailValidationJobUpload, Name: name, ListIDs: []string{"newsletter"}, Contacts: contacts})
+	require.NoError(b.t, err)
+	return res
+}
+
+func (b *evBed) check(name string, emails ...string) *domain.EmailValidationStageResult {
+	b.t.Helper()
+	res, err := b.svc.Check(b.ctx, domain.EmailValidationStageRequest{WorkspaceID: evWS, Name: name, Emails: emails})
+	require.NoError(b.t, err)
+	return res
+}
+
+// run makes passes, a second of the injected clock apart, until the job set is done or the passes run out.
+func (b *evBed) run(passes int, step time.Duration, done func() bool) {
+	b.t.Helper()
+	for i := 0; i < passes; i++ {
+		b.worker.ProcessWorkspace(b.ctx, b.ws)
+		if done != nil && done() {
+			return
+		}
+		b.clock.Advance(step)
+	}
+}
+
+func (b *evBed) job(id string) *domain.EmailValidationJob {
+	b.t.Helper()
+	job, err := b.repo.GetJob(b.ctx, evWS, id)
+	require.NoError(b.t, err)
+	return job
+}
+
+func (b *evBed) rowState(jobID, email string) domain.EmailValidationRowView {
+	b.t.Helper()
+	rows, err := b.repo.ListRows(b.ctx, evWS, jobID, 0, 1000, nil)
+	require.NoError(b.t, err)
+	for _, r := range rows {
+		if r.Email == email {
+			return r
+		}
+	}
+	b.t.Fatalf("no row for an address of the job")
+	return domain.EmailValidationRowView{}
+}
+
+func defaultEvSettings() domain.EmailValidationSettings {
+	return domain.EmailValidationSettings{Enabled: true, AccessClientID: "qa.access", AccessClientSecret: "qa-secret-value"}
+}
+
+// ---- tests -----------------------------------------------------------------------------------------
+
+// Each Reacher answer maps to the right outcome, and what the contact is stored with follows: safe
+// is valid, risky keeps its caveat, invalid is rejected with the probe's sub-reason, an unknown is
+// asked ONCE more after the retry delay and then rejected as unknown.
+func TestEmailValidationWorker_EachAnswerMapsToItsOutcome(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("mapping", "safe1@example.test", "risky1@example.test", "invalid1@example.test", "unknown1@example.test")
+	require.Equal(t, 4, res.NewRows)
+
+	done := func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished }
+	b.run(300, 10*time.Second, done)
+	job := b.job(res.JobID)
+	require.Equal(t, domain.EmailValidationJobFinished, job.State, "%+v", job.Counts())
+
+	safe := b.rowState(res.JobID, "safe1@example.test")
+	assert.Equal(t, "passed", safe.Outcome)
+	assert.Equal(t, domain.EmailValidationResultSafe, safe.Result)
+	assert.Equal(t, domain.EmailValidationStageProbe, safe.Stage)
+	risky := b.rowState(res.JobID, "risky1@example.test")
+	assert.Equal(t, domain.EmailValidationResultRisky, risky.Result)
+	assert.Equal(t, "catch_all", risky.ReasonCode)
+	invalid := b.rowState(res.JobID, "invalid1@example.test")
+	assert.Equal(t, "rejected", invalid.Outcome)
+	assert.Equal(t, domain.EmailValidationReasonInvalid, invalid.ReasonCode)
+	assert.Equal(t, "no_mx", invalid.Detail)
+	assert.NotEmpty(t, invalid.Reason)
+	unknown := b.rowState(res.JobID, "unknown1@example.test")
+	assert.Equal(t, "rejected", unknown.Outcome)
+	assert.Equal(t, domain.EmailValidationReasonUnknown, unknown.ReasonCode)
+	assert.Equal(t, 2, unknown.Attempts)
+
+	// Only the passing rows were inserted, with what the contact is stored with.
+	assert.Equal(t, []string{"risky1@example.test", "safe1@example.test"}, b.importer.emails())
+	got, _ := b.importer.find("risky1@example.test")
+	assert.Equal(t, domain.EmailValidationResultRisky, got.row.Result)
+	assert.Equal(t, "catch_all", got.row.ReasonCode)
+	assert.Equal(t, []string{"newsletter"}, got.lists)
+
+	// The unknown was asked exactly twice, the others once: retried ONCE, then rejected.
+	assert.Equal(t, 2, b.probe.askedFor("unknown1@example.test"))
+	assert.Equal(t, 1, b.probe.askedFor("safe1@example.test"))
+	// And not before the retry delay (30 minutes) had passed.
+	times := b.probe.times()
+	var first, second time.Time
+	b.probe.mu.Lock()
+	for _, a := range b.probe.asked {
+		if a.email == "unknown1@example.test" {
+			if first.IsZero() {
+				first = a.at
+			} else {
+				second = a.at
+			}
+		}
+	}
+	b.probe.mu.Unlock()
+	require.NotEmpty(t, times)
+	assert.GreaterOrEqual(t, second.Sub(first), 30*time.Minute)
+
+	counts := job.Counts()
+	assert.Equal(t, 2, counts.Passed)
+	assert.Equal(t, 1, counts.PassedSafe)
+	assert.Equal(t, 1, counts.PassedRisky)
+	assert.Equal(t, 2, counts.Rejected)
+	assert.Equal(t, 2, counts.Inserted)
+	assert.Equal(t, map[string]int{domain.EmailValidationReasonInvalid: 1, domain.EmailValidationReasonUnknown: 1}, job.RejectReasons)
+
+	// The token travelled in the Access headers of every probe call.
+	b.probe.mu.Lock()
+	assert.Equal(t, "qa.access", b.probe.headers.Get("CF-Access-Client-Id"))
+	assert.Equal(t, "qa-secret-value", b.probe.headers.Get("CF-Access-Client-Secret"))
+	b.probe.mu.Unlock()
+}
+
+// An address with an email already delivered skips the probe and passes; a rules reject stops
+// before the probe with its reason; neither costs a probe slot.
+func TestEmailValidationWorker_PastDeliveriesSkipTheProbeAndRulesRejectsStopBeforeIt(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("skips", "delivered1@example.test", "delivered2@example.test", "bad1@example.test")
+	b.run(10, time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+
+	assert.Zero(t, b.probe.count(), "no probe call at all")
+	job := b.job(res.JobID)
+	assert.Equal(t, domain.EmailValidationJobFinished, job.State)
+	counts := job.Counts()
+	assert.Equal(t, 2, counts.SkippedDelivered)
+	assert.Equal(t, 2, counts.Passed)
+	assert.Equal(t, 1, counts.Rejected)
+	assert.Equal(t, map[string]int{"disposable": 1}, job.RejectReasons)
+	row := b.rowState(res.JobID, "delivered1@example.test")
+	assert.Equal(t, domain.EmailValidationResultDelivered, row.Result)
+	assert.Equal(t, domain.EmailValidationStageRules, row.Stage)
+	rejected := b.rowState(res.JobID, "bad1@example.test")
+	assert.Equal(t, "disposable", rejected.ReasonCode)
+	assert.Equal(t, []string{"delivered1@example.test", "delivered2@example.test"}, b.importer.emails())
+	gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")
+	require.NoError(t, err)
+	assert.Zero(t, gate.ProbesToday, "no slot was taken")
+}
+
+// The typo and disposable options of the integration reach the rules stage.
+func TestEmailValidationWorker_PassesTheIntegrationsRuleOptions(t *testing.T) {
+	off := false
+	settings := defaultEvSettings()
+	settings.TypoSuggestions, settings.DisposableCheck = &off, &off
+	b := newEvBed(t, "UTC", settings)
+	b.upload("options", "safe1@example.test")
+	b.run(2, time.Second, nil)
+	require.NotEmpty(t, b.checker.opts)
+	assert.Equal(t, addresscheck.Options{SkipDisposable: true, SkipTypo: true}, b.checker.opts[0])
+}
+
+// One probe at a time, at most four a minute: with two uploads and a check-a-list sharing the
+// gate, no two probe starts are less than 15 seconds apart, and the jobs are served first in, first out.
+func TestEmailValidationWorker_PaceHoldsAcrossJobsAndChecks(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	first := b.upload("first", "safe1@example.test", "safe2@example.test", "safe3@example.test")
+	time.Sleep(5 * time.Millisecond)
+	second := b.upload("second", "safe4@example.test", "safe5@example.test")
+	time.Sleep(5 * time.Millisecond)
+	checked := b.check("checklist", "safe6@example.test", "safe7@example.test")
+
+	allDone := func() bool {
+		for _, id := range []string{first.JobID, second.JobID, checked.JobID} {
+			if b.job(id).State != domain.EmailValidationJobFinished {
+				return false
+			}
+		}
+		return true
+	}
+	b.run(600, time.Second, allDone)
+	require.True(t, allDone())
+
+	times := b.probe.times()
+	require.Len(t, times, 7)
+	for i := 1; i < len(times); i++ {
+		assert.GreaterOrEqual(t, times[i].Sub(times[i-1]), 15*time.Second, "probes %d and %d started %v apart", i-1, i, times[i].Sub(times[i-1]))
+	}
+	b.probe.mu.Lock()
+	var order []string
+	for _, a := range b.probe.asked {
+		order = append(order, a.email)
+	}
+	b.probe.mu.Unlock()
+	assert.Equal(t, []string{"safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test", "safe5@example.test", "safe6@example.test", "safe7@example.test"}, order, "first in, first out")
+	assert.Equal(t, int32(1), atomic.LoadInt32(&b.probe.maxLive))
+
+	// A check inserts nothing; an upload inserts its passes.
+	assert.Equal(t, []string{"safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test", "safe5@example.test"}, b.importer.emails())
+	assert.Equal(t, 2, b.job(checked.JobID).Counts().PassedSafe)
+}
+
+// The daily cap is shared by every job and check, and the count starts again at the workspace's
+// own midnight (Brisbane here), not at UTC's. A waiting job says when it can next start.
+func TestEmailValidationWorker_DailyCapIsSharedAndResetsAtWorkspaceMidnight(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.DailyCap = 3
+	b := newEvBed(t, "Australia/Brisbane", settings)
+	brisbane, err := time.LoadLocation("Australia/Brisbane")
+	require.NoError(t, err)
+	b.clock.t = time.Date(2026, 12, 12, 23, 40, 0, 0, brisbane) // 20 minutes before the workspace's midnight
+	midnight := time.Date(2026, 12, 13, 0, 0, 0, 0, brisbane)
+
+	upload := b.upload("cap", "safe1@example.test", "safe2@example.test")
+	check := b.check("cap check", "safe3@example.test", "safe4@example.test")
+
+	// Run up to just before midnight: three probes happen, the fourth waits.
+	for b.clock.Now().Before(midnight.Add(-time.Second)) {
+		b.worker.ProcessWorkspace(b.ctx, b.ws)
+		b.clock.Advance(10 * time.Second)
+	}
+	assert.Equal(t, 3, b.probe.count(), "the cap of three is shared by the upload and the check")
+
+	status, err := b.svc.GetJob(b.ctx, evWS, check.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingDailyCap, status.Job.WaitingReason)
+	require.NotNil(t, status.Job.ETA)
+	require.NotNil(t, status.Job.ETA.NextStartAt)
+	assert.True(t, !status.Job.ETA.NextStartAt.Before(midnight), "the next start is at or after the workspace's midnight: %v", status.Job.ETA.NextStartAt)
+	assert.WithinDuration(t, midnight, *status.Job.ETA.NextStartAt, 20*time.Second)
+	require.NotNil(t, status.Job.ETA.CapResetsAt)
+	assert.True(t, status.Job.ETA.CapResetsAt.Equal(midnight))
+	assert.Equal(t, 3, status.Validator.ProbesToday)
+
+	// After the workspace's midnight the count restarts and the last probe goes through.
+	for i := 0; i < 12; i++ {
+		b.worker.ProcessWorkspace(b.ctx, b.ws)
+		b.clock.Advance(10 * time.Second)
+	}
+	assert.Equal(t, 4, b.probe.count())
+	for _, a := range b.probe.times()[3:] {
+		assert.False(t, a.Before(midnight), "the fourth probe waited for the workspace's midnight")
+	}
+	_ = upload
+}
+
+// An integration that is off, or missing, or unreachable leaves the rows staged: nothing is
+// ever inserted unchecked.
+func TestEmailValidationWorker_OffOrUnreachableMeansWaitingAndNeverInsertedUnchecked(t *testing.T) {
+	t.Run("off", func(t *testing.T) {
+		settings := defaultEvSettings()
+		settings.Enabled = false
+		b := newEvBed(t, "UTC", settings)
+		res := b.upload("off", "safe1@example.test", "delivered1@example.test")
+		b.run(20, 20*time.Second, nil)
+		assert.Zero(t, b.probe.count())
+		assert.Empty(t, b.importer.emails(), "not even the row with a delivery on record: the whole upload waits")
+		job := b.job(res.JobID)
+		assert.Equal(t, 2, job.Staged)
+		status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.EmailValidationWaitingValidatorOff, status.Job.WaitingReason, "waiting for email validation")
+		assert.False(t, status.Validator.On)
+		assert.True(t, status.Validator.Configured)
+	})
+
+	t.Run("no integration at all", func(t *testing.T) {
+		b := newEvBed(t, "UTC", defaultEvSettings())
+		res := b.upload("none", "safe1@example.test")
+		b.ws.Integrations = nil
+		b.run(10, 20*time.Second, nil)
+		assert.Zero(t, b.probe.count())
+		assert.Empty(t, b.importer.emails())
+		assert.Equal(t, 1, b.job(res.JobID).Staged)
+		status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.EmailValidationWaitingValidatorOff, status.Job.WaitingReason)
+	})
+
+	t.Run("unreachable", func(t *testing.T) {
+		settings := defaultEvSettings()
+		dead := httptest.NewServer(http.NotFoundHandler())
+		settings.EndpointURL = dead.URL
+		dead.Close()
+		b := newEvBed(t, "UTC", settings)
+		res := b.upload("unreachable", "safe1@example.test", "safe2@example.test")
+		b.run(12, 20*time.Second, nil)
+
+		assert.Empty(t, b.importer.emails(), "an address is never inserted unchecked")
+		job := b.job(res.JobID)
+		assert.Equal(t, 2, job.Waiting, "the rows stay, waiting for a probe")
+		assert.Zero(t, job.Rejected)
+		row := b.rowState(res.JobID, "safe1@example.test")
+		assert.NotEmpty(t, row.LastError, "the failure is surfaced as the row's last error")
+		assert.NotContains(t, row.LastError, "safe1@example.test")
+		gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")
+		require.NoError(t, err)
+		assert.Zero(t, gate.ProbesToday, "a call that never reached a mail server does not count against the day")
+		status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+		require.NoError(t, err)
+		assert.Equal(t, domain.EmailValidationWaitingValidatorUnreachable, status.Job.WaitingReason)
+		assert.NotEmpty(t, status.Validator.LastError)
+
+		// Back up: the same rows are probed and inserted.
+		b.ws.Integrations[0].EmailValidationSettings.EndpointURL = b.probe.server.URL
+		b.run(40, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		assert.Equal(t, []string{"safe1@example.test", "safe2@example.test"}, b.importer.emails())
+	})
+
+	t.Run("the Access token is refused", func(t *testing.T) {
+		b := newEvBed(t, "UTC", defaultEvSettings())
+		res := b.upload("forbidden", "forbidden1@example.test")
+		b.run(3, 20*time.Second, nil)
+		assert.Empty(t, b.importer.emails())
+		job := b.job(res.JobID)
+		assert.Equal(t, 1, job.Waiting)
+		assert.Equal(t, "Access token rejected", b.rowState(res.JobID, "forbidden1@example.test").LastError)
+	})
+}
+
+// Two workers on one database: one probe at a time and at least a gap between starts, every row
+// probed once, and no row decided twice.
+func TestEmailValidationWorker_TwoWorkersAreSingleFlight(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.PacePerMinute = 60 // one start a second
+	b := newEvBed(t, "UTC", settings)
+	b.probe.delay = 200 * time.Millisecond
+	real := func() time.Time { return time.Now() }
+	b.probe.clock = real
+	b.worker.SetClock(real)
+	second := service.NewEmailValidationWorker(b.svc, b.checker, b.importer, b.log)
+	second.SetClock(real)
+
+	emails := []string{"safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test", "safe5@example.test"}
+	res := b.upload("single flight", emails...)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, w := range []*service.EmailValidationWorker{b.worker, second} {
+		wg.Add(1)
+		go func(w *service.EmailValidationWorker) {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				w.ProcessWorkspace(ctx, b.ws)
+				time.Sleep(20 * time.Millisecond)
+				if b.job(res.JobID).State == domain.EmailValidationJobFinished {
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
+	assert.Equal(t, int32(1), atomic.LoadInt32(&b.probe.maxLive), "never two probes in flight")
+	times := b.probe.times()
+	require.Len(t, times, 5, "each row probed exactly once")
+	for i := 1; i < len(times); i++ {
+		assert.GreaterOrEqual(t, times[i].Sub(times[i-1]), time.Second-100*time.Millisecond, "starts %d and %d", i-1, i)
+	}
+	for _, e := range emails {
+		assert.Equal(t, 1, b.probe.askedFor(e), e)
+	}
+	assert.Len(t, b.importer.emails(), 5)
+	recount, err := b.repo.RecountJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, 5, recount.PassedSafe)
+}
+
+// Staging: the new / already-in-a-job split, the content hash of the same file under another name,
+// the option that imports anyway, repeats in the file, a dry run that stages nothing, and a check
+// that does not hold an address.
+func TestEmailValidationService_StagingSkipsAddressesAlreadyInAJob(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	first := b.upload("file one.csv", "a1@example.test", "a2@example.test", "a3@example.test")
+	assert.Equal(t, 3, first.NewRows)
+	assert.Zero(t, first.AlreadyInJob)
+	assert.Nil(t, first.SameFileJob)
+	require.NotEmpty(t, first.ContentHash)
+
+	// A dry run says the split and stages nothing.
+	contacts := func(emails ...string) []*domain.Contact {
+		out := make([]*domain.Contact, len(emails))
+		for i, e := range emails {
+			out[i] = &domain.Contact{Email: e}
+		}
+		return out
+	}
+	dry, err := b.svc.StageAuthorized(b.ctx, evWS, service.VerifiedStageInput{Kind: domain.EmailValidationJobUpload, DryRun: true,
+		Contacts: contacts("a1@example.test", "a2@example.test", "n1@example.test", "n2@example.test", "n2@example.test")})
+	require.NoError(t, err)
+	assert.True(t, dry.DryRun)
+	assert.Equal(t, 5, dry.TotalRows)
+	assert.Equal(t, 2, dry.NewRows)
+	assert.Equal(t, 2, dry.AlreadyInJob)
+	assert.Equal(t, 1, dry.DuplicatesInFile)
+	assert.Empty(t, dry.JobID)
+	jobs, err := b.repo.ListJobs(b.ctx, evWS, "", 10)
+	require.NoError(t, err)
+	assert.Len(t, jobs, 1, "a dry run stages nothing")
+
+	// The same file again, under another name and in another order, is recognised by its content.
+	again, err := b.svc.StageAuthorized(b.ctx, evWS, service.VerifiedStageInput{Kind: domain.EmailValidationJobUpload, Name: "renamed copy.csv",
+		Contacts: contacts("a3@example.test", "A1@example.test", "a2@example.test")})
+	require.NoError(t, err)
+	assert.Equal(t, first.ContentHash, again.ContentHash, "the hash is of the normalised addresses, not of the file name or the order")
+	require.NotNil(t, again.SameFileJob)
+	assert.Equal(t, first.JobID, again.SameFileJob.ID)
+	assert.Equal(t, 0, again.NewRows)
+	assert.Equal(t, 3, again.AlreadyInJob)
+	assert.Empty(t, again.JobID, "nothing new: no empty job is created")
+
+	// A mix: the new ones are staged in a job of their own.
+	mixed, err := b.svc.StageAuthorized(b.ctx, evWS, service.VerifiedStageInput{Kind: domain.EmailValidationJobUpload, Name: "mixed",
+		Contacts: contacts("a1@example.test", "m1@example.test", "m2@example.test")})
+	require.NoError(t, err)
+	assert.Equal(t, 2, mixed.NewRows)
+	assert.Equal(t, 1, mixed.AlreadyInJob)
+	assert.Equal(t, 2, b.job(mixed.JobID).Total)
+
+	// import_all_anyway stages what an earlier upload holds too.
+	all, err := b.svc.StageAuthorized(b.ctx, evWS, service.VerifiedStageInput{Kind: domain.EmailValidationJobUpload, Name: "all", ImportAllAnyway: true,
+		Contacts: contacts("a1@example.test", "a2@example.test")})
+	require.NoError(t, err)
+	assert.Equal(t, 2, all.NewRows)
+	assert.Zero(t, all.AlreadyInJob)
+
+	// A check-a-list does not hold an address: it can check the same list twice.
+	c1 := b.check("c1", "a1@example.test")
+	c2 := b.check("c2", "a1@example.test")
+	assert.Equal(t, 1, c1.NewRows)
+	assert.Equal(t, 1, c2.NewRows)
+
+	// A cancelled upload frees its undecided addresses.
+	require.NoError(t, b.svc.CancelJob(b.ctx, evWS, mixed.JobID))
+	freed, err := b.svc.StageAuthorized(b.ctx, evWS, service.VerifiedStageInput{Kind: domain.EmailValidationJobUpload, DryRun: true, Contacts: contacts("m1@example.test")})
+	require.NoError(t, err)
+	assert.Equal(t, 1, freed.NewRows)
+}
+
+// A row whose contact fields are not valid is staged as rejected at once, with a reason, and counted.
+func TestEmailValidationService_UnusableRowsAreRejectedAtStaging(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res, err := b.svc.StageAuthorized(b.ctx, evWS, service.VerifiedStageInput{Kind: domain.EmailValidationJobUpload,
+		Contacts: []*domain.Contact{{Email: "ok1@example.test"}, {Email: "not an address"}, {Email: ""}, nil}})
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.NewRows)
+	assert.Equal(t, 3, res.Unusable, "the bad address, the empty one and the nil row")
+	job := b.job(res.JobID)
+	assert.Equal(t, 2, job.Total, "the empty and the nil rows have no address to key: they are only counted in the answer")
+	assert.Equal(t, 1, job.Rejected)
+	assert.Equal(t, 1, job.Staged)
+}
+
+// Cancel keeps the contacts already inserted, and nothing more is probed or inserted.
+func TestEmailValidationService_CancelKeepsInsertedRowsAndStopsTheRest(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("cancel", "safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test")
+	b.run(60, 20*time.Second, func() bool { return b.probe.count() == 2 && len(b.importer.emails()) == 2 })
+	require.Equal(t, 2, b.probe.count())
+	require.Len(t, b.importer.emails(), 2)
+
+	require.NoError(t, b.svc.CancelJob(b.ctx, evWS, res.JobID))
+	b.run(30, 20*time.Second, nil)
+
+	assert.Equal(t, 2, b.probe.count(), "no probe after the cancel")
+	assert.Len(t, b.importer.emails(), 2, "the inserted rows stay")
+	job := b.job(res.JobID)
+	assert.Equal(t, domain.EmailValidationJobCancelled, job.State)
+	counts := job.Counts()
+	assert.Equal(t, 2, counts.Passed)
+	assert.Equal(t, 2, counts.Cancelled)
+	assert.Equal(t, 2, counts.Inserted)
+	feed, err := b.svc.Feed(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Empty(t, feed, "the live feed is not kept after the job ends")
+}
+
+func TestEmailValidationService_PauseHoldsTheJobAndResumeContinues(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("pause", "safe1@example.test", "safe2@example.test")
+	require.NoError(t, b.svc.PauseJob(b.ctx, evWS, res.JobID))
+	b.run(30, 20*time.Second, nil)
+	assert.Zero(t, b.probe.count())
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationJobPaused, status.Job.State)
+	assert.Equal(t, domain.EmailValidationWaitingPaused, status.Job.WaitingReason)
+
+	require.NoError(t, b.svc.ResumeJob(b.ctx, evWS, res.JobID))
+	b.run(60, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, 2, b.probe.count())
+}
+
+// The live feed: the last 50 validations of a running job, with their stage; the report CSV:
+// email, outcome, reason, checked_at; an address that would run as a spreadsheet formula is quoted.
+func TestEmailValidationService_FeedAndReport(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+
+	// A job that runs for a while: 60 addresses decided by the rules, one by a probe, one waiting for the next slot.
+	emails := make([]string, 0, 62)
+	for i := 0; i < 60; i++ {
+		emails = append(emails, fmt.Sprintf("delivered%02d@example.test", i))
+	}
+	emails = append(emails, "risky1@example.test", "safe2@example.test")
+	running := b.upload("feed running", emails...)
+	b.run(1, time.Second, nil)
+	require.Equal(t, domain.EmailValidationJobRunning, b.job(running.JobID).State)
+
+	feed, err := b.svc.Feed(b.ctx, evWS, running.JobID)
+	require.NoError(t, err)
+	require.Len(t, feed, 50, "the last 50 validations, not all 61")
+	assert.Equal(t, domain.EmailValidationStageProbe, feed[0].Stage, "newest first: the probe's answer came last")
+	assert.Equal(t, domain.EmailValidationResultRisky, feed[0].Result)
+	assert.False(t, feed[0].CheckedAt.Before(*feed[49].CheckedAt))
+	stages := map[string]bool{}
+	for _, entry := range feed {
+		stages[entry.Stage] = true
+		assert.NotEmpty(t, entry.Email, "the feed carries the address (only through the authenticated API)")
+	}
+	assert.True(t, stages[domain.EmailValidationStageRules] && stages[domain.EmailValidationStageProbe], "both stages show")
+
+	// A finished job's report: every row, with outcome, reason and time.
+	done := b.upload("report", "delivered70@example.test", "bad1@example.test", "=cmd@example.test")
+	b.run(5, 20*time.Second, func() bool { return b.job(done.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(done.JobID).State)
+
+	var report strings.Builder
+	name, err := b.svc.Report(b.ctx, evWS, done.JobID, &report)
+	require.NoError(t, err)
+	assert.Equal(t, "email-validation-report.csv", name)
+	lines := strings.Split(strings.TrimSpace(report.String()), "\n")
+	assert.Equal(t, "email,outcome,reason,checked_at,reason_code,result,suggestion,stage", lines[0])
+	assert.Len(t, lines, 4)
+	body := report.String()
+	assert.Contains(t, body, "bad1@example.test,rejected,The domain is a disposable email service,")
+	assert.Contains(t, body, "'=cmd@example.test", "a formula-looking address is quoted")
+	assert.Contains(t, body, "delivered70@example.test,passed,,")
+
+	// Once the job ends the feed is gone.
+	require.NoError(t, b.svc.CancelJob(b.ctx, evWS, running.JobID))
+	feed, err = b.svc.Feed(b.ctx, evWS, running.JobID)
+	require.NoError(t, err)
+	assert.Empty(t, feed)
+}
+
+// No address is ever written to a log by the pipeline, whatever happens to it.
+func TestEmailValidationPipeline_LogsHoldNoAddress(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	emails := []string{"safe1@example.test", "risky1@example.test", "invalid1@example.test", "unknown1@example.test", "forbidden1@example.test", "delivered1@example.test", "bad1@example.test"}
+	res := b.upload("logs", emails...)
+	b.check("logs check", "safe2@example.test")
+	b.importer.err = nil
+	b.run(120, 40*time.Second, nil)
+	_, _ = b.svc.Status(b.ctx, evWS)
+	_, _ = b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+	_ = res
+
+	logs := b.log.text()
+	require.NotEmpty(t, logs)
+	for _, e := range append(emails, "safe2@example.test", domain.EmailValidationTestAddress) {
+		assert.NotContains(t, logs, e)
+	}
+	assert.NotContains(t, logs, "@example.test")
+	assert.NotContains(t, logs, "qa-secret-value")
+}
+
+// The insert failing leaves rows approved, to be tried again; a row the import refuses is rejected
+// with the import's reason and its pass is taken back.
+func TestEmailValidationWorker_InsertFailuresRetryOrReject(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("insert", "delivered1@example.test", "delivered2@example.test")
+	b.importer.err = fmt.Errorf("subscribing to the lists failed")
+	b.run(3, time.Second, nil)
+	job := b.job(res.JobID)
+	assert.Equal(t, 2, job.Approved, "not inserted: still approved")
+	assert.Equal(t, domain.EmailValidationJobRunning, job.State)
+
+	b.importer.err = nil
+	b.importer.failures["delivered2@example.test"] = "the contact could not be written"
+	b.run(3, time.Second, nil)
+	job = b.job(res.JobID)
+	assert.Equal(t, domain.EmailValidationJobFinished, job.State)
+	assert.Equal(t, 1, job.Counts().Passed)
+	assert.Equal(t, 1, job.Rejected)
+	assert.Equal(t, map[string]int{domain.EmailValidationReasonNotImported: 1}, job.RejectReasons)
+	recount, err := b.repo.RecountJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, job.Skipped, recount.Skipped)
+}
+
+// The 30-day totals: what passed (safe, risky, skipped) and what was rejected, by reason.
+func TestEmailValidationService_Totals(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("totals", "safe1@example.test", "risky1@example.test", "invalid1@example.test", "delivered1@example.test", "bad1@example.test")
+	b.run(200, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	totals, err := b.svc.Totals(b.ctx, evWS, 30)
+	require.NoError(t, err)
+	assert.Equal(t, 3, totals.Passed)
+	assert.Equal(t, 1, totals.PassedSafe)
+	assert.Equal(t, 1, totals.PassedRisky)
+	assert.Equal(t, 1, totals.SkippedDelivered)
+	assert.Equal(t, 2, totals.Rejected)
+	assert.Equal(t, map[string]int{"invalid": 1, "disposable": 1}, totals.RejectsByReason)
+	require.Len(t, totals.ByDay, 1)
+}
+
+// The status block: reachable through the integration (kept five minutes), the probe IP on the
+// block lists with a canary, the day's probes against the capacity.
+func TestEmailValidationService_Status(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.svc.SetDNSBLResolver(evResolver{
+		"2.0.0.127.zen.spamhaus.org":        {"127.0.0.2"},
+		"238.64.7.187.zen.spamhaus.org":     {"127.0.0.2"},
+		"2.0.0.127.b.barracudacentral.org": {"127.0.0.2"},
+	})
+	status, err := b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.True(t, status.Configured)
+	assert.True(t, status.On)
+	require.NotNil(t, status.Reachable)
+	assert.True(t, *status.Reachable)
+	assert.Equal(t, "0.11.11", status.ReacherVersion)
+	assert.Equal(t, service.DefaultProbeIP, status.ProbeIP)
+	assert.Equal(t, 5760, status.DailyCapacity)
+	assert.Equal(t, 4, status.PacePerMinute)
+	require.Len(t, status.DNSBL, 2)
+	assert.True(t, *status.DNSBL[0].Listed, "the probe IP is on zen.spamhaus.org here")
+	assert.False(t, status.DNSBL[0].CantTell)
+	// Barracuda has its canary but no entry for the IP: not listed.
+	require.NotNil(t, status.DNSBL[1].Listed)
+	assert.False(t, *status.DNSBL[1].Listed)
+
+	// Cached: a second read inside five minutes asks nobody.
+	before := atomic.LoadInt32(&b.probe.pings)
+	_, err = b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.Equal(t, before, atomic.LoadInt32(&b.probe.pings))
+	b.clock.Advance(6 * time.Minute)
+	_, err = b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.Equal(t, before+1, atomic.LoadInt32(&b.probe.pings))
+}
+
+// A resolver that cannot answer for a list (its canary does not read as listed) is "can't tell",
+// never "not listed".
+func TestEmailValidationService_BlocklistWithoutCanaryIsCantTell(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.svc.SetDNSBLResolver(evResolver{
+		"2.0.0.127.zen.spamhaus.org": {"127.255.255.254"}, // Spamhaus refusing a public resolver
+		// barracuda: no canary entry at all
+	})
+	status, err := b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	require.Len(t, status.DNSBL, 2)
+	for _, v := range status.DNSBL {
+		assert.True(t, v.CantTell, v.Zone)
+		assert.Nil(t, v.Listed, v.Zone)
+	}
+}
+
+type evResolver map[string][]string
+
+func (r evResolver) LookupHost(_ context.Context, host string) ([]string, error) {
+	if answers, ok := r[host]; ok {
+		return answers, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+}
+
+// Test connection takes a probe slot like every other probe: with the gate held it waits and then
+// says the validator is busy.
+func TestEmailValidationService_TestConnectionKeepsThePace(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.svc.SetTestAddress("safe1@example.test")
+	b.svc.SetClock(func() time.Time { return time.Now() })
+
+	result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+	require.NoError(t, err)
+	assert.True(t, result.Reachable)
+	assert.Equal(t, "safe", result.Status)
+	gate, err := b.repo.GateState(b.ctx, evWS, time.Now().UTC().Format("2006-01-02"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, gate.ProbesToday, "the test counts as a probe of the day")
+	require.NotNil(t, gate.LastTest)
+	assert.True(t, gate.LastTest.OK)
+	assert.Equal(t, "safe", gate.LastTest.Status)
+
+	// 15 seconds is the gap at four a minute, and the test waits at most 20: a second test right
+	// after the first waits for the gap and goes through.
+	started := time.Now()
+	result, err = b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+	require.NoError(t, err)
+	assert.True(t, result.Reachable)
+	assert.GreaterOrEqual(t, time.Since(started), 14*time.Second, "the second test waited for the gap")
+}

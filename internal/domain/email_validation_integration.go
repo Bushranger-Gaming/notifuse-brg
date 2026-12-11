@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -60,6 +61,9 @@ type EmailValidationSettings struct {
 	TypoSuggestions *bool `json:"typo_suggestions,omitempty"`
 	// DisposableCheck switches the disposable-domain check of the rules stage on; absent means on.
 	DisposableCheck *bool `json:"disposable_check,omitempty"`
+	// ProbeIP is the IPv4 address of the probe box, asked about on the block lists. Empty means
+	// the dedicated probe box's address the fork was set up with.
+	ProbeIP string `json:"probe_ip,omitempty"`
 }
 
 // ProviderName is the provider, "reacher" when unset.
@@ -179,6 +183,10 @@ func (s *EmailValidationSettings) validateShape() error {
 	}
 	s.EndpointURL = strings.TrimRight(strings.TrimSpace(s.EndpointURL), "/")
 	s.AccessClientID = strings.TrimSpace(s.AccessClientID)
+	s.ProbeIP = strings.TrimSpace(s.ProbeIP)
+	if s.ProbeIP != "" && net.ParseIP(s.ProbeIP).To4() == nil {
+		return fmt.Errorf("probe IP must be an IPv4 address")
+	}
 
 	if s.PacePerMinute < 0 || s.PacePerMinute > EmailValidationMaxPacePerMinute {
 		return fmt.Errorf("pace per minute must be between 1 and %d", EmailValidationMaxPacePerMinute)

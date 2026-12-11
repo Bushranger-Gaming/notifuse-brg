@@ -1,0 +1,1277 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+// emailValidationRepository stores the verified upload pipeline (v55): jobs with counters kept on
+// the row, their rows, the pace gate and the day roll-up. Every decision about a row and the
+// counters it moves are written in one transaction, so the counters a page polls are always the
+// rows' own numbers.
+type emailValidationRepository struct {
+	workspaceRepo domain.WorkspaceRepository
+}
+
+// NewEmailValidationRepository creates the PostgreSQL email validation repository.
+func NewEmailValidationRepository(workspaceRepo domain.WorkspaceRepository) domain.EmailValidationRepository {
+	return &emailValidationRepository{workspaceRepo: workspaceRepo}
+}
+
+func (r *emailValidationRepository) db(ctx context.Context, workspaceID string) (*sql.DB, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	return db, nil
+}
+
+// insertChunk is how many rows one INSERT carries.
+const emailValidationInsertChunk = 2000
+
+const emailValidationJobColumns = `id, kind, name, content_hash, list_ids, state, created_by, created_at, updated_at, finished_at,
+	total, n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_rejected, n_cancelled, rejects`
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
+	var job domain.EmailValidationJob
+	var rejects []byte
+	var finished sql.NullTime
+	if err := s.Scan(&job.ID, &job.Kind, &job.Name, &job.ContentHash, pq.Array(&job.ListIDs), &job.State, &job.CreatedBy,
+		&job.CreatedAt, &job.UpdatedAt, &finished,
+		&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky,
+		&job.Skipped, &job.Rejected, &job.Cancelled, &rejects); err != nil {
+		return nil, err
+	}
+	if finished.Valid {
+		t := finished.Time
+		job.FinishedAt = &t
+	}
+	job.RejectReasons = map[string]int{}
+	if len(rejects) > 0 {
+		if err := json.Unmarshal(rejects, &job.RejectReasons); err != nil {
+			return nil, fmt.Errorf("failed to read the job's reject counts: %w", err)
+		}
+	}
+	return &job, nil
+}
+
+// ---- staging -------------------------------------------------------------------------------------
+
+// emailValidationExistingSQL finds the addresses an upload job already holds. The rows are found
+// by address first (the partial index on email), whatever the size of the jobs, and only then
+// matched to a job's kind: without the materialised step the planner walks every row of a big job.
+const emailValidationExistingSQL = `
+	WITH hits AS MATERIALIZED (
+		SELECT email, job_id FROM email_validation_rows WHERE email = ANY($1) AND state <> 'cancelled'
+	)
+	SELECT DISTINCT h.email FROM hits h JOIN email_validation_jobs j ON j.id = h.job_id WHERE j.kind = 'upload'`
+
+func (r *emailValidationRepository) ExistingUploadAddresses(ctx context.Context, workspaceID string, emails []string) (map[string]struct{}, error) {
+	found := make(map[string]struct{})
+	if len(emails) == 0 {
+		return found, nil
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	for start := 0; start < len(emails); start += 5000 {
+		end := start + 5000
+		if end > len(emails) {
+			end = len(emails)
+		}
+		rows, err := db.QueryContext(ctx, emailValidationExistingSQL, pq.Array(emails[start:end]))
+		if err != nil {
+			return nil, fmt.Errorf("failed to look up addresses already in an upload: %w", err)
+		}
+		for rows.Next() {
+			var email string
+			if err := rows.Scan(&email); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			found[email] = struct{}{}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return found, nil
+}
+
+func (r *emailValidationRepository) FindUploadByHash(ctx context.Context, workspaceID, hash string) (*domain.EmailValidationJob, error) {
+	if hash == "" {
+		return nil, nil
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	job, err := scanEmailValidationJob(db.QueryRowContext(ctx, `
+		SELECT `+emailValidationJobColumns+` FROM email_validation_jobs
+		WHERE content_hash = $1 AND kind = 'upload' AND state <> 'cancelled'
+		ORDER BY created_at DESC LIMIT 1`, hash))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up an upload by content hash: %w", err)
+	}
+	return job, nil
+}
+
+// rowCounts is what a batch of inserted rows adds to a job's counters.
+type rowCounts struct {
+	staged   int
+	rejected int
+	rejects  map[string]int
+}
+
+// insertRows writes rows of a job in chunks inside tx and returns what was new. A row whose
+// address the job already holds is skipped.
+func insertEmailValidationRows(ctx context.Context, tx *sql.Tx, jobID string, rows []domain.EmailValidationNewRow) (rowCounts, error) {
+	counts := rowCounts{rejects: map[string]int{}}
+	for start := 0; start < len(rows); start += emailValidationInsertChunk {
+		end := start + emailValidationInsertChunk
+		if end > len(rows) {
+			end = len(rows)
+		}
+		chunk := rows[start:end]
+		numbers := make([]int64, len(chunk))
+		emails := make([]string, len(chunk))
+		contacts := make([]string, len(chunk))
+		states := make([]string, len(chunk))
+		codes := make([]string, len(chunk))
+		reasons := make([]string, len(chunk))
+		checked := make([]string, len(chunk))
+		for i, row := range chunk {
+			numbers[i] = int64(row.RowNumber)
+			emails[i] = row.Email
+			contacts[i] = string(row.Contact)
+			states[i] = domain.EmailValidationRowStaged
+			if row.RejectedCode != "" {
+				states[i] = domain.EmailValidationRowRejected
+				codes[i] = row.RejectedCode
+				reasons[i] = row.RejectedReason
+				at := row.CheckedAt
+				if at.IsZero() {
+					at = time.Now()
+				}
+				checked[i] = at.UTC().Format(time.RFC3339Nano)
+			}
+		}
+		inserted, err := tx.QueryContext(ctx, `
+			INSERT INTO email_validation_rows (job_id, row_number, email, contact, state, reason_code, reason, stage, checked_at)
+			SELECT $1, t.rn, t.email, NULLIF(t.contact, '')::jsonb, t.state, NULLIF(t.code, ''), NULLIF(t.reason, ''),
+			       CASE WHEN t.state = 'rejected' THEN 'rules' END, NULLIF(t.checked_at, '')::timestamptz
+			FROM unnest($2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
+			     AS t(rn, email, contact, state, code, reason, checked_at)
+			ON CONFLICT (job_id, email) DO NOTHING
+			RETURNING state, COALESCE(reason_code, '')`,
+			jobID, pq.Array(numbers), pq.Array(emails), pq.Array(contacts), pq.Array(states), pq.Array(codes), pq.Array(reasons), pq.Array(checked))
+		if err != nil {
+			return counts, fmt.Errorf("failed to stage rows: %w", err)
+		}
+		for inserted.Next() {
+			var state, code string
+			if err := inserted.Scan(&state, &code); err != nil {
+				_ = inserted.Close()
+				return counts, err
+			}
+			if state == domain.EmailValidationRowRejected {
+				counts.rejected++
+				counts.rejects[code]++
+			} else {
+				counts.staged++
+			}
+		}
+		if err := inserted.Err(); err != nil {
+			_ = inserted.Close()
+			return counts, err
+		}
+		_ = inserted.Close()
+	}
+	return counts, nil
+}
+
+func (r *emailValidationRepository) CreateJob(ctx context.Context, workspaceID string, job *domain.EmailValidationJob, rows []domain.EmailValidationNewRow) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if job.ID == "" {
+		job.ID = uuid.New().String()
+	}
+	listIDs := job.ListIDs
+	if listIDs == nil {
+		listIDs = []string{}
+	}
+	if err := tx.QueryRowContext(ctx, `
+		INSERT INTO email_validation_jobs (id, kind, name, content_hash, list_ids, state, created_by)
+		VALUES ($1, $2, $3, $4, $5, 'running', $6)
+		RETURNING created_at, updated_at`,
+		job.ID, job.Kind, job.Name, job.ContentHash, pq.Array(listIDs), job.CreatedBy).Scan(&job.CreatedAt, &job.UpdatedAt); err != nil {
+		return 0, fmt.Errorf("failed to create the job: %w", err)
+	}
+	job.State = domain.EmailValidationJobRunning
+
+	counts, err := insertEmailValidationRows(ctx, tx, job.ID, rows)
+	if err != nil {
+		return 0, err
+	}
+	if err := applyStagedCounts(ctx, tx, job.ID, counts); err != nil {
+		return 0, err
+	}
+	// A job whose every row was rejected at staging has nothing left to do.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_jobs SET state = 'finished', finished_at = NOW()
+		WHERE id = $1 AND state = 'running' AND n_staged + n_waiting + n_retry + n_approved = 0`, job.ID); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("failed to commit the staged rows: %w", err)
+	}
+	return counts.staged + counts.rejected, nil
+}
+
+func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID, jobID string, rows []domain.EmailValidationNewRow) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var state, kind string
+	err = tx.QueryRowContext(ctx, `SELECT state, kind FROM email_validation_jobs WHERE id = $1 FOR UPDATE`, jobID).Scan(&state, &kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, domain.ErrEmailValidationJobNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	if kind != domain.EmailValidationJobUpload || (state != domain.EmailValidationJobRunning && state != domain.EmailValidationJobPaused) {
+		return 0, domain.ErrEmailValidationJobState
+	}
+	counts, err := insertEmailValidationRows(ctx, tx, jobID, rows)
+	if err != nil {
+		return 0, err
+	}
+	if err := applyStagedCounts(ctx, tx, jobID, counts); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return counts.staged + counts.rejected, nil
+}
+
+// applyStagedCounts adds a staging batch to the job's counters.
+func applyStagedCounts(ctx context.Context, tx *sql.Tx, jobID string, counts rowCounts) error {
+	rejects, err := json.Marshal(counts.rejects)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_jobs SET
+			total = total + $2, n_staged = n_staged + $3, n_rejected = n_rejected + $4,
+			rejects = `+mergeRejectsSQL+`,
+			updated_at = NOW()
+		WHERE id = $1`, jobID, counts.staged+counts.rejected, counts.staged, counts.rejected, string(rejects)); err != nil {
+		return fmt.Errorf("failed to update the job counters: %w", err)
+	}
+	return nil
+}
+
+// mergeRejectsSQL adds the reason counts of $5 (a JSON object of integers) to the job's rejects.
+const mergeRejectsSQL = `(SELECT COALESCE(jsonb_object_agg(k, COALESCE((rejects->>k)::int, 0) + COALESCE(($5::jsonb->>k)::int, 0)), '{}'::jsonb)
+	FROM (SELECT jsonb_object_keys(rejects || $5::jsonb) AS k) keys)`
+
+// ---- reads ---------------------------------------------------------------------------------------
+
+func (r *emailValidationRepository) GetJob(ctx context.Context, workspaceID, jobID string) (*domain.EmailValidationJob, error) {
+	if _, err := uuid.Parse(jobID); err != nil {
+		return nil, domain.ErrEmailValidationJobNotFound
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	job, err := scanEmailValidationJob(db.QueryRowContext(ctx, `SELECT `+emailValidationJobColumns+` FROM email_validation_jobs WHERE id = $1`, jobID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrEmailValidationJobNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the job: %w", err)
+	}
+	return job, nil
+}
+
+func (r *emailValidationRepository) ListJobs(ctx context.Context, workspaceID, kind string, limit int) ([]*domain.EmailValidationJob, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT `+emailValidationJobColumns+` FROM email_validation_jobs
+		WHERE ($1 = '' OR kind = $1)
+		ORDER BY created_at DESC LIMIT $2`, kind, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the jobs: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var jobs []*domain.EmailValidationJob
+	for rows.Next() {
+		job, err := scanEmailValidationJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, job)
+	}
+	return jobs, rows.Err()
+}
+
+func (r *emailValidationRepository) RowsAhead(ctx context.Context, workspaceID string, job *domain.EmailValidationJob) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	var ahead int
+	err = db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(n_staged + n_waiting + n_retry), 0) FROM email_validation_jobs
+		WHERE state = 'running' AND created_at < $1 AND id <> $2`, job.CreatedAt, job.ID).Scan(&ahead)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count the rows ahead: %w", err)
+	}
+	return ahead, nil
+}
+
+func (r *emailValidationRepository) RunningToDo(ctx context.Context, workspaceID string) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = db.QueryRowContext(ctx, `SELECT COALESCE(SUM(n_staged + n_waiting + n_retry), 0) FROM email_validation_jobs WHERE state = 'running'`).Scan(&n)
+	return n, err
+}
+
+const emailValidationRowColumns = `id, row_number, email, state, COALESCE(result, ''), COALESCE(reason_code, ''), COALESCE(reason, ''),
+	COALESCE(detail, ''), COALESCE(suggestion, ''), COALESCE(stage, ''), attempts, COALESCE(last_error, ''), checked_at`
+
+func scanEmailValidationRow(s rowScanner) (domain.EmailValidationRowView, error) {
+	var v domain.EmailValidationRowView
+	var checked sql.NullTime
+	if err := s.Scan(&v.ID, &v.Row, &v.Email, &v.State, &v.Result, &v.ReasonCode, &v.Reason, &v.Detail, &v.Suggestion,
+		&v.Stage, &v.Attempts, &v.LastError, &checked); err != nil {
+		return v, err
+	}
+	if checked.Valid {
+		t := checked.Time.UTC()
+		v.CheckedAt = &t
+	}
+	v.Outcome = domain.EmailValidationOutcomeOf(v.State)
+	return v, nil
+}
+
+func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	var stateFilter interface{}
+	if len(states) > 0 {
+		stateFilter = pq.Array(states)
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
+		WHERE job_id = $1 AND id > $2 AND ($3::text[] IS NULL OR state = ANY($3))
+		ORDER BY id LIMIT $4`, jobID, afterID, stateFilter, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the rows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []domain.EmailValidationRowView{}
+	for rows.Next() {
+		v, err := scanEmailValidationRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (r *emailValidationRepository) Feed(ctx context.Context, workspaceID, jobID string, limit int) ([]domain.EmailValidationRowView, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
+		WHERE job_id = $1 AND checked_at IS NOT NULL
+		ORDER BY checked_at DESC, id DESC LIMIT $2`, jobID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the feed: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []domain.EmailValidationRowView{}
+	for rows.Next() {
+		v, err := scanEmailValidationRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (r *emailValidationRepository) StreamRows(ctx context.Context, workspaceID, jobID string, fn func(domain.EmailValidationRowView) error) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT `+emailValidationRowColumns+` FROM email_validation_rows WHERE job_id = $1 ORDER BY id`, jobID)
+	if err != nil {
+		return fmt.Errorf("failed to read the rows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		v, err := scanEmailValidationRow(rows)
+		if err != nil {
+			return err
+		}
+		if err := fn(v); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func (r *emailValidationRepository) Totals(ctx context.Context, workspaceID, fromDay string) ([]domain.EmailValidationDailyTotal, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT to_char(day, 'YYYY-MM-DD'), kind, outcome, code, n FROM email_validation_daily
+		WHERE day >= $1::date ORDER BY day DESC`, fromDay)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the totals: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.EmailValidationDailyTotal
+	for rows.Next() {
+		var t domain.EmailValidationDailyTotal
+		if err := rows.Scan(&t.Day, &t.Kind, &t.Outcome, &t.Code, &t.N); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ---- control -------------------------------------------------------------------------------------
+
+func (r *emailValidationRepository) setState(ctx context.Context, workspaceID, jobID string, from []string, to string) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, `UPDATE email_validation_jobs SET state = $3, updated_at = NOW() WHERE id = $1 AND state = ANY($2)`, jobID, pq.Array(from), to)
+	if err != nil {
+		return fmt.Errorf("failed to change the job state: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := r.GetJob(ctx, workspaceID, jobID); err != nil {
+			return err
+		}
+		return domain.ErrEmailValidationJobState
+	}
+	return nil
+}
+
+func (r *emailValidationRepository) PauseJob(ctx context.Context, workspaceID, jobID string) error {
+	return r.setState(ctx, workspaceID, jobID, []string{domain.EmailValidationJobRunning}, domain.EmailValidationJobPaused)
+}
+
+func (r *emailValidationRepository) ResumeJob(ctx context.Context, workspaceID, jobID string) error {
+	return r.setState(ctx, workspaceID, jobID, []string{domain.EmailValidationJobPaused}, domain.EmailValidationJobRunning)
+}
+
+// CancelJob stops a job. The rows already decided keep their outcome (the contacts of those that
+// passed stay inserted, and the ones approved but not yet inserted are still inserted); the rows
+// not decided become cancelled and are never probed.
+func (r *emailValidationRepository) CancelJob(ctx context.Context, workspaceID, jobID string, at time.Time) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var state string
+	err = tx.QueryRowContext(ctx, `SELECT state FROM email_validation_jobs WHERE id = $1 FOR UPDATE`, jobID).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrEmailValidationJobNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if state != domain.EmailValidationJobRunning && state != domain.EmailValidationJobPaused {
+		return domain.ErrEmailValidationJobState
+	}
+	// Rows a worker holds right now are skipped (they finish their decision); the job's counters
+	// follow the rows that were actually cancelled.
+	var cancelled int
+	err = tx.QueryRowContext(ctx, `
+		WITH locked AS (
+			SELECT id FROM email_validation_rows WHERE job_id = $1 AND state IN ('staged', 'waiting', 'retry') FOR UPDATE SKIP LOCKED
+		), moved AS (
+			UPDATE email_validation_rows r SET state = 'cancelled'
+			FROM locked WHERE r.id = locked.id
+			RETURNING r.state AS new_state, 1 AS one
+		)
+		SELECT COUNT(*) FROM moved`, jobID).Scan(&cancelled)
+	if err != nil {
+		return fmt.Errorf("failed to cancel the rows: %w", err)
+	}
+	// The counters of the cancelled rows: recomputed from the rows' states, which is exact
+	// whatever mix of staged, waiting and retry was cancelled.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_jobs j SET
+			n_staged = c.staged, n_waiting = c.waiting, n_retry = c.retry, n_cancelled = c.cancelled,
+			state = 'cancelled', finished_at = $2, updated_at = NOW()
+		FROM (SELECT COUNT(*) FILTER (WHERE state = 'staged') AS staged,
+		             COUNT(*) FILTER (WHERE state = 'waiting') AS waiting,
+		             COUNT(*) FILTER (WHERE state = 'retry') AS retry,
+		             COUNT(*) FILTER (WHERE state = 'cancelled') AS cancelled
+		      FROM email_validation_rows WHERE job_id = $1) c
+		WHERE j.id = $1`, jobID, at); err != nil {
+		return fmt.Errorf("failed to cancel the job: %w", err)
+	}
+	return tx.Commit()
+}
+
+// ---- the worker's claims and decisions -----------------------------------------------------------
+
+// jobDeltas is what a batch of decisions changes in one job's counters.
+type jobDeltas struct {
+	staged, waiting, retry, approved int
+	passedSafe, passedRisky, skipped int
+	rejected, cancelled              int
+	rejects                          map[string]int
+}
+
+func (d *jobDeltas) passed(result string, by int) {
+	switch result {
+	case domain.EmailValidationResultSafe:
+		d.passedSafe += by
+	case domain.EmailValidationResultRisky:
+		d.passedRisky += by
+	default:
+		d.skipped += by
+	}
+}
+
+func (d *jobDeltas) leave(state string) {
+	switch state {
+	case domain.EmailValidationRowStaged:
+		d.staged--
+	case domain.EmailValidationRowWaiting:
+		d.waiting--
+	case domain.EmailValidationRowRetry:
+		d.retry--
+	}
+}
+
+func (d *jobDeltas) enter(state string) {
+	switch state {
+	case domain.EmailValidationRowStaged:
+		d.staged++
+	case domain.EmailValidationRowWaiting:
+		d.waiting++
+	case domain.EmailValidationRowRetry:
+		d.retry++
+	}
+}
+
+// rollupKey is one cell of the day roll-up.
+type rollupKey struct{ day, kind, outcome, code string }
+
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, r.row_number, r.email, r.contact, r.state, COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, COALESCE(r.suggestion, '')`
+
+func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
+	var c domain.EmailValidationClaimedRow
+	var contact []byte
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.RowNumber, &c.Email, &contact, &c.State, &c.Result, &c.ReasonCode, &c.Attempts, &c.Suggestion); err != nil {
+		return c, err
+	}
+	c.Contact = contact
+	return c, nil
+}
+
+// runningJobs lists the ids of the jobs that have rows in a state to work on, first job first.
+func runningJobIDs(ctx context.Context, tx *sql.Tx, counterCondition string, states ...string) ([]string, error) {
+	query := `SELECT id FROM email_validation_jobs WHERE ` + counterCondition + ` ORDER BY created_at, id`
+	rows, err := tx.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
+// roll-up by exactly what changed. It runs inside the claiming transaction.
+func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
+	deltas := map[string]*jobDeltas{}
+	rollup := map[rollupKey]int{}
+	cancelledJobs := map[string]bool{}
+
+	// A job cancelled while a worker held its rows does not get new work: rows it would send on to
+	// a probe are cancelled instead.
+	jobIDs := map[string]struct{}{}
+	for _, c := range claimed {
+		jobIDs[c.JobID] = struct{}{}
+	}
+	if len(jobIDs) > 0 {
+		ids := make([]string, 0, len(jobIDs))
+		for id := range jobIDs {
+			ids = append(ids, id)
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM email_validation_jobs WHERE id = ANY($1) AND state = 'cancelled'`, pq.Array(ids))
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			cancelledJobs[id] = true
+		}
+		_ = rows.Close()
+	}
+
+	for _, d := range decisions {
+		row, ok := claimed[d.RowID]
+		if !ok {
+			continue
+		}
+		job := deltas[row.JobID]
+		if job == nil {
+			job = &jobDeltas{rejects: map[string]int{}}
+			deltas[row.JobID] = job
+		}
+		newState := d.State
+		if cancelledJobs[row.JobID] && (newState == domain.EmailValidationRowWaiting || newState == domain.EmailValidationRowRetry) {
+			newState = domain.EmailValidationRowCancelled
+		}
+
+		if newState == "" {
+			// A failure that is not an answer about the address: the row stays as it is.
+			if _, err := tx.ExecContext(ctx, `UPDATE email_validation_rows SET last_error = $2 WHERE id = $1`, d.RowID, nullable(d.LastError)); err != nil {
+				return err
+			}
+			continue
+		}
+
+		var retryAt interface{}
+		if d.RetryAt != nil {
+			retryAt = d.RetryAt.UTC()
+		}
+		var checkedAt interface{}
+		if !d.CheckedAt.IsZero() && newState != domain.EmailValidationRowWaiting && newState != domain.EmailValidationRowRetry && newState != domain.EmailValidationRowCancelled {
+			checkedAt = d.CheckedAt.UTC()
+		}
+		contactClause := ""
+		if newState == domain.EmailValidationRowPassed || newState == domain.EmailValidationRowRejected || newState == domain.EmailValidationRowCancelled {
+			contactClause = ", contact = NULL"
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_rows SET
+				state = $2, result = NULLIF($3, ''), reason_code = NULLIF($4, ''), reason = NULLIF($5, ''), detail = NULLIF($6, ''),
+				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = NULLIF($8, ''), attempts = $9, retry_at = $10,
+				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at)`+contactClause+`
+			WHERE id = $1`,
+			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt); err != nil {
+			return fmt.Errorf("failed to write a decision: %w", err)
+		}
+
+		kind := row.JobKind
+		switch row.State {
+		case domain.EmailValidationRowStaged, domain.EmailValidationRowWaiting, domain.EmailValidationRowRetry:
+			job.leave(row.State)
+			switch newState {
+			case domain.EmailValidationRowWaiting, domain.EmailValidationRowRetry:
+				job.enter(newState)
+			case domain.EmailValidationRowApproved:
+				job.approved++
+				job.passed(d.Result, 1)
+				rollup[rollupKey{d.Day, kind, passedOutcome(d.Result), ""}]++
+			case domain.EmailValidationRowPassed:
+				job.passed(d.Result, 1)
+				rollup[rollupKey{d.Day, kind, passedOutcome(d.Result), ""}]++
+			case domain.EmailValidationRowRejected:
+				job.rejected++
+				job.rejects[d.ReasonCode]++
+				rollup[rollupKey{d.Day, kind, "rejected", d.ReasonCode}]++
+			case domain.EmailValidationRowCancelled:
+				job.cancelled++
+			}
+		case domain.EmailValidationRowApproved:
+			switch newState {
+			case domain.EmailValidationRowPassed:
+				job.approved--
+			case domain.EmailValidationRowRejected:
+				// Passed, but its contact could not be written: it moves from passed to rejected.
+				job.approved--
+				job.passed(row.Result, -1)
+				job.rejected++
+				job.rejects[d.ReasonCode]++
+				rollup[rollupKey{d.Day, kind, passedOutcome(row.Result), ""}]--
+				rollup[rollupKey{d.Day, kind, "rejected", d.ReasonCode}]++
+			}
+		}
+	}
+
+	for jobID, d := range deltas {
+		rejects, err := json.Marshal(d.rejects)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_jobs SET
+				n_staged = n_staged + $2, n_waiting = n_waiting + $3, n_retry = n_retry + $4, n_approved = n_approved + $6,
+				n_passed_safe = n_passed_safe + $7, n_passed_risky = n_passed_risky + $8, n_skipped = n_skipped + $9,
+				n_rejected = n_rejected + $10, n_cancelled = n_cancelled + $11,
+				rejects = `+mergeRejectsSQL4+`, updated_at = NOW()
+			WHERE id = $1`,
+			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled); err != nil {
+			return fmt.Errorf("failed to move the job counters: %w", err)
+		}
+	}
+	for key, n := range rollup {
+		if n == 0 || key.day == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO email_validation_daily (day, kind, outcome, code, n) VALUES ($1::date, $2, $3, $4, $5)
+			ON CONFLICT (day, kind, outcome, code) DO UPDATE SET n = email_validation_daily.n + EXCLUDED.n`,
+			key.day, key.kind, key.outcome, key.code, n); err != nil {
+			return fmt.Errorf("failed to roll the day up: %w", err)
+		}
+	}
+	return nil
+}
+
+// mergeRejectsSQL4 is mergeRejectsSQL with the reason counts at $5 ($4 is taken by n_retry here
+// and the reason counts arrive at $5, so the text reads them from there).
+const mergeRejectsSQL4 = mergeRejectsSQL
+
+func passedOutcome(result string) string {
+	switch result {
+	case domain.EmailValidationResultSafe:
+		return "safe"
+	case domain.EmailValidationResultRisky:
+		return "risky"
+	default:
+		return "skipped"
+	}
+}
+
+func nullable(s string) interface{} {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func claimedMap(rows []domain.EmailValidationClaimedRow) map[int64]domain.EmailValidationClaimedRow {
+	m := make(map[int64]domain.EmailValidationClaimedRow, len(rows))
+	for _, r := range rows {
+		m[r.ID] = r
+	}
+	return m
+}
+
+func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspaceID string, limit int, decide func([]domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error)) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	jobIDs, err := runningJobIDs(ctx, tx, `state = 'running' AND n_staged > 0`)
+	if err != nil {
+		return 0, err
+	}
+	var claimed []domain.EmailValidationClaimedRow
+	for _, jobID := range jobIDs {
+		if len(claimed) >= limit {
+			break
+		}
+		rows, err := tx.QueryContext(ctx, `
+			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+			WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit-len(claimed))
+		if err != nil {
+			return 0, fmt.Errorf("failed to claim staged rows: %w", err)
+		}
+		for rows.Next() {
+			c, err := scanClaimed(rows)
+			if err != nil {
+				_ = rows.Close()
+				return 0, err
+			}
+			claimed = append(claimed, c)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		_ = rows.Close()
+	}
+	if len(claimed) == 0 {
+		return 0, nil
+	}
+	decisions, err := decide(claimed)
+	if err != nil {
+		return 0, err
+	}
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(claimed), nil
+}
+
+func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func([]domain.EmailValidationClaimedRow) (map[int64]string, error)) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// A cancelled job still inserts the rows it approved before it was cancelled.
+	jobIDs, err := runningJobIDs(ctx, tx, `n_approved > 0 AND kind = 'upload'`)
+	if err != nil {
+		return 0, err
+	}
+	var claimed []domain.EmailValidationClaimedRow
+	for _, jobID := range jobIDs {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+			WHERE r.job_id = $1 AND r.state = 'approved' ORDER BY r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit)
+		if err != nil {
+			return 0, fmt.Errorf("failed to claim approved rows: %w", err)
+		}
+		for rows.Next() {
+			c, err := scanClaimed(rows)
+			if err != nil {
+				_ = rows.Close()
+				return 0, err
+			}
+			claimed = append(claimed, c)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		_ = rows.Close()
+		if len(claimed) > 0 {
+			break // one job at a time: its rows share the lists they are subscribed to
+		}
+	}
+	if len(claimed) == 0 {
+		return 0, nil
+	}
+	failed, err := insert(claimed)
+	if err != nil {
+		return 0, err
+	}
+	now := at.UTC()
+	decisions := make([]domain.EmailValidationDecision, 0, len(claimed))
+	for _, c := range claimed {
+		if reason, bad := failed[c.ID]; bad {
+			decisions = append(decisions, domain.EmailValidationDecision{
+				RowID: c.ID, State: domain.EmailValidationRowRejected, ReasonCode: domain.EmailValidationReasonNotImported,
+				Reason: reason, Stage: domain.EmailValidationStageRules, Attempts: c.Attempts, CheckedAt: now, Day: day,
+			})
+			continue
+		}
+		decisions = append(decisions, domain.EmailValidationDecision{
+			RowID: c.ID, State: domain.EmailValidationRowPassed, Result: c.Result, Attempts: c.Attempts, CheckedAt: now,
+		})
+	}
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(claimed), nil
+}
+
+func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceID string, now time.Time) (bool, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	var has bool
+	err = db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM email_validation_jobs j
+			WHERE j.state = 'running' AND j.n_waiting + j.n_retry > 0
+			  AND EXISTS (SELECT 1 FROM email_validation_rows r WHERE r.job_id = j.id
+			              AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $1))))`, now).Scan(&has)
+	if err != nil {
+		return false, fmt.Errorf("failed to look for probe work: %w", err)
+	}
+	return has, nil
+}
+
+func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, probe func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	jobIDs, err := runningJobIDs(ctx, tx, `state = 'running' AND n_waiting + n_retry > 0`)
+	if err != nil {
+		return false, err
+	}
+	var claimed *domain.EmailValidationClaimedRow
+	for _, jobID := range jobIDs {
+		row := tx.QueryRowContext(ctx, `
+			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+			WHERE r.job_id = $1 AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $2))
+			ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, jobID, now)
+		c, err := scanClaimed(row)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("failed to claim a row to probe: %w", err)
+		}
+		claimed = &c
+		break
+	}
+	if claimed == nil {
+		return false, nil
+	}
+	decision, err := probe(*claimed)
+	if err != nil {
+		return true, err
+	}
+	decision.RowID = claimed.ID
+	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{claimed.ID: *claimed}, []domain.EmailValidationDecision{decision}); err != nil {
+		return true, err
+	}
+	if err := tx.Commit(); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
+// ---- the pace gate -------------------------------------------------------------------------------
+
+func readGate(ctx context.Context, q interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, forUpdate bool) (domain.EmailValidationGate, error) {
+	var g domain.EmailValidationGate
+	var day, lastErr, testStatus, testErr sql.NullString
+	var started, inFlight, success, errAt, testAt sql.NullTime
+	var testOK sql.NullBool
+	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, last_success_at, last_error, last_error_at,
+		last_test_at, last_test_ok, last_test_status, last_test_error FROM email_validation_state WHERE id = 1`
+	if forUpdate {
+		query += ` FOR UPDATE`
+	}
+	if err := q.QueryRowContext(ctx, query).Scan(&day, &g.ProbesToday, &started, &inFlight, &success, &lastErr, &errAt, &testAt, &testOK, &testStatus, &testErr); err != nil {
+		return g, err
+	}
+	g.Day = day.String
+	if started.Valid {
+		t := started.Time
+		g.LastStartedAt = &t
+	}
+	if inFlight.Valid {
+		t := inFlight.Time
+		g.InFlightUntil = &t
+	}
+	if success.Valid {
+		t := success.Time
+		g.LastSuccessAt = &t
+	}
+	g.LastError = lastErr.String
+	if errAt.Valid {
+		t := errAt.Time
+		g.LastErrorAt = &t
+	}
+	if testAt.Valid {
+		g.LastTest = &domain.EmailValidationLastTest{At: testAt.Time, OK: testOK.Bool, Status: testStatus.String, Error: testErr.String}
+	}
+	return g, nil
+}
+
+func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, workspaceID string, req domain.EmailValidationSlotRequest) (domain.EmailValidationSlot, error) {
+	var slot domain.EmailValidationSlot
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return slot, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return slot, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The row lock is the single flight: two workers asking at once are served one after the other.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return slot, err
+	}
+	previous, err := readGate(ctx, tx, true)
+	if err != nil {
+		return slot, fmt.Errorf("failed to read the pace gate: %w", err)
+	}
+	slot.Previous = previous
+	slot.Current = previous
+
+	freeAt := req.Now
+	if previous.InFlightUntil != nil && previous.InFlightUntil.After(freeAt) {
+		return slot, nil
+	}
+	if previous.LastStartedAt != nil && previous.LastStartedAt.Add(req.Gap).After(req.Now) {
+		return slot, nil
+	}
+	today := previous.ProbesToday
+	if previous.Day != req.Day {
+		today = 0
+	}
+	if req.DailyCap > 0 && today >= req.DailyCap {
+		return slot, nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_state SET day = $1::date, probes_today = $2, last_started_at = $3,
+			in_flight_until = $4, in_flight_token = $5 WHERE id = 1`,
+		req.Day, today+1, req.Now, req.Now.Add(req.Lease), req.Token); err != nil {
+		return slot, err
+	}
+	if err := tx.Commit(); err != nil {
+		return slot, err
+	}
+	slot.Acquired = true
+	started := req.Now
+	until := req.Now.Add(req.Lease)
+	slot.Current = domain.EmailValidationGate{Day: req.Day, ProbesToday: today + 1, LastStartedAt: &started, InFlightUntil: &until,
+		LastSuccessAt: previous.LastSuccessAt, LastError: previous.LastError, LastErrorAt: previous.LastErrorAt, LastTest: previous.LastTest}
+	return slot, nil
+}
+
+func (r *emailValidationRepository) ReleaseProbeSlot(ctx context.Context, workspaceID, token string, refund bool) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	refundBy := 0
+	if refund {
+		refundBy = 1
+	}
+	_, err = db.ExecContext(ctx, `
+		UPDATE email_validation_state SET in_flight_until = NULL, in_flight_token = NULL,
+			probes_today = GREATEST(probes_today - $2, 0) WHERE id = 1 AND in_flight_token = $1`, token, refundBy)
+	return err
+}
+
+func (r *emailValidationRepository) AbortProbeSlot(ctx context.Context, workspaceID, token string, previous domain.EmailValidationGate) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	var day interface{}
+	if previous.Day != "" {
+		day = previous.Day
+	}
+	_, err = db.ExecContext(ctx, `
+		UPDATE email_validation_state SET day = $2::date, probes_today = $3, last_started_at = $4,
+			in_flight_until = NULL, in_flight_token = NULL WHERE id = 1 AND in_flight_token = $1`,
+		token, day, previous.ProbesToday, previous.LastStartedAt)
+	return err
+}
+
+func (r *emailValidationRepository) GateState(ctx context.Context, workspaceID, day string) (domain.EmailValidationGate, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return domain.EmailValidationGate{}, err
+	}
+	g, err := readGate(ctx, db, false)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.EmailValidationGate{Day: day}, nil
+	}
+	if err != nil {
+		return g, fmt.Errorf("failed to read the pace gate: %w", err)
+	}
+	if g.Day != day {
+		g.ProbesToday = 0
+		g.Day = day
+	}
+	return g, nil
+}
+
+func (r *emailValidationRepository) RecordProbeResult(ctx context.Context, workspaceID string, at time.Time, errText string) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if errText == "" {
+		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_success_at = $1 WHERE id = 1`, at)
+	} else {
+		_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET last_error = $2, last_error_at = $1 WHERE id = 1`, at, errText)
+	}
+	return err
+}
+
+func (r *emailValidationRepository) RecordTest(ctx context.Context, workspaceID string, test domain.EmailValidationLastTest) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO email_validation_state (id, last_test_at, last_test_ok, last_test_status, last_test_error) VALUES (1, $1, $2, $3, $4)
+		ON CONFLICT (id) DO UPDATE SET last_test_at = EXCLUDED.last_test_at, last_test_ok = EXCLUDED.last_test_ok,
+			last_test_status = EXCLUDED.last_test_status, last_test_error = EXCLUDED.last_test_error`,
+		test.At, test.OK, nullable(test.Status), nullable(test.Error))
+	return err
+}
+
+// ---- upkeep --------------------------------------------------------------------------------------
+
+func (r *emailValidationRepository) FinishDoneJobs(ctx context.Context, workspaceID string, at time.Time) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	res, err := db.ExecContext(ctx, `
+		UPDATE email_validation_jobs SET state = 'finished', finished_at = $1, updated_at = NOW()
+		WHERE state = 'running' AND n_staged + n_waiting + n_retry + n_approved = 0 AND total > 0`, at)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+func (r *emailValidationRepository) RecountJob(ctx context.Context, workspaceID, jobID string) (*domain.EmailValidationJob, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	job, err := r.GetJob(ctx, workspaceID, jobID)
+	if err != nil {
+		return nil, err
+	}
+	err = db.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+		       COUNT(*) FILTER (WHERE state = 'staged'), COUNT(*) FILTER (WHERE state = 'waiting'), COUNT(*) FILTER (WHERE state = 'retry'),
+		       COUNT(*) FILTER (WHERE state = 'approved'),
+		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'safe'),
+		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'risky'),
+		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'delivered'),
+		       COUNT(*) FILTER (WHERE state = 'rejected'), COUNT(*) FILTER (WHERE state = 'cancelled')
+		FROM email_validation_rows WHERE job_id = $1`, jobID).
+		Scan(&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky, &job.Skipped, &job.Rejected, &job.Cancelled)
+	if err != nil {
+		return nil, fmt.Errorf("failed to recount the job: %w", err)
+	}
+	rows, err := db.QueryContext(ctx, `SELECT COALESCE(reason_code, ''), COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'rejected' GROUP BY 1`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	job.RejectReasons = map[string]int{}
+	for rows.Next() {
+		var code string
+		var n int
+		if err := rows.Scan(&code, &n); err != nil {
+			return nil, err
+		}
+		job.RejectReasons[code] = n
+	}
+	return job, rows.Err()
+}
+
+func (r *emailValidationRepository) Purge(ctx context.Context, workspaceID string, jobsBefore time.Time, rollupBefore string) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	res, err := db.ExecContext(ctx, `DELETE FROM email_validation_jobs WHERE state IN ('finished', 'cancelled') AND finished_at < $1`, jobsBefore)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if rollupBefore != "" {
+		if _, err := db.ExecContext(ctx, `DELETE FROM email_validation_daily WHERE day < $1::date`, rollupBefore); err != nil {
+			return int(n), err
+		}
+	}
+	return int(n), nil
+}
+
+var _ = strings.TrimSpace

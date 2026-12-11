@@ -1,0 +1,94 @@
+package migrations
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Notifuse/notifuse/config"
+	"github.com/Notifuse/notifuse/internal/database/schema"
+	"github.com/Notifuse/notifuse/internal/domain"
+)
+
+func TestV55Migration_Metadata(t *testing.T) {
+	m := &V55Migration{}
+	assert.Equal(t, 55.0, m.GetMajorVersion())
+	assert.False(t, m.HasSystemUpdate())
+	assert.True(t, m.HasWorkspaceUpdate())
+	assert.False(t, m.ShouldRestartServer())
+	assert.NoError(t, m.UpdateSystem(context.Background(), &config.Config{}, nil))
+}
+
+func TestV55Migration_IsRegistered(t *testing.T) {
+	migration, ok := GetRegisteredMigration(55.0)
+	require.True(t, ok)
+	assert.IsType(t, &V55Migration{}, migration)
+}
+
+// A minor bump above 55.0 changes no schema and must not fail this, so it pins a floor.
+func TestV55Migration_IsReachableFromTheCodeVersion(t *testing.T) {
+	codeVersion, err := GetCurrentCodeVersion()
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, codeVersion, 55.0, "config.VERSION is %q: v55 is above it and never runs", config.VERSION)
+}
+
+// The migration runs the statements internal/database/init.go gives a fresh workspace.
+func TestV55Migration_RunsTheSharedDefinitions(t *testing.T) {
+	assert.Equal(t, schema.EmailValidationTableDefinitions(), v55WorkspaceStatements())
+}
+
+func TestV55Migration_UpdateWorkspaceRunsEveryStatement(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	statements := v55WorkspaceStatements()
+	require.NotEmpty(t, statements)
+	for _, statement := range statements {
+		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
+	}
+
+	require.NoError(t, (&V55Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestV55Migration_IsIdempotentAndTouchesNothingThatExists(t *testing.T) {
+	statements := v55WorkspaceStatements()
+	joined := strings.Join(statements, "\n")
+	for _, statement := range statements {
+		assert.Regexp(t, `IF NOT EXISTS|ON CONFLICT`, statement, "every statement must be safe to run twice: %s", statement)
+	}
+	for _, table := range []string{"email_validation_jobs", "email_validation_rows", "email_validation_state", "email_validation_daily"} {
+		assert.Contains(t, joined, "CREATE TABLE IF NOT EXISTS "+table)
+	}
+	// The polled queries rest on these partial indexes: the claims of each kind of work, the live
+	// feed and the duplicate check.
+	for _, index := range []string{"idx_email_validation_rows_staged", "idx_email_validation_rows_probe", "idx_email_validation_rows_approved", "idx_email_validation_rows_decided", "idx_email_validation_rows_email"} {
+		assert.Contains(t, joined, "CREATE INDEX IF NOT EXISTS "+index)
+	}
+	// New tables only: no existing table is altered, no trigger function is regenerated.
+	assert.NotContains(t, joined, "ALTER TABLE")
+	assert.NotContains(t, joined, "CREATE TRIGGER")
+	assert.NotContains(t, joined, "CREATE OR REPLACE FUNCTION")
+	assert.NotContains(t, joined, "DROP ")
+}
+
+func TestV55Migration_UpdateWorkspaceStopsOnError(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	statements := v55WorkspaceStatements()
+	mock.ExpectExec(regexp.QuoteMeta(statements[0])).WillReturnError(errors.New("boom"))
+
+	err = (&V55Migration{}).UpdateWorkspace(context.Background(), &config.Config{}, &domain.Workspace{ID: "ws1"}, db)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ws1")
+	require.NoError(t, mock.ExpectationsWereMet())
+}

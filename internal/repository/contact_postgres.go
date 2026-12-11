@@ -1509,7 +1509,7 @@ func saveEmailChecks(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheck
 		WHERE c.email = v.email
 		  AND (v.status = 'invalid'
 		       OR c.email_check_source IS NULL
-		       OR c.email_check_source NOT IN ('unione_validation', 'bouncezero'))`,
+		       OR c.email_check_source NOT IN ('unione_validation', 'bouncezero', 'smtp_probe'))`,
 		pq.Array(emails), pq.Array(statuses), pq.Array(reasons), pq.Array(sources), pq.Array(ats))
 	if err != nil {
 		return fmt.Errorf("failed to store email check results: %w", err)
