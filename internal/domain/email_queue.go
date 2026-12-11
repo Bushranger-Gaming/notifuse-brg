@@ -267,6 +267,11 @@ type EmailQueueRepository interface {
 	// moved or claimed is left alone.
 	ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error
 
+	// ReleaseClaimUntil is ReleaseClaim for a row that must not be read again at once, because
+	// what stopped it (a database read that failed) will most likely still fail: the row is
+	// pending, its attempt is returned, and it is not due before retryAt.
+	ReleaseClaimUntil(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt time.Time) error
+
 	// RebindToIntegration moves a row the worker has claimed to the integration that owns
 	// its From, and leaves it pending for that integration's lane: the integration, the
 	// provider kind and the rate limit on the payload become the target's, the row is due

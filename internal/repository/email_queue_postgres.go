@@ -537,25 +537,37 @@ const rebindToIntegrationSQL = `
 // releaseClaimSQL gives back a row the worker claimed on an integration and will not send, as
 // releaseThrottledSQL does for a row the provider refused for its pace, but only while the row
 // is still the claim of that integration: a row another instance has moved or claimed since
-// is not ours to put back.
+// is not ours to put back. $4 is when the row is due again: NULL is at once, a time is the
+// backoff of a release whose cause is likely to last (the due-pending fetch honours it).
 const releaseClaimSQL = `
 		UPDATE email_queue
 		SET status = 'pending',
 		    attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0)),
-		    next_retry_at = NULL,
+		    next_retry_at = $4::timestamptz,
 		    last_error = $3,
 		    updated_at = NOW()
 		WHERE id = $1 AND status = 'processing' AND integration_id = $2
 	`
 
-// ReleaseClaim gives back a claimed row that will not be sent. See releaseClaimSQL.
+// ReleaseClaim gives back a claimed row that will not be sent, due again at once. See releaseClaimSQL.
 func (r *EmailQueueRepository) ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error {
+	return r.releaseClaim(ctx, workspaceID, id, integrationID, errorMsg, nil)
+}
+
+// ReleaseClaimUntil gives back a claimed row that will not be sent, due again at retryAt. See
+// releaseClaimSQL.
+func (r *EmailQueueRepository) ReleaseClaimUntil(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt time.Time) error {
+	retryAt = retryAt.UTC()
+	return r.releaseClaim(ctx, workspaceID, id, integrationID, errorMsg, &retryAt)
+}
+
+func (r *EmailQueueRepository) releaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt *time.Time) error {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("failed to get database connection: %w", err)
 	}
 
-	if _, err := db.ExecContext(ctx, releaseClaimSQL, id, integrationID, errorMsg); err != nil {
+	if _, err := db.ExecContext(ctx, releaseClaimSQL, id, integrationID, errorMsg, retryAt); err != nil {
 		return fmt.Errorf("failed to release claimed email: %w", err)
 	}
 

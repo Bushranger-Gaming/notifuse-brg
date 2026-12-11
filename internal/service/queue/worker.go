@@ -1289,7 +1289,8 @@ func (w *EmailQueueWorker) checkSendTimeEligibility(workspace *domain.Workspace,
 // its message_history row, never retried and never counted against the provider. The lookup
 // fails closed: an address whose suppression cannot be read is not sent, but a read that merely
 // failed is retried with its attempt returned, because the database being down for a minute
-// must not spend the row's attempts.
+// must not spend the row's attempts. The retry is backed off (the queue's own retry delay), so a
+// database that is down is not asked again by every round of every worker for the same row.
 func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry) bool {
 	if w.suppressionRepo == nil {
 		return true
@@ -1304,8 +1305,10 @@ func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integ
 			"workspace_id": workspace.ID,
 			"error":        err.Error(),
 		}).Warn("Reading the email suppression failed; the email will be retried")
-		w.releaseClaim(workspace.ID, integration.ID, entry,
-			"claim released: reading the email suppression failed: "+err.Error())
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: reading the email suppression failed: "+err.Error(),
+			// The delay a failed send of this attempt gets: the row's attempts, this claim's included.
+			domain.CalculateNextRetryTime(entry.Attempts+1))
 		return false
 	}
 	w.settleNotEligible(workspace, entry, fmt.Sprintf("skipped: address suppressed (%s)", suppression.Cause))
@@ -1319,10 +1322,11 @@ func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integ
 // this the same way it is by any other not-sent email: the email node completed when the
 // row was enqueued, so nothing here owes the journey another step.
 func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry *domain.EmailQueueEntry, reason string) {
+	// The queue row and the message id name the email; the address is player data and is not
+	// logged (the reason, which says why, carries none either).
 	w.logger.WithFields(map[string]interface{}{
 		"entry_id":     entry.ID,
 		"message_id":   entry.MessageID,
-		"recipient":    entry.ContactEmail,
 		"source_type":  entry.SourceType,
 		"workspace_id": workspace.ID,
 		"reason":       reason,
@@ -1343,14 +1347,27 @@ func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry 
 // returned, while it is still the claim of integrationID. A row someone else has moved or
 // claimed since is left alone by the update itself.
 func (w *EmailQueueWorker) releaseClaim(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string) {
-	if err := w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason); err != nil {
-		// The row stays processing and is reclaimed after two minutes, as a send cut by a crash is
-		w.logger.WithFields(map[string]interface{}{
-			"entry_id":       entry.ID,
-			"integration_id": integrationID,
-			"error":          err.Error(),
-		}).Error("Failed to release a claimed email that was not sent")
+	w.logReleaseFailure(integrationID, entry,
+		w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason))
+}
+
+// releaseClaimUntil is releaseClaim for a row that should wait before it is read again: it is
+// due at retryAt, not at once.
+func (w *EmailQueueWorker) releaseClaimUntil(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string, retryAt time.Time) {
+	w.logReleaseFailure(integrationID, entry,
+		w.queueRepo.ReleaseClaimUntil(w.writeCtx, workspaceID, entry.ID, integrationID, reason, retryAt))
+}
+
+func (w *EmailQueueWorker) logReleaseFailure(integrationID string, entry *domain.EmailQueueEntry, err error) {
+	if err == nil {
+		return
 	}
+	// The row stays processing and is reclaimed after two minutes, as a send cut by a crash is
+	w.logger.WithFields(map[string]interface{}{
+		"entry_id":       entry.ID,
+		"integration_id": integrationID,
+		"error":          err.Error(),
+	}).Error("Failed to release a claimed email that was not sent")
 }
 
 // onceAnHour reports whether key was not seen in the last hour, and records that it is seen
