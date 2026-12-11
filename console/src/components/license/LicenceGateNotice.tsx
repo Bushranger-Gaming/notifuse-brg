@@ -53,7 +53,10 @@ export function LicenceGateNotice({
     rbac: t`Custom permissions require a Notifuse ${tier} licence.`,
     ses_tenant: t`SES tenant isolation requires a Notifuse ${tier} licence.`,
     sso: t`Single sign-on requires a Notifuse ${tier} licence.`,
-    audit_logs: t`Audit logs require a Notifuse ${tier} licence.`,
+    // One sentence and nothing after it: it says the feature is off, why, and that nothing is
+    // being kept. The page itself, the export and the retention setting stay available, and
+    // that needs no sentence of its own.
+    audit_logs: t`Audit logging is off: it needs the ${tier} licence. Nothing is being recorded.`,
     template_i18n: t`Template translations require a Notifuse ${tier} licence.`
   }
 
@@ -64,14 +67,14 @@ export function LicenceGateNotice({
     rbac: t`Every member keeps the access they have, and any member can still be given full access. Only a narrower grant needs a licence.`,
     ses_tenant: t`Sending through this integration is unaffected, and a tenant that already exists keeps being used. Switching isolation on needs a licence.`,
     sso: t`Everyone signs in with a login code in the meantime; nobody is locked out.`,
-    audit_logs: t`Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable.`,
+    audit_logs: '',
     template_i18n: t`Translations already saved keep being sent, and switching one off is always allowed. Adding or editing one needs a licence.`
   }
 
   return (
     <LicenceBlock
       title={titles[feature]}
-      description={stillWorks[feature]}
+      description={stillWorks[feature] || undefined}
       workspaceId={workspaceId}
       className={className}
     />

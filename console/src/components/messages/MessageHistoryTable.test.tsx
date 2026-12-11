@@ -252,3 +252,71 @@ describe('MessageHistoryTable sender and integration columns', () => {
     expect(screen.queryByText('Promo sender')).not.toBeInTheDocument()
   })
 })
+
+// A card too narrow to wrap every cell asks for one line per row (the dashboard's failed messages).
+// A row was five lines tall because of one provider error, and the card spilled out of the page.
+// The cell rules are in src/index.css and are measured in the browser; this pins what they hang off.
+describe('MessageHistoryTable singleLine', () => {
+  const renderSingleLine = (messages: MessageHistory[]) => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <ConfigProvider>
+          <App>
+            <MessageHistoryTable
+              messages={messages}
+              loading={false}
+              isLoadingMore={false}
+              onLoadMore={() => {}}
+              workspace={workspace}
+              singleLine
+            />
+          </App>
+        </ConfigProvider>
+      </QueryClientProvider>
+    )
+  }
+  const failedWith = (statusInfo: string): MessageHistory =>
+    ({
+      ...message('m1', { data: {} }),
+      failed_at: '2026-08-01T10:00:05Z',
+      status_info: statusInfo
+    }) as MessageHistory
+
+  it('carries the class that keeps its cells on one line, and only when asked', () => {
+    renderSingleLine([message('m1', { data: {} })])
+    expect(document.querySelector('.ant-table-wrapper')).toHaveClass('message-history-table')
+  })
+
+  it('leaves the cells to wrap, as they always did, when not asked', () => {
+    renderTable([message('m1', { data: {} })])
+    expect(document.querySelector('.ant-table-wrapper')).not.toHaveClass('message-history-table')
+    expect(document.querySelector('.whitespace-nowrap')).toBeNull()
+  })
+
+  it('keeps a long error on one line in a fixed-width column, code first, whole text in the page', () => {
+    const long = `550 5.1.1 ${'x'.repeat(120)}`
+    renderSingleLine([failedWith(long)])
+
+    const cell = screen.getByText(long)
+    expect(cell).toHaveClass('truncate', 'block', 'max-w-[240px]')
+    expect(cell.textContent!.startsWith('550 5.1.1')).toBe(true)
+  })
+
+  it('reveals the whole error on hover', async () => {
+    const long = `452 4.3.1 ${'x'.repeat(60)} buried-tail`
+    renderSingleLine([failedWith(long)])
+
+    fireEvent.mouseEnter(screen.getByText(long))
+
+    await waitFor(() => expect(screen.getAllByText(long).length).toBeGreaterThan(1))
+  })
+
+  it('does not let "Created At" wrap onto a second line', () => {
+    renderSingleLine([message('m1', { data: {} })])
+
+    const created = document.querySelector('.whitespace-nowrap') as HTMLElement
+    expect(created).not.toBeNull()
+    expect(created.closest('td.ant-table-cell')).not.toBeNull()
+  })
+})
