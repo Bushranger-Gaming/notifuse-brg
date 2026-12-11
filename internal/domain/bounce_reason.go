@@ -388,6 +388,31 @@ func (in BounceInput) StoredReason() string {
 	return TruncateUTF8(fmt.Sprintf("%s %s %s", in.Type, in.Subtype, in.Diagnostic), 255)
 }
 
+// BounceCountsTowardSuppression says whether one stored bounce counts toward the
+// consecutive-soft-bounce threshold that suppresses an address: only a bounce whose class
+// suppresses the contact does — a bad-address bounce, or a reason nobody recognises — while a
+// sender-side rejection (a blocklist, a DMARC refusal, a refused sender address) and a content
+// rejection never do, whatever their number, because they are not about the mailbox. Such a
+// bounce also breaks no streak: the count's "consecutive" stays "since the last successful
+// delivery", the only reset a player's address knows. The count reads this at count time from
+// the stored reason, through the one classifier home, so the ingest's ruling and the count's
+// cannot disagree.
+func BounceCountsTowardSuppression(reason string) bool {
+	_, behaviour := ClassifyBounceReason(reason)
+	return behaviour.Suppress
+}
+
+// BounceStoredReason is the reason text of a stored bounce event: the same construction the
+// message stores (BounceInput.StoredReason of the event's own fields), so the soft-bounce
+// count classifies at count time exactly the text the ingest classified.
+func (event *InboundWebhookEvent) BounceStoredReason() string {
+	return BounceInput{
+		Type:       event.BounceType,
+		Subtype:    event.BounceCategory,
+		Diagnostic: event.BounceDiagnostic,
+	}.StoredReason()
+}
+
 // BounceVerdict is everything the code learns from one bounce event.
 type BounceVerdict struct {
 	// Classification is how permanent the bounce is, from the provider's own fields.

@@ -515,6 +515,14 @@ func (r *inboundWebhookEventRepository) MarkDeliveryEventEffectsApplied(ctx cont
 // The ignored-subtype filter must stay in sync with the SoftIgnore branch of
 // ClassifyBounce.
 //
+// The query returns one row per bounce event rather than a per-address count: the
+// class a bounce belongs to lives in the classifier (domain.BounceCountsTowardSuppression,
+// reading the stored reason), not in SQL, so the filtering of sender-side and content
+// rejections — which never suppress a player, whatever their number — happens in Go.
+// A non-suppressing bounce neither counts nor breaks the streak: the "consecutive" of
+// the count stays "since the last successful delivery", the only reset a player's
+// address knows.
+//
 // $2 is the workspace's soft_bounce_rule.window_days: a positive value leaves out
 // bounces older than that many days, zero counts every bounce since the last delivery.
 const countConsecutiveSoftBouncesSQL = `
@@ -525,7 +533,7 @@ WITH last_delivery AS (
      AND delivered_at IS NOT NULL
    GROUP BY contact_email
 )
-SELECT e.recipient_email, COUNT(*)::int
+SELECT e.recipient_email, coalesce(e.bounce_type, ''), coalesce(e.bounce_category, ''), coalesce(e.bounce_diagnostic, '')
   FROM inbound_webhook_events e
   JOIN message_history mh ON mh.id = e.message_id AND mh.contact_email = e.recipient_email
   LEFT JOIN last_delivery d ON d.email = e.recipient_email
@@ -534,12 +542,12 @@ SELECT e.recipient_email, COUNT(*)::int
    AND lower(coalesce(e.bounce_category, '')) NOT IN
         ('messagetoolarge','contentrejected','attachmentrejected')
    AND e.timestamp > COALESCE(d.ts, 'epoch'::timestamptz)
-   AND ($2::int <= 0 OR e.timestamp > now() - make_interval(days => $2::int))
- GROUP BY e.recipient_email`
+   AND ($2::int <= 0 OR e.timestamp > now() - make_interval(days => $2::int))`
 
 // CountConsecutiveSoftBounces returns, per email, the number of countable soft
-// bounces recorded since that email's last successful delivery, and within the last
-// windowDays days when that is positive.
+// bounces that suppress the address — the classifier's suppressing classes only, never a
+// sender-side or content rejection — recorded since that email's last successful delivery,
+// and within the last windowDays days when that is positive.
 func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string, windowDays int) (map[string]int, error) {
 	// codecov:ignore:start
 	ctx, span := tracing.StartServiceSpan(ctx, "InboundWebhookEventRepository", "CountConsecutiveSoftBounces")
@@ -571,15 +579,21 @@ func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var email string
-		var count int
-		if err := rows.Scan(&email, &count); err != nil {
+		var email, bounceType, bounceCategory, bounceDiagnostic string
+		if err := rows.Scan(&email, &bounceType, &bounceCategory, &bounceDiagnostic); err != nil {
 			// codecov:ignore:start
 			tracing.MarkSpanError(ctx, err)
 			// codecov:ignore:end
 			return nil, fmt.Errorf("failed to scan soft-bounce count row: %w", err)
 		}
-		result[email] = count
+		reason := (&domain.InboundWebhookEvent{
+			BounceType:       bounceType,
+			BounceCategory:   bounceCategory,
+			BounceDiagnostic: bounceDiagnostic,
+		}).BounceStoredReason()
+		if domain.BounceCountsTowardSuppression(reason) {
+			result[email]++
+		}
 	}
 
 	if err := rows.Err(); err != nil {

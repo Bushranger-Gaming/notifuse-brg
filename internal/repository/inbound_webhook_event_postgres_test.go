@@ -615,8 +615,12 @@ func TestCountConsecutiveSoftBounces_NoPriorDelivery(t *testing.T) {
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"}).
-		AddRow("a@example.com", 3)
+	// Three stored bounces whose reasons all classify as suppressing; the count is
+	// summed in Go, one row per bounce event.
+	rows := sqlmock.NewRows([]string{"recipient_email", "bounce_type", "bounce_category", "bounce_diagnostic"}).
+		AddRow("a@example.com", "Transient", "General", "421 temporary").
+		AddRow("a@example.com", "Transient", "General", "421 temporary").
+		AddRow("a@example.com", "Transient", "General", "421 temporary")
 
 	// No prior delivery row exists in message_history → LEFT JOIN yields NULL ts
 	// → window is the full event history (timestamp > epoch).
@@ -647,8 +651,9 @@ func TestCountConsecutiveSoftBounces_WithDelivery(t *testing.T) {
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
 	// Single call, returns only the bounces recorded after the last delivery.
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"}).
-		AddRow("a@example.com", 2)
+	rows := sqlmock.NewRows([]string{"recipient_email", "bounce_type", "bounce_category", "bounce_diagnostic"}).
+		AddRow("a@example.com", "Transient", "General", "421 temporary").
+		AddRow("a@example.com", "Transient", "General", "421 temporary")
 
 	mock.ExpectQuery(`WITH last_delivery .* e\.timestamp > COALESCE\(d\.ts, 'epoch'::timestamptz\)`).
 		WillReturnRows(rows)
@@ -676,10 +681,12 @@ func TestCountConsecutiveSoftBounces_BatchEmails(t *testing.T) {
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
-	// One round-trip; one row per email. "c" never bounced so it isn't in the result.
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"}).
-		AddRow("a@example.com", 1).
-		AddRow("b@example.com", 5)
+	// One round-trip; one row per bounce event. "c" never bounced so it isn't in the result.
+	rows := sqlmock.NewRows([]string{"recipient_email", "bounce_type", "bounce_category", "bounce_diagnostic"}).
+		AddRow("a@example.com", "Transient", "General", "421 temporary")
+	for i := 0; i < 5; i++ {
+		rows.AddRow("b@example.com", "Transient", "General", "421 temporary")
+	}
 
 	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
 
@@ -711,7 +718,7 @@ func TestCountConsecutiveSoftBounces_ExcludesIgnoredSubtypes(t *testing.T) {
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"})
+	rows := sqlmock.NewRows([]string{"recipient_email", "bounce_type", "bounce_category", "bounce_diagnostic"})
 
 	mock.ExpectQuery(`lower\(coalesce\(e\.bounce_category, ''\)\) NOT IN\s*\('messagetoolarge','contentrejected','attachmentrejected'\)`).
 		WillReturnRows(rows)
@@ -738,11 +745,53 @@ func TestCountConsecutiveSoftBounces_OnlyCountsBouncesOfEmailsSentToTheAddress(t
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-123").Return(db, nil)
 
 	mock.ExpectQuery(`FROM inbound_webhook_events e\s+JOIN message_history mh ON mh\.id = e\.message_id AND mh\.contact_email = e\.recipient_email\s+LEFT JOIN last_delivery d`).
-		WillReturnRows(sqlmock.NewRows([]string{"recipient_email", "count"}))
+		WillReturnRows(sqlmock.NewRows([]string{"recipient_email", "bounce_type", "bounce_category", "bounce_diagnostic"}))
 
 	got, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", []string{"a@example.com"}, 0)
 	require.NoError(t, err)
 	assert.Empty(t, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestCountConsecutiveSoftBounces_CountsOnlySuppressingBounces pins the Go-side half of the
+// count: of the bounce events the query returns, only those whose stored reason classifies as
+// suppressing are counted — a sender-side rejection and a content rejection never are, whatever
+// their number — so a valid address cannot be pushed over the threshold by rejections that are
+// not about its mailbox.
+func TestCountConsecutiveSoftBounces_CountsOnlySuppressingBounces(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	workspaceID := "ws-123"
+	emails := []string{"a@example.com"}
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+
+	rows := sqlmock.NewRows([]string{"recipient_email", "bounce_type", "bounce_category", "bounce_diagnostic"}).
+		// Three content rejections: the filter judged the mail, not the mailbox.
+		AddRow("a@example.com", "hardbounce", "gmail", "550 5.7.1 This message was blocked because its content is likely unsolicited mail").
+		AddRow("a@example.com", "hardbounce", "gmail", "550 5.7.1 This message was blocked because its content is likely unsolicited mail").
+		AddRow("a@example.com", "hardbounce", "gmail", "550 5.7.1 This message was blocked because its content is likely unsolicited mail").
+		// Two sender-side rejections: the recipient refused the sender.
+		AddRow("a@example.com", "hardbounce", "smtp", "554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example").
+		AddRow("a@example.com", "hardbounce", "bird", "550 5.7.26 Unauthenticated email from domain example.com. This message does not pass our DMARC requirements").
+		// Two genuine soft bounces of the address itself.
+		AddRow("a@example.com", "Transient", "General", "421 temporary").
+		AddRow("a@example.com", "Transient", "General", "421 temporary")
+
+	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
+
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"a@example.com": 2}, got, "only the two soft bounces of the address count")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

@@ -541,3 +541,45 @@ func TestThereIsOneBounceClassifierHome(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, strays, "a bounce classifier outside internal/domain/bounce_*.go is a second home of the signatures")
 }
+
+// TestBounceCountsTowardSuppression pins the soft-bounce count's gate: a stored bounce counts
+// toward the consecutive-soft-bounce suppression threshold only when its class suppresses the
+// contact — a sender-side rejection (blocklist, DMARC, refused sender address) and a content
+// rejection never do, whatever their number, because they are not about the mailbox.
+func TestBounceCountsTowardSuppression(t *testing.T) {
+	counts := []struct {
+		reason string
+		want   bool
+	}{
+		// Recipient-side and unrecognised reasons count: the address is what they judge.
+		{"bounce general 550 5.1.1 user unknown", true},
+		{"bounce general 554 5.2.2 mailbox full", true},
+		{"hardbounce ses 550 550 5.1.1 recipient address rejected", true},
+		{"Transient General 421 temporary", true},
+		{"hardbounce unione 550 err_user_unknown user does not exist", true},
+		{"softbounce smtp 451 temporary local problem", true},
+		{"", true},
+		// Sender-side rejections never count: they follow the sender.
+		{"hardbounce bird 550 5.7.26 Unauthenticated email from domain example.com. This message does not pass our DMARC requirements", false},
+		{"hardbounce smtp 554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example", false},
+		{"hardbounce bird 550 4.1.8 <promo@sender.example>: sender rejected, domain of sender address does not resolve", false},
+		{"hardbounce bird 550 5.7.606 Access denied, banned sending IP", false},
+		// Nor does a content rejection: the mail was judged, not the mailbox.
+		{"hardbounce gmail 550 5.7.1 This message was blocked because its content is likely unsolicited mail", false},
+		{"hardbounce unione 550 err_spam_rejected rejected by spam filter", false},
+		// A deferral carrier has no behaviour of its own and counts no more than it suppresses.
+		{"err_will_retry provider will try again", false},
+	}
+	for _, tt := range counts {
+		assert.Equal(t, tt.want, BounceCountsTowardSuppression(tt.reason), tt.reason)
+	}
+}
+
+// TestBounceStoredReason_MatchesTheMessage pins the event's reason text to the one the
+// message stores: the count classifies exactly the text the ingest classified.
+func TestBounceStoredReason_MatchesTheMessage(t *testing.T) {
+	event := &InboundWebhookEvent{BounceType: "hardbounce", BounceCategory: "general", BounceDiagnostic: "550 5.1.1 user unknown"}
+	want := BounceInput{Type: "hardbounce", Subtype: "general", Diagnostic: "550 5.1.1 user unknown"}.StoredReason()
+	assert.Equal(t, want, event.BounceStoredReason())
+	assert.Equal(t, "hardbounce general 550 5.1.1 user unknown", event.BounceStoredReason())
+}
