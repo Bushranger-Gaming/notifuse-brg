@@ -2555,8 +2555,9 @@ func TestMessageHistoryRepository_ListMessages_CursorSubSecondPrecision(t *testi
 		second.Format(time.RFC3339Nano), cursorTime.Format(time.RFC3339Nano))
 }
 
-// BeginResend marks a message whose last recorded attempt failed as being sent again, and only
-// such a message; the statement says so, and the answer says whether it found one.
+// BeginResend marks a message that has been tried before as being sent again: dated at the moment
+// given, with a failure cleared; a message with no row matches nothing, and the answer says whether
+// a row was there.
 func TestMessageHistoryRepository_BeginResend(t *testing.T) {
 	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
 	defer cleanup()
@@ -2565,9 +2566,9 @@ func TestMessageHistoryRepository_BeginResend(t *testing.T) {
 	workspaceID := "workspace-123"
 	at := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
 
-	t.Run("a message that says failed is marked as sent, dated at the moment given", func(t *testing.T) {
+	t.Run("a message tried before is marked as sent, dated at the moment given, its failure cleared", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
-		mock.ExpectExec(`UPDATE message_history\s+SET sent_at = \$2, failed_at = NULL, status_info = NULL, updated_at = \$2\s+WHERE id = \$1 AND failed_at IS NOT NULL`).
+		mock.ExpectExec(`UPDATE message_history\s+SET sent_at = \$2,\s+status_info = CASE WHEN failed_at IS NOT NULL THEN NULL ELSE status_info END,\s+failed_at = NULL,\s+updated_at = \$2\s+WHERE id = \$1\s*$`).
 			WithArgs("msg-1", at).WillReturnResult(sqlmock.NewResult(0, 1))
 
 		resent, err := repo.BeginResend(ctx, workspaceID, "msg-1", at)
@@ -2576,7 +2577,7 @@ func TestMessageHistoryRepository_BeginResend(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("a message with no failed row is left alone, and the answer says so", func(t *testing.T) {
+	t.Run("a message with no row matches nothing, and the answer says so", func(t *testing.T) {
 		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 		mock.ExpectExec(`UPDATE message_history`).WithArgs("msg-first", at).WillReturnResult(sqlmock.NewResult(0, 0))
 

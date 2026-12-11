@@ -15,10 +15,11 @@ import (
 )
 
 // TestMessageHistoryBeginResend pins, against PostgreSQL, the write the worker makes just before
-// it sends a message again: it marks a message whose last attempt failed as sent, now, and does
-// nothing to any other. The worker makes it before every provider call (it is how a message that
-// failed before is told from one sent for the first time), so the statement for a message with no
-// failed row is the common case, and its cost is logged.
+// it sends a message again: it marks a message that has been tried before as sent, now (the attempt
+// before can have left the row saying failed, or sent when its correction could not be written), and
+// touches nothing of a message that has no row. The worker makes it before every provider call (it
+// is how a message tried before is told from one sent for the first time), so the statement for a
+// message with no row is the common case, and its cost is logged.
 func TestMessageHistoryBeginResend(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
@@ -74,15 +75,31 @@ func TestMessageHistoryBeginResend(t *testing.T) {
 		assert.WithinDuration(t, deliveredAt, *kept, time.Millisecond)
 	})
 
-	t.Run("a message that does not say failed, or has no row, is left alone", func(t *testing.T) {
+	t.Run("a row that says sent is dated at the new attempt, and a bounce's text is kept", func(t *testing.T) {
+		// What an earlier attempt leaves when its refusal could not be written over its mark
 		sent := "begin-" + testutil.GenerateRandomString(8)
 		write(sent, longAgo, "")
 		resent, err := repo.BeginResend(ctx, workspace.ID, sent, now)
 		require.NoError(t, err)
-		assert.False(t, resent)
-		assert.WithinDuration(t, longAgo, readHistoryState(t, db, sent).SentAt, time.Millisecond)
+		assert.True(t, resent, "the row is there, whatever it says")
+		got := readHistoryState(t, db, sent)
+		assert.Nil(t, got.FailedAt)
+		assert.WithinDuration(t, now, got.SentAt, time.Millisecond, "the next attempt dates it again")
 
-		resent, err = repo.BeginResend(ctx, workspace.ID, "begin-no-such-message", now)
+		// A message that bounced keeps what the bounce said
+		bounced := "begin-" + testutil.GenerateRandomString(8)
+		write(bounced, longAgo, "")
+		_, err = db.Exec(`UPDATE message_history SET bounced_at = $2, status_info = '550 mailbox gone' WHERE id = $1`, bounced, longAgo)
+		require.NoError(t, err)
+		_, err = repo.BeginResend(ctx, workspace.ID, bounced, now)
+		require.NoError(t, err)
+		kept := readHistoryState(t, db, bounced)
+		require.NotNil(t, kept.StatusInfo)
+		assert.Equal(t, "550 mailbox gone", *kept.StatusInfo)
+	})
+
+	t.Run("a message with no row matches nothing, and none is made", func(t *testing.T) {
+		resent, err := repo.BeginResend(ctx, workspace.ID, "begin-no-such-message", now)
 		require.NoError(t, err)
 		assert.False(t, resent)
 		assert.False(t, readHistoryState(t, db, "begin-no-such-message").Found, "no row is made for a message that has none")

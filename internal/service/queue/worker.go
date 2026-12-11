@@ -184,20 +184,17 @@ func entrySenderDomain(provider *domain.EmailProvider, entry *domain.EmailQueueE
 }
 
 // HistoryResender is the one thing the worker asks of message history before it sends a row
-// again, beyond writing its outcome: that a message whose last recorded attempt failed be marked
-// as being sent now. domain.MessageHistoryRepository has it.
+// again, beyond writing its outcome: that a message that has been tried before be marked as being
+// sent now (dated, its failure cleared). domain.MessageHistoryRepository has it.
 type HistoryResender interface {
 	BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time) (bool, error)
 }
 
 // movedAsideGiveUpAfter is how many times a row is moved out of the queue's window, because its
 // history cannot be written, before it is given up on: with the queue's retry delay doubling
-// each time it is about an hour of trying.
+// each time it is about an hour of trying. The count is on the row (payload.moved_aside), so a
+// restart does not start it over.
 const movedAsideGiveUpAfter = 7
-
-// movedAsideRememberLimit bounds what the worker remembers of the rows it moved aside; a map that
-// grows past it is dropped, which only starts those rows' delays over.
-const movedAsideRememberLimit = 4096
 
 // EmailSentCallback is called when an email is successfully sent
 type EmailSentCallback func(workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, messageID string)
@@ -273,13 +270,6 @@ type EmailQueueWorker struct {
 	refusalLogged map[string]time.Time
 	now           func() time.Time
 
-	// movedAside counts, for each row put back in the queue because it could not be sent or
-	// settled for a reason that is not the provider's or a throttle's, how many times it has
-	// been: the delay before it is tried again doubles with each, it is given up on after
-	// movedAsideGiveUpAfter, and it is logged the first time only.
-	movedAsideMu sync.Mutex
-	movedAside   map[string]int
-
 	// Control. Stop cancels ctx: no new round, token or claim. A send already claimed
 	// runs on contexts the stop does not cancel. sendCtx carries what leads up to the
 	// email leaving and is cancelled only once the shutdown grace runs out; writeCtx
@@ -346,7 +336,6 @@ func NewEmailQueueWorker(
 		lastOrphanCheck: make(map[string]time.Time),
 		reboundLogged:   make(map[string]time.Time),
 		refusalLogged:   make(map[string]time.Time),
-		movedAside:      make(map[string]int),
 		now:             time.Now,
 		rateLimiter:     NewIntegrationRateLimiter(),
 		destThrottle:    NewDestinationThrottle(),
@@ -1032,6 +1021,10 @@ func (w *EmailQueueWorker) processEntry(workspace *domain.Workspace, integration
 func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64, place DestinationSlot) *emailerror.ClassifiedError {
 	reachedProvider := false
 	claimed := false
+	// marked says the message's history row was written as sent before the provider was called
+	// (a message sent again, or the stop-on-reply row of a Mailgun automation email): if the
+	// send then fails, the row must be corrected, or it reads sent for an email that was not.
+	marked := false
 	// A send that panics must not take the worker down with it, nor leave its row at the head of
 	// the window to panic the worker again each time it is fetched. Registered first, so it runs
 	// after the other defers have given back the throttle place and the probe.
@@ -1214,15 +1207,6 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		return nil
 	}
 
-	// Stop-on-reply: persist the matchable message_history row (carrying smtp_message_id)
-	// BEFORE the email physically leaves the provider, so a fast inbound reply (e.g. an
-	// auto-responder) can always resolve via GetBySMTPMessageID even if it arrives in the
-	// window before the post-send upsert. The post-send upsert below preserves the value
-	// (ON CONFLICT COALESCE). Only matters for automation sends where we set the Message-ID.
-	if entry.SourceType == domain.EmailQueueSourceAutomation && domain.ProviderSetsOwnMessageID(entry.ProviderKind) {
-		w.upsertMessageHistory(w.sendCtx, workspace.ID, workspace.Settings.SecretKey, entry, "", nil)
-	}
-
 	// Send the email. The place in the destination window is dated from here, not from when
 	// it was taken: everything above waits on the database, and a window that counted from
 	// the earlier time would let the next email to the group follow this one too soon. The
@@ -1237,18 +1221,36 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		return nil
 	}
 
-	// A message that failed before and is sent again (the queue retried it, or a campaign's retry
-	// revived the row with the same message id) has a history row that says failed. It is marked
-	// as sent now, right before the provider is called: the failure is cleared and the row is
-	// dated at this send, which is what a delay after the email counts from and what a delivery
-	// event is matched to the message by. The write needs the row's lock, and a lock somebody
-	// else holds would make it wait for ever and, with it, the place this email holds; so it
-	// waits for HistoryWriteTimeout at most, and a row that cannot be written is put back in the
-	// queue, out of the window, with nothing sent (the throttle place goes back through the
-	// defer above, as for any row that does not reach the provider).
+	// A message that has been tried before and is sent again (the queue retried it, or a
+	// campaign's retry revived the row with the same message id) has a history row, which says
+	// failed or, when the attempt before this one could not correct it, sent. It is marked as
+	// sent now, right before the provider is called: the failure is cleared and the row is dated
+	// at this send, which is what a delay after the email counts from and what a delivery event
+	// is matched to the message by. The write needs the row's lock, and a lock somebody else
+	// holds would make it wait for ever and, with it, the place this email holds; so it waits for
+	// HistoryWriteTimeout at most, and a row that cannot be written is put back in the queue, out
+	// of the window, with nothing sent (the throttle place goes back through the defer above, as
+	// for any row that does not reach the provider).
 	resent, ok := w.recordResend(workspace, integration, entry)
 	if !ok {
 		return nil
+	}
+	marked = resent
+
+	// Stop-on-reply: persist the matchable message_history row (carrying smtp_message_id)
+	// BEFORE the email physically leaves the provider, so a fast inbound reply (e.g. an
+	// auto-responder) can always resolve via GetBySMTPMessageID even if it arrives in the
+	// window before the post-send upsert. The post-send upsert below preserves the value
+	// (ON CONFLICT COALESCE). Only matters for automation sends where we set the Message-ID.
+	//
+	// After the throttle handoff and the mark above, immediately before the provider call, and
+	// not earlier: this write says sent (and, over a failed row, clears the failure and dates the
+	// message), so it must not run for a send that is then cancelled or refused before the
+	// provider is reached, and the date it leaves is the moment of the send.
+	if entry.SourceType == domain.EmailQueueSourceAutomation && domain.ProviderSetsOwnMessageID(entry.ProviderKind) {
+		if w.upsertMessageHistory(w.sendCtx, workspace.ID, workspace.Settings.SecretKey, entry, "", nil) == nil {
+			marked = true
+		}
 	}
 
 	reachedProvider = true
@@ -1301,7 +1303,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 					// gives a token.
 					w.circuitBreaker.CancelProbe(integration.ID, ticket)
 				}
-				w.releaseThrottled(workspace, entry, err, resent)
+				w.releaseThrottled(workspace, integration, entry, err, marked)
 				return nil
 			}
 		}
@@ -1324,7 +1326,7 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 			classifiedErr = &held
 		}
 
-		w.handleError(workspace, entry, err, classifiedErr)
+		w.settleFailure(workspace, integration, entry, err, classifiedErr, marked)
 		if opened {
 			return classifiedErr
 		}
@@ -1343,7 +1345,6 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 		}).Error("Failed to mark email as sent")
 		return nil
 	}
-	w.forgetMovedAside(entry.ID)
 
 	// Upsert message history (success - clears any previous failure). capturedMessageID
 	// carries the SES-returned Message-ID for the reply-matching row (empty for others).
@@ -1633,12 +1634,17 @@ func (w *EmailQueueWorker) warnSenderRefusedOnce(workspaceID, integrationID, sen
 
 // releaseThrottled gives back a row whose send the provider refused for its pace. The
 // row keeps its attempt and is sent again at the lower pace. Message history is written
-// only over a row that would otherwise read as sent, the one the pre-send upsert left or
-// the failed one recordResend marked as being sent again: writing a first row would fire
-// the email.sent webhook and timeline entries for an email not sent yet.
-func (w *EmailQueueWorker) releaseThrottled(workspace *domain.Workspace, entry *domain.EmailQueueEntry, sendErr error, resent bool) {
-	if resent || (entry.SourceType == domain.EmailQueueSourceAutomation && domain.ProviderSetsOwnMessageID(entry.ProviderKind)) {
-		w.upsertMessageHistory(w.writeCtx, workspace.ID, workspace.Settings.SecretKey, entry, "", sendErr)
+// only over a row that would otherwise read as sent (marked: the one the pre-send upsert left,
+// or the failed one recordResend marked as being sent again): writing a first row would fire
+// the email.sent webhook and timeline entries for an email not sent yet. When that correction
+// cannot be written the row is not given back as it is, because it would be tried again with a
+// history row that says sent: it is moved aside instead, and its next attempt marks it again.
+func (w *EmailQueueWorker) releaseThrottled(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, sendErr error, marked bool) {
+	if marked {
+		if err := w.upsertMessageHistory(w.writeCtx, workspace.ID, workspace.Settings.SecretKey, entry, "", sendErr); err != nil {
+			w.moveAside(workspace, integration, entry, "message history could not record the refused attempt: "+shortError(err))
+			return
+		}
 	}
 
 	if err := w.queueRepo.ReleaseThrottled(w.writeCtx, workspace.ID, entry.ID, sendErr.Error()); err != nil {
@@ -1661,8 +1667,18 @@ func (w *EmailQueueWorker) releaseThrottled(workspace *domain.Workspace, entry *
 // handleError handles a send error, scheduling retry or deleting permanently failed entries
 // classifiedErr may be nil for internal errors (e.g., integration not found)
 func (w *EmailQueueWorker) handleError(workspace *domain.Workspace, entry *domain.EmailQueueEntry, sendErr error, classifiedErr *emailerror.ClassifiedError) {
+	w.settleFailure(workspace, nil, entry, sendErr, classifiedErr, false)
+}
+
+// settleFailure is handleError for a send that reached the point where its history row may
+// already say sent (marked: see processReservedEntry). The failure is written to the history
+// row before the queue row is settled; when marked and that write cannot be made, the queue row
+// is neither retried nor given up on: the history row would read sent for an email that was
+// refused, and the next attempt, which marks it again, would be the only thing left to correct
+// it. The row is moved aside instead (see moveAside), which returns the attempt. integration is
+// needed only then.
+func (w *EmailQueueWorker) settleFailure(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, sendErr error, classifiedErr *emailerror.ClassifiedError, marked bool) {
 	entry.Attempts++ // Increment since MarkAsProcessing already did this
-	w.forgetMovedAside(entry.ID)
 
 	// Determine if this is a permanent failure (non-retryable recipient error or max attempts)
 	isPermanent := entry.Attempts >= entry.MaxAttempts
@@ -1685,7 +1701,10 @@ func (w *EmailQueueWorker) handleError(workspace *domain.Workspace, entry *domai
 	w.logger.WithFields(logFields).Warn("Failed to send email")
 
 	// Upsert message history with failure info (no captured Message-ID on a failed send).
-	w.upsertMessageHistory(w.writeCtx, workspace.ID, workspace.Settings.SecretKey, entry, "", sendErr)
+	if err := w.upsertMessageHistory(w.writeCtx, workspace.ID, workspace.Settings.SecretKey, entry, "", sendErr); err != nil && marked && integration != nil {
+		w.moveAside(workspace, integration, entry, "message history could not record the failed attempt: "+shortError(err))
+		return
+	}
 
 	if isPermanent {
 		// The entry is kept, not deleted. Deleting it was what made the recipient
@@ -1738,7 +1757,7 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 	entry *domain.EmailQueueEntry,
 	capturedMessageID string,
 	sendErr error,
-) {
+) error {
 	now := time.Now().UTC()
 
 	message := &domain.MessageHistory{
@@ -1819,12 +1838,14 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 			"message_id": entry.MessageID,
 			"error":      err.Error(),
 		}).Warn("Failed to upsert message history")
+		return err
 	}
+	return nil
 }
 
-// recordResend marks the history row of a message that failed before as being sent now, right
-// before the provider is called. It reports whether the row was marked (resent), and whether
-// the send may go on (ok). It does nothing for a message with no failed row (a first send), and
+// recordResend marks the history row of a message that has been tried before as being sent now,
+// right before the provider is called. It reports whether there was a row to mark (resent), and
+// whether the send may go on (ok). It does nothing for a message with no row (a first send), and
 // without a resender wired. A write that fails, or waits for HistoryWriteTimeout on a lock
 // somebody else holds, puts the row back in the queue (see moveAside) and nothing is sent: an
 // email is not sent whose history cannot be recorded.
@@ -1852,18 +1873,14 @@ func (w *EmailQueueWorker) recordResend(workspace *domain.Workspace, integration
 // neither the provider's nor a throttle's (its history cannot be written, its send panicked),
 // back in the queue with its attempt returned and due later: the fetch passes it by, and the rows
 // behind it are sent. The delay is the queue's retry delay, doubled each time the row is moved
-// aside, and a row moved aside movedAsideGiveUpAfter times is given up on with the reason, like
-// any other row the queue stops trying, so a campaign that waits for it can finish and a retry can
-// revive it. Said once, the first time, with no address; the row, its message and its integration
-// name it.
+// aside. How many times it has been is on the row (payload.moved_aside, written by the queue's
+// MoveAside in the same statement), so a restart of the worker does not start the count, or the
+// delay, over, and a row moved aside movedAsideGiveUpAfter times is given up on with the reason,
+// like any other row the queue stops trying, so a campaign that waits for it can finish and a
+// retry (which starts the count again) can revive it. Said once, the first time, with no
+// address; the row, its message and its integration name it.
 func (w *EmailQueueWorker) moveAside(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, reason string) {
-	w.movedAsideMu.Lock()
-	if len(w.movedAside) >= movedAsideRememberLimit {
-		w.movedAside = make(map[string]int)
-	}
-	w.movedAside[entry.ID]++
-	times := w.movedAside[entry.ID]
-	w.movedAsideMu.Unlock()
+	times := entry.Payload.MovedAside + 1
 
 	fields := map[string]interface{}{
 		"entry_id":       entry.ID,
@@ -1876,7 +1893,6 @@ func (w *EmailQueueWorker) moveAside(workspace *domain.Workspace, integration *d
 	}
 
 	if times >= movedAsideGiveUpAfter {
-		w.forgetMovedAside(entry.ID)
 		failure := fmt.Sprintf("given up after %d tries: %s", times, reason)
 		w.logger.WithFields(fields).Warn("Giving up on a queued email that could not be sent or settled: " + failure)
 		if err := w.queueRepo.MarkAsPermanentlyFailed(w.writeCtx, workspace.ID, entry.ID, failure); err != nil {
@@ -1898,14 +1914,8 @@ func (w *EmailQueueWorker) moveAside(workspace *domain.Workspace, integration *d
 	} else {
 		w.logger.WithFields(fields).Debug("A queued email that could not be sent or settled is put back again")
 	}
-	w.releaseClaimUntil(workspace.ID, integration.ID, entry, "claim released: "+reason, retryAt)
-}
-
-// forgetMovedAside drops what the worker remembers of a row once it is settled.
-func (w *EmailQueueWorker) forgetMovedAside(entryID string) {
-	w.movedAsideMu.Lock()
-	delete(w.movedAside, entryID)
-	w.movedAsideMu.Unlock()
+	w.logReleaseFailure(integration.ID, entry,
+		w.queueRepo.MoveAside(w.writeCtx, workspace.ID, entry.ID, integration.ID, "claim released: "+reason, retryAt, times))
 }
 
 // settlePanicked deals with a send that panicked, after it was recovered. A row that was claimed
@@ -1932,6 +1942,8 @@ func (w *EmailQueueWorker) settlePanicked(workspace *domain.Workspace, integrati
 		w.moveAside(workspace, integration, entry, shortError(cause))
 		return
 	}
+	// Not marked, whatever the history row says: the email may have gone out, and a row moved
+	// aside after that would be sent a second time.
 	w.handleError(workspace, entry, cause, &emailerror.ClassifiedError{
 		Original:  cause,
 		Type:      emailerror.ErrorTypeUnknown,

@@ -589,6 +589,36 @@ const releaseClaimSQL = `
 		WHERE id = $1 AND status = 'processing' AND integration_id = $2
 	`
 
+// moveAsideSQL is releaseClaimSQL for a row the worker could neither send nor settle: it also
+// writes how many times the row has been moved aside into its payload ($5), which is where the
+// count lives, so it needs no column and survives a restart. A revived row starts again at
+// zero (resetTerminallyFailedBySourceSQL drops the key).
+const moveAsideSQL = `
+		UPDATE email_queue
+		SET status = 'pending',
+		    attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0)),
+		    next_retry_at = $4::timestamptz,
+		    last_error = $3,
+		    payload = jsonb_set(payload, '{moved_aside}', to_jsonb($5::int)),
+		    updated_at = NOW()
+		WHERE id = $1 AND status = 'processing' AND integration_id = $2
+	`
+
+// MoveAside gives back a claimed row that could be neither sent nor settled, due again at retryAt,
+// and records how many times it has been moved aside. See moveAsideSQL.
+func (r *EmailQueueRepository) MoveAside(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt time.Time, times int) error {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	if _, err := db.ExecContext(ctx, moveAsideSQL, id, integrationID, errorMsg, retryAt.UTC(), times); err != nil {
+		return fmt.Errorf("failed to move the email aside: %w", err)
+	}
+
+	return nil
+}
+
 // ReleaseClaim gives back a claimed row that will not be sent, due again at once. See releaseClaimSQL.
 func (r *EmailQueueRepository) ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error {
 	return r.releaseClaim(ctx, workspaceID, id, integrationID, errorMsg, nil)
@@ -770,12 +800,13 @@ const resetTerminallyFailedBySourceSQL = `
 		    processed_at = NULL,
 		    integration_id = r.target_integration_id,
 		    provider_kind = CASE WHEN r.target_provider_kind <> '' THEN r.target_provider_kind ELSE q.provider_kind END,
-		    payload = (CASE WHEN r.target_rate_limit_per_minute > 0
-		                    THEN jsonb_set(q.payload, '{rate_limit_per_minute}', to_jsonb(r.target_rate_limit_per_minute))
-		                    ELSE q.payload END)
+		    payload = ((CASE WHEN r.target_rate_limit_per_minute > 0
+		                     THEN jsonb_set(q.payload, '{rate_limit_per_minute}', to_jsonb(r.target_rate_limit_per_minute))
+		                     ELSE q.payload END)
 		        || CASE WHEN r.target_sender_id <> '' THEN jsonb_build_object('resolved_sender_id', r.target_sender_id) ELSE '{}'::jsonb END
 		        || CASE WHEN r.target_sender_id <> '' AND COALESCE(q.payload->>'sender_id', '') <> ''
-		                THEN jsonb_build_object('sender_id', r.target_sender_id) ELSE '{}'::jsonb END,
+		                THEN jsonb_build_object('sender_id', r.target_sender_id) ELSE '{}'::jsonb END)
+		        - 'moved_aside',
 		    updated_at = NOW()
 		FROM jsonb_to_recordset($3::jsonb) AS r(
 		    integration_id text, resolved_sender_id text, sender_id text,

@@ -326,13 +326,17 @@ func (r *MessageHistoryRepository) Upsert(ctx context.Context, workspaceID strin
 	return nil
 }
 
-// BeginResend records that a message whose last recorded attempt failed is being sent again, just
-// before the provider is called: the failure is cleared and sent_at is the moment given. It only
-// touches a row that says failed, so it changes nothing for a message sent for the first time,
-// and it reports whether it found one. It is the write that tells the worker whether the row can
-// be written at all: a row that another transaction holds makes the update wait for its lock, and
-// the context's deadline ends the wait with an error, which is how the worker learns, before
-// anything is sent, that the message cannot be recorded now.
+// BeginResend records, just before the provider is called, that a message that has been tried
+// before is being sent again: sent_at is the moment given, and a failure the row recorded is
+// cleared (with its text). It touches the row of any earlier attempt, failed or not, because
+// the attempt it follows can have left the row saying sent: a send that was marked as sent
+// before the provider refused it, whose correction could not be written, or one cut by a
+// shutdown. The next attempt must date and mark the row again, and a message with no row (a
+// first send) matches nothing; the answer says whether a row was there. It is the write that
+// tells the worker whether the row can be written at all: a row that another transaction holds
+// makes the update wait for its lock, and the context's deadline ends the wait with an error,
+// which is how the worker learns, before anything is sent, that the message cannot be recorded
+// now.
 func (r *MessageHistoryRepository) BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time) (bool, error) {
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
@@ -341,8 +345,11 @@ func (r *MessageHistoryRepository) BeginResend(ctx context.Context, workspaceID 
 
 	result, err := workspaceDB.ExecContext(ctx, `
 		UPDATE message_history
-		SET sent_at = $2, failed_at = NULL, status_info = NULL, updated_at = $2
-		WHERE id = $1 AND failed_at IS NOT NULL
+		SET sent_at = $2,
+		    status_info = CASE WHEN failed_at IS NOT NULL THEN NULL ELSE status_info END,
+		    failed_at = NULL,
+		    updated_at = $2
+		WHERE id = $1
 	`, messageID, at)
 	if err != nil {
 		return false, fmt.Errorf("failed to record the message as sent again: %w", err)

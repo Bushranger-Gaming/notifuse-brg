@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,6 +46,46 @@ import (
 type refusingSMTP struct {
 	listener net.Listener
 	auths    atomic.Int64
+
+	mu sync.Mutex
+	// mode is how the relay refuses: refuseLogin (the default) answers the AUTH with a 535;
+	// refusePace accepts the login and answers MAIL FROM with a 421 that asks the sender to slow down.
+	mode string
+	// beforeRefusal, when set, runs once, just before the relay gives its answer: a test uses it to
+	// do something to the database at the moment the provider is mid-call.
+	beforeRefusal func()
+}
+
+const (
+	refuseLogin = "login"
+	refusePace  = "pace"
+)
+
+func (s *refusingSMTP) setMode(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode = mode
+}
+
+func (s *refusingSMTP) onceBeforeRefusal(hook func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.beforeRefusal = hook
+}
+
+// refuse runs the hook that is waiting, once, and says how the relay refuses now.
+func (s *refusingSMTP) refuse() string {
+	s.mu.Lock()
+	hook, mode := s.beforeRefusal, s.mode
+	s.beforeRefusal = nil
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	if mode == "" {
+		return refuseLogin
+	}
+	return mode
 }
 
 func startRefusingSMTP(t *testing.T) *refusingSMTP {
@@ -84,7 +125,18 @@ func (s *refusingSMTP) serve(conn net.Conn) {
 			reply("250 AUTH PLAIN LOGIN")
 		case strings.HasPrefix(command, "AUTH"):
 			s.auths.Add(1)
+			s.mu.Lock()
+			mode := s.mode
+			s.mu.Unlock()
+			if mode == refusePace {
+				reply("235 2.7.0 Authentication successful")
+				continue
+			}
+			s.refuse()
 			reply("535 5.7.8 Authentication credentials invalid")
+		case strings.HasPrefix(command, "MAIL FROM"):
+			s.refuse()
+			reply("421 4.7.0 too many messages, rate limit exceeded")
 		case strings.HasPrefix(command, "QUIT"):
 			reply("221 bye")
 			return
