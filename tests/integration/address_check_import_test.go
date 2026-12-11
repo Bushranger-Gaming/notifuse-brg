@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -347,6 +348,36 @@ func TestAddressCheck_Upsert(t *testing.T) {
 		assert.False(t, e.contactExists(typo))
 	})
 
+	// An address that is not an address is the check's to answer (reason `syntax`), in a 200, as
+	// for an import row; it used to be refused as a malformed request before the check ran.
+	for _, mode := range []string{"", "mark_only"} {
+		t.Run("an address that is not an address is a 200 rejected with reason syntax, mode "+mode+", and nothing is stored", func(t *testing.T) {
+			malformed := "Not An Address " + e.tag
+			body := map[string]interface{}{"contact": map[string]interface{}{"email": malformed, "first_name": "Sam"}}
+			if mode != "" {
+				body["email_check"] = mode
+			}
+
+			code, answer := e.call("/api/contacts.upsert", body)
+
+			require.Equal(t, http.StatusOK, code, "%v", answer)
+			assert.Equal(t, "rejected", answer["action"])
+			rows := rejectedRows(t, answer)
+			require.Len(t, rows, 1)
+			assert.Equal(t, "syntax", rows[1]["reason_code"])
+			assert.Equal(t, strings.ToLower(malformed), rows[1]["email"], "the address as the check saw it")
+			var stored int
+			require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM contacts WHERE email LIKE $1`, "%"+e.tag).Scan(&stored))
+			assert.Zero(t, stored, "no contact was written")
+		})
+	}
+
+	t.Run("a contact with no address is still a 400", func(t *testing.T) {
+		code, _ := e.call("/api/contacts.upsert", map[string]interface{}{"contact": map[string]interface{}{"first_name": "Sam"}})
+
+		assert.Equal(t, http.StatusBadRequest, code)
+	})
+
 	t.Run("a risky address is stored and marked", func(t *testing.T) {
 		target := fmt.Sprintf("info+%s@example.com", e.tag)
 
@@ -411,6 +442,22 @@ func TestAddressCheck_Subscribe(t *testing.T) {
 		require.Len(t, rows, 1)
 		assert.Equal(t, "typo_domain", rows[1]["reason_code"])
 		assert.False(t, e.contactExists(typo))
+	})
+
+	t.Run("an address that is not an address is answered by the check, not by a generic 400", func(t *testing.T) {
+		malformed := "not an address " + e.tag
+
+		code, body := e.call("/api/lists.subscribe", map[string]interface{}{
+			"contact":  map[string]interface{}{"email": malformed},
+			"list_ids": []string{e.list.ID},
+		})
+
+		require.Equal(t, http.StatusOK, code, "%v", body)
+		assert.Empty(t, body["contact_lists"])
+		assert.Equal(t, "syntax", rejectedRows(t, body)[1]["reason_code"])
+		var stored int
+		require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM contacts WHERE email = $1`, malformed).Scan(&stored))
+		assert.Zero(t, stored)
 	})
 
 	t.Run("a disposable address is refused, which the old whole-address lookup never did", func(t *testing.T) {
@@ -480,7 +527,8 @@ func (e *addressCheckEnv) publicSubscribe(listID string, contact map[string]inte
 
 // The public /subscribe form runs the address check, and refuses what the check calls invalid
 // with one generic sentence: no reason code, no reason, no suggestion, whatever the cause, and
-// nothing is created. What passes subscribes as before.
+// nothing is created. What passes subscribes as before. A suppressed address is answered like a
+// success and nothing is written.
 func TestAddressCheck_PublicSubscribe(t *testing.T) {
 	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface { return app.NewApp(cfg) })
 	publicList, err := e.factory.CreateList(e.ws.ID, testutil.WithListPublic(true))
@@ -493,9 +541,8 @@ func TestAddressCheck_PublicSubscribe(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 
 	refused := map[string]string{
-		"a typo domain":        e.addr("slip", "gmial.com"),
-		"a disposable domain":  e.addr("fan", "mailinator.com"),
-		"a suppressed address": bounced,
+		"a typo domain":       e.addr("slip", "gmial.com"),
+		"a disposable domain": e.addr("fan", "mailinator.com"),
 	}
 	for name, address := range refused {
 		t.Run(name+" is refused with the one generic message and nothing is created", func(t *testing.T) {
@@ -512,6 +559,55 @@ func TestAddressCheck_PublicSubscribe(t *testing.T) {
 			assert.Zero(t, memberships, "no membership is created")
 		})
 	}
+
+	// A suppressed address is not refused on the open form: the answer is a success's, byte for
+	// byte, and nothing is written (no contact, no membership, no double opt-in mail), so the form
+	// cannot be used to ask whether an address is on the workspace's suppression list. The control
+	// is a normal address on the same double opt-in list, which does get the confirmation mail.
+	t.Run("a suppressed address is answered like a success and nothing is written, not even the confirmation mail", func(t *testing.T) {
+		_, err := e.factory.SetupWorkspaceWithSMTPProvider(e.ws.ID)
+		require.NoError(t, err)
+		require.NoError(t, e.factory.SetWorkspaceCustomEndpointURL(e.ws.ID, e.suite.ServerManager.GetURL()))
+		template, err := e.factory.CreateTemplate(e.ws.ID, testutil.WithTemplateSubject("Confirm "+e.tag))
+		require.NoError(t, err)
+		confirmList, err := e.factory.CreateList(e.ws.ID, testutil.WithListPublic(true), testutil.WithListDoubleOptin(true),
+			func(l *domain.List) {
+				l.DoubleOptInTemplate = &domain.TemplateReference{ID: template.ID, Version: template.Version}
+			})
+		require.NoError(t, err)
+
+		control := e.addr("control", "example.com")
+		code, controlBody := e.publicSubscribe(confirmList.ID, map[string]interface{}{"email": control}, nil)
+		require.Equal(t, http.StatusOK, code, controlBody)
+		_, err = waitForEmailAndGetMessage(t, control, 20*time.Second)
+		require.NoError(t, err, "the control address is mailed its confirmation: the setup sends mail")
+
+		for name, code := range map[string]string{"bounced": "bounced", "complained": "complained"} {
+			address := e.addr("suppressed-"+name, "example.com")
+			status, _ := e.call("/api/contactLists.suppress", map[string]interface{}{"emails": []string{address}, "status": code})
+			require.Equal(t, http.StatusOK, status)
+
+			gotCode, body := e.publicSubscribe(confirmList.ID, map[string]interface{}{"email": address}, nil)
+
+			assert.Equal(t, http.StatusOK, gotCode, name)
+			assert.Equal(t, controlBody, body, "the very answer of a normal success")
+			assert.False(t, e.contactExists(address), "no contact")
+			var memberships, messages int
+			require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM contact_lists WHERE email = $1`, address).Scan(&memberships))
+			require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM message_history WHERE contact_email = $1`, address).Scan(&messages))
+			assert.Zero(t, memberships, "no membership")
+			assert.Zero(t, messages, "no confirmation mail was sent")
+			_, mailErr := waitForEmailAndGetMessage(t, address, 4*time.Second)
+			assert.Error(t, mailErr, "nothing reached Mailpit for the suppressed address")
+		}
+	})
+
+	t.Run("a malformed address gets the same generic message", func(t *testing.T) {
+		code, body := e.publicSubscribe(publicList.ID, map[string]interface{}{"email": "not an address " + e.tag}, nil)
+
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.JSONEq(t, generic, body)
+	})
 
 	t.Run("a visitor cannot ask for mark_only", func(t *testing.T) {
 		address := e.addr("slip-markonly", "gmial.com")

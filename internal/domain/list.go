@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -436,7 +437,10 @@ func (r *SubscribeToListsRequest) Validate() (err error) {
 		return fmt.Errorf("workspace_id is required")
 	}
 
-	if err := r.Contact.Validate(); err != nil {
+	// An address that is not an address passes here: the address check answers for it (reason
+	// `syntax`), and the service refuses it itself when no check is wired. Any other fault of the
+	// contact is still a malformed request.
+	if err := r.Contact.Validate(); err != nil && !errors.Is(err, ErrInvalidEmailFormat) {
 		return fmt.Errorf("invalid contact: %w", err)
 	}
 

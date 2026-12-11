@@ -392,6 +392,16 @@ func (s *ListService) subscribe(ctx context.Context, payload *domain.SubscribeTo
 
 	// The address check, once the caller is known to be allowed and before anything is written.
 	var check *addresscheck.Result
+	// The request type lets an address that is not an address through to here, so that the check
+	// names it (reason `syntax`). With no check wired, or should the check let it through, it is
+	// refused here as a malformed request is.
+	var formatErr error
+	if withCheck {
+		formatErr = payload.Contact.Validate()
+		if formatErr != nil && !(s.addressCheck != nil && errors.Is(formatErr, domain.ErrInvalidEmailFormat)) {
+			return nil, fmt.Errorf("invalid contact: %w", formatErr)
+		}
+	}
 	if withCheck && s.addressCheck != nil {
 		results, checkErr := s.addressCheck.CheckEmails(ctx, workspace.ID, []string{payload.Contact.Email})
 		if checkErr != nil {
@@ -404,6 +414,9 @@ func (s *ListService) subscribe(ctx context.Context, payload *domain.SubscribeTo
 				ContactLists: []*domain.ContactList{},
 				Rejected:     []domain.RejectedContact{rejectedContact(1, *check)},
 			}, nil
+		}
+		if formatErr != nil {
+			return nil, fmt.Errorf("invalid contact: %w", formatErr)
 		}
 	}
 

@@ -8,7 +8,7 @@
 
       If the list has double opt-in enabled, a confirmation email will be sent.
 
-      **Address check.** The address is checked with the same rules as `/api/contacts.import`. An address the check calls invalid (a typo domain, a disposable domain, a domain that cannot receive email, an address that bounced or complained before) is refused with HTTP 400 and one generic message, whatever the reason: no reason code and no suggestion are given on this public endpoint, and nothing is created. The `email_check` field is ignored here. A risky address (a role address, a mailbox nobody has confirmed) subscribes as before.
+      **Address check.** The address is checked with the same rules as `/api/contacts.import`. An address the check calls invalid (a typo domain, a disposable domain, a domain that cannot receive email) is refused with HTTP 400 and one generic message, whatever the reason: no reason code and no suggestion are given on this public endpoint, and nothing is created. An address that bounced or complained before is not refused: the answer is the same HTTP 200 `{"success": true}` as a success, and nothing is created (no contact, no membership, no confirmation email), so the form cannot be used to find out whether an address is suppressed. The `email_check` field is ignored here. A risky address (a role address, a mailbox nobody has confirmed) subscribes as before.
     operationId: subscribeToLists
     security: []
     requestBody:

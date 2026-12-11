@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -109,6 +110,54 @@ func TestContactHandler_HandleUpsert_AddressCheck(t *testing.T) {
 		assert.Equal(t, "sam@gmail.com", got.Rejected[0].Suggestion)
 	})
 
+	// An address that is not an address is not a malformed request: it reaches the service, which
+	// answers with the check's rejection (reason `syntax`) in a 200, as it does for an import row.
+	for _, tc := range []struct {
+		name string
+		body string
+		args []interface{}
+	}{
+		{"enforce", `{"workspace_id":"workspace123","contact":{"email":"Not An Address","first_name":"Sam"}}`, nil},
+		{"mark_only", `{"workspace_id":"workspace123","email_check":"mark_only","contact":{"email":"Not An Address"}}`, []interface{}{domain.EmailCheckMarkOnly}},
+	} {
+		t.Run("a malformed address is answered by the check, not by a generic 400 ("+tc.name+")", func(t *testing.T) {
+			mockService, _, handler := setupContactHandlerTest(t)
+			var served *domain.Contact
+			mockService.EXPECT().
+				UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any(), tc.args...).
+				DoAndReturn(func(_ context.Context, _ string, contact *domain.Contact, _ ...domain.EmailCheckMode) domain.UpsertContactOperation {
+					served = contact
+					return domain.UpsertContactOperation{
+						Email:  contact.Email,
+						Action: domain.UpsertContactOperationRejected,
+						Rejected: []domain.RejectedContact{
+							{Row: 1, Email: contact.Email, ReasonCode: "syntax", Reason: "Not a valid email address"},
+						},
+					}
+				})
+
+			rr := postJSON(t, handler.handleUpsert, "/api/contacts.upsert", tc.body)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.NotNil(t, served, "the request reached the service")
+			assert.Equal(t, "not an address", served.Email, "with the address, normalised, for the check to name")
+			var got domain.UpsertContactOperation
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
+			assert.Equal(t, domain.UpsertContactOperationRejected, got.Action)
+			require.Len(t, got.Rejected, 1)
+			assert.Equal(t, "syntax", got.Rejected[0].ReasonCode)
+		})
+	}
+
+	t.Run("a contact with no address is still a 400", func(t *testing.T) {
+		_, _, handler := setupContactHandlerTest(t)
+
+		rr := postJSON(t, handler.handleUpsert, "/api/contacts.upsert",
+			`{"workspace_id":"workspace123","contact":{"first_name":"Sam"}}`)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+	})
+
 	t.Run("mark_only reaches the service", func(t *testing.T) {
 		mockService, _, handler := setupContactHandlerTest(t)
 		mockService.EXPECT().
@@ -166,6 +215,25 @@ func TestListHandler_HandleSubscribe_AddressCheck(t *testing.T) {
 		require.Len(t, got.Rejected, 1)
 		assert.Equal(t, "sam@gmail.com", got.Rejected[0].Suggestion)
 		assert.Equal(t, [][]domain.EmailCheckMode{nil}, stub.modes, "no email_check: the service enforces")
+	})
+
+	t.Run("a malformed address is answered by the check, not by a generic 400", func(t *testing.T) {
+		mockService, _, handler := setupListHandlerTest(t)
+		stub := handler.service.(*listServiceStub)
+		stub.results = []*domain.ContactList{}
+		stub.rejected = []domain.RejectedContact{{Row: 1, Email: "not an address", ReasonCode: "syntax", Reason: "Not a valid email address"}}
+		mockService.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), true).Return(nil)
+
+		rr := postJSON(t, handler.handleSubscribe, "/api/lists.subscribe",
+			`{"workspace_id":"workspace123","contact":{"email":"not an address"},"list_ids":["news"]}`)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var got struct {
+			Rejected []domain.RejectedContact `json:"rejected"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
+		require.Len(t, got.Rejected, 1)
+		assert.Equal(t, "syntax", got.Rejected[0].ReasonCode)
 	})
 
 	t.Run("mark_only reaches the service", func(t *testing.T) {

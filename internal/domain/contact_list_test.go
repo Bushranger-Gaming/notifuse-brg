@@ -237,11 +237,34 @@ func TestSubscribeToListsRequest_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "invalid email",
+			// Not a malformed request: the address check answers for it (reason `syntax`).
+			name: "an address that is not an address reaches the check",
 			request: domain.SubscribeToListsRequest{
 				WorkspaceID: "workspace123",
 				Contact: domain.Contact{
 					Email: "not-an-email",
+				},
+				ListIDs: []string{"list123"},
+			},
+			wantErr: false,
+		},
+		{
+			name: "an address that is not an address still needs its lists",
+			request: domain.SubscribeToListsRequest{
+				WorkspaceID: "workspace123",
+				Contact: domain.Contact{
+					Email: "not-an-email",
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "any other fault of the contact is a malformed request",
+			request: domain.SubscribeToListsRequest{
+				WorkspaceID: "workspace123",
+				Contact: domain.Contact{
+					Email:                "test@example.com",
+					TrackingOpensConsent: &domain.NullableString{String: "maybe"},
 				},
 				ListIDs: []string{"list123"},
 			},

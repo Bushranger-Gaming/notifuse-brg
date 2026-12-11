@@ -81,6 +81,46 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		assert.Equal(t, "sam@gmail.com", result.Rejected[0].Suggestion)
 	})
 
+	// An address that is not an address is answered by the check (reason `syntax`), with or without
+	// a bearer token and in either mode: the request type lets it through for that.
+	for _, caller := range []struct {
+		name          string
+		authenticated bool
+		args          []domain.EmailCheckMode
+	}{
+		{"an authenticated caller", true, nil},
+		{"an authenticated caller in mark_only", true, []domain.EmailCheckMode{domain.EmailCheckMarkOnly}},
+		{"the public form", false, nil},
+	} {
+		t.Run("an address that is not an address is rejected with reason syntax for "+caller.name+", and nothing is written", func(t *testing.T) {
+			f := newSubscribeCheckFixture(t)
+			if caller.authenticated {
+				f.authenticated(ctx, workspaceID)
+			} else {
+				f.workspaces.EXPECT().GetByID(gomock.Any(), workspaceID).Return(subscribeResultsWorkspace(workspaceID), nil)
+			}
+			f.knows(workspaceID, nil)
+
+			result, err := f.service.SubscribeToListsChecked(ctx, request("Not An Address"), caller.authenticated, caller.args...)
+
+			require.NoError(t, err)
+			assert.Empty(t, result.ContactLists)
+			require.Len(t, result.Rejected, 1)
+			assert.Equal(t, "syntax", result.Rejected[0].ReasonCode)
+		})
+	}
+
+	t.Run("with no address check wired a malformed address is still refused", func(t *testing.T) {
+		f := newSubscribeCheckFixture(t)
+		f.authenticated(ctx, workspaceID)
+		f.service.SetAddressCheck(nil)
+
+		result, err := f.service.SubscribeToListsChecked(ctx, request("not an address"), true)
+
+		require.Error(t, err)
+		assert.Nil(t, result)
+	})
+
 	t.Run("a disposable address is refused for real, which the old whole-address lookup never did", func(t *testing.T) {
 		f := newSubscribeCheckFixture(t)
 		f.authenticated(ctx, workspaceID)

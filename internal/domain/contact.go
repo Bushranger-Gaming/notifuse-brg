@@ -261,6 +261,11 @@ func (c *Contact) CustomFieldText(column string) string {
 }
 
 // Validate ensures that the contact has all required fields
+// ErrInvalidEmailFormat is what a contact's address that is not an address is refused with
+// (Contact.Validate, FromJSON). The request types that run the address check let this one error
+// through, so that the check, not a generic 400, answers for the address (reason `syntax`).
+var ErrInvalidEmailFormat = errors.New("invalid email format")
+
 func (c *Contact) Validate() error {
 	// Email is required
 	if c.Email == "" {
@@ -270,7 +275,7 @@ func (c *Contact) Validate() error {
 	c.Email = NormalizeEmail(c.Email)
 	// Email must be valid
 	if !govalidator.IsEmail(c.Email) {
-		return fmt.Errorf("invalid email format")
+		return ErrInvalidEmailFormat
 	}
 	c.TrackingOpensConsent = canonicalTrackingConsent(c.TrackingOpensConsent)
 	c.TrackingClicksConsent = canonicalTrackingConsent(c.TrackingClicksConsent)
@@ -804,6 +809,12 @@ func (r *UpsertContactRequest) Validate() (contact *Contact, workspaceID string,
 	}
 	contact, err = FromJSON(jsonResult)
 	if err != nil {
+		// An address that is not an address is not a malformed request: the address check names
+		// it (reason `syntax`) in the answer, as it does for an import row. The contact carries
+		// the raw normalised address and nothing else, and the service refuses to store it.
+		if errors.Is(err, ErrInvalidEmailFormat) {
+			return &Contact{Email: NormalizeEmail(jsonResult.Get("email").String())}, r.WorkspaceID, nil
+		}
 		return nil, "", fmt.Errorf("invalid contact: %w", err)
 	}
 	return contact, r.WorkspaceID, nil
@@ -997,7 +1008,7 @@ func FromJSON(data interface{}) (*Contact, error) {
 
 	// Validate email format
 	if !govalidator.IsEmail(email) {
-		return nil, fmt.Errorf("invalid email format")
+		return nil, ErrInvalidEmailFormat
 	}
 
 	// Create the contact with required fields

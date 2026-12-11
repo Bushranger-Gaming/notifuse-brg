@@ -412,6 +412,49 @@ func TestContactService_UpsertContactChecked(t *testing.T) {
 		assert.Empty(t, result.Error)
 	})
 
+	// An address that is not an address is answered by the check (reason `syntax`), in either
+	// mode, as it is for an import row: it is not a failure of the call, and nothing is stored.
+	for _, mode := range []struct {
+		name string
+		args []domain.EmailCheckMode
+	}{{"enforce", nil}, {"mark_only", []domain.EmailCheckMode{domain.EmailCheckMarkOnly}}} {
+		t.Run("an address that is not an address is rejected with reason syntax ("+mode.name+")", func(t *testing.T) {
+			f := newAddressCheckFixture(t)
+			f.allowWrites(ctx)
+			f.knows(nil)
+			// No UpsertContact or UpsertContactChecked expectation: nothing is stored.
+
+			result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "Not An Address"}, mode.args...)
+
+			assert.Equal(t, domain.UpsertContactOperationRejected, result.Action)
+			require.Len(t, result.Rejected, 1)
+			assert.Equal(t, 1, result.Rejected[0].Row)
+			assert.Equal(t, "syntax", result.Rejected[0].ReasonCode)
+			assert.Equal(t, "not an address", result.Rejected[0].Email, "the address as the check saw it, normalised")
+		})
+	}
+
+	t.Run("the unchecked UpsertContact still refuses a malformed address as a failure", func(t *testing.T) {
+		f := newAddressCheckFixture(t)
+		f.allowWrites(ctx)
+
+		result := f.service.UpsertContact(ctx, checkWorkspace, &domain.Contact{Email: "not an address"})
+
+		assert.Equal(t, domain.UpsertContactOperationError, result.Action)
+		assert.Contains(t, result.Error, "invalid email format")
+	})
+
+	t.Run("with no address check wired a malformed address is still a failure", func(t *testing.T) {
+		f := newAddressCheckFixture(t)
+		f.allowWrites(ctx)
+		f.service.SetAddressCheck(nil)
+
+		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "not an address"})
+
+		assert.Equal(t, domain.UpsertContactOperationError, result.Action)
+		assert.Contains(t, result.Error, "invalid email format")
+	})
+
 	t.Run("a suppressed address is rejected", func(t *testing.T) {
 		f := newAddressCheckFixture(t)
 		f.allowWrites(ctx)

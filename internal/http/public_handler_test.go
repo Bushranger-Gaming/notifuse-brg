@@ -504,6 +504,7 @@ func TestNotificationCenterHandler_handleSubscribe(t *testing.T) {
 // The public form runs the address check, and answers a refusal with one generic sentence: no
 // reason code, no reason, no suggested fix, and not the address, whatever the check found. Those
 // are the operator's tools; on an open endpoint they would tell anyone why an address was refused.
+// The exception is a suppressed address, which is answered like a success.
 func TestNotificationCenterHandler_handleSubscribe_AddressCheck(t *testing.T) {
 	const generic = `{"error":"Please check your email address."}`
 
@@ -540,7 +541,6 @@ func TestNotificationCenterHandler_handleSubscribe_AddressCheck(t *testing.T) {
 		{"a typo domain", "sam@gmial.com", domain.RejectedContact{Row: 1, Email: "sam@gmial.com", ReasonCode: "typo_domain", Reason: "The domain looks like a typo", Suggestion: "sam@gmail.com"}},
 		{"a disposable domain", "x@mailinator.com", domain.RejectedContact{Row: 1, Email: "x@mailinator.com", ReasonCode: "disposable", Reason: "The domain mailinator.com is a disposable email service"}},
 		{"a domain with no mail server", "ghost@dead.example", domain.RejectedContact{Row: 1, Email: "ghost@dead.example", ReasonCode: "no_mail_domain", Reason: "The domain dead.example cannot receive email"}},
-		{"a suppressed address", "gone@example.com", domain.RejectedContact{Row: 1, Email: "gone@example.com", ReasonCode: "suppressed_bounced", Reason: "This address hard-bounced before"}},
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.name+" is refused with the one generic message", func(t *testing.T) {
@@ -562,6 +562,44 @@ func TestNotificationCenterHandler_handleSubscribe_AddressCheck(t *testing.T) {
 			assert.Empty(t, lists.modes[0], "the public form runs the check in its own mode")
 		})
 	}
+
+	// A suppressed address is not refused: it is answered exactly like a success, and the service
+	// has written nothing for it. A refusal would tell anyone whether an address is on this
+	// workspace's suppression list.
+	for _, code := range []string{"suppressed_bounced", "suppressed_complained"} {
+		t.Run("a "+code+" address is answered like a success", func(t *testing.T) {
+			rejected := domain.RejectedContact{Row: 1, Email: "gone@example.com", ReasonCode: code, Reason: "This address bounced before"}
+			lists, rec := run(t, request("gone@example.com"), func(l *listServiceStub, m *mocks.MockListService) {
+				l.rejected = []domain.RejectedContact{rejected}
+				m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+			})
+			_, success := run(t, request("player@example.com"), func(l *listServiceStub, m *mocks.MockListService) {
+				m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+			})
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.JSONEq(t, `{"success":true}`, rec.Body.String())
+			assert.Equal(t, success.Code, rec.Code, "the status of a normal success")
+			assert.Equal(t, success.Body.String(), rec.Body.String(), "the bytes of a normal success")
+			assert.Equal(t, success.Header().Get("Content-Type"), rec.Header().Get("Content-Type"))
+			assert.NotContains(t, rec.Body.String(), "suppress")
+			require.Len(t, lists.modes, 1)
+			assert.Empty(t, lists.modes[0])
+		})
+	}
+
+	// A malformed address is no longer a 400 of its own ("invalid contact: invalid email format"):
+	// it reaches the check, and the visitor gets the one generic sentence like any other refusal.
+	t.Run("a malformed address gets the generic message too", func(t *testing.T) {
+		lists, rec := run(t, request("not an address"), func(l *listServiceStub, m *mocks.MockListService) {
+			l.rejected = []domain.RejectedContact{{Row: 1, Email: "not an address", ReasonCode: "syntax", Reason: "Not a valid email address"}}
+			m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+		})
+
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.JSONEq(t, generic, rec.Body.String())
+		require.Len(t, lists.modes, 1, "the request reached the check")
+	})
 
 	t.Run("a visitor cannot ask for mark_only", func(t *testing.T) {
 		body := request("sam@gmial.com")

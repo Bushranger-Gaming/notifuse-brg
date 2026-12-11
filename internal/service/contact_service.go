@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -585,17 +586,22 @@ func (s *ContactService) upsertContact(ctx context.Context, workspaceID string, 
 		contact.DefaultTrackingConsentSource(domain.TrackingConsentSourceForUser(user))
 	}
 
-	if err := contact.Validate(); err != nil {
+	// An address that is not an address is the one fault the address check answers for: it names
+	// it (reason `syntax`) as it does for an import row, instead of the call failing as malformed.
+	// Any other fault of the contact is an error, as ever.
+	validateErr := contact.Validate()
+	checked := withCheck && s.addressCheck != nil
+	if validateErr != nil && !(checked && errors.Is(validateErr, domain.ErrInvalidEmailFormat)) {
 		operation.Action = domain.UpsertContactOperationError
-		operation.Error = err.Error()
-		s.logger.WithField("email", contact.Email).Error(fmt.Sprintf("Invalid contact: %v", err))
+		operation.Error = validateErr.Error()
+		s.logger.WithField("email", contact.Email).Error(fmt.Sprintf("Invalid contact: %v", validateErr))
 		return operation
 	}
 
 	// The address check, after the caller is known to be allowed to write and before anything is
 	// written.
 	var check *addresscheck.Result
-	if withCheck && s.addressCheck != nil {
+	if checked {
 		results, err := s.addressCheck.CheckEmails(ctx, workspaceID, []string{contact.Email})
 		if err != nil {
 			operation.Action = domain.UpsertContactOperationError
@@ -609,6 +615,14 @@ func (s *ContactService) upsertContact(ctx context.Context, workspaceID string, 
 			operation.Rejected = []domain.RejectedContact{rejectedContact(1, *check)}
 			return operation
 		}
+	}
+
+	// The check let through an address the contact's own validation refuses: it is not stored.
+	if validateErr != nil {
+		operation.Action = domain.UpsertContactOperationError
+		operation.Error = validateErr.Error()
+		s.logger.WithField("email", contact.Email).Error(fmt.Sprintf("Invalid contact: %v", validateErr))
+		return operation
 	}
 
 	// CreatedAt and UpdatedAt are optional - if not provided, DB will use CURRENT_TIMESTAMP
