@@ -179,7 +179,7 @@ func TestAutomationSenderPoolDestinationGroups(t *testing.T) {
 				pool := config["sender_pool"].(map[string]interface{})
 				pool["senders"].([]interface{})[2].(map[string]interface{})["only_groups"] = []string{"outlook"}
 				return config
-			}, `names an unknown group "outlook"`},
+			}, "only_groups names an unknown group"},
 			{"both lists on one entry", func(config map[string]interface{}) map[string]interface{} {
 				pool := config["sender_pool"].(map[string]interface{})
 				pool["senders"].([]interface{})[0].(map[string]interface{})["only_groups"] = []string{"gmail"}
