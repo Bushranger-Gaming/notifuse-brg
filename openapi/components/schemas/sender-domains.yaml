@@ -1,0 +1,189 @@
+SenderDomain:
+  type: object
+  description: |
+    The record of one sending domain: the daily cap its sends are held to, the warm-up state that moves that cap day by day,
+    the blocklist verdicts of the domain checkers and the provider's own view of the domain. The warm-up and blocklist fields are
+    absent until the controller that owns them writes the first value.
+  required: [domain, daily_cap, updated_at, updated_by]
+  properties:
+    domain:
+      type: string
+      description: The lower-cased mail domain, the part after the `@` of the senders it covers.
+      example: mail.example.com
+    daily_cap:
+      type: integer
+      minimum: 0
+      description: |
+        The most emails the domain may send in any sliding 24 hours, counted across every integration its senders sit on, and held
+        beside the integration's own rate and throttle limits: the stricter of them holds a send. 0 leaves the domain's mail in the
+        queue until the cap is raised. A domain with no record sends as it always did.
+      example: 480
+    warmup_day:
+      type: integer
+      minimum: 0
+      description: Which day of the ramp the domain is on.
+    warmup_status:
+      type: string
+      enum: [warming, held, stepped_back, warm, 'off']
+    warmup_gates_enabled:
+      type: boolean
+      description: Whether the domain's cap grows only on a healthy day.
+    warmup_hold:
+      type: boolean
+      description: Whether the warm-up controller keeps the cap where it is.
+    warmup_start_date:
+      type: string
+      format: date-time
+    last_reason:
+      type: string
+      maxLength: 500
+      description: Why the last warm-up decision was what it was.
+    blocklist_status:
+      type: string
+      enum: [listed, clear]
+      description: What the domain checkers last said. Written by API keys only.
+    blocklist_since:
+      type: string
+      format: date-time
+    blocklist_checked_at:
+      type: string
+      format: date-time
+    vendor_info:
+      type: object
+      description: What the provider's own API says about the domain. Written by API keys only; read-only in the console.
+      additionalProperties: true
+    updated_at:
+      type: string
+      format: date-time
+    updated_by:
+      type: string
+      description: The user or API key that wrote the record last; `migration` for a seeded one.
+
+SenderDomainStats:
+  type: object
+  description: The domain's messages of the 24 hours behind now, read from the message history by each message's From address.
+  properties:
+    sent:
+      type: integer
+    delivered:
+      type: integer
+    deferred:
+      type: integer
+      description: Sends that failed on a 4xx answer of the receiving server and did not bounce.
+    bounced:
+      type: integer
+
+SenderDomainUse:
+  type: object
+  description: One email integration with senders on the domain.
+  properties:
+    integration_id:
+      type: string
+    integration_name:
+      type: string
+    sender_addresses:
+      type: array
+      items:
+        type: string
+
+SenderDomainPool:
+  type: object
+  description: A broadcast still to send, or an automation not deleted, whose sender pool has a sender on the domain.
+  properties:
+    kind:
+      type: string
+      enum: [broadcast, automation]
+    id:
+      type: string
+    name:
+      type: string
+
+SenderDomainView:
+  description: A record as the Sender domains page reads it.
+  allOf:
+    - $ref: '#/SenderDomain'
+    - type: object
+      required: [has_record, integrations, pools, last_24h]
+      properties:
+        has_record:
+          type: boolean
+          description: |
+            False for a domain some integration sends from that no record holds yet: it is shown with the seed values (a cap of 480)
+            and is not held to any cap.
+        integrations:
+          type: array
+          items:
+            $ref: '#/SenderDomainUse'
+        pools:
+          type: array
+          items:
+            $ref: '#/SenderDomainPool'
+        last_24h:
+          $ref: '#/SenderDomainStats'
+
+ListSenderDomainsResponse:
+  type: object
+  properties:
+    sender_domains:
+      type: array
+      description: Every sending domain of the workspace's email integrations, in the order they are first met, then the records of domains nothing sends from.
+      items:
+        $ref: '#/SenderDomainView'
+
+UpdateSenderDomainRequest:
+  type: object
+  description: |
+    Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed
+    cap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain
+    check and the sync write them, and the console never does.
+  required: [workspace_id, domain]
+  properties:
+    workspace_id:
+      type: string
+    domain:
+      type: string
+      description: The mail domain; capitals and padding are ignored.
+      example: mail.example.com
+    daily_cap:
+      type: integer
+      minimum: 0
+    warmup_day:
+      type: integer
+      minimum: 0
+    warmup_status:
+      type: string
+      enum: [warming, held, stepped_back, warm, 'off']
+    warmup_gates_enabled:
+      type: boolean
+    warmup_hold:
+      type: boolean
+    warmup_start_date:
+      type: string
+      format: date-time
+    last_reason:
+      type: string
+      maxLength: 500
+    warmup_target_cap:
+      type: integer
+      minimum: 0
+      description: |
+        The cap the domain's ramp is heading to, which the warm-up controller knows and this API does not store. While the domain's
+        warm-up status is `warming`, `held` or `stepped_back`, a `daily_cap` over it is refused. Not stored.
+    blocklist_status:
+      type: string
+      enum: [listed, clear]
+    blocklist_since:
+      type: string
+      format: date-time
+    blocklist_checked_at:
+      type: string
+      format: date-time
+    vendor_info:
+      type: object
+      additionalProperties: true
+
+UpdateSenderDomainResponse:
+  type: object
+  properties:
+    sender_domain:
+      $ref: '#/SenderDomain'

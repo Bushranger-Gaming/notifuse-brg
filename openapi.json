@@ -7696,6 +7696,141 @@
         }
       }
     },
+    "/api/senderDomains.list": {
+      "get": {
+        "summary": "List the sending domains of a workspace",
+        "description": "Answers every sending domain of the workspace's email integrations with its record (the seed values where none is stored yet),\nthe integrations and the sender pools that send from it, and its last 24 hours (sent, delivered, deferred, bounced). Read access to the\nworkspace is what it takes, as for the sending rules; an API key with that access may ask, which is how the warm-up controller reads\nthe records it acts on.\n",
+        "operationId": "listSenderDomains",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The ID of the workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every sending domain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSenderDomainsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "workspace_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller cannot read the workspace, or is not a member of it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/senderDomains.update": {
+      "post": {
+        "summary": "Write the cap and the warm-up state of a sending domain",
+        "description": "Writes the fields the request names of one domain's record and answers the record now in force. Needs write access to broadcasts, as\nthe slowdown API does, so that the warm-up controller can call it with an API key that is not an owner. A daily cap and a warm-up day\nare at least 0; a cap over `warmup_target_cap` is refused while the domain is warming up. The blocklist fields and `vendor_info` are\nrefused (403) to every caller but an API key. Every write is recorded in the audit log, with the record before and after.\n",
+        "operationId": "updateSenderDomain",
+        "tags": [
+          "Sender domains"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSenderDomainRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The record now in force",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateSenderDomainResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - a negative cap or warm-up day, an unknown status, or a cap over the warm-up target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller cannot write broadcasts, or writes a field only an API key may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/subscribe": {
       "post": {
         "summary": "Subscribe to email lists",
@@ -14113,6 +14248,278 @@
         "required": [
           "automations"
         ]
+      },
+      "SenderDomain": {
+        "type": "object",
+        "description": "The record of one sending domain: the daily cap its sends are held to, the warm-up state that moves that cap day by day,\nthe blocklist verdicts of the domain checkers and the provider's own view of the domain. The warm-up and blocklist fields are\nabsent until the controller that owns them writes the first value.\n",
+        "required": [
+          "domain",
+          "daily_cap",
+          "updated_at",
+          "updated_by"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The lower-cased mail domain, the part after the `@` of the senders it covers.",
+            "example": "mail.example.com"
+          },
+          "daily_cap": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The most emails the domain may send in any sliding 24 hours, counted across every integration its senders sit on, and held\nbeside the integration's own rate and throttle limits: the stricter of them holds a send. 0 leaves the domain's mail in the\nqueue until the cap is raised. A domain with no record sends as it always did.\n",
+            "example": 480
+          },
+          "warmup_day": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Which day of the ramp the domain is on."
+          },
+          "warmup_status": {
+            "type": "string",
+            "enum": [
+              "warming",
+              "held",
+              "stepped_back",
+              "warm",
+              "off"
+            ]
+          },
+          "warmup_gates_enabled": {
+            "type": "boolean",
+            "description": "Whether the domain's cap grows only on a healthy day."
+          },
+          "warmup_hold": {
+            "type": "boolean",
+            "description": "Whether the warm-up controller keeps the cap where it is."
+          },
+          "warmup_start_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why the last warm-up decision was what it was."
+          },
+          "blocklist_status": {
+            "type": "string",
+            "enum": [
+              "listed",
+              "clear"
+            ],
+            "description": "What the domain checkers last said. Written by API keys only."
+          },
+          "blocklist_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blocklist_checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "vendor_info": {
+            "type": "object",
+            "description": "What the provider's own API says about the domain. Written by API keys only; read-only in the console.",
+            "additionalProperties": true
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "description": "The user or API key that wrote the record last; `migration` for a seeded one."
+          }
+        }
+      },
+      "SenderDomainStats": {
+        "type": "object",
+        "description": "The domain's messages of the 24 hours behind now, read from the message history by each message's From address.",
+        "properties": {
+          "sent": {
+            "type": "integer"
+          },
+          "delivered": {
+            "type": "integer"
+          },
+          "deferred": {
+            "type": "integer",
+            "description": "Sends that failed on a 4xx answer of the receiving server and did not bounce."
+          },
+          "bounced": {
+            "type": "integer"
+          }
+        }
+      },
+      "SenderDomainUse": {
+        "type": "object",
+        "description": "One email integration with senders on the domain.",
+        "properties": {
+          "integration_id": {
+            "type": "string"
+          },
+          "integration_name": {
+            "type": "string"
+          },
+          "sender_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SenderDomainPool": {
+        "type": "object",
+        "description": "A broadcast still to send, or an automation not deleted, whose sender pool has a sender on the domain.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "broadcast",
+              "automation"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SenderDomainView": {
+        "description": "A record as the Sender domains page reads it.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SenderDomain"
+          },
+          {
+            "type": "object",
+            "required": [
+              "has_record",
+              "integrations",
+              "pools",
+              "last_24h"
+            ],
+            "properties": {
+              "has_record": {
+                "type": "boolean",
+                "description": "False for a domain some integration sends from that no record holds yet: it is shown with the seed values (a cap of 480)\nand is not held to any cap.\n"
+              },
+              "integrations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SenderDomainUse"
+                }
+              },
+              "pools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SenderDomainPool"
+                }
+              },
+              "last_24h": {
+                "$ref": "#/components/schemas/SenderDomainStats"
+              }
+            }
+          }
+        ]
+      },
+      "ListSenderDomainsResponse": {
+        "type": "object",
+        "properties": {
+          "sender_domains": {
+            "type": "array",
+            "description": "Every sending domain of the workspace's email integrations, in the order they are first met, then the records of domains nothing sends from.",
+            "items": {
+              "$ref": "#/components/schemas/SenderDomainView"
+            }
+          }
+        }
+      },
+      "UpdateSenderDomainRequest": {
+        "type": "object",
+        "description": "Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed\ncap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain\ncheck and the sync write them, and the console never does.\n",
+        "required": [
+          "workspace_id",
+          "domain"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string",
+            "description": "The mail domain; capitals and padding are ignored.",
+            "example": "mail.example.com"
+          },
+          "daily_cap": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "warmup_day": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "warmup_status": {
+            "type": "string",
+            "enum": [
+              "warming",
+              "held",
+              "stepped_back",
+              "warm",
+              "off"
+            ]
+          },
+          "warmup_gates_enabled": {
+            "type": "boolean"
+          },
+          "warmup_hold": {
+            "type": "boolean"
+          },
+          "warmup_start_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "warmup_target_cap": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The cap the domain's ramp is heading to, which the warm-up controller knows and this API does not store. While the domain's\nwarm-up status is `warming`, `held` or `stepped_back`, a `daily_cap` over it is refused. Not stored.\n"
+          },
+          "blocklist_status": {
+            "type": "string",
+            "enum": [
+              "listed",
+              "clear"
+            ]
+          },
+          "blocklist_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blocklist_checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "vendor_info": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "UpdateSenderDomainResponse": {
+        "type": "object",
+        "properties": {
+          "sender_domain": {
+            "$ref": "#/components/schemas/SenderDomain"
+          }
+        }
       },
       "SendingRules": {
         "type": "object",
