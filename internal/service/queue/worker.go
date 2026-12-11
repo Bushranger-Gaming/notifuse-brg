@@ -187,7 +187,7 @@ func entrySenderDomain(provider *domain.EmailProvider, entry *domain.EmailQueueE
 // again, beyond writing its outcome: that a message that has been tried before be marked as being
 // sent now (dated, its failure cleared). domain.MessageHistoryRepository has it.
 type HistoryResender interface {
-	BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time) (bool, error)
+	BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time, options *domain.ChannelOptions) (bool, error)
 }
 
 // movedAsideGiveUpAfter is how many times a row is moved out of the queue's window, because its
@@ -1777,11 +1777,7 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	message.ChannelOptions = entry.Payload.EmailOptions.ToChannelOptions()
-	if message.ChannelOptions == nil {
-		message.ChannelOptions = &domain.ChannelOptions{}
-	}
-	message.ChannelOptions.FromAddress = entry.Payload.FromAddress
+	message.ChannelOptions = historyChannelOptions(entry)
 	// What the compiled HTML carries, decided when the entry was built. An entry
 	// queued before the flags existed has neither and records NULL.
 	message.OpensTracked = entry.Payload.OpensTracked
@@ -1843,6 +1839,22 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 	return nil
 }
 
+// historyChannelOptions is what a send of the row records in message_history.channel_options: the
+// options of the email and the From address it goes out from. It is the one home of that: the
+// write of a send, the mark of a message sent again (which gives the row the sender of this attempt,
+// not the attempt before's) and, through the upsert's own conflict rule, a send written over a failed
+// row all take it from here, so a message sent again reads as the send that went out. The From is
+// the queue row's own, which an operator's requeue or a move to the integration that owns it can
+// have made another than the failed attempt's.
+func historyChannelOptions(entry *domain.EmailQueueEntry) *domain.ChannelOptions {
+	options := entry.Payload.EmailOptions.ToChannelOptions()
+	if options == nil {
+		options = &domain.ChannelOptions{}
+	}
+	options.FromAddress = entry.Payload.FromAddress
+	return options
+}
+
 // recordResend marks the history row of a message that has been tried before as being sent now,
 // right before the provider is called. It reports whether there was a row to mark (resent), and
 // whether the send may go on (ok). It does nothing for a message with no row (a first send), and
@@ -1856,7 +1868,7 @@ func (w *EmailQueueWorker) recordResend(workspace *domain.Workspace, integration
 
 	ctx, cancel := context.WithTimeout(w.sendCtx, w.config.HistoryWriteTimeout)
 	defer cancel()
-	resent, err := w.historyResender.BeginResend(ctx, workspace.ID, entry.MessageID, time.Now().UTC())
+	resent, err := w.historyResender.BeginResend(ctx, workspace.ID, entry.MessageID, time.Now().UTC(), historyChannelOptions(entry))
 	if err == nil {
 		return resent, true
 	}

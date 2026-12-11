@@ -29,17 +29,20 @@ type fakeResender struct {
 	err    error
 	calls  []string
 	times  []time.Time
-	events *recorder
+	// options are the channel options each mark carried: what the attempt writes of its sender
+	options []*domain.ChannelOptions
+	events  *recorder
 }
 
 func newFakeResender() *fakeResender {
 	return &fakeResender{locked: map[string]bool{}, failed: map[string]bool{}}
 }
 
-func (f *fakeResender) BeginResend(ctx context.Context, _ string, messageID string, at time.Time) (bool, error) {
+func (f *fakeResender) BeginResend(ctx context.Context, _ string, messageID string, at time.Time, options *domain.ChannelOptions) (bool, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, messageID)
 	f.times = append(f.times, at)
+	f.options = append(f.options, options)
 	locked, failed, err := f.locked[messageID], f.failed[messageID], f.err
 	f.mu.Unlock()
 	if f.events != nil {
@@ -419,7 +422,7 @@ func TestEmailQueueWorker_PanickingSendIsSettled(t *testing.T) {
 
 type panickingResender struct{}
 
-func (panickingResender) BeginResend(context.Context, string, string, time.Time) (bool, error) {
+func (panickingResender) BeginResend(context.Context, string, string, time.Time, *domain.ChannelOptions) (bool, error) {
 	panic("history exploded")
 }
 
