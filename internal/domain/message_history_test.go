@@ -557,14 +557,14 @@ func TestMessageListParams_FromQuery(t *testing.T) {
 		{
 			name: "basic string filters",
 			queryData: map[string][]string{
-				"cursor":        {"next_page"},
+				"cursor":        {"MjAyNi0xMi0xMVQyMzowOTo0My4xMjM0NTZafm1zZy0x"},
 				"channel":       {"email"},
 				"contact_email": {"contact@example.com"},
 				"broadcast_id":  {"a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"},
 				"template_id":   {"7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d"},
 			},
 			want: MessageListParams{
-				Cursor:       "next_page",
+				Cursor:       "MjAyNi0xMi0xMVQyMzowOTo0My4xMjM0NTZafm1zZy0x",
 				Channel:      "email",
 				ContactEmail: "contact@example.com",
 				BroadcastID:  "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
@@ -758,7 +758,7 @@ func TestMessageListParams_FromQuery(t *testing.T) {
 		{
 			name: "with all parameters",
 			queryData: map[string][]string{
-				"cursor":          {"next_page"},
+				"cursor":          {"MjAyNi0xMi0xMVQyMzowOTo0My4xMjM0NTZafm1zZy0x"},
 				"id":              {"msg-999"},
 				"external_id":     {"ext-999"},
 				"list_id":         {"list-999"},
@@ -781,7 +781,7 @@ func TestMessageListParams_FromQuery(t *testing.T) {
 				"updated_before":  {"2023-11-30T23:59:59Z"},
 			},
 			want: MessageListParams{
-				Cursor:         "next_page",
+				Cursor:         "MjAyNi0xMi0xMVQyMzowOTo0My4xMjM0NTZafm1zZy0x",
 				ID:             "msg-999",
 				ExternalID:     "ext-999",
 				ListID:         "list-999",

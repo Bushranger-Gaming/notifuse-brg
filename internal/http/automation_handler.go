@@ -452,6 +452,10 @@ func (h *AutomationHandler) handleGetContactNodeExecutions(w http.ResponseWriter
 	}
 
 	contactAutomation, nodeExecutions, err := h.service.GetContactNodeExecutions(r.Context(), req.WorkspaceID, req.AutomationID, req.Email)
+	if errors.Is(err, domain.ErrContactNotInAutomation) {
+		WriteJSONError(w, "The contact has no journey in this automation", http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		h.logger.WithField("error", err.Error()).Error("Failed to get contact node executions")
 		if writePermissionError(w, err) {

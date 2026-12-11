@@ -185,6 +185,11 @@ type InboundWebhookEventListParams struct {
 func (p *InboundWebhookEventListParams) FromQuery(query url.Values) error {
 	// Parse cursor and basic string filters
 	p.Cursor = query.Get("cursor")
+	if p.Cursor != "" {
+		if _, _, err := DecodeTimeCursor(p.Cursor); err != nil {
+			return err
+		}
+	}
 	p.WorkspaceID = query.Get("workspace_id")
 	p.EventType = EmailEventType(query.Get("event_type"))
 	p.RecipientEmail = query.Get("recipient_email")
