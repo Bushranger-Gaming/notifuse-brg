@@ -39,7 +39,7 @@ type V54Migration struct{}
 func (m *V54Migration) GetMajorVersion() float64  { return 54.0 }
 func (m *V54Migration) HasSystemUpdate() bool     { return false }
 func (m *V54Migration) HasWorkspaceUpdate() bool  { return true }
-func (m *V54Migration) ShouldRestartServer() bool  { return false }
+func (m *V54Migration) ShouldRestartServer() bool { return false }
 
 func (m *V54Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db DBExecutor) error {
 	return nil

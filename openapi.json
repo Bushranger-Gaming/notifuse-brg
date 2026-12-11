@@ -9191,56 +9191,6 @@
             "nullable": true,
             "description": "Custom string field 5"
           },
-          "custom_string_6": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 6"
-          },
-          "custom_string_7": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 7"
-          },
-          "custom_string_8": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 8"
-          },
-          "custom_string_9": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 9"
-          },
-          "custom_string_10": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 10"
-          },
-          "custom_string_11": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 11"
-          },
-          "custom_string_12": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 12"
-          },
-          "custom_string_13": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 13"
-          },
-          "custom_string_14": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 14"
-          },
-          "custom_string_15": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 15"
-          },
           "custom_number_1": {
             "type": "number",
             "format": "float",
@@ -9272,66 +9222,6 @@
             "nullable": true,
             "description": "Custom number field 5"
           },
-          "custom_number_6": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 6"
-          },
-          "custom_number_7": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 7"
-          },
-          "custom_number_8": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 8"
-          },
-          "custom_number_9": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 9"
-          },
-          "custom_number_10": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 10"
-          },
-          "custom_number_11": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 11"
-          },
-          "custom_number_12": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 12"
-          },
-          "custom_number_13": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 13"
-          },
-          "custom_number_14": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 14"
-          },
-          "custom_number_15": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 15"
-          },
           "custom_datetime_1": {
             "type": "string",
             "format": "date-time",
@@ -9362,66 +9252,6 @@
             "format": "date-time",
             "nullable": true,
             "description": "Custom datetime field 5"
-          },
-          "custom_datetime_6": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 6"
-          },
-          "custom_datetime_7": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 7"
-          },
-          "custom_datetime_8": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 8"
-          },
-          "custom_datetime_9": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 9"
-          },
-          "custom_datetime_10": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 10"
-          },
-          "custom_datetime_11": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 11"
-          },
-          "custom_datetime_12": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 12"
-          },
-          "custom_datetime_13": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 13"
-          },
-          "custom_datetime_14": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 14"
-          },
-          "custom_datetime_15": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 15"
           },
           "custom_json_1": {
             "description": "Custom JSON field 1. Any JSON value the jsonb column can hold — an object, an array, a string, a number, a boolean, or null to clear it.",
@@ -9714,56 +9544,6 @@
             "nullable": true,
             "description": "Custom string field 5"
           },
-          "custom_string_6": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 6"
-          },
-          "custom_string_7": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 7"
-          },
-          "custom_string_8": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 8"
-          },
-          "custom_string_9": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 9"
-          },
-          "custom_string_10": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 10"
-          },
-          "custom_string_11": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 11"
-          },
-          "custom_string_12": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 12"
-          },
-          "custom_string_13": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 13"
-          },
-          "custom_string_14": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 14"
-          },
-          "custom_string_15": {
-            "type": "string",
-            "nullable": true,
-            "description": "Custom string field 15"
-          },
           "custom_number_1": {
             "type": "number",
             "format": "float",
@@ -9795,66 +9575,6 @@
             "nullable": true,
             "description": "Custom number field 5"
           },
-          "custom_number_6": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 6"
-          },
-          "custom_number_7": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 7"
-          },
-          "custom_number_8": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 8"
-          },
-          "custom_number_9": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 9"
-          },
-          "custom_number_10": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 10"
-          },
-          "custom_number_11": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 11"
-          },
-          "custom_number_12": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 12"
-          },
-          "custom_number_13": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 13"
-          },
-          "custom_number_14": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 14"
-          },
-          "custom_number_15": {
-            "type": "number",
-            "format": "float",
-            "nullable": true,
-            "description": "Custom number field 15"
-          },
           "custom_datetime_1": {
             "type": "string",
             "format": "date-time",
@@ -9885,66 +9605,6 @@
             "format": "date-time",
             "nullable": true,
             "description": "Custom datetime field 5"
-          },
-          "custom_datetime_6": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 6"
-          },
-          "custom_datetime_7": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 7"
-          },
-          "custom_datetime_8": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 8"
-          },
-          "custom_datetime_9": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 9"
-          },
-          "custom_datetime_10": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 10"
-          },
-          "custom_datetime_11": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 11"
-          },
-          "custom_datetime_12": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 12"
-          },
-          "custom_datetime_13": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 13"
-          },
-          "custom_datetime_14": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 14"
-          },
-          "custom_datetime_15": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "description": "Custom datetime field 15"
           },
           "custom_json_1": {
             "type": "object",
@@ -10210,6 +9870,120 @@
             "type": "boolean",
             "description": "Whether the contact was found in the list",
             "example": true
+          }
+        }
+      },
+      "EmailCheckMode": {
+        "type": "string",
+        "enum": [
+          "mark_only"
+        ],
+        "description": "Leave out to reject an address the check calls invalid. `mark_only` is for a caller whose contacts must never be\nrefused (the casino sync, the bridge sign-up, an edit of a contact that already exists): the contact is stored, its\n`email_check_status` is set to `invalid`, and it is never subscribed to a list. An address that fails the syntax\nrule cannot be stored under any mode and is still reported as rejected.\n",
+        "example": "mark_only"
+      },
+      "RejectedContact": {
+        "type": "object",
+        "description": "A row left out because of its address.",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "description": "The 1-based position of the row in the request's `contacts` array (1 for a single contact).",
+            "example": 2
+          },
+          "email": {
+            "type": "string",
+            "description": "The address as sent, trimmed and lower-cased.",
+            "example": "sam@gmial.com"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "syntax",
+              "suppressed_bounced",
+              "suppressed_complained",
+              "typo_domain",
+              "disposable",
+              "no_mail_domain"
+            ],
+            "description": "Stable code for scripts. `syntax`: not an address. `suppressed_bounced` and `suppressed_complained`: the\naddress hard-bounced or complained before and stays blocked, even after its contact was deleted.\n`typo_domain`: a misspelling of a popular domain (see `suggestion`). `disposable`: a disposable-mail domain.\n`no_mail_domain`: the domain does not exist, has no mail server, or publishes a null MX.\n",
+            "example": "typo_domain"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason in plain words.",
+            "example": "The domain gmial.com looks like a typo of gmail.com"
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "A corrected address for a typo domain, empty otherwise. The address is never rewritten for you.",
+            "example": "sam@gmail.com"
+          }
+        }
+      },
+      "SuppressContactListsRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "emails",
+          "status"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          "emails": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "string",
+              "format": "email"
+            },
+            "description": "Email addresses to suppress, on every list they belong to. Matched case-insensitively.",
+            "example": [
+              "user@example.com",
+              "other@example.com"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "bounced",
+              "complained",
+              "unsubscribed"
+            ],
+            "description": "Suppression status to apply. A bounced write takes only active and pending memberships; a complained or unsubscribed one also escalates bounced memberships (an opt-out wins over a bounce). An unsubscribed or complained membership is never overwritten, and a removed membership is never revived. A bounced or complained status is also remembered in the workspace's email suppressions, for every address, including one that has no contact: that memory outlives the contact, rejects the address at import, and stops any queued email to it.",
+            "example": "bounced"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Optional. The system reporting the suppression (for example `bounce_sync`), kept with the address.",
+            "example": "bounce_sync"
+          },
+          "seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Optional. When the bounce or complaint happened, so a backfill keeps the original date; the default is now. An address keeps the earliest date ever given as `first_seen`.",
+            "example": "2026-11-02T08:30:00Z"
+          }
+        }
+      },
+      "SuppressContactListsResponse": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of contact list rows that changed",
+            "example": 3
+          },
+          "emails": {
+            "type": "integer",
+            "description": "Number of distinct email addresses in the request",
+            "example": 2
           }
         }
       },
@@ -11423,6 +11197,34 @@
             "format": "email",
             "description": "Email of the contact used for the test",
             "example": "john@example.com"
+          }
+        }
+      },
+      "TemplateWarning": {
+        "type": "object",
+        "description": "Something worth a second look about a saved template that did not stop it being saved.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Machine-readable kind of warning.",
+            "enum": [
+              "all_lists_credential_link"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What is wrong and what to use instead."
+          },
+          "variables": {
+            "type": "array",
+            "description": "The template variables the warning is about.",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -13594,933 +13396,6 @@
           "email"
         ]
       },
-      "DestinationGroup": {
-        "type": "string",
-        "enum": [
-          "gmail",
-          "microsoft",
-          "yahoo",
-          "apple",
-          "other"
-        ],
-        "description": "The receiving provider a recipient's mailbox belongs to, read from the domain of the address (case-insensitive).\n`gmail`: gmail.com, googlemail.com. `microsoft`: outlook.*, hotmail.*, live.* (country variants such as hotmail.co.uk or live.com.au included) and msn.com.\n`yahoo`: yahoo.*, ymail.com, rocketmail.com. `apple`: icloud.com, me.com, mac.com. `other`: every other domain.\n"
-      },
-      "EmailSender": {
-        "type": "object",
-        "description": "One sender of an email integration (an entry of `email_provider.senders`). An update of the integration replaces the whole list,\nso a sender sent without `route` or `purpose` has them cleared.\n",
-        "required": [
-          "id",
-          "email",
-          "name",
-          "is_default"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The ID of the sender. Templates, broadcasts and automations name a sender by it.",
-            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
-          },
-          "email": {
-            "type": "string",
-            "format": "email",
-            "description": "The address mail from this sender goes out from.",
-            "example": "promo@kangapokies1.com"
-          },
-          "name": {
-            "type": "string",
-            "description": "The name shown beside the address.",
-            "example": "Kanga Pokies"
-          },
-          "is_default": {
-            "type": "boolean",
-            "description": "Whether this sender is the one used when a template names none."
-          },
-          "route": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Free text on what the mail of this sender leaves through (for example `Postal, mail-dispatch.org`). The console shows it as\n\"Leaves through\" and groups senders that share it; nothing reads it to send. Trimmed, at most 200 characters, and left out of the\nresponse when empty.\n",
-            "example": "UniOne EU1"
-          },
-          "purpose": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Free text on what this sender is for. The console shows it as \"Used for\" and groups senders that share it; nothing reads it to\nsend. Trimmed, at most 200 characters, and left out of the response when empty.\n",
-            "example": "Official domain of the brand"
-          }
-        }
-      },
-      "ThrottleSettings": {
-        "type": "object",
-        "description": "The throttle block of an email integration (`email_provider.throttle`). While it is enabled, the integration sends at most the\nlimit of the destination group (see `max_per_window` and `group_limits`) per window, on top of its `rate_limit_per_minute`: the\nstricter of the two wins. Emails over the limit wait in the queue and go when the window allows; none is dropped or failed.\nAn integration without the block sends as it always did.\n",
-        "required": [
-          "enabled",
-          "per_destination",
-          "max_per_window",
-          "window_seconds",
-          "spread_randomly"
-        ],
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "Whether the throttle is in force. A disabled block is stored but not checked or read."
-          },
-          "per_destination": {
-            "type": "boolean",
-            "description": "Limit each destination group on its own. Off, the limit is shared by every recipient of the integration and `group_limits` is not read.\n"
-          },
-          "max_per_window": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "The most emails sent per window: to each destination group when `per_destination` is on and `group_limits` gives the group no limit\nof its own, or in total when it is off.\n",
-            "example": 30
-          },
-          "window_seconds": {
-            "type": "integer",
-            "enum": [
-              60,
-              300,
-              900,
-              3600
-            ],
-            "description": "The length of the window, in seconds.",
-            "example": 300
-          },
-          "spread_randomly": {
-            "type": "boolean",
-            "description": "Space the sends of a window with random gaps instead of sending its quota at once. The gap after a send is about the window\ndivided by the limit of the destination group it went to.\n"
-          },
-          "group_limits": {
-            "type": "object",
-            "additionalProperties": false,
-            "description": "A limit per window of its own for destination groups, in place of `max_per_window`, because the receiving providers refuse mail\nat different paces. A group left out takes `max_per_window`, and an absent or empty object gives every group `max_per_window`.\nRead only when `per_destination` is on; with it off the limits are kept and ignored. A slowdown of a group scales its limit here.\nA name that is not one of the five groups, or a limit below 1, is refused.\n",
-            "properties": {
-              "gmail": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "microsoft": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "yahoo": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "apple": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "other": {
-                "type": "integer",
-                "minimum": 1
-              }
-            },
-            "example": {
-              "gmail": 15,
-              "microsoft": 20,
-              "yahoo": 10,
-              "apple": 20,
-              "other": 50
-            }
-          }
-        }
-      },
-      "DestinationSlowdown": {
-        "type": "object",
-        "description": "A temporary slowdown of one destination group of an email integration.",
-        "required": [
-          "group",
-          "factor",
-          "until",
-          "reason"
-        ],
-        "properties": {
-          "group": {
-            "$ref": "#/components/schemas/DestinationGroup"
-          },
-          "factor": {
-            "type": "number",
-            "format": "double",
-            "minimum": 0.05,
-            "maximum": 1,
-            "description": "The group's limit (its entry in the throttle's `group_limits`, else `max_per_window`) is lowered to `ceil(limit * factor)` emails per window, never below 1.",
-            "example": 0.25
-          },
-          "until": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the slowdown ends. A slowdown whose time has passed is ignored and removed by the next write.",
-            "example": "2026-12-09T14:00:00Z"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Why the group was slowed down, for the people reading the console.",
-            "example": "SMTP 421 4.7.28"
-          }
-        }
-      },
-      "SetDestinationSlowdownRequest": {
-        "type": "object",
-        "required": [
-          "workspace_id",
-          "integration_id",
-          "group",
-          "factor",
-          "until"
-        ],
-        "properties": {
-          "workspace_id": {
-            "type": "string",
-            "description": "The ID of the workspace",
-            "example": "ws_1234567890"
-          },
-          "integration_id": {
-            "type": "string",
-            "description": "The ID of the email integration",
-            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
-          },
-          "group": {
-            "$ref": "#/components/schemas/DestinationGroup"
-          },
-          "factor": {
-            "type": "number",
-            "format": "double",
-            "minimum": 0.05,
-            "maximum": 1,
-            "description": "Share of the group's limit to keep, from 0.05 to 1.",
-            "example": 0.25
-          },
-          "until": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the slowdown ends. It must be in the future and at most 24 hours ahead.",
-            "example": "2026-12-09T14:00:00Z"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Why the group is slowed down.",
-            "example": "SMTP 421 4.7.28"
-          }
-        }
-      },
-      "ClearDestinationSlowdownRequest": {
-        "type": "object",
-        "required": [
-          "workspace_id",
-          "integration_id",
-          "group"
-        ],
-        "properties": {
-          "workspace_id": {
-            "type": "string",
-            "description": "The ID of the workspace",
-            "example": "ws_1234567890"
-          },
-          "integration_id": {
-            "type": "string",
-            "description": "The ID of the email integration",
-            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
-          },
-          "group": {
-            "$ref": "#/components/schemas/DestinationGroup"
-          }
-        }
-      },
-      "DestinationSlowdownsResponse": {
-        "type": "object",
-        "required": [
-          "success",
-          "slowdowns"
-        ],
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "example": true
-          },
-          "slowdowns": {
-            "type": "array",
-            "description": "The integration's slowdowns in force after the call, in the order of the groups.",
-            "items": {
-              "$ref": "#/components/schemas/DestinationSlowdown"
-            }
-          }
-        }
-      },
-      "MessageHistoryStatusSum": {
-        "type": "object",
-        "description": "Counts of the messages in scope, by what happened to them.",
-        "properties": {
-          "total_sent": {
-            "type": "integer",
-            "description": "Messages sent without failing (`sent_at` set, `failed_at` not set)"
-          },
-          "total_delivered": {
-            "type": "integer",
-            "description": "Messages the provider reported delivered"
-          },
-          "total_bounced": {
-            "type": "integer",
-            "description": "Messages that bounced"
-          },
-          "total_complained": {
-            "type": "integer",
-            "description": "Messages the recipient marked as spam"
-          },
-          "total_failed": {
-            "type": "integer",
-            "description": "Message sends that failed"
-          },
-          "total_opened": {
-            "type": "integer",
-            "description": "Messages opened at least once"
-          },
-          "total_clicked": {
-            "type": "integer",
-            "description": "Messages with at least one click"
-          },
-          "total_unsubscribed": {
-            "type": "integer",
-            "description": "Messages that led to an unsubscribe"
-          },
-          "total_opens_tracked": {
-            "type": "integer",
-            "description": "Sent emails that carried the open pixel, the base of the open rate"
-          },
-          "total_clicks_tracked": {
-            "type": "integer",
-            "description": "Sent emails that carried tracked links, the base of the click rate"
-          }
-        },
-        "required": [
-          "total_sent",
-          "total_delivered",
-          "total_bounced",
-          "total_complained",
-          "total_failed",
-          "total_opened",
-          "total_clicked",
-          "total_unsubscribed",
-          "total_opens_tracked",
-          "total_clicks_tracked"
-        ]
-      },
-      "AutomationMessageSummary": {
-        "type": "object",
-        "description": "One live automation's message totals.",
-        "properties": {
-          "automation_id": {
-            "type": "string",
-            "description": "The ID of the automation",
-            "example": "3f1c2d9e-8a47-4b61-9d0e-52c7a1e0b4aa"
-          },
-          "stats": {
-            "$ref": "#/components/schemas/MessageHistoryStatusSum"
-          }
-        },
-        "required": [
-          "automation_id",
-          "stats"
-        ]
-      },
-      "AutomationsSummaryResponse": {
-        "type": "object",
-        "properties": {
-          "automations": {
-            "type": "array",
-            "description": "One entry per live automation, ordered by `automation_id`. Empty when the workspace has no live automation.",
-            "items": {
-              "$ref": "#/components/schemas/AutomationMessageSummary"
-            }
-          }
-        },
-        "required": [
-          "automations"
-        ]
-      },
-      "SenderDomain": {
-        "type": "object",
-        "description": "The record of one sending domain: the daily cap its sends are held to, the warm-up state that moves that cap day by day,\nthe blocklist verdicts of the domain checkers and the provider's own view of the domain. The warm-up and blocklist fields are\nabsent until the controller that owns them writes the first value.\n",
-        "required": [
-          "domain",
-          "daily_cap",
-          "updated_at",
-          "updated_by"
-        ],
-        "properties": {
-          "domain": {
-            "type": "string",
-            "description": "The lower-cased mail domain, the part after the `@` of the senders it covers.",
-            "example": "mail.example.com"
-          },
-          "daily_cap": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "The most emails the domain may send in any sliding 24 hours, counted across every integration its senders sit on, and held\nbeside the integration's own rate and throttle limits: the stricter of them holds a send. 0 leaves the domain's mail in the\nqueue until the cap is raised. A domain with no record sends as it always did.\n",
-            "example": 480
-          },
-          "warmup_day": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Which day of the ramp the domain is on."
-          },
-          "warmup_status": {
-            "type": "string",
-            "enum": [
-              "warming",
-              "held",
-              "stepped_back",
-              "warm",
-              "off"
-            ]
-          },
-          "warmup_gates_enabled": {
-            "type": "boolean",
-            "description": "Whether the domain's cap grows only on a healthy day."
-          },
-          "warmup_hold": {
-            "type": "boolean",
-            "description": "Whether the warm-up controller keeps the cap where it is."
-          },
-          "warmup_start_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_reason": {
-            "type": "string",
-            "maxLength": 500,
-            "description": "Why the last warm-up decision was what it was."
-          },
-          "blocklist_status": {
-            "type": "string",
-            "enum": [
-              "listed",
-              "clear"
-            ],
-            "description": "What the domain checkers last said. Written by API keys only."
-          },
-          "blocklist_since": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "blocklist_checked_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "vendor_info": {
-            "type": "object",
-            "description": "What the provider's own API says about the domain. Written by API keys only; read-only in the console.",
-            "additionalProperties": true
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "active",
-              "held_gate",
-              "held_blocklist",
-              "held_manual"
-            ],
-            "description": "Whether the domain may send: `active`, or held by whoever the word after `held_` names. Any held word holds the domain's senders\nout of every send path — the pool pick and the queue worker both — until the domain is released.\n",
-            "example": "active"
-          },
-          "state_reason": {
-            "type": "string",
-            "maxLength": 500,
-            "description": "Why the domain is held, in the holder's own words. Required for a manual hold; empty while active."
-          },
-          "state_since": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the current state began."
-          },
-          "state_by": {
-            "type": "string",
-            "description": "The user or API key that wrote the state."
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_by": {
-            "type": "string",
-            "description": "The user or API key that wrote the record last; `migration` for a seeded one."
-          }
-        }
-      },
-      "SenderDomainStats": {
-        "type": "object",
-        "description": "The domain's messages of the 24 hours behind now, read from the message history by each message's From address.",
-        "properties": {
-          "sent": {
-            "type": "integer"
-          },
-          "delivered": {
-            "type": "integer"
-          },
-          "deferred": {
-            "type": "integer",
-            "description": "Sends that failed on a 4xx answer of the receiving server and did not bounce."
-          },
-          "bounced": {
-            "type": "integer"
-          }
-        }
-      },
-      "SenderDomainUse": {
-        "type": "object",
-        "description": "One email integration with senders on the domain.",
-        "properties": {
-          "integration_id": {
-            "type": "string"
-          },
-          "integration_name": {
-            "type": "string"
-          },
-          "sender_addresses": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "SenderDomainPool": {
-        "type": "object",
-        "description": "A broadcast still to send, or an automation not deleted, whose sender pool has a sender on the domain.",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "broadcast",
-              "automation"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        }
-      },
-      "SenderDomainView": {
-        "description": "A record as the Sender domains page reads it.",
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/SenderDomain"
-          },
-          {
-            "type": "object",
-            "required": [
-              "has_record",
-              "integrations",
-              "pools",
-              "last_24h"
-            ],
-            "properties": {
-              "has_record": {
-                "type": "boolean",
-                "description": "False for a domain some integration sends from that no record holds yet: it is shown with the seed values (a cap of 480)\nand is not held to any cap.\n"
-              },
-              "integrations": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SenderDomainUse"
-                }
-              },
-              "pools": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SenderDomainPool"
-                }
-              },
-              "last_24h": {
-                "$ref": "#/components/schemas/SenderDomainStats"
-              }
-            }
-          }
-        ]
-      },
-      "ListSenderDomainsResponse": {
-        "type": "object",
-        "properties": {
-          "sender_domains": {
-            "type": "array",
-            "description": "Every sending domain of the workspace's email integrations, in the order they are first met, then the records of domains nothing sends from.",
-            "items": {
-              "$ref": "#/components/schemas/SenderDomainView"
-            }
-          }
-        }
-      },
-      "UpdateSenderDomainRequest": {
-        "type": "object",
-        "description": "Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed\ncap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain\ncheck and the sync write them, and the console never does. `state` names the sender domain's hold: the console holds with `held_manual`\n(which requires `state_reason`) and releases with `active`; `held_gate` and `held_blocklist` are accepted from an API key only, and a\n`blocklist_status` of `listed` holds the domain as `held_blocklist` through this route anyway, while `clear` releases only the hold a\nlisting made.\n",
-        "required": [
-          "workspace_id",
-          "domain"
-        ],
-        "properties": {
-          "workspace_id": {
-            "type": "string"
-          },
-          "domain": {
-            "type": "string",
-            "description": "The mail domain; capitals and padding are ignored.",
-            "example": "mail.example.com"
-          },
-          "daily_cap": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "warmup_day": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "warmup_status": {
-            "type": "string",
-            "enum": [
-              "warming",
-              "held",
-              "stepped_back",
-              "warm",
-              "off"
-            ]
-          },
-          "warmup_gates_enabled": {
-            "type": "boolean"
-          },
-          "warmup_hold": {
-            "type": "boolean"
-          },
-          "warmup_start_date": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_reason": {
-            "type": "string",
-            "maxLength": 500
-          },
-          "warmup_target_cap": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "The cap the domain's ramp is heading to, which the warm-up controller knows and this API does not store. While the domain's\nwarm-up status is `warming`, `held` or `stepped_back`, a `daily_cap` over it is refused. Not stored.\n"
-          },
-          "blocklist_status": {
-            "type": "string",
-            "enum": [
-              "listed",
-              "clear"
-            ]
-          },
-          "blocklist_since": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "blocklist_checked_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "vendor_info": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "active",
-              "held_gate",
-              "held_blocklist",
-              "held_manual"
-            ]
-          },
-          "state_reason": {
-            "type": "string",
-            "maxLength": 500,
-            "description": "Required with a `state` of `held_manual`."
-          }
-        }
-      },
-      "UpdateSenderDomainResponse": {
-        "type": "object",
-        "properties": {
-          "sender_domain": {
-            "$ref": "#/components/schemas/SenderDomain"
-          }
-        }
-      },
-      "SendingRules": {
-        "type": "object",
-        "description": "How the workspace sends and what watches it, kept in the workspace settings under `sending_rules`. A workspace that never saved\nthem runs on the defaults shown here, and so does any field a saved document lacks. A document sent to\n`workspaces.updateSendingRules` is read the same way: a field it leaves out is that field's default, not what is saved now.\n`default_integration_throttle.throttle.group_limits`, when sent, replaces the default limits whole.\n",
-        "properties": {
-          "deliverability_thresholds": {
-            "$ref": "#/components/schemas/DeliverabilityThresholds"
-          },
-          "bounce_alert": {
-            "$ref": "#/components/schemas/BounceAlertRule"
-          },
-          "soft_bounce_rule": {
-            "$ref": "#/components/schemas/SoftBounceRule"
-          },
-          "signup_alert": {
-            "$ref": "#/components/schemas/SignupAlertRule"
-          },
-          "auto_slowdown": {
-            "$ref": "#/components/schemas/AutoSlowdownRule"
-          },
-          "default_integration_throttle": {
-            "$ref": "#/components/schemas/DefaultIntegrationThrottle"
-          }
-        }
-      },
-      "DeliverabilityThresholds": {
-        "type": "object",
-        "description": "The rates, in percent of the emails sent, at which the console's Deliverability page colours a day's complaint rate and hard bounce rate\namber and red. A rate at or above the amber number is amber, at or above the red number is red. For each pair: 0 < amber < red <= 100.\n",
-        "properties": {
-          "complaint_amber_pct": {
-            "type": "number",
-            "format": "double",
-            "exclusiveMinimum": true,
-            "minimum": 0,
-            "description": "Complaint rate at which the page turns amber.",
-            "default": 0.1
-          },
-          "complaint_red_pct": {
-            "type": "number",
-            "format": "double",
-            "maximum": 100,
-            "description": "Complaint rate at which the page turns red. Greater than `complaint_amber_pct`.",
-            "default": 0.3
-          },
-          "hard_bounce_amber_pct": {
-            "type": "number",
-            "format": "double",
-            "exclusiveMinimum": true,
-            "minimum": 0,
-            "description": "Hard bounce rate at which the page turns amber.",
-            "default": 2
-          },
-          "hard_bounce_red_pct": {
-            "type": "number",
-            "format": "double",
-            "maximum": 100,
-            "description": "Hard bounce rate at which the page turns red. Greater than `hard_bounce_amber_pct`.",
-            "default": 5
-          }
-        }
-      },
-      "BounceAlertRule": {
-        "type": "object",
-        "description": "The daily alert on the share of a day's emails that bounced. Read by the CRM sync on every run.",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "rate_pct": {
-            "type": "number",
-            "format": "double",
-            "exclusiveMinimum": true,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "The bounce rate, in percent, at which the alert is sent.",
-            "default": 3
-          },
-          "min_sent": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 10000000,
-            "description": "The alert is only sent once at least this many emails were sent that day, so a handful of sends cannot trip it.",
-            "default": 200
-          }
-        }
-      },
-      "SoftBounceRule": {
-        "type": "object",
-        "description": "Treats a contact as bounced after repeated soft bounces. Read by the CRM sync on every run.",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100,
-            "description": "The number of soft bounces that takes a contact out of the audience.",
-            "default": 5
-          },
-          "window_days": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365,
-            "description": "The soft bounces are counted over this many days.",
-            "default": 30
-          }
-        }
-      },
-      "SignupAlertRule": {
-        "type": "object",
-        "description": "The alert on a sign-up that arrives with a problem. Read by the CRM sync on every run.",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "default": true
-          }
-        }
-      },
-      "AutoSlowdownRule": {
-        "type": "object",
-        "description": "Slows a destination group of an email integration down when its servers start refusing mail. When the share of the group's sends of\nthe last 15 minutes that were refused with a 421 or another rate-limit soft bounce reaches `trigger_421_pct`, the CRM sync sets a\nslowdown through `integrations.setDestinationSlowdown`: the group's limit drops to `factor` of what it is, for `duration_minutes`.\n",
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "trigger_421_pct": {
-            "type": "number",
-            "format": "double",
-            "exclusiveMinimum": true,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "The share, in percent, of a group's sends in the last 15 minutes that were refused for the pace.",
-            "default": 3
-          },
-          "factor": {
-            "type": "number",
-            "format": "double",
-            "minimum": 0.05,
-            "maximum": 1,
-            "description": "The share of the group's limit that stays in force during the slowdown. The range the slowdown API accepts.",
-            "default": 0.25
-          },
-          "duration_minutes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1440,
-            "description": "How long the slowdown lasts, at most the 24 hours the slowdown API accepts.",
-            "default": 60
-          }
-        }
-      },
-      "DefaultIntegrationThrottle": {
-        "type": "object",
-        "description": "The pace a new email integration starts with. `workspaces.createIntegration` fills in both `rate_limit_per_minute` and `throttle`\nof an email integration when the request names neither of them (no rate limit, or zero, and no `throttle`). A request that names a\nrate limit keeps what it named and nothing is filled in around it: a rate limit with no `throttle` block means no throttle, as it\nalways did. A `throttle` block with no rate limit is refused. `workspaces.applyDefaultThrottle` writes both to every existing\nemail integration.\n\nThe numbers are checked whether or not `throttle.enabled` is on: `max_per_window` at least 1 and `window_seconds` one of 60, 300,\n900 or 3600. `throttle.group_limits` is always written, as an empty object when no group has a limit of its own. An empty object\nmeans every group takes `max_per_window` and stays that way; a document without the key reads as the default limits.\n",
-        "properties": {
-          "rate_limit_per_minute": {
-            "type": "integer",
-            "minimum": 1,
-            "default": 6
-          },
-          "throttle": {
-            "$ref": "#/components/schemas/ThrottleSettings"
-          }
-        }
-      },
-      "GetSendingRulesResponse": {
-        "type": "object",
-        "required": [
-          "sending_rules",
-          "defaults"
-        ],
-        "properties": {
-          "sending_rules": {
-            "$ref": "#/components/schemas/SendingRules"
-          },
-          "defaults": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SendingRules"
-              }
-            ],
-            "description": "The rules a workspace runs on until its owners change them."
-          }
-        }
-      },
-      "UpdateSendingRulesRequest": {
-        "type": "object",
-        "required": [
-          "workspace_id",
-          "sending_rules"
-        ],
-        "properties": {
-          "workspace_id": {
-            "type": "string",
-            "description": "The ID of the workspace",
-            "example": "ws_1234567890"
-          },
-          "sending_rules": {
-            "$ref": "#/components/schemas/SendingRules"
-          }
-        }
-      },
-      "UpdateSendingRulesResponse": {
-        "type": "object",
-        "required": [
-          "status",
-          "sending_rules"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "example": "success"
-          },
-          "sending_rules": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SendingRules"
-              }
-            ],
-            "description": "The rules now in force."
-          }
-        }
-      },
-      "ApplyDefaultThrottleRequest": {
-        "type": "object",
-        "required": [
-          "workspace_id"
-        ],
-        "properties": {
-          "workspace_id": {
-            "type": "string",
-            "description": "The ID of the workspace",
-            "example": "ws_1234567890"
-          }
-        }
-      },
-      "ApplyDefaultThrottleResponse": {
-        "type": "object",
-        "required": [
-          "status",
-          "email_integrations",
-          "updated",
-          "integration_ids"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "example": "success"
-          },
-          "email_integrations": {
-            "type": "integer",
-            "description": "How many configured email integrations the workspace has.",
-            "example": 3
-          },
-          "updated": {
-            "type": "integer",
-            "description": "How many of them changed. The others already had the default pace.",
-            "example": 2
-          },
-          "integration_ids": {
-            "type": "array",
-            "description": "The integrations that changed.",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
       "WebPageviewAction": {
         "type": "object",
         "description": "One pageview of the cumulative action list. Breaking any bound below drops this action alone; the rest of the beat is still accepted.",
@@ -15209,120 +14084,6 @@
           }
         }
       },
-      "EmailCheckMode": {
-        "type": "string",
-        "enum": [
-          "mark_only"
-        ],
-        "description": "Leave out to reject an address the check calls invalid. `mark_only` is for a caller whose contacts must never be\nrefused (the casino sync, the bridge sign-up, an edit of a contact that already exists): the contact is stored, its\n`email_check_status` is set to `invalid`, and it is never subscribed to a list. An address that fails the syntax\nrule cannot be stored under any mode and is still reported as rejected.\n",
-        "example": "mark_only"
-      },
-      "RejectedContact": {
-        "type": "object",
-        "description": "A row left out because of its address.",
-        "properties": {
-          "row": {
-            "type": "integer",
-            "description": "The 1-based position of the row in the request's `contacts` array (1 for a single contact).",
-            "example": 2
-          },
-          "email": {
-            "type": "string",
-            "description": "The address as sent, trimmed and lower-cased.",
-            "example": "sam@gmial.com"
-          },
-          "reason_code": {
-            "type": "string",
-            "enum": [
-              "syntax",
-              "suppressed_bounced",
-              "suppressed_complained",
-              "typo_domain",
-              "disposable",
-              "no_mail_domain"
-            ],
-            "description": "Stable code for scripts. `syntax`: not an address. `suppressed_bounced` and `suppressed_complained`: the\naddress hard-bounced or complained before and stays blocked, even after its contact was deleted.\n`typo_domain`: a misspelling of a popular domain (see `suggestion`). `disposable`: a disposable-mail domain.\n`no_mail_domain`: the domain does not exist, has no mail server, or publishes a null MX.\n",
-            "example": "typo_domain"
-          },
-          "reason": {
-            "type": "string",
-            "description": "The reason in plain words.",
-            "example": "The domain gmial.com looks like a typo of gmail.com"
-          },
-          "suggestion": {
-            "type": "string",
-            "description": "A corrected address for a typo domain, empty otherwise. The address is never rewritten for you.",
-            "example": "sam@gmail.com"
-          }
-        }
-      },
-      "SuppressContactListsRequest": {
-        "type": "object",
-        "required": [
-          "workspace_id",
-          "emails",
-          "status"
-        ],
-        "properties": {
-          "workspace_id": {
-            "type": "string",
-            "description": "The ID of the workspace",
-            "example": "ws_1234567890"
-          },
-          "emails": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 1000,
-            "items": {
-              "type": "string",
-              "format": "email"
-            },
-            "description": "Email addresses to suppress, on every list they belong to. Matched case-insensitively.",
-            "example": [
-              "user@example.com",
-              "other@example.com"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "bounced",
-              "complained",
-              "unsubscribed"
-            ],
-            "description": "Suppression status to apply. A bounced write takes only active and pending memberships; a complained or unsubscribed one also escalates bounced memberships (an opt-out wins over a bounce). An unsubscribed or complained membership is never overwritten, and a removed membership is never revived. A bounced or complained status is also remembered in the workspace's email suppressions, for every address, including one that has no contact: that memory outlives the contact, rejects the address at import, and stops any queued email to it.",
-            "example": "bounced"
-          },
-          "source": {
-            "type": "string",
-            "maxLength": 64,
-            "description": "Optional. The system reporting the suppression (for example `bounce_sync`), kept with the address.",
-            "example": "bounce_sync"
-          },
-          "seen_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Optional. When the bounce or complaint happened, so a backfill keeps the original date; the default is now. An address keeps the earliest date ever given as `first_seen`.",
-            "example": "2026-11-02T08:30:00Z"
-          }
-        }
-      },
-      "SuppressContactListsResponse": {
-        "type": "object",
-        "properties": {
-          "updated": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Number of contact list rows that changed",
-            "example": 3
-          },
-          "emails": {
-            "type": "integer",
-            "description": "Number of distinct email addresses in the request",
-            "example": 2
-          }
-        }
-      },
       "LiftEmailSuppressionRequest": {
         "type": "object",
         "required": [
@@ -15427,28 +14188,927 @@
           }
         }
       },
-      "TemplateWarning": {
+      "DestinationGroup": {
+        "type": "string",
+        "enum": [
+          "gmail",
+          "microsoft",
+          "yahoo",
+          "apple",
+          "other"
+        ],
+        "description": "The receiving provider a recipient's mailbox belongs to, read from the domain of the address (case-insensitive).\n`gmail`: gmail.com, googlemail.com. `microsoft`: outlook.*, hotmail.*, live.* (country variants such as hotmail.co.uk or live.com.au included) and msn.com.\n`yahoo`: yahoo.*, ymail.com, rocketmail.com. `apple`: icloud.com, me.com, mac.com. `other`: every other domain.\n"
+      },
+      "EmailSender": {
         "type": "object",
-        "description": "Something worth a second look about a saved template that did not stop it being saved.",
+        "description": "One sender of an email integration (an entry of `email_provider.senders`). An update of the integration replaces the whole list,\nso a sender sent without `route` or `purpose` has them cleared.\n",
         "required": [
-          "code",
-          "message"
+          "id",
+          "email",
+          "name",
+          "is_default"
         ],
         "properties": {
-          "code": {
+          "id": {
             "type": "string",
-            "description": "Machine-readable kind of warning.",
+            "description": "The ID of the sender. Templates, broadcasts and automations name a sender by it.",
+            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "The address mail from this sender goes out from.",
+            "example": "promo@kangapokies1.com"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name shown beside the address.",
+            "example": "Kanga Pokies"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "Whether this sender is the one used when a template names none."
+          },
+          "route": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Free text on what the mail of this sender leaves through (for example `Postal, mail-dispatch.org`). The console shows it as\n\"Leaves through\" and groups senders that share it; nothing reads it to send. Trimmed, at most 200 characters, and left out of the\nresponse when empty.\n",
+            "example": "UniOne EU1"
+          },
+          "purpose": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Free text on what this sender is for. The console shows it as \"Used for\" and groups senders that share it; nothing reads it to\nsend. Trimmed, at most 200 characters, and left out of the response when empty.\n",
+            "example": "Official domain of the brand"
+          }
+        }
+      },
+      "ThrottleSettings": {
+        "type": "object",
+        "description": "The throttle block of an email integration (`email_provider.throttle`). While it is enabled, the integration sends at most the\nlimit of the destination group (see `max_per_window` and `group_limits`) per window, on top of its `rate_limit_per_minute`: the\nstricter of the two wins. Emails over the limit wait in the queue and go when the window allows; none is dropped or failed.\nAn integration without the block sends as it always did.\n",
+        "required": [
+          "enabled",
+          "per_destination",
+          "max_per_window",
+          "window_seconds",
+          "spread_randomly"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the throttle is in force. A disabled block is stored but not checked or read."
+          },
+          "per_destination": {
+            "type": "boolean",
+            "description": "Limit each destination group on its own. Off, the limit is shared by every recipient of the integration and `group_limits` is not read.\n"
+          },
+          "max_per_window": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most emails sent per window: to each destination group when `per_destination` is on and `group_limits` gives the group no limit\nof its own, or in total when it is off.\n",
+            "example": 30
+          },
+          "window_seconds": {
+            "type": "integer",
             "enum": [
-              "all_lists_credential_link"
+              60,
+              300,
+              900,
+              3600
+            ],
+            "description": "The length of the window, in seconds.",
+            "example": 300
+          },
+          "spread_randomly": {
+            "type": "boolean",
+            "description": "Space the sends of a window with random gaps instead of sending its quota at once. The gap after a send is about the window\ndivided by the limit of the destination group it went to.\n"
+          },
+          "group_limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "A limit per window of its own for destination groups, in place of `max_per_window`, because the receiving providers refuse mail\nat different paces. A group left out takes `max_per_window`, and an absent or empty object gives every group `max_per_window`.\nRead only when `per_destination` is on; with it off the limits are kept and ignored. A slowdown of a group scales its limit here.\nA name that is not one of the five groups, or a limit below 1, is refused.\n",
+            "properties": {
+              "gmail": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "microsoft": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "yahoo": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "apple": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "other": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "example": {
+              "gmail": 15,
+              "microsoft": 20,
+              "yahoo": 10,
+              "apple": 20,
+              "other": 50
+            }
+          }
+        }
+      },
+      "DestinationSlowdown": {
+        "type": "object",
+        "description": "A temporary slowdown of one destination group of an email integration.",
+        "required": [
+          "group",
+          "factor",
+          "until",
+          "reason"
+        ],
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/DestinationGroup"
+          },
+          "factor": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0.05,
+            "maximum": 1,
+            "description": "The group's limit (its entry in the throttle's `group_limits`, else `max_per_window`) is lowered to `ceil(limit * factor)` emails per window, never below 1.",
+            "example": 0.25
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the slowdown ends. A slowdown whose time has passed is ignored and removed by the next write.",
+            "example": "2026-12-09T14:00:00Z"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Why the group was slowed down, for the people reading the console.",
+            "example": "SMTP 421 4.7.28"
+          }
+        }
+      },
+      "SetDestinationSlowdownRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "integration_id",
+          "group",
+          "factor",
+          "until"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          "integration_id": {
+            "type": "string",
+            "description": "The ID of the email integration",
+            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
+          },
+          "group": {
+            "$ref": "#/components/schemas/DestinationGroup"
+          },
+          "factor": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0.05,
+            "maximum": 1,
+            "description": "Share of the group's limit to keep, from 0.05 to 1.",
+            "example": 0.25
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the slowdown ends. It must be in the future and at most 24 hours ahead.",
+            "example": "2026-12-09T14:00:00Z"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Why the group is slowed down.",
+            "example": "SMTP 421 4.7.28"
+          }
+        }
+      },
+      "ClearDestinationSlowdownRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "integration_id",
+          "group"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          "integration_id": {
+            "type": "string",
+            "description": "The ID of the email integration",
+            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
+          },
+          "group": {
+            "$ref": "#/components/schemas/DestinationGroup"
+          }
+        }
+      },
+      "DestinationSlowdownsResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "slowdowns"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "slowdowns": {
+            "type": "array",
+            "description": "The integration's slowdowns in force after the call, in the order of the groups.",
+            "items": {
+              "$ref": "#/components/schemas/DestinationSlowdown"
+            }
+          }
+        }
+      },
+      "MessageHistoryStatusSum": {
+        "type": "object",
+        "description": "Counts of the messages in scope, by what happened to them.",
+        "properties": {
+          "total_sent": {
+            "type": "integer",
+            "description": "Messages sent without failing (`sent_at` set, `failed_at` not set)"
+          },
+          "total_delivered": {
+            "type": "integer",
+            "description": "Messages the provider reported delivered"
+          },
+          "total_bounced": {
+            "type": "integer",
+            "description": "Messages that bounced"
+          },
+          "total_complained": {
+            "type": "integer",
+            "description": "Messages the recipient marked as spam"
+          },
+          "total_failed": {
+            "type": "integer",
+            "description": "Message sends that failed"
+          },
+          "total_opened": {
+            "type": "integer",
+            "description": "Messages opened at least once"
+          },
+          "total_clicked": {
+            "type": "integer",
+            "description": "Messages with at least one click"
+          },
+          "total_unsubscribed": {
+            "type": "integer",
+            "description": "Messages that led to an unsubscribe"
+          },
+          "total_opens_tracked": {
+            "type": "integer",
+            "description": "Sent emails that carried the open pixel, the base of the open rate"
+          },
+          "total_clicks_tracked": {
+            "type": "integer",
+            "description": "Sent emails that carried tracked links, the base of the click rate"
+          }
+        },
+        "required": [
+          "total_sent",
+          "total_delivered",
+          "total_bounced",
+          "total_complained",
+          "total_failed",
+          "total_opened",
+          "total_clicked",
+          "total_unsubscribed",
+          "total_opens_tracked",
+          "total_clicks_tracked"
+        ]
+      },
+      "AutomationMessageSummary": {
+        "type": "object",
+        "description": "One live automation's message totals.",
+        "properties": {
+          "automation_id": {
+            "type": "string",
+            "description": "The ID of the automation",
+            "example": "3f1c2d9e-8a47-4b61-9d0e-52c7a1e0b4aa"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/MessageHistoryStatusSum"
+          }
+        },
+        "required": [
+          "automation_id",
+          "stats"
+        ]
+      },
+      "AutomationsSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "automations": {
+            "type": "array",
+            "description": "One entry per live automation, ordered by `automation_id`. Empty when the workspace has no live automation.",
+            "items": {
+              "$ref": "#/components/schemas/AutomationMessageSummary"
+            }
+          }
+        },
+        "required": [
+          "automations"
+        ]
+      },
+      "SenderDomain": {
+        "type": "object",
+        "description": "The record of one sending domain: the daily cap its sends are held to, the warm-up state that moves that cap day by day,\nthe blocklist verdicts of the domain checkers and the provider's own view of the domain. The warm-up and blocklist fields are\nabsent until the controller that owns them writes the first value.\n",
+        "required": [
+          "domain",
+          "daily_cap",
+          "updated_at",
+          "updated_by"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The lower-cased mail domain, the part after the `@` of the senders it covers.",
+            "example": "mail.example.com"
+          },
+          "daily_cap": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The most emails the domain may send in any sliding 24 hours, counted across every integration its senders sit on, and held\nbeside the integration's own rate and throttle limits: the stricter of them holds a send. 0 leaves the domain's mail in the\nqueue until the cap is raised. A domain with no record sends as it always did.\n",
+            "example": 480
+          },
+          "warmup_day": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Which day of the ramp the domain is on."
+          },
+          "warmup_status": {
+            "type": "string",
+            "enum": [
+              "warming",
+              "held",
+              "stepped_back",
+              "warm",
+              "off"
             ]
           },
-          "message": {
-            "type": "string",
-            "description": "What is wrong and what to use instead."
+          "warmup_gates_enabled": {
+            "type": "boolean",
+            "description": "Whether the domain's cap grows only on a healthy day."
           },
-          "variables": {
+          "warmup_hold": {
+            "type": "boolean",
+            "description": "Whether the warm-up controller keeps the cap where it is."
+          },
+          "warmup_start_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why the last warm-up decision was what it was."
+          },
+          "blocklist_status": {
+            "type": "string",
+            "enum": [
+              "listed",
+              "clear"
+            ],
+            "description": "What the domain checkers last said. Written by API keys only."
+          },
+          "blocklist_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blocklist_checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "vendor_info": {
+            "type": "object",
+            "description": "What the provider's own API says about the domain. Written by API keys only; read-only in the console.",
+            "additionalProperties": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "held_gate",
+              "held_blocklist",
+              "held_manual"
+            ],
+            "description": "Whether the domain may send: `active`, or held by whoever the word after `held_` names. Any held word holds the domain's senders\nout of every send path — the pool pick and the queue worker both — until the domain is released.\n",
+            "example": "active"
+          },
+          "state_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why the domain is held, in the holder's own words. Required for a manual hold; empty while active."
+          },
+          "state_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the current state began."
+          },
+          "state_by": {
+            "type": "string",
+            "description": "The user or API key that wrote the state."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "description": "The user or API key that wrote the record last; `migration` for a seeded one."
+          }
+        }
+      },
+      "SenderDomainStats": {
+        "type": "object",
+        "description": "The domain's messages of the 24 hours behind now, read from the message history by each message's From address.",
+        "properties": {
+          "sent": {
+            "type": "integer"
+          },
+          "delivered": {
+            "type": "integer"
+          },
+          "deferred": {
+            "type": "integer",
+            "description": "Sends that failed on a 4xx answer of the receiving server and did not bounce."
+          },
+          "bounced": {
+            "type": "integer"
+          }
+        }
+      },
+      "SenderDomainUse": {
+        "type": "object",
+        "description": "One email integration with senders on the domain.",
+        "properties": {
+          "integration_id": {
+            "type": "string"
+          },
+          "integration_name": {
+            "type": "string"
+          },
+          "sender_addresses": {
             "type": "array",
-            "description": "The template variables the warning is about.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SenderDomainPool": {
+        "type": "object",
+        "description": "A broadcast still to send, or an automation not deleted, whose sender pool has a sender on the domain.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "broadcast",
+              "automation"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SenderDomainView": {
+        "description": "A record as the Sender domains page reads it.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SenderDomain"
+          },
+          {
+            "type": "object",
+            "required": [
+              "has_record",
+              "integrations",
+              "pools",
+              "last_24h"
+            ],
+            "properties": {
+              "has_record": {
+                "type": "boolean",
+                "description": "False for a domain some integration sends from that no record holds yet: it is shown with the seed values (a cap of 480)\nand is not held to any cap.\n"
+              },
+              "integrations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SenderDomainUse"
+                }
+              },
+              "pools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SenderDomainPool"
+                }
+              },
+              "last_24h": {
+                "$ref": "#/components/schemas/SenderDomainStats"
+              }
+            }
+          }
+        ]
+      },
+      "ListSenderDomainsResponse": {
+        "type": "object",
+        "properties": {
+          "sender_domains": {
+            "type": "array",
+            "description": "Every sending domain of the workspace's email integrations, in the order they are first met, then the records of domains nothing sends from.",
+            "items": {
+              "$ref": "#/components/schemas/SenderDomainView"
+            }
+          }
+        }
+      },
+      "UpdateSenderDomainRequest": {
+        "type": "object",
+        "description": "Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed\ncap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain\ncheck and the sync write them, and the console never does. `state` names the sender domain's hold: the console holds with `held_manual`\n(which requires `state_reason`) and releases a `held_manual` with `active` (which requires a `state_reason` too, kept in the audit row);\n`held_gate` and `held_blocklist` are the controllers' holds, written, released and overwritten by an API key only (a person is refused\nwith a 403 that says who holds it). A `blocklist_status` of `listed` holds an active domain as `held_blocklist` through this route anyway\nand never lifts another holder's hold, while `clear` releases only the hold a listing made.\n",
+        "required": [
+          "workspace_id",
+          "domain"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string",
+            "description": "The mail domain; capitals and padding are ignored.",
+            "example": "mail.example.com"
+          },
+          "daily_cap": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "warmup_day": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "warmup_status": {
+            "type": "string",
+            "enum": [
+              "warming",
+              "held",
+              "stepped_back",
+              "warm",
+              "off"
+            ]
+          },
+          "warmup_gates_enabled": {
+            "type": "boolean"
+          },
+          "warmup_hold": {
+            "type": "boolean"
+          },
+          "warmup_start_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "warmup_target_cap": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The cap the domain's ramp is heading to, which the warm-up controller knows and this API does not store. While the domain's\nwarm-up status is `warming`, `held` or `stepped_back`, a `daily_cap` over it is refused. Not stored.\n"
+          },
+          "blocklist_status": {
+            "type": "string",
+            "enum": [
+              "listed",
+              "clear"
+            ]
+          },
+          "blocklist_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blocklist_checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "vendor_info": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "held_gate",
+              "held_blocklist",
+              "held_manual"
+            ]
+          },
+          "state_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required with a `state` of `held_manual`, and to release a held domain with `active`."
+          }
+        }
+      },
+      "UpdateSenderDomainResponse": {
+        "type": "object",
+        "properties": {
+          "sender_domain": {
+            "$ref": "#/components/schemas/SenderDomain"
+          }
+        }
+      },
+      "SendingRules": {
+        "type": "object",
+        "description": "How the workspace sends and what watches it, kept in the workspace settings under `sending_rules`. A workspace that never saved\nthem runs on the defaults shown here, and so does any field a saved document lacks. A document sent to\n`workspaces.updateSendingRules` is read the same way: a field it leaves out is that field's default, not what is saved now.\n`default_integration_throttle.throttle.group_limits`, when sent, replaces the default limits whole.\n",
+        "properties": {
+          "deliverability_thresholds": {
+            "$ref": "#/components/schemas/DeliverabilityThresholds"
+          },
+          "bounce_alert": {
+            "$ref": "#/components/schemas/BounceAlertRule"
+          },
+          "soft_bounce_rule": {
+            "$ref": "#/components/schemas/SoftBounceRule"
+          },
+          "signup_alert": {
+            "$ref": "#/components/schemas/SignupAlertRule"
+          },
+          "auto_slowdown": {
+            "$ref": "#/components/schemas/AutoSlowdownRule"
+          },
+          "default_integration_throttle": {
+            "$ref": "#/components/schemas/DefaultIntegrationThrottle"
+          }
+        }
+      },
+      "DeliverabilityThresholds": {
+        "type": "object",
+        "description": "The rates, in percent of the emails sent, at which the console's Deliverability page colours a day's complaint rate and hard bounce rate\namber and red. A rate at or above the amber number is amber, at or above the red number is red. For each pair: 0 < amber < red <= 100.\n",
+        "properties": {
+          "complaint_amber_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "description": "Complaint rate at which the page turns amber.",
+            "default": 0.1
+          },
+          "complaint_red_pct": {
+            "type": "number",
+            "format": "double",
+            "maximum": 100,
+            "description": "Complaint rate at which the page turns red. Greater than `complaint_amber_pct`.",
+            "default": 0.3
+          },
+          "hard_bounce_amber_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "description": "Hard bounce rate at which the page turns amber.",
+            "default": 2
+          },
+          "hard_bounce_red_pct": {
+            "type": "number",
+            "format": "double",
+            "maximum": 100,
+            "description": "Hard bounce rate at which the page turns red. Greater than `hard_bounce_amber_pct`.",
+            "default": 5
+          }
+        }
+      },
+      "BounceAlertRule": {
+        "type": "object",
+        "description": "The daily alert on the share of a day's emails that bounced. Read by the CRM sync on every run.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "rate_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The bounce rate, in percent, at which the alert is sent.",
+            "default": 3
+          },
+          "min_sent": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000000,
+            "description": "The alert is only sent once at least this many emails were sent that day, so a handful of sends cannot trip it.",
+            "default": 200
+          }
+        }
+      },
+      "SoftBounceRule": {
+        "type": "object",
+        "description": "Treats a contact as bounced after repeated soft bounces. Read by the CRM sync on every run.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "The number of soft bounces that takes a contact out of the audience.",
+            "default": 5
+          },
+          "window_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "description": "The soft bounces are counted over this many days.",
+            "default": 30
+          }
+        }
+      },
+      "SignupAlertRule": {
+        "type": "object",
+        "description": "The alert on a sign-up that arrives with a problem. Read by the CRM sync on every run.",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "AutoSlowdownRule": {
+        "type": "object",
+        "description": "Slows a destination group of an email integration down when its servers start refusing mail. When the share of the group's sends of\nthe last 15 minutes that were refused with a 421 or another rate-limit soft bounce reaches `trigger_421_pct`, the CRM sync sets a\nslowdown through `integrations.setDestinationSlowdown`: the group's limit drops to `factor` of what it is, for `duration_minutes`.\n",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "trigger_421_pct": {
+            "type": "number",
+            "format": "double",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The share, in percent, of a group's sends in the last 15 minutes that were refused for the pace.",
+            "default": 3
+          },
+          "factor": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0.05,
+            "maximum": 1,
+            "description": "The share of the group's limit that stays in force during the slowdown. The range the slowdown API accepts.",
+            "default": 0.25
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "How long the slowdown lasts, at most the 24 hours the slowdown API accepts.",
+            "default": 60
+          }
+        }
+      },
+      "DefaultIntegrationThrottle": {
+        "type": "object",
+        "description": "The pace a new email integration starts with. `workspaces.createIntegration` fills in both `rate_limit_per_minute` and `throttle`\nof an email integration when the request names neither of them (no rate limit, or zero, and no `throttle`). A request that names a\nrate limit keeps what it named and nothing is filled in around it: a rate limit with no `throttle` block means no throttle, as it\nalways did. A `throttle` block with no rate limit is refused. `workspaces.applyDefaultThrottle` writes both to every existing\nemail integration.\n\nThe numbers are checked whether or not `throttle.enabled` is on: `max_per_window` at least 1 and `window_seconds` one of 60, 300,\n900 or 3600. `throttle.group_limits` is always written, as an empty object when no group has a limit of its own. An empty object\nmeans every group takes `max_per_window` and stays that way; a document without the key reads as the default limits.\n",
+        "properties": {
+          "rate_limit_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 6
+          },
+          "throttle": {
+            "$ref": "#/components/schemas/ThrottleSettings"
+          }
+        }
+      },
+      "GetSendingRulesResponse": {
+        "type": "object",
+        "required": [
+          "sending_rules",
+          "defaults"
+        ],
+        "properties": {
+          "sending_rules": {
+            "$ref": "#/components/schemas/SendingRules"
+          },
+          "defaults": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SendingRules"
+              }
+            ],
+            "description": "The rules a workspace runs on until its owners change them."
+          }
+        }
+      },
+      "UpdateSendingRulesRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "sending_rules"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          "sending_rules": {
+            "$ref": "#/components/schemas/SendingRules"
+          }
+        }
+      },
+      "UpdateSendingRulesResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "sending_rules"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "success"
+          },
+          "sending_rules": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SendingRules"
+              }
+            ],
+            "description": "The rules now in force."
+          }
+        }
+      },
+      "ApplyDefaultThrottleRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          }
+        }
+      },
+      "ApplyDefaultThrottleResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "email_integrations",
+          "updated",
+          "integration_ids"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "success"
+          },
+          "email_integrations": {
+            "type": "integer",
+            "description": "How many configured email integrations the workspace has.",
+            "example": 3
+          },
+          "updated": {
+            "type": "integer",
+            "description": "How many of them changed. The others already had the default pace.",
+            "example": 2
+          },
+          "integration_ids": {
+            "type": "array",
+            "description": "The integrations that changed.",
             "items": {
               "type": "string"
             }
