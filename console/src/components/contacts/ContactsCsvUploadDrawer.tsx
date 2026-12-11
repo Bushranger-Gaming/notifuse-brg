@@ -864,10 +864,14 @@ export function ContactsCsvUploadDrawer({
           gap: carried.gap
         })
 
-        if (run.cancelled) {
-          // Cancelled while this batch was in flight: it has been answered and counted, and the
-          // progress just saved is the row and counts after it. Nothing else is started, and the
-          // upload is not complete.
+        // Cancelled while this batch was in flight: it has been answered and counted, and the
+        // progress just saved is the row and counts after it. Nothing else is started, and the
+        // upload is not complete. Unless that was the last batch: every row has then been sent,
+        // so the upload is complete whatever was clicked, and it ends below with the result
+        // screen and the saved progress cleared. A progress saved at the end of the file would be
+        // refused by a restore (the row is not before the last), and the file would start again
+        // from the first row.
+        if (run.cancelled && rowIndex < dataToUse.rows.length) {
           setUploading(false)
           stopProgressSaveInterval()
           endRun()

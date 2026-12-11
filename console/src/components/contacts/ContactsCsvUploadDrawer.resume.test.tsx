@@ -276,6 +276,67 @@ describe('ContactsCsvUploadDrawer: cancel, reload and resume', () => {
     expect(screen.getByText(/Rows rejected before that: 2\./)).toBeInTheDocument()
   })
 
+  it('cancelled during the last batch, the upload completes: the result screen, the progress cleared, nothing sent again after a reload', async () => {
+    holdBatches = [3]
+    const user = userEvent.setup()
+    const first = render(
+      <App>
+        <ContactsCsvUploadDrawer workspaceId="ws1" isVisible onClose={vi.fn()} />
+      </App>
+    )
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, csvFile())
+    await user.click(await screen.findByRole('button', { name: 'Start Upload' }))
+    await waitFor(() => expect(sent).toHaveLength(3)) // batches 1 and 2 are counted; the last (rows 201 to 250) is in flight
+    await user.click(screen.getByRole('button', { name: /Cancel/ }))
+    expect(savedProgress()).toMatchObject({ currentRow: 200, successCount: 196, rejectedCount: 4 })
+
+    held.get(3)!()
+
+    // Every row has been sent: the upload is complete, whatever was clicked. The totals are whole.
+    await screen.findByText('Upload Complete', {}, { timeout: 10000 })
+    expect(screen.getByText('244 imported, 6 rejected')).toBeInTheDocument()
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 50])
+    expect(new Set(sent.flat()).size).toBe(250)
+    // The progress is cleared, not left at the end of the file for a restore to refuse.
+    expect(savedProgress()).toBeNull()
+
+    // After a reload nothing is offered, and nothing is sent unasked.
+    first.unmount()
+    render(
+      <App>
+        <ContactsCsvUploadDrawer workspaceId="ws1" isVisible onClose={vi.fn()} />
+      </App>
+    )
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, csvFile())
+    await screen.findByRole('button', { name: 'Start Upload' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.queryByText(/Resume Previous Upload/)).not.toBeInTheDocument()
+    expect(sent).toHaveLength(3)
+  })
+
+  it('a reload before the last batch was answered sends only that batch again, counted once', async () => {
+    holdBatches = [3]
+    const user = userEvent.setup()
+    const first = render(
+      <App>
+        <ContactsCsvUploadDrawer workspaceId="ws1" isVisible onClose={vi.fn()} />
+      </App>
+    )
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, csvFile())
+    await user.click(await screen.findByRole('button', { name: 'Start Upload' }))
+    await waitFor(() => expect(sent).toHaveLength(3))
+    await user.click(screen.getByRole('button', { name: /Cancel/ }))
+    expect(savedProgress()).toMatchObject({ currentRow: 200 })
+    first.unmount() // the page goes before the last batch is answered
+
+    await remountAndResume()
+
+    // Not from the first row: batches 1 and 2 were sent once, the last twice.
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 50, 50])
+    expect(sent[3][0]).toBe('player201@example.com')
+    expect(screen.getByText('244 imported, 6 rejected')).toBeInTheDocument()
+  })
+
   it('in the same session, a new start waits for the cancelled batch, then carries on with every total and rejected row', async () => {
     const { user } = await startAndCancelDuringBatchTwo()
 
