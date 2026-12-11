@@ -21,8 +21,9 @@ func DecodeTimeCursor(cursor string) (time.Time, string, error) {
 	if err != nil {
 		return time.Time{}, "", ErrInvalidCursor
 	}
+	// The first "~" ends the timestamp, which holds none; an id may hold one.
 	stamp, id, found := strings.Cut(string(decoded), "~")
-	if !found || id == "" || strings.Contains(id, "~") {
+	if !found || id == "" {
 		return time.Time{}, "", ErrInvalidCursor
 	}
 	at, err := time.Parse(time.RFC3339Nano, stamp)

@@ -21,9 +21,13 @@ func TestDecodeTimeCursor(t *testing.T) {
 	assert.True(t, at.Equal(got))
 	assert.Equal(t, "msg-1", id)
 
+	_, id, err = DecodeTimeCursor(encodedCursor(at.Format(time.RFC3339Nano) + "~order~42"))
+	require.NoError(t, err)
+	assert.Equal(t, "order~42", id, "an id with the separator in it still pages")
+
 	for name, cursor := range map[string]string{
 		"empty": "", "not base64": "not-base64!", "no separator": encodedCursor("invalid-format"),
-		"no id": encodedCursor(at.Format(time.RFC3339Nano) + "~"), "two separators": encodedCursor(at.Format(time.RFC3339Nano) + "~a~b"),
+		"no id": encodedCursor(at.Format(time.RFC3339Nano) + "~"),
 		"no timestamp": encodedCursor("not-a-timestamp~evt-1"), "cut short": encodedCursor(at.Format(time.RFC3339Nano) + "~msg-1")[:9],
 	} {
 		_, _, err := DecodeTimeCursor(cursor)
