@@ -625,3 +625,49 @@ func TestWebhookSource_BounceProviderKind(t *testing.T) {
 		assert.Equal(t, kind, source.BounceProviderKind(), string(source))
 	}
 }
+
+// TestInboundWebhookEvent_BounceProviderKind pins how the provider kind of a stored bounce
+// event is resolved from the row itself: from its source, unless the row came through the
+// delivery-events sync — its integration_id carries WebhookIntegrationDeliveryEvents — in
+// which case SMTP, the kind that ingest applies its effects with. The integration_id is the
+// only honest tell: ses is both a sync provider and the built-in SES webhook's source, so
+// the source alone would judge an ingested ses bounce as SES and read its hardbounce/soft-
+// bounce typing as the webhook's Transient/Permanent.
+func TestInboundWebhookEvent_BounceProviderKind(t *testing.T) {
+	tests := []struct {
+		name  string
+		event *InboundWebhookEvent
+		kind  EmailProviderKind
+	}{
+		{
+			name:  "a webhook row of ses is judged as SES",
+			event: &InboundWebhookEvent{Source: WebhookSourceSES, IntegrationID: "int1"},
+			kind:  EmailProviderKindSES,
+		},
+		{
+			name:  "an ingested ses row is judged as SMTP",
+			event: &InboundWebhookEvent{Source: WebhookSourceSES, IntegrationID: WebhookIntegrationDeliveryEvents},
+			kind:  EmailProviderKindSMTP,
+		},
+		{
+			name:  "a webhook row of postmark is judged as Postmark",
+			event: &InboundWebhookEvent{Source: WebhookSourcePostmark, IntegrationID: "int1"},
+			kind:  EmailProviderKindPostmark,
+		},
+		{
+			name:  "an ingested row of a provider that is no webhook source is judged as SMTP",
+			event: &InboundWebhookEvent{Source: WebhookSource("unione"), IntegrationID: WebhookIntegrationDeliveryEvents},
+			kind:  EmailProviderKindSMTP,
+		},
+		{
+			name:  "an ingested smtp row is judged as SMTP",
+			event: &InboundWebhookEvent{Source: WebhookSourceSMTP, IntegrationID: WebhookIntegrationDeliveryEvents},
+			kind:  EmailProviderKindSMTP,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.kind, tt.event.BounceProviderKind())
+		})
+	}
+}

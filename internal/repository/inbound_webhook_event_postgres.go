@@ -509,9 +509,11 @@ func (r *inboundWebhookEventRepository) MarkDeliveryEventEffectsApplied(ctx cont
 // "since the last successful delivery", the only reset a player's address knows.
 //
 // The query returns one row per DISTINCT stored reason — recipient, bounce_type,
-// bounce_category, bounce_diagnostic and source, with the number of events that carry
-// it — so the classifier runs once per distinct reason and the count multiplies, not
-// once per event.
+// bounce_category, bounce_diagnostic, source and integration_id, with the number of events
+// that carry it — so the classifier runs once per distinct reason and the count multiplies,
+// not once per event. The integration_id rides along because the source alone cannot say
+// which provider kind a row is judged as: the delivery-events sync stores its rows under
+// the sync provider's name, and ses is also the built-in SES webhook's source.
 //
 // A bounce counts only when it names an email sent to that address. The service
 // stores no other event, so this only leaves out what was stored before it checked
@@ -528,7 +530,7 @@ WITH last_delivery AS (
    GROUP BY contact_email
 )
 SELECT e.recipient_email, coalesce(e.bounce_type, ''), coalesce(e.bounce_category, ''),
-       coalesce(e.bounce_diagnostic, ''), coalesce(e.source, ''), COUNT(*)::int
+       coalesce(e.bounce_diagnostic, ''), coalesce(e.source, ''), coalesce(e.integration_id, ''), COUNT(*)::int
   FROM inbound_webhook_events e
   JOIN message_history mh ON mh.id = e.message_id AND mh.contact_email = e.recipient_email
   LEFT JOIN last_delivery d ON d.email = e.recipient_email
@@ -536,14 +538,15 @@ SELECT e.recipient_email, coalesce(e.bounce_type, ''), coalesce(e.bounce_categor
    AND e.type = 'bounce'
    AND e.timestamp > COALESCE(d.ts, 'epoch'::timestamptz)
    AND ($2::int <= 0 OR e.timestamp > now() - make_interval(days => $2::int))
- GROUP BY e.recipient_email, e.bounce_type, e.bounce_category, e.bounce_diagnostic, e.source`
+ GROUP BY e.recipient_email, e.bounce_type, e.bounce_category, e.bounce_diagnostic, e.source, e.integration_id`
 
 // CountConsecutiveSoftBounces returns, per email, the number of countable soft bounces
 // that suppress the address — classified at count time through the same construction the
-// ingest classified with (BounceInput, the provider kind mapped from the event's source):
-// only a SoftCount verdict whose stored reason suppresses counts, never a hard verdict and
-// never a sender-side or content rejection — recorded since that email's last successful
-// delivery, and within the last windowDays days when that is positive.
+// ingest classified with (BounceInput, the provider kind the event's source and
+// integration_id resolve to): only a SoftCount verdict whose stored reason suppresses
+// counts, never a hard verdict and never a sender-side or content rejection — recorded
+// since that email's last successful delivery, and within the last windowDays days when
+// that is positive.
 func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string, windowDays int) (map[string]int, error) {
 	// codecov:ignore:start
 	ctx, span := tracing.StartServiceSpan(ctx, "InboundWebhookEventRepository", "CountConsecutiveSoftBounces")
@@ -575,24 +578,25 @@ func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var email, bounceType, bounceCategory, bounceDiagnostic, source string
+		var email, bounceType, bounceCategory, bounceDiagnostic, source, integrationID string
 		var occurrences int
-		if err := rows.Scan(&email, &bounceType, &bounceCategory, &bounceDiagnostic, &source, &occurrences); err != nil {
+		if err := rows.Scan(&email, &bounceType, &bounceCategory, &bounceDiagnostic, &source, &integrationID, &occurrences); err != nil {
 			// codecov:ignore:start
 			tracing.MarkSpanError(ctx, err)
 			// codecov:ignore:end
 			return nil, fmt.Errorf("failed to scan soft-bounce count row: %w", err)
 		}
 		// One classification per distinct stored reason, the same one construction the
-		// ingest classified with: the provider kind comes from the event's own source,
-		// exactly the kind its ingest judged it as.
+		// ingest classified with: the provider kind comes from the event's own source and
+		// integration_id, exactly the kind its ingest judged it as.
 		event := &domain.InboundWebhookEvent{
 			Source:           domain.WebhookSource(source),
+			IntegrationID:    integrationID,
 			BounceType:       bounceType,
 			BounceCategory:   bounceCategory,
 			BounceDiagnostic: bounceDiagnostic,
 		}
-		verdict := domain.ClassifyBounceEvent(event.BounceInput(domain.WebhookSource(source).BounceProviderKind()))
+		verdict := domain.ClassifyBounceEvent(event.BounceInput(event.BounceProviderKind()))
 		if verdict.Classification == domain.BounceClassificationSoftCount && verdict.Behaviour.Suppress {
 			result[email] += occurrences
 		}

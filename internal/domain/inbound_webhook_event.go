@@ -90,6 +90,13 @@ const (
 	WebhookSourceSendGrid WebhookSource = "sendgrid"
 )
 
+// WebhookIntegrationDeliveryEvents is the integration_id the delivery-events sync ingest
+// stores every ingested event under (IngestDeliveryEvents): a not-integration no provider
+// integration carries, so it marks a row as the sync's whatever provider the row's source
+// names — and that source is the sync provider's own name, which for ses doubles as a
+// built-in webhook source.
+const WebhookIntegrationDeliveryEvents = "delivery-events"
+
 // InboundWebhookEvent represents an event received from an email provider or integration webhook
 type InboundWebhookEvent struct {
 	ID             string         `json:"id"`

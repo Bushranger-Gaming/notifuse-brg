@@ -20,10 +20,10 @@ import (
 // The consecutive-soft-bounce count counts only bounces that suppress the address — the
 // classifier's ruling, the same one the ingest ruled by, read at count time from the stored
 // row through the one construction of the classifier input (event.BounceInput, the provider
-// kind mapped from the event's source). A sender-side rejection (a blocklist, a DMARC
-// refusal) and a content rejection are not about the mailbox: they never count toward the
-// threshold and never break the streak either — the count's "consecutive" stays "since the
-// last successful delivery". A hard verdict never counts either: it is the hard path's
+// kind the row's source and integration_id resolve to). A sender-side rejection (a blocklist,
+// a DMARC refusal) and a content rejection are not about the mailbox: they never count toward
+// the threshold and never break the streak either — the count's "consecutive" stays "since
+// the last successful delivery". A hard verdict never counts either: it is the hard path's
 // business. Before the filter, the count took every stored bounce event, so rejections of
 // the sender or of the mail could push a valid address over the threshold and suppress it.
 
@@ -38,13 +38,28 @@ type countFixture struct {
 // source, type, category and diagnostic are the event's own fields — the same four the
 // classifier's input is built from, at ingest and at count time alike.
 func (f countFixture) bounce(source, bounceType, category, diagnostic string, ago time.Duration) {
+	f.bounceViaIntegration(source, "int1", bounceType, category, diagnostic, ago)
+}
+
+// bounceViaIntegration is bounceFor through a named integration: the built-in providers'
+// webhook rows carry their integration's id, and the delivery-events sync carries the sync's
+// not-integration (domain.WebhookIntegrationDeliveryEvents).
+func (f countFixture) bounceViaIntegration(source, integrationID, bounceType, category, diagnostic string, ago time.Duration) {
 	f.e.t.Helper()
 	messageID := f.e.sentMessage(f.email, f.e.list.ID)
 	_, err := f.e.db.Exec(`INSERT INTO inbound_webhook_events
 		(id, type, source, integration_id, recipient_email, message_id, timestamp, raw_payload, bounce_type, bounce_category, bounce_diagnostic, created_at)
-		VALUES ($1, 'bounce', $2, 'int1', $3, $4, $5, '{}', $6, $7, $8, $5)`,
-		uuid.New().String(), source, f.email, messageID, time.Now().UTC().Add(-ago), bounceType, category, diagnostic)
+		VALUES ($1, 'bounce', $2, $3, $4, $5, $6, '{}', $7, $8, $9, $6)`,
+		uuid.New().String(), source, integrationID, f.email, messageID, time.Now().UTC().Add(-ago), bounceType, category, diagnostic)
 	require.NoError(f.e.t, err)
+}
+
+// ingestedBounce records one bounce as the delivery-events sync stores it: integration_id
+// is the sync's not-integration, the source is the sync provider's own name and the
+// category is that name too (the ingest's own typing), and the type is the ingest's
+// hardbounce/softbounce — the SMTP kind's words, the kind the ingest applies.
+func (f countFixture) ingestedBounce(provider, bounceType, reason string, ago time.Duration) {
+	f.bounceViaIntegration(provider, domain.WebhookIntegrationDeliveryEvents, bounceType, provider, reason, ago)
 }
 
 // legacyBounceAt records one stored bounce event with no bounce fields at all, the shape a
@@ -82,6 +97,15 @@ var (
 	}
 	hardBounceAt = func(f countFixture, ago time.Duration) {
 		f.bounce("ses", "Permanent", "General", "550 5.1.1 user unknown", ago)
+	}
+	// The delivery-events sync ingested these from ses: its own hardbounce/softbounce
+	// typing, under the sync's not-integration — whose source is also the built-in SES
+	// webhook's.
+	ingestedHardBounceAt = func(f countFixture, ago time.Duration) {
+		f.ingestedBounce("ses", "hardbounce", "550 5.1.1 user unknown", ago)
+	}
+	ingestedSoftBounceAt = func(f countFixture, ago time.Duration) {
+		f.ingestedBounce("ses", "softbounce", "421 temporary", ago)
 	}
 )
 
@@ -158,6 +182,25 @@ func TestSoftBounceCount_CountsSuppressingBouncesOnly(t *testing.T) {
 		f.history(hardBounceAt, hardBounceAt, hardBounceAt, softBounceAt, softBounceAt)
 
 		assert.Equal(t, 2, f.count(t), "a hard verdict never counts toward the soft-bounce threshold")
+	})
+
+	// ses is both the built-in SES webhook's source and a delivery-events sync provider: an
+	// ingested ses bounce is stored under the sync's not-integration with the ingest's
+	// hardbounce typing, and must be judged as SMTP — the kind its ingest applies — or the
+	// SES kind reads that typing as the webhook's Transient (a safe-default SoftCount) and a
+	// dead address lands in the soft count.
+	t.Run("an ingested ses hard bounce under the sync's integration does not count", func(t *testing.T) {
+		f := newCountFixture(t, e, "ingestedhard")
+		f.history(ingestedHardBounceAt, ingestedHardBounceAt, ingestedHardBounceAt, softBounceAt, softBounceAt)
+
+		assert.Equal(t, 2, f.count(t), "the sync's hard bounces are judged as SMTP: a hard verdict never counts toward the soft-bounce threshold")
+	})
+
+	t.Run("an ingested ses soft bounce counts with the webhook's", func(t *testing.T) {
+		f := newCountFixture(t, e, "ingestedsoft")
+		f.history(ingestedSoftBounceAt, ingestedSoftBounceAt, softBounceAt, softBounceAt, softBounceAt)
+
+		assert.GreaterOrEqual(t, f.count(t), rule.Count, "five suppressing soft bounces, however they arrived, escalate")
 	})
 
 	// A bounce stored before the bounce columns existed has neither type nor category nor

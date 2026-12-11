@@ -424,10 +424,10 @@ func (event *InboundWebhookEvent) BounceStoredReason() string {
 
 // BounceProviderKind is the provider kind a stored bounce event of this source is classified
 // with. A built-in provider's webhook rows carry that provider's own source, one per provider
-// kind; every other source is the sync provider's name an ingested delivery event stores, and
-// those rows classify as SMTP — the kind their ingest applies their effects with (the ingest
-// types every one of their bounces hardbounce/softbounce, which the SMTP kind reads exactly
-// as the ingest means them).
+// kind; every other source falls to SMTP. The delivery-events sync also stores its rows under
+// the sync provider's own name, and one of those names is a built-in source — ses — so the
+// source alone cannot tell a sync row from a webhook row: InboundWebhookEvent.BounceProviderKind
+// resolves that by the event's integration_id, and is what a stored row's bounce is judged with.
 func (source WebhookSource) BounceProviderKind() EmailProviderKind {
 	switch source {
 	case WebhookSourceSES:
@@ -445,6 +445,22 @@ func (source WebhookSource) BounceProviderKind() EmailProviderKind {
 	default:
 		return EmailProviderKindSMTP
 	}
+}
+
+// BounceProviderKind is the provider kind this stored bounce event is classified with: the
+// kind its source maps to (WebhookSource.BounceProviderKind), unless the event came through
+// the delivery-events sync — IntegrationID carries WebhookIntegrationDeliveryEvents — in
+// which case SMTP, the kind that ingest applies its effects with, whatever the source names.
+// The integration_id is the only honest tell: the sync stores its rows under the provider's
+// own name, and ses is both a sync provider and the built-in SES webhook's source, so the
+// source alone would judge an ingested ses bounce as SES and read its ingest's
+// hardbounce/softbounce typing as the webhook's Transient/Permanent — a hard bounce would
+// land in the soft count.
+func (event *InboundWebhookEvent) BounceProviderKind() EmailProviderKind {
+	if event.IntegrationID == WebhookIntegrationDeliveryEvents {
+		return EmailProviderKindSMTP
+	}
+	return event.Source.BounceProviderKind()
 }
 
 // BounceVerdict is everything the code learns from one bounce event.
