@@ -3070,7 +3070,7 @@ func TestProcessWebhook_SES_TransientGeneral_BelowThreshold(t *testing.T) {
 		})
 	// Count query runs and returns 2 (under default threshold of 5).
 	repo.EXPECT().
-		CountConsecutiveSoftBounces(gomock.Any(), workspaceID, []string{"soft@example.com"}, 0).
+		CountConsecutiveSoftBounces(gomock.Any(), workspaceID, []string{"soft@example.com"}, 30).
 		Return(map[string]int{"soft@example.com": 2}, nil)
 	// MarkEmailsAsBounced must NOT be called — no EXPECT.
 
@@ -3096,7 +3096,7 @@ func TestProcessWebhook_SES_TransientGeneral_AtThreshold(t *testing.T) {
 	messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
 	// Count query returns 5 (== default threshold) → escalate.
 	repo.EXPECT().
-		CountConsecutiveSoftBounces(gomock.Any(), workspaceID, []string{"chronic@example.com"}, 0).
+		CountConsecutiveSoftBounces(gomock.Any(), workspaceID, []string{"chronic@example.com"}, 30).
 		Return(map[string]int{"chronic@example.com": domain.DefaultSoftBounceThreshold}, nil)
 	contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), workspaceID, []string{"chronic@example.com"}, gomock.Any()).Return(nil)
 
@@ -3106,7 +3106,7 @@ func TestProcessWebhook_SES_TransientGeneral_AtThreshold(t *testing.T) {
 // The consecutive-soft-bounce threshold is the workspace's own sending rule (soft_bounce_rule,
 // the one the Sending rules page edits): a rule of 3 escalates at 3, a window is passed to the
 // count, a rule that is switched off counts nothing, and a workspace that never saved its rules
-// keeps the five it always had.
+// runs on the defaults (five over 30 days) like one that saved them without touching the rule.
 func TestProcessWebhook_SoftBounceThresholdIsTheWorkspacesSendingRule(t *testing.T) {
 	soft := func(email, messageID string) []byte {
 		payload := domain.SESWebhookPayload{
@@ -3141,8 +3141,8 @@ func TestProcessWebhook_SoftBounceThresholdIsTheWorkspacesSendingRule(t *testing
 		{"a rule of 3 does not escalate at 2", rules(domain.SoftBounceRule{Enabled: true, Count: 3, WindowDays: 0}), 2, 0, false, true},
 		{"a rule of 2 escalates at 2, over its window of 7 days", rules(domain.SoftBounceRule{Enabled: true, Count: 2, WindowDays: 7}), 2, 7, true, true},
 		{"a rule of 10 is not met by 5", rules(domain.SoftBounceRule{Enabled: true, Count: 10, WindowDays: 30}), 5, 30, false, true},
-		{"rules never saved: still five, so 4 does not escalate", nil, 4, 0, false, true},
-		{"rules never saved: still five, so 5 escalates", nil, 5, 0, true, true},
+		{"rules never saved: the default rule, five over 30 days, so 4 does not escalate", nil, 4, 30, false, true},
+		{"rules never saved: the default rule, five over 30 days, so 5 escalates", nil, 5, 30, true, true},
 		{"rules saved without touching this one: 4 does not escalate", savedWithoutTheRule, 4, 30, false, true},
 		{"rules saved without touching this one: five escalates", savedWithoutTheRule, 5, 30, true, true},
 		{"a rule that is switched off counts nothing", rules(domain.SoftBounceRule{Enabled: false, Count: 3, WindowDays: 30}), 99, 0, false, false},
@@ -3174,6 +3174,87 @@ func TestProcessWebhook_SoftBounceThresholdIsTheWorkspacesSendingRule(t *testing
 			require.NoError(t, service.ProcessWebhook(context.Background(), workspaceID, integrationID, soft(email, messageID)))
 		})
 	}
+}
+
+// Whether someone once pressed save on the Sending rules page must never change how soft bounces
+// count: a workspace that never saved its sending rules and one that saved them without touching
+// the soft bounce rule read the same default rule (five over 30 days), so the same bounce history
+// — a bounce older than the window counts in neither — reaches the threshold at the same bounce.
+func TestProcessWebhook_NeverSavedAndSavedUntouchedWorkspacesCountSoftBouncesAlike(t *testing.T) {
+	savedUntouched := func() *domain.SendingRules {
+		var r domain.SendingRules
+		require.NoError(t, json.Unmarshal([]byte(`{"signup_alert": {"enabled": false}}`), &r))
+		return &r
+	}
+	workspaces := map[string]*domain.SendingRules{
+		"never saved":           nil,
+		"saved, rule untouched": savedUntouched(),
+	}
+	day := 24 * time.Hour
+	histories := []struct {
+		name      string
+		bounces   []time.Duration // ages of the countable soft bounces since the last delivery
+		escalates bool
+	}{
+		{"four recent bounces and one of 40 days: the old one counts in neither", []time.Duration{1 * day, 2 * day, 3 * day, 4 * day, 40 * day}, false},
+		{"five recent bounces and one of 40 days: the fifth recent one is the threshold", []time.Duration{1 * day, 2 * day, 3 * day, 4 * day, 5 * day, 40 * day}, true},
+		{"five bounces within 30 days, the oldest at 29", []time.Duration{1 * day, 10 * day, 20 * day, 25 * day, 29 * day}, true},
+		{"four within 30 days and one at 31 days", []time.Duration{1 * day, 10 * day, 20 * day, 25 * day, 31 * day}, false},
+	}
+	n := 0
+	for workspaceName, sendingRules := range workspaces {
+		for _, history := range histories {
+			n++
+			t.Run(workspaceName+": "+history.name, func(t *testing.T) {
+				service, repo, workspaceRepo, messageHistoryRepo, contactRepo, ctrl := newClassificationTestService(t)
+				defer ctrl.Finish()
+
+				workspaceID, integrationID := "ws1", "int1"
+				email, messageID := fmt.Sprintf("alike%d@example.com", n), fmt.Sprintf("msg-alike-%d", n)
+				workspace := sesWorkspace(workspaceID, integrationID)
+				workspace.Settings.SendingRules = sendingRules
+
+				payload := domain.SESWebhookPayload{
+					Message: `{"eventType":"Bounce","bounce":{"bounceType":"Transient","bounceSubType":"General","bouncedRecipients":[{"emailAddress":"` + email + `","diagnosticCode":"smtp; 421 temporary"}],"timestamp":"2026-05-12T10:00:00Z"},"mail":{"messageId":"` + messageID + `"}}`,
+				}
+				rawPayload, err := json.Marshal(payload)
+				require.NoError(t, err)
+
+				workspaceRepo.EXPECT().GetByID(gomock.Any(), workspaceID).Return(workspace, nil)
+				messageHistoryRepo.EXPECT().GetRecipients(gomock.Any(), workspaceID, []string{messageID}).
+					Return(map[string]string{messageID: email}, nil)
+				repo.EXPECT().StoreEvents(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
+				messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
+				// The counter counts the history the way the SQL does: only the bounces within
+				// the window it is asked for, and every bounce when there is none.
+				repo.EXPECT().
+					CountConsecutiveSoftBounces(gomock.Any(), workspaceID, []string{email}, gomock.Any()).
+					DoAndReturn(func(_ context.Context, _ string, _ []string, windowDays int) (map[string]int, error) {
+						assert.Equal(t, 30, windowDays, "the same window for both: the rule's default")
+						counted := 0
+						for _, age := range history.bounces {
+							if windowDays <= 0 || age < time.Duration(windowDays)*day {
+								counted++
+							}
+						}
+						return map[string]int{email: counted}, nil
+					})
+				if history.escalates {
+					contactRepo.EXPECT().MarkEmailsAsBounced(gomock.Any(), workspaceID, []string{email}, gomock.Any()).Return(nil)
+				}
+
+				require.NoError(t, service.ProcessWebhook(context.Background(), workspaceID, integrationID, rawPayload))
+			})
+		}
+	}
+
+	// And the number the service reads is one: both workspaces resolve to the same rule.
+	never := softBounceEscalationOf(sesWorkspace("ws", "int"))
+	saved := sesWorkspace("ws", "int")
+	saved.Settings.SendingRules = savedUntouched()
+	require.NotNil(t, never)
+	assert.Equal(t, never, softBounceEscalationOf(saved))
+	assert.Equal(t, &softBounceEscalation{Threshold: 5, WindowDays: 30}, never)
 }
 
 func TestProcessWebhook_SES_TransientGeneral_RetryExhausted(t *testing.T) {
@@ -3270,7 +3351,7 @@ func TestProcessWebhook_BatchedMixedClassifications(t *testing.T) {
 
 	// Verify the count query gets only the SoftCount emails (order-independent).
 	repo.EXPECT().
-		CountConsecutiveSoftBounces(gomock.Any(), workspaceID, gomock.Any(), 0).
+		CountConsecutiveSoftBounces(gomock.Any(), workspaceID, gomock.Any(), 30).
 		DoAndReturn(func(_ context.Context, _ string, emails []string, _ int) (map[string]int, error) {
 			assert.ElementsMatch(t, []string{"soft1@example.com", "soft2@example.com"}, emails,
 				"only SoftCount emails should hit the counter")
@@ -3429,7 +3510,7 @@ func TestProcessWebhook_ActsOnlyOnEmailsSentToTheEventAddress(t *testing.T) {
 			Return(map[string]string{"msg-1": "Recipient@Example.com"}, nil)
 		repo.EXPECT().StoreEvents(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
 		messageHistoryRepo.EXPECT().SetStatusesIfNotSet(gomock.Any(), workspaceID, gomock.Any()).Return(nil)
-		repo.EXPECT().CountConsecutiveSoftBounces(gomock.Any(), workspaceID, []string{"Recipient@Example.com"}, 0).
+		repo.EXPECT().CountConsecutiveSoftBounces(gomock.Any(), workspaceID, []string{"Recipient@Example.com"}, 30).
 			Return(map[string]int{"Recipient@Example.com": 1}, nil)
 
 		require.NoError(t, service.ProcessWebhook(context.Background(), workspaceID, integrationID,

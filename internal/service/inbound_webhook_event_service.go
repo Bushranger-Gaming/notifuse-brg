@@ -367,15 +367,18 @@ type softBounceEscalation struct {
 }
 
 // softBounceEscalationOf reads the workspace's sending rule for soft bounces, the one the
-// Sending rules page edits (soft_bounce_rule). A workspace whose owners never saved the rules
-// keeps what this code always did: five consecutive soft bounces since the last delivery, with
-// no window. A workspace that saved them gets its own count and window; a rule that is switched
-// off escalates nothing (nil: the bounces are recorded only).
+// Sending rules page edits (soft_bounce_rule), through the rules the workspace runs on
+// (EffectiveSendingRules): what its owners saved, or the defaults — five soft bounces over 30
+// days — when they never saved any. A workspace that never saved its rules and one that saved
+// them without touching this rule therefore behave alike: whether someone once pressed save
+// never changes how bounces count. A rule that is switched off escalates nothing (nil: the
+// bounces are recorded only).
 func softBounceEscalationOf(workspace *domain.Workspace) *softBounceEscalation {
-	if workspace == nil || workspace.Settings.SendingRules == nil {
-		return &softBounceEscalation{Threshold: domain.DefaultSoftBounceThreshold}
+	var settings *domain.WorkspaceSettings
+	if workspace != nil {
+		settings = &workspace.Settings
 	}
-	rule := workspace.Settings.SendingRules.SoftBounceRule
+	rule := settings.EffectiveSendingRules().SoftBounceRule
 	if !rule.Enabled || rule.Count < 1 {
 		return nil
 	}
