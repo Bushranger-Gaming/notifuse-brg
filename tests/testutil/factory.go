@@ -286,6 +286,27 @@ func (tdf *TestDataFactory) CreateSegment(workspaceID string) (*domain.Segment, 
 	return segment, nil
 }
 
+// MessageHistoryRepository is the message history repository the app under test uses, for
+// tests that drive a write path directly (without the HTTP handlers in front of it).
+func (tdf *TestDataFactory) MessageHistoryRepository() domain.MessageHistoryRepository {
+	return tdf.messageHistoryRepo
+}
+
+// ContactRepository is the contact repository the app under test uses.
+func (tdf *TestDataFactory) ContactRepository() domain.ContactRepository {
+	return tdf.contactRepo
+}
+
+// WorkspaceRepository is the workspace repository the app under test uses.
+func (tdf *TestDataFactory) WorkspaceRepository() domain.WorkspaceRepository {
+	return tdf.workspaceRepo
+}
+
+// ContactListRepository is the contact list repository the app under test uses.
+func (tdf *TestDataFactory) ContactListRepository() domain.ContactListRepository {
+	return tdf.contactListRepo
+}
+
 // CreateMessageHistory creates a test message history using the message history repository
 func (tdf *TestDataFactory) CreateMessageHistory(workspaceID string, opts ...MessageHistoryOption) (*domain.MessageHistory, error) {
 	now := time.Now().UTC()
@@ -2937,12 +2958,14 @@ func (tdf *TestDataFactory) GetEmailQueueEntryByAutomationID(workspaceID, automa
 }
 
 // AutomationMessageResult holds the key fields of one message an automation sent,
-// for test assertions about when each step's email actually went out.
+// for test assertions about when each step's email actually went out and from
+// which sender.
 type AutomationMessageResult struct {
 	ID           string
 	ContactEmail string
 	TemplateID   string
 	SentAt       time.Time
+	FromAddress  string
 }
 
 // GetAutomationMessages queries the message_history table in a workspace DB for
@@ -2954,7 +2977,8 @@ func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID stri
 	}
 
 	rows, err := workspaceDB.QueryContext(context.Background(),
-		`SELECT id, contact_email, template_id, sent_at FROM message_history WHERE automation_id = $1 ORDER BY sent_at ASC`,
+		`SELECT id, contact_email, template_id, sent_at, COALESCE(channel_options->>'from_address', '')
+		FROM message_history WHERE automation_id = $1 ORDER BY sent_at ASC`,
 		automationID,
 	)
 	if err != nil {
@@ -2965,7 +2989,7 @@ func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID stri
 	var messages []AutomationMessageResult
 	for rows.Next() {
 		var message AutomationMessageResult
-		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.TemplateID, &message.SentAt); err != nil {
+		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.TemplateID, &message.SentAt, &message.FromAddress); err != nil {
 			return nil, fmt.Errorf("failed to scan message_history row: %w", err)
 		}
 		messages = append(messages, message)

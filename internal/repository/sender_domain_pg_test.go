@@ -411,7 +411,7 @@ func TestSenderDomainSendTimesSinceCountsAReSentMessageOnItsReSendDay(t *testing
 
 	// Sent again through the mark the worker writes first, and the send's own write after it
 	write("marked", now.Add(-72*time.Hour), "535 refused")
-	resent, err := history.BeginResend(ctx, senderDomainPGWorkspace, "marked", now.Add(-30*time.Second))
+	resent, err := history.BeginResend(ctx, senderDomainPGWorkspace, "marked", now.Add(-30*time.Second), &domain.ChannelOptions{FromAddress: "news@mail.example.com"})
 	require.NoError(t, err)
 	require.True(t, resent)
 	assert.Equal(t, 3, counted(), "marked as sent again, it is on the day of the mark")

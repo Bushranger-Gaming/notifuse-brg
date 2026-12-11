@@ -1375,6 +1375,14 @@ func (r *contactRepository) GetBatchForSegment(ctx context.Context, workspaceID 
 // the automation email gate reads a removed row's status. The track_contact_list_changes
 // trigger emits list.bounced for a row still on the list; a removed row's bounce records
 // nothing.
+//
+// The addresses are also remembered in email_suppressions, the single home of "this address
+// bounced", by the statement contactLists.suppress writes with (upsertEmailSuppressionsQuery:
+// a complaint already there outranks the bounce, first_seen only moves earlier, last_seen
+// only later), in the same transaction as the list update and after every address has been
+// locked in the one global order (lockEmailAddresses). It is what a hard bounce with no
+// message to record it on, and the consecutive-soft-bounce threshold, reach: a bounce
+// recorded on a message is remembered by the database's status function.
 func (r *contactRepository) MarkEmailsAsBounced(ctx context.Context, workspaceID string, emails []string, at time.Time) error {
 	if len(emails) == 0 {
 		return nil
@@ -1385,6 +1393,18 @@ func (r *contactRepository) MarkEmailsAsBounced(ctx context.Context, workspaceID
 		return fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
+	// email_suppressions is keyed by the lower-cased address, once.
+	seen := make(map[string]struct{}, len(emails))
+	remembered := make([]string, 0, len(emails))
+	for _, email := range emails {
+		lowered := strings.ToLower(email)
+		if _, ok := seen[lowered]; ok {
+			continue
+		}
+		seen[lowered] = struct{}{}
+		remembered = append(remembered, lowered)
+	}
+
 	const query = `
 UPDATE contact_lists
    SET status = 'bounced',
@@ -1392,12 +1412,32 @@ UPDATE contact_lists
  WHERE email = ANY($1)
    AND status IN ('active', 'pending')`
 
-	if _, err := workspaceDB.ExecContext(ctx, query, pq.Array(emails), at); err != nil {
+	tx, err := workspaceDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin the bounce transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := lockEmailAddresses(ctx, tx, remembered); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, upsertEmailSuppressionsQuery, pq.Array(remembered), string(domain.ContactListStatusBounced), providerBounceSuppressionSource, at); err != nil {
+		return fmt.Errorf("failed to record email suppressions: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, query, pq.Array(emails), at); err != nil {
 		return fmt.Errorf("failed to mark emails as bounced: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit the bounce: %w", err)
 	}
 
 	return nil
 }
+
+// providerBounceSuppressionSource is the source email_suppressions records for an address
+// MarkEmailsAsBounced remembers: a bounce a provider's webhook reported, whether as a hard
+// bounce with no message to record it on or as the soft-bounce threshold being reached.
+const providerBounceSuppressionSource = "provider_bounce"
 
 // DeliveredEmails returns the given addresses that already have a delivered message in
 // message_history: the mailbox is known to work, so the address check calls them valid without

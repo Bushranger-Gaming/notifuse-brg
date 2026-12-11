@@ -623,7 +623,7 @@ func TestCountConsecutiveSoftBounces_NoPriorDelivery(t *testing.T) {
 	mock.ExpectQuery(`WITH last_delivery .* FROM inbound_webhook_events e\s+JOIN message_history mh .* LEFT JOIN last_delivery d`).
 		WillReturnRows(rows)
 
-	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails)
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]int{"a@example.com": 3}, got)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -653,7 +653,7 @@ func TestCountConsecutiveSoftBounces_WithDelivery(t *testing.T) {
 	mock.ExpectQuery(`WITH last_delivery .* e\.timestamp > COALESCE\(d\.ts, 'epoch'::timestamptz\)`).
 		WillReturnRows(rows)
 
-	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails)
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]int{"a@example.com": 2}, got)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -683,7 +683,7 @@ func TestCountConsecutiveSoftBounces_BatchEmails(t *testing.T) {
 
 	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
 
-	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails)
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]int{"a@example.com": 1, "b@example.com": 5}, got)
 	_, hasC := got["c@example.com"]
@@ -716,7 +716,7 @@ func TestCountConsecutiveSoftBounces_ExcludesIgnoredSubtypes(t *testing.T) {
 	mock.ExpectQuery(`lower\(coalesce\(e\.bounce_category, ''\)\) NOT IN\s*\('messagetoolarge','contentrejected','attachmentrejected'\)`).
 		WillReturnRows(rows)
 
-	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails)
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -740,7 +740,7 @@ func TestCountConsecutiveSoftBounces_OnlyCountsBouncesOfEmailsSentToTheAddress(t
 	mock.ExpectQuery(`FROM inbound_webhook_events e\s+JOIN message_history mh ON mh\.id = e\.message_id AND mh\.contact_email = e\.recipient_email\s+LEFT JOIN last_delivery d`).
 		WillReturnRows(sqlmock.NewRows([]string{"recipient_email", "count"}))
 
-	got, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", []string{"a@example.com"})
+	got, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", []string{"a@example.com"}, 0)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -754,7 +754,7 @@ func TestCountConsecutiveSoftBounces_EmptyEmailsShortCircuits(t *testing.T) {
 	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
 
 	// No GetConnection expectation — we must not even hit the DB.
-	got, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", nil)
+	got, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", nil, 0)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
@@ -768,7 +768,7 @@ func TestCountConsecutiveSoftBounces_WorkspaceConnectionError(t *testing.T) {
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-123").Return(nil, errors.New("boom"))
 
-	_, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", []string{"a@example.com"})
+	_, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", []string{"a@example.com"}, 0)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get workspace connection")
 }

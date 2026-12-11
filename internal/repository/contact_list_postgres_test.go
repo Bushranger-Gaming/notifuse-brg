@@ -582,6 +582,8 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 	complainedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending', 'bounced'\)\s+AND deleted_at IS NULL$`
 	unsubscribedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending', 'bounced'\)\s+AND deleted_at IS NULL$`
 	upsertQuery := `INSERT INTO email_suppressions \(email, cause, source, first_seen, last_seen\)`
+	// Every address is locked first, in one global order, before anything else is written.
+	lockQuery := `SELECT pg_advisory_xact_lock`
 
 	t.Run("bounced guards active and pending only, and remembers the addresses", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
@@ -589,6 +591,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).
 			WithArgs(sqlmock.AnyArg(), "bounced", "", sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 2))
@@ -611,6 +614,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).
 			WithArgs(sqlmock.AnyArg(), "complained", "", sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 2))
@@ -633,6 +637,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(unsubscribedQuery).
 			WithArgs(domain.ContactListStatusUnsubscribed, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 4))
@@ -653,6 +658,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 		seen := time.Date(2026, 11, 2, 8, 30, 0, 0, time.UTC)
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).
 			WithArgs(sqlmock.AnyArg(), "bounced", "bounce_sync", seen).
 			WillReturnResult(sqlmock.NewResult(0, 2))
@@ -683,6 +689,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).
 			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -703,6 +710,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).
 			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -722,6 +730,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).WillReturnError(errors.New("no table"))
 		mock.ExpectRollback()
 
@@ -738,6 +747,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).
 			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
@@ -757,6 +767,7 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
 		mock.ExpectBegin()
+		mock.ExpectExec(lockQuery).WithArgs(emailAddressLockClass, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit().WillReturnError(errors.New("connection lost"))
