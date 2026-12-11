@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 
@@ -38,6 +39,8 @@ type addressCheckFixture struct {
 	lists        *mocks.MockContactListRepository
 	auth         *mocks.MockAuthService
 	logger       *pkgmocks.MockLogger
+	// saved holds the check results the repository was asked to store with the contacts, by address.
+	saved map[string]domain.EmailCheckWrite
 }
 
 const checkWorkspace = "workspace123"
@@ -55,7 +58,7 @@ func newAddressCheckFixture(t *testing.T) *addressCheckFixture {
 	checker := addresscheck.New(mailResolver{"example.com": true, "casino.example": true})
 	service.SetAddressCheck(NewAddressCheckService(checker, suppressions, repo, logger))
 
-	return &addressCheckFixture{service: service, repo: repo, suppressions: suppressions, lists: lists, auth: auth, logger: logger}
+	return &addressCheckFixture{service: service, repo: repo, suppressions: suppressions, lists: lists, auth: auth, logger: logger, saved: map[string]domain.EmailCheckWrite{}}
 }
 
 func (f *addressCheckFixture) allowWrites(ctx context.Context) {
@@ -81,32 +84,38 @@ func (f *addressCheckFixture) knows(suppressed map[string]string, delivered ...s
 	f.repo.EXPECT().DeliveredEmails(gomock.Any(), checkWorkspace, gomock.Any()).Return(deliveredSet, nil).AnyTimes()
 }
 
-// capturesUpserts records the emails BulkUpsertContacts is given and answers each as new.
+// capturesUpserts records the emails the bulk upsert is given and answers each as new. The check
+// results come with the contacts (BulkUpsertContactsChecked, one transaction), and are recorded in
+// f.saved; a call without them would fail the test, since a checked import never makes one.
 func (f *addressCheckFixture) capturesUpserts() *[]string {
 	var written []string
-	f.repo.EXPECT().BulkUpsertContacts(gomock.Any(), checkWorkspace, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, contacts []*domain.Contact) ([]domain.BulkUpsertResult, error) {
+	f.repo.EXPECT().BulkUpsertContactsChecked(gomock.Any(), checkWorkspace, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, contacts []*domain.Contact, checks []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
 			results := make([]domain.BulkUpsertResult, 0, len(contacts))
 			for _, contact := range contacts {
 				written = append(written, contact.Email)
 				results = append(results, domain.BulkUpsertResult{Email: contact.Email, IsNew: true})
+			}
+			for _, check := range checks {
+				f.saved[check.Email] = check
 			}
 			return results, nil
 		}).AnyTimes()
 	return &written
 }
 
-// capturesChecks records what SaveEmailChecks is asked to store, by address.
+// capturesChecks returns what was stored with the contacts, by address.
 func (f *addressCheckFixture) capturesChecks() map[string]domain.EmailCheckWrite {
-	saved := map[string]domain.EmailCheckWrite{}
-	f.repo.EXPECT().SaveEmailChecks(gomock.Any(), checkWorkspace, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, checks []domain.EmailCheckWrite) error {
-			for _, check := range checks {
-				saved[check.Email] = check
-			}
-			return nil
-		}).AnyTimes()
-	return saved
+	return f.saved
+}
+
+// upsertsWithCheck stands in for the single checked upsert and records its result in f.saved.
+func (f *addressCheckFixture) upsertsWithCheck(isNew bool) {
+	f.repo.EXPECT().UpsertContactChecked(gomock.Any(), checkWorkspace, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, _ *domain.Contact, check domain.EmailCheckWrite) (bool, error) {
+			f.saved[check.Email] = check
+			return isNew, nil
+		})
 }
 
 func TestContactService_BatchImport_RejectsInvalidAddressesAndImportsTheRest(t *testing.T) {
@@ -177,7 +186,7 @@ func TestContactService_BatchImport_AnImportOfOnlyRejectedRowsAnswersWithEveryRo
 	f := newAddressCheckFixture(t)
 	f.allowWrites(ctx)
 	f.knows(nil)
-	// No BulkUpsertContacts, SaveEmailChecks or BulkAddContactsToLists expectation: any call fails.
+	// No BulkUpsertContactsChecked or BulkAddContactsToLists expectation: any call fails.
 
 	response := f.service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{
 		{Email: "a@gmial.com"}, {Email: "b@yahooo.com"}, {Email: "c@mailinator.com"},
@@ -307,19 +316,70 @@ func TestContactService_BatchImport_ALookupThatFailsWritesNothing(t *testing.T) 
 	assert.Empty(t, response.Operations)
 }
 
-func TestContactService_BatchImport_AFailedMarkerCostsTheMarkerNotTheImport(t *testing.T) {
+// The contacts and their check results are one write. A check result that cannot be stored fails
+// the contacts of its chunk with it, so no contact is left stored as "unchecked" when the check
+// said invalid (a mark_only import of an invalid address would otherwise be mailed), and the
+// failed chunk is subscribed to nothing.
+func TestContactService_BatchImport_AFailedCheckSaveFailsTheChunkNotJustTheMarker(t *testing.T) {
 	ctx := context.Background()
 	f := newAddressCheckFixture(t)
 	f.allowWrites(ctx)
 	f.knows(nil)
-	f.capturesUpserts()
-	f.repo.EXPECT().SaveEmailChecks(gomock.Any(), checkWorkspace, gomock.Any()).Return(errors.New("deadlock"))
+	f.repo.EXPECT().BulkUpsertContactsChecked(gomock.Any(), checkWorkspace, gomock.Any(), gomock.Any()).
+		Return(nil, errors.New("failed to store email check results: deadlock"))
+	// No BulkUpsertContacts (the contacts are never written without their check) and no
+	// BulkAddContactsToLists expectation: the failed chunk is not subscribed.
 
-	response := f.service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{{Email: "a@example.com"}}, nil)
+	response := f.service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{
+		{Email: "a@example.com"}, {Email: "slip@gmial.com"},
+	}, []string{"newsletter"}, domain.EmailCheckMarkOnly)
 
-	assert.Empty(t, response.Error)
-	require.Len(t, response.Operations, 1)
-	assert.Equal(t, domain.UpsertContactOperationCreate, response.Operations[0].Action)
+	require.Len(t, response.Operations, 2)
+	for _, operation := range response.Operations {
+		assert.Equal(t, domain.UpsertContactOperationError, operation.Action)
+		assert.Contains(t, operation.Error, "failed to store email check results")
+	}
+}
+
+// Each chunk of a large import carries the results of its own contacts and no others.
+func TestContactService_BatchImport_EachChunkCarriesItsOwnChecks(t *testing.T) {
+	ctx := context.Background()
+	f := newAddressCheckFixture(t)
+	f.allowWrites(ctx)
+	f.knows(nil)
+
+	var chunks [][]string
+	var checkChunks [][]string
+	f.repo.EXPECT().BulkUpsertContactsChecked(gomock.Any(), checkWorkspace, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, contacts []*domain.Contact, checks []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
+			var emails, checked []string
+			results := make([]domain.BulkUpsertResult, 0, len(contacts))
+			for _, contact := range contacts {
+				emails = append(emails, contact.Email)
+				results = append(results, domain.BulkUpsertResult{Email: contact.Email, IsNew: true})
+			}
+			for _, check := range checks {
+				checked = append(checked, check.Email)
+			}
+			chunks = append(chunks, emails)
+			checkChunks = append(checkChunks, checked)
+			return results, nil
+		}).Times(2)
+
+	total := domain.BulkImportChunkSize + 20
+	contacts := make([]*domain.Contact, 0, total)
+	for i := 0; i < total; i++ {
+		contacts = append(contacts, &domain.Contact{Email: fmt.Sprintf("player%04d@example.com", i)})
+	}
+
+	response := f.service.BatchImportContacts(ctx, checkWorkspace, contacts, nil)
+
+	require.Empty(t, response.Error)
+	require.Len(t, chunks, 2)
+	assert.Len(t, chunks[0], domain.BulkImportChunkSize)
+	assert.Len(t, chunks[1], 20)
+	assert.Equal(t, chunks[0], checkChunks[0], "the first chunk's results are the first chunk's contacts")
+	assert.Equal(t, chunks[1], checkChunks[1], "the second chunk's results are the second chunk's contacts")
 }
 
 func TestContactService_BatchImport_NothingIsReadBeforeTheCallerIsAllowed(t *testing.T) {
@@ -368,7 +428,7 @@ func TestContactService_UpsertContactChecked(t *testing.T) {
 		f.allowWrites(ctx)
 		f.knows(nil)
 		saved := f.capturesChecks()
-		f.repo.EXPECT().UpsertContact(gomock.Any(), checkWorkspace, gomock.Any()).Return(true, nil)
+		f.upsertsWithCheck(true)
 		f.repo.EXPECT().GetContactByEmail(gomock.Any(), checkWorkspace, "info@example.com").Return(&domain.Contact{Email: "info@example.com"}, nil)
 
 		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "info@example.com"})
@@ -384,7 +444,7 @@ func TestContactService_UpsertContactChecked(t *testing.T) {
 		f.allowWrites(ctx)
 		f.knows(nil)
 		saved := f.capturesChecks()
-		f.repo.EXPECT().UpsertContact(gomock.Any(), checkWorkspace, gomock.Any()).Return(false, nil)
+		f.upsertsWithCheck(false)
 		f.repo.EXPECT().GetContactByEmail(gomock.Any(), checkWorkspace, "sam@gmial.com").Return(&domain.Contact{Email: "sam@gmial.com"}, nil)
 
 		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "sam@gmial.com"}, domain.EmailCheckMarkOnly)
@@ -398,7 +458,7 @@ func TestContactService_UpsertContactChecked(t *testing.T) {
 	t.Run("the unchecked UpsertContact the transactional send uses never runs the check", func(t *testing.T) {
 		f := newAddressCheckFixture(t)
 		f.allowWrites(ctx)
-		// No GetMany, DeliveredEmails or SaveEmailChecks expectation: the check is not consulted,
+		// No GetMany, DeliveredEmails or UpsertContactChecked expectation: the check is not consulted,
 		// so a password reset to a disposable or typo'd address is never held up by it.
 		f.repo.EXPECT().UpsertContact(gomock.Any(), checkWorkspace, gomock.Any()).Return(true, nil)
 		f.repo.EXPECT().GetContactByEmail(gomock.Any(), checkWorkspace, "x@mailinator.com").Return(&domain.Contact{Email: "x@mailinator.com"}, nil)

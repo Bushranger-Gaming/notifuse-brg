@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"testing"
@@ -26,7 +27,7 @@ func newContactCheckRepo(t *testing.T) (domain.ContactRepository, sqlmock.Sqlmoc
 	return NewContactRepository(workspaces), mock
 }
 
-// The check result columns are written only through SaveEmailChecks. They are read by the two
+// The check result columns are written only with the contact, by the checked upserts. They are read by the two
 // reads the API answers with, and they are not insert columns: an upsert never touches them, so a
 // caller's contact payload cannot set them and a re-import cannot wipe them.
 func TestContactColumns_TheCheckResultIsReadButNeverInserted(t *testing.T) {
@@ -137,39 +138,128 @@ func TestContactRepository_DeliveredEmails(t *testing.T) {
 	})
 }
 
-func TestContactRepository_SaveEmailChecks(t *testing.T) {
+// checkUpdateStatement is the one statement that stores check results; the checked upserts run it
+// in the transaction of the contacts, after them and before the commit.
+const checkUpdateStatement = `UPDATE contacts c\s+SET email_check_status = v\.status,\s+email_check_reason = NULLIF\(v\.reason, ''\),\s+email_check_source = NULLIF\(v\.source, ''\),\s+email_check_at = v\.at\s+FROM unnest\(\$1::text\[\], \$2::text\[\], \$3::text\[\], \$4::text\[\], \$5::timestamptz\[\]\) AS v\(email, status, reason, source, at\)\s+WHERE c\.email = v\.email\s+AND \(v\.status = 'invalid'\s+OR c\.email_check_source IS NULL\s+OR c\.email_check_source NOT IN \('unione_validation', 'bouncezero'\)\)`
+
+func TestContactRepository_BulkUpsertContactsChecked(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	contacts := []*domain.Contact{{Email: "a@example.com"}, {Email: "b@gmial.com"}}
+	checks := []domain.EmailCheckWrite{
+		{Email: "a@example.com", Status: "valid", Source: "delivery_history", At: at},
+		{Email: "b@gmial.com", Status: "invalid", Reason: "typo_domain", Source: "import_rules", At: at},
+	}
+	inserted := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"email", "is_new"}).AddRow("a@example.com", true).AddRow("b@gmial.com", true)
+	}
 
-	t.Run("one statement writes every result, and a validator's result is only replaced by an invalid one", func(t *testing.T) {
+	t.Run("the contacts and their results are one transaction: insert, one result statement, commit", func(t *testing.T) {
 		repo, mock := newContactCheckRepo(t)
-		mock.ExpectExec(`UPDATE contacts c\s+SET email_check_status = v\.status,\s+email_check_reason = NULLIF\(v\.reason, ''\),\s+email_check_source = NULLIF\(v\.source, ''\),\s+email_check_at = v\.at\s+FROM unnest\(\$1::text\[\], \$2::text\[\], \$3::text\[\], \$4::text\[\], \$5::timestamptz\[\]\) AS v\(email, status, reason, source, at\)\s+WHERE c\.email = v\.email\s+AND \(v\.status = 'invalid'\s+OR c\.email_check_source IS NULL\s+OR c\.email_check_source NOT IN \('unione_validation', 'bouncezero'\)\)`).
+		mock.ExpectBegin()
+		mock.ExpectQuery(`INSERT INTO contacts`).WillReturnRows(inserted())
+		mock.ExpectExec(checkUpdateStatement).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 2))
+		mock.ExpectCommit()
 
-		err := repo.SaveEmailChecks(ctx, "ws1", []domain.EmailCheckWrite{
-			{Email: "a@example.com", Status: "valid", Source: "delivery_history", At: at},
-			{Email: "b@gmial.com", Status: "invalid", Reason: "typo_domain", Source: "import_rules", At: at},
-		})
+		results, err := repo.BulkUpsertContactsChecked(ctx, "ws1", contacts, checks)
+
+		require.NoError(t, err)
+		assert.Len(t, results, 2)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a result that cannot be stored rolls the contacts back and commits nothing", func(t *testing.T) {
+		repo, mock := newContactCheckRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`INSERT INTO contacts`).WillReturnRows(inserted())
+		mock.ExpectExec(`UPDATE contacts c`).WillReturnError(errors.New("deadlock"))
+		mock.ExpectRollback()
+
+		results, err := repo.BulkUpsertContactsChecked(ctx, "ws1", contacts, checks)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to store email check results")
+		assert.Nil(t, results, "the caller is told nothing was written")
+		require.NoError(t, mock.ExpectationsWereMet(), "the transaction was rolled back, never committed")
+	})
+
+	t.Run("a failed contact write stores no result", func(t *testing.T) {
+		repo, mock := newContactCheckRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`INSERT INTO contacts`).WillReturnError(errors.New("connection reset"))
+		mock.ExpectRollback()
+
+		_, err := repo.BulkUpsertContactsChecked(ctx, "ws1", contacts, checks)
+
+		require.Error(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the unchecked bulk upsert runs no result statement", func(t *testing.T) {
+		repo, mock := newContactCheckRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(`INSERT INTO contacts`).WillReturnRows(inserted())
+		mock.ExpectCommit()
+
+		_, err := repo.BulkUpsertContacts(ctx, "ws1", contacts)
 
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
 
-	t.Run("nothing to save runs nothing", func(t *testing.T) {
+func TestContactRepository_UpsertContactChecked(t *testing.T) {
+	ctx := context.Background()
+	at := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	contact := &domain.Contact{Email: "a@example.com"}
+	check := domain.EmailCheckWrite{Email: "a@example.com", Status: "risky", Reason: "role", Source: "import_rules", At: at}
+	selectForUpdate := `SELECT ` + contactColumnsPattern + ` FROM contacts c WHERE c\.email = \$1 FOR UPDATE`
+
+	t.Run("the contact and its result are one transaction: insert, result statement, commit", func(t *testing.T) {
 		repo, mock := newContactCheckRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(selectForUpdate).WithArgs("a@example.com").WillReturnError(sql.ErrNoRows)
+		mock.ExpectExec(`INSERT INTO contacts`).WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectExec(checkUpdateStatement).
+			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
-		require.NoError(t, repo.SaveEmailChecks(ctx, "ws1", nil))
+		isNew, err := repo.UpsertContactChecked(ctx, "ws1", contact, check)
+
+		require.NoError(t, err)
+		assert.True(t, isNew)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("an error is returned", func(t *testing.T) {
+	t.Run("a result that cannot be stored rolls the contact back and commits nothing", func(t *testing.T) {
 		repo, mock := newContactCheckRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(selectForUpdate).WithArgs("a@example.com").WillReturnError(sql.ErrNoRows)
+		mock.ExpectExec(`INSERT INTO contacts`).WillReturnResult(sqlmock.NewResult(1, 1))
 		mock.ExpectExec(`UPDATE contacts c`).WillReturnError(errors.New("deadlock"))
+		mock.ExpectRollback()
 
-		err := repo.SaveEmailChecks(ctx, "ws1", []domain.EmailCheckWrite{{Email: "a@example.com", Status: "valid", At: at}})
+		isNew, err := repo.UpsertContactChecked(ctx, "ws1", contact, check)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to store email check results")
+		assert.False(t, isNew)
+		require.NoError(t, mock.ExpectationsWereMet(), "the transaction was rolled back, never committed")
+	})
+
+	t.Run("the unchecked upsert runs no result statement", func(t *testing.T) {
+		repo, mock := newContactCheckRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(selectForUpdate).WithArgs("a@example.com").WillReturnError(sql.ErrNoRows)
+		mock.ExpectExec(`INSERT INTO contacts`).WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectCommit()
+
+		_, err := repo.UpsertContact(ctx, "ws1", contact)
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }

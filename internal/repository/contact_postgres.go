@@ -52,8 +52,8 @@ func contactColumnsWithPrefix(prefix string) []string {
 }
 
 // contactCheckColumns are the address check result columns of a contact. They are written only
-// through SaveEmailChecks, never by an upsert, so they are not in contactColumns (which the
-// insert and update statements share) and only the two reads the API answers with carry them:
+// by saveEmailChecks, in the transaction of the checked upserts and never by the contact's own
+// insert or update, so they are not in contactColumns (which the insert and update statements share) and only the two reads the API answers with carry them:
 // the single contact (fetchContact) and the contact list (GetContacts), which is what the
 // contact drawer reads.
 var contactCheckColumns = []string{"email_check_status", "email_check_reason", "email_check_source", "email_check_at"}
@@ -685,6 +685,17 @@ func (r *contactRepository) DeleteContact(ctx context.Context, workspaceID strin
 }
 
 func (r *contactRepository) UpsertContact(ctx context.Context, workspaceID string, contact *domain.Contact) (isNew bool, err error) {
+	return r.upsertContact(ctx, workspaceID, contact, nil)
+}
+
+// UpsertContactChecked writes the contact and its address check result in one transaction.
+func (r *contactRepository) UpsertContactChecked(ctx context.Context, workspaceID string, contact *domain.Contact, check domain.EmailCheckWrite) (isNew bool, err error) {
+	return r.upsertContact(ctx, workspaceID, contact, []domain.EmailCheckWrite{check})
+}
+
+// upsertContact is the single upsert; checks, when given, are stored on the contact before the
+// transaction commits.
+func (r *contactRepository) upsertContact(ctx context.Context, workspaceID string, contact *domain.Contact, checks []domain.EmailCheckWrite) (isNew bool, err error) {
 	// Get the workspace database connection
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
@@ -803,6 +814,12 @@ func (r *contactRepository) UpsertContact(ctx context.Context, workspaceID strin
 		if err != nil {
 			return false, fmt.Errorf("failed to update contact: %w", err)
 		}
+	}
+
+	// The check result goes in the same transaction: if it cannot be stored, the contact write
+	// is undone with it.
+	if err := saveEmailChecks(ctx, tx, checks); err != nil {
+		return false, err
 	}
 
 	// Commit the transaction
@@ -929,6 +946,17 @@ func (r *contactRepository) CreateContactIfAbsent(ctx context.Context, workspace
 }
 
 func (r *contactRepository) BulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*domain.Contact) ([]domain.BulkUpsertResult, error) {
+	return r.bulkUpsertContacts(ctx, workspaceID, contacts, nil)
+}
+
+// BulkUpsertContactsChecked writes the contacts and their address check results in one transaction.
+func (r *contactRepository) BulkUpsertContactsChecked(ctx context.Context, workspaceID string, contacts []*domain.Contact, checks []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
+	return r.bulkUpsertContacts(ctx, workspaceID, contacts, checks)
+}
+
+// bulkUpsertContacts is the bulk upsert; checks, when given, are stored on the contacts before
+// the transaction commits.
+func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*domain.Contact, checks []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
 	if len(contacts) == 0 {
 		return []domain.BulkUpsertResult{}, nil
 	}
@@ -1057,6 +1085,16 @@ func (r *contactRepository) BulkUpsertContacts(ctx context.Context, workspaceID 
 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error iterating results: %w", err)
+	}
+	// The result set has to be closed before the transaction runs another statement.
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close the bulk upsert results: %w", err)
+	}
+
+	// The check results go in the same transaction: if they cannot be stored, the contacts are
+	// not written either.
+	if err := saveEmailChecks(ctx, tx, checks); err != nil {
+		return nil, err
 	}
 
 	// Commit the transaction
@@ -1397,18 +1435,15 @@ func (r *contactRepository) DeliveredEmails(ctx context.Context, workspaceID str
 	return delivered, nil
 }
 
-// SaveEmailChecks stores address check results on existing contacts, in one statement. An
-// address with no contact is skipped. A result of a background validator (unione_validation,
-// bouncezero) already on the contact is only replaced by an invalid one: the import's rules know
-// less than a validator that asked the provider, but a hard fact (suppressed, a dead domain)
-// outranks it. A contact never goes back to unchecked here.
-func (r *contactRepository) SaveEmailChecks(ctx context.Context, workspaceID string, checks []domain.EmailCheckWrite) error {
+// saveEmailChecks stores address check results on existing contacts, in one statement, through
+// the transaction the contacts were written in. An address with no contact is skipped. A result
+// of a background validator (unione_validation, bouncezero) already on the contact is only
+// replaced by an invalid one: the import's rules know less than a validator that asked the
+// provider, but a hard fact (suppressed, a dead domain) outranks it. A contact never goes back
+// to unchecked here.
+func saveEmailChecks(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheckWrite) error {
 	if len(checks) == 0 {
 		return nil
-	}
-	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
-	if err != nil {
-		return fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
 	emails := make([]string, len(checks))
@@ -1424,7 +1459,7 @@ func (r *contactRepository) SaveEmailChecks(ctx context.Context, workspaceID str
 		ats[i] = check.At.UTC()
 	}
 
-	_, err = db.ExecContext(ctx, `
+	_, err := tx.ExecContext(ctx, `
 		UPDATE contacts c
 		SET email_check_status = v.status,
 		    email_check_reason = NULLIF(v.reason, ''),

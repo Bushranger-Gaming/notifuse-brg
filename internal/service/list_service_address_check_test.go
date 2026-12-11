@@ -110,12 +110,11 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		f := newSubscribeCheckFixture(t)
 		f.authenticated(ctx, workspaceID)
 		f.knows(workspaceID, nil)
-		f.contacts.EXPECT().UpsertContact(gomock.Any(), workspaceID, gomock.Any()).Return(true, nil)
 		var saved []domain.EmailCheckWrite
-		f.contacts.EXPECT().SaveEmailChecks(gomock.Any(), workspaceID, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ string, checks []domain.EmailCheckWrite) error {
-				saved = append(saved, checks...)
-				return nil
+		f.contacts.EXPECT().UpsertContactChecked(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, _ *domain.Contact, check domain.EmailCheckWrite) (bool, error) {
+				saved = append(saved, check)
+				return true, nil
 			})
 		f.lists.EXPECT().GetLists(gomock.Any(), workspaceID).Return([]*domain.List{{ID: "news", Name: "News"}}, nil)
 		f.contactLists.EXPECT().GetContactListIncludingRemoved(gomock.Any(), workspaceID, "new@example.com", "news").
@@ -138,12 +137,11 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		f := newSubscribeCheckFixture(t)
 		f.authenticated(ctx, workspaceID)
 		f.knows(workspaceID, nil)
-		f.contacts.EXPECT().UpsertContact(gomock.Any(), workspaceID, gomock.Any()).Return(true, nil)
 		var saved []domain.EmailCheckWrite
-		f.contacts.EXPECT().SaveEmailChecks(gomock.Any(), workspaceID, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ string, checks []domain.EmailCheckWrite) error {
-				saved = append(saved, checks...)
-				return nil
+		f.contacts.EXPECT().UpsertContactChecked(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, _ *domain.Contact, check domain.EmailCheckWrite) (bool, error) {
+				saved = append(saved, check)
+				return true, nil
 			})
 		// No GetLists or AddContactToList expectation: an invalid address is never subscribed.
 
@@ -155,6 +153,21 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		require.Len(t, saved, 1)
 		assert.Equal(t, "invalid", saved[0].Status)
 		assert.Equal(t, "typo_domain", saved[0].Reason)
+	})
+
+	t.Run("a check result that cannot be stored fails the subscription, nothing is half written", func(t *testing.T) {
+		f := newSubscribeCheckFixture(t)
+		f.authenticated(ctx, workspaceID)
+		f.knows(workspaceID, nil)
+		f.contacts.EXPECT().UpsertContactChecked(gomock.Any(), workspaceID, gomock.Any(), gomock.Any()).
+			Return(false, errors.New("failed to store email check results: deadlock"))
+		// No GetLists or AddContactToList expectation: the contact and its check are one write.
+
+		result, err := f.service.SubscribeToListsChecked(ctx, request("sam@gmial.com"), true, domain.EmailCheckMarkOnly)
+
+		require.Error(t, err)
+		assert.Nil(t, result)
+		assert.Contains(t, err.Error(), "failed to upsert contact")
 	})
 
 	t.Run("a failed lookup is an error, not a pass", func(t *testing.T) {

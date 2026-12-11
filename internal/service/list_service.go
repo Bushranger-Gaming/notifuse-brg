@@ -416,14 +416,15 @@ func (s *ListService) subscribe(ctx context.Context, payload *domain.SubscribeTo
 	}
 
 	if canUpsert {
-		// upsert the contact
-		_, err = s.contactRepo.UpsertContact(ctx, workspace.ID, &payload.Contact)
+		// upsert the contact; its check result is written in the same transaction
+		if check != nil {
+			_, err = s.contactRepo.UpsertContactChecked(ctx, workspace.ID, &payload.Contact, emailCheckWrite(*check, time.Now()))
+		} else {
+			_, err = s.contactRepo.UpsertContact(ctx, workspace.ID, &payload.Contact)
+		}
 		if err != nil {
 			s.logger.WithField("email", payload.Contact.Email).Error(fmt.Sprintf("Failed to upsert contact: %v", err))
 			return nil, fmt.Errorf("failed to upsert contact: %w", err)
-		}
-		if check != nil {
-			s.saveEmailCheck(ctx, workspace.ID, *check)
 		}
 	}
 
@@ -658,21 +659,6 @@ func (s *ListService) subscribe(ctx context.Context, payload *domain.SubscribeTo
 	}
 
 	return &domain.SubscribeToListsResult{ContactLists: results, Rejected: []domain.RejectedContact{}}, nil
-}
-
-// saveEmailCheck stores the check result on the contact the subscription just wrote. Best
-// effort, as for the import: the contact is stored, and a failed marker is logged.
-func (s *ListService) saveEmailCheck(ctx context.Context, workspaceID string, result addresscheck.Result) {
-	write := domain.EmailCheckWrite{
-		Email:  result.Email,
-		Status: string(result.Status),
-		Reason: result.ReasonCode,
-		Source: result.Source,
-		At:     time.Now().UTC(),
-	}
-	if err := s.contactRepo.SaveEmailChecks(ctx, workspaceID, []domain.EmailCheckWrite{write}); err != nil {
-		s.logger.Error(fmt.Sprintf("Failed to store the address check result: %v", err))
-	}
 }
 
 // this method is used to unsubscribe a contact from a list

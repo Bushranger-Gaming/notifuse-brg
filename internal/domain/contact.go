@@ -110,7 +110,7 @@ type Contact struct {
 
 	// Address check: the result of the last check of the contact's email address (pkg/addresscheck).
 	// Output only. A caller's contact payload never sets them (contacts.import and contacts.upsert
-	// run the check themselves, and the repository writes the result through SaveEmailChecks), and
+	// run the check themselves, and the repository writes the result in the same transaction as the contact), and
 	// only the single-contact and list reads fill them in.
 	EmailCheckStatus string     `json:"email_check_status,omitempty"` // valid, risky, invalid or unchecked
 	EmailCheckReason string     `json:"email_check_reason,omitempty"`
@@ -927,6 +927,11 @@ type ContactRepository interface {
 	// UpsertContact creates or updates a contact
 	UpsertContact(ctx context.Context, workspaceID string, contact *Contact) (bool, error)
 
+	// UpsertContactChecked is UpsertContact that also stores the address check result on the
+	// contact row. Both are written in one transaction: a result that cannot be stored undoes
+	// the contact write, so a contact never exists half way (stored, but still "unchecked").
+	UpsertContactChecked(ctx context.Context, workspaceID string, contact *Contact, check EmailCheckWrite) (bool, error)
+
 	// CreateContactIfAbsent inserts the contact and reports whether it landed,
 	// leaving an existing row untouched. For callers that may only ever ADD a
 	// contact, never modify one — an unauthenticated caller must not be able to
@@ -936,14 +941,13 @@ type ContactRepository interface {
 	// BulkUpsertContacts creates or updates multiple contacts in a single operation
 	BulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*Contact) ([]BulkUpsertResult, error)
 
+	// BulkUpsertContactsChecked is BulkUpsertContacts that also stores the address check results
+	// (one per address, for the contacts in this call) in the same transaction as the contacts.
+	BulkUpsertContactsChecked(ctx context.Context, workspaceID string, contacts []*Contact, checks []EmailCheckWrite) ([]BulkUpsertResult, error)
+
 	// DeliveredEmails returns the given addresses (lower-cased) that already have a delivered
 	// message in message_history: the mailbox is known to work.
 	DeliveredEmails(ctx context.Context, workspaceID string, emails []string) (map[string]bool, error)
-
-	// SaveEmailChecks stores address check results on existing contacts. A result of a
-	// background validator (unione_validation, bouncezero) is never replaced by a weaker one:
-	// only an invalid result overwrites it.
-	SaveEmailChecks(ctx context.Context, workspaceID string, checks []EmailCheckWrite) error
 
 	// GetContactsForBroadcast retrieves contacts based on broadcast audience settings
 	// Uses cursor-based pagination: afterEmail is the last email from the previous batch (empty for first batch)

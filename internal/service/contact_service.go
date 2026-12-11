@@ -386,6 +386,7 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 	// keepOffLists holds the addresses imported as invalid (mark_only): never subscribed.
 	keepOffLists := map[string]struct{}{}
 	checked := make(map[string]addresscheck.Result, len(contacts))
+	checkedAt := time.Now().UTC()
 
 	// Pre-validate all contacts and separate valid from invalid
 	// This allows us to provide immediate feedback on validation errors
@@ -459,7 +460,16 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 			}
 			chunk := validContacts[chunkStart:chunkEnd]
 
-			bulkResults, err := s.repo.BulkUpsertContacts(ctx, workspaceID, chunk)
+			// The check results of the chunk's contacts are written in the same transaction as
+			// the contacts: a contact stored as "unchecked" because its marker failed to save
+			// could be imported as invalid and mailed.
+			var bulkResults []domain.BulkUpsertResult
+			var err error
+			if chunkChecks := importChunkChecks(chunk, checked, checkedAt); len(chunkChecks) > 0 {
+				bulkResults, err = s.repo.BulkUpsertContactsChecked(ctx, workspaceID, chunk, chunkChecks)
+			} else {
+				bulkResults, err = s.repo.BulkUpsertContacts(ctx, workspaceID, chunk)
+			}
 			if err != nil {
 				s.logger.Error(fmt.Sprintf("Bulk upsert failed for chunk %d-%d: %v", chunkStart, chunkEnd-1, err))
 				for i := chunkStart; i < chunkEnd; i++ {
@@ -486,11 +496,6 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 			}
 			allResults = append(allResults, bulkResults...)
 		}
-
-		// The result of the check goes on the contacts that were written. A failure here costs the
-		// marker, not the import: the contact is stored, and an invalid one is still kept off the
-		// lists below.
-		s.saveImportChecks(ctx, workspaceID, allResults, checked)
 
 		// If listIDs were provided, bulk subscribe successfully upserted contacts to lists
 		if len(listIDs) > 0 && len(allResults) > 0 {
@@ -609,16 +614,19 @@ func (s *ContactService) upsertContact(ctx context.Context, workspaceID string, 
 	// CreatedAt and UpdatedAt are optional - if not provided, DB will use CURRENT_TIMESTAMP
 	// If provided, the values will be used (allows historical imports)
 
-	isNew, err := s.repo.UpsertContact(ctx, workspaceID, contact)
+	// The check result is written with the contact, in one transaction.
+	var isNew bool
+	var err error
+	if check != nil {
+		isNew, err = s.repo.UpsertContactChecked(ctx, workspaceID, contact, emailCheckWrite(*check, time.Now()))
+	} else {
+		isNew, err = s.repo.UpsertContact(ctx, workspaceID, contact)
+	}
 	if err != nil {
 		operation.Action = domain.UpsertContactOperationError
 		operation.Error = err.Error()
 		s.logger.WithField("email", contact.Email).Error(fmt.Sprintf("Failed to upsert contact: %v", err))
 		return operation
-	}
-
-	if check != nil {
-		s.saveEmailChecks(ctx, workspaceID, []addresscheck.Result{*check})
 	}
 
 	if !isNew {
@@ -718,36 +726,14 @@ func (s *ContactService) checkImportRows(ctx context.Context, workspaceID string
 	return results, nil
 }
 
-// saveImportChecks stores the check results of the contacts a batch wrote.
-func (s *ContactService) saveImportChecks(ctx context.Context, workspaceID string, written []domain.BulkUpsertResult, checked map[string]addresscheck.Result) {
-	results := make([]addresscheck.Result, 0, len(written))
-	for _, result := range written {
-		if check, ok := checked[result.Email]; ok {
-			results = append(results, check)
+// importChunkChecks are the check results of the contacts of one import chunk, in the shape the
+// repository stores them.
+func importChunkChecks(chunk []*domain.Contact, checked map[string]addresscheck.Result, at time.Time) []domain.EmailCheckWrite {
+	writes := make([]domain.EmailCheckWrite, 0, len(chunk))
+	for _, contact := range chunk {
+		if check, ok := checked[contact.Email]; ok {
+			writes = append(writes, emailCheckWrite(check, at))
 		}
 	}
-	s.saveEmailChecks(ctx, workspaceID, results)
-}
-
-// saveEmailChecks writes check results onto existing contacts. Best effort: the contacts are
-// already stored, and a failed marker is logged, not turned into a failed import that would
-// invite a retry of a write that succeeded.
-func (s *ContactService) saveEmailChecks(ctx context.Context, workspaceID string, results []addresscheck.Result) {
-	if len(results) == 0 {
-		return
-	}
-	now := time.Now().UTC()
-	writes := make([]domain.EmailCheckWrite, len(results))
-	for i, result := range results {
-		writes[i] = domain.EmailCheckWrite{
-			Email:  result.Email,
-			Status: string(result.Status),
-			Reason: result.ReasonCode,
-			Source: result.Source,
-			At:     now,
-		}
-	}
-	if err := s.repo.SaveEmailChecks(ctx, workspaceID, writes); err != nil {
-		s.logger.Error(fmt.Sprintf("Failed to store %d address check results: %v", len(writes), err))
-	}
+	return writes
 }

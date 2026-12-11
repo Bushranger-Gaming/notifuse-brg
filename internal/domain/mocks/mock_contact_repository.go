@@ -51,6 +51,21 @@ func (mr *MockContactRepositoryMockRecorder) BulkUpsertContacts(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkUpsertContacts", reflect.TypeOf((*MockContactRepository)(nil).BulkUpsertContacts), arg0, arg1, arg2)
 }
 
+// BulkUpsertContactsChecked mocks base method.
+func (m *MockContactRepository) BulkUpsertContactsChecked(arg0 context.Context, arg1 string, arg2 []*domain.Contact, arg3 []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BulkUpsertContactsChecked", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].([]domain.BulkUpsertResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BulkUpsertContactsChecked indicates an expected call of BulkUpsertContactsChecked.
+func (mr *MockContactRepositoryMockRecorder) BulkUpsertContactsChecked(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BulkUpsertContactsChecked", reflect.TypeOf((*MockContactRepository)(nil).BulkUpsertContactsChecked), arg0, arg1, arg2, arg3)
+}
+
 // Count mocks base method.
 func (m *MockContactRepository) Count(arg0 context.Context, arg1 string) (int, error) {
 	m.ctrl.T.Helper()
@@ -214,20 +229,6 @@ func (mr *MockContactRepositoryMockRecorder) MarkEmailsAsBounced(arg0, arg1, arg
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkEmailsAsBounced", reflect.TypeOf((*MockContactRepository)(nil).MarkEmailsAsBounced), arg0, arg1, arg2, arg3)
 }
 
-// SaveEmailChecks mocks base method.
-func (m *MockContactRepository) SaveEmailChecks(arg0 context.Context, arg1 string, arg2 []domain.EmailCheckWrite) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SaveEmailChecks", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SaveEmailChecks indicates an expected call of SaveEmailChecks.
-func (mr *MockContactRepositoryMockRecorder) SaveEmailChecks(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveEmailChecks", reflect.TypeOf((*MockContactRepository)(nil).SaveEmailChecks), arg0, arg1, arg2)
-}
-
 // UpsertContact mocks base method.
 func (m *MockContactRepository) UpsertContact(arg0 context.Context, arg1 string, arg2 *domain.Contact) (bool, error) {
 	m.ctrl.T.Helper()
@@ -241,4 +242,19 @@ func (m *MockContactRepository) UpsertContact(arg0 context.Context, arg1 string,
 func (mr *MockContactRepositoryMockRecorder) UpsertContact(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertContact", reflect.TypeOf((*MockContactRepository)(nil).UpsertContact), arg0, arg1, arg2)
+}
+
+// UpsertContactChecked mocks base method.
+func (m *MockContactRepository) UpsertContactChecked(arg0 context.Context, arg1 string, arg2 *domain.Contact, arg3 domain.EmailCheckWrite) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertContactChecked", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpsertContactChecked indicates an expected call of UpsertContactChecked.
+func (mr *MockContactRepositoryMockRecorder) UpsertContactChecked(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertContactChecked", reflect.TypeOf((*MockContactRepository)(nil).UpsertContactChecked), arg0, arg1, arg2, arg3)
 }

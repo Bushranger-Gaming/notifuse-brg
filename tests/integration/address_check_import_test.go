@@ -459,6 +459,84 @@ func TestAddressCheck_Subscribe(t *testing.T) {
 	})
 }
 
+// A contact and its check result are one write. A forced failure of the result save (a status
+// longer than the column, which Postgres refuses) must undo the contact write with it, on every
+// path: a half state would be an invalid address stored as "unchecked", which nothing keeps off a
+// list or out of a send.
+func TestAddressCheck_ContactAndItsCheckAreOneWrite(t *testing.T) {
+	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface { return app.NewApp(cfg) })
+	ctx := context.Background()
+	contacts := e.suite.ServerManager.GetApp().GetContactRepository()
+	at := time.Now().UTC()
+	tooLong := "invalid-" + e.tag + "-that-does-not-fit-twenty-characters" // email_check_status is VARCHAR(20)
+
+	t.Run("a bulk write whose results cannot be stored writes no contact", func(t *testing.T) {
+		first, second := e.addr("bulk-one", "example.com"), e.addr("bulk-two", "example.com")
+
+		results, err := contacts.BulkUpsertContactsChecked(ctx, e.ws.ID,
+			[]*domain.Contact{{Email: first}, {Email: second}},
+			[]domain.EmailCheckWrite{
+				{Email: first, Status: "valid", Source: "delivery_history", At: at},
+				{Email: second, Status: tooLong, Reason: "typo_domain", Source: "import_rules", At: at},
+			})
+
+		require.Error(t, err)
+		assert.Nil(t, results)
+		assert.False(t, e.contactExists(first), "the contact whose own result was fine is rolled back too")
+		assert.False(t, e.contactExists(second))
+	})
+
+	t.Run("a single write whose result cannot be stored writes no contact", func(t *testing.T) {
+		one := e.addr("single-new", "example.com")
+
+		_, err := contacts.UpsertContactChecked(ctx, e.ws.ID, &domain.Contact{Email: one},
+			domain.EmailCheckWrite{Email: one, Status: tooLong, Source: "import_rules", At: at})
+
+		require.Error(t, err)
+		assert.False(t, e.contactExists(one))
+	})
+
+	t.Run("an update whose result cannot be stored changes nothing on the stored contact", func(t *testing.T) {
+		existing := e.addr("single-old", "example.com")
+		_, err := contacts.UpsertContact(ctx, e.ws.ID, &domain.Contact{
+			Email: existing, FirstName: &domain.NullableString{String: "Before", IsNull: false}})
+		require.NoError(t, err)
+
+		_, err = contacts.UpsertContactChecked(ctx, e.ws.ID, &domain.Contact{
+			Email: existing, FirstName: &domain.NullableString{String: "After", IsNull: false}},
+			domain.EmailCheckWrite{Email: existing, Status: tooLong, Source: "import_rules", At: at})
+
+		require.Error(t, err)
+		var firstName string
+		require.NoError(t, e.db.QueryRow(`SELECT first_name FROM contacts WHERE email = $1`, existing).Scan(&firstName))
+		assert.Equal(t, "Before", firstName, "the update was rolled back with the result")
+		assert.Equal(t, "unchecked", e.storedCheck(existing).Status)
+	})
+
+	t.Run("when both fit, both are stored", func(t *testing.T) {
+		first, second := e.addr("both-one", "example.com"), e.addr("both-two", "example.com")
+
+		results, err := contacts.BulkUpsertContactsChecked(ctx, e.ws.ID,
+			[]*domain.Contact{{Email: first}, {Email: second}},
+			[]domain.EmailCheckWrite{
+				{Email: first, Status: "risky", Reason: "role", Source: "import_rules", At: at},
+				{Email: second, Status: "invalid", Reason: "typo_domain", Source: "import_rules", At: at},
+			})
+
+		require.NoError(t, err)
+		assert.Len(t, results, 2)
+		assert.Equal(t, "risky", e.storedCheck(first).Status)
+		assert.Equal(t, "invalid", e.storedCheck(second).Status)
+		assert.Equal(t, "typo_domain", e.storedCheck(second).Reason.String)
+
+		third := e.addr("both-three", "example.com")
+		_, err = contacts.UpsertContactChecked(ctx, e.ws.ID, &domain.Contact{Email: third},
+			domain.EmailCheckWrite{Email: third, Status: "valid", Source: "delivery_history", At: at})
+		require.NoError(t, err)
+		assert.Equal(t, "valid", e.storedCheck(third).Status)
+	})
+}
+
 // With the DNS rules on, a name that does not exist is invalid, from the real resolver: the
 // reserved .invalid top-level domain (RFC 6761) is guaranteed NXDOMAIN. Skipped where the
 // resolver cannot answer at all (a sandbox with no DNS), since there is then nothing to prove.

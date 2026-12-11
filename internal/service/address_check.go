@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/addresscheck"
@@ -89,4 +90,15 @@ func (s *AddressCheckService) CheckEmails(ctx context.Context, workspaceID strin
 	}
 
 	return s.checker.CheckBatch(ctx, emails, known), nil
+}
+
+// emailCheckWrite is a check result as the repository stores it on the contact, stamped now.
+func emailCheckWrite(result addresscheck.Result, at time.Time) domain.EmailCheckWrite {
+	return domain.EmailCheckWrite{
+		Email:  result.Email,
+		Status: string(result.Status),
+		Reason: result.ReasonCode,
+		Source: result.Source,
+		At:     at.UTC(),
+	}
 }
