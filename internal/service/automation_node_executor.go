@@ -256,11 +256,15 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	// A bounce usually arrives minutes after the send, so the outcome is judged now,
 	// not when the delay started. A sender-side rejection of that email is answered
 	// here — a retry from another sender of the step's pool, or a hold — and
-	// everything else advances exactly as it would have.
+	// everything else advances exactly as it would have, a content rejection
+	// carrying its mark on the advancing pass.
+	var rejectMark map[string]interface{}
 	if dueNow && delayFrom == "sent_at" {
-		if decided, handled := e.senderRejectDecision(params, newest, now); handled {
+		decided, mark, handled := e.senderRejectDecision(params, newest, now)
+		if handled {
 			return decided, nil
 		}
+		rejectMark = mark
 	}
 
 	output := map[string]interface{}{
@@ -274,6 +278,9 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	}
 	if fallbackReason != "" {
 		output["fallback_reason"] = fallbackReason
+	}
+	for field, value := range rejectMark {
+		output[field] = value
 	}
 
 	return &NodeExecutionResult{
@@ -408,11 +415,13 @@ func queuedFor(messageID string, queued []*domain.EmailQueueEntry) bool {
 	return false
 }
 
-// senderRejectDecision answers a sender-side rejection of the journey's newest
-// email at the moment the delay is due to advance (senderRejectionPatterns says
-// what counts as one). handled says the delay did not advance and the returned
-// result is the journey's next step; a newest email that was not rejected by its
-// sender leaves the delay to advance exactly as before.
+// senderRejectDecision answers the bounce of the journey's newest email at the
+// moment the delay is due to advance, reading each class's behaviour from
+// ClassifyBounce rather than its name. handled says the delay did not advance
+// and the returned result is the journey's next step; a class whose behaviour
+// retries gets that answer, a class whose behaviour advances with no
+// suppression (the content class) returns its mark for the advancing pass to
+// carry, and everything else leaves the delay to advance exactly as before.
 //
 // A sender-side rejection follows the sender, not the mailbox, so the email is
 // worth one retry from another sender of the step's pool: the journey is sent back
@@ -425,18 +434,26 @@ func queuedFor(messageID string, queued []*domain.EmailQueueEntry) bool {
 // — with delay_from "held_sender_reject" and the rejection's details in the
 // output, which is how a checker counts held journeys (the alerting itself lives
 // in the CRM, not here).
-func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, newest *domain.MessageHistory, now time.Time) (*NodeExecutionResult, bool) {
+func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, newest *domain.MessageHistory, now time.Time) (*NodeExecutionResult, map[string]interface{}, bool) {
 	if newest == nil || newest.BouncedAt == nil {
-		return nil, false
+		return nil, nil, false
 	}
 	reason := ""
 	if newest.StatusInfo != nil {
 		reason = *newest.StatusInfo
 	}
-	matched := matchSenderRejection(reason)
-	if matched == "" {
-		return nil, false
+	class, behaviour := ClassifyBounce(reason)
+	if !behaviour.Retry {
+		// Not a retry. A rejection that advances without suppressing the player
+		// still needs counting: the advancing pass carries the mark, so a
+		// log-tier check can read "content rejected: N (template X)" off the
+		// delay's own output.
+		if behaviour.Advance && !behaviour.Suppress {
+			return nil, contentRejectionMark(params, newest), false
+		}
+		return nil, nil, false
 	}
+	matched := class
 
 	output := map[string]interface{}{
 		"delay_unit": delayUnitOf(params.Node.Config),
@@ -469,7 +486,7 @@ func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, new
 			NextNodeID: &back,
 			Status:     domain.ContactAutomationStatusActive,
 			Output:     buildNodeOutput(domain.NodeTypeDelay, output),
-		}, true
+		}, nil, true
 	}
 
 	// Held: stay on this node and look again in an hour, on the same re-check path
@@ -483,7 +500,27 @@ func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, new
 		Status:      domain.ContactAutomationStatusActive,
 		SuppressLog: delayAlreadyHeldForSenderReject(params.ExecutionContext, params.Node.ID),
 		Output:      buildNodeOutput(domain.NodeTypeDelay, output),
-	}, true
+	}, nil, true
+}
+
+// contentRejectionMark is what a delay's advancing pass records when the newest
+// email was rejected as content: that it was, the template that was rejected
+// (read off the email step's own output) and the message that carried it, so a
+// log-tier check can count "content rejected: N (template X)" per day. The
+// alerting itself lives in the CRM, not here.
+func contentRejectionMark(params NodeExecutionParams, newest *domain.MessageHistory) map[string]interface{} {
+	mark := map[string]interface{}{
+		"content_rejected": true,
+		"message_id":       newest.ID,
+	}
+	if emailNodeID := emailNodeIDForMessage(params.ExecutionContext, newest.ID); emailNodeID != "" {
+		if output, _ := params.ExecutionContext[emailNodeID].(map[string]interface{}); output != nil {
+			if templateID, _ := output["template_id"].(string); templateID != "" {
+				mark["template_id"] = templateID
+			}
+		}
+	}
+	return mark
 }
 
 // emailStepHasSenderPool says whether the automation's email node nodeID is

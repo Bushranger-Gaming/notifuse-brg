@@ -31,7 +31,10 @@ import (
 // rejection sends the journey back to the day-1 step, which re-queues the same
 // template from the OTHER sender of the pool, and only then does the flow move
 // on. A bad-address bounce (550 5.1.1) advances exactly as before: the address
-// is suppressed, and no retry happens.
+// is suppressed, and no retry happens. A content rejection (Gmail's
+// unsolicited-mail block) is its own behaviour: no retry, no sender excluded,
+// and the delay advances as a normal send with content_rejected and the
+// template id in its output, for a log-tier count.
 //
 // Not run in this environment (needs Postgres + Mailpit): compile-checked with
 // `go vet -tags integration,licdev ./tests/integration/...` only. On the old
@@ -178,10 +181,11 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 	activateResp.Body.Close()
 
 	// Contact A's day-1 email is rejected for who sent it; contact B's for a
-	// mailbox that does not exist.
+	// mailbox that does not exist; contact C's as spam content.
 	senderRejected := "reject-a@example.com"
 	badAddress := "reject-b@example.com"
-	for _, email := range []string{senderRejected, badAddress} {
+	contentRejected := "reject-c@example.com"
+	for _, email := range []string{senderRejected, badAddress, contentRejected} {
 		_, err = factory.CreateContact(workspace.ID, testutil.WithContactEmail(email))
 		require.NoError(t, err)
 		_, err = factory.CreateContactList(workspace.ID,
@@ -216,6 +220,7 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 	// A day-1 row per contact, with the sender the pool chose.
 	rejectedID, rejectedFrom := sentDay1(senderRejected)
 	badID, badFrom := sentDay1(badAddress)
+	contentID, _ := sentDay1(contentRejected)
 	require.NotEmpty(t, rejectedFrom)
 	require.NotEmpty(t, badFrom)
 
@@ -249,6 +254,9 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 	require.Equal(t, 1, counts.Matched, "the sender-side rejection must land on its message")
 	counts = ingestBounce(badAddress, badID, "550 5.1.1 User unknown")
 	require.Equal(t, 1, counts.Matched, "the bad-address bounce must land on its message")
+	counts = ingestBounce(contentRejected, contentID,
+		"550 5.7.1 Gmail has detected that this message is likely unsolicited mail and has blocked it")
+	require.Equal(t, 1, counts.Matched, "the content rejection must land on its message")
 
 	// The sender-rejected contact gets day 1 again, from the OTHER sender of the
 	// pool, before the flow moves on.
@@ -270,23 +278,27 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 	assert.NotEqual(t, rejectedFrom, retriedFrom,
 		"the retried day-1 email must come from the other sender of the pool, not %s", rejectedFrom)
 
-	// The bad-address bounce is never retried: one day-1 send, and the flow moves
-	// on as before.
+	// The bad-address bounce and the content rejection are never retried: one
+	// day-1 send each, and the flow moves on as before.
 	badMessages, err := factory.GetAutomationMessages(workspace.ID, automationID)
 	require.NoError(t, err)
-	var badDay1Sends int
+	day1Sends := map[string]int{}
 	for _, message := range badMessages {
 		if message.ContactEmail == badAddress && message.TemplateID == template1.ID {
-			badDay1Sends++
+			day1Sends[badAddress]++
+		}
+		if message.ContactEmail == contentRejected && message.TemplateID == template1.ID {
+			day1Sends[contentRejected]++
 		}
 	}
-	assert.Equal(t, 1, badDay1Sends, "a bad-address bounce is suppressed, not retried")
+	assert.Equal(t, 1, day1Sends[badAddress], "a bad-address bounce is suppressed, not retried")
+	assert.Equal(t, 1, day1Sends[contentRejected], "a content rejection is not retried: the same content from another sender would likely be rejected again")
 
-	// Both delays have decided by now; their logged passes say what they did.
-	// (After the retry both journeys reach the day-2 step, whose marketing gate
+	// All three delays have decided by now; their logged passes say what they
+	// did. (Afterwards the journeys reach the day-2 step, whose marketing gate
 	// exits them on the bounce status the ingest recorded — the flow's own
 	// suppression, unchanged by this fix.)
-	for _, email := range []string{senderRejected, badAddress} {
+	for _, email := range []string{senderRejected, badAddress, contentRejected} {
 		ca, err := factory.GetContactAutomation(workspace.ID, automationID, email)
 		require.NoError(t, err)
 		require.NotNil(t, ca)
@@ -297,7 +309,7 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 
 		executions, err := factory.GetNodeExecutions(workspace.ID, ca.ID)
 		require.NoError(t, err)
-		retryPasses, sentPasses := 0, 0
+		retryPasses, sentPasses, contentPasses := 0, 0, 0
 		for _, execution := range executions {
 			if execution.NodeID != delayNodeID || execution.Action != domain.NodeActionCompleted {
 				continue
@@ -305,19 +317,31 @@ func TestAutomationSenderRejectRetry(t *testing.T) {
 			switch execution.Output["delay_from"] {
 			case "retry_sender_reject":
 				retryPasses++
-				assert.Equal(t, "gmail_unauthenticated", execution.Output["reject_reason"])
+				assert.Equal(t, "authentication_failed", execution.Output["reject_reason"])
 				assert.Contains(t, execution.Output, "rejected_sender_domain")
 				assert.NotContains(t, execution.Output, email, "never the recipient in the output")
 			case "sent_at":
 				sentPasses++
+				if execution.Output["content_rejected"] == true {
+					contentPasses++
+					assert.Equal(t, template1.ID, execution.Output["template_id"],
+						"the mark names the template that was rejected")
+				}
 			}
 		}
-		if email == senderRejected {
+		switch email {
+		case senderRejected:
 			assert.Equal(t, 1, retryPasses, "the sender-side rejection was answered with exactly one retry")
 			assert.GreaterOrEqual(t, sentPasses, 1)
-		} else {
+			assert.Zero(t, contentPasses)
+		case contentRejected:
+			assert.Zero(t, retryPasses, "a content rejection is never retried")
+			assert.GreaterOrEqual(t, sentPasses, 1, "the delay advanced as a normal send")
+			assert.Equal(t, 1, contentPasses, "the advancing pass carries the content mark for a log-tier count")
+		default:
 			assert.Zero(t, retryPasses, "a bad-address bounce is never retried")
 			assert.GreaterOrEqual(t, sentPasses, 1, "the delay advanced as before")
+			assert.Zero(t, contentPasses)
 		}
 	}
 }

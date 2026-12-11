@@ -7,14 +7,18 @@ import (
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
-// This file knows one thing: whether a bounce reason is a sender-side rejection —
-// the recipient (or its filter) refused the mail because of who sent it — as
-// opposed to a bad-address bounce (the mailbox does not exist, is disabled, is
-// full, ...), which is about the recipient. A flow's delay node uses the answer to
-// decide whether the email step behind it is worth sending again through another
-// sender of its pool: a bad address is suppressed anyway and the flow moves on,
-// while a sender-side rejection follows the sender, and another sender may get the
-// same mail through.
+// This file knows one thing: how a bounce reason sorts into a class, and what
+// that class does to the player and their journey. A bad-address bounce (the
+// mailbox does not exist, is disabled, is full, ...) is about the recipient: the
+// contact is suppressed and the flow moves on. A sender-side rejection — the
+// recipient refused the mail because of who sent it — follows the sender: the
+// player is not given up on, and the email is worth one retry from another
+// sender of its pool. A content rejection judged the mail itself: the address is
+// fine (no suppression), but the same content from another sender would likely
+// be rejected again, so the flow advances with no retry. The classes and their
+// behaviours live here, in one table; the flow's delay node and the
+// delivery-event code both read it through ClassifyBounce rather than pattern
+// names.
 
 // senderRejectionPattern is one signature of a sender-side rejection: a name for
 // the delay node's output, and the pattern a bounce reason is matched with
@@ -45,14 +49,40 @@ var recipientSideBouncePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\berr_user_unknown\b|\berr_user_inactive\b|\berr_mailbox_full\b|\berr_domain_inactive\b`),
 }
 
-// contentRejectionIsSenderSide says whether a content_rejected bounce — the mail
-// was refused as spam content rather than for who sent it — counts as a
-// sender-side rejection, i.e. whether the delay node retries the email from
-// another sender and holds the journey for it. True for now: a spam filter
-// rejects our mail, not the player's address, so the address must not be given
-// up on. The CRM lead will confirm the call; if they disagree, this one line is
-// the whole change.
-const contentRejectionIsSenderSide = true
+// BounceClassBehaviour is what a bounce of a class does: whether the contact is
+// suppressed, whether the email is worth one retry from another sender of its
+// pool, and whether the flow advances past it. It is the ruling the flow's delay
+// node reads (retry-and-hold vs advance), and the one the delivery-event code
+// will read for suppression — a class that does not suppress must not mark the
+// contact bounced.
+type BounceClassBehaviour struct {
+	Suppress bool
+	Retry    bool
+	Advance  bool
+}
+
+// bounceClassBehaviours is the one table of what each class does. The
+// sender-side classes (authentication_failed, microsoft_banned_sender,
+// sender_blocklisted, sender_domain_unresolvable) retry the email and hold the
+// journey for it; recipient_side and unknown — a reason nobody recognises is
+// treated as recipient-side, because the alternative, retrying and not
+// suppressing on a guess, is what a false positive would do — suppress the
+// contact and advance; content_rejected advances without retrying (the same
+// content from another sender would likely be rejected again, and repeated
+// spam rejections cost reputation) and without suppressing (the filter judged
+// the mail, not the address); deferral_only carries no effect of its own, and
+// never reaches the delay's judgement anyway — a deferral alone sets no
+// bounced_at, which is the only place the delay classifies.
+var bounceClassBehaviours = map[string]BounceClassBehaviour{
+	"recipient_side":             {Suppress: true, Advance: true},
+	"unknown":                    {Suppress: true, Advance: true},
+	"authentication_failed":      {Retry: true},
+	"microsoft_banned_sender":    {Retry: true},
+	"sender_blocklisted":         {Retry: true},
+	"sender_domain_unresolvable": {Retry: true},
+	"content_rejected":           {Advance: true},
+	"deferral_only":              {},
+}
 
 // contentRejectionPatterns is the spam-content class: rejections that judged the
 // MAIL, not the sender's identity and not the mailbox — Gmail's unsolicited-mail
@@ -65,6 +95,13 @@ var contentRejectionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)rejected by (?:rspamd|spam) filter`),
 	regexp.MustCompile(`(?i)\[HCM2\].*rejected`),
 }
+
+// deferralOnlyPattern names the deferral carrier: the sync's err_will_retry
+// lines, which say the provider will try again and never set bounced_at. Such a
+// reason sorts as deferral_only, a class with no effect — the delay node judges
+// only messages with bounced_at set, so this is what ClassifyBounce answers to
+// the delivery-event code for a deferral that is still only a deferral.
+var deferralOnlyPattern = regexp.MustCompile(`(?i)^err_will_retry\b`)
 
 // senderRejectionPatterns is the one list of sender-side rejection signatures:
 // each entry is matched against a bounced message's status_info (as the delivery
@@ -114,10 +151,11 @@ var senderRejectionPatterns = []senderRejectionPattern{
 // classifyBounceReason sorts a bounce reason into exactly one class, in this
 // order: a recipient-side code, phrase or UniOne prefix wins outright
 // ("recipient_side"); then a spam-content rejection ("content_rejected"); then
-// the first sender-side signature that matches (its name); anything else is
-// "unknown" — a reason nobody recognises is treated as recipient-side by the
-// caller, because the alternative (retrying and not suppressing on a guess) is
-// what a false positive would do.
+// the first sender-side signature that matches (its name); then the deferral
+// carrier ("deferral_only"); anything else is "unknown" — a reason nobody
+// recognises is treated as recipient-side by the caller, because the
+// alternative (retrying and not suppressing on a guess) is what a false
+// positive would do.
 func classifyBounceReason(reason string) string {
 	if reason == "" {
 		return "unknown"
@@ -137,19 +175,34 @@ func classifyBounceReason(reason string) string {
 			return rejection.name
 		}
 	}
+	if deferralOnlyPattern.MatchString(reason) {
+		return "deferral_only"
+	}
 	return "unknown"
 }
 
-// matchSenderRejection returns the class a bounced message's reason is a
-// sender-side rejection of, or "" when it is not (recipient-side, unknown, or a
-// content rejection that does not currently count — see
-// contentRejectionIsSenderSide).
-func matchSenderRejection(reason string) string {
+// ClassifyBounce sorts a bounce reason into exactly one class and returns the
+// behaviour that class carries, from bounceClassBehaviours. Exported for the
+// delivery-event code, which will need the suppress ruling (a content rejection
+// and a sender-side rejection must not mark the contact bounced); the flow's
+// delay node reads the retry ruling today. A class missing from the table is
+// answered with the recipient-side behaviour — the safest reading, and what a
+// bounce did before any of this.
+func ClassifyBounce(reason string) (string, BounceClassBehaviour) {
 	class := classifyBounceReason(reason)
-	if class == "recipient_side" || class == "unknown" {
-		return ""
+	if behaviour, ok := bounceClassBehaviours[class]; ok {
+		return class, behaviour
 	}
-	if class == "content_rejected" && !contentRejectionIsSenderSide {
+	return class, bounceClassBehaviours["recipient_side"]
+}
+
+// matchSenderRejection returns the class a bounced message's reason is a
+// sender-side rejection of — a class whose behaviour retries the email from
+// another sender — or "" when it is not: recipient-side, unknown, a deferral,
+// or a content rejection, which advances instead.
+func matchSenderRejection(reason string) string {
+	class, behaviour := ClassifyBounce(reason)
+	if !behaviour.Retry {
 		return ""
 	}
 	return class

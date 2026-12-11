@@ -160,6 +160,32 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 		assert.True(t, result.SuppressLog, "a re-check is not a new pass on the node")
 	})
 
+	t.Run("a content rejection advances the flow with no retry, marking the pass for a log-tier count", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		params := senderRejectDelayParams(true)
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter"))
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID, "a content rejection advances as a normal send")
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		assert.Equal(t, true, result.Output["content_rejected"],
+			"the advancing pass says the mail was rejected as content")
+		assert.Equal(t, "tpl123", result.Output["template_id"],
+			"the mark names the template that was rejected, for a per-day count")
+		assert.Equal(t, "ws1_msg1", result.Output["message_id"])
+		assert.NotContains(t, result.Output, "reject_reason", "a content rejection is not answered, only counted")
+		assert.NotContains(t, result.Output, "retry_email_node")
+		require.NotNil(t, params.Contact)
+		assert.NotContains(t, params.Contact.Context, senderRejectExcludeKey("email1"),
+			"no sender is excluded: the same content from another sender would likely be rejected again")
+	})
+
 	t.Run("a bad-address bounce advances exactly as before", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
