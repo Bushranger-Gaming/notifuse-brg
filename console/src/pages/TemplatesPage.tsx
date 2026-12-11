@@ -490,13 +490,16 @@ export function TemplatesPage() {
       </div>
 
       <div className="flex flex-wrap justify-between items-center mb-4 gap-4">
-        <Segmented
-          options={categories}
-          // Use selectedCategory from search params as value
-          value={selectedCategory}
-          // Update search params on change
-          onChange={(value) => setSelectedCategory(value as string)}
-        />
+        {/* Scrolls inside its own box on a screen too narrow for every category. */}
+        <div className="min-w-0 max-w-full overflow-x-auto">
+          <Segmented
+            options={categories}
+            // Use selectedCategory from search params as value
+            value={selectedCategory}
+            // Update search params on change
+            onChange={(value) => setSelectedCategory(value as string)}
+          />
+        </div>
         <div className="flex items-center gap-2">
           <Select
             mode="multiple"

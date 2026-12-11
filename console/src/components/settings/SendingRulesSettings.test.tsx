@@ -644,3 +644,64 @@ describe('SendingRulesSettings — what the server will refuse', () => {
     expect((await savedDocument()).default_integration_throttle.throttle.group_limits).toEqual({})
   })
 })
+
+// The page used to be one long column of cards touching each other, each switch under its own label
+// with its help text a line further down, two help styles, and Save at the very bottom of three screens.
+// The geometry itself is drawn by src/index.css (checked in the browser); these pin the structure the
+// stylesheet hangs off.
+describe('SendingRulesSettings — layout', () => {
+  const SWITCHES = [
+    'Treat repeated soft bounces as a bounce',
+    'Daily bounce rate alert',
+    'Sign-up alert',
+    'Slow a provider down automatically',
+    'Re-check eligibility when a queued email is sent',
+    'Enable throttling',
+    'Per destination',
+    'Spread randomly'
+  ]
+
+  it('stacks the cards in a form that spaces them 16px apart', async () => {
+    await renderPage()
+
+    const form = screen.getByTestId('card-deliverability').closest('form') as HTMLElement
+    expect(form).toHaveClass('sending-rules', 'flex', 'flex-col', 'gap-4')
+    const cards = Array.from(form.children).filter((child) => child.classList.contains('ant-card'))
+    expect(cards).toHaveLength(6)
+  })
+
+  it('puts every switch on the label row, with its help text under the pair', async () => {
+    await renderPage()
+
+    for (const label of SWITCHES) {
+      expect(item(label), label).toHaveClass('sr-switch-row')
+      expect(toggle(label), label).toBeInTheDocument()
+    }
+    // Help text is the form item's own `extra` slot, which the stylesheet lays under label and switch.
+    expect(item('Daily bounce rate alert').querySelector('.ant-form-item-extra')).not.toBeNull()
+  })
+
+  it('gives the help text one style', async () => {
+    await renderPage()
+
+    // The card intros used to be a small dark-grey line and the field help a lighter one.
+    expect(document.querySelector('.text-xs.text-gray-600')).toBeNull()
+    expect(screen.getByText(/Read by the Deliverability page/)).toHaveClass('sr-help')
+    expect(screen.getByText(/Read by Notifuse when the integration is created/)).toHaveClass('sr-help')
+  })
+
+  it('keeps Save in a sticky bar the owner can reach from any card', async () => {
+    await renderPage()
+
+    const bar = screen.getByTestId('sending-rules-save-bar')
+    expect(bar).toHaveClass('sticky', 'bottom-4')
+    expect(within(bar).getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    expect(within(bar).getByRole('button', { name: 'Reset to defaults' })).toBeInTheDocument()
+  })
+
+  it('has no save bar for a member, who only reads', async () => {
+    await renderPage({ isOwner: false })
+
+    expect(screen.queryByTestId('sending-rules-save-bar')).not.toBeInTheDocument()
+  })
+})

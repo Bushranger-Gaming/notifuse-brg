@@ -1197,26 +1197,9 @@ export function ContactsPage() {
       hidden: !visibleColumns.custom_json_5
     },
     {
-      title: (
-        <Space size="small">
-          <Tooltip title={t`Refresh`}>
-            <Button
-              type="text"
-              size="small"
-              icon={<FontAwesomeIcon icon={faRefresh} />}
-              onClick={handleRefresh}
-              className="opacity-70 hover:opacity-100"
-            />
-          </Tooltip>
-          <ContactColumnsSelector
-            columns={allColumns.map((col) => ({
-              ...col,
-              visible: visibleColumns[col.key]
-            }))}
-            onColumnVisibilityChange={handleColumnVisibilityChange}
-          />
-        </Space>
-      ),
+      // Refresh and the column picker live in the toolbar above the table. In this header cell
+      // they sat on the sticky column and printed over the Timezone header behind it.
+      title: null,
       key: 'actions',
       width: 120,
       fixed: 'right' as const,
@@ -1287,7 +1270,7 @@ export function ContactsPage() {
   return (
     <div className="p-6">
       {/* Header with title and actions */}
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <div className="flex items-center gap-3">
           <div className="text-2xl font-medium">{t`Contacts`}</div>
           {totalContactsData?.total_contacts !== undefined && (
@@ -1299,7 +1282,7 @@ export function ContactsPage() {
             </Tag>
           )}
         </div>
-        <Space>
+        <Space wrap>
           <Dropdown
             menu={{
               items: [
@@ -1409,6 +1392,27 @@ export function ContactsPage() {
         onClear={() => setSelectedEmails([])}
       />
 
+      {/* Toolbar: the controls for the table below, kept out of its header cells */}
+      <div className="flex items-center justify-end gap-1 mb-2" data-testid="contacts-table-toolbar">
+        <Tooltip title={t`Refresh`}>
+          <Button
+            type="text"
+            size="small"
+            aria-label={t`Refresh`}
+            icon={<FontAwesomeIcon icon={faRefresh} />}
+            onClick={handleRefresh}
+            className="opacity-70 hover:opacity-100"
+          />
+        </Tooltip>
+        <ContactColumnsSelector
+          columns={allColumns.map((col) => ({
+            ...col,
+            visible: visibleColumns[col.key]
+          }))}
+          onColumnVisibilityChange={handleColumnVisibilityChange}
+        />
+      </div>
+
       {/* Contacts Table */}
       <Table
         columns={columns}
@@ -1416,8 +1420,9 @@ export function ContactsPage() {
         rowKey={(record) => record.email}
         loading={isLoading}
         pagination={false}
+        // The table scrolls inside its own box. A minimum width on the table itself widened the
+        // whole page on a narrow screen instead.
         scroll={{ x: 'max-content' }}
-        style={{ minWidth: 800 }}
         rowSelection={{
           selectedRowKeys: selectedEmails,
           onChange: (keys) => setSelectedEmails(keys as string[]),
@@ -1452,7 +1457,7 @@ export function ContactsPage() {
             ? t`No contacts found. Add some contacts to get started.`
             : t`Loading...`
         }}
-        className="border border-gray-200 rounded-md"
+        className="contacts-table border border-gray-200 rounded-md"
       />
 
       {data?.next_cursor && (
