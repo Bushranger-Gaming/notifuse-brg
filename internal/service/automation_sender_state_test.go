@@ -27,23 +27,26 @@ func stateWorkspace() *domain.Workspace {
 	return workspace
 }
 
-// stateRecord answers what the pick reads of one domain: its record, and the sends it
-// has already made today (which the cap is counted against, across every integration
-// the domain sends from).
-func stateRecord(t *testing.T, executor *EmailNodeExecutor, records []domain.SenderDomain, sends map[string][]time.Time) {
+// stateRecord answers what the pick reads of one domain: its record, and the number of sends
+// it has already made today (which the cap is counted against, across every integration the
+// domain sends from). It returns the mock for the tests that count the reads.
+func stateRecord(t *testing.T, executor *EmailNodeExecutor, records []domain.SenderDomain, sends map[string]int) *mocks.MockSenderDomainRepository {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockSenderDomainRepository(ctrl)
 	repo.EXPECT().List(gomock.Any(), gomock.Any()).Return(records, nil).AnyTimes()
-	repo.EXPECT().SendTimesSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, domains []string, _ time.Time) (map[string][]time.Time, error) {
-			read := map[string][]time.Time{}
+	repo.EXPECT().SendCountsSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, domains []string, _ time.Time) (map[string]int, error) {
+			read := map[string]int{}
 			for _, name := range domains {
-				read[name] = sends[name]
+				if count, ok := sends[name]; ok {
+					read[name] = count
+				}
 			}
 			return read, nil
 		}).AnyTimes()
 	executor.SetSenderDomainRepo(repo)
+	return repo
 }
 
 // held is a record held by a person, with the reason they gave.
@@ -67,7 +70,7 @@ func TestEmailNodeExecutor_SenderDomainHeldInThePoolPick(t *testing.T) {
 		stateRecord(t, executor, []domain.SenderDomain{
 			held("bird.example", "Bird refusing logins, 11 Dec"),
 			{Domain: "live.example", DailyCap: 480, State: domain.SenderDomainStateActive},
-		}, map[string][]time.Time{"bird.example": nil, "live.example": nil})
+		}, nil)
 
 		h.executeMany(executor, "email_node1", poolConfig(domain.SenderPoolModeSequential, 70, 30), "contact", 0, 10)
 
@@ -104,7 +107,8 @@ func TestEmailNodeExecutor_SenderDomainHeldInThePoolPick(t *testing.T) {
 		require.NotNil(t, result.NextNodeID)
 		assert.Equal(t, "email_node1", *result.NextNodeID, "the step waits on itself")
 		require.NotNil(t, result.ScheduledAt)
-		assert.True(t, result.ScheduledAt.After(time.Now()), "re-checked later, with the delay's own backoff")
+		assert.WithinDuration(t, time.Now().Add(time.Hour), *result.ScheduledAt, time.Minute,
+			"re-checked in an hour, always: the held step's interval is the hour, not a backoff")
 		assert.Equal(t, "sender_domain_not_eligible", result.Output["skip_reason"])
 		assert.Equal(t, true, result.Output["skipped"])
 	})
@@ -125,10 +129,9 @@ func TestEmailNodeExecutor_SenderDomainHeldInThePoolPick(t *testing.T) {
 				EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, RateLimitPerMinute: 30,
 					Senders: []domain.EmailSender{{ID: "sender-b", Email: "b@shared.example", Name: "B", IsDefault: true}}}})
 		executor := h.newExecutor()
-		sentToday := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
 		stateRecord(t, executor, []domain.SenderDomain{
 			{Domain: "shared.example", DailyCap: 2, State: domain.SenderDomainStateActive},
-		}, map[string][]time.Time{"shared.example": {sentToday, sentToday}})
+		}, map[string]int{"shared.example": 2})
 
 		result, err := executor.Execute(context.Background(), NodeExecutionParams{
 			WorkspaceID: "ws1",
@@ -144,4 +147,43 @@ func TestEmailNodeExecutor_SenderDomainHeldInThePoolPick(t *testing.T) {
 		assert.Empty(t, h.entries, "the domain's day is spent across both integrations; no sender may send today")
 		assert.Equal(t, "sender_domain_not_eligible", result.Output["skip_reason"])
 	})
+}
+
+// The pick asks the database for a COUNT of the domain's day, not its rows, and keeps the count
+// for 30 seconds for the workspace: a big enrolment's contacts do not count the same day each. The
+// states are read fresh every pick, so a hold stops the very next one.
+func TestEmailNodeExecutor_PoolPickCountsTheDayOncePerWorkspaceTTL(t *testing.T) {
+	h := newPoolExecutorHarness(t)
+	h.workspace = stateWorkspace()
+	executor := h.newExecutor()
+	clock := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	executor.now = func() time.Time { return clock }
+
+	ctrl := gomock.NewController(t)
+	repo := mocks.NewMockSenderDomainRepository(ctrl)
+	reads := 0
+	repo.EXPECT().List(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, string) ([]domain.SenderDomain, error) {
+		reads++
+		return []domain.SenderDomain{
+			{Domain: "bird.example", DailyCap: 480, State: domain.SenderDomainStateActive},
+			{Domain: "live.example", DailyCap: 480, State: domain.SenderDomainStateActive},
+		}, nil
+	}).AnyTimes()
+	counted := 0
+	repo.EXPECT().SendCountsSince(gomock.Any(), "ws1", []string{"bird.example", "live.example"}, gomock.Any()).
+		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string]int, error) {
+			counted++
+			return map[string]int{"bird.example": 12}, nil
+		}).Times(2)
+	repo.EXPECT().SendTimesSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+	executor.SetSenderDomainRepo(repo)
+
+	config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-one", 50), entry("sender-two", 50)), nil)
+	h.executeMany(executor, "email_node1", config, "a", 0, 20)
+	assert.Equal(t, 1, counted, "twenty picks within the TTL counted the day once")
+	assert.Equal(t, 20, reads, "the states are read fresh for every pick")
+
+	clock = clock.Add(sendCountsTTL + time.Second)
+	h.executeMany(executor, "email_node1", config, "b", 0, 5)
+	assert.Equal(t, 2, counted, "past the TTL the day is counted again")
 }

@@ -10,6 +10,8 @@ import (
 	"io"
 	mrand "math/rand/v2"
 	"net/http"
+	"sort"
+	"sync"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -115,6 +117,13 @@ func sendRecheckIntervalAfter(waited time.Duration) time.Duration {
 		return time.Hour
 	}
 }
+
+// heldStepRecheckInterval is how long an email step held for want of a sender to send with (every
+// sender of its pool held or over its day cap, or only the rejected one left) waits before it looks
+// again: an hour, always, the same hour the delay holds a sender-side rejection for. A hold or a
+// spent day does not end sooner than the next look can see it, and a journey that waits on one is
+// not worth a look every five minutes.
+const heldStepRecheckInterval = time.Hour
 
 // DelayNodeExecutor executes delay nodes.
 //
@@ -637,6 +646,15 @@ type EmailNodeExecutor struct {
 	// was. Injected via SetSenderDomainRepo, the same way the queue worker's is.
 	senderDomainRepo domain.SenderDomainRepository
 
+	// sendCounts keeps, for sendCountsTTL, how many sends each sender domain made in the day, by
+	// workspace and domain: the pick asks a count, never the day's rows, and a pool of senders
+	// asked once a contact would otherwise count the same day for every contact of a big
+	// enrolment. The states are never cached: a hold stops the very next pick.
+	sendCountsMu sync.Mutex
+	sendCounts   map[string]cachedSendCount
+	// now is the clock the counts' cache reads; the zero value is time.Now.
+	now func() time.Time
+
 	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
 	// once per automation, template and sender instead of once per contact
 	blockedSenderWarned logger.Once
@@ -644,6 +662,60 @@ type EmailNodeExecutor struct {
 	// randIntn returns a random number from 0 to n-1, for the random mode of a sender pool; the
 	// zero value uses math/rand
 	randIntn func(n int) int
+}
+
+// sendCountsTTL is how long the day's send count of a sender domain, as the pool pick asked it,
+// is kept for the next pick of the workspace. The count only chooses among senders; the cap itself
+// is enforced where it always was, by the throttle's domain bucket, which counts every send exactly,
+// so a count up to this much behind can let the pick favour a sender that is about to be capped (its
+// rows then wait in the queue) and never lets a send past its cap.
+const sendCountsTTL = 30 * time.Second
+
+// cachedSendCount is one sender domain's count of the day's sends and when it was read.
+type cachedSendCount struct {
+	count int
+	at    time.Time
+}
+
+// sendCountsFor answers how many sends each of the domains made in the day behind now, from the
+// cache when the workspace's count of that domain is younger than sendCountsTTL, and otherwise from
+// ONE grouped count of the database for every domain that is stale or unknown. A domain that sent
+// nothing counts 0 and is cached as such.
+func (e *EmailNodeExecutor) sendCountsFor(ctx context.Context, workspaceID string, names []string) (map[string]int, error) {
+	now := time.Now()
+	if e.now != nil {
+		now = e.now()
+	}
+	counts := make(map[string]int, len(names))
+	var stale []string
+
+	e.sendCountsMu.Lock()
+	for _, name := range names {
+		if hit, ok := e.sendCounts[workspaceID+"/"+name]; ok && now.Sub(hit.at) < sendCountsTTL {
+			counts[name] = hit.count
+			continue
+		}
+		stale = append(stale, name)
+	}
+	e.sendCountsMu.Unlock()
+	if len(stale) == 0 {
+		return counts, nil
+	}
+
+	read, err := e.senderDomainRepo.SendCountsSince(ctx, workspaceID, stale, now.Add(-domain.SenderDomainCapWindow))
+	if err != nil {
+		return nil, err
+	}
+	e.sendCountsMu.Lock()
+	if e.sendCounts == nil {
+		e.sendCounts = make(map[string]cachedSendCount)
+	}
+	for _, name := range stale {
+		counts[name] = read[name]
+		e.sendCounts[workspaceID+"/"+name] = cachedSendCount{count: read[name], at: now}
+	}
+	e.sendCountsMu.Unlock()
+	return counts, nil
 }
 
 // SetSenderDomainRepo injects the sender domain repository whose states and caps the pool
@@ -774,24 +846,27 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		}
 	}
 	if resolved.LiveCount() == 0 {
-		if excludeAddress != "" {
-			// Every sender of the pool is the rejected one or cannot send: the
-			// template's sender is no answer to a sender-side rejection, so the
-			// journey is held instead. Not warned once-per-step like the empty pool:
-			// this is one journey's retry, not a configuration everyone hits.
-			return "", "sender_reject_no_other_sender", nil
-		}
-		// The senders that could serve marketing mail, held back only because their
-		// domains cannot send now: every domain of the pool is held or over its day
-		// cap, and the template's sender is no answer either — it can sit on the very
-		// domain the hold is on. The step waits and looks again later, said once per
-		// automation and step, and the caller holds the journey rather than fails it.
+		// The senders that could serve this send (marketing mail, and not the rejected
+		// one on a retry), held back only because their domains cannot send now: every
+		// domain of the pool is held or over its day cap, and the template's sender is
+		// no answer either — it can sit on the very domain the hold is on. The step
+		// waits and looks again later, and the caller holds the journey rather than
+		// fails it. This is asked before the sender-reject starvation below, so a retry
+		// whose other senders are only held waits: it is not out of senders, and a
+		// content rejection's one retry is not spent on a send that cannot happen yet.
 		if domain.ResolveSenderPool(limited, routeUsable).LiveCount() > 0 {
-			if e.blockedSenderWarned.First(key + "/pool-not-eligible") {
+			if excludeAddress == "" && e.blockedSenderWarned.First(key+"/pool-not-eligible") {
 				e.logger.WithFields(fields(map[string]interface{}{})).
 					Warn("No sender of the sender pool may send now, every domain is held or over its day cap; the step waits and looks again later")
 			}
 			return "", "sender_domain_not_eligible", nil
+		}
+		if excludeAddress != "" {
+			// Every sender of the pool is the rejected one or cannot send marketing email:
+			// the template's sender is no answer to a sender-side rejection, so the
+			// journey is held instead. Not warned once-per-step like the empty pool:
+			// this is one journey's retry, not a configuration everyone hits.
+			return "", "sender_reject_no_other_sender", nil
 		}
 		if e.blockedSenderWarned.First(key + "/pool-empty") {
 			e.logger.WithFields(fields(map[string]interface{}{})).
@@ -844,11 +919,12 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 // record (it sends as it always did), or its route could not be resolved, which the pick
 // answers its own way below.
 //
-// The day's sends are read with the repository's SendTimesSince, the same reading the
-// destination throttle is seeded from after a restart: one row per campaign message by the
-// domain of its From address, across every integration the domain sends from. The cap itself
-// is enforced where it always was, by the throttle's domain bucket (v52); this answer only
-// chooses, it never counts twice.
+// The day's sends are COUNTED by the database (the repository's SendCountsSince, the same
+// reading as the SendTimesSince the destination throttle is seeded from after a restart: the
+// campaign messages by the domain of their From address, across every integration the domain
+// sends from), grouped by domain, and kept for sendCountsTTL for each workspace and domain. The
+// cap itself is enforced where it always was, by the throttle's domain bucket (v52); this answer
+// only chooses, it never counts twice.
 //
 // A read that fails is not a hold: the caps and states are a limit on top of the send, not a
 // safety check that must fail closed, and the worker asks the state again before the provider
@@ -883,16 +959,19 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 		e.logger.WithFields(map[string]interface{}{
 			"workspace_id":  params.WorkspaceID,
 			"automation_id": params.Automation.ID,
-			"node_id":        params.Node.ID,
-			"error":          err.Error(),
+			"node_id":       params.Node.ID,
+			"error":         err.Error(),
 		}).Warn("Failed to read the sender domains of the pool; this pick holds no sender back")
 		return answer
 	}
 	byDomain := make(map[string]*domain.SenderDomain, len(domains))
 	for i := range records {
-		if _, ok := domains[records[i].Domain]; ok {
+		// Keyed the way a sender's own domain is read (domain.SenderDomainOfEmail), whoever
+		// wrote the record's key.
+		name := domain.NormalizeSenderDomain(records[i].Domain)
+		if _, ok := domains[name]; ok {
 			record := records[i]
-			byDomain[record.Domain] = &record
+			byDomain[name] = &record
 		}
 	}
 	// Only the domains with a record are asked their day: a domain without one sends as
@@ -901,15 +980,16 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 	for name := range byDomain {
 		capped = append(capped, name)
 	}
-	sends, err := e.senderDomainRepo.SendTimesSince(ctx, params.WorkspaceID, capped, time.Now().Add(-domain.SenderDomainCapWindow))
+	sort.Strings(capped)
+	sends, err := e.sendCountsFor(ctx, params.WorkspaceID, capped)
 	if err != nil {
 		// The states were read, so a held domain still holds its senders out of the pick;
 		// only the day's sends are unknown, so no domain is held back by its cap.
 		e.logger.WithFields(map[string]interface{}{
 			"workspace_id":  params.WorkspaceID,
 			"automation_id": params.Automation.ID,
-			"node_id":        params.Node.ID,
-			"error":          err.Error(),
+			"node_id":       params.Node.ID,
+			"error":         err.Error(),
 		}).Warn("Failed to read the day's sends of the pool's domains; this pick holds no capped sender back")
 		sends = nil
 	}
@@ -924,7 +1004,7 @@ func (e *EmailNodeExecutor) poolSenderEligibility(ctx context.Context, params No
 	}
 	for senderID, name := range owned {
 		if record := byDomain[name]; record != nil {
-			answer[senderID] = domain.CheckSenderEligibility(record, len(sends[name]), ctxt)
+			answer[senderID] = domain.CheckSenderEligibility(record, sends[name], ctxt)
 		}
 	}
 	return answer
@@ -1316,11 +1396,11 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 			// The step waits and looks again later, whichever word stopped it: every
 			// sender it could send with is the rejected one (a sender-reject retry with
 			// no other sender) or its domain cannot send now (held, or over its day cap).
-			// The journey is held, never failed, and its re-check uses the delay's own
-			// backoff; an hourly look that finds the step held exactly as it left it is
-			// not written to the history again.
+			// The journey is held, never failed, and looked at again every hour; an hourly
+			// look that finds the step held exactly as it left it is not written to the
+			// history again.
 			self := params.Node.ID
-			recheckAt := time.Now().UTC().Add(sendRecheckIntervalAfter(time.Hour))
+			recheckAt := time.Now().UTC().Add(heldStepRecheckInterval)
 			return &NodeExecutionResult{
 				NextNodeID:  &self,
 				ScheduledAt: &recheckAt,
