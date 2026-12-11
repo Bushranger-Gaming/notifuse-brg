@@ -15,9 +15,9 @@ import (
 // lists.subscribe answers with the membership each requested list ended up in, and
 // domain.ListService.SubscribeToLists returns an error alone. The richer call is
 // declared here, in the package that consumes it, rather than widened on the domain
-// interface: the service's other callers — the notification center, workspace
-// onboarding, the demo seeder — have no use for the statuses, and every mock of
-// domain.ListService would have to grow the method to satisfy them.
+// interface: the service's other callers — workspace onboarding, the demo seeder — have no
+// use for the statuses, and every mock of domain.ListService would have to grow the method
+// to satisfy them. The public subscribe form uses it for the address check's refusals only.
 type ListServiceWithSubscriptionResults interface {
 	domain.ListService
 

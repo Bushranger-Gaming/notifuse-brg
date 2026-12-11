@@ -106,6 +106,31 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		assert.Equal(t, "suppressed_complained", result.Rejected[0].ReasonCode)
 	})
 
+	// The public subscribe form is the same flow with no bearer token. Every address the check
+	// calls invalid is refused there too, and nothing is written for it: no contact lookup, no
+	// contact, no membership, no double opt-in email (none of those has an expectation, so a call
+	// fails the test).
+	for _, refused := range []struct {
+		name, email, code string
+	}{
+		{"a typo domain", "sam@gmial.com", "typo_domain"},
+		{"a disposable domain", "fan@mailinator.com", "disposable"},
+		{"a domain the resolver says does not exist", "ghost@dead.example", "no_mail_domain"},
+	} {
+		t.Run("the public form refuses "+refused.name+" and writes nothing", func(t *testing.T) {
+			f := newSubscribeCheckFixture(t)
+			f.workspaces.EXPECT().GetByID(gomock.Any(), workspaceID).Return(subscribeResultsWorkspace(workspaceID), nil)
+			f.knows(workspaceID, nil)
+
+			result, err := f.service.SubscribeToListsChecked(ctx, request(refused.email), false)
+
+			require.NoError(t, err)
+			assert.Empty(t, result.ContactLists)
+			require.Len(t, result.Rejected, 1)
+			assert.Equal(t, refused.code, result.Rejected[0].ReasonCode)
+		})
+	}
+
 	t.Run("a risky address is subscribed and its result stored", func(t *testing.T) {
 		f := newSubscribeCheckFixture(t)
 		f.authenticated(ctx, workspaceID)
@@ -182,7 +207,7 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to check the email address")
 	})
 
-	t.Run("the memberships-only call (public form, onboarding, demo) runs no check", func(t *testing.T) {
+	t.Run("the memberships-only call (onboarding, demo) runs no check", func(t *testing.T) {
 		f := newSubscribeCheckFixture(t)
 		f.authenticated(ctx, workspaceID)
 		// No GetMany or DeliveredEmails expectation: nothing is looked up, and the typo address is
@@ -197,5 +222,19 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, memberships)
 		assert.Empty(t, memberships)
+	})
+
+	// Workspace onboarding and the demo seeder call the domain interface's SubscribeToLists: it
+	// stays unchecked, so a demo contact on a null-MX or typo address, or the address an operator
+	// types into their own workspace, is stored as it always was.
+	t.Run("SubscribeToLists, which onboarding and the demo seeder call, runs no check either", func(t *testing.T) {
+		f := newSubscribeCheckFixture(t)
+		f.authenticated(ctx, workspaceID)
+		f.contacts.EXPECT().UpsertContact(gomock.Any(), workspaceID, gomock.Any()).Return(true, nil)
+		f.lists.EXPECT().GetLists(gomock.Any(), workspaceID).Return([]*domain.List{}, nil)
+		payload := request("demo@mailinator.com")
+		payload.ListIDs = nil
+
+		require.NoError(t, f.service.SubscribeToLists(ctx, payload, true))
 	})
 }

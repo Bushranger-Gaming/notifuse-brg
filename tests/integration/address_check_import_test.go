@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -457,6 +458,110 @@ func TestAddressCheck_Subscribe(t *testing.T) {
 		_, subscribed := e.listStatus(typo)
 		assert.False(t, subscribed)
 	})
+}
+
+// publicSubscribe posts /subscribe as a public form does: no bearer token, and the answer is
+// read raw, because what a visitor is told is the point.
+func (e *addressCheckEnv) publicSubscribe(listID string, contact map[string]interface{}, extra map[string]interface{}) (int, string) {
+	e.t.Helper()
+	body := map[string]interface{}{"workspace_id": e.ws.ID, "contact": contact, "list_ids": []string{listID}}
+	for k, v := range extra {
+		body[k] = v
+	}
+	payload, err := json.Marshal(body)
+	require.NoError(e.t, err)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Post(e.suite.ServerManager.GetURL()+"/subscribe", "application/json", bytes.NewReader(payload))
+	require.NoError(e.t, err)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(e.t, err)
+	return resp.StatusCode, string(raw)
+}
+
+// The public /subscribe form runs the address check, and refuses what the check calls invalid
+// with one generic sentence: no reason code, no reason, no suggestion, whatever the cause, and
+// nothing is created. What passes subscribes as before.
+func TestAddressCheck_PublicSubscribe(t *testing.T) {
+	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface { return app.NewApp(cfg) })
+	publicList, err := e.factory.CreateList(e.ws.ID, testutil.WithListPublic(true))
+	require.NoError(t, err)
+	const generic = `{"error":"Please check your email address."}`
+
+	// An address that hard-bounced before, with no contact at all: the memory the check reads.
+	bounced := e.addr("bounced", "example.com")
+	status, _ := e.call("/api/contactLists.suppress", map[string]interface{}{"emails": []string{bounced}, "status": "bounced"})
+	require.Equal(t, http.StatusOK, status)
+
+	refused := map[string]string{
+		"a typo domain":        e.addr("slip", "gmial.com"),
+		"a disposable domain":  e.addr("fan", "mailinator.com"),
+		"a suppressed address": bounced,
+	}
+	for name, address := range refused {
+		t.Run(name+" is refused with the one generic message and nothing is created", func(t *testing.T) {
+			code, body := e.publicSubscribe(publicList.ID, map[string]interface{}{"email": address}, nil)
+
+			assert.Equal(t, http.StatusBadRequest, code)
+			assert.JSONEq(t, generic, body, "the same sentence whatever the reason")
+			for _, leaked := range []string{"typo_domain", "disposable", "suppressed", "suggestion", "gmail.com", "reason"} {
+				assert.NotContains(t, body, leaked)
+			}
+			assert.False(t, e.contactExists(address), "no contact is created")
+			var memberships int
+			require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM contact_lists WHERE email = $1`, address).Scan(&memberships))
+			assert.Zero(t, memberships, "no membership is created")
+		})
+	}
+
+	t.Run("a visitor cannot ask for mark_only", func(t *testing.T) {
+		address := e.addr("slip-markonly", "gmial.com")
+
+		code, body := e.publicSubscribe(publicList.ID, map[string]interface{}{"email": address}, map[string]interface{}{"email_check": "mark_only"})
+
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.JSONEq(t, generic, body)
+		assert.False(t, e.contactExists(address), "nothing is stored, marked or not")
+	})
+
+	t.Run("an address that passes subscribes as before, its result stored", func(t *testing.T) {
+		address := e.addr("reader", "example.com")
+
+		code, body := e.publicSubscribe(publicList.ID, map[string]interface{}{"email": address}, nil)
+
+		require.Equal(t, http.StatusOK, code, body)
+		assert.JSONEq(t, `{"success":true}`, body)
+		assert.Equal(t, "risky", e.storedCheck(address).Status)
+		var memberStatus string
+		require.NoError(t, e.db.QueryRow(`SELECT status FROM contact_lists WHERE email = $1 AND list_id = $2`, address, publicList.ID).Scan(&memberStatus))
+		assert.Equal(t, "active", memberStatus)
+	})
+}
+
+// With the DNS rules on, the public form refuses a domain that does not exist, from the real
+// resolver (the reserved .invalid top-level domain is guaranteed NXDOMAIN, RFC 6761), with the same
+// generic sentence. Skipped where the resolver cannot answer at all.
+func TestAddressCheck_PublicSubscribeAgainstARealResolver(t *testing.T) {
+	probeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err := net.DefaultResolver.LookupHost(probeCtx, "address-check-probe.invalid")
+	var dnsErr *net.DNSError
+	if err == nil || !asDNSError(err, &dnsErr) || !dnsErr.IsNotFound {
+		t.Skipf("this environment's resolver does not answer NXDOMAIN for .invalid (%v)", err)
+	}
+
+	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface {
+		cfg.AddressCheck.DNS = true
+		return app.NewApp(cfg)
+	})
+	publicList, err := e.factory.CreateList(e.ws.ID, testutil.WithListPublic(true))
+	require.NoError(t, err)
+	dead := e.addr("ghost", "address-check-"+e.tag+".invalid")
+
+	code, body := e.publicSubscribe(publicList.ID, map[string]interface{}{"email": dead}, nil)
+
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.JSONEq(t, `{"error":"Please check your email address."}`, body)
+	assert.False(t, e.contactExists(dead))
 }
 
 // A contact and its check result are one write. A forced failure of the result save (a status

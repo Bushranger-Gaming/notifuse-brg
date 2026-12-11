@@ -273,8 +273,8 @@ func (s *ListService) GetListStats(ctx context.Context, workspaceID string, id s
 }
 
 // SubscribeToLists satisfies domain.ListService for the callers that only need to
-// know whether the subscription succeeded — the notification center, workspace
-// onboarding and the demo seeder all discard the memberships.
+// know whether the subscription succeeded — workspace onboarding and the demo seeder
+// discard the memberships. It runs no address check (see SubscribeToListsWithResults).
 func (s *ListService) SubscribeToLists(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool) error {
 	_, err := s.SubscribeToListsWithResults(ctx, payload, hasBearerToken)
 	return err
@@ -311,9 +311,9 @@ func membershipResult(contactList *domain.ContactList, listName string) *domain.
 // 2. Frontend (authenticated with email and email_hmac)
 // 3. Frontend (unauthenticated with email)
 //
-// It runs no address check: the public subscribe form, workspace onboarding and the demo seeder
-// call it, and none of them should be held up by DNS or refused an address the operator typed
-// into their own workspace. The authenticated lists.subscribe endpoint calls
+// It runs no address check: workspace onboarding and the demo seeder call it, and neither
+// should be held up by DNS or refused an address the operator typed into their own workspace.
+// The authenticated lists.subscribe endpoint and the public subscribe form call
 // SubscribeToListsChecked.
 func (s *ListService) SubscribeToListsWithResults(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool) ([]*domain.ContactList, error) {
 	result, err := s.subscribe(ctx, payload, hasBearerToken, false, domain.EmailCheckEnforce)
@@ -324,7 +324,8 @@ func (s *ListService) SubscribeToListsWithResults(ctx context.Context, payload *
 }
 
 // SubscribeToListsChecked is SubscribeToListsWithResults behind the address check, for the
-// authenticated lists.subscribe endpoint. An address the check calls invalid subscribes to
+// authenticated lists.subscribe endpoint and the public subscribe form (which refuses the
+// address with one generic sentence and never passes a mode). An address the check calls invalid subscribes to
 // nothing and comes back as one rejected row (the request is still a success: the caller reads
 // the answer), unless the mode is EmailCheckMarkOnly, which stores the contact marked invalid and
 // subscribes it to nothing. Nothing is written for a rejected address: no contact, no

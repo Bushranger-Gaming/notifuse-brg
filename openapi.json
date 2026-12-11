@@ -7790,7 +7790,7 @@
     "/subscribe": {
       "post": {
         "summary": "Subscribe to email lists",
-        "description": "Subscribe a contact to one or more email lists. This is a public endpoint that doesn't require authentication.\n\n**Important:** This endpoint subscribes contacts to **public lists** only. To add a contact to a private list, use the authenticated `/api/lists.subscribe` endpoint with a bearer token. A valid `email_hmac` in the contact object only lets the contact confirm a pending double opt-in on a private list: it never adds them to one, nor back to one they left.\n\nIf the list has double opt-in enabled, a confirmation email will be sent.\n",
+        "description": "Subscribe a contact to one or more email lists. This is a public endpoint that doesn't require authentication.\n\n**Important:** This endpoint subscribes contacts to **public lists** only. To add a contact to a private list, use the authenticated `/api/lists.subscribe` endpoint with a bearer token. A valid `email_hmac` in the contact object only lets the contact confirm a pending double opt-in on a private list: it never adds them to one, nor back to one they left.\n\nIf the list has double opt-in enabled, a confirmation email will be sent.\n\n**Address check.** The address is checked with the same rules as `/api/contacts.import`. An address the check calls invalid (a typo domain, a disposable domain, a domain that cannot receive email, an address that bounced or complained before) is refused with HTTP 400 and one generic message, whatever the reason: no reason code and no suggestion are given on this public endpoint, and nothing is created. The `email_check` field is ignored here. A risky address (a role address, a mailbox nobody has confirmed) subscribes as before.\n",
         "operationId": "subscribeToLists",
         "security": [],
         "requestBody": {
@@ -7815,13 +7815,6 @@
                       "type": "boolean",
                       "description": "Whether the subscription was successful",
                       "example": true
-                    },
-                    "rejected": {
-                      "type": "array",
-                      "description": "One entry (row 1) when the address check refused the address. Empty otherwise.",
-                      "items": {
-                        "$ref": "#/components/schemas/RejectedContact"
-                      }
                     }
                   }
                 }
@@ -7854,6 +7847,11 @@
                   "listNotPublic": {
                     "value": {
                       "error": "list is not public"
+                    }
+                  },
+                  "addressRefused": {
+                    "value": {
+                      "error": "Please check your email address."
                     }
                   }
                 }

@@ -27,7 +27,7 @@ import (
 
 type NotificationCenterHandler struct {
 	service     domain.NotificationCenterService
-	listService domain.ListService
+	listService ListServiceWithSubscriptionResults
 	logger      logger.Logger
 	rateLimiter *ratelimiter.RateLimiter
 	httpClient  *http.Client // SSRF-safe client for outbound requests
@@ -35,7 +35,7 @@ type NotificationCenterHandler struct {
 	iconDetectBudget time.Duration
 }
 
-func NewNotificationCenterHandler(service domain.NotificationCenterService, listService domain.ListService, logger logger.Logger, rateLimiter *ratelimiter.RateLimiter) *NotificationCenterHandler {
+func NewNotificationCenterHandler(service domain.NotificationCenterService, listService ListServiceWithSubscriptionResults, logger logger.Logger, rateLimiter *ratelimiter.RateLimiter) *NotificationCenterHandler {
 	return &NotificationCenterHandler{
 		service:          service,
 		listService:      listService,
@@ -255,6 +255,10 @@ func (h *NotificationCenterHandler) handleUpdatePreferences(w http.ResponseWrite
 	})
 }
 
+// publicSubscribeRefusal is the one thing the public subscribe form says about an address the
+// check refused, whatever the reason.
+const publicSubscribeRefusal = "Please check your email address."
+
 func (h *NotificationCenterHandler) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -295,7 +299,13 @@ func (h *NotificationCenterHandler) handleSubscribe(w http.ResponseWriter, r *ht
 
 	fromAPI := false
 
-	if err := h.listService.SubscribeToLists(r.Context(), &req, fromAPI); err != nil {
+	// The address is checked like the authenticated endpoint's, with the check's own mode (the
+	// request's email_check field is for authenticated callers and is not read here). A visitor
+	// gets one generic answer for every refusal: the reason code, the reason and the suggested
+	// fix are the operator's tools, and on an open endpoint they would tell anyone why an
+	// address was refused (and, for a suppressed one, that it had bounced).
+	result, err := h.listService.SubscribeToListsChecked(r.Context(), &req, fromAPI)
+	if err != nil {
 		h.logger.WithField("error", err.Error()).Error("Failed to subscribe to lists")
 
 		// Return specific error for non-public lists (matches OpenAPI spec)
@@ -305,6 +315,16 @@ func (h *NotificationCenterHandler) handleSubscribe(w http.ResponseWriter, r *ht
 		}
 
 		WriteJSONError(w, "Failed to subscribe to lists", http.StatusInternalServerError)
+		return
+	}
+	if result != nil && len(result.Rejected) > 0 {
+		// The reason codes are logged, without the address.
+		codes := make([]string, 0, len(result.Rejected))
+		for _, rejected := range result.Rejected {
+			codes = append(codes, rejected.ReasonCode)
+		}
+		h.logger.WithField("reason_codes", codes).Info("Subscribe: address refused by the address check")
+		WriteJSONError(w, publicSubscribeRefusal, http.StatusBadRequest)
 		return
 	}
 
