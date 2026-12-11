@@ -80,7 +80,9 @@ func TestEmailQueueFetchExcludingGroupsOnPostgres(t *testing.T) {
 			for _, group := range excluded {
 				skipped[group] = true
 			}
-			var want []string
+			// An empty list, not nil: with every group excluded nothing is left, and emailsOf
+			// answers an empty list for no rows.
+			want := []string{}
 			for _, email := range emails {
 				if !skipped[domain.DestinationGroupOf(email)] {
 					want = append(want, email)
