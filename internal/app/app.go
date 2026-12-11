@@ -969,6 +969,12 @@ func (a *App) InitServices() error {
 		a.logger,
 		a.config.APIEndpoint, // Expected CNAME target
 	)
+	// Hosts the operator trusts without the DNS ownership check (CUSTOM_ENDPOINT_TRUSTED_HOSTS).
+	// An entry that was refused at load is reported by its position, never its value.
+	a.dnsVerificationService.SetTrustedHosts(a.config.CustomEndpointTrustedHosts)
+	for _, position := range a.config.CustomEndpointTrustedHostsIgnored {
+		a.logger.Warn(fmt.Sprintf("CUSTOM_ENDPOINT_TRUSTED_HOSTS entry %d ignored: not an exact hostname (wildcards and IP addresses are not accepted)", position))
+	}
 
 	// Initialize task service
 	a.taskService = service.NewTaskService(a.taskRepo, a.settingRepo, a.logger, a.authService, a.config.APIEndpoint)

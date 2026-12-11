@@ -58,6 +58,18 @@ type Config struct {
 	// when the configuration loaded; Notifuse runs without them.
 	UnopenedSettings []string
 
+	// CustomEndpointTrustedHosts are the exact hostnames, normalised (lower case, no trailing
+	// dot), whose workspace custom endpoint skips the DNS ownership check on workspaces.update.
+	// CUSTOM_ENDPOINT_TRUSTED_HOSTS, a comma-separated list, operator-controlled. For a host that
+	// sits behind another Cloudflare account than the API endpoint, whose anycast IPs can never
+	// match the endpoint's and which cannot CNAME to it (Cloudflare error 1014). Empty (the
+	// default) checks every custom endpoint as before. A hand-built config has none.
+	CustomEndpointTrustedHosts []string
+	// CustomEndpointTrustedHostsIgnored holds the 1-based positions of the list entries that were
+	// left out (a wildcard, or not a valid hostname), for the app to log at startup. Never the
+	// values.
+	CustomEndpointTrustedHostsIgnored []int
+
 	// LicenseKey is the raw NOTIFUSE_LICENSE_KEY envelope, unverified. It is carried
 	// verbatim because verifying it needs the public key compiled into the binary, which
 	// this package must not import: config is imported by pkg/database and pkg/tracing, so
@@ -686,6 +698,9 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 	// Address check: the DNS rules are on unless an operator turns them off.
 	v.SetDefault("ADDRESS_CHECK_DNS", true)
 
+	// Custom endpoint DNS ownership check: no host is trusted unless an operator lists it.
+	v.SetDefault("CUSTOM_ENDPOINT_TRUSTED_HOSTS", "")
+
 	// Plan limit defaults: 0 = unlimited, so a self-hosted install that sets none
 	// of them is unaffected. Unlike SMTP_BRIDGE_ENABLED/OIDC_*, these have no
 	// database fallback, so a viper default shadows nothing.
@@ -1093,6 +1108,8 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 		return nil, fmt.Errorf("PLAN_DATA_RETENTION_MONTHS cannot be negative (got %d)", planConfig.DataRetentionMonths)
 	}
 
+	trustedHosts, trustedHostsIgnored := ParseCustomEndpointTrustedHosts(v.GetString("CUSTOM_ENDPOINT_TRUSTED_HOSTS"))
+
 	config := &Config{
 		Server: ServerConfig{
 			Port: v.GetInt("SERVER_PORT"),
@@ -1176,6 +1193,9 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 			DNS: v.GetBool("ADDRESS_CHECK_DNS"),
 		},
 		Plan: planConfig,
+
+		CustomEndpointTrustedHosts:        trustedHosts,
+		CustomEndpointTrustedHostsIgnored: trustedHostsIgnored,
 
 		RootEmail:        rootEmail,
 		Environment:      v.GetString("ENVIRONMENT"),
