@@ -146,6 +146,41 @@ export const ContactsTableSchema: TableSchema = {
       type: 'time',
       shown: true
     },
+    // Address check: the last check of the contact's email address (valid, risky, invalid, unchecked).
+    email_check_status: {
+      name: 'email_check_status',
+      title: 'Email Check Status',
+      description: 'Result of the last check of the email address',
+      type: 'string',
+      shown: true,
+      options: [
+        { value: 'valid', label: 'Valid' },
+        { value: 'risky', label: 'Risky' },
+        { value: 'invalid', label: 'Invalid' },
+        { value: 'unchecked', label: 'Unchecked' }
+      ]
+    },
+    email_check_reason: {
+      name: 'email_check_reason',
+      title: 'Email Check Reason',
+      description: 'Why the email address got that result (mailbox_unknown, role, typo_domain, ...)',
+      type: 'string',
+      shown: true
+    },
+    email_check_source: {
+      name: 'email_check_source',
+      title: 'Email Check Source',
+      description: 'What produced the result: import_rules, delivery_history, unione_validation, bouncezero',
+      type: 'string',
+      shown: true
+    },
+    email_check_at: {
+      name: 'email_check_at',
+      title: 'Email Check At',
+      description: 'When the email address was last checked',
+      type: 'time',
+      shown: true
+    },
     // Custom string fields
     custom_string_1: {
       name: 'custom_string_1',
