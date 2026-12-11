@@ -21,6 +21,7 @@ vi.mock('../../services/api/senderDomains', () => ({
 const makeView = (overrides: Partial<SenderDomainView> = {}): SenderDomainView => ({
   domain: 'mail.example.com',
   daily_cap: 480,
+  state: 'active',
   has_record: true,
   updated_at: '2026-12-10T00:05:00Z',
   updated_by: 'migration',

@@ -23,6 +23,14 @@ export interface SenderDomain {
   blocklist_checked_at?: string
   /** What the provider's own API says about the domain. Read-only everywhere. */
   vendor_info?: unknown
+  /** Whether the domain may send: active, or held by whoever the word after held_ names. */
+  state: string
+  /** Why the domain is held, in the holder's own words; absent while it is active. */
+  state_reason?: string
+  /** When the current state began. */
+  state_since?: string
+  /** The user or API key that wrote the state. */
+  state_by?: string
   updated_at: string
   /** The user or API key that wrote the record last. */
   updated_by: string
@@ -63,6 +71,14 @@ export interface SenderDomainView {
   blocklist_since?: string
   blocklist_checked_at?: string
   vendor_info?: unknown
+  /** Whether the domain may send: active, or held by whoever the word after held_ names. */
+  state: string
+  /** Why the domain is held, in the holder's own words; absent while it is active. */
+  state_reason?: string
+  /** When the current state began. */
+  state_since?: string
+  /** The user or API key that wrote the state. */
+  state_by?: string
   updated_at: string
   updated_by: string
   /** False when no sender_domains row holds the domain: it sends as it always did. */
@@ -92,6 +108,9 @@ export interface UpdateSenderDomainRequest {
   warmup_hold?: boolean
   warmup_start_date?: string
   last_reason?: string
+  /** held_manual to hold the domain (its reason required), active to release it. */
+  state?: string
+  state_reason?: string
 }
 
 export interface UpdateSenderDomainResponse {

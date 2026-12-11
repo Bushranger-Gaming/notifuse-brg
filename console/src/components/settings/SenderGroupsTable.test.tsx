@@ -15,12 +15,20 @@ const sender = (id: string, email: string, notes: Partial<Sender> = {}): Sender 
   ...notes
 })
 
-const renderTable = (senders: Sender[]) =>
-  render(
-    <I18nProvider i18n={i18n}>
-      <SenderGroupsTable senders={senders} />
-    </I18nProvider>
+// The table asks for the domain records through the query client even when the caller
+// names no workspace (it asks nothing then), so the harness holds one for every render.
+const renderTable = (senders: Sender[]) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider i18n={i18n}>
+        <SenderGroupsTable senders={senders} />
+      </I18nProvider>
+    </QueryClientProvider>
   )
+}
 
 // The body rows: each one a group of senders.
 const bodyRows = () =>

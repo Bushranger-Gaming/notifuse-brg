@@ -4,6 +4,7 @@ import { useLingui } from '@lingui/react/macro'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { useSenderDomains, useUpdateSenderDomain } from '../../hooks/useSenderDomains'
 import type { SenderDomainPool, SenderDomainView } from '../../services/api/senderDomains'
+import { SenderDomainStateTag, SenderHoldButton } from './SenderDomainStateControls'
 
 interface SenderDomainsSettingsProps {
   workspaceId: string
@@ -106,6 +107,17 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
           view.warmup_gates_enabled === undefined ? '—' : view.warmup_gates_enabled ? t`On` : t`Off`
       },
       {
+        title: t`State`,
+        key: 'state',
+        width: 170,
+        render: (_: unknown, view: SenderDomainView) => (
+          <div className="flex items-center gap-2" onClick={(event) => event.stopPropagation()}>
+            <SenderDomainStateTag view={view} />
+            <SenderHoldButton view={view} workspaceId={workspaceId} canManage={canManage} />
+          </div>
+        )
+      },
+      {
         title: t`Blocklist`,
         key: 'blocklist',
         width: 100,
@@ -191,6 +203,13 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
         title={t`Sender domains`}
         description={t`One row per sending domain: the cap its sends are held to per day, its warm-up state, the blocklist verdicts of the domain checkers, and its last 24 hours. The blocklist verdicts and the provider's own view of a domain are written by the checks that read them, not from here.`}
       />
+
+      <p className="mb-2 text-sm text-gray-500">
+        {t`A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released.`}
+      </p>
+      <p className="mb-2 text-sm text-gray-500">
+        {t`What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate.`}
+      </p>
 
       {isError && (
         <Alert
@@ -323,6 +342,11 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
                   : editing.blocklist_status === 'clear'
                     ? t`Clear (checked ${dateOf(editing.blocklist_checked_at)})`
                     : t`Not checked yet`}
+              </div>
+              <div className="flex items-center gap-2">
+                {t`State`}:
+                <SenderDomainStateTag view={editing} />
+                <SenderHoldButton view={editing} workspaceId={workspaceId} canManage={canManage} />
               </div>
               <div>
                 {t`Warm-up reason`}: {editing.last_reason ?? '—'}
