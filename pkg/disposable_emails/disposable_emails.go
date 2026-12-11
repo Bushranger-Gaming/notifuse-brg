@@ -1,6 +1,6 @@
 package disposable_emails
 
-import "slices"
+import "sync"
 
 // list from: https://github.com/tompec/disposable-email-domains/blob/main/index.json
 var disposableEmails = []string{
@@ -122358,6 +122358,21 @@ var disposableEmails = []string{
 	"zzzz1717.com",
 }
 
+var (
+	disposableSet     map[string]struct{}
+	disposableSetOnce sync.Once
+)
+
+// IsDisposableEmail reports whether the given DOMAIN (not a full address) is on the list. The
+// list is held as a set, built once on first use: the import address check asks for every
+// distinct domain of a batch, and a scan of the whole slice per question was ~1 ms each.
 func IsDisposableEmail(email string) bool {
-	return slices.Contains(disposableEmails, email)
+	disposableSetOnce.Do(func() {
+		disposableSet = make(map[string]struct{}, len(disposableEmails))
+		for _, domain := range disposableEmails {
+			disposableSet[domain] = struct{}{}
+		}
+	})
+	_, ok := disposableSet[email]
+	return ok
 }
