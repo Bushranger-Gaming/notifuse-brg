@@ -229,17 +229,20 @@ func TestEmailQueueRepository_FetchPendingForIntegration(t *testing.T) {
 
 		// One ORDER BY ... LIMIT per branch is what lets each branch walk its own
 		// index; ORed together the three made PostgreSQL sort the whole backlog. The
-		// outer WHERE repeats the conditions, which PostgreSQL rechecks against a row
-		// another instance changed while the statement ran.
-		mock.ExpectQuery(`(?s)WHERE id IN \(`+
-			`\s*\(SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\)`+
-			`\s*UNION ALL\s*\(SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\)`+
-			`\s*UNION ALL\s*\(SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\)`+
-			`\s*\)\s*AND \(integration_id = \$1\) AND \(`+
+		// branches lock as they read — FOR UPDATE SKIP LOCKED above the sort, below
+		// the limit — so the round is never shortened by rows another instance holds
+		// at the head of the index.
+		mock.ExpectQuery(`(?s)WITH due_pending AS \(`+
+			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
+			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
+			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id = \$1\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\)`+
+			`\s*SELECT .+ FROM email_queue\s+WHERE id IN \(`+
+			`\s*SELECT id FROM due_pending\s+UNION ALL\s*SELECT id FROM due_retry\s+UNION ALL\s*SELECT id FROM due_stuck\s*\)`+
+			`\s*AND \(integration_id = \$1\) AND \(`+
 			`\(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)`+
 			`\s+OR \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)`+
 			`\s+OR \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\)`+
-			`\s*ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED`).
+			`\s*ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s*$`).
 			WithArgs("integ-1", 120).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns))
 
@@ -345,16 +348,19 @@ func TestEmailQueueRepository_FetchPendingOrphans(t *testing.T) {
 		payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{})
 
 		// The same branches as a lane's fetch: ORed in one WHERE, a large backlog of a
-		// deleted integration made PostgreSQL sort all of it on every pass.
-		mock.ExpectQuery(`(?s)FROM email_queue\s+WHERE id IN \(`+
-			`\s*\(SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\)`+
-			`\s*UNION ALL\s*\(SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\)`+
-			`\s*UNION ALL\s*\(SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\)`+
-			`\s*\)\s*AND \(integration_id <> ALL\(\$1\)\) AND \(`+
+		// deleted integration made PostgreSQL sort all of it on every pass. The
+		// branches lock as they read, as a lane's do.
+		mock.ExpectQuery(`(?s)WITH due_pending AS \(`+
+			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_retry AS \(`+
+			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\),\s*due_stuck AS \(`+
+			`\s*SELECT id FROM email_queue\s+WHERE \(integration_id <> ALL\(\$1\)\) AND \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\s+ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*\)`+
+			`\s*SELECT .+ FROM email_queue\s+WHERE id IN \(`+
+			`\s*SELECT id FROM due_pending\s+UNION ALL\s*SELECT id FROM due_retry\s+UNION ALL\s*SELECT id FROM due_stuck\s*\)`+
+			`\s*AND \(integration_id <> ALL\(\$1\)\) AND \(`+
 			`\(status = 'pending' AND attempts < max_attempts AND \(next_retry_at IS NULL OR next_retry_at <= NOW\(\)\)\)`+
 			`\s+OR \(status = 'failed' AND attempts < max_attempts AND next_retry_at <= NOW\(\)\)`+
 			`\s+OR \(status = 'processing' AND updated_at < NOW\(\) - INTERVAL '2 minutes'\)\)`+
-			`\s*ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED`).
+			`\s*ORDER BY priority ASC, created_at ASC\s+LIMIT \$2\s*$`).
 			WithArgs(`{"integ-1","integ-2"}`, 50).
 			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
 				"orphan-1", "pending", 5, "broadcast", "bcast-1", "deleted-integ", "ses",

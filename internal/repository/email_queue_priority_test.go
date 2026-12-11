@@ -34,13 +34,20 @@ func TestEmailQueueFetchSQL_OrdersByPriorityThenAge(t *testing.T) {
 	for name, sql := range statements {
 		t.Run(name, func(t *testing.T) {
 			// One ORDER BY in each of the three eligibility branches, and one on the outer
-			// select that the limit and the lock apply to.
+			// select that its limit applies to.
 			assert.Equal(t, 4, strings.Count(sql, emailQueueOrder), "priority first, then age, in every branch and the outer select")
 			assert.Equal(t, 4, strings.Count(sql, "ORDER BY"), "no ordering by anything else")
 			assert.NotContains(t, sql, "created_at ASC, priority", "age must not come before priority")
 			assert.NotContains(t, sql, "priority DESC")
 			outer := sql[strings.LastIndex(sql, "ORDER BY"):]
-			assert.Regexp(t, `^`+regexp.QuoteMeta(emailQueueOrder)+`\s+LIMIT \$2\s+FOR UPDATE SKIP LOCKED\s*$`, outer, "the limit and the lock take the first rows of that order")
+			assert.Regexp(t, `^`+regexp.QuoteMeta(emailQueueOrder)+`\s+LIMIT \$2\s*$`, outer, "the limit takes the first rows of that order")
+			// The lock is taken on the candidate scan itself: in each branch, FOR UPDATE
+			// SKIP LOCKED sits above the sort and below the limit, so a branch skips the
+			// rows another instance holds at the head of its index and keeps reading
+			// until it has its limit of unlocked rows. The outer select locks nothing
+			// — the branches already hold its rows.
+			assert.Equal(t, 3, strings.Count(sql, "FOR UPDATE SKIP LOCKED"), "each of the three branches locks its candidate scan")
+			assert.NotContains(t, outer, "FOR UPDATE", "the outer select locks nothing: the branches hold the rows it returns")
 		})
 	}
 }

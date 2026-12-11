@@ -239,37 +239,53 @@ const emailQueueEntryColumns = `id, status, priority, source_type, source_id, in
 		       contact_email, message_id, template_id, payload, attempts, max_attempts,
 		       last_error, next_retry_at, created_at, updated_at, processed_at`
 
+// emailQueueDueBranchNames are the names of the candidate scans of dueRowsSQL, one
+// per eligibility kind, in the order of emailQueueDueKinds.
+var emailQueueDueBranchNames = []string{"due_pending", "due_retry", "due_stuck"}
+
 // dueRowsSQL selects up to $2 due rows that match filter, oldest first within
 // priority. Each branch reads its own index in order and stops at its limit.
 //
-// The outer WHERE repeats the conditions. Depending on the plan, PostgreSQL can lock
-// a row another instance changed after the statement began in its new version and
-// recheck only the outer conditions against it, returning a row that is no longer
-// due. MarkAsProcessing would refuse it; the recheck saves the wasted claim.
+// The lock is taken on the candidate scan itself: FOR UPDATE SKIP LOCKED sits in each
+// branch, above its sort and below its limit, so a branch skips the rows another
+// instance's statement holds at the head of its index and keeps reading until it has
+// its limit of unlocked rows. The rows another instance is sending, or that a slow
+// transaction of anyone's holds at the head, therefore do not shorten — let alone
+// empty — the round, and the rows behind them are fetched. Without this, the inner
+// limit picked the candidates before the outer SKIP LOCKED skipped the locked ones,
+// so one instance's fetch while another's was out made the batch a head shorter, and
+// a head held by a longer transaction made it empty. The locks are taken by the one
+// statement, so they end with it, exactly one round long.
 //
-// The inner limits pick candidates before the outer SKIP LOCKED, so rows another
-// instance's statement has locked at that instant shorten the round. Fetches and
-// claims lock for one statement only, so that costs one short round at most.
+// The outer WHERE repeats the conditions so the branches, the outer select and the
+// claim (markAsProcessingSQL) cannot drift apart.
 func dueRowsSQL(filter string) string {
 	branches := make([]string, len(emailQueueDueKinds))
+	unions := make([]string, len(emailQueueDueKinds))
 	for i, due := range emailQueueDueKinds {
-		branches[i] = `(SELECT id FROM email_queue
-		 WHERE (` + filter + `) AND (` + due + `)
-		 ORDER BY priority ASC, created_at ASC
-		 LIMIT $2)`
+		name := emailQueueDueBranchNames[i]
+		branches[i] = name + ` AS (
+			SELECT id FROM email_queue
+			WHERE (` + filter + `) AND (` + due + `)
+			ORDER BY priority ASC, created_at ASC
+			LIMIT $2
+			FOR UPDATE SKIP LOCKED
+		)`
+		unions[i] = `SELECT id FROM ` + name
 	}
 	return `
+	WITH ` + strings.Join(branches, `,
+	`) + `
 	SELECT ` + emailQueueEntryColumns + `
 	FROM email_queue
 	WHERE id IN (
-		` + strings.Join(branches, `
+		` + strings.Join(unions, `
 		UNION ALL
 		`) + `
 	)
 	AND (` + filter + `) AND ` + emailQueueDue + `
 	ORDER BY priority ASC, created_at ASC
 	LIMIT $2
-	FOR UPDATE SKIP LOCKED
 `
 }
 

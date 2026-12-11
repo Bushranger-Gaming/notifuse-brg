@@ -869,6 +869,13 @@ passes:
 
 // fetchLaneRows fetches up to limit due rows of the integration, leaving out the rows of the
 // destination groups, and of the sender domains, that have no place left in the round.
+//
+// The sender-domain exclusion matches the From address the queue row carries, so it cannot hold
+// back a row with no From address of its own — one that lets the provider use its default sender,
+// whose resolved sender's domain can have spent its cap: the SQL sees no domain where that row
+// is. Such a row is still refused by the round's own per-row check (entrySenderDomain reads
+// through the provider's sender, not the payload), which puts it back and lets the rows behind it
+// go out, so it costs one place in one round, not the window.
 func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string) ([]*domain.EmailQueueEntry, error) {
 	if len(excludedDomains) > 0 {
 		return w.queueRepo.FetchPendingForIntegrationExcludingSenderDomains(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains)
