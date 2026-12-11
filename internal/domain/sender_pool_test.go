@@ -720,3 +720,25 @@ func TestSenderPoolScopes(t *testing.T) {
 	assert.Equal(t, "automation:auto-1:node-2", AutomationSenderPoolScope("auto-1", "node-2"))
 	assert.NotEqual(t, BroadcastSenderPoolScope("b1", "tpl-a"), BroadcastSenderPoolScope("b1", "tpl-b"), "each variation keeps its own turns")
 }
+
+func TestAutomationSenderPoolGroupScope(t *testing.T) {
+	assert.Equal(t, "automation-group:microsoft:auto-1:node-2", AutomationSenderPoolGroupScope("auto-1", "node-2", DestinationGroupMicrosoft))
+
+	seen := map[string]string{AutomationSenderPoolScope("auto-1", "node-2"): "the step"}
+	for _, group := range DestinationGroups {
+		scope := AutomationSenderPoolGroupScope("auto-1", "node-2", group)
+		other, taken := seen[scope]
+		assert.False(t, taken, "%s collides with %s", group, other)
+		seen[scope] = string(group)
+	}
+	assert.Len(t, seen, 1+len(DestinationGroups), "each group, and the step itself, keeps its own turns")
+
+	assert.NotEqual(t,
+		AutomationSenderPoolGroupScope("auto-1", "node-2", DestinationGroupGmail),
+		AutomationSenderPoolGroupScope("auto-1", "node-3", DestinationGroupGmail), "each step keeps its own turns")
+	assert.NotEqual(t,
+		AutomationSenderPoolGroupScope("auto-1", "node-2", DestinationGroupGmail),
+		AutomationSenderPoolGroupScope("auto-2", "node-2", DestinationGroupGmail), "each automation keeps its own turns")
+	assert.NotEqual(t, AutomationSenderPoolScope("auto-1", "node-2:microsoft"), AutomationSenderPoolGroupScope("auto-1", "node-2", DestinationGroupMicrosoft),
+		"no step id can make a group's scope meet the step's own")
+}

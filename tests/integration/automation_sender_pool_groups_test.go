@@ -56,6 +56,12 @@ func setupPoolGroupsProvider(t *testing.T, factory *testutil.TestDataFactory, wo
 // poolGroupsEmailConfig is the email node's config: a random pool whose Bird-like senders
 // exclude Microsoft and whose kp2 senders serve only Microsoft, the split Ops wants at 80/20.
 func poolGroupsEmailConfig(templateID string, senders poolGroupsSenders) map[string]interface{} {
+	return poolGroupsEmailConfigOf(templateID, senders, "random", 40, 10)
+}
+
+// poolGroupsEmailConfigOf is the same pool in the given mode, with the weight of each Bird-like
+// sender and of each kp2 sender (twice each, so 2*bird + 2*kp2 must be 100).
+func poolGroupsEmailConfigOf(templateID string, senders poolGroupsSenders, mode string, birdWeight, kp2Weight int) map[string]interface{} {
 	bird := func(sender domain.EmailSender, weight int) map[string]interface{} {
 		return map[string]interface{}{"sender_id": sender.ID, "weight": weight, "except_groups": []string{"microsoft"}}
 	}
@@ -65,10 +71,10 @@ func poolGroupsEmailConfig(templateID string, senders poolGroupsSenders) map[str
 	return map[string]interface{}{
 		"template_id": templateID,
 		"sender_pool": map[string]interface{}{
-			"mode": "random",
+			"mode": mode,
 			"senders": []interface{}{
-				bird(senders.birdA, 40), bird(senders.birdB, 40),
-				kp2(senders.kp2A, 10), kp2(senders.kp2B, 10),
+				bird(senders.birdA, birdWeight), bird(senders.birdB, birdWeight),
+				kp2(senders.kp2A, kp2Weight), kp2(senders.kp2B, kp2Weight),
 			},
 		},
 	}
@@ -165,6 +171,60 @@ func TestAutomationSenderPoolDestinationGroups(t *testing.T) {
 			assert.Contains(t, birdFroms, msg.From.Address,
 				"%s is a Gmail recipient and must be sent by a Bird sender, got %s", email, msg.From.Address)
 		}
+	})
+
+	t.Run("a sequential pool splits each group between its own senders, however the groups interleave", func(t *testing.T) {
+		require.NoError(t, testutil.ClearMailpitMessages(t))
+
+		list, err := factory.CreateList(workspace.ID)
+		require.NoError(t, err)
+		ids := newSenderOverrideAutomationIDs()
+		config := poolGroupsEmailConfigOf(template.ID, senders, "sequential", 25, 25)
+		createResp, err := client.CreateAutomation(senderOverrideAutomationRequest(workspace.ID, list.ID, ids, config))
+		require.NoError(t, err)
+		createBody, err := client.ReadBody(createResp)
+		_ = createResp.Body.Close()
+		require.NoError(t, err)
+		require.Equal(t, http.StatusCreated, createResp.StatusCode, "create automation: %s", createBody)
+
+		activateResp, err := client.ActivateAutomation(map[string]interface{}{
+			"workspace_id":  workspace.ID,
+			"automation_id": ids.automation,
+		})
+		require.NoError(t, err)
+		activateBody, err := client.ReadBody(activateResp)
+		_ = activateResp.Body.Close()
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, activateResp.StatusCode, "activate automation: %s", activateBody)
+
+		// Microsoft and Gmail recipients alternate, the order that gave one sender of each group
+		// all of the group's sends when the groups shared one position
+		const perGroup = 6
+		var microsoftRecipients, gmailRecipients []string
+		for i := 0; i < perGroup; i++ {
+			microsoftDomain := "outlook.com"
+			if i%2 == 1 {
+				microsoftDomain = "hotmail.com"
+			}
+			microsoftRecipients = append(microsoftRecipients, "seq-ms-"+uuid.New().String()[:8]+"@"+microsoftDomain)
+			gmailRecipients = append(gmailRecipients, "seq-gm-"+uuid.New().String()[:8]+"@gmail.com")
+			subscribeSenderOverrideContact(t, factory, workspace.ID, list.ID, microsoftRecipients[i])
+			subscribeSenderOverrideContact(t, factory, workspace.ID, list.ID, gmailRecipients[i])
+		}
+
+		fromsOf := func(recipients []string) map[string]int {
+			counts := map[string]int{}
+			for _, email := range recipients {
+				msg, err := waitForEmailByRecipientAddr(t, email, 60*time.Second)
+				require.NoError(t, err, "the automation email should reach Mailpit: %s", email)
+				counts[msg.From.Address]++
+			}
+			return counts
+		}
+		assert.Equal(t, map[string]int{senders.kp2A.Email: perGroup / 2, senders.kp2B.Email: perGroup / 2}, fromsOf(microsoftRecipients),
+			"the Microsoft recipients, half through each kp2 sender")
+		assert.Equal(t, map[string]int{senders.birdA.Email: perGroup / 2, senders.birdB.Email: perGroup / 2}, fromsOf(gmailRecipients),
+			"the Gmail recipients, half through each Bird sender")
 	})
 
 	t.Run("a pool whose group lists do not validate is refused at save", func(t *testing.T) {

@@ -186,6 +186,17 @@ func AutomationSenderPoolScope(automationID, nodeID string) string {
 	return "automation:" + automationID + ":" + nodeID
 }
 
+// AutomationSenderPoolGroupScope is the scope of the sequential turns an automation email step
+// takes for the recipients of one destination group, when the step's pool limits some of its
+// entries to groups. Each group is a pool of its own — the entries that serve it — so it keeps
+// its own position: recipients of two groups that arrive interleaved would otherwise take every
+// other turn of one shared position, and the same sender of each group's pool would get all of
+// that group's sends. The prefix differs from AutomationSenderPoolScope's, so no step id can
+// make the two meet.
+func AutomationSenderPoolGroupScope(automationID, nodeID string, group DestinationGroup) string {
+	return "automation-group:" + string(group) + ":" + automationID + ":" + nodeID
+}
+
 // SenderPoolEntryState is one configured sender of a pool at send time: Live when its sender
 // still exists on an integration that can serve marketing.
 type SenderPoolEntryState struct {

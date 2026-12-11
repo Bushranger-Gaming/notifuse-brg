@@ -418,7 +418,9 @@ func senderPoolPickKey(nodeID string) string {
 // and the weights of the others carry on in proportion. Each is logged once for each automation and
 // step instead of once per contact. Before the pick the pool is narrowed to the entries that may
 // serve the recipient's mailbox provider (poolForRecipientGroup); when no entry serves it the whole
-// pool sends, which is said once per automation, step and group.
+// pool sends, which is said once per automation, step and group. A pool with group-limited entries
+// keeps its sequential turns for each group (AutomationSenderPoolGroupScope), the whole-pool
+// fallback of a group included; a pool without them keeps the one position of the step, as ever.
 //
 // A step whose email could not be queued is tried again, up to three times, and each try would take
 // another turn. So the turn is taken once for each contact's journey and step: the sender it picked is
@@ -436,6 +438,9 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 	}
 	group := domain.DestinationGroupOf(params.ContactData.Email)
 	limited := poolForRecipientGroup(pool, params.ContactData.Email)
+	// A pool with group-limited entries is one pool for each group, which takes its turns from
+	// its own scope below; a pool without them is the one pool it always was.
+	grouped := limited != pool
 	if limited == nil {
 		// No entry of the pool serves the recipient's group: the whole pool carries on rather
 		// than the send failing, which is said once per automation, step and group.
@@ -472,6 +477,12 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		intn = mrand.IntN
 	}
 	scope := domain.AutomationSenderPoolScope(params.Automation.ID, params.Node.ID)
+	if grouped {
+		// One position for each group: with the recipients of two groups interleaved, a shared
+		// position hands every other turn to each group, and when a group's senders are two the
+		// same one takes all of that group's turns. Each group's senders share its volume by weight.
+		scope = domain.AutomationSenderPoolGroupScope(params.Automation.ID, params.Node.ID, group)
+	}
 	tookTurn := false
 	picked, err := resolved.Choose(params.WorkspaceID, params.ContactData.Email, func() (int64, error) {
 		tookTurn = true
@@ -495,7 +506,9 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 // except_groups for a group it does not, so the weights carry on in proportion among what is
 // left. It returns the pool itself, untouched, when no entry carries a group list — the picks
 // of a pool saved before the lists existed are exactly what they were — and nil when no entry
-// serves the group, for the caller to fall back to the whole pool.
+// serves the group, for the caller to fall back to the whole pool. The group comes from the
+// throttle's domain list alone, with no MX lookup: a custom domain whose mail is hosted on
+// Microsoft is "other", not "microsoft".
 func poolForRecipientGroup(pool *domain.SenderPool, email string) *domain.SenderPool {
 	group := domain.DestinationGroupOf(email)
 	limited := false

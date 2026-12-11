@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -145,7 +146,7 @@ func TestEmailNodeExecutor_SenderPool_DestinationGroups(t *testing.T) {
 		assert.InDelta(t, 0.50, float64(counts["second@example.com"])/contacts, 0.03)
 	})
 
-	t.Run("a mixed audience splits as two pools, each group within the senders that serve it", func(t *testing.T) {
+	t.Run("a mixed audience splits as two pools, each group within the senders that serve it, by their weights", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		config := senderPoolConfig(microsoftPool(domain.SenderPoolModeSequential), nil)
 		executor := h.newExecutor()
@@ -156,18 +157,18 @@ func TestEmailNodeExecutor_SenderPool_DestinationGroups(t *testing.T) {
 			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("mixed-gmail-%d@gmail.com", i)))
 		}
 
-		// A sequential pool keeps one position counter for the step, shared by the groups, so the
-		// exact share of one group depends on how its picks interleave with the other's; what the
-		// groups fix is which senders may take a recipient at all.
+		microsoft, other := map[string]int{}, map[string]int{}
 		for _, queued := range h.entries {
-			if len(queued.ContactEmail) > 9 && queued.ContactEmail[:9] == "mixed-ms-" {
-				assert.Contains(t, []string{"second-b@example.com", "third@example.com"}, queued.Payload.FromAddress,
-					"a Microsoft recipient: %s", queued.ContactEmail)
+			if strings.HasPrefix(queued.ContactEmail, "mixed-ms-") {
+				microsoft[queued.Payload.FromAddress]++
 			} else {
-				assert.Contains(t, []string{"b@example.com", "second@example.com"}, queued.Payload.FromAddress,
-					"a Gmail recipient: %s", queued.ContactEmail)
+				other[queued.Payload.FromAddress]++
 			}
 		}
+		assert.Equal(t, map[string]int{"second-b@example.com": 15, "third@example.com": 15}, microsoft,
+			"the Microsoft recipients, split by the weights of the senders that serve them")
+		assert.Equal(t, map[string]int{"b@example.com": 15, "second@example.com": 15}, other,
+			"the Gmail recipients, split by the weights of the senders that keep them")
 		assert.Len(t, h.entries, 60)
 	})
 
@@ -183,7 +184,9 @@ func TestEmailNodeExecutor_SenderPool_DestinationGroups(t *testing.T) {
 		h.executeManyAt(executor, "email_node1", config, "gmail", "gmail.com", 0, 10)
 		assert.Equal(t, map[string]int{"second-b@example.com": 5, "third@example.com": 5}, fromOf(h),
 			"the whole pool, so the send is never failed by the group lists")
-		assert.Equal(t, int64(10), h.positions[automationPoolScope], "the fallback pool takes its turns")
+		assert.Equal(t, int64(10), h.positions[domain.AutomationSenderPoolGroupScope("auto1", "email_node1", domain.DestinationGroupGmail)],
+			"the fallback pool takes its turns, from its group's own position")
+		assert.Zero(t, h.positions[automationPoolScope], "not from the one position of a pool without group lists")
 
 		groupWarnings := 0
 		for i, message := range h.warnings {
@@ -263,5 +266,167 @@ func TestEmailNodeExecutor_SenderPool_DestinationGroups(t *testing.T) {
 			assert.Empty(t, h.entries, refusal.name)
 			assert.Zero(t, h.reads+h.advances, refusal.name)
 		}
+	})
+}
+
+// bySenderOfGroup counts the queued emails of the recipients whose address starts with prefix, by
+// the From address of the sender that took them.
+func (h *poolExecutorHarness) bySenderOfGroup(prefix string) map[string]int {
+	counts := map[string]int{}
+	for _, queued := range h.entries {
+		if strings.HasPrefix(queued.ContactEmail, prefix) {
+			counts[queued.Payload.FromAddress]++
+		}
+	}
+	return counts
+}
+
+// evenPool is the pool Ops sends through: two senders that keep every group but Microsoft and two
+// that take only Microsoft, all of equal weight, so within a group its two senders split its volume
+// in half.
+func evenPool(mode domain.SenderPoolMode) *domain.SenderPool {
+	microsoft := []domain.DestinationGroup{domain.DestinationGroupMicrosoft}
+	return poolOf(mode,
+		groupEntry("sender-b", 25, nil, microsoft),
+		groupEntry("sender-second", 25, nil, microsoft),
+		groupEntry("sender-second-b", 25, microsoft, nil),
+		groupEntry("sender-third", 25, microsoft, nil),
+	)
+}
+
+// Recipients of two groups that interleave, as the contacts of one enrolment do, must not take
+// turns from one shared position: that gave every other turn to each group, so that one of a
+// group's two equal senders took all of its sends and the other none.
+func TestEmailNodeExecutor_SenderPool_DestinationGroups_EachGroupSharesItsVolumeByWeight(t *testing.T) {
+	t.Run("Microsoft and Gmail recipients alternating: every sender gets half of its group", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(evenPool(domain.SenderPoolModeSequential), nil)
+
+		for i := 0; i < 100; i++ {
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ms%d@outlook.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("gm%d@gmail.com", i)))
+		}
+
+		require.Len(t, h.entries, 200)
+		assert.Equal(t, map[string]int{"second-b@example.com": 50, "third@example.com": 50}, h.bySenderOfGroup("ms"))
+		assert.Equal(t, map[string]int{"b@example.com": 50, "second@example.com": 50}, h.bySenderOfGroup("gm"))
+		assert.Equal(t, map[string]int{
+			"b@example.com": 50, "second@example.com": 50, "second-b@example.com": 50, "third@example.com": 50,
+		}, h.fromCounts())
+	})
+
+	t.Run("the other order, Gmail first, splits the same", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(evenPool(domain.SenderPoolModeSequential), nil)
+
+		for i := 0; i < 100; i++ {
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("gm%d@gmail.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ms%d@outlook.com", i)))
+		}
+
+		assert.Equal(t, map[string]int{"second-b@example.com": 50, "third@example.com": 50}, h.bySenderOfGroup("ms"))
+		assert.Equal(t, map[string]int{"b@example.com": 50, "second@example.com": 50}, h.bySenderOfGroup("gm"))
+	})
+
+	t.Run("four groups in a cycle: each group's senders split its volume by weight", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(evenPool(domain.SenderPoolModeSequential), nil)
+
+		for i := 0; i < 50; i++ {
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ms%d@hotmail.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("gm%d@gmail.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ya%d@yahoo.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ap%d@icloud.com", i)))
+		}
+
+		assert.Equal(t, map[string]int{"second-b@example.com": 25, "third@example.com": 25}, h.bySenderOfGroup("ms"))
+		for _, prefix := range []string{"gm", "ya", "ap"} {
+			assert.Equal(t, map[string]int{"b@example.com": 25, "second@example.com": 25}, h.bySenderOfGroup(prefix), prefix)
+		}
+	})
+
+	t.Run("unequal weights within a group still follow the weights when the groups interleave", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		// Within Microsoft 10 : 30, within the rest 20 : 40
+		pool := poolOf(domain.SenderPoolModeSequential,
+			groupEntry("sender-b", 20, nil, []domain.DestinationGroup{domain.DestinationGroupMicrosoft}),
+			groupEntry("sender-second", 40, nil, []domain.DestinationGroup{domain.DestinationGroupMicrosoft}),
+			groupEntry("sender-second-b", 10, []domain.DestinationGroup{domain.DestinationGroupMicrosoft}, nil),
+			groupEntry("sender-third", 30, []domain.DestinationGroup{domain.DestinationGroupMicrosoft}, nil),
+		)
+		config := senderPoolConfig(pool, nil)
+
+		for i := 0; i < 100; i++ {
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ms%d@live.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("gm%d@gmail.com", i)))
+		}
+
+		assert.Equal(t, map[string]int{"second-b@example.com": 25, "third@example.com": 75}, h.bySenderOfGroup("ms"))
+		assert.Equal(t, map[string]int{"b@example.com": 33, "second@example.com": 67}, h.bySenderOfGroup("gm"))
+	})
+
+	t.Run("groups that no entry serves share the whole pool each by its own turns", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		microsoft := []domain.DestinationGroup{domain.DestinationGroupMicrosoft}
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential,
+			groupEntry("sender-second-b", 50, microsoft, nil),
+			groupEntry("sender-third", 50, microsoft, nil),
+		), nil)
+
+		// Gmail and Yahoo both fall back to the whole pool and arrive interleaved
+		for i := 0; i < 50; i++ {
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("gm%d@gmail.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ya%d@yahoo.com", i)))
+		}
+
+		assert.Equal(t, map[string]int{"second-b@example.com": 25, "third@example.com": 25}, h.bySenderOfGroup("gm"))
+		assert.Equal(t, map[string]int{"second-b@example.com": 25, "third@example.com": 25}, h.bySenderOfGroup("ya"))
+	})
+
+	t.Run("a random pool splits each group by the weights of its senders when the groups interleave", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		executor.randIntn = rand.New(rand.NewSource(2026)).Intn
+		config := senderPoolConfig(evenPool(domain.SenderPoolModeRandom), nil)
+
+		const each = 2000
+		for i := 0; i < each; i++ {
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ms%d@outlook.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("gm%d@gmail.com", i)))
+		}
+
+		microsoft, gmail := h.bySenderOfGroup("ms"), h.bySenderOfGroup("gm")
+		assert.InDelta(t, 0.5, float64(microsoft["second-b@example.com"])/each, 0.03)
+		assert.InDelta(t, 0.5, float64(microsoft["third@example.com"])/each, 0.03)
+		assert.InDelta(t, 0.5, float64(gmail["b@example.com"])/each, 0.03)
+		assert.InDelta(t, 0.5, float64(gmail["second@example.com"])/each, 0.03)
+	})
+
+	t.Run("each group keeps its own position, and a pool without group lists none of these", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(evenPool(domain.SenderPoolModeSequential), nil)
+		for i := 0; i < 10; i++ {
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("ms%d@outlook.com", i)))
+			require.NoError(t, h.execute(executor, "email_node1", config, fmt.Sprintf("gm%d@gmail.com", i)))
+		}
+		assert.Equal(t, map[string]int64{
+			domain.AutomationSenderPoolGroupScope("auto1", "email_node1", domain.DestinationGroupMicrosoft): 10,
+			domain.AutomationSenderPoolGroupScope("auto1", "email_node1", domain.DestinationGroupGmail):     10,
+		}, h.positions)
+
+		plain := newPoolExecutorHarness(t)
+		plainConfig := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
+		plainExecutor := plain.newExecutor()
+		for i := 0; i < 10; i++ {
+			require.NoError(t, plain.execute(plainExecutor, "email_node1", plainConfig, fmt.Sprintf("ms%d@outlook.com", i)))
+			require.NoError(t, plain.execute(plainExecutor, "email_node1", plainConfig, fmt.Sprintf("gm%d@gmail.com", i)))
+		}
+		assert.Equal(t, map[string]int64{automationPoolScope: 20}, plain.positions)
 	})
 }
