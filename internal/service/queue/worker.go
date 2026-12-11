@@ -231,6 +231,11 @@ type EmailQueueWorker struct {
 	// read fails, the caps of that round are none: a domain with no record sends as it
 	// always did.
 	senderDomainRepo domain.SenderDomainRepository
+	// recordsSnapshot is the last good read of each workspace's sender domain records, and when
+	// it was read: a round whose read fails goes on with a snapshot younger than
+	// recordsSnapshotMaxAge, so a database hiccup does not lift every hold for the round.
+	recordsMu       sync.Mutex
+	recordsSnapshot map[string]recordsSnapshot
 	// suppressionRepo is optional; when set, the worker looks the recipient up in
 	// email_suppressions (one primary-key read) right before the provider send and does not send
 	// to an address that bounced or complained. Injected via SetEmailSuppressionRepo; the app
@@ -334,6 +339,7 @@ func NewEmailQueueWorker(
 		// during startup, for no reason — nothing has aged out in the meantime.
 		lastCleanupTime: time.Now(),
 		lastOrphanCheck: make(map[string]time.Time),
+		recordsSnapshot: make(map[string]recordsSnapshot),
 		reboundLogged:   make(map[string]time.Time),
 		refusalLogged:   make(map[string]time.Time),
 		now:             time.Now,
@@ -597,29 +603,73 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[str
 	return caps
 }
 
+// recordsSnapshotMaxAge is how old the last good read of a workspace's sender domain records may
+// be and still stand in for a read that fails: a hold lands in the table by a person's hand and a
+// controller's write, a round is seconds long, and ten minutes is longer than a database hiccup and
+// shorter than anything a hold should be left unenforced for.
+const recordsSnapshotMaxAge = 10 * time.Minute
+
+// recordsSnapshot is one workspace's sender domain records as the last successful read saw them.
+type recordsSnapshot struct {
+	at      time.Time
+	records map[string]domain.SenderDomain
+}
+
+// clock is the worker's clock, time.Now unless a test replaced it.
+func (w *EmailQueueWorker) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
+}
+
 // senderDomainRecords reads the workspace's sender domain records, or nil. The records feed
 // two asks of the one eligibility function this round: the lane leaves the held domains'
 // rows out of its fetch, and each row's send asks the state of its sender's domain one
-// last time before the provider is called. A read that fails enforces nothing and says so,
-// exactly as the caps' read does.
+// last time before the provider is called. They are keyed by the domain as a sender's From
+// is read (domain.NormalizeSenderDomain), whoever wrote the record's key.
+//
+// A read that fails does not lift the holds: the last good read of the workspace stands in for
+// it while it is younger than recordsSnapshotMaxAge, said at Warn. With none that young (the
+// first round after a start, or an outage that has gone on), the round sends as it did before the
+// state existed — enforcing no state — and says so at Error, exactly as the caps' read does.
 func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) map[string]domain.SenderDomain {
 	if w.senderDomainRepo == nil {
 		return nil
 	}
 	records, err := w.senderDomainRepo.List(w.ctx, workspace.ID)
 	if err != nil {
-		if w.ctx.Err() == nil {
+		if w.ctx.Err() != nil {
+			return nil
+		}
+		now := w.clock()
+		w.recordsMu.Lock()
+		last, ok := w.recordsSnapshot[workspace.ID]
+		w.recordsMu.Unlock()
+		if ok && now.Sub(last.at) < recordsSnapshotMaxAge {
 			w.logger.WithFields(map[string]interface{}{
 				"workspace_id": workspace.ID,
 				"error":        err.Error(),
-			}).Error("Failed to read the sender domain records: this round enforces no state")
+				"snapshot_age": now.Sub(last.at).Round(time.Second).String(),
+			}).Warn("Failed to read the sender domain records: this round enforces the states of the last good read")
+			return last.records
 		}
+		w.logger.WithFields(map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"error":        err.Error(),
+		}).Error("Failed to read the sender domain records and no read from the last 10 minutes stands in: this round enforces no state")
 		return nil
 	}
 	byDomain := make(map[string]domain.SenderDomain, len(records))
 	for _, record := range records {
-		byDomain[record.Domain] = record
+		byDomain[domain.NormalizeSenderDomain(record.Domain)] = record
 	}
+	w.recordsMu.Lock()
+	if w.recordsSnapshot == nil {
+		w.recordsSnapshot = make(map[string]recordsSnapshot)
+	}
+	w.recordsSnapshot[workspace.ID] = recordsSnapshot{at: w.clock(), records: byDomain}
+	w.recordsMu.Unlock()
 	return byDomain
 }
 

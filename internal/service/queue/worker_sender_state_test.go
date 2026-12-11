@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -135,4 +136,67 @@ func TestDomainSentToday(t *testing.T) {
 	t.Run("a domain with no bucket has sent nothing", func(t *testing.T) {
 		assert.Equal(t, 0, th.DomainSentToday("ws-1", "never-heard-of.example.com"))
 	})
+}
+
+// The records of the sender domains are keyed by the domain as a sender's From is read: a record
+// written with padding or capitals still holds its domain's rows.
+func TestEmailQueueWorker_SenderDomainRecordKeysAreNormalised(t *testing.T) {
+	rows := []*domain.EmailQueueEntry{
+		capsRow("a1@example.net", "held.example.com"),
+		capsRow("b1@example.net", "live.example.com"),
+	}
+	l := stateLane(t, batchOf(10), []domain.SenderDomain{heldRecord("  Held.Example.COM ", "Bird refusing logins, 11 Dec")}, rows...)
+
+	l.round(t, capsWorkspace("held.example.com", "live.example.com"))
+
+	assert.Equal(t, []string{"b1@example.net"}, l.sent(), "the held domain's row waited although its record's key was written in capitals")
+}
+
+// A read of the records that fails does not lift the holds: the last good read of the workspace
+// stands in for it while it is younger than ten minutes; with none that young the round sends as it
+// did before the state existed.
+func TestEmailQueueWorker_SenderDomainRecordsReadFails(t *testing.T) {
+	l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "held.example.com"))
+	ctrl := gomock.NewController(t)
+	repo := mocks.NewMockSenderDomainRepository(ctrl)
+	failing := false
+	repo.EXPECT().List(gomock.Any(), "ws-1").DoAndReturn(func(context.Context, string) ([]domain.SenderDomain, error) {
+		if failing {
+			return nil, errors.New("connection lost")
+		}
+		return []domain.SenderDomain{heldRecord("held.example.com", "Bird refusing logins, 11 Dec")}, nil
+	}).AnyTimes()
+	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, nil).AnyTimes()
+	l.w.SetSenderDomainRepo(repo)
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	l.w.now = func() time.Time { return clock }
+	workspace := capsWorkspace("held.example.com")
+
+	l.round(t, workspace)
+	require.Empty(t, l.sent(), "held, from a good read")
+
+	failing = true
+	clock = clock.Add(9 * time.Minute)
+	l.round(t, workspace)
+	assert.Empty(t, l.sent(), "the read failed, and the good read of 9 minutes ago still holds the domain")
+
+	clock = clock.Add(2 * time.Minute)
+	l.round(t, workspace)
+	assert.Equal(t, []string{"a1@example.net"}, l.sent(),
+		"11 minutes after the last good read nothing stands in for it: the round sends as it did before the state existed")
+}
+
+// With no good read at all (the first round after a start) a failed read enforces nothing, as the
+// caps' read does.
+func TestEmailQueueWorker_SenderDomainRecordsFirstReadFails(t *testing.T) {
+	l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "held.example.com"))
+	ctrl := gomock.NewController(t)
+	repo := mocks.NewMockSenderDomainRepository(ctrl)
+	repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, errors.New("connection lost")).AnyTimes()
+	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, nil).AnyTimes()
+	l.w.SetSenderDomainRepo(repo)
+
+	l.round(t, capsWorkspace("held.example.com"))
+
+	assert.Equal(t, []string{"a1@example.net"}, l.sent())
 }
