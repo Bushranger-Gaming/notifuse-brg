@@ -233,7 +233,16 @@ func (r *MessageHistoryRepository) Create(ctx context.Context, workspaceID strin
 }
 
 // Upsert creates or updates a message history record (for retry handling)
-// On conflict, updates failed_at, status_info, and updated_at fields
+//
+// On conflict it updates failed_at, status_info and updated_at, and moves sent_at in one case:
+// the stored row records a failed attempt and the write is a send (it carries no failure). That is
+// a message sent again after it failed, whether the queue retried it or a campaign's retry revived
+// it days later, and its sent_at is the moment this send went out, because every reader of sent_at
+// (the delay after the email, the match of a delivery or bounce event to a message, the day of a
+// sender domain) wants the send that went out and not the attempt that failed. Every other write
+// leaves sent_at where the first write put it: a failure follows the attempt it records, and the
+// second write of a send (after the pre-send write of a stop-on-reply row) does not move it.
+// created_at is never moved: it dates the row.
 func (r *MessageHistoryRepository) Upsert(ctx context.Context, workspaceID string, secretKey string, message *domain.MessageHistory) error {
 	// Get the workspace database connection
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
@@ -268,6 +277,10 @@ func (r *MessageHistoryRepository) Upsert(ctx context.Context, workspaceID strin
 		ON CONFLICT (id) DO UPDATE SET
 			failed_at = EXCLUDED.failed_at,
 			status_info = EXCLUDED.status_info,
+			sent_at = CASE
+				WHEN EXCLUDED.failed_at IS NULL AND message_history.failed_at IS NOT NULL THEN EXCLUDED.sent_at
+				ELSE message_history.sent_at
+			END,
 			updated_at = EXCLUDED.updated_at,
 			smtp_message_id = COALESCE(EXCLUDED.smtp_message_id, message_history.smtp_message_id),
 			opens_tracked = COALESCE(EXCLUDED.opens_tracked, message_history.opens_tracked),
@@ -311,6 +324,41 @@ func (r *MessageHistoryRepository) Upsert(ctx context.Context, workspaceID strin
 	}
 
 	return nil
+}
+
+// BeginResend records, just before the provider is called, that a message that has been tried
+// before is being sent again: sent_at is the moment given, and a failure the row recorded is
+// cleared (with its text). It touches the row of any earlier attempt, failed or not, because
+// the attempt it follows can have left the row saying sent: a send that was marked as sent
+// before the provider refused it, whose correction could not be written, or one cut by a
+// shutdown. The next attempt must date and mark the row again, and a message with no row (a
+// first send) matches nothing; the answer says whether a row was there. It is the write that
+// tells the worker whether the row can be written at all: a row that another transaction holds
+// makes the update wait for its lock, and the context's deadline ends the wait with an error,
+// which is how the worker learns, before anything is sent, that the message cannot be recorded
+// now.
+func (r *MessageHistoryRepository) BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time) (bool, error) {
+	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	result, err := workspaceDB.ExecContext(ctx, `
+		UPDATE message_history
+		SET sent_at = $2,
+		    status_info = CASE WHEN failed_at IS NOT NULL THEN NULL ELSE status_info END,
+		    failed_at = NULL,
+		    updated_at = $2
+		WHERE id = $1
+	`, messageID, at)
+	if err != nil {
+		return false, fmt.Errorf("failed to record the message as sent again: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to read the rows affected: %w", err)
+	}
+	return changed > 0, nil
 }
 
 // GetByExternalID retrieves a message history by external ID for idempotency checks

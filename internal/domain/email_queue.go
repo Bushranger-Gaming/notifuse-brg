@@ -123,6 +123,13 @@ type EmailQueuePayload struct {
 	ListID          string                 `json:"list_id,omitempty"`       // List the email is sent for (broadcasts and automations)
 	TemplateData    map[string]interface{} `json:"template_data,omitempty"` // For message history logging
 
+	// MovedAside is how many times the worker has put this row back in the queue because it
+	// could neither send it nor settle it for a reason that is not the provider's or a
+	// throttle's (its history cannot be written). It lives on the row, so a restart of the
+	// worker does not start the count over, and a retry that revives the row starts it again
+	// at zero. Absent until the first time.
+	MovedAside int `json:"moved_aside,omitempty"`
+
 	// ContactAutomationID is set only for sends from an exit_on_reply automation.
 	// When present, the worker performs the just-in-time reply guard before sending
 	// and records the recipient-visible Message-ID for reply matching. Absent for
@@ -158,7 +165,8 @@ func (p *EmailQueuePayload) ToSendEmailProviderRequest(workspaceID, integrationI
 // FailedTerminal above zero did not reach everyone.
 //
 // This has to come from the queue rather than from message history. sent_at is
-// stamped on the first attempt whatever happens next, so counting history rows
+// stamped on the first attempt whatever happens next (and moved to the send that goes out when
+// a message that failed is sent again), so counting history rows
 // cannot separate "delivered" from "gave up", and history is written after the
 // queue row is deleted, so its row count is not a reliable denominator either.
 type EmailQueueSourceCounts struct {
@@ -292,6 +300,12 @@ type EmailQueueRepository interface {
 	// what stopped it (a database read that failed) will most likely still fail: the row is
 	// pending, its attempt is returned, and it is not due before retryAt.
 	ReleaseClaimUntil(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt time.Time) error
+
+	// MoveAside is ReleaseClaimUntil for a row the worker could neither send nor settle, for a
+	// reason that is not the provider's or a throttle's: it also records on the row, in its
+	// payload, how many times it has been moved aside (times), so that the count survives a
+	// restart and a worker that finds the row later knows how often it has been tried.
+	MoveAside(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt time.Time, times int) error
 
 	// RebindToIntegration moves a row the worker has claimed to the integration that owns
 	// its From, and leaves it pending for that integration's lane: the integration, the
