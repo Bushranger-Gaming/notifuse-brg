@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/pkg/logger"
 )
 
@@ -27,6 +30,15 @@ type ContactService struct {
 	segmentRepo             domain.SegmentRepository
 	contactSegmentQueueRepo domain.ContactSegmentQueueRepository
 	logger                  logger.Logger
+	// addressCheck checks the addresses of contacts.import and contacts.upsert. Injected by
+	// SetAddressCheck, kept out of the constructor so its callers do not churn; the app always
+	// wires it, and a service without one (a test harness) imports without a check.
+	addressCheck AddressChecker
+}
+
+// SetAddressCheck wires the address check of contacts.import and contacts.upsert.
+func (s *ContactService) SetAddressCheck(checker AddressChecker) {
+	s.addressCheck = checker
 }
 
 // NewContactService takes its dependencies positionally, which is defensible at
@@ -308,10 +320,12 @@ func (s *ContactService) DeleteContact(ctx context.Context, workspaceID string, 
 	return nil
 }
 
-func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID string, contacts []*domain.Contact, listIDs []string) *domain.BatchImportContactsResponse {
+func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID string, contacts []*domain.Contact, listIDs []string, mode ...domain.EmailCheckMode) *domain.BatchImportContactsResponse {
 	response := &domain.BatchImportContactsResponse{
 		Operations: make([]*domain.UpsertContactOperation, 0, len(contacts)),
+		Rejected:   []domain.RejectedContact{},
 	}
+	checkMode := firstEmailCheckMode(mode)
 
 	var err error
 	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
@@ -361,6 +375,20 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 		}
 	}
 
+	// The address check runs before anything is written: one DNS lookup per distinct domain
+	// and two reads of the workspace's own facts per batch, not per row.
+	rowChecks, err := s.checkImportRows(ctx, workspaceID, contacts)
+	if err != nil {
+		s.logger.Error(fmt.Sprintf("Address check failed: %v", err))
+		response.Error = fmt.Sprintf("failed to check the email addresses: %v", err)
+		response.Err = err
+		return response
+	}
+	// keepOffLists holds the addresses imported as invalid (mark_only): never subscribed.
+	keepOffLists := map[string]struct{}{}
+	checked := make(map[string]addresscheck.Result, len(contacts))
+	checkedAt := time.Now().UTC()
+
 	// Pre-validate all contacts and separate valid from invalid
 	// This allows us to provide immediate feedback on validation errors
 	// while still processing valid contacts in bulk
@@ -370,6 +398,19 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 	for i, contact := range contacts {
 		// CreatedAt and UpdatedAt are optional - if not provided, DB will use CURRENT_TIMESTAMP
 		// If provided, the values will be used (allows historical imports)
+
+		if check := rowChecks[i]; check != nil {
+			if check.Invalid() && (checkMode == domain.EmailCheckEnforce || check.ReasonCode == addresscheck.ReasonSyntax) {
+				// Not imported. An address that fails the syntax rule cannot be stored under any
+				// mode, so mark_only reports it too rather than failing the row without a word.
+				response.Rejected = append(response.Rejected, rejectedContact(i+1, *check))
+				continue
+			}
+			if check.Invalid() {
+				keepOffLists[check.Email] = struct{}{}
+			}
+			checked[check.Email] = *check
+		}
 
 		if err := contact.Validate(); err != nil {
 			// Record validation error
@@ -420,7 +461,16 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 			}
 			chunk := validContacts[chunkStart:chunkEnd]
 
-			bulkResults, err := s.repo.BulkUpsertContacts(ctx, workspaceID, chunk)
+			// The check results of the chunk's contacts are written in the same transaction as
+			// the contacts: a contact stored as "unchecked" because its marker failed to save
+			// could be imported as invalid and mailed.
+			var bulkResults []domain.BulkUpsertResult
+			var err error
+			if chunkChecks := importChunkChecks(chunk, checked, checkedAt); len(chunkChecks) > 0 {
+				bulkResults, err = s.repo.BulkUpsertContactsChecked(ctx, workspaceID, chunk, chunkChecks)
+			} else {
+				bulkResults, err = s.repo.BulkUpsertContacts(ctx, workspaceID, chunk)
+			}
 			if err != nil {
 				s.logger.Error(fmt.Sprintf("Bulk upsert failed for chunk %d-%d: %v", chunkStart, chunkEnd-1, err))
 				for i := chunkStart; i < chunkEnd; i++ {
@@ -450,20 +500,26 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 
 		// If listIDs were provided, bulk subscribe successfully upserted contacts to lists
 		if len(listIDs) > 0 && len(allResults) > 0 {
-			emails := make([]string, len(allResults))
-			for i, result := range allResults {
-				emails[i] = result.Email
+			emails := make([]string, 0, len(allResults))
+			for _, result := range allResults {
+				if _, invalid := keepOffLists[result.Email]; invalid {
+					continue
+				}
+				emails = append(emails, result.Email)
 			}
 
-			err := s.contactListRepo.BulkAddContactsToLists(ctx, workspaceID, emails, listIDs, domain.ContactListStatusActive)
-			if err != nil {
-				s.logger.Error(fmt.Sprintf("Failed to bulk add contacts to lists: %v", err))
+			if len(emails) > 0 {
+				err := s.contactListRepo.BulkAddContactsToLists(ctx, workspaceID, emails, listIDs, domain.ContactListStatusActive)
+				if err != nil {
+					s.logger.Error(fmt.Sprintf("Failed to bulk add contacts to lists: %v", err))
+				}
 			}
 		}
 	}
 
 	if audit := domain.AuditFromContext(ctx); audit != nil {
 		audit.AddMetadata("count", len(contacts))
+		audit.AddMetadata("rejected", len(response.Rejected))
 		audit.AddMetadata("list_ids", listIDs)
 		if response.Error != "" {
 			audit.Fail("import_refused")
@@ -474,6 +530,17 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 }
 
 func (s *ContactService) UpsertContact(ctx context.Context, workspaceID string, contact *domain.Contact) domain.UpsertContactOperation {
+	return s.upsertContact(ctx, workspaceID, contact, false, domain.EmailCheckEnforce)
+}
+
+// UpsertContactChecked is UpsertContact behind the address check, for the contacts.upsert
+// endpoint. The other callers of UpsertContact (the transactional send, the Supabase hook, the
+// demo seeder, workspace setup) never go through it: their mail is not held up by an address.
+func (s *ContactService) UpsertContactChecked(ctx context.Context, workspaceID string, contact *domain.Contact, mode ...domain.EmailCheckMode) domain.UpsertContactOperation {
+	return s.upsertContact(ctx, workspaceID, contact, true, firstEmailCheckMode(mode))
+}
+
+func (s *ContactService) upsertContact(ctx context.Context, workspaceID string, contact *domain.Contact, withCheck bool, checkMode domain.EmailCheckMode) domain.UpsertContactOperation {
 	operation := domain.UpsertContactOperation{
 		Email:  contact.Email,
 		Action: domain.UpsertContactOperationCreate,
@@ -519,17 +586,56 @@ func (s *ContactService) UpsertContact(ctx context.Context, workspaceID string, 
 		contact.DefaultTrackingConsentSource(domain.TrackingConsentSourceForUser(user))
 	}
 
-	if err := contact.Validate(); err != nil {
+	// An address that is not an address is the one fault the address check answers for: it names
+	// it (reason `syntax`) as it does for an import row, instead of the call failing as malformed.
+	// Any other fault of the contact is an error, as ever.
+	validateErr := contact.Validate()
+	checked := withCheck && s.addressCheck != nil
+	if validateErr != nil && !(checked && errors.Is(validateErr, domain.ErrInvalidEmailFormat)) {
 		operation.Action = domain.UpsertContactOperationError
-		operation.Error = err.Error()
-		s.logger.WithField("email", contact.Email).Error(fmt.Sprintf("Invalid contact: %v", err))
+		operation.Error = validateErr.Error()
+		s.logger.WithField("email", contact.Email).Error(fmt.Sprintf("Invalid contact: %v", validateErr))
+		return operation
+	}
+
+	// The address check, after the caller is known to be allowed to write and before anything is
+	// written.
+	var check *addresscheck.Result
+	if checked {
+		results, err := s.addressCheck.CheckEmails(ctx, workspaceID, []string{contact.Email})
+		if err != nil {
+			operation.Action = domain.UpsertContactOperationError
+			operation.Error = fmt.Sprintf("failed to check the email address: %v", err)
+			s.logger.Error(fmt.Sprintf("Address check failed: %v", err))
+			return operation
+		}
+		check = &results[0]
+		if check.Invalid() && (checkMode == domain.EmailCheckEnforce || check.ReasonCode == addresscheck.ReasonSyntax) {
+			operation.Action = domain.UpsertContactOperationRejected
+			operation.Rejected = []domain.RejectedContact{rejectedContact(1, *check)}
+			return operation
+		}
+	}
+
+	// The check let through an address the contact's own validation refuses: it is not stored.
+	if validateErr != nil {
+		operation.Action = domain.UpsertContactOperationError
+		operation.Error = validateErr.Error()
+		s.logger.WithField("email", contact.Email).Error(fmt.Sprintf("Invalid contact: %v", validateErr))
 		return operation
 	}
 
 	// CreatedAt and UpdatedAt are optional - if not provided, DB will use CURRENT_TIMESTAMP
 	// If provided, the values will be used (allows historical imports)
 
-	isNew, err := s.repo.UpsertContact(ctx, workspaceID, contact)
+	// The check result is written with the contact, in one transaction.
+	var isNew bool
+	var err error
+	if check != nil {
+		isNew, err = s.repo.UpsertContactChecked(ctx, workspaceID, contact, emailCheckWrite(*check, time.Now()))
+	} else {
+		isNew, err = s.repo.UpsertContact(ctx, workspaceID, contact)
+	}
 	if err != nil {
 		operation.Action = domain.UpsertContactOperationError
 		operation.Error = err.Error()
@@ -580,4 +686,68 @@ func (s *ContactService) CountContacts(ctx context.Context, workspaceID string) 
 	}
 
 	return count, nil
+}
+
+// firstEmailCheckMode reads the optional mode argument: none means the check enforces.
+func firstEmailCheckMode(mode []domain.EmailCheckMode) domain.EmailCheckMode {
+	if len(mode) > 0 {
+		return mode[0]
+	}
+	return domain.EmailCheckEnforce
+}
+
+// rejectedContact turns a check result into the row the answer reports.
+func rejectedContact(row int, result addresscheck.Result) domain.RejectedContact {
+	return domain.RejectedContact{
+		Row:        row,
+		Email:      result.Email,
+		ReasonCode: result.ReasonCode,
+		Reason:     result.Reason,
+		Suggestion: result.Suggestion,
+	}
+}
+
+// checkImportRows checks the address of every row that has one, in one batch, and returns the
+// result by row position (nil for a row with no address, which the contact validation reports
+// as before). Without an address check wired it checks nothing.
+func (s *ContactService) checkImportRows(ctx context.Context, workspaceID string, contacts []*domain.Contact) ([]*addresscheck.Result, error) {
+	results := make([]*addresscheck.Result, len(contacts))
+	if s.addressCheck == nil {
+		return results, nil
+	}
+
+	emails := make([]string, 0, len(contacts))
+	positions := make([]int, 0, len(contacts))
+	for i, contact := range contacts {
+		if contact == nil || contact.Email == "" {
+			continue
+		}
+		emails = append(emails, domain.NormalizeEmail(contact.Email))
+		positions = append(positions, i)
+	}
+	if len(emails) == 0 {
+		return results, nil
+	}
+
+	checked, err := s.addressCheck.CheckEmails(ctx, workspaceID, emails)
+	if err != nil {
+		return nil, err
+	}
+	for k, position := range positions {
+		result := checked[k]
+		results[position] = &result
+	}
+	return results, nil
+}
+
+// importChunkChecks are the check results of the contacts of one import chunk, in the shape the
+// repository stores them.
+func importChunkChecks(chunk []*domain.Contact, checked map[string]addresscheck.Result, at time.Time) []domain.EmailCheckWrite {
+	writes := make([]domain.EmailCheckWrite, 0, len(chunk))
+	for _, contact := range chunk {
+		if check, ok := checked[contact.Email]; ok {
+			writes = append(writes, emailCheckWrite(check, at))
+		}
+	}
+	return writes
 }

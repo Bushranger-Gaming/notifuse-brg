@@ -36,17 +36,22 @@ func (m *MockContactService) EXPECT() *MockContactServiceMockRecorder {
 }
 
 // BatchImportContacts mocks base method.
-func (m *MockContactService) BatchImportContacts(arg0 context.Context, arg1 string, arg2 []*domain.Contact, arg3 []string) *domain.BatchImportContactsResponse {
+func (m *MockContactService) BatchImportContacts(arg0 context.Context, arg1 string, arg2 []*domain.Contact, arg3 []string, arg4 ...domain.EmailCheckMode) *domain.BatchImportContactsResponse {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BatchImportContacts", arg0, arg1, arg2, arg3)
+	varargs := []interface{}{arg0, arg1, arg2, arg3}
+	for _, a := range arg4 {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "BatchImportContacts", varargs...)
 	ret0, _ := ret[0].(*domain.BatchImportContactsResponse)
 	return ret0
 }
 
 // BatchImportContacts indicates an expected call of BatchImportContacts.
-func (mr *MockContactServiceMockRecorder) BatchImportContacts(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+func (mr *MockContactServiceMockRecorder) BatchImportContacts(arg0, arg1, arg2, arg3 interface{}, arg4 ...interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchImportContacts", reflect.TypeOf((*MockContactService)(nil).BatchImportContacts), arg0, arg1, arg2, arg3)
+	varargs := append([]interface{}{arg0, arg1, arg2, arg3}, arg4...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchImportContacts", reflect.TypeOf((*MockContactService)(nil).BatchImportContacts), varargs...)
 }
 
 // CountContacts mocks base method.
@@ -135,4 +140,23 @@ func (m *MockContactService) UpsertContact(arg0 context.Context, arg1 string, ar
 func (mr *MockContactServiceMockRecorder) UpsertContact(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertContact", reflect.TypeOf((*MockContactService)(nil).UpsertContact), arg0, arg1, arg2)
+}
+
+// UpsertContactChecked mocks base method.
+func (m *MockContactService) UpsertContactChecked(arg0 context.Context, arg1 string, arg2 *domain.Contact, arg3 ...domain.EmailCheckMode) domain.UpsertContactOperation {
+	m.ctrl.T.Helper()
+	varargs := []interface{}{arg0, arg1, arg2}
+	for _, a := range arg3 {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "UpsertContactChecked", varargs...)
+	ret0, _ := ret[0].(domain.UpsertContactOperation)
+	return ret0
+}
+
+// UpsertContactChecked indicates an expected call of UpsertContactChecked.
+func (mr *MockContactServiceMockRecorder) UpsertContactChecked(arg0, arg1, arg2 interface{}, arg3 ...interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]interface{}{arg0, arg1, arg2}, arg3...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertContactChecked", reflect.TypeOf((*MockContactService)(nil).UpsertContactChecked), varargs...)
 }

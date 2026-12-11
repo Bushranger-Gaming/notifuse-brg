@@ -651,19 +651,34 @@ func TestEmailQueueRepository_ReleaseClaim(t *testing.T) {
 		defer cleanup()
 		repo := NewEmailQueueRepositoryWithDB(db)
 
+		// No retry time: the row is due at once (the fourth argument is NULL).
 		mock.ExpectExec(regexp.QuoteMeta(releaseClaimSQL)).
-			WithArgs("entry-123", "integration-old", "claim released").
+			WithArgs("entry-123", "integration-old", "claim released", nil).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		require.NoError(t, repo.ReleaseClaim(ctx, "workspace-123", "entry-123", "integration-old", "claim released"))
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("the statement is pending and due, gives back the attempt, and touches only that integration's claim", func(t *testing.T) {
+	t.Run("until a time, the row is due then and not before", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+		retryAt := time.Date(2026, 12, 11, 9, 1, 0, 0, time.UTC)
+
+		mock.ExpectExec(regexp.QuoteMeta(releaseClaimSQL)).
+			WithArgs("entry-123", "integration-old", "claim released", retryAt).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		require.NoError(t, repo.ReleaseClaimUntil(ctx, "workspace-123", "entry-123", "integration-old", "claim released", retryAt))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the statement is pending, gives back the attempt, is due at the given time, and touches only that integration's claim", func(t *testing.T) {
 		sql := strings.Join(strings.Fields(releaseClaimSQL), " ")
 		assert.Contains(t, sql, "SET status = 'pending'")
 		assert.Contains(t, sql, "attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0))")
-		assert.Contains(t, sql, "next_retry_at = NULL")
+		assert.Contains(t, sql, "next_retry_at = $4::timestamptz")
 		assert.Contains(t, sql, "WHERE id = $1 AND status = 'processing' AND integration_id = $2")
 	})
 
@@ -675,6 +690,11 @@ func TestEmailQueueRepository_ReleaseClaim(t *testing.T) {
 		mock.ExpectExec(regexp.QuoteMeta(releaseClaimSQL)).WillReturnError(errors.New("database error"))
 
 		err := repo.ReleaseClaim(ctx, "workspace-123", "entry-123", "integration-old", "x")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to release claimed email")
+
+		mock.ExpectExec(regexp.QuoteMeta(releaseClaimSQL)).WillReturnError(errors.New("database error"))
+		err = repo.ReleaseClaimUntil(ctx, "workspace-123", "entry-123", "integration-old", "x", time.Now())
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to release claimed email")
 	})

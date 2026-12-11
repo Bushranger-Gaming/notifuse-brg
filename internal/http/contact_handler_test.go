@@ -760,7 +760,7 @@ func TestContactHandler_HandleUpsert(t *testing.T) {
 			},
 			setupMock: func(m *mocks.MockContactService) {
 				m.EXPECT().
-					UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+					UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 					Return(domain.UpsertContactOperation{
 						Email:  "new@example.com",
 						Action: domain.UpsertContactOperationCreate,
@@ -784,7 +784,7 @@ func TestContactHandler_HandleUpsert(t *testing.T) {
 			},
 			setupMock: func(m *mocks.MockContactService) {
 				m.EXPECT().
-					UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+					UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 					Return(domain.UpsertContactOperation{
 						Email:  "new@example.com",
 						Action: domain.UpsertContactOperationCreate,
@@ -806,7 +806,7 @@ func TestContactHandler_HandleUpsert(t *testing.T) {
 			},
 			setupMock: func(m *mocks.MockContactService) {
 				m.EXPECT().
-					UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+					UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 					Return(domain.UpsertContactOperation{
 						Email:  "old@example.com",
 						Action: domain.UpsertContactOperationUpdate,
@@ -820,7 +820,7 @@ func TestContactHandler_HandleUpsert(t *testing.T) {
 			method:  http.MethodPost,
 			reqBody: "invalid json",
 			setupMock: func(m *mocks.MockContactService) {
-				m.EXPECT().UpsertContact(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+				m.EXPECT().UpsertContactChecked(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 			},
 			expectedStatus: http.StatusBadRequest,
 			expectedAction: "",
@@ -834,7 +834,7 @@ func TestContactHandler_HandleUpsert(t *testing.T) {
 				"timezone":    "UTC",
 			},
 			setupMock: func(m *mocks.MockContactService) {
-				m.EXPECT().UpsertContact(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+				m.EXPECT().UpsertContactChecked(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 			},
 			expectedStatus: http.StatusMethodNotAllowed,
 			expectedAction: "",
@@ -852,7 +852,7 @@ func TestContactHandler_HandleUpsert(t *testing.T) {
 			},
 			setupMock: func(m *mocks.MockContactService) {
 				m.EXPECT().
-					UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+					UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 					Return(domain.UpsertContactOperation{
 						Email:  "test@example.com",
 						Action: domain.UpsertContactOperationError,
@@ -1043,7 +1043,7 @@ func TestContactHandler_PermissionDenied(t *testing.T) {
 			name: "Upsert",
 			setupMock: func(m *mocks.MockContactService) {
 				permErr := denial(domain.PermissionResourceContacts, domain.PermissionTypeWrite)
-				m.EXPECT().UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+				m.EXPECT().UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 					Return(domain.UpsertContactOperation{
 						Email:  "contact1@example.com",
 						Action: domain.UpsertContactOperationError,
@@ -1088,7 +1088,7 @@ func TestContactHandler_PermissionDenied(t *testing.T) {
 // still reports through the response string with the status it had before.
 func TestContactHandler_NonPermissionErrorKeepsItsStatus(t *testing.T) {
 	mockService, _, handler := setupContactHandlerTest(t)
-	mockService.EXPECT().UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+	mockService.EXPECT().UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 		Return(domain.UpsertContactOperation{
 			Email:  "contact1@example.com",
 			Action: domain.UpsertContactOperationError,
@@ -1153,7 +1153,7 @@ func TestContactHandler_HandleUpsert_ReturnsStoredContact(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			mockService, _, handler := setupContactHandlerTest(t)
-			mockService.EXPECT().UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+			mockService.EXPECT().UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 				Return(domain.UpsertContactOperation{
 					Email:   tc.stored.Email,
 					Action:  tc.action,
@@ -1188,7 +1188,7 @@ func TestContactHandler_HandleUpsert_ReturnsStoredContact(t *testing.T) {
 func TestContactHandler_HandleUpsert_OldClientShape(t *testing.T) {
 	t.Run("existing keys are untouched", func(t *testing.T) {
 		mockService, _, handler := setupContactHandlerTest(t)
-		mockService.EXPECT().UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+		mockService.EXPECT().UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 			Return(domain.UpsertContactOperation{
 				Email:   "new@example.com",
 				Action:  domain.UpsertContactOperationCreate,
@@ -1215,7 +1215,7 @@ func TestContactHandler_HandleUpsert_OldClientShape(t *testing.T) {
 
 	t.Run("no read-back leaves the key absent", func(t *testing.T) {
 		mockService, _, handler := setupContactHandlerTest(t)
-		mockService.EXPECT().UpsertContact(gomock.Any(), "workspace123", gomock.Any()).
+		mockService.EXPECT().UpsertContactChecked(gomock.Any(), "workspace123", gomock.Any()).
 			Return(domain.UpsertContactOperation{
 				Email:  "new@example.com",
 				Action: domain.UpsertContactOperationCreate,
@@ -1356,7 +1356,7 @@ func TestContactHandler_AuthenticationFailureStatus(t *testing.T) {
 			name: "contacts.upsert",
 			body: `{"workspace_id":"workspace123","contact":{"email":"contact1@example.com"}}`,
 			setupMock: func(m *mocks.MockContactService, authErr error) {
-				m.EXPECT().UpsertContact(gomock.Any(), workspaceID, gomock.Any()).
+				m.EXPECT().UpsertContactChecked(gomock.Any(), workspaceID, gomock.Any()).
 					Return(domain.UpsertContactOperation{
 						Email:  "contact1@example.com",
 						Action: domain.UpsertContactOperationError,

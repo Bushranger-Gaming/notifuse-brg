@@ -577,25 +577,37 @@ const rebindToIntegrationSQL = `
 // releaseClaimSQL gives back a row the worker claimed on an integration and will not send, as
 // releaseThrottledSQL does for a row the provider refused for its pace, but only while the row
 // is still the claim of that integration: a row another instance has moved or claimed since
-// is not ours to put back.
+// is not ours to put back. $4 is when the row is due again: NULL is at once, a time is the
+// backoff of a release whose cause is likely to last (the due-pending fetch honours it).
 const releaseClaimSQL = `
 		UPDATE email_queue
 		SET status = 'pending',
 		    attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0)),
-		    next_retry_at = NULL,
+		    next_retry_at = $4::timestamptz,
 		    last_error = $3,
 		    updated_at = NOW()
 		WHERE id = $1 AND status = 'processing' AND integration_id = $2
 	`
 
-// ReleaseClaim gives back a claimed row that will not be sent. See releaseClaimSQL.
+// ReleaseClaim gives back a claimed row that will not be sent, due again at once. See releaseClaimSQL.
 func (r *EmailQueueRepository) ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error {
+	return r.releaseClaim(ctx, workspaceID, id, integrationID, errorMsg, nil)
+}
+
+// ReleaseClaimUntil gives back a claimed row that will not be sent, due again at retryAt. See
+// releaseClaimSQL.
+func (r *EmailQueueRepository) ReleaseClaimUntil(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt time.Time) error {
+	retryAt = retryAt.UTC()
+	return r.releaseClaim(ctx, workspaceID, id, integrationID, errorMsg, &retryAt)
+}
+
+func (r *EmailQueueRepository) releaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt *time.Time) error {
 	db, err := r.getDB(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("failed to get database connection: %w", err)
 	}
 
-	if _, err := db.ExecContext(ctx, releaseClaimSQL, id, integrationID, errorMsg); err != nil {
+	if _, err := db.ExecContext(ctx, releaseClaimSQL, id, integrationID, errorMsg, retryAt); err != nil {
 		return fmt.Errorf("failed to release claimed email: %w", err)
 	}
 
@@ -897,17 +909,12 @@ func (r *EmailQueueRepository) GetBySourceID(ctx context.Context, workspaceID st
 	return entries, rows.Err()
 }
 
-// GetBySourceAndContact returns the source's queue rows addressed to one contact: what a
-// delay step asks about when it waits for the journey's emails to leave the queue. Served
-// by idx_email_queue_source, which the contact filter narrows. The payload is not read, so
-// only the row's own columns are populated.
-func (r *EmailQueueRepository) GetBySourceAndContact(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, contactEmail string) ([]*domain.EmailQueueEntry, error) {
-	db, err := r.getDB(ctx, workspaceID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get database connection: %w", err)
-	}
-
-	query := `
+// GetBySourceAndContactQuery is the statement GetBySourceAndContact runs. It is exported so that
+// the integration test can EXPLAIN exactly this text against a real Postgres and prove that
+// idx_email_queue_automation_contact (v51; partial on source_type = 'automation', over
+// source_id and contact_email) serves it: change the filter here and that test fails until the
+// index's predicate is changed with it.
+const GetBySourceAndContactQuery = `
 		SELECT id, status, priority, source_type, source_id, integration_id, provider_kind,
 		       contact_email, message_id, template_id, payload, attempts, max_attempts,
 		       last_error, next_retry_at, created_at, updated_at, processed_at
@@ -916,7 +923,21 @@ func (r *EmailQueueRepository) GetBySourceAndContact(ctx context.Context, worksp
 		ORDER BY created_at ASC
 	`
 
-	rows, err := db.QueryContext(ctx, query, sourceType, sourceID, contactEmail)
+// GetBySourceAndContact returns the source's queue rows addressed to one contact: what a
+// delay step asks about when it waits for the journey's emails to leave the queue. Served
+// by idx_email_queue_automation_contact (v51), which reaches the contact's rows of one
+// automation directly; before it, idx_email_queue_source ended at (source_type, source_id,
+// status), so the lookup read every queued row of the automation to find one contact's. The
+// planner only uses that partial index when it can prove source_type = 'automation' from the
+// parameter, which the driver's per-execution (custom) plan does. The payload is not read, so
+// only the row's own columns are populated.
+func (r *EmailQueueRepository) GetBySourceAndContact(ctx context.Context, workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, contactEmail string) ([]*domain.EmailQueueEntry, error) {
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, GetBySourceAndContactQuery, sourceType, sourceID, contactEmail)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query by source and contact: %w", err)
 	}

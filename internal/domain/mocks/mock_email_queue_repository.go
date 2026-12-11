@@ -463,6 +463,20 @@ func (mr *MockEmailQueueRepositoryMockRecorder) ReleaseClaim(arg0, arg1, arg2, a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseClaim", reflect.TypeOf((*MockEmailQueueRepository)(nil).ReleaseClaim), arg0, arg1, arg2, arg3, arg4)
 }
 
+// ReleaseClaimUntil mocks base method.
+func (m *MockEmailQueueRepository) ReleaseClaimUntil(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseClaimUntil", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseClaimUntil indicates an expected call of ReleaseClaimUntil.
+func (mr *MockEmailQueueRepositoryMockRecorder) ReleaseClaimUntil(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseClaimUntil", reflect.TypeOf((*MockEmailQueueRepository)(nil).ReleaseClaimUntil), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
 // ReleaseThrottled mocks base method.
 func (m *MockEmailQueueRepository) ReleaseThrottled(arg0 context.Context, arg1, arg2, arg3 string) error {
 	m.ctrl.T.Helper()

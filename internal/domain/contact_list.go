@@ -311,6 +311,30 @@ type SuppressContactListsRequest struct {
 	WorkspaceID string   `json:"workspace_id"`
 	Emails      []string `json:"emails"`
 	Status      string   `json:"status"`
+	// Source names the system reporting the suppression (bounce_sync, unione_validation, ...).
+	// Optional. A bounced or complained status is also remembered in email_suppressions with it.
+	Source string `json:"source,omitempty"`
+	// SeenAt is when the bounce or complaint happened (RFC 3339), so a backfill keeps the
+	// original date. Optional; the default is now. email_suppressions.first_seen keeps the
+	// earliest date ever given for an address.
+	SeenAt *time.Time `json:"seen_at,omitempty"`
+}
+
+// Meta returns the request's source and date as the optional argument of SuppressEmails: no
+// elements when the caller gave neither, so a call without them is the call it always was.
+func (r *SuppressContactListsRequest) Meta() ([]SuppressionMeta, error) {
+	source := strings.TrimSpace(r.Source)
+	if len(source) > MaxSuppressionSourceLen {
+		return nil, fmt.Errorf("source is too long (max %d characters)", MaxSuppressionSourceLen)
+	}
+	if source == "" && r.SeenAt == nil {
+		return nil, nil
+	}
+	meta := SuppressionMeta{Source: source}
+	if r.SeenAt != nil {
+		meta.SeenAt = r.SeenAt.UTC()
+	}
+	return []SuppressionMeta{meta}, nil
 }
 
 // Validate normalizes the addresses (trimmed, lowercased, duplicates dropped) and
@@ -397,7 +421,13 @@ type ContactListService interface {
 	// to every list the addresses have, in one guarded statement: an unsubscribed row
 	// keeps its opt-out, a complaint is never touched, and a removed row stays
 	// removed. It reports how many rows changed; an address with no row is not an error.
-	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus) (*SuppressContactListsResult, error)
+	//
+	// A bounced or complained suppression is also written to email_suppressions, in the same
+	// transaction, for every address, including one that has no contact: that table is what
+	// keeps the address blocked after its contact is deleted and what the import check and the
+	// send path read. A complaint outranks a bounce and first_seen keeps the earliest date. The
+	// optional meta names the source and the date of the event.
+	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus, meta ...SuppressionMeta) (*SuppressContactListsResult, error)
 
 	// RemoveContactFromList removes a contact from a list
 	RemoveContactFromList(ctx context.Context, workspaceID string, email, listID string) error
@@ -431,7 +461,13 @@ type ContactListRepository interface {
 	// to every list the addresses have, in one guarded statement: an unsubscribed row
 	// keeps its opt-out, a complaint is never touched, and a removed row stays
 	// removed. It reports how many rows changed; an address with no row is not an error.
-	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus) (*SuppressContactListsResult, error)
+	//
+	// A bounced or complained suppression is also written to email_suppressions, in the same
+	// transaction, for every address, including one that has no contact: that table is what
+	// keeps the address blocked after its contact is deleted and what the import check and the
+	// send path read. A complaint outranks a bounce and first_seen keeps the earliest date. The
+	// optional meta names the source and the date of the event.
+	SuppressEmails(ctx context.Context, workspaceID string, emails []string, status ContactListStatus, meta ...SuppressionMeta) (*SuppressContactListsResult, error)
 
 	// MarkContactListUnsubscribed records a contact's opt-out on their row on the list
 	// and reports whether a row took it. A bounced or complained row is kept, and a

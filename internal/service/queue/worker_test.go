@@ -2131,6 +2131,10 @@ func (q *fakeQueue) fetchExcluding(integrationID string, limit int, excluded []d
 		if row.IntegrationID != integrationID || row.Status != domain.EmailQueueStatusPending {
 			continue
 		}
+		// As emailQueueDuePending does: a pending row with a retry time is not due before it
+		if row.NextRetryAt != nil && row.NextRetryAt.After(time.Now()) {
+			continue
+		}
 		skip := false
 		for _, name := range excludedSenderDomains {
 			if domain.SenderDomainOfEmail(row.Payload.FromAddress) == name {
@@ -2217,6 +2221,20 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 			}
 			return nil
 		}).AnyTimes()
+	m.EXPECT().ReleaseClaimUntil(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, id, integrationID, _ string, retryAt time.Time) error {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			row := q.find(id)
+			// As the conditional update does, and the row is not due before retryAt
+			if row != nil && row.Status == domain.EmailQueueStatusProcessing && row.IntegrationID == integrationID {
+				row.Status = domain.EmailQueueStatusPending
+				row.Attempts--
+				row.NextRetryAt = &retryAt
+				q.claimReleased[id]++
+			}
+			return nil
+		}).AnyTimes()
 	m.EXPECT().RebindToIntegration(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, id, from, to string, kind domain.EmailProviderKind, rate int, senderID string) (bool, error) {
 			q.mu.Lock()
@@ -2255,6 +2273,16 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 			}
 			return nil
 		}).AnyTimes()
+}
+
+// rowCopy is a copy of the row with that ID, or an empty entry when it is gone.
+func (q *fakeQueue) rowCopy(id string) domain.EmailQueueEntry {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if row := q.find(id); row != nil {
+		return *row
+	}
+	return domain.EmailQueueEntry{}
 }
 
 // find returns the row with that ID. Callers hold q.mu.

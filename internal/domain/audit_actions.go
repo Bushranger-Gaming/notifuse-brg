@@ -219,6 +219,7 @@ var AuditedActions = map[string]AuditActionSpec{
 	"webAnalytics.backfillStart":  {Category: AuditCategoryContacts},
 	"webAnalytics.backfillCancel": {Category: AuditCategoryContacts},
 	"deliverability.reenable":     {Category: AuditCategoryContacts, TargetType: AuditTargetContact, TargetKey: "email"},
+	"emailSuppressions.lift":      {Category: AuditCategoryContacts, TargetType: AuditTargetContact, TargetKey: "email"},
 
 	// the audit log itself
 	"auditLogs.export": {Category: AuditCategoryAudit, TargetType: AuditTargetAuditLog},

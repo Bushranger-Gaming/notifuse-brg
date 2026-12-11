@@ -343,7 +343,14 @@ func (r *contactListRepository) MarkContactListUnsubscribed(ctx context.Context,
 // The rows update through the same track_contact_list_changes trigger
 // contactLists.updateStatus fires, so timeline entries, segment recomputation and
 // webhooks record the transitions the same way a normal status change does.
-func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus) (*domain.SuppressContactListsResult, error) {
+//
+// A bounced or complained status is also written to email_suppressions for every address,
+// including one that has no contact and no list row, in the same transaction as the list
+// update, so the two cannot disagree: that table is what keeps an address blocked after its
+// contact is deleted. A complaint outranks a bounce (the stronger cause is kept, with the
+// source that reported it), first_seen keeps the earliest date ever given and last_seen the
+// latest. An unsubscribe is a list matter, not a suppression of the address.
+func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus, meta ...domain.SuppressionMeta) (*domain.SuppressContactListsResult, error) {
 	workspaceDB, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
@@ -357,6 +364,29 @@ func (r *contactListRepository) SuppressEmails(ctx context.Context, workspaceID 
 		fromStatuses = "('active', 'pending', 'bounced')"
 	}
 
+	now := time.Now().UTC()
+	source, seenAt := "", now
+	if len(meta) > 0 {
+		source = meta[0].Source
+		if !meta[0].SeenAt.IsZero() {
+			seenAt = meta[0].SeenAt.UTC()
+		}
+	}
+
+	tx, err := workspaceDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin suppression transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Remembered first: the address memory is the part that must not be lost, and the list
+	// update below is idempotent.
+	if status == domain.ContactListStatusBounced || status == domain.ContactListStatusComplained {
+		if _, err := tx.ExecContext(ctx, upsertEmailSuppressionsQuery, pq.Array(emails), string(status), source, seenAt); err != nil {
+			return nil, fmt.Errorf("failed to record email suppressions: %w", err)
+		}
+	}
+
 	query := `
 UPDATE contact_lists
    SET status = $1, updated_at = $2
@@ -364,7 +394,7 @@ UPDATE contact_lists
    AND status IN ` + fromStatuses + `
    AND deleted_at IS NULL`
 
-	result, err := workspaceDB.ExecContext(ctx, query, status, time.Now().UTC(), pq.Array(emails))
+	result, err := tx.ExecContext(ctx, query, status, now, pq.Array(emails))
 	if err != nil {
 		return nil, fmt.Errorf("failed to suppress emails: %w", err)
 	}
@@ -374,8 +404,25 @@ UPDATE contact_lists
 		return nil, fmt.Errorf("failed to get affected rows: %w", err)
 	}
 
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit suppression: %w", err)
+	}
+
 	return &domain.SuppressContactListsResult{Updated: rows, Emails: len(emails)}, nil
 }
+
+// upsertEmailSuppressionsQuery writes one suppression per address. $1 is the addresses
+// (already lower-cased), $2 the cause, $3 the source, $4 when it happened. On a conflict the
+// stronger cause wins and takes its source with it, first_seen only moves earlier and
+// last_seen only later, so a re-run or a backfill with old dates never rewrites history.
+const upsertEmailSuppressionsQuery = `
+INSERT INTO email_suppressions (email, cause, source, first_seen, last_seen)
+SELECT e, $2, $3, $4, $4 FROM unnest($1::text[]) AS e
+ON CONFLICT (email) DO UPDATE SET
+	cause = CASE WHEN email_suppressions.cause = 'complained' OR EXCLUDED.cause = 'complained' THEN 'complained' ELSE 'bounced' END,
+	source = CASE WHEN EXCLUDED.cause = 'complained' AND email_suppressions.cause <> 'complained' THEN EXCLUDED.source ELSE email_suppressions.source END,
+	first_seen = LEAST(email_suppressions.first_seen, EXCLUDED.first_seen),
+	last_seen = GREATEST(email_suppressions.last_seen, EXCLUDED.last_seen)`
 
 func (r *contactListRepository) RemoveContactFromList(ctx context.Context, workspaceID string, email, listID string) error {
 

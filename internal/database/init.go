@@ -907,6 +907,10 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		// (shared DDL with the v38 migration). Must run after contact_timeline above,
 		// since the index is on it.
 		{failure: "failed to create usage table", statements: schema.UsageTableDefinitions()},
+		// The address check: suppressions, their lift audit, the contacts' check result columns
+		// and the email_queue index of the flow delay's lookup (shared DDL with the v51
+		// migration). Must run after contacts and email_queue above.
+		{failure: "failed to create email check tables", statements: schema.EmailCheckTableDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},
 	}

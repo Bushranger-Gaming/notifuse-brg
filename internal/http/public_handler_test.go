@@ -32,7 +32,7 @@ func TestNotificationCenterHandler_RegisterRoutes(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
@@ -66,7 +66,7 @@ func TestNotificationCenterHandler_handleNotificationCenter(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	tests := []struct {
 		name               string
@@ -192,7 +192,7 @@ func TestNotificationCenterHandler_PreferencesScopedToUnsubscribeLink(t *testing
 	newHandlerWithMocks := func() (*NotificationCenterHandler, *mocks.MockNotificationCenterService, *mocks.MockListService) {
 		mockService := mocks.NewMockNotificationCenterService(ctrl)
 		mockListService := mocks.NewMockListService(ctrl)
-		handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+		handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, &mockLogger{}, nil)
 		return handler, mockService, mockListService
 	}
 
@@ -393,7 +393,7 @@ func TestNotificationCenterHandler_handleSubscribe(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	validRequest := domain.SubscribeToListsRequest{
 		WorkspaceID: "ws123",
@@ -501,6 +501,130 @@ func TestNotificationCenterHandler_handleSubscribe(t *testing.T) {
 	}
 }
 
+// The public form runs the address check, and answers a refusal with one generic sentence: no
+// reason code, no reason, no suggested fix, and not the address, whatever the check found. Those
+// are the operator's tools; on an open endpoint they would tell anyone why an address was refused.
+// The exception is a suppressed address, which is answered like a success.
+func TestNotificationCenterHandler_handleSubscribe_AddressCheck(t *testing.T) {
+	const generic = `{"error":"Please check your email address."}`
+
+	run := func(t *testing.T, body interface{}, stub func(*listServiceStub, *mocks.MockListService)) (*listServiceStub, *httptest.ResponseRecorder) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		t.Cleanup(ctrl.Finish)
+		listService := mocks.NewMockListService(ctrl)
+		lists := &listServiceStub{MockListService: listService}
+		stub(lists, listService)
+		handler := NewNotificationCenterHandler(mocks.NewMockNotificationCenterService(ctrl), lists, &mockLogger{}, nil)
+
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/subscribe", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.handleSubscribe(rec, req)
+		return lists, rec
+	}
+	request := func(email string) map[string]interface{} {
+		return map[string]interface{}{
+			"workspace_id": "ws123",
+			"contact":      map[string]interface{}{"email": email},
+			"list_ids":     []string{"list1"},
+		}
+	}
+
+	refusals := []struct {
+		name   string
+		email  string
+		reject domain.RejectedContact
+	}{
+		{"a typo domain", "sam@gmial.com", domain.RejectedContact{Row: 1, Email: "sam@gmial.com", ReasonCode: "typo_domain", Reason: "The domain looks like a typo", Suggestion: "sam@gmail.com"}},
+		{"a disposable domain", "x@mailinator.com", domain.RejectedContact{Row: 1, Email: "x@mailinator.com", ReasonCode: "disposable", Reason: "The domain mailinator.com is a disposable email service"}},
+		{"a domain with no mail server", "ghost@dead.example", domain.RejectedContact{Row: 1, Email: "ghost@dead.example", ReasonCode: "no_mail_domain", Reason: "The domain dead.example cannot receive email"}},
+	}
+	for _, refusal := range refusals {
+		t.Run(refusal.name+" is refused with the one generic message", func(t *testing.T) {
+			lists, rec := run(t, request(refusal.email), func(l *listServiceStub, m *mocks.MockListService) {
+				l.rejected = []domain.RejectedContact{refusal.reject}
+				// The stub delegates to SubscribeToLists for its error: the call must happen once,
+				// unauthenticated.
+				m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+			})
+
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.JSONEq(t, generic, rec.Body.String())
+			for _, leaked := range []string{refusal.reject.ReasonCode, refusal.reject.Reason, refusal.reject.Suggestion, refusal.email, "suggestion", "reason"} {
+				if leaked != "" {
+					assert.NotContains(t, rec.Body.String(), leaked, "the public answer must not carry %q", leaked)
+				}
+			}
+			require.Len(t, lists.modes, 1)
+			assert.Empty(t, lists.modes[0], "the public form runs the check in its own mode")
+		})
+	}
+
+	// A suppressed address is not refused: it is answered exactly like a success, and the service
+	// has written nothing for it. A refusal would tell anyone whether an address is on this
+	// workspace's suppression list.
+	for _, code := range []string{"suppressed_bounced", "suppressed_complained"} {
+		t.Run("a "+code+" address is answered like a success", func(t *testing.T) {
+			rejected := domain.RejectedContact{Row: 1, Email: "gone@example.com", ReasonCode: code, Reason: "This address bounced before"}
+			lists, rec := run(t, request("gone@example.com"), func(l *listServiceStub, m *mocks.MockListService) {
+				l.rejected = []domain.RejectedContact{rejected}
+				m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+			})
+			_, success := run(t, request("player@example.com"), func(l *listServiceStub, m *mocks.MockListService) {
+				m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+			})
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.JSONEq(t, `{"success":true}`, rec.Body.String())
+			assert.Equal(t, success.Code, rec.Code, "the status of a normal success")
+			assert.Equal(t, success.Body.String(), rec.Body.String(), "the bytes of a normal success")
+			assert.Equal(t, success.Header().Get("Content-Type"), rec.Header().Get("Content-Type"))
+			assert.NotContains(t, rec.Body.String(), "suppress")
+			require.Len(t, lists.modes, 1)
+			assert.Empty(t, lists.modes[0])
+		})
+	}
+
+	// A malformed address is no longer a 400 of its own ("invalid contact: invalid email format"):
+	// it reaches the check, and the visitor gets the one generic sentence like any other refusal.
+	t.Run("a malformed address gets the generic message too", func(t *testing.T) {
+		lists, rec := run(t, request("not an address"), func(l *listServiceStub, m *mocks.MockListService) {
+			l.rejected = []domain.RejectedContact{{Row: 1, Email: "not an address", ReasonCode: "syntax", Reason: "Not a valid email address"}}
+			m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+		})
+
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.JSONEq(t, generic, rec.Body.String())
+		require.Len(t, lists.modes, 1, "the request reached the check")
+	})
+
+	t.Run("a visitor cannot ask for mark_only", func(t *testing.T) {
+		body := request("sam@gmial.com")
+		body["email_check"] = "mark_only"
+		lists, rec := run(t, body, func(l *listServiceStub, m *mocks.MockListService) {
+			l.rejected = []domain.RejectedContact{refusals[0].reject}
+			m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+		})
+
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.JSONEq(t, generic, rec.Body.String())
+		require.Len(t, lists.modes, 1)
+		assert.Empty(t, lists.modes[0], "the request's email_check is not read on the public path")
+	})
+
+	t.Run("an address that passes subscribes as before", func(t *testing.T) {
+		_, rec := run(t, request("player@example.com"), func(l *listServiceStub, m *mocks.MockListService) {
+			m.EXPECT().SubscribeToLists(gomock.Any(), gomock.Any(), false).Return(nil)
+		})
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"success":true}`, rec.Body.String())
+	})
+}
+
 // TestNotificationCenterHandler_handleUnsubscribeOneClick exercises the RFC 8058
 // one-click unsubscribe contract. Mail providers (Gmail, Yahoo, Apple) issue this
 // POST from their own infrastructure, so the endpoint must NOT apply browser-style
@@ -516,7 +640,7 @@ func TestNotificationCenterHandler_handleUnsubscribeOneClick(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	// Query string carries the identifying params + HMAC, as BuildTemplateData emits them.
 	const validQuery = "wid=ws123&email=test%40example.com&email_hmac=deadbeef&lids=list1&mid=msg-1"
@@ -528,7 +652,7 @@ func TestNotificationCenterHandler_handleUnsubscribeOneClick(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		t.Cleanup(ctrl.Finish)
 		return NewNotificationCenterHandler(mocks.NewMockNotificationCenterService(ctrl),
-			mocks.NewMockListService(ctrl), mockLogger, nil)
+			&listServiceStub{MockListService: mocks.NewMockListService(ctrl)}, mockLogger, nil)
 	}
 
 	// A mail client that does not offer one-click opens this URL in a browser, and so do
@@ -822,7 +946,7 @@ func TestNotificationCenterHandler_handleUnsubscribe(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	t.Run("rejects non-POST methods", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/unsubscribe", nil)
@@ -958,11 +1082,11 @@ func TestNewNotificationCenterHandler(t *testing.T) {
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
 
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	assert.NotNil(t, handler)
 	assert.Equal(t, mockService, handler.service)
-	assert.Equal(t, mockListService, handler.listService)
+	assert.Equal(t, mockListService, handler.listService.(*listServiceStub).MockListService)
 	assert.Equal(t, mockLogger, handler.logger)
 }
 
@@ -973,7 +1097,7 @@ func TestNotificationCenterHandler_handleUpdatePreferences(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	tests := []struct {
 		name               string
@@ -1147,7 +1271,7 @@ func TestNotificationCenterHandler_handleUpdatePreferences_RateLimiting(t *testi
 	rl.SetPolicy("preferences:email", 1, 60*time.Second)
 	rl.SetPolicy("preferences:ip", 1, 60*time.Second)
 
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, rl)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, rl)
 
 	validReq := domain.UpdateContactPreferencesRequest{
 		WorkspaceID: "ws123",
@@ -1190,7 +1314,7 @@ func TestNotificationCenterHandler_handleHealth(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	// Initialize connection manager for testing
 	cfg := &config.Config{
@@ -1239,7 +1363,7 @@ func TestNotificationCenterHandler_handleHealthz(t *testing.T) {
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
 	mockLogger := &mockLogger{}
-	handler := NewNotificationCenterHandler(mockService, mockListService, mockLogger, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, mockLogger, nil)
 
 	// Initialize connection manager for testing
 	cfg := &config.Config{
@@ -1292,7 +1416,7 @@ func TestNotificationCenterHandler_PreferencesScopedByUnsubscribeToken(t *testin
 	newHandlerWithMocks := func() (*NotificationCenterHandler, *mocks.MockNotificationCenterService, *mocks.MockListService) {
 		mockService := mocks.NewMockNotificationCenterService(ctrl)
 		mockListService := mocks.NewMockListService(ctrl)
-		handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+		handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, &mockLogger{}, nil)
 		return handler, mockService, mockListService
 	}
 
@@ -1427,7 +1551,7 @@ func TestNotificationCenterHandler_handleUnsubscribe_Token(t *testing.T) {
 
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
-	handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, &mockLogger{}, nil)
 
 	post := func(body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/unsubscribe", strings.NewReader(body))
@@ -1493,7 +1617,7 @@ func TestNotificationCenterHandler_OneClickNeverAll(t *testing.T) {
 
 	mockService := mocks.NewMockNotificationCenterService(ctrl)
 	mockListService := mocks.NewMockListService(ctrl)
-	handler := NewNotificationCenterHandler(mockService, mockListService, &mockLogger{}, nil)
+	handler := NewNotificationCenterHandler(mockService, &listServiceStub{MockListService: mockListService}, &mockLogger{}, nil)
 
 	// The JSON shim branch read the body with FromJSONBody, which accepted all:
 	// every all-shaped body must now be a 400 with no service call (gomock fails

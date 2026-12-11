@@ -1313,7 +1313,7 @@
     "/api/contacts.upsert": {
       "post": {
         "summary": "Create or update a contact",
-        "description": "Creates a new contact or updates an existing one. Contacts are matched **by email address only** — the email is the contact's unique identifier. `external_id` is stored but never used for matching, so sending an existing `external_id` with a new email address creates a second contact.\n\nTo change a contact's email address: upsert a contact with the new email and the full profile, re-create its list subscriptions (preserving unsubscribed/bounced/complained statuses — do not reset opt-outs), then delete the contact with the old email using `contacts.delete`. Message history and segment memberships are keyed to the email address and are not transferred.\n\nReturns information about whether the contact was created or updated.\n",
+        "description": "Creates a new contact or updates an existing one. Contacts are matched **by email address only** — the email is the contact's unique identifier. `external_id` is stored but never used for matching, so sending an existing `external_id` with a new email address creates a second contact.\n\nTo change a contact's email address: upsert a contact with the new email and the full profile, re-create its list subscriptions (preserving unsubscribed/bounced/complained statuses — do not reset opt-outs), then delete the contact with the old email using `contacts.delete`. Message history and segment memberships are keyed to the email address and are not transferred.\n\nReturns information about whether the contact was created or updated.\n\n**Address check.** The email address is checked before anything is stored. An address the check calls invalid\n(a typo of a popular domain, a disposable domain, a domain that cannot receive mail, or an address that\nbounced or complained before) is not stored: the answer is HTTP 200 with `action` set to `rejected` and the\nreason in `rejected`. A risky address (a role address such as `info@`, or a mailbox nobody has confirmed) is\nstored, with its result in the contact's `email_check_*` fields. Send `email_check: \"mark_only\"` to store an\ninvalid address too, marked `invalid`.\n",
         "operationId": "upsertContact",
         "security": [
           {
@@ -1607,7 +1607,7 @@
     "/api/contacts.import": {
       "post": {
         "summary": "Batch import contacts",
-        "description": "Creates or updates multiple contacts in a single batch operation. This is significantly more efficient than individual upsert operations. Optionally subscribes all contacts to specified lists.",
+        "description": "Creates or updates multiple contacts in a single batch operation. This is significantly more efficient than individual upsert operations. Optionally subscribes all contacts to specified lists.\n\n**Address check.** Every address is checked first: syntax, a suppressed address (a hard bounce or complaint, remembered after the contact was deleted), a typo of a popular domain, a disposable domain, and DNS (a domain that does not exist, has no mail server or publishes a null MX). An invalid row is not imported and comes back in `rejected` with a reason and, for a typo, the corrected address. A risky row (a role address, or a mailbox nobody has confirmed) is imported and marked `risky`; a row whose address already received a delivered message is marked `valid`. The check never connects to the recipient's mail server. Send `email_check: \"mark_only\"` to import every row instead, marking invalid ones `invalid` and never subscribing them to a list.\n",
         "operationId": "batchImportContacts",
         "security": [
           {
@@ -1968,6 +1968,97 @@
           },
           "403": {
             "description": "Forbidden - write access to lists and contacts required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emailSuppressions.lift": {
+      "post": {
+        "summary": "Lift an address's suppression",
+        "description": "Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said \"suppressed\" goes back to `unchecked`. List memberships already marked `bounced` or `complained` are not changed: re-enable them per list afterwards.\n\nAn address with no suppression answers 404. **Requires:** write access to both lists and contacts.\n",
+        "operationId": "liftEmailSuppression",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftEmailSuppressionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Suppression lifted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiftEmailSuppressionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - validation failed (a reason is required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "missingReason": {
+                    "value": {
+                      "error": "reason is required"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - write access to lists and contacts required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The address has no suppression",
             "content": {
               "application/json": {
                 "schema": {
@@ -7834,7 +7925,7 @@
     "/subscribe": {
       "post": {
         "summary": "Subscribe to email lists",
-        "description": "Subscribe a contact to one or more email lists. This is a public endpoint that doesn't require authentication.\n\n**Important:** This endpoint subscribes contacts to **public lists** only. To add a contact to a private list, use the authenticated `/api/lists.subscribe` endpoint with a bearer token. A valid `email_hmac` in the contact object only lets the contact confirm a pending double opt-in on a private list: it never adds them to one, nor back to one they left.\n\nIf the list has double opt-in enabled, a confirmation email will be sent.\n",
+        "description": "Subscribe a contact to one or more email lists. This is a public endpoint that doesn't require authentication.\n\n**Important:** This endpoint subscribes contacts to **public lists** only. To add a contact to a private list, use the authenticated `/api/lists.subscribe` endpoint with a bearer token. A valid `email_hmac` in the contact object only lets the contact confirm a pending double opt-in on a private list: it never adds them to one, nor back to one they left.\n\nIf the list has double opt-in enabled, a confirmation email will be sent.\n\n**Address check.** The address is checked with the same rules as `/api/contacts.import`. An address the check calls invalid (a typo domain, a disposable domain, a domain that cannot receive email) is refused with HTTP 400 and one generic message, whatever the reason: no reason code and no suggestion are given on this public endpoint, and nothing is created. An address that bounced or complained before is not refused: the answer is the same HTTP 200 `{\"success\": true}` as a success, and nothing is created (no contact, no membership, no confirmation email), so the form cannot be used to find out whether an address is suppressed. The `email_check` field is ignored here. A risky address (a role address, a mailbox nobody has confirmed) subscribes as before.\n",
         "operationId": "subscribeToLists",
         "security": [],
         "requestBody": {
@@ -7892,6 +7983,11 @@
                     "value": {
                       "error": "list is not public"
                     }
+                  },
+                  "addressRefused": {
+                    "value": {
+                      "error": "Please check your email address."
+                    }
                   }
                 }
               }
@@ -7916,7 +8012,7 @@
     "/api/lists.subscribe": {
       "post": {
         "summary": "Subscribe to email lists (authenticated)",
-        "description": "Subscribe a contact to one or more email lists. This is an authenticated endpoint that requires a bearer token.\n\nUnlike the public `/subscribe` endpoint, this endpoint can subscribe contacts to **any list** (public or private) as long as the authenticated user has write permission on lists.\n\n**Note:** Double opt-in is bypassed for authenticated requests. Contacts are immediately set to `active` status regardless of the list's double opt-in setting. This allows administrators to manually add contacts without requiring email confirmation.\n",
+        "description": "Subscribe a contact to one or more email lists. This is an authenticated endpoint that requires a bearer token.\n\nUnlike the public `/subscribe` endpoint, this endpoint can subscribe contacts to **any list** (public or private) as long as the authenticated user has write permission on lists.\n\n**Note:** Double opt-in is bypassed for authenticated requests. Contacts are immediately set to `active` status regardless of the list's double opt-in setting. This allows administrators to manually add contacts without requiring email confirmation.\n\n**Address check.** The address is checked first, with the same rules as `/api/contacts.import`. An invalid address creates no contact and no membership: the answer is still HTTP 200, with `contact_lists` empty and the reason in `rejected`. Send `email_check: \"mark_only\"` to store the contact marked `invalid` and subscribe it to nothing.\n",
         "operationId": "subscribeToListsAuthenticated",
         "security": [
           {
@@ -8594,6 +8690,33 @@
             "type": "string",
             "nullable": true,
             "description": "Where the last tracking choice came from (api, console, import, notification_center, email_link, subscribe_form)."
+          },
+          "email_check_status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "risky",
+              "invalid",
+              "unchecked"
+            ],
+            "description": "The result of the last check of this email address. `unchecked` is a contact from before the check. Output only: set by the import check and the background validator, never by a contact payload. Returned by the single-contact and list reads.",
+            "example": "risky"
+          },
+          "email_check_reason": {
+            "type": "string",
+            "description": "The reason code of the check (`mailbox_unknown`, `role`, `suppressed_bounced`, a validator's code, ...). Empty for a valid address.",
+            "example": "mailbox_unknown"
+          },
+          "email_check_source": {
+            "type": "string",
+            "description": "What produced the result (`import_rules`, `delivery_history`, `unione_validation`, `bouncezero`).",
+            "example": "import_rules"
+          },
+          "email_check_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the address was last checked."
           },
           "custom_string_1": {
             "type": "string",
@@ -9273,6 +9396,14 @@
               "product_updates"
             ],
             "minItems": 1
+          },
+          "email_check": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EmailCheckMode"
+              }
+            ],
+            "description": "Authenticated `/api/lists.subscribe` only; the public `/subscribe` endpoint ignores it. See the address check on that endpoint."
           }
         }
       },
@@ -9522,6 +9653,9 @@
           },
           "contact": {
             "$ref": "#/components/schemas/ContactInput"
+          },
+          "email_check": {
+            "$ref": "#/components/schemas/EmailCheckMode"
           }
         }
       },
@@ -9539,9 +9673,10 @@
             "enum": [
               "create",
               "update",
-              "error"
+              "error",
+              "rejected"
             ],
-            "description": "The action that was performed: 'create' for new contacts, 'update' for existing contacts, 'error' if validation failed",
+            "description": "The action that was performed: 'create' for new contacts, 'update' for existing contacts, 'error' if validation failed, 'rejected' if the address check refused the address (HTTP 200: the answer is the refusal; nothing was stored)",
             "example": "create"
           },
           "error": {
@@ -9549,6 +9684,13 @@
             "nullable": true,
             "description": "Error message if the operation failed",
             "example": null
+          },
+          "rejected": {
+            "type": "array",
+            "description": "One entry (row 1) when `action` is `rejected`.",
+            "items": {
+              "$ref": "#/components/schemas/RejectedContact"
+            }
           }
         }
       },
@@ -9606,7 +9748,7 @@
           },
           "subscribe_to_lists": {
             "type": "array",
-            "description": "Optional array of list IDs to subscribe all contacts to",
+            "description": "Optional array of list IDs to subscribe all contacts to. A contact imported as invalid (`email_check` of `mark_only`) is never subscribed.",
             "items": {
               "type": "string"
             },
@@ -9614,6 +9756,9 @@
               "newsletter",
               "product_updates"
             ]
+          },
+          "email_check": {
+            "$ref": "#/components/schemas/EmailCheckMode"
           }
         }
       },
@@ -9622,9 +9767,16 @@
         "properties": {
           "operations": {
             "type": "array",
-            "description": "Array of operation results, one for each contact in the request",
+            "description": "One result for each row that was written or failed. A row the address check rejected is not here, it is in `rejected`.",
             "items": {
               "$ref": "#/components/schemas/UpsertContactOperation"
+            }
+          },
+          "rejected": {
+            "type": "array",
+            "description": "The rows left out because of their address, in request order. Always present (an empty array when\nnothing was rejected). An import in which every row is rejected is still HTTP 200, with `operations` empty\nand every row here. The console builds its \"Download failed emails\" file from this array; the server never\nstores it.\n",
+            "items": {
+              "$ref": "#/components/schemas/RejectedContact"
             }
           },
           "error": {
@@ -9721,6 +9873,53 @@
           }
         }
       },
+      "EmailCheckMode": {
+        "type": "string",
+        "enum": [
+          "mark_only"
+        ],
+        "description": "Leave out to reject an address the check calls invalid. `mark_only` is for a caller whose contacts must never be\nrefused (the casino sync, the bridge sign-up, an edit of a contact that already exists): the contact is stored, its\n`email_check_status` is set to `invalid`, and it is never subscribed to a list. An address that fails the syntax\nrule cannot be stored under any mode and is still reported as rejected.\n",
+        "example": "mark_only"
+      },
+      "RejectedContact": {
+        "type": "object",
+        "description": "A row left out because of its address.",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "description": "The 1-based position of the row in the request's `contacts` array (1 for a single contact).",
+            "example": 2
+          },
+          "email": {
+            "type": "string",
+            "description": "The address as sent, trimmed and lower-cased.",
+            "example": "sam@gmial.com"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "syntax",
+              "suppressed_bounced",
+              "suppressed_complained",
+              "typo_domain",
+              "disposable",
+              "no_mail_domain"
+            ],
+            "description": "Stable code for scripts. `syntax`: not an address. `suppressed_bounced` and `suppressed_complained`: the\naddress hard-bounced or complained before and stays blocked, even after its contact was deleted.\n`typo_domain`: a misspelling of a popular domain (see `suggestion`). `disposable`: a disposable-mail domain.\n`no_mail_domain`: the domain does not exist, has no mail server, or publishes a null MX.\n",
+            "example": "typo_domain"
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason in plain words.",
+            "example": "The domain gmial.com looks like a typo of gmail.com"
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "A corrected address for a typo domain, empty otherwise. The address is never rewritten for you.",
+            "example": "sam@gmail.com"
+          }
+        }
+      },
       "SuppressContactListsRequest": {
         "type": "object",
         "required": [
@@ -9755,8 +9954,20 @@
               "complained",
               "unsubscribed"
             ],
-            "description": "Suppression status to apply. A bounced write takes only active and pending memberships; a complained or unsubscribed one also escalates bounced memberships (an opt-out wins over a bounce). An unsubscribed or complained membership is never overwritten, and a removed membership is never revived.",
+            "description": "Suppression status to apply. A bounced write takes only active and pending memberships; a complained or unsubscribed one also escalates bounced memberships (an opt-out wins over a bounce). An unsubscribed or complained membership is never overwritten, and a removed membership is never revived. A bounced or complained status is also remembered in the workspace's email suppressions, for every address, including one that has no contact: that memory outlives the contact, rejects the address at import, and stops any queued email to it.",
             "example": "bounced"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Optional. The system reporting the suppression (for example `bounce_sync`), kept with the address.",
+            "example": "bounce_sync"
+          },
+          "seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Optional. When the bounce or complaint happened, so a backfill keeps the original date; the default is now. An address keeps the earliest date ever given as `first_seen`.",
+            "example": "2026-11-02T08:30:00Z"
           }
         }
       },
@@ -13870,6 +14081,79 @@
           "success": {
             "type": "boolean",
             "example": true
+          }
+        }
+      },
+      "LiftEmailSuppressionRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "email",
+          "reason"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "The suppressed address. Matched case-insensitively.",
+            "example": "user@example.com"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why the suppression is lifted. Recorded in the audit.",
+            "example": "The player fixed their mailbox"
+          }
+        }
+      },
+      "LiftEmailSuppressionResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "lift": {
+            "type": "object",
+            "description": "The audit row written for this lift.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "prior_cause": {
+                "type": "string",
+                "enum": [
+                  "bounced",
+                  "complained"
+                ]
+              },
+              "prior_source": {
+                "type": "string",
+                "description": "The source that had reported the suppression.",
+                "example": "bounce_sync"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "lifted_by": {
+                "type": "string",
+                "description": "The email of the user (or the id of the API key) that lifted it."
+              },
+              "lifted_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         }
       },

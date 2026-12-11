@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { Contact } from './contacts'
+import type { Contact, RejectedContact } from './contacts'
 
 // List types
 export interface TemplateReference {
@@ -122,6 +122,13 @@ export interface SubscribeToListsRequest {
   list_ids: string[]
 }
 
+export interface SubscribeToListsResponse {
+  success: boolean
+  // One row when the address check refused the address: nothing was subscribed. Absent from a
+  // server that predates the check.
+  rejected?: RejectedContact[]
+}
+
 export const listsApi = {
   create: async (params: CreateListRequest): Promise<CreateListResponse> => {
     return api.post('/api/lists.create', params)
@@ -164,7 +171,7 @@ export const listsApi = {
     return api.get<GetListStatsResponse>(`/api/lists.stats?${searchParams.toString()}`)
   },
 
-  subscribe: async (params: SubscribeToListsRequest): Promise<{ success: boolean }> => {
+  subscribe: async (params: SubscribeToListsRequest): Promise<SubscribeToListsResponse> => {
     return api.post('/api/lists.subscribe', params)
   }
 }

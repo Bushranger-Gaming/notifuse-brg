@@ -113,7 +113,9 @@ func TestMigrationRegistryImpl_GetMigration(t *testing.T) {
 	assert.Nil(t, result)
 }
 
-func TestMigrationRegistryImpl_RegisterOverwrite(t *testing.T) {
+// A version registered twice is refused: the registry is a map, so accepting it would keep only
+// the last migration to register and the first would silently never run.
+func TestMigrationRegistryImpl_RegisterRefusesADuplicateVersion(t *testing.T) {
 	registry := &MigrationRegistryImpl{
 		migrations: make(map[float64]MajorMigrationInterface),
 	}
@@ -122,15 +124,16 @@ func TestMigrationRegistryImpl_RegisterOverwrite(t *testing.T) {
 	migration2 := &mockMigration{version: 3.0, hasSystemUpdate: false}
 
 	registry.Register(migration1)
-	registry.Register(migration2)
+	assert.PanicsWithValue(t,
+		"migrations: version 3 is registered twice (*migrations.mockMigration and *migrations.mockMigration): take the next free version number",
+		func() { registry.Register(migration2) })
 
-	// Should overwrite the first migration
+	// The first registration is untouched.
 	assert.Len(t, registry.migrations, 1)
-
 	result, exists := registry.GetMigration(3.0)
 	assert.True(t, exists)
-	assert.Equal(t, migration2, result)
-	assert.False(t, result.HasSystemUpdate())
+	assert.Equal(t, migration1, result)
+	assert.True(t, result.HasSystemUpdate())
 }
 
 func TestDefaultRegistry_Register(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/pkg/cache"
-	"github.com/Notifuse/notifuse/pkg/disposable_emails"
 	"github.com/Notifuse/notifuse/pkg/logger"
 	"github.com/Notifuse/notifuse/pkg/notifuse_mjml"
 	"github.com/google/uuid"
@@ -25,6 +25,15 @@ type ListService struct {
 	logger             logger.Logger
 	apiEndpoint        string
 	blogCache          cache.Cache
+	// addressCheck checks the address of every subscription. Injected by SetAddressCheck, kept
+	// out of the constructor so its many callers do not churn; the app always wires it, and a
+	// service without one (a test harness) subscribes without a check.
+	addressCheck AddressChecker
+}
+
+// SetAddressCheck wires the address check of lists.subscribe.
+func (s *ListService) SetAddressCheck(checker AddressChecker) {
+	s.addressCheck = checker
 }
 
 func NewListService(repo domain.ListRepository, workspaceRepo domain.WorkspaceRepository, contactListRepo domain.ContactListRepository, contactRepo domain.ContactRepository, messageHistoryRepo domain.MessageHistoryRepository, authService domain.AuthService, emailService domain.EmailServiceInterface, logger logger.Logger, apiEndpoint string, blogCache cache.Cache) *ListService {
@@ -264,8 +273,8 @@ func (s *ListService) GetListStats(ctx context.Context, workspaceID string, id s
 }
 
 // SubscribeToLists satisfies domain.ListService for the callers that only need to
-// know whether the subscription succeeded — the notification center, workspace
-// onboarding and the demo seeder all discard the memberships.
+// know whether the subscription succeeded — workspace onboarding and the demo seeder
+// discard the memberships. It runs no address check (see SubscribeToListsWithResults).
 func (s *ListService) SubscribeToLists(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool) error {
 	_, err := s.SubscribeToListsWithResults(ctx, payload, hasBearerToken)
 	return err
@@ -301,15 +310,38 @@ func membershipResult(contactList *domain.ContactList, listName string) *domain.
 // 1. API
 // 2. Frontend (authenticated with email and email_hmac)
 // 3. Frontend (unauthenticated with email)
+//
+// It runs no address check: workspace onboarding and the demo seeder call it, and neither
+// should be held up by DNS or refused an address the operator typed into their own workspace.
+// The authenticated lists.subscribe endpoint and the public subscribe form call
+// SubscribeToListsChecked.
 func (s *ListService) SubscribeToListsWithResults(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool) ([]*domain.ContactList, error) {
-	var err error
-
-	// fail silently if the email is disposable
-	if disposable_emails.IsDisposableEmail(payload.Contact.Email) {
-		// Silently dropped, so there is no membership to report — an empty slice
-		// rather than a nil one, so the response shape does not change with it.
-		return []*domain.ContactList{}, nil
+	result, err := s.subscribe(ctx, payload, hasBearerToken, false, domain.EmailCheckEnforce)
+	if err != nil {
+		return nil, err
 	}
+	return result.ContactLists, nil
+}
+
+// SubscribeToListsChecked is SubscribeToListsWithResults behind the address check, for the
+// authenticated lists.subscribe endpoint and the public subscribe form (which refuses the
+// address with one generic sentence and never passes a mode). An address the check calls invalid subscribes to
+// nothing and comes back as one rejected row (the request is still a success: the caller reads
+// the answer), unless the mode is EmailCheckMarkOnly, which stores the contact marked invalid and
+// subscribes it to nothing. Nothing is written for a rejected address: no contact, no
+// membership, no double opt-in email.
+//
+// A disposable address used to be dropped in SubscribeToListsWithResults by looking up the whole
+// address in a list of domains, which never matched; the check's disposable rule, which looks up
+// the domain, replaces that.
+func (s *ListService) SubscribeToListsChecked(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool, mode ...domain.EmailCheckMode) (*domain.SubscribeToListsResult, error) {
+	return s.subscribe(ctx, payload, hasBearerToken, true, firstEmailCheckMode(mode))
+}
+
+// subscribe is the subscription flow of both entry points; withCheck says whether the address
+// check runs.
+func (s *ListService) subscribe(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool, withCheck bool, checkMode domain.EmailCheckMode) (*domain.SubscribeToListsResult, error) {
+	var err error
 
 	workspace, err := s.workspaceRepo.GetByID(ctx, payload.WorkspaceID)
 	if err != nil {
@@ -358,6 +390,36 @@ func (s *ListService) SubscribeToListsWithResults(ctx context.Context, payload *
 		isAuthenticated = true
 	}
 
+	// The address check, once the caller is known to be allowed and before anything is written.
+	var check *addresscheck.Result
+	// The request type lets an address that is not an address through to here, so that the check
+	// names it (reason `syntax`). With no check wired, or should the check let it through, it is
+	// refused here as a malformed request is.
+	var formatErr error
+	if withCheck {
+		formatErr = payload.Contact.Validate()
+		if formatErr != nil && !(s.addressCheck != nil && errors.Is(formatErr, domain.ErrInvalidEmailFormat)) {
+			return nil, fmt.Errorf("invalid contact: %w", formatErr)
+		}
+	}
+	if withCheck && s.addressCheck != nil {
+		results, checkErr := s.addressCheck.CheckEmails(ctx, workspace.ID, []string{payload.Contact.Email})
+		if checkErr != nil {
+			s.logger.Error(fmt.Sprintf("Address check failed: %v", checkErr))
+			return nil, fmt.Errorf("failed to check the email address: %w", checkErr)
+		}
+		check = &results[0]
+		if check.Invalid() && (checkMode == domain.EmailCheckEnforce || check.ReasonCode == addresscheck.ReasonSyntax) {
+			return &domain.SubscribeToListsResult{
+				ContactLists: []*domain.ContactList{},
+				Rejected:     []domain.RejectedContact{rejectedContact(1, *check)},
+			}, nil
+		}
+		if formatErr != nil {
+			return nil, fmt.Errorf("invalid contact: %w", formatErr)
+		}
+	}
+
 	// if the contact is not authenticated we only allow inserting the contact to avoid public frontend injections
 	canUpsert := true
 	if !isAuthenticated {
@@ -368,12 +430,24 @@ func (s *ListService) SubscribeToListsWithResults(ctx context.Context, payload *
 	}
 
 	if canUpsert {
-		// upsert the contact
-		_, err = s.contactRepo.UpsertContact(ctx, workspace.ID, &payload.Contact)
+		// upsert the contact; its check result is written in the same transaction
+		if check != nil {
+			_, err = s.contactRepo.UpsertContactChecked(ctx, workspace.ID, &payload.Contact, emailCheckWrite(*check, time.Now()))
+		} else {
+			_, err = s.contactRepo.UpsertContact(ctx, workspace.ID, &payload.Contact)
+		}
 		if err != nil {
 			s.logger.WithField("email", payload.Contact.Email).Error(fmt.Sprintf("Failed to upsert contact: %v", err))
 			return nil, fmt.Errorf("failed to upsert contact: %w", err)
 		}
+	}
+
+	// An address imported as invalid (mark_only) is stored, marked, and subscribed to nothing.
+	if check != nil && check.Invalid() {
+		return &domain.SubscribeToListsResult{
+			ContactLists: []*domain.ContactList{},
+			Rejected:     []domain.RejectedContact{},
+		}, nil
 	}
 
 	// get the lists
@@ -598,7 +672,7 @@ func (s *ListService) SubscribeToListsWithResults(ctx context.Context, payload *
 		}
 	}
 
-	return results, nil
+	return &domain.SubscribeToListsResult{ContactLists: results, Rejected: []domain.RejectedContact{}}, nil
 }
 
 // this method is used to unsubscribe a contact from a list
