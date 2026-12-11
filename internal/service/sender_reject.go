@@ -48,6 +48,17 @@ var recipientSideBouncePatterns = []*regexp.Regexp{
 	// without mail hosts. "not listed in" is Domino's "recipient not listed in
 	// public Name & Address Book" — user unknown, despite the word "listed".
 	regexp.MustCompile(`(?i)\b(?:user unknown|does not exist|no such user|mailbox unavailable|mailbox not found|not listed in|account disabled|mailbox is disabled|inactive email address|recipient address rejected|no longer on system|recipient is invalid|over quota|out of storage|no such domain|no mail hosts)\b`),
+	// More ways the same refusal is worded: the recipient does not exist, said
+	// the other way round ("unknown recipient", "recipient unknown", "unknown
+	// user", "user not found", "recipient not found", "no such recipient"), a
+	// mailbox that is not there ("no mailbox", "invalid mailbox"), an address the
+	// server refuses ("invalid recipient", "invalid address").
+	regexp.MustCompile(`(?i)\b(?:unknown recipient|recipient unknown|unknown user|user not found|recipient not found|no such recipient|no mailbox|invalid mailbox|invalid recipient|invalid address)\b`),
+	// A bare "address rejected" is a bad recipient address too ("550 <addr>:
+	// address rejected"), but not Postfix's "Sender address rejected: ...", which
+	// is about the sender; the phrase is read on the text with that one removed
+	// (see senderAddressRejectedPhrase in classifyBounceReason).
+	regexp.MustCompile(`(?i)\baddress rejected\b`),
 	// UniOne's own classification prefixes for the recipient-side classes.
 	regexp.MustCompile(`\berr_user_unknown\b|\berr_user_inactive\b|\berr_mailbox_full\b|\berr_domain_inactive\b`),
 }
@@ -128,7 +139,23 @@ var uniOneContentPattern = regexp.MustCompile(`(?i)\berr_spam_rejected\b`)
 var (
 	policyWordPattern        = regexp.MustCompile(`(?i)\bpolicy\b`)
 	mailboxUnavailablePhrase = regexp.MustCompile(`(?i)\bmailbox unavailable\b`)
+	// senderAddressRejectedPhrase is Postfix's "Sender address rejected: Domain
+	// not found": the SENDER's address is what was refused, so it must not count
+	// as the bare recipient phrase "address rejected".
+	senderAddressRejectedPhrase = regexp.MustCompile(`(?i)\bsender address rejected\b`)
 )
+
+// authFooterPattern finds the authentication results many MTAs append to every
+// bounce, a dead address's included: "dmarc=pass", "spf=pass", "dkim=none",
+// "(p=none sp=none dis=none)", "DMARC policy=none" / "policy: pass". They say
+// what the checks found on a message that may well have been refused for
+// another reason, so they are taken out of the text the sender-side stems read:
+// a footer that says the checks passed must not look like a rejection for them.
+// Only the neutral values go (pass, none, neutral — and p=/sp=/dis= whatever
+// their value, which describe the sender's published policy, never a verdict): a
+// failing value stays, and stays unmatched by the stems below unless the words
+// around it say the message was refused for it.
+var authFooterPattern = regexp.MustCompile(`(?i)\b(?:dmarc|spf|dkim|arc|policy|compauth)\s*[=:]\s*(?:pass|none|neutral)\b|\b(?:p|sp|dis)\s*=\s*\w+`)
 
 // deferralOnlyPattern names the deferral carrier: the sync's err_will_retry
 // lines, which say the provider will try again and never set bounced_at. Such a
@@ -158,21 +185,39 @@ var senderRejectionPatterns = []senderRejectionPattern{
 		pattern: regexp.MustCompile(`\b(?:5\.7\.606|4\.7\.650)\b`),
 	},
 	{
-		// Authentication refused: the DMARC policy-reject codes, a DMARC policy
-		// named in words, a failed SPF/DKIM/DMARC check, "unauthenticated email".
-		// A mere mention of SPF/DKIM ("your SPF domain", an appended auth footer)
-		// does not match.
-		name:    "authentication_failed",
-		pattern: regexp.MustCompile(`(?i)5\.7\.26|5\.7\.27|dmarc policy|failed (?:spf|dkim|dmarc)|(?:spf|dkim|dmarc) (?:fail|failed|check failed)|unauthenticated email`),
+		// Authentication refused: the DMARC/unauthenticated codes (5.7.26, 5.7.27),
+		// a DMARC policy named WITH a refusal — "not accepted due to ... DMARC
+		// policy", "DMARC policy of reject", "rejected by DMARC policy" — a failed
+		// SPF/DKIM/DMARC check, "unauthenticated email". The words "DMARC policy" on
+		// their own do not match: bounces carry them in appended results
+		// ("DMARC policy=none"), which the footer pattern has already taken out, and
+		// in prose that says the policy was satisfied. A mere mention of SPF/DKIM
+		// ("your SPF domain", an appended auth footer) does not match either.
+		name: "authentication_failed",
+		pattern: regexp.MustCompile(`(?is)\b5\.7\.2[67]\b` +
+			`|(?:reject\w*|fail\w*|not accepted|unauthenticated|violat\w*|refus\w*|den(?:y|ied)|not pass\w*|(?:does not|doesn't|did not) pass).{0,60}?\bdmarc policy` +
+			`|\bdmarc policy.{0,60}?\b(?:reject\w*|fail\w*|not accepted|unauthenticated|violat\w*|refus\w*|den(?:y|ied))` +
+			`|failed (?:spf|dkim|dmarc)|(?:spf|dkim|dmarc) (?:fail|failed|check failed)|unauthenticated email`),
 	},
 	{
-		// Blocklists and blocks of the sender or its IP: "blocklist"/"blacklist"/
-		// "spamhaus" outright, "listed in/by <some dnsbl>", a blocked sender or IP,
-		// a banned sending IP, a blocklisted sender domain. Not "blocked" alone —
-		// a blocked mailbox or a recipient's own rule blocking the mail is
-		// recipient-side (and the recipient-side look above has already run).
-		name:    "sender_blocklisted",
-		pattern: regexp.MustCompile(`(?i)blocklist|blacklist|spamhaus|block list|listed (?:in|on|at|by) [a-z]*(?:bl|spamhaus|blocklist|dbl|rbl)|sender .*blocked|ip .*blocked|banned sending ip|sender domain is blocklisted`),
+		// Blocklists and blocks of the sender or its IP, always about the sender's
+		// side: "blocklisted"/"blacklisted", "spamhaus", "listed in/on/by <some
+		// dnsbl>", a sender/sending/client/source or "your IP/host/server/network/
+		// domain" listed, blocked or banned, an IP/host/network listed, blocked or
+		// banned, one of those parties "on our block list", a banned sending IP. Not
+		// the nouns "blocklist"/"blacklist" alone, not "blocked" alone, and not
+		// "your message was blocked": a blocked mailbox, a recipient's own rule
+		// blocking the mail or "listed in our spam policy page" is the recipient's
+		// side (and the recipient-side look above has already run).
+		name: "sender_blocklisted",
+		pattern: regexp.MustCompile(`(?i)\b(?:block|black)\s?listed\b` +
+			`|spamhaus` +
+			`|\blisted (?:in|on|at|by)\s+[a-z0-9._-]*(?:spamhaus|blocklist|blacklist|bl)\b` +
+			`|\b(?:sender|sending|client|source|originating)\b(?:\s+\S+){0,4}?\s+(?:listed|blocked|banned)\b` +
+			`|\byour\s+(?:\w+\s+)?(?:ip|host|server|network|domain)\b(?:\s+\S+){0,3}?\s+(?:(?:is|are|was|has been)\s+)?(?:listed|blocked|banned)\b` +
+			`|\b(?:ip|host|network)\b(?:\s+\S+){0,3}?\s+(?:(?:is|are|was|has been)\s+)?(?:listed|blocked|banned)\b` +
+			`|\b(?:sender|sending|client|source|your|their|ip|host|network|domain|server)\b(?:\s+\S+){0,6}?\s+(?:on|in|by)\s+(?:our|the|a|their|my)\s+(?:block|black)\s?list\b` +
+			`|\bbanned sending ip\b`),
 	},
 	{
 		// iCloud: "550 4.1.8 <sender> sender rejected / domain of sender address
@@ -198,17 +243,18 @@ func classifyBounceReason(reason string) string {
 		return "unknown"
 	}
 	uniOneSpam := uniOneContentPattern.MatchString(reason)
-	recipientView := reason
+	recipientView := senderAddressRejectedPhrase.ReplaceAllString(reason, " ")
 	if uniOneSpam && policyWordPattern.MatchString(reason) {
-		recipientView = mailboxUnavailablePhrase.ReplaceAllString(reason, " ")
+		recipientView = mailboxUnavailablePhrase.ReplaceAllString(recipientView, " ")
 	}
+	stemView := authFooterPattern.ReplaceAllString(reason, " ")
 	for _, pattern := range recipientSideBouncePatterns {
 		if pattern.MatchString(recipientView) {
 			return "recipient_side"
 		}
 	}
 	for _, rejection := range senderRejectionPatterns {
-		if rejection.pattern.MatchString(reason) {
+		if rejection.pattern.MatchString(stemView) {
 			return rejection.name
 		}
 	}

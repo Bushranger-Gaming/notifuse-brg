@@ -496,6 +496,49 @@ func TestEmailNodeExecutor_SenderRejectRetry(t *testing.T) {
 		assert.True(t, result.SuppressLog, "a re-check is not a new pass on the node")
 	})
 
+	t.Run("a content retry with no other sender advances instead of holding, the one retry spent", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		// The same starved pool as above: sender-mailjet cannot serve marketing
+		// sends, so excluding sender-b leaves nothing. A sender-side rejection holds
+		// here; a content one never does.
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeRandom, entry("sender-b", 50), entry("sender-mailjet", 50)), nil)
+		journey := &domain.ContactAutomation{
+			ID:           "ca-content-starved",
+			ContactEmail: "contentstarved@example.com",
+			Context: map[string]interface{}{
+				senderRejectExcludeKey("email_node1"): "b@example.com",
+				senderRejectContentKey("email_node1"): true,
+			},
+		}
+
+		result, err := executor.Execute(context.Background(), NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node:        &domain.AutomationNode{ID: "email_node1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("next_node"), Config: config},
+			Contact:     journey,
+			ContactData: &domain.Contact{Email: "contentstarved@example.com"},
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+			ExecutionContext: map[string]interface{}{
+				"email_node1": map[string]interface{}{"node_type": "email", "message_id": "ws1_msg1", "template_id": "tpl123", "queued": true},
+			},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Empty(t, h.entries, "nothing was sent")
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "next_node", *result.NextNodeID, "the journey moves on, it is not held on the step")
+		assert.Nil(t, result.ScheduledAt, "no hourly re-check")
+		assert.Equal(t, true, result.Output["skipped"])
+		assert.Equal(t, "sender_reject_content_no_other_sender", result.Output["skip_reason"])
+		assert.Equal(t, true, result.Output["sender_reject_retry"],
+			"the one retry is spent, so the delay behind this step does not send the journey back again")
+		assert.Equal(t, "ws1_msg1", result.Output["message_id"], "the delay judges the rejected message")
+		assert.Equal(t, "tpl123", result.Output["template_id"])
+		assert.NotContains(t, journey.Context, senderRejectExcludeKey("email_node1"), "the exclusion is cleared")
+		assert.NotContains(t, journey.Context, senderRejectContentKey("email_node1"), "so is its content mark")
+	})
+
 	t.Run("a queued retry carries the marker and drops the exclusion and its content mark", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		executor := h.newExecutor()
@@ -631,4 +674,59 @@ func TestEmailNodeExecutor_SenderRejectRetry_BouncedListStatus(t *testing.T) {
 		require.NotNil(t, result.ExitReason)
 		assert.Equal(t, "complained", *result.ExitReason)
 	})
+}
+
+// TestContentRetryWithNoOtherSender_JourneyAdvances wires the two ends of the
+// content retry together: the delay sends the journey back to the email step, the
+// step has no other sender and advances, and the delay behind it then finds the
+// retry spent and advances with the content mark — it does not send the journey
+// back again (a loop) and nothing holds it.
+func TestContentRetryWithNoOtherSender_JourneyAdvances(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	// 1. The journey as the delay left it after judging the content rejection.
+	journey := &domain.ContactAutomation{
+		ID:           "ca-wired",
+		ContactEmail: "test@example.com",
+		Context: map[string]interface{}{
+			senderRejectExcludeKey("email1"): "b@example.com",
+			senderRejectContentKey("email1"): true,
+		},
+	}
+	h := newPoolExecutorHarness(t)
+	poolConfig := senderPoolConfig(poolOf(domain.SenderPoolModeRandom, entry("sender-b", 50), entry("sender-mailjet", 50)), nil)
+	stepResult, err := h.newExecutor().Execute(context.Background(), NodeExecutionParams{
+		WorkspaceID: "ws1",
+		Node:        &domain.AutomationNode{ID: "email1", Type: domain.NodeTypeEmail, NextNodeID: strPtr("delay1"), Config: poolConfig},
+		Contact:     journey,
+		ContactData: &domain.Contact{Email: "test@example.com"},
+		Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		ExecutionContext: map[string]interface{}{
+			"email1": map[string]interface{}{"node_type": "email", "message_id": "ws1_msg1", "template_id": "tpl123", "queued": true},
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, stepResult.NextNodeID)
+	require.Equal(t, "delay1", *stepResult.NextNodeID)
+	require.Empty(t, h.entries)
+
+	// 2. The delay runs again with that output as the step's latest, and the
+	// same rejected message still the newest email of the journey.
+	params := senderRejectDelayParams(true)
+	params.Contact = journey
+	params.ExecutionContext["email1"] = map[string]interface{}(stepResult.Output)
+	executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+		"hardbounce unione err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy"))
+
+	result, err := executor.Execute(context.Background(), params)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.NotNil(t, result.NextNodeID)
+	assert.Equal(t, "email2", *result.NextNodeID, "the delay advances: no second trip back to the step")
+	assert.Equal(t, "sent_at", result.Output["delay_from"], "and does not hold")
+	assert.Equal(t, true, result.Output["content_rejected"])
+	assert.Equal(t, "tpl123", result.Output["template_id"])
+	assert.Equal(t, "ws1_msg1", result.Output["message_id"])
+	assert.NotContains(t, result.Output, "retry_email_node")
 }

@@ -362,3 +362,248 @@ func TestAutomationContentRejectRetry(t *testing.T) {
 		"a content rejection is not a bad address: the contact must not be marked bounced on its other lists")
 	t.Logf("status on the automation's own list after the rejections (set by the database bounce trigger): %s", listStatus(list.ID))
 }
+
+// TestAutomationContentRejectSingleSenderPool pins the content class's "never
+// hold" when the pool has nothing to retry from: the step's pool names two
+// senders (a pool needs two) that share ONE From address, so once the rejected
+// address is excluded none is left. A content rejection sends the journey back to
+// the step (the step has a pool), the step finds no other sender and — unlike a
+// sender-side retry, which holds the journey hourly — moves on; the delay behind
+// it finds the one retry spent and advances with the content mark. Exactly one
+// day-1 send, no hold, no hourly re-check of the step.
+//
+// Run on Postgres 17 + Mailpit like its sibling. On the round-6 code the step
+// held the journey (`skip_reason: sender_reject_no_other_sender`) and the delay
+// never advanced.
+func TestAutomationContentRejectSingleSenderPool(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	suite := testutil.NewIntegrationTestSuite(t, func(cfg *config.Config) testutil.AppInterface {
+		return app.NewApp(cfg)
+	})
+	defer suite.Cleanup()
+
+	ctx := context.Background()
+	err := suite.ServerManager.StartBackgroundWorkers(ctx)
+	require.NoError(t, err)
+
+	factory := suite.DataFactory
+	client := suite.APIClient
+
+	user, err := factory.CreateUser()
+	require.NoError(t, err)
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+	err = factory.AddUserToWorkspace(user.ID, workspace.ID, "owner")
+	require.NoError(t, err)
+
+	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+		Kind: domain.EmailProviderKindSMTP,
+		Senders: []domain.EmailSender{
+			{ID: "kp1a", Email: "kp1a@domain-a.example", Name: "Kanga One A", IsDefault: true},
+			{ID: "kp1a-alias", Email: "kp1a@domain-a.example", Name: "Kanga One A (alias)"},
+		},
+		SMTP: &domain.SMTPSettings{Host: "localhost", Port: 1025},
+	}))
+	require.NoError(t, err)
+
+	err = client.Login(user.Email, "password")
+	require.NoError(t, err)
+	client.SetWorkspaceID(workspace.ID)
+
+	list, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	template1, err := factory.CreateTemplate(workspace.ID)
+	require.NoError(t, err)
+	template2, err := factory.CreateTemplate(workspace.ID)
+	require.NoError(t, err)
+
+	// trigger -> email day 1 (pool with ONE usable From address) -> delay 1 minute -> email day 2.
+	automationID := shortuuid.New()
+	triggerNodeID := shortuuid.New()
+	email1NodeID := shortuuid.New()
+	delayNodeID := shortuuid.New()
+	email2NodeID := shortuuid.New()
+
+	createReq := map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"automation": map[string]interface{}{
+			"id":           automationID,
+			"workspace_id": workspace.ID,
+			"name":         "Content Reject Single Sender Pool E2E",
+			"status":       "draft",
+			"list_id":      list.ID,
+			"trigger": map[string]interface{}{
+				"event_kind": "list.subscribed",
+				"list_id":    list.ID,
+				"frequency":  "once",
+			},
+			"root_node_id": triggerNodeID,
+			"nodes": []map[string]interface{}{
+				{
+					"id":            triggerNodeID,
+					"automation_id": automationID,
+					"type":          "trigger",
+					"config":        map[string]interface{}{},
+					"next_node_id":  email1NodeID,
+					"position":      map[string]interface{}{"x": 0, "y": 0},
+				},
+				{
+					"id":            email1NodeID,
+					"automation_id": automationID,
+					"type":          "email",
+					"config": map[string]interface{}{
+						"template_id": template1.ID,
+						"sender_pool": map[string]interface{}{
+							"mode": "random",
+							// The pool needs two entries; both are the same From address, so
+							// once that address is excluded nothing is left to retry from.
+							"senders": []map[string]interface{}{
+								{"sender_id": "kp1a", "weight": 50},
+								{"sender_id": "kp1a-alias", "weight": 50},
+							},
+						},
+					},
+					"next_node_id": delayNodeID,
+					"position":     map[string]interface{}{"x": 0, "y": 100},
+				},
+				{
+					"id":            delayNodeID,
+					"automation_id": automationID,
+					"type":          "delay",
+					"config":        map[string]interface{}{"duration": 1, "unit": "minutes"},
+					"next_node_id":  email2NodeID,
+					"position":      map[string]interface{}{"x": 0, "y": 200},
+				},
+				{
+					"id":            email2NodeID,
+					"automation_id": automationID,
+					"type":          "email",
+					"config":        map[string]interface{}{"template_id": template2.ID},
+					"position":      map[string]interface{}{"x": 0, "y": 300},
+				},
+			},
+			"stats": map[string]interface{}{"enrolled": 0, "completed": 0, "exited": 0, "failed": 0},
+		},
+	}
+
+	resp, err := client.CreateAutomation(createReq)
+	require.NoError(t, err)
+	if resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		t.Fatalf("CreateAutomation: expected 201, got %d: %s", resp.StatusCode, string(body))
+	}
+	resp.Body.Close()
+
+	activateResp, err := client.ActivateAutomation(map[string]interface{}{
+		"workspace_id":  workspace.ID,
+		"automation_id": automationID,
+	})
+	require.NoError(t, err)
+	if activateResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(activateResp.Body)
+		activateResp.Body.Close()
+		t.Fatalf("ActivateAutomation: expected 200, got %d: %s", activateResp.StatusCode, string(body))
+	}
+	activateResp.Body.Close()
+
+	victim := "single-pool@example.com"
+	_, err = factory.CreateContact(workspace.ID, testutil.WithContactEmail(victim))
+	require.NoError(t, err)
+	_, err = factory.CreateContactList(workspace.ID,
+		testutil.WithContactListEmail(victim),
+		testutil.WithContactListListID(list.ID),
+		testutil.WithContactListStatus(domain.ContactListStatusActive),
+	)
+	require.NoError(t, err)
+
+	var day1ID, day1From string
+	testutil.WaitForCondition(t, func() bool {
+		messages, err := factory.GetAutomationMessages(workspace.ID, automationID)
+		if err != nil {
+			return false
+		}
+		for _, message := range messages {
+			if message.ContactEmail == victim && message.TemplateID == template1.ID && !message.SentAt.IsZero() {
+				day1ID, day1From = message.ID, message.FromAddress
+				return true
+			}
+		}
+		return false
+	}, 2*time.Minute, "waiting for the day-1 email of the single-sender pool")
+	require.Equal(t, "kp1a@domain-a.example", day1From)
+
+	ingestResp, err := client.Post("/api/messages.ingestDeliveryEvents", map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"events": []map[string]interface{}{{
+			"contact_email":     victim,
+			"message_id":        day1ID,
+			"event_time":        time.Now().UTC().Format(time.RFC3339Nano),
+			"type":              string(domain.DeliveryEventBounceHard),
+			"provider":          "other",
+			"provider_event_id": uuid.New().String(),
+			"reason":            "550 5.7.1 [192.0.2.13 12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked",
+		}},
+	})
+	require.NoError(t, err)
+	raw, _ := io.ReadAll(ingestResp.Body)
+	_ = ingestResp.Body.Close()
+	require.Equal(t, http.StatusOK, ingestResp.StatusCode, string(raw))
+	var counts domain.DeliveryEventCounts
+	require.NoError(t, json.Unmarshal(raw, &counts))
+	require.Equal(t, 1, counts.Matched, "the content rejection must land on its message")
+
+	// The delay answers the rejection with its one retry; the step has no other
+	// sender and moves on; the delay then advances with the content mark.
+	ca, err := factory.GetContactAutomation(workspace.ID, automationID, victim)
+	require.NoError(t, err)
+	require.NotNil(t, ca)
+	var executions []*domain.NodeExecution
+	testutil.WaitForCondition(t, func() bool {
+		executions, err = factory.GetNodeExecutions(workspace.ID, ca.ID)
+		if err != nil {
+			return false
+		}
+		for _, execution := range executions {
+			if execution.NodeID == delayNodeID && execution.Action == domain.NodeActionCompleted &&
+				execution.Output["delay_from"] == "sent_at" && execution.Output["content_rejected"] == true {
+				return true
+			}
+		}
+		return false
+	}, 4*time.Minute, "waiting for the delay to advance past the content rejection of a single-sender pool")
+
+	retryPasses, holdPasses, stepAdvances, stepHolds := 0, 0, 0, 0
+	for _, execution := range executions {
+		if execution.Action != domain.NodeActionCompleted {
+			continue
+		}
+		switch {
+		case execution.NodeID == delayNodeID && execution.Output["delay_from"] == "retry_sender_reject":
+			retryPasses++
+		case execution.NodeID == delayNodeID && execution.Output["delay_from"] == "held_sender_reject":
+			holdPasses++
+		case execution.NodeID == email1NodeID && execution.Output["skip_reason"] == "sender_reject_content_no_other_sender":
+			stepAdvances++
+		case execution.NodeID == email1NodeID && execution.Output["skip_reason"] == "sender_reject_no_other_sender":
+			stepHolds++
+		}
+	}
+	assert.Equal(t, 1, retryPasses, "the content rejection was answered with exactly one trip back to the step")
+	assert.Equal(t, 1, stepAdvances, "the step, with no other sender, moved the journey on")
+	assert.Zero(t, stepHolds, "the step never held the journey for a content retry")
+	assert.Zero(t, holdPasses, "and neither did the delay")
+
+	messages, err := factory.GetAutomationMessages(workspace.ID, automationID)
+	require.NoError(t, err)
+	day1Sends := 0
+	for _, message := range messages {
+		if message.ContactEmail == victim && message.TemplateID == template1.ID {
+			day1Sends++
+		}
+	}
+	assert.Equal(t, 1, day1Sends, "there was no other sender: nothing was re-sent")
+}

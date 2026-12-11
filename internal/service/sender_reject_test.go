@@ -28,6 +28,15 @@ func TestSenderRejectionPatterns_Match(t *testing.T) {
 		{"sender_blocklisted", "hardbounce bird 550 5.7.1 Message rejected because the sender is blocked"},
 		{"sender_blocklisted", "hardbounce bird 550 5.7.1 Access denied: sending IP blocked"},
 		{"sender_domain_unresolvable", "hardbounce bird 550 4.1.8 <promo@sender.example>: sender rejected, domain of sender address does not resolve"},
+		// Round 7: the tightened stems keep the wordings that name the sender's side.
+		{"authentication_failed", "hardbounce bird 554 5.7.1 Message rejected due to DMARC policy"},
+		{"authentication_failed", "hardbounce bird 550 5.7.509 Access denied, sending domain example.com does not pass DMARC verification and has a DMARC policy of reject."},
+		{"authentication_failed", "hardbounce bird 550 Message not accepted due to the sender domain's DMARC policy"},
+		{"sender_blocklisted", "hardbounce bird 550 5.7.1 Unfortunately, messages from [192.0.2.1] weren't sent. Please contact your Email/Internet Service Provider since part of their network is on our block list (S3150)."},
+		{"sender_blocklisted", "hardbounce bird 550 Your IP address is blocked"},
+		{"sender_blocklisted", "hardbounce bird 550 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example"},
+		{"sender_blocklisted", "hardbounce bird 554 5.7.1 Mail from IP 192.0.2.7 was blocked"},
+		{"sender_blocklisted", "hardbounce bird 554 5.7.1 sender listed in cbl.example"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+": "+tt.reason, func(t *testing.T) {
@@ -134,6 +143,53 @@ func TestSenderRejectionPatterns_NonMatch(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			assert.Empty(t, matchSenderRejection(reason),
 				"a recipient-side bounce must not be read as a sender-side rejection")
+		})
+	}
+}
+
+// TestClassifyBounceReason_HostileFooters pins round 7's second finding: a bounce
+// that is plainly about the recipient but carries an authentication or blocklist
+// word in a footer, an appended result or a policy page must not be read as a
+// sender-side rejection — that would stop suppressing a dead address. Each row
+// is a dead address (or text that names no sender-side refusal at all) and must
+// keep the class it had: recipient_side where a recipient code or phrase is there,
+// unknown (which behaves as recipient-side) where nothing says what happened.
+func TestClassifyBounceReason_HostileFooters(t *testing.T) {
+	tests := []struct {
+		reason string
+		class  string
+	}{
+		// The finding's own examples.
+		{"550 5.1.1 unknown recipient; DMARC policy=none", "recipient_side"},
+		{"hardbounce smtp 550 unknown recipient; DMARC policy=none", "recipient_side"},
+		{"hardbounce smtp 550 user unknown ... (listed in our spam policy page)", "recipient_side"},
+		// The recipient phrases the finding asked for.
+		{"hardbounce smtp 550 recipient unknown. Authentication-Results: spf=pass; dkim=pass; dmarc=pass (p=reject sp=reject dis=none)", "recipient_side"},
+		{"hardbounce smtp 550 no mailbox here. DMARC policy: none; SPF: pass; DKIM: pass", "recipient_side"},
+		{"hardbounce smtp 550 invalid recipient <<addr>>; Received-SPF: pass; arc=none; dmarc policy=none", "recipient_side"},
+		{"hardbounce smtp 550 <<addr>>: address rejected. (listed in our spam policy page; DMARC policy=pass)", "recipient_side"},
+		{"hardbounce smtp 550 unknown user; sender domain policy: dmarc=pass", "recipient_side"},
+		{"hardbounce smtp 550 user not found. DKIM policy=none", "recipient_side"},
+		{"hardbounce smtp 550 recipient not found; your SPF domain passed", "recipient_side"},
+		{"hardbounce smtp 550 invalid address; message was not blocked by any blocklist rule of ours", "recipient_side"},
+		// Footers on a bounce that says nothing else: no sender-side refusal, so the
+		// class is unknown and the contact is suppressed as before.
+		{"hardbounce smtp 550 Requested action not taken. DMARC policy=none", "unknown"},
+		{"hardbounce smtp 554 Rejected. DMARC policy: none, SPF: pass, DKIM: pass", "unknown"},
+		{"hardbounce smtp 550 Delivery failed. Authentication-Results: spf=pass; dkim=pass; dmarc=pass (p=none sp=none dis=none)", "unknown"},
+		{"hardbounce smtp 550 Your message to <<addr>> was blocked by a policy of the recipient's server", "unknown"},
+		{"hardbounce smtp 550 Mail refused: see our blocklist policy page for how we treat unknown senders' content", "unknown"},
+		// Postfix's "Sender address rejected" is about the sender: it is not the
+		// recipient phrase "address rejected", so it is not suppressed as one.
+		{"hardbounce smtp 550 5.7.1 <promo@sender.example>: Sender address rejected: Domain not found", "unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.reason, func(t *testing.T) {
+			class, behaviour := ClassifyBounce(tt.reason)
+			assert.Equal(t, tt.class, class)
+			assert.True(t, behaviour.Suppress, "a dead address stays suppressed")
+			assert.False(t, behaviour.Retry, "a recipient-side bounce is not worth a retry")
+			assert.Empty(t, matchSenderRejection(tt.reason))
 		})
 	}
 }
