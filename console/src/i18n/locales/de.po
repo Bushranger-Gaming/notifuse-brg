@@ -211,6 +211,14 @@ msgstr "{0} Zeilen neu geschrieben"
 msgid "{0} seconds"
 msgstr "{0} Sekunden"
 
+#. placeholder {0}: view.last_24h.sent
+#. placeholder {1}: view.last_24h.delivered
+#. placeholder {2}: view.last_24h.deferred
+#. placeholder {3}: view.last_24h.bounced
+#: src/components/settings/SenderDomainsSettings.tsx:136
+msgid "{0} sent, {1} delivered, {2} deferred, {3} bounced"
+msgstr "{0} gesendet, {1} zugestellt, {2} verzögert, {3} gebounct"
+
 #. placeholder {0}: formatCount(stats.total_clicked)
 #. placeholder {0}: stats.count_clicked
 #: src/components/analytics/EmailMetricsChart.tsx:407
@@ -1775,7 +1783,7 @@ msgstr "Aufbewahrung des Audit-Logs gespeichert"
 
 #: src/components/settings/audit_logs/AuditLogsSettings.tsx:31
 #: src/components/settings/LicenseSettings.tsx:117
-#: src/components/settings/SettingsSidebar.tsx:157
+#: src/components/settings/SettingsSidebar.tsx:163
 #: src/pages/LogsPage.tsx:78
 #: src/services/api/licenseErrors.ts:52
 msgid "Audit logs"
@@ -2141,6 +2149,8 @@ msgstr "Blocktyp:"
 msgid "Blocked when {0} is {values}"
 msgstr ""
 
+#: src/components/settings/SenderDomainsSettings.tsx:109
+#: src/components/settings/SenderDomainsSettings.tsx:301
 #: src/pages/TemplatesPage.tsx:198
 msgid "Blocklist"
 msgstr "Blockliste"
@@ -2153,7 +2163,7 @@ msgstr "Blöcke"
 #: src/components/settings/BlogSettings.tsx:226
 #: src/components/settings/BlogSettings.tsx:259
 #: src/components/settings/PermissionsMatrix.tsx:140
-#: src/components/settings/SettingsSidebar.tsx:128
+#: src/components/settings/SettingsSidebar.tsx:134
 #: src/layouts/WorkspaceLayout.tsx:264
 #: src/services/api/errors.ts:89
 msgid "Blog"
@@ -2653,6 +2663,7 @@ msgstr "Kampagnen"
 #: src/components/settings/Integrations.tsx:2990
 #: src/components/settings/Integrations.tsx:3037
 #: src/components/settings/Integrations.tsx:3074
+#: src/components/settings/SenderDomainsSettings.tsx:221
 #: src/components/settings/SendingRulesSettings.tsx:223
 #: src/components/settings/SystemSettingsDrawer.tsx:176
 #: src/components/settings/WebhookCard.tsx:430
@@ -2738,6 +2749,11 @@ msgstr "Upload im Nur-Lese-Modus nicht möglich"
 #: src/components/seo/SEOSettingsForm.tsx:206
 msgid "Canonical URL"
 msgstr "Kanonische URL"
+
+#: src/components/settings/SenderDomainsSettings.tsx:67
+#: src/components/settings/SenderDomainsSettings.tsx:234
+msgid "Cap per day"
+msgstr "Tageslimit"
 
 #: src/components/settings/LicenseSettings.tsx:166
 msgid "Capabilities"
@@ -2943,10 +2959,16 @@ msgstr "Stadtebene (~1 km Genauigkeit)"
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:248
 #: src/components/settings/DestinationSlowdowns.tsx:68
 #: src/components/settings/DestinationSlowdowns.tsx:78
+#: src/components/settings/SenderDomainsSettings.tsx:116
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:317
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:337
 msgid "Clear"
 msgstr "Leeren"
+
+#. placeholder {0}: dateOf(editing.blocklist_checked_at)
+#: src/components/settings/SenderDomainsSettings.tsx:305
+msgid "Clear (checked {0})"
+msgstr "Sauber (geprüft am {0})"
 
 #: src/components/settings/DestinationSlowdowns.tsx:76
 msgid "Clear {label} slowdown"
@@ -4252,7 +4274,7 @@ msgstr "Benutzerdefiniertes Feldlabel erfolgreich gespeichert"
 
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1176
 #: src/components/settings/CustomFieldsConfiguration.tsx:156
-#: src/components/settings/SettingsSidebar.tsx:138
+#: src/components/settings/SettingsSidebar.tsx:144
 msgid "Custom Fields"
 msgstr "Benutzerdefinierte Felder"
 
@@ -4489,7 +4511,7 @@ msgstr "Tägliche Ergebnisse"
 
 #: src/components/settings/BlogSettings.tsx:477
 #: src/components/settings/DeleteWorkspace.tsx:45
-#: src/components/settings/SettingsSidebar.tsx:176
+#: src/components/settings/SettingsSidebar.tsx:182
 msgid "Danger Zone"
 msgstr "Gefahrenzone"
 
@@ -4525,6 +4547,11 @@ msgstr "Datum ist erforderlich"
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:105
 msgid "Date range"
 msgstr "Zeitraum"
+
+#. placeholder {0}: view.warmup_day
+#: src/components/settings/SenderDomainsSettings.tsx:86
+msgid "Day {0}"
+msgstr "Tag {0}"
 
 #: src/components/segment/form_leaf.tsx:556
 #: src/components/segment/form_leaf.tsx:929
@@ -5135,6 +5162,7 @@ msgstr "Dokumentation"
 
 #: src/components/settings/Integrations.tsx:2287
 #: src/components/settings/Integrations.tsx:2646
+#: src/components/settings/SenderDomainsSettings.tsx:60
 #: src/pages/SetupWizard.tsx:605
 msgid "Domain"
 msgstr "Domain"
@@ -6671,7 +6699,7 @@ msgstr "Abrufen der Objekte fehlgeschlagen: "
 msgid "Failed to fetch setup status"
 msgstr "Abrufen des Einrichtungsstatus fehlgeschlagen"
 
-#: src/pages/WorkspaceSettingsPage.tsx:100
+#: src/pages/WorkspaceSettingsPage.tsx:105
 msgid "Failed to fetch workspace members"
 msgstr "Abrufen der Arbeitsbereich-Mitglieder fehlgeschlagen"
 
@@ -6706,6 +6734,10 @@ msgstr "Laden der Kontaktlisten fehlgeschlagen"
 #: src/components/settings/SystemSettingsDrawer.tsx:62
 msgid "Failed to load settings"
 msgstr "Laden der Einstellungen fehlgeschlagen"
+
+#: src/components/settings/SenderDomainsSettings.tsx:191
+msgid "Failed to load the sender domains"
+msgstr "Die Absenderdomänen konnten nicht geladen werden"
 
 #: src/components/settings/WebhooksSettings.tsx:56
 msgid "Failed to load webhook subscriptions"
@@ -6969,6 +7001,10 @@ msgstr "Aktualisieren des Status fehlgeschlagen: {error}"
 #: src/components/templates/CreateTemplateDrawer.tsx:411
 msgid "Failed to update template: {0}"
 msgstr "Aktualisieren der Vorlage fehlgeschlagen: {0}"
+
+#: src/components/settings/SenderDomainsSettings.tsx:175
+msgid "Failed to update the sender domain"
+msgstr "Die Absenderdomäne konnte nicht aktualisiert werden"
 
 #: src/components/settings/WebAnalyticsSettings.tsx:205
 msgid "Failed to update web analytics settings"
@@ -7378,6 +7414,10 @@ msgstr "Volle Breite auf Mobilgeräten"
 msgid "Fullscreen"
 msgstr "Vollbild"
 
+#: src/components/settings/SenderDomainsSettings.tsx:102
+msgid "Gates"
+msgstr "Prüfungen"
+
 #: src/components/integrations/LLMIntegration.tsx:230
 #~ msgid "gemini-2.5-flash, gemini-3.1-pro-preview, or a custom model ID"
 #~ msgstr ""
@@ -7390,7 +7430,7 @@ msgstr "gemini-3.1-pro-preview oder eine benutzerdefinierte Modell-ID"
 #~ msgid "gemini-3.5-flash, gemini-3.1-pro-preview, or a custom model ID"
 #~ msgstr ""
 
-#: src/components/settings/SettingsSidebar.tsx:148
+#: src/components/settings/SettingsSidebar.tsx:154
 #: src/components/settings/SystemSettingsDrawer.tsx:256
 msgid "General"
 msgstr "Allgemein"
@@ -7630,6 +7670,10 @@ msgstr "Header-Wert"
 msgid "Header value is required"
 msgstr "Header-Wert ist erforderlich"
 
+#: src/components/settings/SenderDomainsSettings.tsx:273
+msgid "Health gates"
+msgstr "Gesundheitsprüfungen"
+
 #: src/components/blog_editor/toolbars/components/CodeBlockToolbar.tsx:236
 #: src/components/email_builder/blocks/MjButtonBlock.tsx:363
 #: src/components/email_builder/blocks/MjGroupBlock.tsx:68
@@ -7640,6 +7684,10 @@ msgstr "Header-Wert ist erforderlich"
 #: src/components/email_builder/ui/HeightInput.tsx:92
 msgid "Height"
 msgstr "Höhe"
+
+#: src/components/settings/SenderDomainsSettings.tsx:90
+msgid "Held"
+msgstr "Gehalten"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:720
 #: src/components/templates/CreateTemplateDrawer.tsx:168
@@ -7700,6 +7748,10 @@ msgstr "Eine Streaming-Unterhaltung mit dem konfigurierten LLM-Anbieter des Arbe
 #: src/components/blog_editor/menus/block-actions/BlockActionsMenu.tsx:138
 msgid "Hold for drag"
 msgstr "Halten zum Ziehen"
+
+#: src/components/settings/SenderDomainsSettings.tsx:286
+msgid "Hold the cap"
+msgstr "Limit halten"
 
 #: src/components/blog/ThemeEditorDrawer.tsx:419
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:62
@@ -8188,7 +8240,7 @@ msgid "Integration updated successfully"
 msgstr "Integration erfolgreich aktualisiert"
 
 #: src/components/settings/Integrations.tsx:2793
-#: src/components/settings/SettingsSidebar.tsx:80
+#: src/components/settings/SettingsSidebar.tsx:81
 msgid "Integrations"
 msgstr "Integrationen"
 
@@ -8487,6 +8539,7 @@ msgstr "Große Bilder können die Ladezeiten von E-Mails für Empfänger erhebli
 #~ msgid "Last {WINDOW_MINUTES} minutes"
 #~ msgstr ""
 
+#: src/components/settings/SenderDomainsSettings.tsx:132
 #: src/components/settings/WebhookCard.tsx:380
 msgid "Last 24 hours"
 msgstr "Letzte 24 Stunden"
@@ -8532,6 +8585,10 @@ msgstr "Zuletzt geändert"
 #: src/pages/ContactsPage.tsx:761
 msgid "Last Name"
 msgstr "Nachname"
+
+#: src/components/settings/SenderDomainsSettings.tsx:318
+msgid "Last written"
+msgstr "Zuletzt geschrieben"
 
 #: src/components/settings/WebhooksSettings.tsx:349
 msgid "Lead"
@@ -8617,7 +8674,7 @@ msgid "Letter Spacing"
 msgstr "Buchstabenabstand"
 
 #: src/components/settings/LicenseSettings.tsx:58
-#: src/components/settings/SettingsSidebar.tsx:167
+#: src/components/settings/SettingsSidebar.tsx:173
 msgid "Licence"
 msgstr "Lizenz"
 
@@ -8878,6 +8935,15 @@ msgstr "Liste erfolgreich aktualisiert"
 #: src/components/timeline/ContactTimeline.tsx:413
 msgid "List:"
 msgstr "Liste:"
+
+#: src/components/settings/SenderDomainsSettings.tsx:114
+msgid "Listed"
+msgstr "Gelistet"
+
+#. placeholder {0}: dateOf(editing.blocklist_since)
+#: src/components/settings/SenderDomainsSettings.tsx:303
+msgid "Listed since {0}"
+msgstr "Gelistet seit {0}"
 
 #: src/components/analytics/NewContactsTable.tsx:73
 #: src/components/deliverability/SuppressedTable.tsx:260
@@ -9318,6 +9384,10 @@ msgstr "Microsoft 365 / Office 365"
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:366
 msgid "Middle"
 msgstr "Mitte"
+
+#: src/components/settings/SenderDomainsSettings.tsx:318
+msgid "migration"
+msgstr "Migration"
 
 #: src/components/blog/PostDrawer.tsx:887
 msgid "min"
@@ -10065,6 +10135,10 @@ msgstr "Keine veröffentlichten Beiträge"
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "Kein Empfänger erhält das Öffnungspixel oder getrackte Links; UTM-Parameter bleiben erhalten. Andernfalls gilt die Einwilligung jedes Kontakts."
 
+#: src/components/settings/SenderDomainsSettings.tsx:74
+msgid "No record yet: this domain sends as it always did"
+msgstr "Noch kein Eintrag: Diese Domäne sendet wie eh und je"
+
 #: src/pages/WebAnalyticsLivePage.tsx:170
 msgid "No referrers"
 msgstr "Keine Verweisquellen"
@@ -10213,6 +10287,10 @@ msgstr "Nicht alle Besucher kommen mit derselben Absicht. Diese Rate sollte mit 
 msgid "Not assigned"
 msgstr "Nicht zugewiesen"
 
+#: src/components/settings/SenderDomainsSettings.tsx:306
+msgid "Not checked yet"
+msgstr "Noch nicht geprüft"
+
 #: src/components/analytics/AnalyticsDashboard.tsx:165
 #: src/components/analytics/AnalyticsDashboard.tsx:189
 #: src/components/settings/Integrations.tsx:1650
@@ -10241,6 +10319,10 @@ msgstr "ist nicht gleich"
 #: src/components/messages/MessageHistoryTab.tsx:233
 #~ msgid "Not failed"
 #~ msgstr "Nicht fehlgeschlagen"
+
+#: src/components/settings/SenderDomainsSettings.tsx:75
+msgid "Not held"
+msgstr "Unbegrenzt"
 
 #: src/components/web_analytics/FilterBuilder.tsx:44
 msgid "not in"
@@ -10309,6 +10391,10 @@ msgstr "In den letzten 24 Stunden wurde nichts aufgezeichnet. Prüfen Sie, ob di
 #: src/components/license/LicenceGateNotice.tsx:67
 msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 msgstr "Es wird nichts aufgezeichnet und nichts verweigert: diese Seite, der Export und die Aufbewahrungseinstellung bleiben verfügbar, und Einträge, die aufgezeichnet wurden, während eine Lizenz Audit-Logs abdeckte, bleiben lesbar."
+
+#: src/components/settings/SenderDomainsSettings.tsx:126
+msgid "Nothing sends from it"
+msgstr "Nichts sendet über diese Domäne"
 
 #: src/components/deliverability/SuppressedTable.tsx:127
 msgid "Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state."
@@ -10425,6 +10511,13 @@ msgstr "von {tracked} erfasst"
 msgid "of the following conditions match:"
 msgstr "der folgenden Bedingungen zutreffen:"
 
+#: src/components/settings/SenderDomainsSettings.tsx:94
+#: src/components/settings/SenderDomainsSettings.tsx:106
+#: src/components/settings/SenderDomainsSettings.tsx:280
+#: src/components/settings/SenderDomainsSettings.tsx:293
+msgid "Off"
+msgstr "Aus"
+
 #: src/components/settings/SMTPBridgeSettings.tsx:11
 msgid "Off (plaintext)"
 msgstr "Aus (Klartext)"
@@ -10436,6 +10529,20 @@ msgstr "OIDC-Issuer-Basis-URL — die Discovery erfolgt unter <issuer>/.well-kno
 #: src/components/templates/ImportExportButton.tsx:491
 msgid "OK"
 msgstr "OK"
+
+#: src/components/settings/SenderDomainsSettings.tsx:106
+#: src/components/settings/SenderDomainsSettings.tsx:279
+#: src/components/settings/SenderDomainsSettings.tsx:292
+msgid "On"
+msgstr "An"
+
+#: src/components/settings/SenderDomainsSettings.tsx:274
+msgid "On, the cap grows only on a healthy day. Kept as it is when left empty."
+msgstr "An: Das Limit wächst nur an einem gesunden Tag. Bleibt unverändert, wenn das Feld leer bleibt."
+
+#: src/components/settings/SenderDomainsSettings.tsx:287
+msgid "On, the warm-up controller keeps the cap where it is. Kept as it is when left empty."
+msgstr "An: Der Warm-up-Regler hält das Limit, wo es ist. Bleibt unverändert, wenn das Feld leer bleibt."
 
 #: src/components/automations/nodes/TriggerNode.tsx:22
 msgid "Once"
@@ -10449,6 +10556,10 @@ msgstr "Einmal pro Kontakt"
 #: src/services/api/permissions.ts:916
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "Ein einziger Endpunkt, aber es ist der gesamte Assistent: /api/llm.chat streamt über die eigene Anbieter-Integration des Arbeitsbereichs und auf dessen Rechnung. Wenn eine Firecrawl-Integration konfiguriert ist, erlaubt diese Berechtigung dem Assistenten außerdem, die Scrape- und Such-Tools vom Server aus auszuführen — sie reicht also über Ihre Zugangsdaten bis ins offene Web."
+
+#: src/components/settings/SenderDomainsSettings.tsx:183
+msgid "One row per sending domain: the cap its sends are held to per day, its warm-up state, the blocklist verdicts of the domain checkers, and its last 24 hours. The blocklist verdicts and the provider's own view of a domain are written by the checks that read them, not from here."
+msgstr "Eine Zeile pro Absenderdomäne: das Tageslimit für ihre Sendungen, ihr Warm-up-Zustand, die Blacklist-Befunde der Domänenprüfer und ihre letzten 24 Stunden. Die Blacklist-Befunde und die eigene Sicht des Anbieters auf eine Domäne schreibt die Prüfung, die sie liest – nicht diese Seite."
 
 #: src/components/senders/SenderControl.tsx:230
 msgid "One sender"
@@ -12700,6 +12811,7 @@ msgstr "Sandbox-Modus"
 #: src/components/settings/Integrations.tsx:2998
 #: src/components/settings/Integrations.tsx:3045
 #: src/components/settings/Integrations.tsx:3081
+#: src/components/settings/SenderDomainsSettings.tsx:223
 #: src/components/settings/SendingRulesSettings.tsx:251
 #: src/components/settings/SystemSettingsDrawer.tsx:245
 #: src/components/settings/WebhooksSettings.tsx:253
@@ -13432,6 +13544,15 @@ msgstr "Absender"
 msgid "Sender {0}"
 msgstr "Absender {0}"
 
+#: src/components/settings/SenderDomainsSettings.tsx:171
+msgid "Sender domain updated"
+msgstr "Absenderdomäne aktualisiert"
+
+#: src/components/settings/SenderDomainsSettings.tsx:182
+#: src/components/settings/SettingsSidebar.tsx:91
+msgid "Sender domains"
+msgstr "Absenderdomänen"
+
 #: src/components/templates/CreateTemplateDrawer.tsx:1102
 #: src/components/templates/TemplateTranslationsTab.tsx:293
 msgid "Sender Name"
@@ -13464,7 +13585,7 @@ msgid "Sending has been paused. You can resume at any time."
 msgstr "Der Versand wurde pausiert. Sie können ihn jederzeit fortsetzen."
 
 #: src/components/settings/SendingRulesSettings.tsx:170
-#: src/components/settings/SettingsSidebar.tsx:85
+#: src/components/settings/SettingsSidebar.tsx:86
 msgid "Sending rules"
 msgstr "Versandregeln"
 
@@ -13513,6 +13634,10 @@ msgstr "gesendet"
 #: src/pages/TransactionalNotificationsPage.tsx:211
 msgid "Sent"
 msgstr "Gesendet"
+
+#: src/components/settings/SenderDomainsSettings.tsx:122
+msgid "Sent from"
+msgstr "Gesendet über"
 
 #. placeholder {0}: check.field
 #: src/components/settings/SendingRulesSettings.tsx:538
@@ -13756,7 +13881,7 @@ msgstr "Legt die Bildschirmbreite fest, unter der die E-Mail zum mobilen Layout 
 msgid "Setting up..."
 msgstr "Wird eingerichtet..."
 
-#: src/components/settings/SettingsSidebar.tsx:182
+#: src/components/settings/SettingsSidebar.tsx:188
 #: src/layouts/WorkspaceLayout.tsx:509
 msgid "Settings"
 msgstr "Einstellungen"
@@ -13950,7 +14075,7 @@ msgstr "Slug darf nur Kleinbuchstaben, Zahlen und Bindestriche enthalten"
 msgid "SMS"
 msgstr "SMS"
 
-#: src/components/settings/SettingsSidebar.tsx:143
+#: src/components/settings/SettingsSidebar.tsx:149
 #: src/components/settings/SMTPBridgeSettings.tsx:20
 #: src/components/settings/SystemSettingsDrawer.tsx:461
 msgid "SMTP Bridge"
@@ -14280,6 +14405,10 @@ msgstr "Status geändert"
 msgid "Status unknown"
 msgstr "Status unbekannt"
 
+#: src/components/settings/SenderDomainsSettings.tsx:92
+msgid "Stepped back"
+msgstr "Zurückgestuft"
+
 #: src/components/senders/SenderControl.tsx:100
 msgid "Sticky per player"
 msgstr "Fest pro Spieler"
@@ -14579,7 +14708,7 @@ msgstr "Aufgabenstatus"
 msgid "Task type:"
 msgstr "Aufgabentyp:"
 
-#: src/components/settings/SettingsSidebar.tsx:59
+#: src/components/settings/SettingsSidebar.tsx:60
 #: src/components/settings/WorkspaceMembers.tsx:437
 msgid "Team"
 msgstr "Team"
@@ -14944,6 +15073,14 @@ msgstr "Die Kampagne wird dort fortgesetzt, wo sie pausiert wurde."
 msgid "The broadcast will stop sending and can be resumed later."
 msgstr "Die Kampagne stoppt das Senden und kann später fortgesetzt werden."
 
+#: src/components/settings/SenderDomainsSettings.tsx:241
+msgid "The cap cannot be negative"
+msgstr "Das Limit darf nicht negativ sein"
+
+#: src/components/settings/SenderDomainsSettings.tsx:237
+msgid "The cap is required"
+msgstr "Das Limit ist erforderlich"
+
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
 msgstr "Der Vergleichszeitraum als zusätzliche Spalten"
@@ -15050,6 +15187,10 @@ msgstr "Der Marketing-E-Mail-Anbieter hat keinen Standard-Absender; wählen Sie 
 msgid "The marketing email provider has no sender to send the test from"
 msgstr "Der Marketing-E-Mail-Anbieter hat keinen Absender, von dem der Test gesendet werden kann"
 
+#: src/components/settings/SenderDomainsSettings.tsx:245
+msgid "The most emails this domain may send in any 24 hours, across every integration its senders sit on."
+msgstr "Die meisten E-Mails, die diese Domäne in beliebigen 24 Stunden senden darf, über alle Integrationen hinweg, auf denen ihre Absender liegen."
+
 #: src/components/settings/ZapierSettings.tsx:88
 #~ msgid "The name {prefix} is already taken on this Notifuse installation. Please pick another one."
 #~ msgstr "Der Name {prefix} ist in dieser Notifuse-Installation bereits vergeben. Bitte wählen Sie einen anderen."
@@ -15134,6 +15275,14 @@ msgstr "Die URL, an die die POST-Anfrage gesendet wird"
 #: src/components/integrations/SupabaseIntegration.tsx:208
 msgid "The user_metadata field in Supabase will be saved to this custom JSON field"
 msgstr "Das user_metadata-Feld in Supabase wird in diesem benutzerdefinierten JSON-Feld gespeichert"
+
+#: src/components/settings/SenderDomainsSettings.tsx:267
+msgid "The warm-up controller writes this each morning; set it by hand only to take a domain in or out of the ramp."
+msgstr "Der Warm-up-Regler schreibt dies jeden Morgen; nur von Hand setzen, um eine Domäne aus der Rampe zu nehmen oder hinein."
+
+#: src/components/settings/SenderDomainsSettings.tsx:256
+msgid "The warm-up day cannot be negative"
+msgstr "Der Warm-up-Tag darf nicht negativ sein"
 
 #: src/components/automations/config/WebhookConfigForm.tsx:36
 #: src/components/automations/utils/flowConverter.ts:585
@@ -16016,6 +16165,7 @@ msgstr "Bei bestimmten Feldänderungen auslösen"
 #~ msgid "Try adjusting your search or status filter"
 #~ msgstr "Versuchen Sie, Ihre Suche oder den Statusfilter anzupassen"
 
+#: src/components/settings/SenderDomainsSettings.tsx:194
 #: src/components/settings/SendingRulesSettings.tsx:191
 msgid "Try again"
 msgstr "Erneut versuchen"
@@ -16634,6 +16784,10 @@ msgstr "Variantenname"
 msgid "Variations"
 msgstr "Variationen"
 
+#: src/components/settings/SenderDomainsSettings.tsx:312
+msgid "Vendor info"
+msgstr "Anbieterinfos"
+
 #: src/pages/SignInPage.tsx:335
 msgid "Verify Code"
 msgstr "Code verifizieren"
@@ -16771,6 +16925,30 @@ msgstr "Wartezeit"
 msgid "Waiting for server restart..."
 msgstr "Warte auf Server-Neustart..."
 
+#: src/components/settings/SenderDomainsSettings.tsx:94
+msgid "Warm"
+msgstr "Aufgewärmt"
+
+#: src/components/settings/SenderDomainsSettings.tsx:80
+msgid "Warm-up"
+msgstr "Warm-up"
+
+#: src/components/settings/SenderDomainsSettings.tsx:251
+msgid "Warm-up day"
+msgstr "Warm-up-Tag"
+
+#: src/components/settings/SenderDomainsSettings.tsx:309
+msgid "Warm-up reason"
+msgstr "Warm-up-Grund"
+
+#: src/components/settings/SenderDomainsSettings.tsx:266
+msgid "Warm-up status"
+msgstr "Warm-up-Status"
+
+#: src/components/settings/SenderDomainsSettings.tsx:88
+msgid "Warming"
+msgstr "Am Aufwärmen"
+
 #: src/components/automations/UpsertAutomationDrawer.tsx:137
 msgid "Warning"
 msgstr "Warnung"
@@ -16784,7 +16962,7 @@ msgid "We'll automatically detect and use your website's favicon"
 msgstr "Wir erkennen automatisch das Favicon Ihrer Website und verwenden es"
 
 #: src/components/settings/PermissionsMatrix.tsx:143
-#: src/components/settings/SettingsSidebar.tsx:133
+#: src/components/settings/SettingsSidebar.tsx:139
 #: src/components/settings/WebAnalyticsSettings.tsx:232
 #: src/components/settings/WebAnalyticsSettings.tsx:242
 #: src/components/settings/WebAnalyticsSettings.tsx:291
@@ -16886,7 +17064,7 @@ msgstr "Webhook-URL"
 #: src/components/settings/Integrations.tsx:288
 #: src/components/settings/Integrations.tsx:296
 #: src/components/settings/Integrations.tsx:328
-#: src/components/settings/SettingsSidebar.tsx:107
+#: src/components/settings/SettingsSidebar.tsx:113
 #: src/components/settings/WebhooksSettings.tsx:207
 msgid "Webhooks"
 msgstr "Webhooks"
@@ -17040,6 +17218,10 @@ msgstr "Wenn Sie einen Block auswählen, erscheinen seine Einstellungen hier. Ä
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:497
 msgid "Which acquisition channels and campaigns brought the most sessions this period, and which ones grew or shrank?"
 msgstr "Welche Akquisekanäle und Kampagnen haben in diesem Zeitraum die meisten Sitzungen gebracht, und welche sind gewachsen oder geschrumpft?"
+
+#: src/components/settings/SenderDomainsSettings.tsx:260
+msgid "Which day of the ramp the domain is on. A field left empty is kept as it is."
+msgstr "Der Tag der Rampe, auf dem die Domäne steht. Ein leeres Feld bleibt unverändert."
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:502
 msgid "Which landing pages bring the most sessions, and which ones have the worst bounce rate or engagement?"

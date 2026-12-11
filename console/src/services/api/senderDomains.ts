@@ -1,0 +1,100 @@
+import { api } from './client'
+
+/**
+ * One sending domain's record and its read-only context, as `GET /api/senderDomains.list`
+ * answers it. The warm-up and blocklist fields are absent until the controllers that own
+ * them write the first value through the API.
+ */
+export interface SenderDomain {
+  domain: string
+  /** The most emails the domain may send per 24-hour sliding window. */
+  daily_cap: number
+  warmup_day?: number
+  /** One of warming, held, stepped_back, warm, off; absent when the domain was never added. */
+  warmup_status?: string
+  warmup_gates_enabled?: boolean
+  warmup_hold?: boolean
+  warmup_start_date?: string
+  /** Why the last warm-up decision was what it was. */
+  last_reason?: string
+  /** The domain checkers' verdict: listed or clear; absent before the first check. */
+  blocklist_status?: string
+  blocklist_since?: string
+  blocklist_checked_at?: string
+  /** What the provider's own API says about the domain. Read-only everywhere. */
+  vendor_info?: unknown
+  updated_at: string
+  /** The user or API key that wrote the record last. */
+  updated_by: string
+}
+
+/** One place a domain is sent from: the integration and the senders of it on the domain. */
+export interface SenderDomainUse {
+  integration_id: string
+  integration_name: string
+  sender_addresses: string[]
+}
+
+/** The domain's sends of the day behind now, read from message history. */
+export interface SenderDomainStats {
+  sent: number
+  delivered: number
+  deferred: number
+  bounced: number
+}
+
+export interface SenderDomainView {
+  domain: string
+  daily_cap: number
+  warmup_day?: number
+  warmup_status?: string
+  warmup_gates_enabled?: boolean
+  warmup_hold?: boolean
+  warmup_start_date?: string
+  last_reason?: string
+  blocklist_status?: string
+  blocklist_since?: string
+  blocklist_checked_at?: string
+  vendor_info?: unknown
+  updated_at: string
+  updated_by: string
+  /** False when no sender_domains row holds the domain: it sends as it always did. */
+  has_record: boolean
+  integrations: SenderDomainUse[]
+  last_24h: SenderDomainStats
+}
+
+export interface ListSenderDomainsResponse {
+  sender_domains: SenderDomainView[]
+}
+
+/**
+ * The fields a write may name; every one is optional and an absent one is kept. The
+ * blocklist fields and vendor_info are not here on purpose: the server refuses them to
+ * everything but an API key, and the console never sends them.
+ */
+export interface UpdateSenderDomainRequest {
+  workspace_id: string
+  domain: string
+  daily_cap?: number
+  warmup_day?: number
+  warmup_status?: string
+  warmup_gates_enabled?: boolean
+  warmup_hold?: boolean
+  warmup_start_date?: string
+  last_reason?: string
+}
+
+export interface UpdateSenderDomainResponse {
+  sender_domain: SenderDomain
+}
+
+export const senderDomainService = {
+  list: (workspaceId: string) =>
+    api.get<ListSenderDomainsResponse>(
+      `/api/senderDomains.list?workspace_id=${encodeURIComponent(workspaceId)}`
+    ),
+
+  update: (data: UpdateSenderDomainRequest) =>
+    api.post<UpdateSenderDomainResponse>('/api/senderDomains.update', data)
+}
