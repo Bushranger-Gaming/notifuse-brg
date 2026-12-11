@@ -88,6 +88,13 @@ interface SavedProgress {
   countsComplete?: boolean
 }
 
+// The control of one run of the upload loop. The loop runs for many renders, so what stops it
+// cannot be React state read from the render it started in (that stays what it was when the run
+// began): it is this object, which Cancel flips and the loop reads before and after every batch.
+interface RunControl {
+  cancelled: boolean
+}
+
 // What a save writes when the caller has fresher values than the render it was built in.
 interface ProgressSnapshot {
   currentRow: number
@@ -213,6 +220,11 @@ export function ContactsCsvUploadDrawer({
   const [resumeGap, setResumeGap] = useState<ResumeGap | null>(null)
   // What this page session holds of the batches processed so far, to carry on from after a stop.
   const processedRef = useRef<ProcessedPoint | null>(null)
+  // The run of the upload loop that is still in flight, if any. After a Cancel it is still there
+  // until its last batch has been answered and counted, and a new start has to wait for that:
+  // started earlier it would send that batch's rows again from a row that is not yet updated.
+  const activeRunRef = useRef<RunControl | null>(null)
+  const [stopping, setStopping] = useState<boolean>(false)
   const [errorDetails, setErrorDetails] = useState<ImportErrorDetail[]>([])
   const progressSaveInterval = useRef<number | null>(null)
   const uploadRef = useRef<{
@@ -239,14 +251,23 @@ export function ContactsCsvUploadDrawer({
     if (!fileName || !csvData) return
 
     try {
-      const now: ProgressSnapshot = snapshot ?? {
-        currentRow,
-        currentBatch,
-        successCount,
-        failureCount,
-        rejectedCount,
-        gap: resumeGap
-      }
+      // With no snapshot the progress is what the page session holds of the rows processed (the
+      // live ref, written after every batch), never the state this function closed over: Cancel,
+      // Pause and the close of the drawer call it from renders that may be older than the batch
+      // in flight.
+      const live = processedRef.current
+      const now: ProgressSnapshot =
+        snapshot ??
+        (live && live.fileName === fileName
+          ? {
+              currentRow: live.upToRow,
+              currentBatch: Math.max(1, Math.ceil(live.upToRow / BATCH_SIZE)),
+              successCount: live.counts.imported,
+              failureCount: live.counts.failed,
+              rejectedCount: live.counts.rejected,
+              gap: live.gap
+            }
+          : { currentRow, currentBatch, successCount, failureCount, rejectedCount, gap: resumeGap })
       const progressData: SavedProgress = {
         fileName,
         currentRow: now.currentRow,
@@ -546,6 +567,8 @@ export function ContactsCsvUploadDrawer({
   }, [csvData])
 
   const startUpload = async () => {
+    // A run cancelled a moment ago may still be counting its last batch.
+    if (activeRunRef.current) return
     try {
       // Validate email mapping is set
       if (!mappings.email) {
@@ -573,6 +596,14 @@ export function ContactsCsvUploadDrawer({
       if (!validMappings.email) {
         message.error(t`Email mapping is missing or invalid`)
         return
+      }
+
+      const run: RunControl = { cancelled: false }
+      activeRunRef.current = run
+      // The run is over: nothing of it is in flight any more, and a new start may begin.
+      const endRun = () => {
+        if (activeRunRef.current === run) activeRunRef.current = null
+        setStopping(false)
       }
 
       setUploading(true)
@@ -628,9 +659,10 @@ export function ContactsCsvUploadDrawer({
       }
 
       const processNextBatch = async () => {
-        if (processingCancelled) {
+        if (run.cancelled) {
           uploadRef.current.isPaused = false
           setUploading(false)
+          endRun()
           return
         }
 
@@ -643,6 +675,7 @@ export function ContactsCsvUploadDrawer({
           setUploading(false)
           stopProgressSaveInterval()
           clearSavedProgress(fileName) // Clear progress when reaching the end
+          endRun()
 
           // Call onSuccess callback if provided
           if (onSuccess) {
@@ -712,13 +745,14 @@ export function ContactsCsvUploadDrawer({
         })
 
         // Check if paused before processing
-        while (uploadRef.current.isPaused && !processingCancelled) {
+        while (uploadRef.current.isPaused && !run.cancelled) {
           await new Promise((resolve) => setTimeout(resolve, 100))
         }
 
-        if (processingCancelled) {
+        if (run.cancelled) {
           uploadRef.current.isPaused = false
           setUploading(false)
+          endRun()
           return
         }
 
@@ -830,7 +864,17 @@ export function ContactsCsvUploadDrawer({
           gap: carried.gap
         })
 
-        if (rowIndex < totalRows && !processingCancelled) {
+        if (run.cancelled) {
+          // Cancelled while this batch was in flight: it has been answered and counted, and the
+          // progress just saved is the row and counts after it. Nothing else is started, and the
+          // upload is not complete.
+          setUploading(false)
+          stopProgressSaveInterval()
+          endRun()
+          return
+        }
+
+        if (rowIndex < totalRows) {
           batch++
           // Use a try/catch here to prevent unhandled errors during batch processing
           try {
@@ -842,6 +886,7 @@ export function ContactsCsvUploadDrawer({
             )
             setUploading(false)
             stopProgressSaveInterval()
+            endRun()
           }
         } else {
           // Upload is complete
@@ -849,6 +894,7 @@ export function ContactsCsvUploadDrawer({
           setUploading(false)
           stopProgressSaveInterval()
           clearSavedProgress(fileName) // Clear progress as it's now complete
+          endRun()
 
           // Call onSuccess callback if provided
           if (onSuccess) {
@@ -861,9 +907,11 @@ export function ContactsCsvUploadDrawer({
 
       // Setup abort and resume controls
       uploadRef.current = {
+        // Cancel saves the progress itself (cancelUpload, from the live ref) before it gets here:
+        // saving again from this closure would write the row and counts of the start of the run.
         abort: () => {
+          run.cancelled = true
           setProcessingCancelled(true)
-          saveProgress() // Save progress on abort
         },
         resume: () => {
           uploadRef.current.isPaused = false
@@ -881,11 +929,14 @@ export function ContactsCsvUploadDrawer({
         )
         setUploading(false)
         stopProgressSaveInterval()
+        endRun()
       }
     } catch (error) {
       console.error('CSV upload failed:', error)
       stopProgressSaveInterval()
       setUploading(false)
+      activeRunRef.current = null
+      setStopping(false)
       setUploadError(t`Upload failed: ${error instanceof Error ? error.message : 'Unknown error'}`)
       message.error(t`Upload failed. Please try again.`)
     }
@@ -902,9 +953,11 @@ export function ContactsCsvUploadDrawer({
   }
 
   const cancelUpload = () => {
-    saveProgress() // Save progress before cancelling
+    saveProgress() // Save progress before cancelling: the row and counts of the last answered batch
     uploadRef.current.abort()
     setUploading(false)
+    // A batch may still be in flight: it is counted when it answers, and a new start waits for that.
+    setStopping(activeRunRef.current !== null)
     stopProgressSaveInterval()
   }
 
@@ -958,7 +1011,7 @@ export function ContactsCsvUploadDrawer({
       extra={
         <Space>
           {!uploading && !uploadComplete && csvData && (
-            <Button type="primary" onClick={startUpload}>
+            <Button type="primary" onClick={startUpload} disabled={stopping}>
               {currentRow > 0 ? t`Resume Upload` : t`Start Upload`}
             </Button>
           )}

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from 'antd'
 import { ContactsCsvUploadDrawer } from './ContactsCsvUploadDrawer'
@@ -149,5 +149,151 @@ describe('ContactsCsvUploadDrawer: resuming an import', () => {
     await user.click(screen.getByRole('button', { name: /Download failed emails/ }))
     const rows = downloadFailedEmails.mock.calls[0][0] as { row: number }[]
     expect(rows.map((r) => r.row)).toEqual([2, 3, 102, 103, 202, 203])
+  })
+})
+
+// Cancel stops the run, saves the row and counts reached (not the ones of the render the upload
+// started in), and a resume from that never sends a row twice or loses a total. These go through
+// the real drawer: the upload loop, Cancel, the saved progress, a remount (the page reloaded) and
+// the resume from what was saved.
+describe('ContactsCsvUploadDrawer: cancel, reload and resume', () => {
+  // The batches the server was sent, as the addresses of each, in order.
+  let sent: string[][]
+  // The answers held back: batch n is answered when release(n) is called.
+  let held: Map<number, () => void>
+  let holdBatches: number[]
+
+  const savedProgress = () => {
+    const raw = localStorage.getItem(KEY)
+    return raw ? JSON.parse(raw) : null
+  }
+
+  beforeEach(() => {
+    sent = []
+    held = new Map()
+    holdBatches = []
+    batchImport.mockImplementation((request: { contacts: { email?: string }[] }) => {
+      sent.push(request.contacts.map((c) => String(c.email)))
+      const n = sent.length
+      const answer = answerBatch(request)
+      if (!holdBatches.includes(n)) return answer
+      return new Promise((resolve) => held.set(n, () => void answer.then(resolve)))
+    })
+  })
+
+  async function startAndCancelDuringBatchTwo() {
+    holdBatches = [2]
+    const user = userEvent.setup()
+    const view = render(
+      <App>
+        <ContactsCsvUploadDrawer workspaceId="ws1" isVisible onClose={vi.fn()} />
+      </App>
+    )
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, csvFile())
+    await user.click(await screen.findByRole('button', { name: 'Start Upload' }))
+    // Batch 1 is answered and counted; batch 2 is in flight when Cancel is clicked.
+    await waitFor(() => expect(sent).toHaveLength(2))
+    await user.click(screen.getByRole('button', { name: /Cancel/ }))
+    return { user, view }
+  }
+
+  async function remountAndResume() {
+    const user = userEvent.setup()
+    render(
+      <App>
+        <ContactsCsvUploadDrawer workspaceId="ws1" isVisible onClose={vi.fn()} />
+      </App>
+    )
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, csvFile())
+    await user.click(await screen.findByRole('button', { name: 'Resume' }))
+    await user.click(await screen.findByRole('button', { name: 'Resume Upload' }))
+    await screen.findByText('Upload Complete', {}, { timeout: 10000 })
+    return user
+  }
+
+  it('saves the row and counts reached when Cancel is clicked, not those of the start of the run', async () => {
+    await startAndCancelDuringBatchTwo()
+
+    // Batch 1 (rows 1 to 100) was answered: 98 imported, 2 rejected. Batch 2 is still in flight.
+    expect(savedProgress()).toMatchObject({
+      currentRow: 100,
+      successCount: 98,
+      failureCount: 0,
+      rejectedCount: 2,
+      countsComplete: true
+    })
+  })
+
+  it('stops the run: no batch is sent after Cancel, and the upload is not complete', async () => {
+    await startAndCancelDuringBatchTwo()
+
+    held.get(2)!()
+    // The batch in flight is answered and counted, and the progress is saved after it.
+    await waitFor(() => expect(savedProgress()?.currentRow).toBe(200))
+    expect(savedProgress()).toMatchObject({ successCount: 196, rejectedCount: 4 })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(sent).toHaveLength(2) // the third batch was never started
+    expect(screen.queryByText('Upload Complete')).not.toBeInTheDocument()
+    expect(savedProgress()).not.toBeNull() // and the progress was not cleared as if it had finished
+  })
+
+  it('a resume after a reload sends no row twice and loses no total', async () => {
+    const { view } = await startAndCancelDuringBatchTwo()
+    held.get(2)!()
+    await waitFor(() => expect(savedProgress()?.currentRow).toBe(200))
+    view.unmount() // the page is reloaded: nothing of the first session is kept but the saved progress
+
+    await remountAndResume()
+
+    // Every row of the file was sent exactly once, in three batches.
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 50])
+    const all = sent.flat()
+    expect(all).toHaveLength(250)
+    expect(new Set(all).size).toBe(250)
+    expect(sent[2][0]).toBe('player201@example.com')
+    // Nothing of the first session is lost from the totals: 98 + 98 + 48 imported, 2 + 2 + 2 rejected.
+    expect(screen.getByText('244 imported, 6 rejected')).toBeInTheDocument()
+    // The addresses of the first session are not kept, and the screen says so.
+    expect(screen.getByText(/cover only the rows processed from row 202 of the uploaded file on/)).toBeInTheDocument()
+    expect(screen.getByText(/Rows rejected before that: 4\./)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Download failed emails/ }))
+    expect((downloadFailedEmails.mock.calls[0][0] as { row: number }[]).map((r) => r.row)).toEqual([202, 203])
+  })
+
+  it('a reload before the batch in flight was answered sends that batch again, and counts it once', async () => {
+    const { view } = await startAndCancelDuringBatchTwo()
+    // The page goes before batch 2 is answered: it is not in the saved progress, and is never counted by the first session.
+    expect(savedProgress()).toMatchObject({ currentRow: 100, successCount: 98, rejectedCount: 2 })
+    view.unmount()
+
+    await remountAndResume()
+
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 100, 50]) // batch 2 was sent twice...
+    expect(sent[2][0]).toBe('player101@example.com')
+    // ...and its rows were imported and rejected once in the totals: 98 + 98 + 48 and 2 + 2 + 2.
+    expect(screen.getByText('244 imported, 6 rejected')).toBeInTheDocument()
+    expect(screen.getByText(/Rows rejected before that: 2\./)).toBeInTheDocument()
+  })
+
+  it('in the same session, a new start waits for the cancelled batch, then carries on with every total and rejected row', async () => {
+    const { user } = await startAndCancelDuringBatchTwo()
+
+    // While batch 2 is in flight a new start would send its rows again from a row not yet updated.
+    expect(screen.getByRole('button', { name: 'Resume Upload' })).toBeDisabled()
+    held.get(2)!()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume Upload' })).toBeEnabled())
+    expect(sent).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: 'Resume Upload' }))
+    await screen.findByText('Upload Complete', {}, { timeout: 10000 })
+
+    expect(sent.map((batch) => batch.length)).toEqual([100, 100, 50])
+    expect(new Set(sent.flat()).size).toBe(250)
+    expect(screen.getByText('244 imported, 6 rejected')).toBeInTheDocument()
+    // This page session processed every row itself: no notice, and the file lists all six.
+    expect(screen.queryByText('This upload was resumed')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Download failed emails/ }))
+    expect((downloadFailedEmails.mock.calls[0][0] as { row: number }[]).map((r) => r.row)).toEqual([2, 3, 102, 103, 202, 203])
   })
 })
