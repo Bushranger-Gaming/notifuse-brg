@@ -882,6 +882,11 @@ func (h *WorkspaceHandler) handleCreateIntegration(w http.ResponseWriter, r *htt
 		if writeStaleCredential(w, err) {
 			return
 		}
+		var invalid domain.ValidationError
+		if errors.As(err, &invalid) {
+			WriteJSONError(w, invalid.Message, http.StatusBadRequest)
+			return
+		}
 
 		WriteJSONError(w, "Failed to create integration", http.StatusInternalServerError)
 		return
