@@ -656,3 +656,30 @@ func TestInitializeWorkspaceDatabaseContext(t *testing.T) {
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 }
+
+// A fresh workspace gets the address check schema the v51 migration installs on upgraded ones,
+// byte for byte and once, after the tables it alters and indexes (contacts, email_queue), so both
+// populations serve the import check, the send-path lookup and the flow delay's queue lookup the
+// same way (TestV51Migration_RunsTheSharedDefinitions pins the migration side).
+func TestInitializeWorkspaceDatabase_EmailCheckSchema(t *testing.T) {
+	rec := recordWorkspaceSchema(t)
+
+	contacts := rec.indexOfStatementContaining(t, "CREATE TABLE IF NOT EXISTS contacts")
+	emailQueue := rec.indexOfStatementContaining(t, "CREATE TABLE IF NOT EXISTS email_queue")
+	for _, want := range schema.EmailCheckTableDefinitions() {
+		count := 0
+		at := -1
+		for i, stmt := range rec.issued {
+			if stmt == want {
+				count++
+				at = i
+			}
+		}
+		assert.Equal(t, 1, count, "issued once, from the shared definitions: %s", want)
+		assert.Greater(t, at, contacts, "after contacts: %s", want)
+		assert.Greater(t, at, emailQueue, "after email_queue: %s", want)
+	}
+	assert.Contains(t,
+		rec.statementContaining(t, "idx_email_queue_automation_contact"),
+		"ON email_queue (source_id, contact_email) WHERE source_type = 'automation'")
+}

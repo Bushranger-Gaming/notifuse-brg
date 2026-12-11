@@ -187,7 +187,13 @@ func (h *ContactListHandler) handleSuppress(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	result, err := h.service.SuppressEmails(r.Context(), workspaceID, emails, status)
+	meta, err := req.Meta()
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.service.SuppressEmails(r.Context(), workspaceID, emails, status, meta...)
 	if err != nil {
 		if writeServiceError(w, err, "You do not have access to this workspace") {
 			return

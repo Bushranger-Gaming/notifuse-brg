@@ -544,3 +544,36 @@ func TestLoadWithOptions_LicenseKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "", cfg.LicenseKey, "unset means no key, not a stale one")
 }
+
+// The address check's DNS rules are on unless an operator turns them off, and a Config built by
+// hand (as the integration harness does) has them off, so a harness makes no network lookups.
+func TestAddressCheckConfig(t *testing.T) {
+	setRequired := func(t *testing.T) {
+		t.Setenv("SECRET_KEY", "test-secret-key-long-enough-to-sign")
+		t.Setenv("DB_PASSWORD", "testpass")
+		t.Setenv("ADDRESS_CHECK_DNS", "")
+	}
+
+	t.Run("on by default", func(t *testing.T) {
+		setRequired(t)
+
+		cfg, err := LoadWithOptions(LoadOptions{})
+		require.NoError(t, err)
+
+		assert.True(t, cfg.AddressCheck.DNS)
+	})
+
+	t.Run("an operator turns it off", func(t *testing.T) {
+		setRequired(t)
+		t.Setenv("ADDRESS_CHECK_DNS", "false")
+
+		cfg, err := LoadWithOptions(LoadOptions{})
+		require.NoError(t, err)
+
+		assert.False(t, cfg.AddressCheck.DNS)
+	})
+
+	t.Run("a hand-built config has it off", func(t *testing.T) {
+		assert.False(t, (&Config{}).AddressCheck.DNS)
+	})
+}

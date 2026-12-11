@@ -26,6 +26,18 @@ export interface ListContactsRequest {
   export?: boolean
 }
 
+export type EmailCheckStatus = 'valid' | 'risky' | 'invalid' | 'unchecked'
+
+// A row an import left out because of its address. row is the 1-based position of the row in
+// the request's contacts array.
+export interface RejectedContact {
+  row: number
+  email: string
+  reason_code: string
+  reason: string
+  suggestion: string
+}
+
 export type TrackingConsent = 'granted' | 'denied'
 export type TrackingConsentFilter = TrackingConsent | 'unknown'
 
@@ -106,6 +118,14 @@ export interface Contact {
   tracking_consent_updated_at?: string
   tracking_consent_source?: string
 
+  // The result of the last check of this email address. Set by the server (the import check and
+  // the background validator); never sent by a client. Contacts from before the check are
+  // 'unchecked'.
+  email_check_status?: EmailCheckStatus
+  email_check_reason?: string
+  email_check_source?: string
+  email_check_at?: string
+
   created_at: string
   updated_at: string
 
@@ -133,18 +153,36 @@ export interface ListContactsResponse {
 export enum UpsertContactOperationAction {
   Create = 'create',
   Update = 'update',
-  Error = 'error'
+  Error = 'error',
+  Rejected = 'rejected'
 }
 
 export interface UpsertContactOperation {
   action: UpsertContactOperationAction
   email?: string
   error?: string
+  rejected?: RejectedContact[]
 }
 
 export interface BatchImportContactsResponse {
   operations: UpsertContactOperation[]
+  // Rows left out because of their address, in request order. Absent from a server that
+  // predates the address check.
+  rejected?: RejectedContact[]
   error?: string
+}
+
+export interface LiftEmailSuppressionResponse {
+  success: boolean
+  lift: {
+    id: string
+    email: string
+    prior_cause: string
+    prior_source: string
+    reason: string
+    lifted_by: string
+    lifted_at: string
+  }
 }
 
 export interface DeleteContactResponse {
@@ -192,10 +230,14 @@ export const contactsApi = {
   upsert: async (params: {
     workspace_id: string
     contact: Partial<Contact>
+    // 'mark_only' for an edit of a contact that already exists: the address is checked and
+    // marked, never refused, so a typo in a stored address cannot lock out an unrelated edit.
+    email_check?: 'mark_only'
   }): Promise<UpsertContactOperation> => {
     return api.post('/api/contacts.upsert', {
       workspace_id: params.workspace_id,
-      contact: params.contact
+      contact: params.contact,
+      ...(params.email_check ? { email_check: params.email_check } : {})
     })
   },
 
@@ -225,5 +267,16 @@ export const contactsApi = {
     const searchParams = new URLSearchParams()
     searchParams.append('workspace_id', params.workspace_id)
     return api.get<GetTotalContactsResponse>(`/api/contacts.count?${searchParams.toString()}`)
+  }
+}
+
+export const emailSuppressionsApi = {
+  // Lifts the address's suppression (a hard bounce or a complaint). The reason is audited.
+  lift: async (params: {
+    workspace_id: string
+    email: string
+    reason: string
+  }): Promise<LiftEmailSuppressionResponse> => {
+    return api.post('/api/emailSuppressions.lift', params)
   }
 }

@@ -56,6 +56,8 @@ func (qb *QueryBuilder) initializeContactFields() {
 	}
 	// Tracking consent: granted, denied, or not set (unknown).
 	stringFields = append(stringFields, "tracking_opens_consent", "tracking_clicks_consent", "tracking_consent_source")
+	// The result of the address check: valid, risky, invalid or unchecked, and why.
+	stringFields = append(stringFields, "email_check_status", "email_check_reason", "email_check_source")
 	for _, field := range stringFields {
 		qb.allowedFields[field] = fieldConfig{
 			dbColumn:  field,
@@ -77,7 +79,7 @@ func (qb *QueryBuilder) initializeContactFields() {
 
 	// Time fields
 	timeFields := []string{
-		"created_at", "updated_at", "tracking_consent_updated_at",
+		"created_at", "updated_at", "tracking_consent_updated_at", "email_check_at",
 	}
 	for i := 1; i <= domain.CustomDatetimeSlotCount; i++ {
 		timeFields = append(timeFields, fmt.Sprintf("custom_datetime_%d", i))

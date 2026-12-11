@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/viper"
 )
 
-const VERSION = "50.0"
+const VERSION = "51.0"
 
 type Config struct {
 	Server     ServerConfig
@@ -38,6 +38,7 @@ type Config struct {
 	TaskScheduler       TaskSchedulerConfig
 	AutomationScheduler AutomationSchedulerConfig
 	EmailQueue          EmailQueueConfig
+	AddressCheck        AddressCheckConfig
 	Plan                PlanLimitsConfig
 	Telemetry           bool
 	CheckForUpdates     bool
@@ -286,6 +287,17 @@ type AutomationSchedulerConfig struct {
 type EmailQueueConfig struct {
 	Concurrency     int // EMAIL_QUEUE_CONCURRENCY (default: 10)
 	SMTPConcurrency int // EMAIL_QUEUE_SMTP_CONCURRENCY (default: 1)
+}
+
+// AddressCheckConfig tunes the address check that contacts.import, contacts.upsert and
+// lists.subscribe run on every address (pkg/addresscheck).
+type AddressCheckConfig struct {
+	// DNS turns on the check's DNS rules: a domain that does not exist, has no mail server or
+	// publishes a null MX is invalid, and an unanswered lookup is risky. ADDRESS_CHECK_DNS
+	// (default: true). Turn it off on a host that cannot reach a resolver; the other rules
+	// (syntax, suppression, typo, disposable, role) still run. The zero value is off, so a
+	// config built by hand, as the test harness does, makes no network lookups.
+	DNS bool
 }
 
 // PlanLimitsConfig holds the quotas of the subscribed plan. Notifuse Cloud sets
@@ -670,6 +682,9 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 	// Email queue defaults
 	v.SetDefault("EMAIL_QUEUE_CONCURRENCY", 10)
 	v.SetDefault("EMAIL_QUEUE_SMTP_CONCURRENCY", 1)
+
+	// Address check: the DNS rules are on unless an operator turns them off.
+	v.SetDefault("ADDRESS_CHECK_DNS", true)
 
 	// Plan limit defaults: 0 = unlimited, so a self-hosted install that sets none
 	// of them is unaffected. Unlike SMTP_BRIDGE_ENABLED/OIDC_*, these have no
@@ -1157,7 +1172,10 @@ func LoadWithOptions(opts LoadOptions) (*Config, error) {
 			BatchSize: v.GetInt("AUTOMATION_SCHEDULER_BATCH_SIZE"),
 		},
 		EmailQueue: emailQueueConfig,
-		Plan:       planConfig,
+		AddressCheck: AddressCheckConfig{
+			DNS: v.GetBool("ADDRESS_CHECK_DNS"),
+		},
+		Plan: planConfig,
 
 		RootEmail:        rootEmail,
 		Environment:      v.GetString("ENVIRONMENT"),

@@ -168,6 +168,11 @@ type EmailQueueWorker struct {
 	// via SetContactRepo the same way. Without it a workspace that switched the rules on
 	// fails closed: its rows are released for retry rather than sent unchecked.
 	contactRepo domain.ContactRepository
+	// suppressionRepo is optional; when set, the worker looks the recipient up in
+	// email_suppressions (one primary-key read) right before the provider send and does not send
+	// to an address that bounced or complained. Injected via SetEmailSuppressionRepo; the app
+	// always wires it.
+	suppressionRepo domain.EmailSuppressionRepository
 	rateLimiter     *IntegrationRateLimiter
 	destThrottle    *DestinationThrottle
 	circuitBreaker  *IntegrationCircuitBreaker
@@ -821,6 +826,12 @@ func (w *EmailQueueWorker) SetContactRepo(repo domain.ContactRepository) {
 	w.contactRepo = repo
 }
 
+// SetEmailSuppressionRepo injects the repository the worker reads email_suppressions through.
+// Optional; when unset (a test harness) the lookup is skipped.
+func (w *EmailQueueWorker) SetEmailSuppressionRepo(repo domain.EmailSuppressionRepository) {
+	w.suppressionRepo = repo
+}
+
 // processEntry claims and sends one row whose token is due. A probe row carries the
 // ticket its lane was granted; any other row asks the breaker now, since the circuit
 // may have opened while it waited for its token. generation is the one its token was
@@ -1000,6 +1011,14 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// row without reading the contact: moving it earlier would re-open the window the
 	// check exists to close. It fails closed: a contact that cannot be read is not sent.
 	if !w.checkSendTimeEligibility(workspace, integration, entry) {
+		return nil
+	}
+
+	// A hard-bounced or complained address is not mailed, whichever contact or flow queued
+	// the row: email_suppressions is keyed by the address, so a contact re-created after its
+	// deletion is still blocked. The same last-moment position as the eligibility check, for
+	// the same reason: the row can have waited hours behind rate limits since it was queued.
+	if !w.checkNotSuppressed(workspace, integration, entry) {
 		return nil
 	}
 
@@ -1264,6 +1283,38 @@ func (w *EmailQueueWorker) checkSendTimeEligibility(workspace *domain.Workspace,
 	return true
 }
 
+// checkNotSuppressed looks the recipient up in email_suppressions, one primary-key read with no
+// scan and no join, right before the provider send, and reports whether the email may go out.
+// A suppressed address is settled the way a rule-blocked one is: skipped, with the reason on
+// its message_history row, never retried and never counted against the provider. The lookup
+// fails closed: an address whose suppression cannot be read is not sent, but a read that merely
+// failed is retried with its attempt returned, because the database being down for a minute
+// must not spend the row's attempts. The retry is backed off (the queue's own retry delay), so a
+// database that is down is not asked again by every round of every worker for the same row.
+func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry) bool {
+	if w.suppressionRepo == nil {
+		return true
+	}
+	suppression, err := w.suppressionRepo.Get(w.sendCtx, workspace.ID, entry.ContactEmail)
+	if err != nil {
+		if errors.Is(err, domain.ErrEmailSuppressionNotFound) {
+			return true
+		}
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":     entry.ID,
+			"workspace_id": workspace.ID,
+			"error":        err.Error(),
+		}).Warn("Reading the email suppression failed; the email will be retried")
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: reading the email suppression failed: "+err.Error(),
+			// The delay a failed send of this attempt gets: the row's attempts, this claim's included.
+			domain.CalculateNextRetryTime(entry.Attempts+1))
+		return false
+	}
+	w.settleNotEligible(workspace, entry, fmt.Sprintf("skipped: address suppressed (%s)", suppression.Cause))
+	return false
+}
+
 // settleNotEligible settles a queued email the send-time eligibility check refused: the
 // message_history row records why it was not sent, and the queue row is removed the way the
 // stop-on-reply guard removes one — never retried, never counted against the provider, the
@@ -1271,10 +1322,11 @@ func (w *EmailQueueWorker) checkSendTimeEligibility(workspace *domain.Workspace,
 // this the same way it is by any other not-sent email: the email node completed when the
 // row was enqueued, so nothing here owes the journey another step.
 func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry *domain.EmailQueueEntry, reason string) {
+	// The queue row and the message id name the email; the address is player data and is not
+	// logged (the reason, which says why, carries none either).
 	w.logger.WithFields(map[string]interface{}{
 		"entry_id":     entry.ID,
 		"message_id":   entry.MessageID,
-		"recipient":    entry.ContactEmail,
 		"source_type":  entry.SourceType,
 		"workspace_id": workspace.ID,
 		"reason":       reason,
@@ -1295,14 +1347,27 @@ func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry 
 // returned, while it is still the claim of integrationID. A row someone else has moved or
 // claimed since is left alone by the update itself.
 func (w *EmailQueueWorker) releaseClaim(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string) {
-	if err := w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason); err != nil {
-		// The row stays processing and is reclaimed after two minutes, as a send cut by a crash is
-		w.logger.WithFields(map[string]interface{}{
-			"entry_id":       entry.ID,
-			"integration_id": integrationID,
-			"error":          err.Error(),
-		}).Error("Failed to release a claimed email that was not sent")
+	w.logReleaseFailure(integrationID, entry,
+		w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason))
+}
+
+// releaseClaimUntil is releaseClaim for a row that should wait before it is read again: it is
+// due at retryAt, not at once.
+func (w *EmailQueueWorker) releaseClaimUntil(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string, retryAt time.Time) {
+	w.logReleaseFailure(integrationID, entry,
+		w.queueRepo.ReleaseClaimUntil(w.writeCtx, workspaceID, entry.ID, integrationID, reason, retryAt))
+}
+
+func (w *EmailQueueWorker) logReleaseFailure(integrationID string, entry *domain.EmailQueueEntry, err error) {
+	if err == nil {
+		return
 	}
+	// The row stays processing and is reclaimed after two minutes, as a send cut by a crash is
+	w.logger.WithFields(map[string]interface{}{
+		"entry_id":       entry.ID,
+		"integration_id": integrationID,
+		"error":          err.Error(),
+	}).Error("Failed to release a claimed email that was not sent")
 }
 
 // onceAnHour reports whether key was not seen in the last hour, and records that it is seen

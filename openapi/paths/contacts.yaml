@@ -240,6 +240,13 @@
       To change a contact's email address: upsert a contact with the new email and the full profile, re-create its list subscriptions (preserving unsubscribed/bounced/complained statuses — do not reset opt-outs), then delete the contact with the old email using `contacts.delete`. Message history and segment memberships are keyed to the email address and are not transferred.
 
       Returns information about whether the contact was created or updated.
+
+      **Address check.** The email address is checked before anything is stored. An address the check calls invalid
+      (a typo of a popular domain, a disposable domain, a domain that cannot receive mail, or an address that
+      bounced or complained before) is not stored: the answer is HTTP 200 with `action` set to `rejected` and the
+      reason in `rejected`. A risky address (a role address such as `info@`, or a mailbox nobody has confirmed) is
+      stored, with its result in the contact's `email_check_*` fields. Send `email_check: "mark_only"` to store an
+      invalid address too, marked `invalid`.
     operationId: upsertContact
     security:
       - BearerAuth: []
@@ -424,7 +431,10 @@
 /api/contacts.import:
   post:
     summary: Batch import contacts
-    description: Creates or updates multiple contacts in a single batch operation. This is significantly more efficient than individual upsert operations. Optionally subscribes all contacts to specified lists.
+    description: |
+      Creates or updates multiple contacts in a single batch operation. This is significantly more efficient than individual upsert operations. Optionally subscribes all contacts to specified lists.
+
+      **Address check.** Every address is checked first: syntax, a suppressed address (a hard bounce or complaint, remembered after the contact was deleted), a typo of a popular domain, a disposable domain, and DNS (a domain that does not exist, has no mail server or publishes a null MX). An invalid row is not imported and comes back in `rejected` with a reason and, for a typo, the corrected address. A risky row (a role address, or a mailbox nobody has confirmed) is imported and marked `risky`; a row whose address already received a delivered message is marked `valid`. The check never connects to the recipient's mail server. Send `email_check: "mark_only"` to import every row instead, marking invalid ones `invalid` and never subscribing them to a list.
     operationId: batchImportContacts
     security:
       - BearerAuth: []

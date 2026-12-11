@@ -23,6 +23,7 @@ import { List, Workspace } from '../../services/api/types'
 import { Segment } from '../../services/api/segment'
 import dayjs from '../../lib/dayjs'
 import { TrackingConsentEditor } from './TrackingConsent'
+import { EmailCheckPanel } from './EmailCheck'
 import { InlineEditableField } from './InlineEditableField'
 import { getFieldType } from './fieldTypes'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -294,7 +295,14 @@ export function ContactDetailsDrawer({
   // Mutation for adding contact to a list
   const addToListMutation = useMutation({
     mutationFn: (params: SubscribeToListsRequest) => listsApi.subscribe(params),
-    onSuccess: () => {
+    onSuccess: (response) => {
+      // The address check can refuse the address with a 200: say so, instead of a success
+      const refusal = response.rejected?.[0]
+      if (refusal) {
+        messageApi.warning(refusal.reason)
+        setSubscribeModalVisible(false)
+        return
+      }
       messageApi.success(t`Contact added to list successfully`)
       queryClient.invalidateQueries({ queryKey: ['contact_details', workspace.id, contactEmail] })
       queryClient.invalidateQueries({ queryKey: ['contacts', workspace.id] })
@@ -353,7 +361,9 @@ export function ContactDetailsDrawer({
 
     const response = await contactsApi.upsert({
       workspace_id: workspace.id,
-      contact: contactData
+      contact: contactData,
+      // The contact exists: the address check marks it and never refuses an edit of another field
+      email_check: 'mark_only'
     })
 
     if (response.action === 'error') {
@@ -870,6 +880,16 @@ export function ContactDetailsDrawer({
                 source={contact?.tracking_consent_source}
                 disabled={isLoadingContact}
                 onSave={handleFieldsUpdate}
+              />
+
+              <EmailCheckPanel
+                workspaceId={workspace.id}
+                contact={contact}
+                disabled={isLoadingContact}
+                onLifted={() => {
+                  refetchContact()
+                  refetchTimeline()
+                }}
               />
 
               {/* Set custom fields */}

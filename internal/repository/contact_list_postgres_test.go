@@ -569,6 +569,10 @@ func TestContactListRepository_MarkContactListUnsubscribed(t *testing.T) {
 // unsubscribed write takes a bounced row (an opt-out wins over a bounce) but never a
 // complained one, and the full match means deleted_at is absent from the SET clause —
 // a suppression never revives a removed membership the way UpdateContactListStatus does.
+//
+// A bounced or complained write also remembers the addresses in email_suppressions, in the
+// same transaction and before the list update; an unsubscribe does not (it is a list matter,
+// not a suppression of the address).
 func TestContactListRepository_SuppressEmails(t *testing.T) {
 	ctx := context.Background()
 	workspaceID := "workspace123"
@@ -577,15 +581,21 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 	bouncedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending'\)\s+AND deleted_at IS NULL$`
 	complainedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending', 'bounced'\)\s+AND deleted_at IS NULL$`
 	unsubscribedQuery := `^UPDATE contact_lists\s+SET status = \$1, updated_at = \$2\s+WHERE lower\(email\) = ANY\(\$3\)\s+AND status IN \('active', 'pending', 'bounced'\)\s+AND deleted_at IS NULL$`
+	upsertQuery := `INSERT INTO email_suppressions \(email, cause, source, first_seen, last_seen\)`
 
-	t.Run("bounced guards active and pending only", func(t *testing.T) {
+	t.Run("bounced guards active and pending only, and remembers the addresses", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
 		defer cleanup()
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).
+			WithArgs(sqlmock.AnyArg(), "bounced", "", sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).
 			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 3))
+		mock.ExpectCommit()
 
 		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
 		require.NoError(t, err)
@@ -595,14 +605,19 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("complained also escalates a bounced row", func(t *testing.T) {
+	t.Run("complained also escalates a bounced row, and remembers the addresses", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
 		defer cleanup()
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).
+			WithArgs(sqlmock.AnyArg(), "complained", "", sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(complainedQuery).
 			WithArgs(domain.ContactListStatusComplained, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusComplained)
 		require.NoError(t, err)
@@ -612,14 +627,16 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("unsubscribed takes active, pending and bounced rows", func(t *testing.T) {
+	t.Run("unsubscribed takes active, pending and bounced rows and remembers nothing", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
 		defer cleanup()
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
 		mock.ExpectExec(unsubscribedQuery).
 			WithArgs(domain.ContactListStatusUnsubscribed, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 4))
+		mock.ExpectCommit()
 
 		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusUnsubscribed)
 		require.NoError(t, err)
@@ -629,14 +646,48 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("the source and the date of the event reach the suppression", func(t *testing.T) {
+		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
+		defer cleanup()
+
+		seen := time.Date(2026, 11, 2, 8, 30, 0, 0, time.UTC)
+		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).
+			WithArgs(sqlmock.AnyArg(), "bounced", "bounce_sync", seen).
+			WillReturnResult(sqlmock.NewResult(0, 2))
+		mock.ExpectExec(bouncedQuery).
+			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectCommit()
+
+		_, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced,
+			domain.SuppressionMeta{Source: "bounce_sync", SeenAt: seen})
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the upsert keeps the stronger cause and the earliest date", func(t *testing.T) {
+		// The statement itself decides this, so its clauses are pinned: a complaint outranks a bounce
+		// (and brings its source), first_seen only moves earlier, last_seen only later.
+		assert.Contains(t, upsertEmailSuppressionsQuery, "ON CONFLICT (email) DO UPDATE")
+		assert.Contains(t, upsertEmailSuppressionsQuery, "WHEN email_suppressions.cause = 'complained' OR EXCLUDED.cause = 'complained' THEN 'complained' ELSE 'bounced'")
+		assert.Contains(t, upsertEmailSuppressionsQuery, "first_seen = LEAST(email_suppressions.first_seen, EXCLUDED.first_seen)")
+		assert.Contains(t, upsertEmailSuppressionsQuery, "last_seen = GREATEST(email_suppressions.last_seen, EXCLUDED.last_seen)")
+		assert.Contains(t, upsertEmailSuppressionsQuery, "unnest($1::text[])", "an address with no contact and no list row is remembered too")
+	})
+
 	t.Run("no row is not an error", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
 		defer cleanup()
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).
 			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectCommit()
 
 		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
 		require.NoError(t, err)
@@ -646,18 +697,37 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("execution error", func(t *testing.T) {
+	t.Run("a failed list update rolls the suppression back", func(t *testing.T) {
 		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
 		defer cleanup()
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).
 			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnError(errors.New("execution error"))
+		mock.ExpectRollback()
 
 		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to suppress emails")
+		assert.Nil(t, result)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a failed suppression write stops before the list update", func(t *testing.T) {
+		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
+		defer cleanup()
+
+		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).WillReturnError(errors.New("no table"))
+		mock.ExpectRollback()
+
+		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to record email suppressions")
 		assert.Nil(t, result)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -667,15 +737,47 @@ func TestContactListRepository_SuppressEmails(t *testing.T) {
 		defer cleanup()
 
 		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
 		mock.ExpectExec(bouncedQuery).
 			WithArgs(domain.ContactListStatusBounced, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewErrorResult(errors.New("rows affected error")))
+		mock.ExpectRollback()
 
 		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to get affected rows")
 		assert.Nil(t, result)
 		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("commit error", func(t *testing.T) {
+		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
+		defer cleanup()
+
+		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin()
+		mock.ExpectExec(upsertQuery).WillReturnResult(sqlmock.NewResult(0, 2))
+		mock.ExpectExec(bouncedQuery).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit().WillReturnError(errors.New("connection lost"))
+
+		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to commit suppression")
+		assert.Nil(t, result)
+	})
+
+	t.Run("begin error", func(t *testing.T) {
+		mockWorkspaceRepo, repo, mock, db, cleanup := setupContactListTest(t)
+		defer cleanup()
+
+		mockWorkspaceRepo.EXPECT().GetConnection(ctx, workspaceID).Return(db, nil)
+		mock.ExpectBegin().WillReturnError(errors.New("pool exhausted"))
+
+		result, err := repo.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to begin suppression transaction")
+		assert.Nil(t, result)
 	})
 
 	t.Run("workspace connection error", func(t *testing.T) {

@@ -108,6 +108,15 @@ type Contact struct {
 	TrackingConsentSource    *NullableString `json:"tracking_consent_source,omitempty" valid:"optional"`
 	TrackingConsentUpdatedAt *NullableTime   `json:"tracking_consent_updated_at,omitempty" valid:"optional"`
 
+	// Address check: the result of the last check of the contact's email address (pkg/addresscheck).
+	// Output only. A caller's contact payload never sets them (contacts.import and contacts.upsert
+	// run the check themselves, and the repository writes the result in the same transaction as the contact), and
+	// only the single-contact and list reads fill them in.
+	EmailCheckStatus string     `json:"email_check_status,omitempty"` // valid, risky, invalid or unchecked
+	EmailCheckReason string     `json:"email_check_reason,omitempty"`
+	EmailCheckSource string     `json:"email_check_source,omitempty"`
+	EmailCheckAt     *time.Time `json:"email_check_at,omitempty"`
+
 	// Timestamps
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -252,6 +261,11 @@ func (c *Contact) CustomFieldText(column string) string {
 }
 
 // Validate ensures that the contact has all required fields
+// ErrInvalidEmailFormat is what a contact's address that is not an address is refused with
+// (Contact.Validate, FromJSON). The request types that run the address check let this one error
+// through, so that the check, not a generic 400, answers for the address (reason `syntax`).
+var ErrInvalidEmailFormat = errors.New("invalid email format")
+
 func (c *Contact) Validate() error {
 	// Email is required
 	if c.Email == "" {
@@ -261,7 +275,7 @@ func (c *Contact) Validate() error {
 	c.Email = NormalizeEmail(c.Email)
 	// Email must be valid
 	if !govalidator.IsEmail(c.Email) {
-		return fmt.Errorf("invalid email format")
+		return ErrInvalidEmailFormat
 	}
 	c.TrackingOpensConsent = canonicalTrackingConsent(c.TrackingOpensConsent)
 	c.TrackingClicksConsent = canonicalTrackingConsent(c.TrackingClicksConsent)
@@ -736,6 +750,9 @@ type BatchImportContactsRequest struct {
 	WorkspaceID      string          `json:"workspace_id" valid:"required"`
 	Contacts         json.RawMessage `json:"contacts" valid:"required"`
 	SubscribeToLists []string        `json:"subscribe_to_lists,omitempty"` // Optional: subscribe contacts to these lists
+	// EmailCheck is "mark_only" for a caller whose rows must never be rejected (the casino sync):
+	// an invalid address is imported, marked invalid and kept out of every list. Empty rejects.
+	EmailCheck string `json:"email_check,omitempty"`
 }
 
 func (r *BatchImportContactsRequest) Validate() (contacts []*Contact, workspaceID string, err error) {
@@ -761,8 +778,13 @@ func (r *BatchImportContactsRequest) Validate() (contacts []*Contact, workspaceI
 	for _, contactJson := range contactsArray {
 		contact, err := FromJSON(contactJson)
 		if err != nil {
-			// For unparseable contacts, create an empty contact that will fail validation in the service
+			// For unparseable contacts, create an empty contact that will fail validation in the service.
+			// One whose email itself is what failed keeps the address, so the address check can name
+			// it (and the reason) in the rejected rows instead of dropping it unseen.
 			contact = &Contact{}
+			if raw := NormalizeEmail(contactJson.Get("email").String()); raw != "" && !govalidator.IsEmail(raw) {
+				contact.Email = raw
+			}
 		}
 		contacts = append(contacts, contact)
 	}
@@ -772,6 +794,9 @@ func (r *BatchImportContactsRequest) Validate() (contacts []*Contact, workspaceI
 type UpsertContactRequest struct {
 	WorkspaceID string          `json:"workspace_id" valid:"required"`
 	Contact     json.RawMessage `json:"contact" valid:"required"`
+	// EmailCheck is "mark_only" for a caller whose contact must never be refused; see
+	// BatchImportContactsRequest.
+	EmailCheck string `json:"email_check,omitempty"`
 }
 
 func (r *UpsertContactRequest) Validate() (contact *Contact, workspaceID string, err error) {
@@ -784,6 +809,12 @@ func (r *UpsertContactRequest) Validate() (contact *Contact, workspaceID string,
 	}
 	contact, err = FromJSON(jsonResult)
 	if err != nil {
+		// An address that is not an address is not a malformed request: the address check names
+		// it (reason `syntax`) in the answer, as it does for an import row. The contact carries
+		// the raw normalised address and nothing else, and the service refuses to store it.
+		if errors.Is(err, ErrInvalidEmailFormat) {
+			return &Contact{Email: NormalizeEmail(jsonResult.Get("email").String())}, r.WorkspaceID, nil
+		}
 		return nil, "", fmt.Errorf("invalid contact: %w", err)
 	}
 	return contact, r.WorkspaceID, nil
@@ -791,7 +822,11 @@ func (r *UpsertContactRequest) Validate() (contact *Contact, workspaceID string,
 
 type BatchImportContactsResponse struct {
 	Operations []*UpsertContactOperation `json:"operations"`
-	Error      string                    `json:"error,omitempty"`
+	// Rejected lists the rows left out because of their address, one entry per row, in request
+	// order. Always present (an empty array when nothing was rejected). An import in which every
+	// row is rejected is still a 200 with every row here and no operations.
+	Rejected []RejectedContact `json:"rejected"`
+	Error    string            `json:"error,omitempty"`
 
 	// Err carries the typed error behind Error when the import was refused — for
 	// lack of a permission, or because the credential could not be authenticated
@@ -806,6 +841,8 @@ const (
 	UpsertContactOperationCreate = "create"
 	UpsertContactOperationUpdate = "update"
 	UpsertContactOperationError  = "error"
+	// UpsertContactOperationRejected: the address check refused the contact; Rejected says why.
+	UpsertContactOperationRejected = "rejected"
 
 	// BulkImportChunkSize is the max contacts per INSERT query.
 	// 500 * 40 params = 20,000 (safely under PostgreSQL's 65,535 param limit).
@@ -818,8 +855,11 @@ const (
 
 type UpsertContactOperation struct {
 	Email  string `json:"email"`
-	Action string `json:"action"` // create or update or error
+	Action string `json:"action"` // create, update, error or rejected
 	Error  string `json:"error,omitempty"`
+
+	// Rejected is set with action "rejected": the one row the address check refused (row 1).
+	Rejected []RejectedContact `json:"rejected,omitempty"`
 
 	// Contact is the stored row read back after the write. An upsert merges field
 	// by field, so what the caller sent is not what the database now holds: the
@@ -855,11 +895,21 @@ type ContactService interface {
 	// DeleteContact deletes a contact by email
 	DeleteContact(ctx context.Context, workspaceID string, email string) error
 
-	// BatchImportContacts imports a batch of contacts (create or update)
-	BatchImportContacts(ctx context.Context, workspaceID string, contacts []*Contact, listIDs []string) *BatchImportContactsResponse
+	// BatchImportContacts imports a batch of contacts (create or update). Every address is
+	// checked first: an invalid one is left out and reported in the answer's Rejected rows,
+	// unless the mode is EmailCheckMarkOnly, which imports it, marks it invalid and keeps it off
+	// every list. Without a mode the check enforces.
+	BatchImportContacts(ctx context.Context, workspaceID string, contacts []*Contact, listIDs []string, mode ...EmailCheckMode) *BatchImportContactsResponse
 
-	// UpsertContact creates a new contact or updates an existing one
+	// UpsertContact creates a new contact or updates an existing one. It runs no address check:
+	// the transactional send, the Supabase hook and the demo seeder call it, and their mail is
+	// never blocked on an address. The contacts.upsert endpoint calls UpsertContactChecked.
 	UpsertContact(ctx context.Context, workspaceID string, contact *Contact) UpsertContactOperation
+
+	// UpsertContactChecked is UpsertContact behind the address check, for the contacts.upsert
+	// endpoint: an invalid address answers with action "rejected" (the row is not stored), or
+	// with the mark_only mode is stored, marked invalid.
+	UpsertContactChecked(ctx context.Context, workspaceID string, contact *Contact, mode ...EmailCheckMode) UpsertContactOperation
 
 	// CountContacts returns the total number of contacts in a workspace
 	CountContacts(ctx context.Context, workspaceID string) (int, error)
@@ -888,6 +938,11 @@ type ContactRepository interface {
 	// UpsertContact creates or updates a contact
 	UpsertContact(ctx context.Context, workspaceID string, contact *Contact) (bool, error)
 
+	// UpsertContactChecked is UpsertContact that also stores the address check result on the
+	// contact row. Both are written in one transaction: a result that cannot be stored undoes
+	// the contact write, so a contact never exists half way (stored, but still "unchecked").
+	UpsertContactChecked(ctx context.Context, workspaceID string, contact *Contact, check EmailCheckWrite) (bool, error)
+
 	// CreateContactIfAbsent inserts the contact and reports whether it landed,
 	// leaving an existing row untouched. For callers that may only ever ADD a
 	// contact, never modify one — an unauthenticated caller must not be able to
@@ -896,6 +951,14 @@ type ContactRepository interface {
 
 	// BulkUpsertContacts creates or updates multiple contacts in a single operation
 	BulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*Contact) ([]BulkUpsertResult, error)
+
+	// BulkUpsertContactsChecked is BulkUpsertContacts that also stores the address check results
+	// (one per address, for the contacts in this call) in the same transaction as the contacts.
+	BulkUpsertContactsChecked(ctx context.Context, workspaceID string, contacts []*Contact, checks []EmailCheckWrite) ([]BulkUpsertResult, error)
+
+	// DeliveredEmails returns the given addresses (lower-cased) that already have a delivered
+	// message in message_history: the mailbox is known to work.
+	DeliveredEmails(ctx context.Context, workspaceID string, emails []string) (map[string]bool, error)
 
 	// GetContactsForBroadcast retrieves contacts based on broadcast audience settings
 	// Uses cursor-based pagination: afterEmail is the last email from the previous batch (empty for first batch)
@@ -945,7 +1008,7 @@ func FromJSON(data interface{}) (*Contact, error) {
 
 	// Validate email format
 	if !govalidator.IsEmail(email) {
-		return nil, fmt.Errorf("invalid email format")
+		return nil, ErrInvalidEmailFormat
 	}
 
 	// Create the contact with required fields
