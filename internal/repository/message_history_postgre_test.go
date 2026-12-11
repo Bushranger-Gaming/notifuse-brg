@@ -2651,3 +2651,87 @@ func TestMessageHistoryRepository_SetStatusesIfNotSet_BounceSuppressionSetting(t
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
+
+// senderOptionsArg matches the channel options argument of a statement that writes them: the JSON of
+// options naming the From address given.
+type senderOptionsArg struct{ from string }
+
+func (a senderOptionsArg) Match(value driver.Value) bool {
+	raw, ok := value.([]byte)
+	if !ok {
+		return false
+	}
+	var got domain.ChannelOptions
+	return json.Unmarshal(raw, &got) == nil && got.FromAddress == a.from
+}
+
+// BeginResend marks a message that has been tried before as being sent again: dated at the moment
+// given, with a failure cleared and the sender of this attempt written to its channel options; a
+// message with no row matches nothing, and the answer says whether a row was there.
+func TestMessageHistoryRepository_BeginResend(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+	at := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	options := &domain.ChannelOptions{FromAddress: "news@mail.example.com"}
+
+	t.Run("a message tried before is marked as sent, dated at the moment given, its failure cleared", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectExec(`UPDATE message_history\s+SET sent_at = \$2,\s+status_info = CASE WHEN failed_at IS NOT NULL THEN NULL ELSE status_info END,\s+failed_at = NULL,\s+channel_options = COALESCE\(\$3::jsonb, channel_options\),\s+updated_at = \$2\s+WHERE id = \$1\s*$`).
+			WithArgs("msg-1", at, senderOptionsArg{from: "news@mail.example.com"}).WillReturnResult(sqlmock.NewResult(0, 1))
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-1", at, options)
+		require.NoError(t, err)
+		assert.True(t, resent)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a message with no row matches nothing, and the answer says so", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectExec(`UPDATE message_history`).WithArgs("msg-first", at, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-first", at, options)
+		require.NoError(t, err)
+		assert.False(t, resent)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a write that cannot be made reports it, with the cause", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectExec(`UPDATE message_history`).WithArgs("msg-held", at, sqlmock.AnyArg()).WillReturnError(context.DeadlineExceeded)
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-held", at, options)
+		require.Error(t, err)
+		assert.False(t, resent)
+		assert.ErrorIs(t, err, context.DeadlineExceeded, "the worker tells a wait that ended from a refusal by the cause")
+		assert.Contains(t, err.Error(), "failed to record the message as sent again")
+	})
+
+	t.Run("workspace connection error", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(nil, errors.New("connection error"))
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-1", at, options)
+		require.Error(t, err)
+		assert.False(t, resent)
+		assert.Contains(t, err.Error(), "failed to get workspace connection")
+	})
+}
+
+// Upsert moves sent_at, and the channel options (the sender), in one case only: the stored row
+// records a failed attempt and the write is a send. The statement carries that rule, so a message
+// sent again is dated at, and attributed to the sender of, the send that went out; the integration
+// test against PostgreSQL pins what it does.
+func TestMessageHistoryRepository_UpsertDatesAReSentMessageAtTheSend(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
+	defer cleanup()
+
+	message := createSampleMessageHistory()
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "workspace-123").Return(db, nil)
+	mock.ExpectExec(`ON CONFLICT \(id\) DO UPDATE SET\s+failed_at = EXCLUDED.failed_at,\s+status_info = EXCLUDED.status_info,\s+sent_at = CASE\s+WHEN EXCLUDED.failed_at IS NULL AND message_history.failed_at IS NOT NULL THEN EXCLUDED.sent_at\s+ELSE message_history.sent_at\s+END,\s+channel_options = CASE\s+WHEN EXCLUDED.failed_at IS NULL AND message_history.failed_at IS NOT NULL THEN COALESCE\(EXCLUDED.channel_options, message_history.channel_options\)\s+ELSE message_history.channel_options\s+END,\s+updated_at = EXCLUDED.updated_at`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	require.NoError(t, repo.Upsert(context.Background(), "workspace-123", testSecretKey, message))
+	require.NoError(t, mock.ExpectationsWereMet())
+}

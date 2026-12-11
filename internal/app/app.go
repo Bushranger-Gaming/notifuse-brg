@@ -969,6 +969,12 @@ func (a *App) InitServices() error {
 		a.logger,
 		a.config.APIEndpoint, // Expected CNAME target
 	)
+	// Hosts the operator trusts without the DNS ownership check (CUSTOM_ENDPOINT_TRUSTED_HOSTS).
+	// An entry that was refused at load is reported by its position, never its value.
+	a.dnsVerificationService.SetTrustedHosts(a.config.CustomEndpointTrustedHosts)
+	for _, position := range a.config.CustomEndpointTrustedHostsIgnored {
+		a.logger.Warn(fmt.Sprintf("CUSTOM_ENDPOINT_TRUSTED_HOSTS entry %d ignored: not an exact hostname (wildcards and IP addresses are not accepted)", position))
+	}
 
 	// Initialize task service
 	a.taskService = service.NewTaskService(a.taskRepo, a.settingRepo, a.logger, a.authService, a.config.APIEndpoint)
@@ -1401,6 +1407,10 @@ func (a *App) InitServices() error {
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
+	// A message that failed before and is sent again (a retry, a revived row) is marked as sent
+	// in message_history just before the provider call, dated at that send; a row whose history
+	// cannot be written is put back in the queue instead of holding its integration.
+	a.emailQueueWorker.SetHistoryResender(a.messageHistoryRepo)
 
 	// An open circuit means the provider is refusing everything, so stop the
 	// campaigns riding on it and tell their owners. Without this the breaker only

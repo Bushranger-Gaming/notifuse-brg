@@ -404,6 +404,20 @@ func (mr *MockEmailQueueRepositoryMockRecorder) MarkAsSent(arg0, arg1, arg2 inte
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkAsSent", reflect.TypeOf((*MockEmailQueueRepository)(nil).MarkAsSent), arg0, arg1, arg2)
 }
 
+// MoveAside mocks base method.
+func (m *MockEmailQueueRepository) MoveAside(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 time.Time, arg6 int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MoveAside", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// MoveAside indicates an expected call of MoveAside.
+func (mr *MockEmailQueueRepositoryMockRecorder) MoveAside(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MoveAside", reflect.TypeOf((*MockEmailQueueRepository)(nil).MoveAside), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+}
+
 // PauseBySource mocks base method.
 func (m *MockEmailQueueRepository) PauseBySource(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string) (int64, error) {
 	m.ctrl.T.Helper()

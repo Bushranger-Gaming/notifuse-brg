@@ -217,8 +217,20 @@ type MessageHistoryRepository interface {
 	Create(ctx context.Context, workspaceID string, secretKey string, message *MessageHistory) error
 
 	// Upsert creates or updates a message history record (for retry handling)
-	// On conflict, updates failed_at, status_info, and updated_at fields
+	// On conflict, updates failed_at, status_info, and updated_at fields. A write that is a send
+	// (no failure on it) over a row that records a failed attempt also moves sent_at to the
+	// write's own: a message sent again is dated at the send that went out.
 	Upsert(ctx context.Context, workspaceID string, secretKey string, message *MessageHistory) error
+
+	// BeginResend records, just before the provider is called, that a message that has been
+	// tried before is being sent again: sent_at is at, a failure the row recorded is cleared
+	// with its text, and the row takes the sender of this attempt, options (the channel options a
+	// send of it writes: the From address, its name, the reply-to), in place of the attempt
+	// before's, which may have been another integration's. A message with no row (a first send)
+	// matches nothing, and the answer says whether a row was there. It waits for the row's lock
+	// like any update, so the context's deadline is what tells the caller the row cannot be
+	// written now. Nil options leave the row's as they are.
+	BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time, options *ChannelOptions) (bool, error)
 
 	// GetByExternalID retrieves a message history by external ID for idempotency checks
 	GetByExternalID(ctx context.Context, workspaceID string, secretKey string, externalID string) (*MessageHistory, error)

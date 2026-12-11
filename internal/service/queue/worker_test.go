@@ -2235,6 +2235,21 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 			}
 			return nil
 		}).AnyTimes()
+	m.EXPECT().MoveAside(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, id, integrationID, _ string, retryAt time.Time, times int) error {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			row := q.find(id)
+			// As the conditional update does, and the count is on the row
+			if row != nil && row.Status == domain.EmailQueueStatusProcessing && row.IntegrationID == integrationID {
+				row.Status = domain.EmailQueueStatusPending
+				row.Attempts--
+				row.NextRetryAt = &retryAt
+				row.Payload.MovedAside = times
+				q.claimReleased[id]++
+			}
+			return nil
+		}).AnyTimes()
 	m.EXPECT().RebindToIntegration(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, id, from, to string, kind domain.EmailProviderKind, rate int, senderID string) (bool, error) {
 			q.mu.Lock()

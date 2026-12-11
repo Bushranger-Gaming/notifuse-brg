@@ -1491,3 +1491,47 @@ func TestEmailQueueRepository_TerminalRowsSurvive(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
+
+// MoveAside is ReleaseClaimUntil that also writes how many times the row has been moved aside into
+// its payload, in the same statement, so the count lives on the row and survives a restart.
+func TestEmailQueueRepository_MoveAside(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("gives the row back, due at the given time, with the count on its payload", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		retryAt := time.Date(2026, 12, 11, 17, 0, 0, 0, time.UTC)
+		mock.ExpectExec(regexp.QuoteMeta(moveAsideSQL)).
+			WithArgs("entry-123", "integration-old", "claim released: history", retryAt, 3).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		require.NoError(t, repo.MoveAside(ctx, "workspace-123", "entry-123", "integration-old", "claim released: history", retryAt, 3))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the statement is a release that also writes the count, and touches only that integration's claim", func(t *testing.T) {
+		sql := strings.Join(strings.Fields(moveAsideSQL), " ")
+		assert.Contains(t, sql, "SET status = 'pending'")
+		assert.Contains(t, sql, "attempts = LEAST(GREATEST(attempts - 1, 0), GREATEST(max_attempts - 1, 0))")
+		assert.Contains(t, sql, "next_retry_at = $4::timestamptz")
+		assert.Contains(t, sql, "payload = jsonb_set(payload, '{moved_aside}', to_jsonb($5::int))")
+		assert.Contains(t, sql, "WHERE id = $1 AND status = 'processing' AND integration_id = $2")
+	})
+
+	t.Run("a revived row starts its count again", func(t *testing.T) {
+		assert.Contains(t, strings.Join(strings.Fields(resetTerminallyFailedBySourceSQL), " "), ") - 'moved_aside',")
+	})
+
+	t.Run("handles database error", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectExec(regexp.QuoteMeta(moveAsideSQL)).WillReturnError(errors.New("database error"))
+		err := repo.MoveAside(ctx, "workspace-123", "entry-123", "integration-old", "x", time.Now(), 1)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to move the email aside")
+	})
+}
