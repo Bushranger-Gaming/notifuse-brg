@@ -466,12 +466,24 @@ func TestSenderDomainRoutesState(t *testing.T) {
 		assert.Equal(t, f.user.ID, views[0].StateBy)
 	})
 
-	t.Run("a release drops the hold, whoever made it, and is audited too", func(t *testing.T) {
+	t.Run("a release says why, drops the manual hold, and is audited with its reason", func(t *testing.T) {
 		f.asUser()
+		// A release without a reason is refused: the hold's reason is dropped with it, so the
+		// release's own is the only record of why the domain was let go.
 		status, body := f.update(t, map[string]interface{}{
 			"workspace_id": workspaceID,
 			"domain":       "mail.example.com",
 			"state":        "active",
+		})
+		require.Equal(t, http.StatusBadRequest, status, fmt.Sprint(body))
+		assert.Contains(t, fmt.Sprint(body), "state_reason is required to release")
+		require.Equal(t, "held_manual", f.list(t)[0].State, "a refused release changes nothing")
+
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "active",
+			"state_reason": "Bird accepted the logins again, checked 12 Dec",
 		})
 		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
 		views := f.list(t)
@@ -485,6 +497,89 @@ func TestSenderDomainRoutesState(t *testing.T) {
 		require.NotNil(t, row, "the release wrote an audit row")
 		assert.Equal(t, "held_manual", row.Changes["state"].Old)
 		assert.Equal(t, "active", row.Changes["state"].New)
+		assert.Equal(t, "Bird accepted the logins again, checked 12 Dec", row.Metadata["state_change_reason"],
+			"the audit row carries the reason the release gave")
+	})
+
+	t.Run("a person's own manual hold is theirs to overwrite", func(t *testing.T) {
+		f.asUser()
+		for _, reason := range []string{"first reason", "second reason"} {
+			status, body := f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "other.example.com",
+				"state":        "held_manual",
+				"state_reason": reason,
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		}
+		views := f.list(t)
+		for _, view := range views {
+			if view.Domain == "other.example.com" {
+				require.NotNil(t, view.StateReason)
+				assert.Equal(t, "second reason", *view.StateReason)
+			}
+		}
+	})
+
+	t.Run("the controllers' holds are changed by API keys only: a person is refused with a plain reason", func(t *testing.T) {
+		f.asAPIKey()
+		for _, hold := range []struct{ state, holder string }{
+			{"held_gate", "warm-up gate"},
+			{"held_blocklist", "blocklist listing"},
+		} {
+			status, body := f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"state":        hold.state,
+				"state_reason": "the controller's own words",
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+			// The console may neither release it nor overwrite it with a hold of its own
+			f.asUser()
+			for _, attempt := range []map[string]interface{}{
+				{"state": "active", "state_reason": "I think it is fine"},
+				{"state": "held_manual", "state_reason": "mine now"},
+			} {
+				attempt["workspace_id"] = workspaceID
+				attempt["domain"] = "shop.example.org"
+				status, body = f.update(t, attempt)
+				assert.Equal(t, http.StatusForbidden, status, hold.state+" "+fmt.Sprint(attempt["state"])+": "+fmt.Sprint(body))
+				assert.Contains(t, fmt.Sprint(body), hold.holder, "the refusal says who holds it")
+				assert.Contains(t, fmt.Sprint(body), "Only an API key")
+			}
+			views := f.list(t)
+			for _, view := range views {
+				if view.Domain == "shop.example.org" {
+					require.Equal(t, hold.state, view.State, "nothing changed")
+				}
+			}
+
+			// Other fields of the record are still the console's to write: only the state is guarded
+			status, body = f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"daily_cap":    300,
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+			// The key releases it, with a reason like anyone
+			f.asAPIKey()
+			status, body = f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"state":        "active",
+			})
+			require.Equal(t, http.StatusBadRequest, status, "the controller says why too: "+fmt.Sprint(body))
+			status, body = f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"state":        "active",
+				"state_reason": "the controller lets go",
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+			f.asAPIKey()
+		}
 	})
 
 	t.Run("a hold without a reason is a 400: nobody could release it", func(t *testing.T) {
@@ -573,6 +668,7 @@ func TestSenderDomainRoutesState(t *testing.T) {
 			"workspace_id": workspaceID,
 			"domain":       "mail.example.com",
 			"state":        "active",
+			"state_reason": "the gate lets go",
 		})
 		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
 		views = f.list(t)
@@ -648,6 +744,7 @@ func TestSenderDomainRoutesState(t *testing.T) {
 			"workspace_id": workspaceID,
 			"domain":       "mail.example.com",
 			"state":        "active",
+			"state_reason": "owner agreed",
 		})
 		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
 		views = f.list(t)

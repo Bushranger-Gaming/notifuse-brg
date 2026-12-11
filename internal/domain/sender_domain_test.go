@@ -301,3 +301,100 @@ func TestSenderDomainHeldIsAnythingNotActive(t *testing.T) {
 		assert.True(t, (&SenderDomain{State: state}).SenderDomainHeld(), state)
 	}
 }
+
+// A person in the console may release or overwrite only a manual hold (or a domain that is not
+// held); the controllers' holds are changed by API keys only; and every release says why.
+func TestUpdateSenderDomainRequestCheckStateWriter(t *testing.T) {
+	record := func(state string) *SenderDomain { return &SenderDomain{Domain: "mail.example.com", State: state} }
+	release := func(byAPIKey bool, reason *string) *UpdateSenderDomainRequest {
+		return &UpdateSenderDomainRequest{State: senderDomainStrPtr(SenderDomainStateActive), StateReason: reason, ByAPIKey: byAPIKey}
+	}
+	hold := func(byAPIKey bool) *UpdateSenderDomainRequest {
+		return &UpdateSenderDomainRequest{State: senderDomainStrPtr(SenderDomainStateHeldManual),
+			StateReason: senderDomainStrPtr("mine"), ByAPIKey: byAPIKey}
+	}
+
+	t.Run("a person releases a manual hold, with a reason", func(t *testing.T) {
+		assert.NoError(t, release(false, senderDomainStrPtr("Bird fixed")).CheckStateWriter(record(SenderDomainStateHeldManual)))
+	})
+	t.Run("a release without a reason, or with a blank one, is a validation error", func(t *testing.T) {
+		for _, reason := range []*string{nil, senderDomainStrPtr("   ")} {
+			for _, byAPIKey := range []bool{false, true} {
+				err := release(byAPIKey, reason).CheckStateWriter(record(SenderDomainStateHeldManual))
+				var validation ValidationError
+				require.ErrorAs(t, err, &validation)
+				assert.Contains(t, validation.Message, "state_reason is required to release")
+			}
+		}
+	})
+	t.Run("releasing a domain that is not held needs no reason: nothing is released", func(t *testing.T) {
+		assert.NoError(t, release(false, nil).CheckStateWriter(record(SenderDomainStateActive)))
+		assert.NoError(t, release(false, nil).CheckStateWriter(nil), "a domain with no record is active")
+	})
+	t.Run("a person may not release or overwrite the gate's or the blocklist's hold", func(t *testing.T) {
+		for state, holder := range map[string]string{
+			SenderDomainStateHeldGate:      "warm-up gate",
+			SenderDomainStateHeldBlocklist: "blocklist listing",
+		} {
+			for name, request := range map[string]*UpdateSenderDomainRequest{
+				"release":   release(false, senderDomainStrPtr("looks fine")),
+				"overwrite": hold(false),
+			} {
+				err := request.CheckStateWriter(record(state))
+				var denied *PermissionError
+				require.ErrorAs(t, err, &denied, state+" "+name)
+				assert.Contains(t, denied.Message, holder, "the refusal says who holds it")
+				assert.Contains(t, denied.Message, "Only an API key")
+			}
+		}
+	})
+	t.Run("an API key may release or overwrite any hold", func(t *testing.T) {
+		for _, state := range SenderDomainStates {
+			assert.NoError(t, release(true, senderDomainStrPtr("controller lets go")).CheckStateWriter(record(state)), state)
+			assert.NoError(t, hold(true).CheckStateWriter(record(state)), state)
+		}
+	})
+	t.Run("a person may hold an active domain and overwrite their own hold", func(t *testing.T) {
+		assert.NoError(t, hold(false).CheckStateWriter(record(SenderDomainStateActive)))
+		assert.NoError(t, hold(false).CheckStateWriter(record(SenderDomainStateHeldManual)))
+	})
+	t.Run("a request that names no state writes none and is never refused here", func(t *testing.T) {
+		request := &UpdateSenderDomainRequest{DailyCap: senderDomainIntPtr(300)}
+		for _, state := range SenderDomainStates {
+			assert.NoError(t, request.CheckStateWriter(record(state)), state)
+		}
+	})
+}
+
+// The reason a release gives is audited with the request, not kept on the record: the released
+// domain carries none, and a listing that comes with a state of its own keeps that state's reason.
+func TestUpdateSenderDomainRequestAppliedToReleaseReason(t *testing.T) {
+	then := time.Date(2026, 12, 11, 6, 0, 0, 0, time.UTC)
+	later := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	manual := "Bird refusing logins"
+	before := &SenderDomain{Domain: "mail.example.com", State: SenderDomainStateHeldManual, StateReason: &manual, StateSince: &then, StateBy: "user-1"}
+
+	t.Run("a released domain carries no reason", func(t *testing.T) {
+		release := &UpdateSenderDomainRequest{Domain: "mail.example.com", State: senderDomainStrPtr(SenderDomainStateActive),
+			StateReason: senderDomainStrPtr("Bird accepted the logins again")}
+		record := release.AppliedTo(before, later, "user-2")
+		assert.Equal(t, SenderDomainStateActive, record.State)
+		assert.Nil(t, record.StateReason)
+		assert.Equal(t, "user-2", record.StateBy)
+	})
+
+	t.Run("a release re-held by a listing of its own keeps the listing's hold fields", func(t *testing.T) {
+		listedStatus := SenderDomainBlocklistListed
+		listing := "listed on spamhaus"
+		listedHold := &SenderDomain{Domain: "mail.example.com", State: SenderDomainStateHeldBlocklist, StateReason: &listing,
+			StateSince: &then, StateBy: "key-check", BlocklistStatus: &listedStatus}
+		release := &UpdateSenderDomainRequest{Domain: "mail.example.com", State: senderDomainStrPtr(SenderDomainStateActive),
+			StateReason: senderDomainStrPtr("trying"), ByAPIKey: true}
+		record := release.AppliedTo(listedHold, later, "key-gate")
+		assert.Equal(t, SenderDomainStateHeldBlocklist, record.State, "the verdict still says listed")
+		assert.Equal(t, &listing, record.StateReason)
+		require.NotNil(t, record.StateSince)
+		assert.Equal(t, then, *record.StateSince, "the listing's hold was not made again")
+		assert.Equal(t, "key-check", record.StateBy)
+	})
+}

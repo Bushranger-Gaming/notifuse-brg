@@ -164,9 +164,10 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 			`state = \$12, state_reason = \$13, state_since = \$14, state_by = \$15, vendor_info = \$16, `+
 			`updated_at = \$17, updated_by = \$18 WHERE domain = \$1 RETURNING`).
 			WithArgs("mail.example.com", 976, 5, "held", false, true, earlier, "bounce rate 3%", "listed", earlier, now,
-				// The verdict names the state of its own hold even when the request names
-				// one too: a listed domain does not send, whoever held it before.
-				"held_blocklist", "Bird refusing logins", now, "key-1", []byte(`{"a":1}`), now, "key-1").
+				// The request's own state is written whole with the verdict beside it: a listing
+				// never overwrites a hold another holder made, so the manual hold the request
+				// names stands, with its reason, and the listing's hold waits underneath it.
+				"held_manual", "Bird refusing logins", now, "key-1", []byte(`{"a":1}`), now, "key-1").
 			WillReturnRows(held(976))
 		mock.ExpectCommit()
 

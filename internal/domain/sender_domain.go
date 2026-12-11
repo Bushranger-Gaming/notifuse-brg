@@ -286,6 +286,11 @@ type UpdateSenderDomainRequest struct {
 	BlocklistSince     *time.Time      `json:"blocklist_since,omitempty"`
 	BlocklistCheckedAt *time.Time      `json:"blocklist_checked_at,omitempty"`
 	VendorInfo         json.RawMessage `json:"vendor_info,omitempty"`
+
+	// ByAPIKey says the caller is an API key (a controller), not a person in the console. The
+	// service sets it from the caller it authenticated; it is never read from the request body.
+	// CheckStateWriter reads it under the row's lock.
+	ByAPIKey bool `json:"-"`
 }
 
 // WritableOnlyByAPIKey reports whether the request touches a field the console may not
@@ -430,7 +435,9 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	if r.State != nil {
 		record.State = *r.State
 		record.StateReason = nil
-		if r.StateReason != nil {
+		// Only a hold keeps its reason on the record: a release's own reason is audited with
+		// the request (the audit row's metadata), and the released domain carries none.
+		if r.StateReason != nil && *r.State != SenderDomainStateActive {
 			if reason := strings.TrimSpace(*r.StateReason); reason != "" {
 				record.StateReason = &reason
 			}
@@ -448,8 +455,10 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		// while the listing stands: whoever releases the other hold lands in held_blocklist,
 		// not active, below.
 		record.State = SenderDomainStateHeldBlocklist
+		// The listing's own reason comes with its verdict; a request that also names a state
+		// of its own has used its reason for that state.
 		reason := ""
-		if r.StateReason != nil {
+		if r.StateReason != nil && r.State == nil {
 			reason = strings.TrimSpace(*r.StateReason)
 		}
 		if reason == "" {
@@ -472,12 +481,17 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		// domain goes to held_blocklist — the hold the listing made, with its own words —
 		// whoever the release released (a person letting go of a manual hold, the gate of
 		// its own). The verdict itself is written above the state, so a release that
-		// clears it in the same request has already made BlocklistStatus clear here.
+		// clears it in the same request has already made BlocklistStatus clear here. A listing's
+		// own hold, released and re-made in one write, keeps its reason, since and by.
 		record.State = SenderDomainStateHeldBlocklist
-		reason := "listed on a domain blocklist"
-		record.StateReason = &reason
-		record.StateSince = &now
-		record.StateBy = updatedBy
+		if existing != nil && existing.State == SenderDomainStateHeldBlocklist {
+			record.StateReason, record.StateSince, record.StateBy = existing.StateReason, existing.StateSince, existing.StateBy
+		} else {
+			reason := "listed on a domain blocklist"
+			record.StateReason = &reason
+			record.StateSince = &now
+			record.StateBy = updatedBy
+		}
 	}
 	if len(r.VendorInfo) > 0 {
 		record.VendorInfo = r.VendorInfo
@@ -495,6 +509,42 @@ func (r *UpdateSenderDomainRequest) CheckWarmupTarget(record *SenderDomain) erro
 	if r.WarmupTargetCap != nil && record.WarmupOn() && record.DailyCap > *r.WarmupTargetCap {
 		return NewValidationError(fmt.Sprintf(
 			"daily_cap must be at most the warm-up target %d while the domain is warming up", *r.WarmupTargetCap))
+	}
+	return nil
+}
+
+// stateHolderWords names, for the refusal a person gets, who holds each controller state and so
+// who lets it go.
+var stateHolderWords = map[string]string{
+	SenderDomainStateHeldGate:      "the warm-up gate, which releases it when the domain passes its gate",
+	SenderDomainStateHeldBlocklist: "a blocklist listing, which is released when the domain checkers delist the domain",
+}
+
+// CheckStateWriter refuses the request's state write when the caller may not make it on the
+// record as it is under the row's lock: a person in the console may release or overwrite only
+// a manual hold (held_manual) or a domain that is not held at all — held_gate and held_blocklist
+// are the controllers' holds, changed by API keys only — and every caller releasing a held
+// domain says why, so the release is as audited as the hold. A request that names no State
+// writes no state and is never refused here. existing is nil for a domain with no record, which
+// is active.
+func (r *UpdateSenderDomainRequest) CheckStateWriter(existing *SenderDomain) error {
+	if r.State == nil {
+		return nil
+	}
+	current := SenderDomainStateActive
+	if existing != nil && existing.State != "" {
+		current = existing.State
+	}
+	if holder, controllers := stateHolderWords[current]; controllers && !r.ByAPIKey {
+		return NewPermissionError(
+			PermissionResourceBroadcasts,
+			PermissionTypeWrite,
+			"This domain is held by "+holder+". Only an API key can release or change that hold, not the console.",
+		)
+	}
+	if *r.State == SenderDomainStateActive && current != SenderDomainStateActive &&
+		(r.StateReason == nil || strings.TrimSpace(*r.StateReason) == "") {
+		return NewValidationError("state_reason is required to release a sender domain: the release is audited with its reason")
 	}
 	return nil
 }
@@ -526,6 +576,13 @@ type SenderDomainRepository interface {
 	// It is what the destination throttle starts a domain's day from after a restart: its
 	// history is kept in memory, and a day is longer than a process lives.
 	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error)
+	// SendCountsSince is SendTimesSince as counts, not rows: how many messages each of the
+	// domains given sent from the given moment on, by the same reading (the queue's messages,
+	// by the domain of the From address), one number for each domain that sent any, a COUNT
+	// grouped by domain in the database. It is what the pool pick asks of the day's sends, which
+	// needs how many and never when — a domain with a cap of 480 would otherwise cost the pick
+	// 480 rows a read.
+	SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error)
 	// StatsSince returns each domain's sends from the given moment on, read from
 	// message_history by the From address of its messages.
 	StatsSince(ctx context.Context, workspaceID string, since time.Time) (map[string]SenderDomainStats, error)

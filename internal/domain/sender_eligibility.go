@@ -39,7 +39,7 @@ type CampaignRef struct {
 // these arrive as fields of the same record, answered by the same function.
 type SenderSendContext struct {
 	NewAddress bool
-	Campaign    CampaignRef
+	Campaign   CampaignRef
 }
 
 // SenderEligibility is the answer to whether a sender may send now, and how many today.
@@ -108,4 +108,3 @@ func stateReasonOf(record *SenderDomain) string {
 	}
 	return *record.StateReason
 }
-
