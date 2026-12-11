@@ -142,7 +142,7 @@ func setHistoryWriteTimeout(worker interface{}, timeout time.Duration) {
 	}
 }
 
-// resendSender is the second sender of the integrations these tests build: the From of
+// resendSenders are the senders of the integrations these tests build: the second is the From of
 // testutil.CreateTestEmailQueueEntry, which the worker only sends for an integration that has it.
 func resendSenders() []domain.EmailSender {
 	queued := domain.NewEmailSender("test@example.com", "Test Sender")
