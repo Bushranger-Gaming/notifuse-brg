@@ -388,8 +388,9 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 //
 // What it counts, and where that differs from what the throttle charged. The throttle holds one
 // place for every time a queue row was handed to the provider, at that moment. message_history
-// holds one row for each message, dated by its first attempt (the row's sent_at is never moved
-// by a retry). This reads the messages of the queue (a broadcast's or an automation's, as the
+// holds one row for each message, dated by its first attempt (the row's sent_at is moved by a
+// retry only when the attempt it records failed and the message is sent again: then it is the
+// send that went out). This reads the messages of the queue (a broadcast's or an automation's, as the
 // throttle only ever sees those; a transactional or any other direct send is not a place it
 // held), one place for each, by the domain of the From address its channel options carry (the
 // same reading the worker makes: senderDomainOfSQL). The two agree for a message sent at its
@@ -397,9 +398,9 @@ func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID stri
 // existing data can settle, a per-attempt ledger being what it would take:
 //   - a message attempted more than once (a provider failure that was retried, an attempt the
 //     provider refused for its pace and gave back) held one place a try in the throttle and
-//     holds one here, dated by the first try: after a restart a domain can send as many more
-//     than its cap as the day's extra tries were, and a retried message's place frees up a
-//     little early;
+//     holds one here, dated by the first try (by the send that went out, when the earlier tries
+//     failed): after a restart a domain can send as many more than its cap as the day's extra
+//     tries were, and a retried message's place frees up a little early;
 //   - a row the worker settled without handing it to the provider (skipped at send time, its
 //     sender refused) has a history row and held no place: the seed holds one the throttle did
 //     not, which can only make the domain send less after a restart, never more;

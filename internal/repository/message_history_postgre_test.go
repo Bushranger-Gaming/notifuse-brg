@@ -2554,3 +2554,71 @@ func TestMessageHistoryRepository_ListMessages_CursorSubSecondPrecision(t *testi
 		"row at %s would be skipped by the next page's WHERE created_at < %s",
 		second.Format(time.RFC3339Nano), cursorTime.Format(time.RFC3339Nano))
 }
+
+// BeginResend marks a message whose last recorded attempt failed as being sent again, and only
+// such a message; the statement says so, and the answer says whether it found one.
+func TestMessageHistoryRepository_BeginResend(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	workspaceID := "workspace-123"
+	at := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+
+	t.Run("a message that says failed is marked as sent, dated at the moment given", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectExec(`UPDATE message_history\s+SET sent_at = \$2, failed_at = NULL, status_info = NULL, updated_at = \$2\s+WHERE id = \$1 AND failed_at IS NOT NULL`).
+			WithArgs("msg-1", at).WillReturnResult(sqlmock.NewResult(0, 1))
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-1", at)
+		require.NoError(t, err)
+		assert.True(t, resent)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a message with no failed row is left alone, and the answer says so", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectExec(`UPDATE message_history`).WithArgs("msg-first", at).WillReturnResult(sqlmock.NewResult(0, 0))
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-first", at)
+		require.NoError(t, err)
+		assert.False(t, resent)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a write that cannot be made reports it, with the cause", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+		mock.ExpectExec(`UPDATE message_history`).WithArgs("msg-held", at).WillReturnError(context.DeadlineExceeded)
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-held", at)
+		require.Error(t, err)
+		assert.False(t, resent)
+		assert.ErrorIs(t, err, context.DeadlineExceeded, "the worker tells a wait that ended from a refusal by the cause")
+		assert.Contains(t, err.Error(), "failed to record the message as sent again")
+	})
+
+	t.Run("workspace connection error", func(t *testing.T) {
+		mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(nil, errors.New("connection error"))
+
+		resent, err := repo.BeginResend(ctx, workspaceID, "msg-1", at)
+		require.Error(t, err)
+		assert.False(t, resent)
+		assert.Contains(t, err.Error(), "failed to get workspace connection")
+	})
+}
+
+// Upsert moves sent_at in one case only: the stored row records a failed attempt and the write is a
+// send. The statement carries that rule, so a message sent again is dated at the send that went
+// out; the integration test against PostgreSQL pins what it does.
+func TestMessageHistoryRepository_UpsertDatesAReSentMessageAtTheSend(t *testing.T) {
+	mockWorkspaceRepo, repo, mock, db, cleanup := setupMessageHistoryTest(t)
+	defer cleanup()
+
+	message := createSampleMessageHistory()
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "workspace-123").Return(db, nil)
+	mock.ExpectExec(`ON CONFLICT \(id\) DO UPDATE SET\s+failed_at = EXCLUDED.failed_at,\s+status_info = EXCLUDED.status_info,\s+sent_at = CASE\s+WHEN EXCLUDED.failed_at IS NULL AND message_history.failed_at IS NOT NULL THEN EXCLUDED.sent_at\s+ELSE message_history.sent_at\s+END,\s+updated_at = EXCLUDED.updated_at`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	require.NoError(t, repo.Upsert(context.Background(), "workspace-123", testSecretKey, message))
+	require.NoError(t, mock.ExpectationsWereMet())
+}

@@ -158,7 +158,8 @@ func (p *EmailQueuePayload) ToSendEmailProviderRequest(workspaceID, integrationI
 // FailedTerminal above zero did not reach everyone.
 //
 // This has to come from the queue rather than from message history. sent_at is
-// stamped on the first attempt whatever happens next, so counting history rows
+// stamped on the first attempt whatever happens next (and moved to the send that goes out when
+// a message that failed is sent again), so counting history rows
 // cannot separate "delivered" from "gave up", and history is written after the
 // queue row is deleted, so its row count is not a reliable denominator either.
 type EmailQueueSourceCounts struct {
