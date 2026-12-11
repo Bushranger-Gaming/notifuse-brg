@@ -215,7 +215,7 @@ msgstr "{0} secondi"
 #. placeholder {1}: view.last_24h.delivered
 #. placeholder {2}: view.last_24h.deferred
 #. placeholder {3}: view.last_24h.bounced
-#: src/components/settings/SenderDomainsSettings.tsx:136
+#: src/components/settings/SenderDomainsSettings.tsx:142
 msgid "{0} sent, {1} delivered, {2} deferred, {3} bounced"
 msgstr "{0} inviati, {1} consegnati, {2} rinviati, {3} respinti"
 
@@ -1885,6 +1885,7 @@ msgstr "Aggiungi automaticamente i nuovi utenti alle liste selezionate"
 msgid "Automatically send winner"
 msgstr "Invia automaticamente il vincitore"
 
+#: src/components/settings/SenderDomainsSettings.tsx:149
 #: src/components/timeline/ContactTimeline.tsx:1023
 msgid "Automation"
 msgstr "Automazione"
@@ -2150,7 +2151,7 @@ msgid "Blocked when {0} is {values}"
 msgstr ""
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
-#: src/components/settings/SenderDomainsSettings.tsx:301
+#: src/components/settings/SenderDomainsSettings.tsx:320
 #: src/pages/TemplatesPage.tsx:198
 msgid "Blocklist"
 msgstr "Blacklist"
@@ -2408,6 +2409,7 @@ msgstr "broadcast"
 
 #: src/components/messages/MessageHistoryTable.tsx:167
 #: src/components/messages/MessageHistoryTable.tsx:265
+#: src/components/settings/SenderDomainsSettings.tsx:149
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:63
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:123
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:126
@@ -2663,7 +2665,7 @@ msgstr "Campagne"
 #: src/components/settings/Integrations.tsx:2990
 #: src/components/settings/Integrations.tsx:3037
 #: src/components/settings/Integrations.tsx:3074
-#: src/components/settings/SenderDomainsSettings.tsx:221
+#: src/components/settings/SenderDomainsSettings.tsx:230
 #: src/components/settings/SendingRulesSettings.tsx:223
 #: src/components/settings/SystemSettingsDrawer.tsx:176
 #: src/components/settings/WebhookCard.tsx:430
@@ -2751,7 +2753,7 @@ msgid "Canonical URL"
 msgstr "URL canonico"
 
 #: src/components/settings/SenderDomainsSettings.tsx:67
-#: src/components/settings/SenderDomainsSettings.tsx:234
+#: src/components/settings/SenderDomainsSettings.tsx:243
 msgid "Cap per day"
 msgstr "Limite al giorno"
 
@@ -2966,7 +2968,7 @@ msgid "Clear"
 msgstr "Cancella"
 
 #. placeholder {0}: dateOf(editing.blocklist_checked_at)
-#: src/components/settings/SenderDomainsSettings.tsx:305
+#: src/components/settings/SenderDomainsSettings.tsx:324
 msgid "Clear (checked {0})"
 msgstr "Pulita (verificata il {0})"
 
@@ -6735,7 +6737,7 @@ msgstr "Impossibile caricare le liste di contatti"
 msgid "Failed to load settings"
 msgstr "Impossibile caricare le impostazioni"
 
-#: src/components/settings/SenderDomainsSettings.tsx:191
+#: src/components/settings/SenderDomainsSettings.tsx:200
 msgid "Failed to load the sender domains"
 msgstr "Impossibile caricare i domini di invio"
 
@@ -7002,7 +7004,7 @@ msgstr "Impossibile aggiornare lo stato: {error}"
 msgid "Failed to update template: {0}"
 msgstr "Impossibile aggiornare il template: {0}"
 
-#: src/components/settings/SenderDomainsSettings.tsx:175
+#: src/components/settings/SenderDomainsSettings.tsx:184
 msgid "Failed to update the sender domain"
 msgstr "Impossibile aggiornare il dominio di invio"
 
@@ -7670,7 +7672,7 @@ msgstr "Valore header"
 msgid "Header value is required"
 msgstr "Il valore dell'header è obbligatorio"
 
-#: src/components/settings/SenderDomainsSettings.tsx:273
+#: src/components/settings/SenderDomainsSettings.tsx:282
 msgid "Health gates"
 msgstr "Controlli di salute"
 
@@ -7749,7 +7751,7 @@ msgstr "Intrattieni una conversazione in streaming con il provider LLM configura
 msgid "Hold for drag"
 msgstr "Tieni premuto per trascinare"
 
-#: src/components/settings/SenderDomainsSettings.tsx:286
+#: src/components/settings/SenderDomainsSettings.tsx:295
 msgid "Hold the cap"
 msgstr "Blocca il limite"
 
@@ -8539,7 +8541,7 @@ msgstr "Le immagini grandi possono rallentare significativamente i tempi di cari
 #~ msgid "Last {WINDOW_MINUTES} minutes"
 #~ msgstr ""
 
-#: src/components/settings/SenderDomainsSettings.tsx:132
+#: src/components/settings/SenderDomainsSettings.tsx:138
 #: src/components/settings/WebhookCard.tsx:380
 msgid "Last 24 hours"
 msgstr "Ultime 24 ore"
@@ -8586,7 +8588,7 @@ msgstr "Ultima modifica"
 msgid "Last Name"
 msgstr "Cognome"
 
-#: src/components/settings/SenderDomainsSettings.tsx:318
+#: src/components/settings/SenderDomainsSettings.tsx:337
 msgid "Last written"
 msgstr "Ultima scrittura"
 
@@ -8941,7 +8943,7 @@ msgid "Listed"
 msgstr "In lista"
 
 #. placeholder {0}: dateOf(editing.blocklist_since)
-#: src/components/settings/SenderDomainsSettings.tsx:303
+#: src/components/settings/SenderDomainsSettings.tsx:322
 msgid "Listed since {0}"
 msgstr "In lista dal {0}"
 
@@ -9385,7 +9387,7 @@ msgstr "Microsoft 365 / Office 365"
 msgid "Middle"
 msgstr "Centro"
 
-#: src/components/settings/SenderDomainsSettings.tsx:318
+#: src/components/settings/SenderDomainsSettings.tsx:337
 msgid "migration"
 msgstr "migrazione"
 
@@ -10287,7 +10289,7 @@ msgstr "Non tutti i visitatori arrivano con lo stesso intento. Questo tasso va i
 msgid "Not assigned"
 msgstr "Non assegnato"
 
-#: src/components/settings/SenderDomainsSettings.tsx:306
+#: src/components/settings/SenderDomainsSettings.tsx:325
 msgid "Not checked yet"
 msgstr "Non ancora verificata"
 
@@ -10513,8 +10515,8 @@ msgstr "delle seguenti condizioni corrispondono:"
 
 #: src/components/settings/SenderDomainsSettings.tsx:94
 #: src/components/settings/SenderDomainsSettings.tsx:106
-#: src/components/settings/SenderDomainsSettings.tsx:280
-#: src/components/settings/SenderDomainsSettings.tsx:293
+#: src/components/settings/SenderDomainsSettings.tsx:289
+#: src/components/settings/SenderDomainsSettings.tsx:302
 msgid "Off"
 msgstr "Disattivati"
 
@@ -10531,16 +10533,16 @@ msgid "OK"
 msgstr "OK"
 
 #: src/components/settings/SenderDomainsSettings.tsx:106
-#: src/components/settings/SenderDomainsSettings.tsx:279
-#: src/components/settings/SenderDomainsSettings.tsx:292
+#: src/components/settings/SenderDomainsSettings.tsx:288
+#: src/components/settings/SenderDomainsSettings.tsx:301
 msgid "On"
 msgstr "Attivati"
 
-#: src/components/settings/SenderDomainsSettings.tsx:274
+#: src/components/settings/SenderDomainsSettings.tsx:283
 msgid "On, the cap grows only on a healthy day. Kept as it is when left empty."
 msgstr "Attivi, il limite cresce solo in una giornata sana. Resta com'è se lasciato vuoto."
 
-#: src/components/settings/SenderDomainsSettings.tsx:287
+#: src/components/settings/SenderDomainsSettings.tsx:296
 msgid "On, the warm-up controller keeps the cap where it is. Kept as it is when left empty."
 msgstr "Attivo, il controller di warm-up mantiene il limite dov'è. Resta com'è se lasciato vuoto."
 
@@ -10557,7 +10559,7 @@ msgstr "Una volta per contatto"
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "Un solo endpoint, ma è l'intero assistente: /api/llm.chat trasmette in streaming attraverso l'integrazione del provider configurata nel workspace, sulla fatturazione del workspace stesso. Quando è configurata un'integrazione Firecrawl, permette inoltre all'assistente di eseguire dal server gli strumenti di scraping e di ricerca, quindi questa concessione raggiunge il web aperto tramite le tue credenziali."
 
-#: src/components/settings/SenderDomainsSettings.tsx:183
+#: src/components/settings/SenderDomainsSettings.tsx:192
 msgid "One row per sending domain: the cap its sends are held to per day, its warm-up state, the blocklist verdicts of the domain checkers, and its last 24 hours. The blocklist verdicts and the provider's own view of a domain are written by the checks that read them, not from here."
 msgstr "Una riga per dominio di invio: il limite giornaliero dei suoi invii, il suo stato di warm-up, i verdetti delle blocklist dei verificatori di domini e le ultime 24 ore. I verdetti delle blocklist e la vista del fornitore su un dominio sono scritti dai controlli che li leggono, non da qui."
 
@@ -11994,6 +11996,10 @@ msgstr "Leggi una singola versione del tema, incluso il suo scripts.js"
 msgid "Read one transactional notification's channel and template configuration"
 msgstr "Leggi la configurazione del canale e del template di una singola notifica transazionale"
 
+#: src/components/settings/SenderDomainsSettings.tsx:310
+msgid "Read only"
+msgstr "Sola lettura"
+
 #: src/services/api/permissions.ts:711
 msgid "Read per-link click counts for one broadcast template"
 msgstr "Leggi i conteggi dei click per singolo link di un template di broadcast"
@@ -12811,7 +12817,7 @@ msgstr "Modalità Sandbox"
 #: src/components/settings/Integrations.tsx:2998
 #: src/components/settings/Integrations.tsx:3045
 #: src/components/settings/Integrations.tsx:3081
-#: src/components/settings/SenderDomainsSettings.tsx:223
+#: src/components/settings/SenderDomainsSettings.tsx:232
 #: src/components/settings/SendingRulesSettings.tsx:251
 #: src/components/settings/SystemSettingsDrawer.tsx:245
 #: src/components/settings/WebhooksSettings.tsx:253
@@ -13544,11 +13550,11 @@ msgstr "Mittente"
 msgid "Sender {0}"
 msgstr "Mittente {0}"
 
-#: src/components/settings/SenderDomainsSettings.tsx:171
+#: src/components/settings/SenderDomainsSettings.tsx:180
 msgid "Sender domain updated"
 msgstr "Dominio di invio aggiornato"
 
-#: src/components/settings/SenderDomainsSettings.tsx:182
+#: src/components/settings/SenderDomainsSettings.tsx:191
 #: src/components/settings/SettingsSidebar.tsx:91
 msgid "Sender domains"
 msgstr "Domini di invio"
@@ -13560,6 +13566,11 @@ msgstr "Nome mittente"
 
 #: src/components/senders/SenderControl.tsx:231
 msgid "Sender pool"
+msgstr "Pool di mittenti"
+
+#: src/components/settings/SenderDomainsSettings.tsx:132
+#: src/components/settings/SenderDomainsSettings.tsx:314
+msgid "Sender pools"
 msgstr "Pool di mittenti"
 
 #: src/components/settings/Integrations.tsx:427
@@ -15073,11 +15084,11 @@ msgstr "Il broadcast continuerà l'invio da dove era stato messo in pausa."
 msgid "The broadcast will stop sending and can be resumed later."
 msgstr "Il broadcast interromperà l'invio e potrà essere ripreso in seguito."
 
-#: src/components/settings/SenderDomainsSettings.tsx:241
+#: src/components/settings/SenderDomainsSettings.tsx:250
 msgid "The cap cannot be negative"
 msgstr "Il limite non può essere negativo"
 
-#: src/components/settings/SenderDomainsSettings.tsx:237
+#: src/components/settings/SenderDomainsSettings.tsx:246
 msgid "The cap is required"
 msgstr "Il limite è obbligatorio"
 
@@ -15187,7 +15198,7 @@ msgstr "Il provider email marketing non ha un mittente predefinito; scegli un mi
 msgid "The marketing email provider has no sender to send the test from"
 msgstr "Il provider email marketing non ha alcun mittente da cui inviare il test"
 
-#: src/components/settings/SenderDomainsSettings.tsx:245
+#: src/components/settings/SenderDomainsSettings.tsx:254
 msgid "The most emails this domain may send in any 24 hours, across every integration its senders sit on."
 msgstr "Il numero massimo di email che questo dominio può inviare in 24 ore, su tutte le integrazioni in cui stanno i suoi mittenti."
 
@@ -15276,11 +15287,11 @@ msgstr "L'URL a cui inviare la richiesta POST"
 msgid "The user_metadata field in Supabase will be saved to this custom JSON field"
 msgstr "Il campo user_metadata in Supabase verrà salvato in questo campo JSON personalizzato"
 
-#: src/components/settings/SenderDomainsSettings.tsx:267
+#: src/components/settings/SenderDomainsSettings.tsx:276
 msgid "The warm-up controller writes this each morning; set it by hand only to take a domain in or out of the ramp."
 msgstr "Il controller di warm-up lo scrive ogni mattina; impostalo a mano solo per togliere un dominio dalla rampa o rimettercelo."
 
-#: src/components/settings/SenderDomainsSettings.tsx:256
+#: src/components/settings/SenderDomainsSettings.tsx:265
 msgid "The warm-up day cannot be negative"
 msgstr "Il giorno di warm-up non può essere negativo"
 
@@ -16165,7 +16176,7 @@ msgstr "Attiva su modifiche di campi specifici"
 #~ msgid "Try adjusting your search or status filter"
 #~ msgstr "Prova a modificare la ricerca o il filtro di stato"
 
-#: src/components/settings/SenderDomainsSettings.tsx:194
+#: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
 msgid "Try again"
 msgstr "Riprova"
@@ -16784,7 +16795,7 @@ msgstr "Nome variante"
 msgid "Variations"
 msgstr "Varianti"
 
-#: src/components/settings/SenderDomainsSettings.tsx:312
+#: src/components/settings/SenderDomainsSettings.tsx:331
 msgid "Vendor info"
 msgstr "Info fornitore"
 
@@ -16933,15 +16944,15 @@ msgstr "Riscaldato"
 msgid "Warm-up"
 msgstr "Warm-up"
 
-#: src/components/settings/SenderDomainsSettings.tsx:251
+#: src/components/settings/SenderDomainsSettings.tsx:260
 msgid "Warm-up day"
 msgstr "Giorno di warm-up"
 
-#: src/components/settings/SenderDomainsSettings.tsx:309
+#: src/components/settings/SenderDomainsSettings.tsx:328
 msgid "Warm-up reason"
 msgstr "Motivo del warm-up"
 
-#: src/components/settings/SenderDomainsSettings.tsx:266
+#: src/components/settings/SenderDomainsSettings.tsx:275
 msgid "Warm-up status"
 msgstr "Stato del warm-up"
 
@@ -17219,7 +17230,7 @@ msgstr "Quando selezioni un blocco, le sue impostazioni appaiono qui. Modifica c
 msgid "Which acquisition channels and campaigns brought the most sessions this period, and which ones grew or shrank?"
 msgstr "Quali canali di acquisizione e campagne hanno generato più sessioni in questo periodo, e quali sono cresciuti o diminuiti?"
 
-#: src/components/settings/SenderDomainsSettings.tsx:260
+#: src/components/settings/SenderDomainsSettings.tsx:269
 msgid "Which day of the ramp the domain is on. A field left empty is kept as it is."
 msgstr "Il giorno della rampa in cui si trova il dominio. Un campo lasciato vuoto resta com'è."
 
@@ -17425,6 +17436,10 @@ msgstr "Scrivi markup MJML con tag di template Liquid. Questo contenuto viene in
 #: src/components/settings/SendingRulesSettings.tsx:217
 msgid "Writes the rate limit and throttle saved above to every email integration this workspace already has. Their senders, credentials and active slowdowns are kept."
 msgstr "Applica il limite di velocità e la limitazione salvati sopra a ogni integrazione email che questo spazio di lavoro ha già. Mittenti, credenziali e rallentamenti attivi vengono mantenuti."
+
+#: src/components/settings/SenderDomainsSettings.tsx:311
+msgid "Written by the checks and the sync that read them, never from here."
+msgstr "Scritto dai controlli e dalla sincronizzazione che li leggono, mai da qui."
 
 #: src/components/settings/destinationThrottleHooks.ts:55
 msgid "Yahoo"

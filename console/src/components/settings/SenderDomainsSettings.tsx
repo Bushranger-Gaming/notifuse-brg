@@ -3,7 +3,7 @@ import { Alert, App, Button, Drawer, Form, InputNumber, Select, Table, Tag, Tool
 import { useLingui } from '@lingui/react/macro'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { useSenderDomains, useUpdateSenderDomain } from '../../hooks/useSenderDomains'
-import type { SenderDomainView } from '../../services/api/senderDomains'
+import type { SenderDomainPool, SenderDomainView } from '../../services/api/senderDomains'
 
 interface SenderDomainsSettingsProps {
   workspaceId: string
@@ -129,6 +129,12 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
                 .join(', ')
       },
       {
+        title: t`Sender pools`,
+        key: 'pools',
+        render: (_: unknown, view: SenderDomainView) =>
+          view.pools.length === 0 ? '—' : view.pools.map((pool) => pool.name).join(', ')
+      },
+      {
         title: t`Last 24 hours`,
         key: 'last24h',
         width: 220,
@@ -138,6 +144,9 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
     ],
     [t]
   )
+
+  const poolKindLabel = (pool: SenderDomainPool) =>
+    pool.kind === 'automation' ? t`Automation` : t`Broadcast`
 
   const openDrawer = (view: SenderDomainView) => {
     setEditing(view)
@@ -297,6 +306,16 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
             </Form>
 
             <div className="mt-6 space-y-2 text-sm text-gray-500">
+              <div className="flex items-center gap-2">
+                <Tag>{t`Read only`}</Tag>
+                <span>{t`Written by the checks and the sync that read them, never from here.`}</span>
+              </div>
+              <div>
+                {t`Sender pools`}:{' '}
+                {editing.pools.length === 0
+                  ? '—'
+                  : editing.pools.map((pool) => `${poolKindLabel(pool)} ${pool.name}`).join(', ')}
+              </div>
               <div>
                 {t`Blocklist`}:{' '}
                 {editing.blocklist_status === 'listed'

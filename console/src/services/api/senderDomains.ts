@@ -43,6 +43,13 @@ export interface SenderDomainStats {
   bounced: number
 }
 
+/** A broadcast or an automation whose sender pool has a sender on the domain. */
+export interface SenderDomainPool {
+  kind: 'broadcast' | 'automation'
+  id: string
+  name: string
+}
+
 export interface SenderDomainView {
   domain: string
   daily_cap: number
@@ -61,6 +68,8 @@ export interface SenderDomainView {
   /** False when no sender_domains row holds the domain: it sends as it always did. */
   has_record: boolean
   integrations: SenderDomainUse[]
+  /** The broadcasts still to send and the automations whose sender pool uses the domain. */
+  pools: SenderDomainPool[]
   last_24h: SenderDomainStats
 }
 

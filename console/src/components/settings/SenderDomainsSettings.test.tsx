@@ -27,6 +27,7 @@ const makeView = (overrides: Partial<SenderDomainView> = {}): SenderDomainView =
   integrations: [
     { integration_id: 'smtp', integration_name: 'Postal', sender_addresses: ['news@mail.example.com'] }
   ],
+  pools: [],
   last_24h: { sent: 412, delivered: 410, deferred: 1, bounced: 1 },
   ...overrides
 })
@@ -98,6 +99,29 @@ describe('SenderDomainsSettings — the page', () => {
     // What sends from it, and what does not.
     expect(screen.getByText('Postal (1)')).toBeInTheDocument()
     expect(screen.getByText('Nothing sends from it')).toBeInTheDocument()
+  })
+
+  it('names the sender pools that use a domain, and the drawer says whose they are', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [
+        makeView({
+          pools: [
+            { kind: 'broadcast', id: 'bc1', name: 'December newsletter' },
+            { kind: 'automation', id: 'au1', name: 'Welcome series' }
+          ]
+        }),
+        makeView({ domain: 'shop.example.org' })
+      ]
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    expect(await screen.findByText('December newsletter, Welcome series')).toBeInTheDocument()
+
+    await user.click(screen.getByText('mail.example.com'))
+    expect(
+      await screen.findByText(/Broadcast December newsletter, Automation Welcome series/)
+    ).toBeInTheDocument()
   })
 
   it('shows a retry when the list fails, instead of an empty table', async () => {
@@ -175,8 +199,10 @@ describe('SenderDomainsSettings — the drawer', () => {
     const readonly = screen.getByText(/Blocklist:/).closest('div') as HTMLElement
     expect(within(readonly).getByText(/Listed since/)).toBeInTheDocument()
     expect(screen.getByText(/held: 12% deferred/)).toBeInTheDocument()
-    // The console cannot write the verdict: there is no field for it.
+    // The console cannot write the verdict: there is no field for it, and the block it is
+    // shown in says it is read only.
     expect(screen.queryByLabelText('Blocklist status')).not.toBeInTheDocument()
+    expect(screen.getByText('Read only')).toBeInTheDocument()
   })
 
   it('a member who cannot manage reads but never edits', async () => {
