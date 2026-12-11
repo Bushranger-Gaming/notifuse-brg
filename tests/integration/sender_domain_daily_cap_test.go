@@ -1,0 +1,355 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/tests/testutil"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The proof of the per-sender-domain daily cap: a Postal-style integration (an SMTP relay
+// into Mailpit) with 24 senders on 24 domains of its own, every domain capped, more mail
+// queued than the caps add up to, and each domain sending exactly its cap.
+
+// senderDomainProof is the shape of one sender of the proof's integration: its address,
+// the weight it takes of the pool, and the cap its domain is given.
+type senderDomainProof struct {
+	address string
+	weight  int
+	cap     int
+}
+
+// senderDomainProofSenders is 24 senders: twenty take 4 percent of the pool each and four
+// take 5, which fills the 100 percent a pool's weights must add up to. Over 100 recipients
+// the sequential pool gives a 4-percent sender exactly 4 sends and a 5-percent one exactly
+// 5; the caps of 2 and 3 leave the rest waiting for the day to slide.
+func senderDomainProofSenders(tag string) []senderDomainProof {
+	senders := make([]senderDomainProof, 0, 24)
+	for i := 1; i <= 24; i++ {
+		weight, cap := 4, 2
+		if i > 20 {
+			weight, cap = 5, 3
+		}
+		senders = append(senders, senderDomainProof{
+			address: fmt.Sprintf("d%02d@sd%02d.%s.example.com", i, i, tag),
+			weight:  weight,
+			cap:     cap,
+		})
+	}
+	return senders
+}
+
+func TestBroadcastSenderDomainDailyCapsHoldPerDomain(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	suite := testutil.NewIntegrationTestSuite(t, appFactory)
+	defer suite.Cleanup()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, suite.ServerManager.StartBackgroundWorkers(ctx))
+
+	client := suite.APIClient
+	factory := suite.DataFactory
+
+	user, err := factory.CreateUser()
+	require.NoError(t, err)
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+	require.NoError(t, factory.AddUserToWorkspace(user.ID, workspace.ID, "owner"))
+
+	tag := uuid.New().String()[:8]
+	proof := senderDomainProofSenders(tag)
+
+	senders := make([]domain.EmailSender, 0, len(proof))
+	for i, sender := range proof {
+		senders = append(senders, domain.EmailSender{
+			ID:        uuid.New().String(),
+			Email:     sender.address,
+			Name:      "Proof",
+			IsDefault: i == 0,
+		})
+	}
+	pool := make([]map[string]interface{}, 0, len(proof))
+	for i, sender := range proof {
+		pool = append(pool, map[string]interface{}{"sender_id": senders[i].ID, "weight": sender.weight})
+	}
+
+	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+		Kind:               domain.EmailProviderKindSMTP,
+		SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+		Senders:            senders,
+		RateLimitPerMinute: 6000,
+	}))
+	require.NoError(t, err)
+	require.NoError(t, client.Login(user.Email, "password"))
+	client.SetWorkspaceID(workspace.ID)
+
+	// A hundred recipients: every sender gets its exact share of the pool, 4 or 5 sends.
+	list, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	const recipients = 100
+	for i := 0; i < recipients; i++ {
+		address := fmt.Sprintf("p%03d@recipient-%s.example.net", i, tag)
+		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(address))
+		require.NoError(t, err)
+		_, err = factory.CreateContactList(workspace.ID,
+			testutil.WithContactListEmail(address),
+			testutil.WithContactListListID(list.ID),
+			testutil.WithContactListStatus(domain.ContactListStatusActive))
+		require.NoError(t, err)
+	}
+
+	subject := "sender-domain-caps-" + tag
+	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
+	require.NoError(t, err)
+
+	resp, err := client.CreateBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"name":         subject,
+		"audience":     map[string]interface{}{"list": list.ID},
+		"test_settings": map[string]interface{}{
+			"enabled": false,
+			"variations": []map[string]interface{}{{
+				"template_id": template.ID,
+				"sender_pool": map[string]interface{}{"mode": "sequential", "senders": pool},
+			}},
+		},
+	})
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "create broadcast: %s", body)
+	var created struct {
+		Broadcast struct {
+			ID string `json:"id"`
+		} `json:"broadcast"`
+	}
+	require.NoError(t, json.Unmarshal(body, &created))
+
+	// The caps, written straight into the workspace's sender_domains: this is the table
+	// the worker reads each round, and writing it directly is what lets the very same
+	// test run against a tree whose API does not know the route yet.
+	db, err := suite.DataFactory.GetWorkspaceDB(workspace.ID)
+	require.NoError(t, err)
+	for _, sender := range proof {
+		domainName := domain.SenderDomainOfEmail(sender.address)
+		_, err := db.ExecContext(ctx,
+			`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by)
+				VALUES ($1, $2, NOW(), 'test')
+				ON CONFLICT (domain) DO UPDATE SET daily_cap = EXCLUDED.daily_cap`,
+			domainName, sender.cap)
+		require.NoError(t, err, domainName)
+	}
+
+	require.NoError(t, testutil.ClearMailpitMessages(t))
+	resp, err = client.ScheduleBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"id":           created.Broadcast.ID,
+		"send_now":     true,
+	})
+	require.NoError(t, err)
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "schedule broadcast: %s", body)
+
+	// deliveredByDomain counts the emails Mailpit holds for the broadcast by the domain
+	// they left from.
+	deliveredByDomain := func(t *testing.T) map[string]int {
+		t.Helper()
+		byRecipient, err := testutil.GetMailpitMessagesByRecipient(t, subject)
+		require.NoError(t, err)
+		counts := make(map[string]int)
+		for _, messages := range byRecipient {
+			for _, message := range messages {
+				counts[domain.SenderDomainOfEmail(message.From.Address)]++
+			}
+		}
+		return counts
+	}
+
+	// The caps add up to 52: twenty domains of 2 and four of 3.
+	wantTotal := 0
+	wantPerDomain := make(map[string]int, len(proof))
+	for _, sender := range proof {
+		wantPerDomain[domain.SenderDomainOfEmail(sender.address)] = sender.cap
+		wantTotal += sender.cap
+	}
+
+	testutil.WaitForCondition(t, func() bool {
+		if execResp, err := client.ExecutePendingTasks(10); err == nil {
+			execResp.Body.Close()
+		}
+		total := 0
+		for _, count := range deliveredByDomain(t) {
+			total += count
+		}
+		return total >= wantTotal
+	}, 5*time.Minute, "waiting for every domain to spend its cap")
+
+	counts := deliveredByDomain(t)
+	for domainName, want := range wantPerDomain {
+		assert.Equal(t, want, counts[domainName],
+			"domain %s sends exactly its cap", domainName)
+	}
+	total := 0
+	for _, count := range counts {
+		total += count
+	}
+	assert.Equal(t, wantTotal, total, "no domain sends over its cap")
+
+	// The rest are a day away: nothing more arrives while the test watches.
+	time.Sleep(2 * time.Second)
+	if execResp, err := client.ExecutePendingTasks(10); err == nil {
+		execResp.Body.Close()
+	}
+	counts = deliveredByDomain(t)
+	total = 0
+	for _, count := range counts {
+		total += count
+	}
+	assert.Equal(t, wantTotal, total, "the day is full: the rest wait for the window to slide")
+}
+
+// The integration's own limit stays the provider's hard limit beside the domain's: a send
+// needs room in both, and the stricter one holds it.
+func TestBroadcastIntegrationHardLimitWinsOverDomainCap(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	suite := testutil.NewIntegrationTestSuite(t, appFactory)
+	defer suite.Cleanup()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, suite.ServerManager.StartBackgroundWorkers(ctx))
+
+	client := suite.APIClient
+	factory := suite.DataFactory
+
+	user, err := factory.CreateUser()
+	require.NoError(t, err)
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+	require.NoError(t, factory.AddUserToWorkspace(user.ID, workspace.ID, "owner"))
+
+	tag := uuid.New().String()[:8]
+	// One sender, one domain, a cap of five a day; the integration's window holds two.
+	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID,
+		testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+			Kind:    domain.EmailProviderKindSMTP,
+			SMTP:    &domain.SMTPSettings{Host: "localhost", Port: 1025},
+			Senders: []domain.EmailSender{domain.NewEmailSender("news@"+tag+".example.com", "News")},
+			Throttle: &domain.ThrottleSettings{
+				Enabled:       true,
+				MaxPerWindow:  2,
+				WindowSeconds: 60,
+			},
+			RateLimitPerMinute: 6000,
+		}))
+	require.NoError(t, err)
+	require.NoError(t, client.Login(user.Email, "password"))
+	client.SetWorkspaceID(workspace.ID)
+
+	list, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	for i := 0; i < 5; i++ {
+		address := fmt.Sprintf("h%d@%s.example.net", i, tag)
+		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(address))
+		require.NoError(t, err)
+		_, err = factory.CreateContactList(workspace.ID,
+			testutil.WithContactListEmail(address),
+			testutil.WithContactListListID(list.ID),
+			testutil.WithContactListStatus(domain.ContactListStatusActive))
+		require.NoError(t, err)
+	}
+
+	subject := "domain-vs-hard-limit-" + tag
+	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
+	require.NoError(t, err)
+
+	resp, err := client.CreateBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"name":         subject,
+		"audience":     map[string]interface{}{"list": list.ID},
+		"test_settings": map[string]interface{}{
+			"enabled":    false,
+			"variations": []map[string]interface{}{{"template_id": template.ID}},
+		},
+	})
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "create broadcast: %s", body)
+	var created struct {
+		Broadcast struct {
+			ID string `json:"id"`
+		} `json:"broadcast"`
+	}
+	require.NoError(t, json.Unmarshal(body, &created))
+
+	db, err := suite.DataFactory.GetWorkspaceDB(workspace.ID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by)
+			VALUES ($1, 5, NOW(), 'test') ON CONFLICT (domain) DO NOTHING`,
+		tag+".example.com")
+	require.NoError(t, err)
+
+	require.NoError(t, testutil.ClearMailpitMessages(t))
+	resp, err = client.ScheduleBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"id":           created.Broadcast.ID,
+		"send_now":     true,
+	})
+	require.NoError(t, err)
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "schedule broadcast: %s", body)
+
+	delivered := func(t *testing.T) []time.Time {
+		t.Helper()
+		byRecipient, err := testutil.GetMailpitMessagesByRecipient(t, subject)
+		require.NoError(t, err)
+		var at []time.Time
+		for _, messages := range byRecipient {
+			for _, message := range messages {
+				at = append(at, message.Date)
+			}
+		}
+		return at
+	}
+
+	testutil.WaitForCondition(t, func() bool {
+		if execResp, err := client.ExecutePendingTasks(10); err == nil {
+			execResp.Body.Close()
+		}
+		return len(delivered(t)) >= 2
+	}, 60*time.Second, "waiting for the window's two emails")
+
+	// The domain would take five; the integration's window holds two.
+	assert.Len(t, delivered(t), 2, "the integration's own window is the stricter limit")
+
+	// The rest go when the window slides, still inside the domain's day.
+	testutil.WaitForCondition(t, func() bool {
+		if execResp, err := client.ExecutePendingTasks(10); err == nil {
+			execResp.Body.Close()
+		}
+		return len(delivered(t)) >= 5
+	}, 4*time.Minute, "waiting for the remaining emails of the broadcast")
+	assert.Len(t, delivered(t), 5, "the domain's cap of five was never the one holding them")
+}
