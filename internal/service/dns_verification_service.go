@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Notifuse/notifuse/config"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/pkg/logger"
 )
@@ -15,6 +16,16 @@ import (
 type DNSVerificationService struct {
 	logger         logger.Logger
 	expectedTarget string // The CNAME target (e.g., "notifuse.com" or your main domain)
+
+	// trustedHosts are the exact, normalised hostnames an operator listed in
+	// CUSTOM_ENDPOINT_TRUSTED_HOSTS. Nil (the zero value) trusts none.
+	trustedHosts map[string]struct{}
+
+	// lookupCNAME and lookupIP are the resolver calls; nil (the zero value, and what the
+	// constructor leaves) means the system resolver. A test sets them to count the lookups
+	// and to answer without the network.
+	lookupCNAME func(host string) (string, error)
+	lookupIP    func(host string) ([]net.IP, error)
 }
 
 // NewDNSVerificationService creates a new DNS verification service
@@ -23,6 +34,63 @@ func NewDNSVerificationService(logger logger.Logger, expectedTarget string) *DNS
 		logger:         logger,
 		expectedTarget: expectedTarget,
 	}
+}
+
+// SetTrustedHosts installs the operator's allow-list of custom-endpoint hostnames, replacing any
+// earlier one. The list is expected from config.ParseCustomEndpointTrustedHosts; an entry that is
+// not an exact hostname (a wildcard, say) is dropped here too, so this method cannot be handed a
+// pattern that widens the match. A nil or empty list trusts nothing.
+func (s *DNSVerificationService) SetTrustedHosts(hosts []string) {
+	trusted := make(map[string]struct{}, len(hosts))
+	for _, host := range hosts {
+		host = config.NormalizeHost(host)
+		if config.IsExactHostname(host) {
+			trusted[host] = struct{}{}
+		}
+	}
+	if len(trusted) == 0 {
+		trusted = nil
+	}
+	s.trustedHosts = trusted
+}
+
+// TrustedEndpointHost reports whether the host of a workspace's custom endpoint URL is on the
+// operator's allow-list, and returns that host (lower case, no port, no trailing dot) for the
+// caller to log. A URL that does not parse, or has no host, is never trusted: it falls through to
+// VerifyDomainOwnership, which refuses it as it always did.
+func (s *DNSVerificationService) TrustedEndpointHost(domainURL string) (string, bool) {
+	if s == nil || len(s.trustedHosts) == 0 {
+		return "", false
+	}
+	parsed, err := url.Parse(domainURL)
+	if err != nil {
+		return "", false
+	}
+	// The host goes through the same normalisation and the same exact-hostname rule as the list
+	// entries: ASCII only (a look-alike such as U+0130 is not folded onto "i"), no IPv4 literal in
+	// any notation, no wildcard. Whatever fails is not a host that can be on the list.
+	host := config.NormalizeHost(parsed.Hostname())
+	if !config.IsExactHostname(host) {
+		return "", false
+	}
+	_, trusted := s.trustedHosts[host]
+	return host, trusted
+}
+
+// resolveCNAME resolves a host's canonical name through the service's resolver.
+func (s *DNSVerificationService) resolveCNAME(host string) (string, error) {
+	if s.lookupCNAME != nil {
+		return s.lookupCNAME(host)
+	}
+	return net.LookupCNAME(host)
+}
+
+// resolveIPs resolves a host's addresses through the service's resolver.
+func (s *DNSVerificationService) resolveIPs(host string) ([]net.IP, error) {
+	if s.lookupIP != nil {
+		return s.lookupIP(host)
+	}
+	return net.LookupIP(host)
 }
 
 // extractHostname extracts the hostname from a URL string, or returns the string as-is if it's already a hostname
@@ -59,7 +127,7 @@ func (s *DNSVerificationService) VerifyDomainOwnership(ctx context.Context, doma
 	}).Debug("Verifying domain ownership")
 
 	// Look up CNAME record
-	cname, err := net.LookupCNAME(hostname)
+	cname, err := s.resolveCNAME(hostname)
 	if err != nil {
 		return domain.ValidationError{
 			Message: fmt.Sprintf("DNS lookup failed for %s: %v. Please ensure DNS is configured with a CNAME record pointing to %s or an A record pointing to the same IP address(es) as %s",
@@ -118,7 +186,7 @@ func (s *DNSVerificationService) verifyARecord(ctx context.Context, hostname, ex
 	}
 
 	// Resolve expected target (API endpoint) to IP addresses
-	expectedIPs, err := net.LookupIP(expectedTargetHostname)
+	expectedIPs, err := s.resolveIPs(expectedTargetHostname)
 	if err != nil {
 		return domain.ValidationError{
 			Message: fmt.Sprintf("Failed to resolve expected target %s: %v. Please ensure DNS is configured with a CNAME record pointing to %s or an A record pointing to the same IP address(es)",
@@ -134,7 +202,7 @@ func (s *DNSVerificationService) verifyARecord(ctx context.Context, hostname, ex
 	}
 
 	// Look up A records for the custom domain
-	hostnameIPs, err := net.LookupIP(hostname)
+	hostnameIPs, err := s.resolveIPs(hostname)
 	if err != nil {
 		return domain.ValidationError{
 			Message: fmt.Sprintf("A record lookup failed for %s: %v. Please ensure DNS is configured with a CNAME record pointing to %s or an A record pointing to the same IP address(es) as %s",

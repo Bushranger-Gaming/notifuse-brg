@@ -503,8 +503,15 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, id string, name 
 			*existingWorkspace.Settings.CustomEndpointURL != *settings.CustomEndpointURL
 
 		if isDomainChanging {
-			// Verify DNS ownership
-			if err := s.dnsVerificationService.VerifyDomainOwnership(ctx, *settings.CustomEndpointURL); err != nil {
+			// A host the operator listed in CUSTOM_ENDPOINT_TRUSTED_HOSTS skips the DNS ownership
+			// check: it sits behind another Cloudflare account than the API endpoint, so its
+			// addresses can never match and it cannot CNAME to it. The URL itself is still
+			// validated below (existingWorkspace.Validate). Any other host is verified as before.
+			if host, trusted := s.dnsVerificationService.TrustedEndpointHost(*settings.CustomEndpointURL); trusted {
+				s.logger.
+					WithField("workspace_id", id).
+					Info(fmt.Sprintf("custom endpoint %s is on CUSTOM_ENDPOINT_TRUSTED_HOSTS; DNS ownership check skipped", host))
+			} else if err := s.dnsVerificationService.VerifyDomainOwnership(ctx, *settings.CustomEndpointURL); err != nil {
 				s.logger.
 					WithField("workspace_id", id).
 					WithField("domain", *settings.CustomEndpointURL).
