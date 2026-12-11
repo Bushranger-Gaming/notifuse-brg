@@ -71,7 +71,9 @@ var notTypos = map[string]struct{}{
 	"live.fr": {}, "live.de": {}, "live.it": {}, "yahoo.de": {}, "yahoo.fr": {}, "yahoo.es": {},
 	"yahoo.it": {}, "yahoo.in": {}, "yahoo.ca": {}, "yahoo.co.nz": {}, "yahoo.co.in": {},
 	"yahoo.co.jp": {}, "hotmail.fr": {}, "hotmail.de": {}, "hotmail.it": {}, "hotmail.es": {},
-	"hotmail.co.nz": {}, "hotmail.ca": {}, "icloud.com.au": {}, "bigpond.net.au": {},
+	"hotmail.co.nz": {}, "hotmail.ca": {}, "icloud.com.au": {},
+	// One letter from the .au of an Australian provider, and real: the Argentine ones.
+	"yahoo.com.ar": {}, "hotmail.com.ar": {}, "outlook.com.ar": {},
 }
 
 // minFuzzyLabel is the shortest first label the distance-1 match is applied to. Short names

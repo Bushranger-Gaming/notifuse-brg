@@ -253,6 +253,7 @@ func TestTypos(t *testing.T) {
 		"email.com", "mail.com", // one edit from gmail.com, and real
 		"live.co.uk", "me.co", "aol.org", "msn.org", // too short to match fuzzily
 		"example.com", "company.com.au", "outlook.de", "yahoo.fr",
+		"yahoo.com.ar", "hotmail.com.ar", "outlook.com.ar", // one letter from the .au ones, and real
 	}
 	for _, domain := range notTypo {
 		assert.Empty(t, suggestDomain(domain), domain)
