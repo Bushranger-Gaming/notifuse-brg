@@ -2206,6 +2206,12 @@ func (s *WorkspaceService) addIntegration(ctx context.Context, workspaceID strin
 		integration.EmailProvider.InheritSendingDefaults(workspace.Settings.EffectiveSendingRules().DefaultIntegrationThrottle)
 	}
 
+	// One probe a workspace: the pace and the daily cap are the integration's, and two of them
+	// would be two paces on one probe box.
+	if integration.Type == domain.IntegrationTypeEmailValidation && len(workspace.GetIntegrationsByType(domain.IntegrationTypeEmailValidation)) > 0 {
+		return domain.NewValidationError("the workspace already has an email validation integration: edit it instead")
+	}
+
 	if err := integration.Validate(s.secretKey); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("integration_id", integration.ID).WithField("error", err.Error()).Error("Failed to validate integration")
 		return err
@@ -2262,6 +2268,8 @@ func (s *WorkspaceService) CreateIntegration(ctx context.Context, req domain.Cre
 		integration.LLMProvider = req.LLMProvider
 	case domain.IntegrationTypeFirecrawl:
 		integration.FirecrawlSettings = req.FirecrawlSettings
+	case domain.IntegrationTypeEmailValidation:
+		integration.EmailValidationSettings = req.EmailValidationSettings
 	}
 
 	if err := s.addIntegration(ctx, req.WorkspaceID, integration); err != nil {
@@ -2774,6 +2782,23 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		} else {
 			// If no settings provided, preserve existing
 			updatedIntegration.FirecrawlSettings = existingIntegration.FirecrawlSettings
+		}
+	case domain.IntegrationTypeEmailValidation:
+		// Preserve the encrypted access client secret when the update leaves it blank: the
+		// console never holds the secret, so a blank field means "keep the stored one".
+		if req.EmailValidationSettings != nil {
+			updatedIntegration.EmailValidationSettings = req.EmailValidationSettings
+			// Clearing the client id too is how a probe is moved off Cloudflare Access: the old
+			// secret then goes with it.
+			if req.EmailValidationSettings.AccessClientSecret == "" &&
+				req.EmailValidationSettings.EncryptedAccessClientSecret == "" &&
+				strings.TrimSpace(req.EmailValidationSettings.AccessClientID) != "" &&
+				existingIntegration.EmailValidationSettings != nil {
+				updatedIntegration.EmailValidationSettings.EncryptedAccessClientSecret =
+					existingIntegration.EmailValidationSettings.EncryptedAccessClientSecret
+			}
+		} else {
+			updatedIntegration.EmailValidationSettings = existingIntegration.EmailValidationSettings
 		}
 	case domain.IntegrationTypeZapier:
 		// Server-owned, the same category as preserveDerivedSESFields above: the address was

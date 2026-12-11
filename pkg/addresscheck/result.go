@@ -60,6 +60,8 @@ type Result struct {
 	Suggestion string `json:"suggestion,omitempty"`
 	// Source is what produced the result: import_rules or delivery_history.
 	Source string `json:"source"`
+	// Free is true when the domain is a free mailbox provider (informational: no rule rejects on it).
+	Free bool `json:"free,omitempty"`
 }
 
 // Invalid reports whether the address must not be imported.

@@ -172,6 +172,9 @@ func (i *Integration) Redact() {
 	if i.FirecrawlSettings != nil {
 		record("firecrawl.api_key", i.FirecrawlSettings.APIKey)
 	}
+	if i.EmailValidationSettings != nil {
+		record("email_validation.access_client_secret", i.EmailValidationSettings.AccessClientSecret)
+	}
 	if i.SupabaseSettings != nil {
 		record("supabase.auth_email_hook.signature_key", i.SupabaseSettings.AuthEmailHook.SignatureKey)
 		record("supabase.before_user_created_hook.signature_key", i.SupabaseSettings.BeforeUserCreatedHook.SignatureKey)
@@ -201,6 +204,10 @@ func (i *Integration) Redact() {
 
 	if i.FirecrawlSettings != nil {
 		i.FirecrawlSettings.APIKey = ""
+	}
+
+	if i.EmailValidationSettings != nil {
+		i.EmailValidationSettings.AccessClientSecret = ""
 	}
 
 	if i.SupabaseSettings != nil {

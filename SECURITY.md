@@ -80,7 +80,8 @@ are strongly encouraged to track the latest release. See
   `WEBHOOK_DELIVERY_ALLOW_PRIVATE_HOSTS` for outgoing webhooks. Leave them
   disabled unless you deliberately target your own internal network.
   Integration endpoints that only workspace owners configure — an
-  OpenAI-compatible or Firecrawl base URL, a SparkPost endpoint, S3, an SMTP
+  OpenAI-compatible or Firecrawl base URL, an email validation (Reacher)
+  endpoint, a SparkPost endpoint, S3, an SMTP
   host — are not restricted, because they often point at internal services
   such as a local LLM; grant the owner role accordingly.
 - Grant workspace members the least privilege necessary; many privileged actions
