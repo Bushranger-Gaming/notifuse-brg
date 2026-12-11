@@ -12,6 +12,7 @@ import { SettingsSectionHeader } from './SettingsSectionHeader'
 import { WORKSPACE_NAME_MAX_LENGTH } from '../../constants/limits'
 import { getEmailTrackingPolicy, TRACKING_DOCS_URL } from '../../lib/emailTracking'
 import type { UnknownTrackingConsent } from '../../services/api/workspace'
+import { getConsoleSections } from '../../lib/consoleSections'
 
 interface GeneralSettingsProps {
   workspace: Workspace | null
@@ -30,6 +31,11 @@ interface GeneralSettingsFormValues {
   custom_endpoint_url?: string
   languages?: string[]
   default_language?: string
+  // What the console lists: the optional menu sections, and where Help leads.
+  console_show_blog: boolean
+  console_show_web_analytics: boolean
+  console_show_smtp_bridge: boolean
+  console_help_url?: string
 }
 
 /**
@@ -39,6 +45,7 @@ interface GeneralSettingsFormValues {
  */
 function toFormValues(workspace: Workspace | null): GeneralSettingsFormValues {
   const tracking = getEmailTrackingPolicy(workspace?.settings)
+  const sections = getConsoleSections(workspace?.settings)
   return {
     name: workspace?.name || '',
     website_url: workspace?.settings.website_url || '',
@@ -49,7 +56,11 @@ function toFormValues(workspace: Workspace | null): GeneralSettingsFormValues {
     unknown_consent: tracking.unknown_consent,
     custom_endpoint_url: workspace?.settings.custom_endpoint_url || '',
     languages: workspace?.settings.languages || ['en'],
-    default_language: workspace?.settings.default_language || 'en'
+    default_language: workspace?.settings.default_language || 'en',
+    console_show_blog: sections.blog,
+    console_show_web_analytics: sections.webAnalytics,
+    console_show_smtp_bridge: sections.smtpBridge,
+    console_help_url: sections.helpUrl
   }
 }
 
@@ -103,7 +114,15 @@ export function GeneralSettings({ workspace, onWorkspaceUpdate, isOwner }: Gener
           // body carries, and both the server and every reader here treat it as unset.
           custom_endpoint_url: values.custom_endpoint_url || '',
           languages: values.languages || ['en'],
-          default_language: values.default_language || 'en'
+          default_language: values.default_language || 'en',
+          // Always sent whole: the server keeps the stored block only when the key is missing,
+          // and an emptied help link has to clear it.
+          console: {
+            show_blog: values.console_show_blog === true,
+            show_web_analytics: values.console_show_web_analytics === true,
+            show_smtp_bridge: values.console_show_smtp_bridge === true,
+            help_url: (values.console_help_url || '').trim()
+          }
         }
       })
 
@@ -381,6 +400,40 @@ export function GeneralSettings({ workspace, onWorkspaceUpdate, isOwner }: Gener
           }
         >
           <Input placeholder="https://api.yourdomain.com" />
+        </Form.Item>
+
+        <div className="mt-8 mb-1 text-sm font-medium">{t`Sections in the console menus`}</div>
+        <div className="mb-4 text-xs text-gray-500">
+          {t`A section that is switched off is hidden from the menus. Its pages still open from a direct link.`}
+        </div>
+
+        <Form.Item name="console_show_blog" label={t`Blog`} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+
+        <Form.Item name="console_show_web_analytics" label={t`Web Analytics`} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+
+        <Form.Item name="console_show_smtp_bridge" label={t`SMTP Bridge`} valuePropName="checked">
+          <Switch />
+        </Form.Item>
+
+        <Form.Item
+          name="console_help_url"
+          label={t`Help link`}
+          extra={t`Where the Help menu leads, such as your runbook or support page. Leave it empty to hide the Help menu.`}
+          rules={[
+            {
+              // Trimmed first, as it is when saved: stray spaces around a pasted link are not an error.
+              validator: (_: unknown, value?: string) =>
+                !value || /^https?:\/\/\S+$/i.test(value.trim())
+                  ? Promise.resolve()
+                  : Promise.reject(new Error(t`Please enter a valid URL`))
+            }
+          ]}
+        >
+          <Input placeholder="https://" />
         </Form.Item>
       </Form>
 

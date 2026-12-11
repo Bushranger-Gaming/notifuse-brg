@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { Card, Button } from 'antd'
 import { useNavigate } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
@@ -9,6 +9,7 @@ import {
   MessageListParams
 } from '../../services/api/messages_history'
 import { Workspace } from '../../services/api/types'
+import { visibleMessageColumns } from './visibleMessageColumns'
 
 interface FailedMessagesTableProps {
   workspace: Workspace
@@ -20,6 +21,8 @@ export const FailedMessagesTable: React.FC<FailedMessagesTableProps> = ({ worksp
   const [messages, setMessages] = useState<MessageHistory[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const visibleColumns = useMemo(() => visibleMessageColumns(messages), [messages])
 
   const buildParams = (): MessageListParams => ({
     limit: 5,
@@ -75,6 +78,8 @@ export const FailedMessagesTable: React.FC<FailedMessagesTableProps> = ({ worksp
           nextCursor={undefined}
           onLoadMore={() => {}}
           show_email={true}
+          visibleColumns={visibleColumns}
+          singleLine
           bordered={false}
           size="small"
           workspace={workspace}

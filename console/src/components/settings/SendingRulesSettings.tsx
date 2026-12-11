@@ -200,6 +200,9 @@ export function SendingRulesSettings({
           layout="vertical"
           onValuesChange={markDirty}
           requiredMark={false}
+          // The page's own styles hang off this class (src/index.css). The cards stack with 16px
+          // between them: the margin utility the cards used to carry never applied to an antd card.
+          className="sending-rules flex flex-col gap-4"
         >
           <DeliverabilityCard locked={locked} />
           <BounceHandlingCard form={form} locked={locked} />
@@ -213,7 +216,7 @@ export function SendingRulesSettings({
               isOwner ? (
                 <div className="mt-6" data-testid="apply-default-throttle">
                   <div className="font-medium">{t`Existing email integrations`}</div>
-                  <div className="text-xs text-gray-600 mb-3">
+                  <div className="sr-help mb-3">
                     {t`Writes the rate limit and throttle saved above to every email integration this workspace already has. Their senders, credentials and active slowdowns are kept.`}
                   </div>
                   <Popconfirm
@@ -229,12 +232,12 @@ export function SendingRulesSettings({
                     </Button>
                   </Popconfirm>
                   {dirty && (
-                    <span className="ml-3 text-xs text-gray-600">
+                    <span className="sr-help ml-3">
                       {t`Save your changes first: this applies what is saved.`}
                     </span>
                   )}
                   {!dirty && emailIntegrations === 0 && (
-                    <span className="ml-3 text-xs text-gray-600">
+                    <span className="sr-help ml-3">
                       {t`This workspace has no email integrations yet.`}
                     </span>
                   )}
@@ -246,7 +249,12 @@ export function SendingRulesSettings({
       </Spin>
 
       {isOwner && (
-        <div className="flex items-center gap-4 mt-2">
+        // Sticky, so Save is in reach from the first card to the last one: this page is as tall as
+        // three screens, and the button used to sit at the very bottom of it.
+        <div
+          className="sticky bottom-4 z-10 mt-4 flex items-center gap-4 rounded-lg border border-gray-200 bg-white/95 px-4 py-3 shadow-md backdrop-blur"
+          data-testid="sending-rules-save-bar"
+        >
           <Button type="primary" onClick={save} loading={saving} disabled={!data}>
             {t`Save`}
           </Button>
@@ -299,8 +307,8 @@ function DeliverabilityCard({ locked }: CardProps) {
   const hardBounceAmber: NumberPath = ['deliverability_thresholds', 'hard_bounce_amber_pct']
 
   return (
-    <Card title={t`Deliverability page colours`} className="mb-6" data-testid="card-deliverability">
-      <div className="text-xs text-gray-600 mb-4">
+    <Card title={t`Deliverability page colours`} data-testid="card-deliverability">
+      <div className="sr-help mb-4">
         {t`Read by the Deliverability page. A day's rate, in percent of the emails sent, turns amber at the first number and red at the second.`}
       </div>
       <div className="grid grid-cols-2 gap-x-4">
@@ -362,11 +370,12 @@ function BounceHandlingCard({ form, locked }: FormCardProps) {
   const enabled = Form.useWatch(['soft_bounce_rule', 'enabled'], form) === true
 
   return (
-    <Card title={t`Bounce handling`} className="mb-6" data-testid="card-bounce-handling">
+    <Card title={t`Bounce handling`} data-testid="card-bounce-handling">
       <Form.Item
         name={['soft_bounce_rule', 'enabled']}
         label={t`Treat repeated soft bounces as a bounce`}
         valuePropName="checked"
+        className="sr-switch-row"
         extra={t`A contact who soft bounces too often is treated as bounced. Read by the CRM sync every run.`}
       >
         <Switch disabled={locked} />
@@ -410,11 +419,12 @@ function AlertsCard({ form, locked }: FormCardProps) {
   const bounceAlertOn = Form.useWatch(['bounce_alert', 'enabled'], form) === true
 
   return (
-    <Card title={t`Alerts`} className="mb-6" data-testid="card-alerts">
+    <Card title={t`Alerts`} data-testid="card-alerts">
       <Form.Item
         name={['bounce_alert', 'enabled']}
         label={t`Daily bounce rate alert`}
         valuePropName="checked"
+        className="sr-switch-row"
         extra={t`Raises an alert when a day's bounce rate reaches the rate below. Read by the CRM sync every run, which sends the alert to Telegram.`}
       >
         <Switch disabled={locked} />
@@ -448,7 +458,7 @@ function AlertsCard({ form, locked }: FormCardProps) {
         label={t`Sign-up alert`}
         valuePropName="checked"
         extra={t`Turns the sign-up alert on or off. Read by the CRM sync every run.`}
-        className="mb-0"
+        className="sr-switch-row mb-0"
       >
         <Switch disabled={locked} />
       </Form.Item>
@@ -461,11 +471,12 @@ function AutoSlowdownCard({ form, locked }: FormCardProps) {
   const enabled = Form.useWatch(['auto_slowdown', 'enabled'], form) === true
 
   return (
-    <Card title={t`Automatic slowdown`} className="mb-6" data-testid="card-auto-slowdown">
+    <Card title={t`Automatic slowdown`} data-testid="card-auto-slowdown">
       <Form.Item
         name={['auto_slowdown', 'enabled']}
         label={t`Slow a provider down automatically`}
         valuePropName="checked"
+        className="sr-switch-row"
         extra={t`When a receiving provider (Gmail, Microsoft, Yahoo, Apple or other) starts refusing mail, its sends are slowed through the slowdown API. Read by the CRM sync every run.`}
       >
         <Switch disabled={locked} />
@@ -545,17 +556,18 @@ function SendTimeEligibilityCard({ locked, eligibility }: { locked: boolean; eli
   }
 
   return (
-    <Card title={t`Send-time eligibility`} className="mb-6" data-testid="card-send-time-eligibility">
+    <Card title={t`Send-time eligibility`} data-testid="card-send-time-eligibility">
       <Form.Item
         name={['send_time_eligibility', 'enabled']}
         label={t`Re-check eligibility when a queued email is sent`}
         valuePropName="checked"
+        className="sr-switch-row"
         extra={t`Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API.`}
       >
         <Switch disabled={locked} />
       </Form.Item>
       {checks.length > 0 ? (
-        <ul className="text-xs text-gray-600 mb-0">
+        <ul className="sr-help mb-0">
           {checks.map((check) => (
             <li key={check.field}>{checkText(check)}</li>
           ))}
@@ -567,7 +579,7 @@ function SendTimeEligibilityCard({ locked, eligibility }: { locked: boolean; eli
           <li>{t`A field that is empty fails a "sent only when" check, so the email is blocked.`}</li>
         </ul>
       ) : (
-        <div className="text-xs text-gray-600">
+        <div className="sr-help">
           {t`No checks are configured. They are written through the workspaces.updateSendingRules API.`}
         </div>
       )}
@@ -599,8 +611,8 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
   const throttleLocked = locked || !enabled
 
   return (
-    <Card title={t`Default for new integrations`} className="mb-6" data-testid="card-default-integration">
-      <div className="text-xs text-gray-600 mb-4">
+    <Card title={t`Default for new integrations`} data-testid="card-default-integration">
+      <div className="sr-help mb-4">
         {t`A new email integration starts with these values when its request does not set its own. Read by Notifuse when the integration is created.`}
       </div>
 
@@ -619,6 +631,7 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
         name={[...throttle, 'enabled']}
         label={t`Enable throttling`}
         valuePropName="checked"
+        className="sr-switch-row"
       >
         <Switch disabled={locked} />
       </Form.Item>
@@ -627,6 +640,7 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
         name={[...throttle, 'per_destination']}
         label={t`Per destination`}
         valuePropName="checked"
+        className="sr-switch-row"
         extra={t`Each receiving provider (Gmail, Microsoft, Yahoo, Apple, other) gets a limit of its own inside the maximum above, which caps every destination combined. Recommended for deliverability.`}
       >
         <Switch disabled={throttleLocked} />
@@ -660,7 +674,7 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
         style={perDestination ? undefined : { display: 'none' }}
       >
         <div className="font-medium text-sm">{t`Limit per destination`}</div>
-        <div className="text-xs text-gray-600 mb-2">
+        <div className="sr-help mb-2">
           {t`Optional. A destination left empty uses the maximum above.`}
         </div>
         <div className="grid grid-cols-2 gap-x-4">
@@ -726,7 +740,7 @@ function DefaultIntegrationCard({ form, locked, applyAction }: DefaultIntegratio
         label={t`Spread randomly`}
         valuePropName="checked"
         extra={t`Spaces sends out with random gaps instead of sending a window's quota at once.`}
-        className="mb-0"
+        className="sr-switch-row mb-0"
       >
         <Switch disabled={throttleLocked} />
       </Form.Item>

@@ -493,6 +493,9 @@ func (s *WorkspaceService) UpdateWorkspace(ctx context.Context, id string, name 
 	existingWorkspace.Settings.MarketingEmailProviderID = settings.MarketingEmailProviderID
 	existingWorkspace.Settings.EmailTrackingEnabled = settings.EmailTrackingEnabled
 	existingWorkspace.Settings.EmailTracking = settings.EmailTracking
+	// What the console lists is a display choice an owner makes with the rest of the general
+	// settings; an update that never named it kept the stored block in PreserveOmitted above.
+	existingWorkspace.Settings.Console = settings.Console
 
 	// Verify DNS ownership if custom endpoint URL is being set or changed
 	if settings.CustomEndpointURL != nil && *settings.CustomEndpointURL != "" {

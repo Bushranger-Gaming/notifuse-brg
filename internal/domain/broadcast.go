@@ -174,10 +174,19 @@ func (b *Broadcast) SenderPoolForTemplate(templateID string) *SenderPool {
 // behind a pool would only be one nobody checks and nothing uses. Whether the pool's senders exist
 // and can serve marketing needs the workspace, so the broadcast service checks that on top
 // (validateVariationSenders). The variations are changed in place.
+//
+// A pool entry's only_groups and except_groups limit a sender to mailbox providers, which only the
+// email step of a flow does when it sends; a broadcast's sending ignores them, so a variation's
+// pool carrying one is refused instead of saved to promise a routing it would not do.
 func validateVariationPools(variations []BroadcastVariation) error {
 	for i := range variations {
 		if variations[i].SenderPool == nil {
 			continue
+		}
+		for _, entry := range variations[i].SenderPool.Senders {
+			if len(entry.OnlyGroups) > 0 || len(entry.ExceptGroups) > 0 {
+				return NewValidationError(fmt.Sprintf("variation %d: sender_pool: sender %s has only_groups or except_groups; destination groups apply to flow email steps only", i+1, entry.SenderID))
+			}
 		}
 		if err := variations[i].SenderPool.Validate(); err != nil {
 			return NewValidationError(fmt.Sprintf("variation %d: %v", i+1, err))

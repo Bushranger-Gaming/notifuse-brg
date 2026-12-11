@@ -77,4 +77,36 @@ describe('LicenceGateNotice', () => {
 
     expect(screen.queryByText(/licence/i)).not.toBeInTheDocument()
   })
+
+  // The audit-log notice said four things in 40 words, in a magenta box, and named the vendor.
+  describe('audit logs', () => {
+    it('says in one sentence that the feature is off, why, and that nothing is kept', () => {
+      renderNotice('audit_logs', { entitlements: entitlements(['rbac']) })
+
+      expect(
+        screen.getByText('Audit logging is off: it needs the Enterprise licence. Nothing is being recorded.')
+      ).toBeInTheDocument()
+      // Still says that it needs a licence, and still links to where one is installed.
+      expect(screen.getByRole('button', { name: 'Licence settings' })).toBeInTheDocument()
+    })
+
+    it('has no second paragraph', () => {
+      renderNotice('audit_logs', { entitlements: entitlements(['rbac']) })
+
+      expect(document.querySelector('.ant-alert-description')).toBeNull()
+      expect(screen.queryByText(/nothing is refused/i)).not.toBeInTheDocument()
+    })
+  })
+
+  // Every licence message used to be drawn in a gradient ending in magenta, a colour nothing else in
+  // the console uses. They are plain information.
+  it('is a neutral info banner, with no gradient and no eyebrow', () => {
+    renderNotice('rbac', { entitlements: entitlements([]) })
+
+    const note = screen.getByRole('note')
+    expect(note).toHaveClass('ant-alert-info')
+    expect(note.className).not.toMatch(/gradient|fuchsia|pink/)
+    expect(document.querySelector('[class*="fuchsia"], [class*="pink"], [class*="gradient"]')).toBeNull()
+    expect(screen.queryByText('Licensed capability')).not.toBeInTheDocument()
+  })
 })
