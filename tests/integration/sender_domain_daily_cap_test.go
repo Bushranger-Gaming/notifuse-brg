@@ -353,3 +353,265 @@ func TestBroadcastIntegrationHardLimitWinsOverDomainCap(t *testing.T) {
 	}, 4*time.Minute, "waiting for the remaining emails of the broadcast")
 	assert.Len(t, delivered(t), 5, "the domain's cap of five was never the one holding them")
 }
+
+// The throttle keeps its history in memory, and the app has just started: the sends the domain
+// made earlier today are in message_history, not in the throttle. The cap counts them, or every
+// restart would give every domain a second day.
+func TestBroadcastSenderDomainCapCountsSendsMadeBeforeTheProcessBegan(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	suite := testutil.NewIntegrationTestSuite(t, appFactory)
+	defer suite.Cleanup()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, suite.ServerManager.StartBackgroundWorkers(ctx))
+
+	client := suite.APIClient
+	factory := suite.DataFactory
+
+	user, err := factory.CreateUser()
+	require.NoError(t, err)
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+	require.NoError(t, factory.AddUserToWorkspace(user.ID, workspace.ID, "owner"))
+
+	tag := uuid.New().String()[:8]
+	from := "news@" + tag + ".example.com"
+	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID,
+		testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+			Kind:               domain.EmailProviderKindSMTP,
+			SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+			Senders:            []domain.EmailSender{domain.NewEmailSender(from, "News")},
+			RateLimitPerMinute: 6000,
+		}))
+	require.NoError(t, err)
+	require.NoError(t, client.Login(user.Email, "password"))
+	client.SetWorkspaceID(workspace.ID)
+
+	// Two sends from the domain an hour ago, one from another domain, and one from this
+	// domain two days ago: only the first two are in the day.
+	for _, sent := range []struct {
+		from string
+		age  time.Duration
+	}{{from, time.Hour}, {from, 3 * time.Hour}, {"news@other-" + tag + ".example.org", time.Hour}, {from, 48 * time.Hour}} {
+		_, err := factory.CreateMessageHistory(workspace.ID, func(m *domain.MessageHistory) {
+			m.ChannelOptions = &domain.ChannelOptions{FromAddress: sent.from}
+			m.SentAt = time.Now().UTC().Add(-sent.age)
+		})
+		require.NoError(t, err)
+	}
+
+	list, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	for i := 0; i < 5; i++ {
+		address := fmt.Sprintf("r%d@%s.example.net", i, tag)
+		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(address))
+		require.NoError(t, err)
+		_, err = factory.CreateContactList(workspace.ID,
+			testutil.WithContactListEmail(address),
+			testutil.WithContactListListID(list.ID),
+			testutil.WithContactListStatus(domain.ContactListStatusActive))
+		require.NoError(t, err)
+	}
+
+	subject := "sender-domain-restart-" + tag
+	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
+	require.NoError(t, err)
+	resp, err := client.CreateBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"name":         subject,
+		"audience":     map[string]interface{}{"list": list.ID},
+		"test_settings": map[string]interface{}{
+			"enabled":    false,
+			"variations": []map[string]interface{}{{"template_id": template.ID}},
+		},
+	})
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "create broadcast: %s", body)
+	var created struct {
+		Broadcast struct {
+			ID string `json:"id"`
+		} `json:"broadcast"`
+	}
+	require.NoError(t, json.Unmarshal(body, &created))
+
+	// A cap of three: two of today's are already spent.
+	db, err := factory.GetWorkspaceDB(workspace.ID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by) VALUES ($1, 3, NOW(), 'test')`,
+		tag+".example.com")
+	require.NoError(t, err)
+
+	require.NoError(t, testutil.ClearMailpitMessages(t))
+	resp, err = client.ScheduleBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"id":           created.Broadcast.ID,
+		"send_now":     true,
+	})
+	require.NoError(t, err)
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "schedule broadcast: %s", body)
+
+	delivered := func(t *testing.T) int {
+		t.Helper()
+		byRecipient, err := testutil.GetMailpitMessagesByRecipient(t, subject)
+		require.NoError(t, err)
+		count := 0
+		for _, messages := range byRecipient {
+			count += len(messages)
+		}
+		return count
+	}
+	testutil.WaitForCondition(t, func() bool {
+		if execResp, err := client.ExecutePendingTasks(10); err == nil {
+			execResp.Body.Close()
+		}
+		return delivered(t) >= 1
+	}, 2*time.Minute, "waiting for the one email the day has room for")
+
+	time.Sleep(3 * time.Second)
+	if execResp, err := client.ExecutePendingTasks(10); err == nil {
+		execResp.Body.Close()
+	}
+	assert.Equal(t, 1, delivered(t), "two of the three were sent before the app began: one is left, not three")
+}
+
+// A domain that has spent its day leaves the rest of its mail in the queue, the oldest in it.
+// That backlog must not fill the batches ahead of the other domains' mail: the live domain sends
+// all of its share however deep behind the backlog it sits.
+func TestBroadcastSpentSenderDomainDoesNotKeepTheOthersWaiting(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	suite := testutil.NewIntegrationTestSuite(t, appFactory)
+	defer suite.Cleanup()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, suite.ServerManager.StartBackgroundWorkers(ctx))
+
+	client := suite.APIClient
+	factory := suite.DataFactory
+
+	user, err := factory.CreateUser()
+	require.NoError(t, err)
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+	require.NoError(t, factory.AddUserToWorkspace(user.ID, workspace.ID, "owner"))
+
+	tag := uuid.New().String()[:8]
+	spent := domain.NewEmailSender("news@spent-"+tag+".example.com", "Spent")
+	live := domain.NewEmailSender("news@live-"+tag+".example.com", "Live")
+	live.IsDefault = false
+	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID,
+		testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+			Kind:               domain.EmailProviderKindSMTP,
+			SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+			Senders:            []domain.EmailSender{spent, live},
+			RateLimitPerMinute: 6000,
+		}))
+	require.NoError(t, err)
+	require.NoError(t, client.Login(user.Email, "password"))
+	client.SetWorkspaceID(workspace.ID)
+
+	// 420 recipients over a pool of 90 and 10 percent: the spent domain's 378 emails are the
+	// oldest in the queue and more than a batch of 200, the live domain's 42 are every tenth.
+	const recipients = 420
+	list, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	for i := 0; i < recipients; i++ {
+		address := fmt.Sprintf("p%03d@recipient-%s.example.net", i, tag)
+		_, err := factory.CreateContact(workspace.ID, testutil.WithContactEmail(address))
+		require.NoError(t, err)
+		_, err = factory.CreateContactList(workspace.ID,
+			testutil.WithContactListEmail(address),
+			testutil.WithContactListListID(list.ID),
+			testutil.WithContactListStatus(domain.ContactListStatusActive))
+		require.NoError(t, err)
+	}
+
+	subject := "sender-domain-backlog-" + tag
+	template, err := factory.CreateTemplate(workspace.ID, testutil.WithTemplateSubject(subject))
+	require.NoError(t, err)
+	resp, err := client.CreateBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"name":         subject,
+		"audience":     map[string]interface{}{"list": list.ID},
+		"test_settings": map[string]interface{}{
+			"enabled": false,
+			"variations": []map[string]interface{}{{
+				"template_id": template.ID,
+				"sender_pool": map[string]interface{}{"mode": "sequential", "senders": []map[string]interface{}{
+					{"sender_id": spent.ID, "weight": 90},
+					{"sender_id": live.ID, "weight": 10},
+				}},
+			}},
+		},
+	})
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "create broadcast: %s", body)
+	var created struct {
+		Broadcast struct {
+			ID string `json:"id"`
+		} `json:"broadcast"`
+	}
+	require.NoError(t, json.Unmarshal(body, &created))
+
+	db, err := factory.GetWorkspaceDB(workspace.ID)
+	require.NoError(t, err)
+	for name, limit := range map[string]int{"spent-" + tag + ".example.com": 1, "live-" + tag + ".example.com": 100} {
+		_, err = db.ExecContext(ctx,
+			`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by) VALUES ($1, $2, NOW(), 'test')`, name, limit)
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, testutil.ClearMailpitMessages(t))
+	resp, err = client.ScheduleBroadcast(map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"id":           created.Broadcast.ID,
+		"send_now":     true,
+	})
+	require.NoError(t, err)
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "schedule broadcast: %s", body)
+
+	deliveredBy := func(t *testing.T) (spentCount, liveCount int) {
+		t.Helper()
+		byRecipient, err := testutil.GetMailpitMessagesByRecipient(t, subject)
+		require.NoError(t, err)
+		for _, messages := range byRecipient {
+			for _, message := range messages {
+				switch domain.SenderDomainOfEmail(message.From.Address) {
+				case "spent-" + tag + ".example.com":
+					spentCount++
+				case "live-" + tag + ".example.com":
+					liveCount++
+				}
+			}
+		}
+		return spentCount, liveCount
+	}
+	const liveShare = recipients / 10
+	testutil.WaitForCondition(t, func() bool {
+		if execResp, err := client.ExecutePendingTasks(10); err == nil {
+			execResp.Body.Close()
+		}
+		spentCount, liveCount := deliveredBy(t)
+		return spentCount >= 1 && liveCount >= liveShare
+	}, 3*time.Minute, "waiting for the live domain's whole share behind the spent domain's backlog")
+
+	spentCount, liveCount := deliveredBy(t)
+	assert.Equal(t, 1, spentCount, "the spent domain sent its cap and no more")
+	assert.Equal(t, liveShare, liveCount, "the live domain sent all of its share")
+}

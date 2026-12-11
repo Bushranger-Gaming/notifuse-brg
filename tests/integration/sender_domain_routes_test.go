@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/service"
@@ -25,6 +26,8 @@ type senderDomainRouteFixture struct {
 	factory *testutil.TestDataFactory
 	user    *domain.User
 	apiKey  *domain.User
+	// integration is the SMTP integration of the workspace, with the senders the page lists.
+	integration *domain.Integration
 	// userToken and apiKeyToken stand the caller's credential back up after the other
 	// kind was used.
 	userToken   string
@@ -50,7 +53,7 @@ func newSenderDomainRouteFixture(t *testing.T) *senderDomainRouteFixture {
 	require.NoError(t, f.factory.AddUserToWorkspace(user.ID, workspace.ID, "owner"))
 	f.user = user
 
-	_, err = f.factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+	f.integration, err = f.factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 		Kind: domain.EmailProviderKindSMTP,
 		SMTP: &domain.SMTPSettings{Host: "localhost", Port: 1025},
 		Senders: []domain.EmailSender{
@@ -237,5 +240,86 @@ func TestSenderDomainRoutes(t *testing.T) {
 		views := f.list(t)
 		require.NotNil(t, views[1].BlocklistStatus)
 		assert.Equal(t, domain.SenderDomainBlocklistListed, *views[1].BlocklistStatus)
+	})
+
+	t.Run("the page counts the last 24 hours by the From domain, and names the pools that use a domain", func(t *testing.T) {
+		f.asUser()
+		workspaceID := f.client.GetWorkspaceID()
+		now := time.Now().UTC()
+
+		send := func(from string, age time.Duration, mutate func(*domain.MessageHistory)) {
+			_, err := f.factory.CreateMessageHistory(workspaceID, func(m *domain.MessageHistory) {
+				m.ChannelOptions = &domain.ChannelOptions{FromAddress: from}
+				m.SentAt = now.Add(-age)
+				if mutate != nil {
+					mutate(m)
+				}
+			})
+			require.NoError(t, err)
+		}
+		at := func(t time.Time) *time.Time { return &t }
+		text := func(s string) *string { return &s }
+
+		// news@mail.example.com: five in the day, of which one delivered, one deferred on a 4xx
+		// answer, one bounced (a bounce is not also a deferral, whatever its text says), one
+		// refused on a 5xx answer and one that failed on a network error whose text holds
+		// an address starting with 4 — those last two only sent.
+		send("news@mail.example.com", time.Hour, func(m *domain.MessageHistory) { m.DeliveredAt = at(now) })
+		send("News@MAIL.example.com", time.Hour, func(m *domain.MessageHistory) {
+			m.FailedAt, m.StatusInfo = at(now), text("451 4.7.1 Greylisted, try again later")
+		})
+		send("news@mail.example.com", time.Hour, func(m *domain.MessageHistory) {
+			m.FailedAt, m.BouncedAt, m.StatusInfo = at(now), at(now), text("450 4.2.2 mailbox full")
+		})
+		send("news@mail.example.com", time.Hour, func(m *domain.MessageHistory) {
+			m.FailedAt, m.StatusInfo = at(now), text("554 5.7.1 message rejected")
+		})
+		send("news@mail.example.com", time.Hour, func(m *domain.MessageHistory) {
+			m.FailedAt, m.StatusInfo = at(now), text("dial tcp 4.5.6.7:25: i/o timeout")
+		})
+		// outside the day, and another domain's.
+		send("news@mail.example.com", 30*time.Hour, func(m *domain.MessageHistory) { m.DeliveredAt = at(now) })
+		send("promo@shop.example.org", time.Hour, func(m *domain.MessageHistory) { m.DeliveredAt = at(now) })
+
+		// A broadcast and an automation with a pool of both senders, and a finished broadcast
+		// and a deleted automation that use the shop domain only: they use nothing now.
+		news, promo := f.integration.EmailProvider.Senders[0].ID, f.integration.EmailProvider.Senders[1].ID
+		pool := fmt.Sprintf(`{"mode":"sequential","senders":[{"sender_id":"%s","weight":50},{"sender_id":"%s","weight":50}]}`, news, promo)
+		shopOnly := fmt.Sprintf(`{"mode":"sequential","senders":[{"sender_id":"%s","weight":100}]}`, promo)
+		db, err := f.factory.GetWorkspaceDB(workspaceID)
+		require.NoError(t, err)
+		insertBroadcast := func(id, name, status, poolJSON string) {
+			_, err := db.Exec(`INSERT INTO broadcasts (id, workspace_id, name, status, audience, schedule, test_settings, created_at, updated_at)
+				VALUES ($1, $2, $3, $4, '{}', '{}', $5::jsonb, NOW(), NOW())`,
+				id, workspaceID, name, status, fmt.Sprintf(`{"variations":[{"template_id":"t1","sender_pool":%s}]}`, poolJSON))
+			require.NoError(t, err)
+		}
+		insertAutomation := func(id, name string, deleted bool, poolJSON string) {
+			nodes := fmt.Sprintf(`[{"id":"n1","type":"trigger","config":{}},{"id":"n2","type":"email","config":{"sender_pool":%s}}]`, poolJSON)
+			_, err := db.Exec(`INSERT INTO automations (id, workspace_id, name, status, trigger_config, nodes, deleted_at)
+				VALUES ($1, $2, $3, 'live', '{}', $4::jsonb, CASE WHEN $5 THEN NOW() END)`,
+				id, workspaceID, name, nodes, deleted)
+			require.NoError(t, err)
+		}
+		insertBroadcast("bc-pool", "Newsletter", "scheduled", pool)
+		insertBroadcast("bc-done", "Old promo", "processed", pool)
+		insertAutomation("au-pool", "Welcome series", false, pool)
+		insertAutomation("au-gone", "Retired", true, shopOnly)
+
+		views := f.list(t)
+		require.Len(t, views, 2)
+		mail, shop := views[0], views[1]
+		require.Equal(t, "mail.example.com", mail.Domain)
+
+		assert.Equal(t, domain.SenderDomainStats{Sent: 5, Delivered: 1, Deferred: 1, Bounced: 1}, mail.Last24h,
+			"the From domain is read case-insensitively; a bounce and a network error are no deferral; the old send is out")
+		assert.Equal(t, domain.SenderDomainStats{Sent: 1, Delivered: 1}, shop.Last24h)
+
+		wantPools := []domain.SenderDomainPool{
+			{Kind: domain.SenderPoolKindAutomation, ID: "au-pool", Name: "Welcome series"},
+			{Kind: domain.SenderPoolKindBroadcast, ID: "bc-pool", Name: "Newsletter"},
+		}
+		assert.ElementsMatch(t, wantPools, mail.Pools, "a pool with a sender on the domain; a finished broadcast and a deleted automation are none")
+		assert.ElementsMatch(t, wantPools, shop.Pools)
 	})
 }
