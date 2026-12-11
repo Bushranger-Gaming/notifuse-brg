@@ -9,7 +9,7 @@ import { SenderDomainStateTag, SenderHoldButton } from './SenderDomainStateContr
 import type { SenderDomainView } from '../../services/api/senderDomains'
 
 /** Shown in the two text columns where a group has no text for them. */
-const EM_DASH = '—'
+const EM_DASH = '\u2014'
 
 interface SenderGroupsTableProps {
   senders: Sender[]

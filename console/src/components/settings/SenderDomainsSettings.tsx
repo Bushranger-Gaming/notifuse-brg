@@ -205,7 +205,7 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
       />
 
       <p className="mb-2 text-sm text-gray-500">
-        {t`A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released.`}
+        {t`A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held.`}
       </p>
       <p className="mb-2 text-sm text-gray-500">
         {t`What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate.`}

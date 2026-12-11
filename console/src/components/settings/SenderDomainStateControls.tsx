@@ -10,6 +10,12 @@ const EM_DASH = '—'
 const dateOf = (raw: string | undefined): string =>
   raw ? new Date(raw).toLocaleDateString() : EM_DASH
 
+/** The state a person's hold writes, and the one only a person may release from the console. */
+const HELD_MANUAL = 'held_manual'
+/** The warm-up gate's hold and a blocklist listing's hold: the controllers' words, changed by API keys only. */
+const HELD_GATE = 'held_gate'
+const HELD_BLOCKLIST = 'held_blocklist'
+
 /**
  * The state a sender domain's mail is held by, or its being free to send: one tag with the
  * state's word, whose tooltip says everything about it — the reason its holder gave, when
@@ -49,10 +55,12 @@ interface SenderHoldButtonProps {
 }
 
 /**
- * The Hold/Release button of one sender domain, with the reason a hold asks for. A hold
- * writes `held_manual` with the reason (the server refuses to hold without one), and a
- * release writes `active` and drops the reason: the state, its reason, since and by are
- * written in one audited request each, through the same route the caps and verdicts take.
+ * The Hold/Release button of one sender domain, each asking for the reason it is audited
+ * with. A hold writes `held_manual` with the reason (the server refuses to hold without
+ * one); a release writes `active` with the reason of the release, which the server keeps in
+ * the audit log. Release is offered for a person's own hold only: the warm-up gate's and a
+ * blocklist listing's holds are changed by their controllers, through API keys, so for them
+ * the page says who releases instead of offering a button the server would refuse.
  */
 export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldButtonProps) {
   const { t } = useLingui()
@@ -60,11 +68,34 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
 
-  const held = view.state.startsWith('held_')
+  if (!canManage) {
+    return null
+  }
 
-  const hold = async () => {
+  if (view.state === HELD_GATE) {
+    return (
+      <span className="text-xs text-gray-500" data-testid="released-by-controller">
+        {t`Released by the warm-up gate`}
+      </span>
+    )
+  }
+  if (view.state === HELD_BLOCKLIST) {
+    return (
+      <span className="text-xs text-gray-500" data-testid="released-by-controller">
+        {t`Released when the domain is delisted`}
+      </span>
+    )
+  }
+
+  const releasing = view.state === HELD_MANUAL
+
+  const submit = async () => {
     try {
-      await update.mutateAsync({ domain: view.domain, state: 'held_manual', state_reason: reason.trim() })
+      await update.mutateAsync(
+        releasing
+          ? { domain: view.domain, state: 'active', state_reason: reason.trim() }
+          : { domain: view.domain, state: HELD_MANUAL, state_reason: reason.trim() }
+      )
       setOpen(false)
       setReason('')
     } catch {
@@ -72,49 +103,31 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
     }
   }
 
-  const release = async () => {
-    try {
-      await update.mutateAsync({ domain: view.domain, state: 'active' })
-    } catch {
-      // The server's answer is shown by the antd message interceptor.
-    }
-  }
-
-  if (!canManage) {
-    return null
-  }
-
   return (
     <>
       <Button
         size="small"
-        danger={!held}
-        data-testid={held ? 'release-sender' : 'hold-sender'}
-        onClick={() => {
-          if (held) {
-            void release()
-          } else {
-            setOpen(true)
-          }
-        }}
+        danger={!releasing}
+        data-testid={releasing ? 'release-sender' : 'hold-sender'}
+        onClick={() => setOpen(true)}
       >
-        {held ? t`Release` : t`Hold this sender`}
+        {releasing ? t`Release` : t`Hold this domain`}
       </Button>
       <Modal
-        title={t`Hold the domain ${view.domain}`}
+        title={releasing ? t`Release the domain ${view.domain}` : t`Hold the domain ${view.domain}`}
         open={open}
-        onOk={() => void hold()}
+        onOk={() => void submit()}
         onCancel={() => setOpen(false)}
-        okText={t`Hold`}
+        okText={releasing ? t`Release` : t`Hold`}
         cancelText={t`Cancel`}
-        okButtonProps={{ disabled: reason.trim() === '' }}
+        okButtonProps={{ disabled: reason.trim() === '' || update.isPending }}
       >
         <p className="!mt-0">
-          {t`A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released.`}
+          {t`A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held.`}
         </p>
         <Input
           data-testid="hold-reason"
-          placeholder={t`Why hold this domain?`}
+          placeholder={releasing ? t`Why release this domain?` : t`Why hold this domain?`}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
