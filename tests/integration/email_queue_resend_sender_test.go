@@ -89,6 +89,7 @@ func TestEmailQueueResendFromAnotherIntegrationIsAttributedToItsSender(t *testin
 		return readHistoryState(t, db, entry.MessageID).FailedAt != nil
 	}, 30*time.Second, "the first attempt to be refused by Alpha")
 	assert.Equal(t, alphaFrom, historyFromAddress(t, db, entry.MessageID))
+	assert.Equal(t, "Alpha", historyFromName(t, db, entry.MessageID), "the first attempt records the name it was sent with")
 
 	// It failed three days ago
 	longAgo := time.Now().UTC().Add(-72 * time.Hour)
@@ -117,6 +118,8 @@ func TestEmailQueueResendFromAnotherIntegrationIsAttributedToItsSender(t *testin
 	assert.True(t, sent.SentAt.After(resentAt.Add(-time.Second)), "dated at the re-send")
 	assert.Equal(t, betaFrom, historyFromAddress(t, db, entry.MessageID),
 		"attributed to the sender the message went out from, not the attempt that failed")
+	assert.Equal(t, "Beta", historyFromName(t, db, entry.MessageID),
+		"and under the name it went out with, not the name of the attempt that failed")
 
 	// 4. What reads the sender sees Beta: a sender domain's day, and a delivery event matched by time and sender
 	senderDomains := repository.NewSenderDomainRepository(app.GetWorkspaceRepository())
@@ -140,11 +143,13 @@ func TestEmailQueueResendFromAnotherIntegrationIsAttributedToItsSender(t *testin
 	first := testutil.CreateTestEmailQueueEntry(beta.ID, strings.ToLower("first-"+testutil.GenerateRandomString(8))+"@example.com", sourceID, domain.EmailQueueSourceBroadcast)
 	first.Payload.Subject = firstSubject
 	first.Payload.FromAddress = betaFrom
+	first.Payload.FromName = "Beta"
 	require.NoError(t, queueRepo.Enqueue(ctx, workspace.ID, []*domain.EmailQueueEntry{first}))
 	testutil.WaitForCondition(t, func() bool { return mailpitHas(firstSubject, first.ContactEmail) },
 		30*time.Second, "the first send to reach Mailpit")
 	testutil.WaitForCondition(t, func() bool { return readHistoryState(t, db, first.MessageID).Found }, 20*time.Second, "its history row")
 	assert.Equal(t, betaFrom, historyFromAddress(t, db, first.MessageID))
+	assert.Equal(t, "Beta", historyFromName(t, db, first.MessageID), "a first send records its name as well")
 	times, err = senderDomains.SendTimesSince(ctx, workspace.ID, []string{"alpha-sender.test", "beta-sender.test"}, time.Now().UTC().Add(-24*time.Hour))
 	require.NoError(t, err)
 	assert.Empty(t, times["alpha-sender.test"])
@@ -154,11 +159,25 @@ func TestEmailQueueResendFromAnotherIntegrationIsAttributedToItsSender(t *testin
 // historyFromAddress is the From address a message's history row records.
 func historyFromAddress(t *testing.T, db *sql.DB, messageID string) string {
 	t.Helper()
+	return historyChannelOptionsOf(t, db, messageID).FromAddress
+}
+
+// historyFromName is the From name a message's history row records, "" when it records none.
+func historyFromName(t *testing.T, db *sql.DB, messageID string) string {
+	t.Helper()
+	if name := historyChannelOptionsOf(t, db, messageID).FromName; name != nil {
+		return *name
+	}
+	return ""
+}
+
+func historyChannelOptionsOf(t *testing.T, db *sql.DB, messageID string) domain.ChannelOptions {
+	t.Helper()
 	var raw []byte
 	require.NoError(t, db.QueryRow(`SELECT channel_options FROM message_history WHERE id = $1`, messageID).Scan(&raw))
 	var options domain.ChannelOptions
 	require.NoError(t, json.Unmarshal(raw, &options))
-	return options.FromAddress
+	return options
 }
 
 // The history row's own rule, below the worker: a send written over a row that records a failed

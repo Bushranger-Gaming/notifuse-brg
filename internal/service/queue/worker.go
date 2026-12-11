@@ -1845,13 +1845,20 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 // not the attempt before's) and, through the upsert's own conflict rule, a send written over a failed
 // row all take it from here, so a message sent again reads as the send that went out. The From is
 // the queue row's own, which an operator's requeue or a move to the integration that owns it can
-// have made another than the failed attempt's.
+// have made another than the failed attempt's. The From name is the row's too: it is the name the
+// provider is given (the request carries Payload.FromName), so it is recorded whenever the row has
+// one, and a name set by the email's own options stays when the row has none. Until then only that
+// option was recorded, so a row sent with the sender's name and no option had no from_name at all.
 func historyChannelOptions(entry *domain.EmailQueueEntry) *domain.ChannelOptions {
 	options := entry.Payload.EmailOptions.ToChannelOptions()
 	if options == nil {
 		options = &domain.ChannelOptions{}
 	}
 	options.FromAddress = entry.Payload.FromAddress
+	if entry.Payload.FromName != "" {
+		fromName := entry.Payload.FromName
+		options.FromName = &fromName
+	}
 	return options
 }
 

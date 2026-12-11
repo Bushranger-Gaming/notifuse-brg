@@ -18,6 +18,7 @@ func TestEmailQueueWorker_ResendMarksTheHistoryWithTheSenderOfThisAttempt(t *tes
 	t.Run("the mark carries what the write of the send records", func(t *testing.T) {
 		rows := sesRows(1)
 		rows[0].Payload.FromAddress = "hello@example.com" // a sender of the integration, not the default one
+		rows[0].Payload.FromName = "Hello Beta"
 		rows[0].Payload.EmailOptions.ReplyTo = "reply@example.com"
 		id := rows[0].MessageID
 		f := newRoundTwoFixture(t, DefaultWorkerConfig(), sesBroadcastWorkspace(), rows...)
@@ -32,12 +33,31 @@ func TestEmailQueueWorker_ResendMarksTheHistoryWithTheSenderOfThisAttempt(t *tes
 		marked := f.resender.options[0]
 		require.NotNil(t, marked)
 		assert.Equal(t, "hello@example.com", marked.FromAddress, "the From of this attempt")
+		require.NotNil(t, marked.FromName, "and the name it goes out with")
+		assert.Equal(t, "Hello Beta", *marked.FromName)
 		assert.Equal(t, "reply@example.com", marked.ReplyTo)
 
 		f.history.mu.Lock()
 		defer f.history.mu.Unlock()
 		require.Len(t, f.history.writes, 1, "the write after the send")
 		assert.Equal(t, f.history.writes[0].ChannelOptions, marked, "the mark and the write of the send record the same options")
+	})
+
+	t.Run("the name of the row is recorded, and a name the email's own options carry stays when the row has none", func(t *testing.T) {
+		override := "Override Name"
+		withName := &domain.EmailQueueEntry{Payload: domain.EmailQueuePayload{FromAddress: "a@example.com", FromName: "Row Name", EmailOptions: domain.EmailOptions{FromName: &override}}}
+		got := historyChannelOptions(withName)
+		require.NotNil(t, got.FromName)
+		assert.Equal(t, "Row Name", *got.FromName, "the name the provider is given")
+		assert.Equal(t, "Override Name", override, "the payload's option is not rewritten")
+
+		noName := &domain.EmailQueueEntry{Payload: domain.EmailQueuePayload{FromAddress: "a@example.com", EmailOptions: domain.EmailOptions{FromName: &override}}}
+		got = historyChannelOptions(noName)
+		require.NotNil(t, got.FromName)
+		assert.Equal(t, "Override Name", *got.FromName)
+
+		bare := &domain.EmailQueueEntry{Payload: domain.EmailQueuePayload{FromAddress: "a@example.com"}}
+		assert.Nil(t, historyChannelOptions(bare).FromName, "no name anywhere records none")
 	})
 
 	t.Run("a row with no options of its own still has its From", func(t *testing.T) {
