@@ -579,6 +579,20 @@ func TestInitializeWorkspaceDatabase_SenderPoolCursorsTable(t *testing.T) {
 	assert.Contains(t, cursors, "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
 }
 
+func TestInitializeWorkspaceDatabase_SenderDomains(t *testing.T) {
+	domains := recordWorkspaceSchema(t).statementContaining(t, "CREATE TABLE IF NOT EXISTS sender_domains")
+
+	// The v52 migration creates the same table in existing workspaces, so a fresh install
+	// and an upgraded one cannot diverge. Every field the warm-up and blocklist writers
+	// own is NULL until they write it; the cap has no default because a row always names
+	// one (the migration seeds 480, the API writes what it is given).
+	assert.Contains(t, domains, "domain TEXT PRIMARY KEY")
+	assert.Contains(t, domains, "daily_cap INTEGER NOT NULL")
+	assert.Contains(t, domains, "warmup_status TEXT")
+	assert.Contains(t, domains, "vendor_info JSONB")
+	assert.NotContains(t, domains, "VARCHAR")
+}
+
 func TestInitializeWorkspaceDatabase_WebhookDeliveryClaimSchema(t *testing.T) {
 	rec := recordWorkspaceSchema(t)
 	deliveries := rec.statementContaining(t, "CREATE TABLE IF NOT EXISTS webhook_deliveries")

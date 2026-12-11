@@ -182,6 +182,10 @@ paths:
     $ref: './paths/integrations.yaml#/~1api~1integrations.setDestinationSlowdown'
   /api/integrations.clearDestinationSlowdown:
     $ref: './paths/integrations.yaml#/~1api~1integrations.clearDestinationSlowdown'
+  /api/senderDomains.list:
+    $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.list'
+  /api/senderDomains.update:
+    $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.update'
   /subscribe:
     $ref: './paths/subscribe.yaml#/~1subscribe'
   /api/lists.subscribe:
@@ -435,6 +439,22 @@ components:
       $ref: './components/schemas/message-history.yaml#/AutomationMessageSummary'
     AutomationsSummaryResponse:
       $ref: './components/schemas/message-history.yaml#/AutomationsSummaryResponse'
+    SenderDomain:
+      $ref: './components/schemas/sender-domains.yaml#/SenderDomain'
+    SenderDomainStats:
+      $ref: './components/schemas/sender-domains.yaml#/SenderDomainStats'
+    SenderDomainUse:
+      $ref: './components/schemas/sender-domains.yaml#/SenderDomainUse'
+    SenderDomainPool:
+      $ref: './components/schemas/sender-domains.yaml#/SenderDomainPool'
+    SenderDomainView:
+      $ref: './components/schemas/sender-domains.yaml#/SenderDomainView'
+    ListSenderDomainsResponse:
+      $ref: './components/schemas/sender-domains.yaml#/ListSenderDomainsResponse'
+    UpdateSenderDomainRequest:
+      $ref: './components/schemas/sender-domains.yaml#/UpdateSenderDomainRequest'
+    UpdateSenderDomainResponse:
+      $ref: './components/schemas/sender-domains.yaml#/UpdateSenderDomainResponse'
     SendingRules:
       $ref: './components/schemas/sending-rules.yaml#/SendingRules'
     DeliverabilityThresholds:

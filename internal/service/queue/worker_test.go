@@ -2065,6 +2065,9 @@ type fakeQueue struct {
 
 	// excludedFetches is, per integration, the groups left out of each fetch that left any out.
 	excludedFetches map[string][][]domain.DestinationGroup
+	// excludedSenderFetches is, per integration, the sender domains left out of each fetch
+	// that left any out.
+	excludedSenderFetches map[string][][]string
 }
 
 func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
@@ -2081,7 +2084,8 @@ func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
 
 		claimReleased: map[string]int{},
 
-		excludedFetches: map[string][][]domain.DestinationGroup{},
+		excludedFetches:       map[string][][]domain.DestinationGroup{},
+		excludedSenderFetches: map[string][][]string{},
 	}
 }
 
@@ -2091,11 +2095,20 @@ func newFakeQueue(rows ...*domain.EmailQueueEntry) *fakeQueue {
 // priority nor a creation time stay in the order they were given. A priority of 0 is the
 // marketing priority, as Enqueue stores it.
 func (q *fakeQueue) fetch(integrationID string, limit int, excluded []domain.DestinationGroup) []*domain.EmailQueueEntry {
+	return q.fetchExcluding(integrationID, limit, excluded, nil)
+}
+
+// fetchExcluding is fetch that also leaves out the rows whose From address is on one of the
+// excluded sender domains, as the repository's statement does.
+func (q *fakeQueue) fetchExcluding(integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string) []*domain.EmailQueueEntry {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.fetches[integrationID] = append(q.fetches[integrationID], limit)
 	if len(excluded) > 0 {
 		q.excludedFetches[integrationID] = append(q.excludedFetches[integrationID], excluded)
+	}
+	if len(excludedSenderDomains) > 0 {
+		q.excludedSenderFetches[integrationID] = append(q.excludedSenderFetches[integrationID], excludedSenderDomains)
 	}
 	ordered := append([]*domain.EmailQueueEntry(nil), q.rows...)
 	priorityOf := func(row *domain.EmailQueueEntry) int {
@@ -2123,6 +2136,11 @@ func (q *fakeQueue) fetch(integrationID string, limit int, excluded []domain.Des
 			continue
 		}
 		skip := false
+		for _, name := range excludedSenderDomains {
+			if domain.SenderDomainOfEmail(row.Payload.FromAddress) == name {
+				skip = true
+			}
+		}
 		for _, group := range excluded {
 			if domain.DestinationGroupOf(row.ContactEmail) == group {
 				skip = true
@@ -2145,6 +2163,10 @@ func (q *fakeQueue) wire(m *mocks.MockEmailQueueRepository) {
 	m.EXPECT().FetchPendingForIntegrationExcludingGroups(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int, excluded []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
 			return q.fetch(integrationID, limit, excluded), nil
+		}).AnyTimes()
+	m.EXPECT().FetchPendingForIntegrationExcludingSenderDomains(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, integrationID string, limit int, excluded []domain.DestinationGroup, excludedSenderDomains []string) ([]*domain.EmailQueueEntry, error) {
+			return q.fetchExcluding(integrationID, limit, excluded, excludedSenderDomains), nil
 		}).AnyTimes()
 	m.EXPECT().FetchPendingOrphans(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	m.EXPECT().MarkAsProcessing(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).

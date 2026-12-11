@@ -658,6 +658,24 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			position BIGINT NOT NULL DEFAULT 0,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		// One record per sending domain: daily cap, warm-up state, blocklist verdicts
+		// (V52 migration). A domain with no row sends as it always did.
+		`CREATE TABLE IF NOT EXISTS sender_domains (
+			domain TEXT PRIMARY KEY,
+			daily_cap INTEGER NOT NULL,
+			warmup_day INTEGER,
+			warmup_status TEXT,
+			warmup_gates_enabled BOOLEAN,
+			warmup_hold BOOLEAN,
+			warmup_start_date TIMESTAMPTZ,
+			last_reason TEXT,
+			blocklist_status TEXT,
+			blocklist_since TIMESTAMPTZ,
+			blocklist_checked_at TIMESTAMPTZ,
+			vendor_info JSONB,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_by TEXT NOT NULL DEFAULT ''
+		)`,
 	}
 
 	// The current and next monthly web analytics partitions, so ingestion works

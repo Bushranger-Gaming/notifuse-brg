@@ -10,6 +10,7 @@ import { GeneralSettings } from '../components/settings/GeneralSettings'
 import { SMTPBridgeSettings } from '../components/settings/SMTPBridgeSettings'
 import { Integrations } from '../components/settings/Integrations'
 import { SendingRulesSettings } from '../components/settings/SendingRulesSettings'
+import { SenderDomainsSettings } from '../components/settings/SenderDomainsSettings'
 import { CustomFieldsConfiguration } from '../components/settings/CustomFieldsConfiguration'
 import { BlogSettings } from '../components/settings/BlogSettings'
 import { WebAnalyticsSettings } from '../components/settings/WebAnalyticsSettings'
@@ -41,6 +42,7 @@ export function WorkspaceSettingsPage() {
   const [canManageCustomFields, setCanManageCustomFields] = useState(false)
   const [canManageBlog, setCanManageBlog] = useState(false)
   const [canManageWebAnalytics, setCanManageWebAnalytics] = useState(false)
+  const [canManageSenderDomains, setCanManageSenderDomains] = useState(false)
   const { refreshWorkspaces, user, workspaces } = useAuth()
   const navigate = useNavigate()
   // Under 768px the Settings menu is a drawer behind a button above the content, so the
@@ -107,6 +109,9 @@ export function WorkspaceSettingsPage() {
           currentUserMember?.role === 'owner' ||
             currentUserMember?.permissions?.web_analytics?.write === true
         )
+        // Sender domain records can be managed by owners or members with broadcasts:write
+        // (mirrors the backend HasPermission(broadcasts, write) check).
+        setCanManageSenderDomains(currentUserMember?.permissions?.broadcasts?.write === true)
       }
     } catch (error) {
       console.error(t`Failed to fetch workspace members`, error)
@@ -161,6 +166,15 @@ export function WorkspaceSettingsPage() {
             workspace={workspace}
             isOwner={isOwner}
             onWorkspaceUpdate={handleWorkspaceUpdate}
+          />
+        )
+      case 'sender-domains':
+        // Mirrors the backend's grant: write access to broadcasts, the one the slowdown API
+        // and the warm-up controller's writes ask for too.
+        return (
+          <SenderDomainsSettings
+            workspaceId={workspaceId}
+            canManage={isOwner || canManageSenderDomains}
           />
         )
       case 'webhooks':

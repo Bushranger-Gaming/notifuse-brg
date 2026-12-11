@@ -25,7 +25,7 @@ msgstr " - Fallito"
 msgid " · {seconds}s"
 msgstr " · {seconds}s"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1086
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1090
 msgid " (Paused)"
 msgstr " (In pausa)"
 
@@ -170,7 +170,7 @@ msgstr "{0} email consegnate con successo (nascoste dal grafico)"
 
 #. placeholder {0}: successCount.toLocaleString()
 #. placeholder {1}: rejectedCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1108
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1112
 msgid "{0} imported, {1} rejected"
 msgstr "{0} importati, {1} rifiutati"
 
@@ -216,6 +216,14 @@ msgstr "{0} righe riscritte"
 #: src/components/settings/WebAnalyticsSettings.tsx:275
 msgid "{0} seconds"
 msgstr "{0} secondi"
+
+#. placeholder {0}: view.last_24h.sent
+#. placeholder {1}: view.last_24h.delivered
+#. placeholder {2}: view.last_24h.deferred
+#. placeholder {3}: view.last_24h.bounced
+#: src/components/settings/SenderDomainsSettings.tsx:142
+msgid "{0} sent, {1} delivered, {2} deferred, {3} bounced"
+msgstr "{0} inviati, {1} consegnati, {2} rinviati, {3} respinti"
 
 #. placeholder {0}: formatCount(stats.total_clicked)
 #. placeholder {0}: stats.count_clicked
@@ -1131,7 +1139,7 @@ msgstr "Aggiungi alla lista"
 msgid "Add to List"
 msgstr "Aggiungi alla lista"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1234
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1238
 msgid "Add to Lists"
 msgstr "Aggiungi alle liste"
 
@@ -1813,7 +1821,7 @@ msgstr ""
 
 #: src/components/settings/audit_logs/AuditLogsSettings.tsx:31
 #: src/components/settings/LicenseSettings.tsx:117
-#: src/components/settings/SettingsSidebar.tsx:169
+#: src/components/settings/SettingsSidebar.tsx:175
 #: src/pages/LogsPage.tsx:78
 #: src/services/api/licenseErrors.ts:52
 msgid "Audit logs"
@@ -1915,6 +1923,7 @@ msgstr "Aggiungi automaticamente i nuovi utenti alle liste selezionate"
 msgid "Automatically send winner"
 msgstr "Invia automaticamente il vincitore"
 
+#: src/components/settings/SenderDomainsSettings.tsx:149
 #: src/components/timeline/ContactTimeline.tsx:1023
 msgid "Automation"
 msgstr "Automazione"
@@ -2097,7 +2106,7 @@ msgstr "Chiave privata TLS codificata in Base64. Esegui: cat privkey.pem | base6
 msgid "Basic Authentication (Username/Password)"
 msgstr "Autenticazione di base (Nome utente/Password)"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1359
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1363
 msgid "Basic Information"
 msgstr "Informazioni di base"
 
@@ -2179,6 +2188,8 @@ msgstr "Tipo di blocco:"
 msgid "Blocked when {0} is {values}"
 msgstr "Bloccato quando {0} è {values}"
 
+#: src/components/settings/SenderDomainsSettings.tsx:109
+#: src/components/settings/SenderDomainsSettings.tsx:320
 #: src/pages/TemplatesPage.tsx:198
 msgid "Blocklist"
 msgstr "Blacklist"
@@ -2192,7 +2203,7 @@ msgstr "Blocchi"
 #: src/components/settings/BlogSettings.tsx:259
 #: src/components/settings/GeneralSettings.tsx:410
 #: src/components/settings/PermissionsMatrix.tsx:140
-#: src/components/settings/SettingsSidebar.tsx:135
+#: src/components/settings/SettingsSidebar.tsx:141
 #: src/layouts/WorkspaceLayout.tsx:280
 #: src/services/api/errors.ts:89
 msgid "Blog"
@@ -2441,6 +2452,7 @@ msgstr "broadcast"
 
 #: src/components/messages/MessageHistoryTable.tsx:177
 #: src/components/messages/MessageHistoryTable.tsx:275
+#: src/components/settings/SenderDomainsSettings.tsx:149
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:63
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:123
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:126
@@ -2657,7 +2669,7 @@ msgstr "Campagne"
 #: src/components/contacts/BulkUpdateDrawer.tsx:576
 #: src/components/contacts/ContactDetailsDrawer.tsx:1324
 #: src/components/contacts/ContactDetailsDrawer.tsx:1356
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1030
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1034
 #: src/components/contacts/ContactUpsertDrawer.tsx:543
 #: src/components/contacts/DeleteContactModal.tsx:30
 #: src/components/contacts/ExportContactsModal.tsx:405
@@ -2696,6 +2708,7 @@ msgstr "Campagne"
 #: src/components/settings/Integrations.tsx:2990
 #: src/components/settings/Integrations.tsx:3037
 #: src/components/settings/Integrations.tsx:3074
+#: src/components/settings/SenderDomainsSettings.tsx:230
 #: src/components/settings/SendingRulesSettings.tsx:226
 #: src/components/settings/SystemSettingsDrawer.tsx:176
 #: src/components/settings/WebhookCard.tsx:430
@@ -2781,6 +2794,11 @@ msgstr "Impossibile caricare in modalità sola lettura"
 #: src/components/seo/SEOSettingsForm.tsx:206
 msgid "Canonical URL"
 msgstr "URL canonico"
+
+#: src/components/settings/SenderDomainsSettings.tsx:67
+#: src/components/settings/SenderDomainsSettings.tsx:243
+msgid "Cap per day"
+msgstr "Limite al giorno"
 
 #: src/components/settings/LicenseSettings.tsx:166
 msgid "Capabilities"
@@ -2990,10 +3008,16 @@ msgstr "Livello città (precisione ~1km)"
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:248
 #: src/components/settings/DestinationSlowdowns.tsx:68
 #: src/components/settings/DestinationSlowdowns.tsx:78
+#: src/components/settings/SenderDomainsSettings.tsx:116
 #: src/components/webhooks/InboundWebhookEventsTab.tsx:317
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:337
 msgid "Clear"
 msgstr "Cancella"
+
+#. placeholder {0}: dateOf(editing.blocklist_checked_at)
+#: src/components/settings/SenderDomainsSettings.tsx:324
+msgid "Clear (checked {0})"
+msgstr "Pulita (verificata il {0})"
 
 #: src/components/settings/DestinationSlowdowns.tsx:76
 msgid "Clear {label} slowdown"
@@ -3032,7 +3056,7 @@ msgid "Click for options"
 msgstr "Clicca per le opzioni"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:645
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1055
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1059
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Clicca o trascina un file CSV in questa area per caricarlo"
 
@@ -3160,7 +3184,7 @@ msgstr "Clona template"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:40
 #: src/components/broadcasts/GlobalFeedSettings.tsx:137
 #: src/components/contacts/BulkActionProgressModal.tsx:65
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1043
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1047
 #: src/components/settings/WebhookCard.tsx:447
 #: src/components/settings/WorkspaceMembers.tsx:537
 #: src/components/transactional/ApiCommandModal.tsx:1110
@@ -3624,7 +3648,7 @@ msgstr "I contatti che corrispondono a queste condizioni seguiranno il percorso 
 msgid "Contacts whose journey through this flow failed"
 msgstr "Contatti il cui percorso in questo flusso non è riuscito"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1265
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1269
 msgid "Contacts will be added to these lists on import (optional)"
 msgstr "I contatti verranno aggiunti a queste liste all'importazione (opzionale)"
 
@@ -4297,9 +4321,9 @@ msgstr "Etichetta campo personalizzato rimossa con successo"
 msgid "Custom field label saved successfully"
 msgstr "Etichetta campo personalizzato salvata con successo"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1375
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1379
 #: src/components/settings/CustomFieldsConfiguration.tsx:156
-#: src/components/settings/SettingsSidebar.tsx:145
+#: src/components/settings/SettingsSidebar.tsx:151
 msgid "Custom Fields"
 msgstr "Campi personalizzati"
 
@@ -4536,7 +4560,7 @@ msgstr "Esiti giornalieri"
 
 #: src/components/settings/BlogSettings.tsx:477
 #: src/components/settings/DeleteWorkspace.tsx:46
-#: src/components/settings/SettingsSidebar.tsx:188
+#: src/components/settings/SettingsSidebar.tsx:194
 msgid "Danger Zone"
 msgstr "Zona di pericolo"
 
@@ -4572,6 +4596,11 @@ msgstr "La data è obbligatoria"
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:105
 msgid "Date range"
 msgstr "Intervallo di date"
+
+#. placeholder {0}: view.warmup_day
+#: src/components/settings/SenderDomainsSettings.tsx:86
+msgid "Day {0}"
+msgstr "Giorno {0}"
 
 #: src/components/segment/form_leaf.tsx:556
 #: src/components/segment/form_leaf.tsx:929
@@ -5190,6 +5219,7 @@ msgstr "Vuoi inviare \"{0}\" immediatamente o programmarlo per dopo?"
 
 #: src/components/settings/Integrations.tsx:2287
 #: src/components/settings/Integrations.tsx:2646
+#: src/components/settings/SenderDomainsSettings.tsx:60
 #: src/pages/SetupWizard.tsx:605
 msgid "Domain"
 msgstr "Dominio"
@@ -5244,7 +5274,7 @@ msgstr "Template double opt-in"
 msgid "Download"
 msgstr "Scarica"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1119
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1123
 msgid "Download failed emails (.csv)"
 msgstr "Scarica le e-mail non riuscite (.csv)"
 
@@ -5638,9 +5668,9 @@ msgstr "email"
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:123
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1159
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1281
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1355
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1163
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1285
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1359
 #: src/components/contacts/ContactUpsertDrawer.tsx:559
 #: src/components/contacts/ExportContactsModal.tsx:55
 #: src/components/deliverability/SuppressedTable.tsx:247
@@ -5657,7 +5687,7 @@ msgstr "email"
 msgid "Email"
 msgstr "Email"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1318
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1322
 msgid "Email (Required)"
 msgstr "Email (richiesta)"
 
@@ -5739,7 +5769,7 @@ msgstr "La mappatura email dalla sessione precedente non è valida per questo CS
 msgid "Email mapping is missing or invalid"
 msgstr "La mappatura email è mancante o non valida"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1287
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1291
 msgid "Email mapping required"
 msgstr "Mappatura email richiesta"
 
@@ -6225,7 +6255,7 @@ msgstr "uguale a"
 #: src/components/analytics/EmailMetricsChart.tsx:307
 #: src/components/analytics/FailedMessagesTable.tsx:71
 #: src/components/analytics/NewContactsTable.tsx:208
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1169
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1173
 #: src/components/messages/MessageHistoryTable.tsx:180
 #: src/components/messages/MessageHistoryTable.tsx:412
 #: src/pages/BroadcastsPage.tsx:608
@@ -6280,7 +6310,7 @@ msgstr "Errori"
 
 #. placeholder {0}: Math.min(failureCount, 100)
 #. placeholder {1}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1135
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1139
 msgid "Errors ({0} of {1} shown)"
 msgstr "Errori ({0} di {1} mostrati)"
 
@@ -6750,7 +6780,7 @@ msgstr "Impossibile recuperare gli oggetti: "
 msgid "Failed to fetch setup status"
 msgstr "Impossibile recuperare lo stato della configurazione"
 
-#: src/pages/WorkspaceSettingsPage.tsx:112
+#: src/pages/WorkspaceSettingsPage.tsx:117
 msgid "Failed to fetch workspace members"
 msgstr "Impossibile recuperare i membri dello spazio di lavoro"
 
@@ -6789,6 +6819,10 @@ msgstr "Impossibile caricare le liste di contatti"
 #: src/components/settings/SystemSettingsDrawer.tsx:62
 msgid "Failed to load settings"
 msgstr "Impossibile caricare le impostazioni"
+
+#: src/components/settings/SenderDomainsSettings.tsx:200
+msgid "Failed to load the sender domains"
+msgstr "Impossibile caricare i domini di invio"
 
 #: src/components/settings/WebhooksSettings.tsx:56
 msgid "Failed to load webhook subscriptions"
@@ -7053,6 +7087,10 @@ msgstr "Impossibile aggiornare lo stato: {error}"
 msgid "Failed to update template: {0}"
 msgstr "Impossibile aggiornare il template: {0}"
 
+#: src/components/settings/SenderDomainsSettings.tsx:184
+msgid "Failed to update the sender domain"
+msgstr "Impossibile aggiornare il dominio di invio"
+
 #: src/components/settings/WebAnalyticsSettings.tsx:205
 msgid "Failed to update web analytics settings"
 msgstr "Impossibile aggiornare le impostazioni delle web analytics"
@@ -7111,7 +7149,7 @@ msgstr "Recupero: {0}"
 msgid "field is required"
 msgstr "il campo è obbligatorio"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1281
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1285
 msgid "field is required."
 msgstr "il campo è obbligatorio."
 
@@ -7120,7 +7158,7 @@ msgstr "il campo è obbligatorio."
 msgid "field: {0}"
 msgstr "campo: {0}"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1206
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1210
 msgid "File"
 msgstr "File"
 
@@ -7461,6 +7499,10 @@ msgstr "Larghezza completa su mobile"
 msgid "Fullscreen"
 msgstr "Schermo intero"
 
+#: src/components/settings/SenderDomainsSettings.tsx:102
+msgid "Gates"
+msgstr "Controlli"
+
 #: src/components/integrations/LLMIntegration.tsx:230
 #~ msgid "gemini-2.5-flash, gemini-3.1-pro-preview, or a custom model ID"
 #~ msgstr ""
@@ -7473,7 +7515,7 @@ msgstr "gemini-3.1-pro-preview o un ID modello personalizzato"
 #~ msgid "gemini-3.5-flash, gemini-3.1-pro-preview, or a custom model ID"
 #~ msgstr ""
 
-#: src/components/settings/SettingsSidebar.tsx:155
+#: src/components/settings/SettingsSidebar.tsx:161
 #: src/components/settings/SystemSettingsDrawer.tsx:256
 msgid "General"
 msgstr "Generale"
@@ -7713,6 +7755,10 @@ msgstr "Valore header"
 msgid "Header value is required"
 msgstr "Il valore dell'header è obbligatorio"
 
+#: src/components/settings/SenderDomainsSettings.tsx:282
+msgid "Health gates"
+msgstr "Controlli di salute"
+
 #: src/components/blog_editor/toolbars/components/CodeBlockToolbar.tsx:236
 #: src/components/email_builder/blocks/MjButtonBlock.tsx:363
 #: src/components/email_builder/blocks/MjGroupBlock.tsx:68
@@ -7723,6 +7769,11 @@ msgstr "Il valore dell'header è obbligatorio"
 #: src/components/email_builder/ui/HeightInput.tsx:92
 msgid "Height"
 msgstr "Altezza"
+
+#: src/components/settings/SenderDomainsSettings.tsx:51
+#: src/components/settings/SenderDomainsSettings.tsx:90
+msgid "Held"
+msgstr "Trattenuto"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:720
 #: src/components/templates/CreateTemplateDrawer.tsx:168
@@ -7796,6 +7847,10 @@ msgstr "Intrattieni una conversazione in streaming con il provider LLM configura
 #: src/components/blog_editor/menus/block-actions/BlockActionsMenu.tsx:138
 msgid "Hold for drag"
 msgstr "Tieni premuto per trascinare"
+
+#: src/components/settings/SenderDomainsSettings.tsx:295
+msgid "Hold the cap"
+msgstr "Blocca il limite"
 
 #: src/components/blog/ThemeEditorDrawer.tsx:419
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:62
@@ -8055,7 +8110,7 @@ msgstr "Importa ed Esporta Template"
 msgid "Import cancelled"
 msgstr "Importazione annullata"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1000
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1004
 #: src/components/contacts/ContactsCsvUploadProvider.tsx:102
 msgid "Import Contacts from CSV"
 msgstr "Importa Contatti da CSV"
@@ -8299,7 +8354,7 @@ msgid "Integration updated successfully"
 msgstr "Integrazione aggiornata con successo"
 
 #: src/components/settings/Integrations.tsx:2793
-#: src/components/settings/SettingsSidebar.tsx:87
+#: src/components/settings/SettingsSidebar.tsx:88
 msgid "Integrations"
 msgstr "Integrazioni"
 
@@ -8603,6 +8658,7 @@ msgstr "Le immagini grandi possono rallentare significativamente i tempi di cari
 #~ msgid "Last {WINDOW_MINUTES} minutes"
 #~ msgstr ""
 
+#: src/components/settings/SenderDomainsSettings.tsx:138
 #: src/components/settings/WebhookCard.tsx:380
 msgid "Last 24 hours"
 msgstr "Ultime 24 ore"
@@ -8652,6 +8708,10 @@ msgstr "Ultima modifica"
 #: src/pages/ContactsPage.tsx:761
 msgid "Last Name"
 msgstr "Cognome"
+
+#: src/components/settings/SenderDomainsSettings.tsx:337
+msgid "Last written"
+msgstr "Ultima scrittura"
 
 #: src/components/settings/WebhooksSettings.tsx:349
 msgid "Lead"
@@ -8737,7 +8797,7 @@ msgid "Letter Spacing"
 msgstr "Spaziatura Lettere"
 
 #: src/components/settings/LicenseSettings.tsx:58
-#: src/components/settings/SettingsSidebar.tsx:179
+#: src/components/settings/SettingsSidebar.tsx:185
 msgid "Licence"
 msgstr "Licenza"
 
@@ -8787,7 +8847,7 @@ msgid "Limits how many emails are sent per window, on top of the rate limit abov
 msgstr "Limita quante email vengono inviate per finestra, oltre al limite di velocità qui sopra. Le email oltre il limite restano in coda e partono più tardi; nessuna viene scartata."
 
 #: src/components/blog/ThemePreview.tsx:92
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1149
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1153
 msgid "Line"
 msgstr "Linea"
 
@@ -9004,6 +9064,15 @@ msgstr "Lista aggiornata con successo"
 #: src/components/timeline/ContactTimeline.tsx:413
 msgid "List:"
 msgstr "Lista:"
+
+#: src/components/settings/SenderDomainsSettings.tsx:114
+msgid "Listed"
+msgstr "In lista"
+
+#. placeholder {0}: dateOf(editing.blocklist_since)
+#: src/components/settings/SenderDomainsSettings.tsx:322
+msgid "Listed since {0}"
+msgstr "In lista dal {0}"
 
 #: src/components/analytics/NewContactsTable.tsx:73
 #: src/components/deliverability/SuppressedTable.tsx:260
@@ -9249,7 +9318,7 @@ msgstr "Mappa"
 msgid "Map traffic to channels, fill custom dimensions and rewrite traffic source fields as sessions come in."
 msgstr "Mappa il traffico sui canali, riempi le dimensioni personalizzate e riscrivi i campi della sorgente di traffico man mano che arrivano le sessioni."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1281
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1285
 msgid "Map your CSV columns to contact fields. The"
 msgstr "Mappa le colonne del tuo CSV ai campi contatto. Il"
 
@@ -9448,6 +9517,10 @@ msgstr "Microsoft 365 / Office 365"
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:366
 msgid "Middle"
 msgstr "Centro"
+
+#: src/components/settings/SenderDomainsSettings.tsx:337
+msgid "migration"
+msgstr "migrazione"
 
 #: src/components/blog/PostDrawer.tsx:887
 msgid "min"
@@ -10195,6 +10268,10 @@ msgstr "Nessun post pubblicato"
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "Nessun destinatario riceve il pixel di apertura né link tracciati; i parametri UTM vengono mantenuti. Altrimenti si applica il consenso di ogni contatto."
 
+#: src/components/settings/SenderDomainsSettings.tsx:74
+msgid "No record yet: this domain sends as it always did"
+msgstr "Ancora nessun record: questo dominio invia come ha sempre fatto"
+
 #: src/pages/WebAnalyticsLivePage.tsx:170
 msgid "No referrers"
 msgstr "Nessun referrer"
@@ -10215,7 +10292,7 @@ msgstr "Nessuna regola ha il tag selezionato"
 msgid "No rule matches this visit"
 msgstr "Nessuna regola corrisponde a questa visita"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1426
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1430
 msgid "No sample values available"
 msgstr "Nessun valore di esempio disponibile"
 
@@ -10347,6 +10424,10 @@ msgstr "Non tutti i visitatori arrivano con lo stesso intento. Questo tasso va i
 msgid "Not assigned"
 msgstr "Non assegnato"
 
+#: src/components/settings/SenderDomainsSettings.tsx:325
+msgid "Not checked yet"
+msgstr "Non ancora verificata"
+
 #: src/components/analytics/AnalyticsDashboard.tsx:165
 #: src/components/analytics/AnalyticsDashboard.tsx:189
 #: src/components/settings/Integrations.tsx:1650
@@ -10375,6 +10456,10 @@ msgstr "diverso da"
 #: src/components/messages/MessageHistoryTab.tsx:233
 #~ msgid "Not failed"
 #~ msgstr "Senza errori"
+
+#: src/components/settings/SenderDomainsSettings.tsx:75
+msgid "Not held"
+msgstr "Senza limite"
 
 #: src/components/web_analytics/FilterBuilder.tsx:44
 msgid "not in"
@@ -10443,6 +10528,10 @@ msgstr "Non è stato registrato nulla nelle ultime 24 ore. Verifica che questo s
 #: src/components/license/LicenceGateNotice.tsx:67
 #~ msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 #~ msgstr "Nulla viene registrato e nulla viene rifiutato: questa pagina, l'esportazione e l'impostazione di conservazione restano disponibili, e le voci registrate mentre una licenza copriva i registri di audit restano leggibili."
+
+#: src/components/settings/SenderDomainsSettings.tsx:126
+msgid "Nothing sends from it"
+msgstr "Nulla invia da questo dominio"
 
 #: src/components/deliverability/SuppressedTable.tsx:127
 msgid "Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state."
@@ -10559,6 +10648,14 @@ msgstr "su {tracked} tracciati"
 msgid "of the following conditions match:"
 msgstr "delle seguenti condizioni corrispondono:"
 
+#: src/components/settings/SenderDomainsSettings.tsx:54
+#: src/components/settings/SenderDomainsSettings.tsx:94
+#: src/components/settings/SenderDomainsSettings.tsx:106
+#: src/components/settings/SenderDomainsSettings.tsx:289
+#: src/components/settings/SenderDomainsSettings.tsx:302
+msgid "Off"
+msgstr "Disattivati"
+
 #: src/components/settings/SMTPBridgeSettings.tsx:11
 msgid "Off (plaintext)"
 msgstr "Disattivato (testo in chiaro)"
@@ -10570,6 +10667,20 @@ msgstr "URL base dell'issuer OIDC — la discovery avviene su <issuer>/.well-kno
 #: src/components/templates/ImportExportButton.tsx:491
 msgid "OK"
 msgstr "OK"
+
+#: src/components/settings/SenderDomainsSettings.tsx:106
+#: src/components/settings/SenderDomainsSettings.tsx:288
+#: src/components/settings/SenderDomainsSettings.tsx:301
+msgid "On"
+msgstr "Attivati"
+
+#: src/components/settings/SenderDomainsSettings.tsx:283
+msgid "On, the cap grows only on a healthy day. Kept as it is when left empty."
+msgstr "Attivi, il limite cresce solo in una giornata sana. Resta com'è se lasciato vuoto."
+
+#: src/components/settings/SenderDomainsSettings.tsx:296
+msgid "On, the warm-up controller keeps the cap where it is. Kept as it is when left empty."
+msgstr "Attivo, il controller di warm-up mantiene il limite dov'è. Resta com'è se lasciato vuoto."
 
 #: src/components/automations/nodes/TriggerNode.tsx:22
 msgid "Once"
@@ -10583,6 +10694,10 @@ msgstr "Una volta per contatto"
 #: src/services/api/permissions.ts:916
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
 msgstr "Un solo endpoint, ma è l'intero assistente: /api/llm.chat trasmette in streaming attraverso l'integrazione del provider configurata nel workspace, sulla fatturazione del workspace stesso. Quando è configurata un'integrazione Firecrawl, permette inoltre all'assistente di eseguire dal server gli strumenti di scraping e di ricerca, quindi questa concessione raggiunge il web aperto tramite le tue credenziali."
+
+#: src/components/settings/SenderDomainsSettings.tsx:192
+msgid "One row per sending domain: the cap its sends are held to per day, its warm-up state, the blocklist verdicts of the domain checkers, and its last 24 hours. The blocklist verdicts and the provider's own view of a domain are written by the checks that read them, not from here."
+msgstr "Una riga per dominio di invio: il limite giornaliero dei suoi invii, il suo stato di warm-up, i verdetti delle blocklist dei verificatori di domini e le ultime 24 ore. I verdetti delle blocklist e la vista del fornitore su un dominio sono scritti dai controlli che li leggono, non da qui."
 
 #: src/components/senders/SenderControl.tsx:230
 msgid "One sender"
@@ -10704,7 +10819,7 @@ msgstr "Aprire una voce di audit con le sue modifiche prima/dopo"
 msgid "Open Rate"
 msgstr "Tasso di Apertura"
 
-#: src/pages/WorkspaceSettingsPage.tsx:253
+#: src/pages/WorkspaceSettingsPage.tsx:267
 msgid "Open settings menu"
 msgstr "Apri il menu delle impostazioni"
 
@@ -10983,7 +11098,7 @@ msgstr "Accesso path-style"
 
 #: src/components/contacts/BulkActionProgressModal.tsx:50
 #: src/components/contacts/BulkUpdateDrawer.tsx:571
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1020
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1024
 msgid "Pause"
 msgstr "Pausa"
 
@@ -11730,7 +11845,7 @@ msgstr "Elaborato"
 #. placeholder {2}: failureCount.toLocaleString()
 #. placeholder {2}: progress.failed
 #: src/components/contacts/BulkUpdateDrawer.tsx:752
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1111
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1115
 msgid "Processed {0} contacts: {1} successful, {2} failed"
 msgstr "Elaborati {0} contatti: {1} con successo, {2} falliti"
 
@@ -11740,7 +11855,7 @@ msgstr "Elaborati {successful} contatti con successo, {failed} falliti"
 
 #. placeholder {0}: currentRow.toLocaleString()
 #. placeholder {1}: totalRows.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1085
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1089
 msgid "Processing batch {currentBatch} of {totalBatches} ({0} of {1} rows)"
 msgstr "Elaborazione batch {currentBatch} di {totalBatches} ({0} di {1} righe)"
 
@@ -12033,6 +12148,10 @@ msgstr "Leggi una singola versione del tema, incluso il suo scripts.js"
 #: src/services/api/permissions.ts:601
 msgid "Read one transactional notification's channel and template configuration"
 msgstr "Leggi la configurazione del canale e del template di una singola notifica transazionale"
+
+#: src/components/settings/SenderDomainsSettings.tsx:310
+msgid "Read only"
+msgstr "Sola lettura"
 
 #: src/services/api/permissions.ts:711
 msgid "Read per-link click counts for one broadcast template"
@@ -12483,7 +12602,7 @@ msgstr "ID richiesta"
 msgid "Required"
 msgstr "Obbligatorio"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1349
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1353
 msgid "Required Fields"
 msgstr "Campi Obbligatori"
 
@@ -12619,7 +12738,7 @@ msgstr "Risultati:"
 #: src/components/contacts/BulkUpdateDrawer.tsx:399
 #: src/components/contacts/BulkUpdateDrawer.tsx:581
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:491
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1025
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1029
 msgid "Resume"
 msgstr "Riprendi"
 
@@ -12643,7 +12762,7 @@ msgstr "Riprendi Operazione Precedente"
 msgid "Resume Previous Upload"
 msgstr "Riprendi Caricamento Precedente"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1015
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1019
 msgid "Resume Upload"
 msgstr "Riprendi Caricamento"
 
@@ -12705,7 +12824,7 @@ msgstr "Email Root"
 msgid "Round"
 msgstr "Tondo"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1208
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1212
 msgid "rows"
 msgstr "righe"
 
@@ -12837,7 +12956,7 @@ msgstr "Stessa Finestra"
 msgid "Sample Percentage"
 msgstr "Percentuale Campione"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1405
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1409
 msgid "Sample values"
 msgstr "Valori di esempio"
 
@@ -12869,6 +12988,7 @@ msgstr "Modalità Sandbox"
 #: src/components/settings/Integrations.tsx:2998
 #: src/components/settings/Integrations.tsx:3045
 #: src/components/settings/Integrations.tsx:3081
+#: src/components/settings/SenderDomainsSettings.tsx:232
 #: src/components/settings/SendingRulesSettings.tsx:259
 #: src/components/settings/SystemSettingsDrawer.tsx:245
 #: src/components/settings/WebhooksSettings.tsx:253
@@ -13346,7 +13466,7 @@ msgstr "Seleziona la dimensione del feed"
 msgid "Select field"
 msgstr "Seleziona campo"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1326
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1330
 msgid "Select field to map to"
 msgstr "Seleziona campo a cui mappare"
 
@@ -13388,7 +13508,7 @@ msgstr "Seleziona lista"
 msgid "Select lists (optional)"
 msgstr "Seleziona liste (opzionale)"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1238
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1242
 msgid "Select lists to add contacts to"
 msgstr "Seleziona liste a cui aggiungere contatti"
 
@@ -13609,6 +13729,15 @@ msgstr "Mittente"
 msgid "Sender {0}"
 msgstr "Mittente {0}"
 
+#: src/components/settings/SenderDomainsSettings.tsx:180
+msgid "Sender domain updated"
+msgstr "Dominio di invio aggiornato"
+
+#: src/components/settings/SenderDomainsSettings.tsx:191
+#: src/components/settings/SettingsSidebar.tsx:98
+msgid "Sender domains"
+msgstr "Domini di invio"
+
 #: src/components/templates/CreateTemplateDrawer.tsx:1102
 #: src/components/templates/TemplateTranslationsTab.tsx:293
 msgid "Sender Name"
@@ -13616,6 +13745,11 @@ msgstr "Nome mittente"
 
 #: src/components/senders/SenderControl.tsx:231
 msgid "Sender pool"
+msgstr "Pool di mittenti"
+
+#: src/components/settings/SenderDomainsSettings.tsx:132
+#: src/components/settings/SenderDomainsSettings.tsx:314
+msgid "Sender pools"
 msgstr "Pool di mittenti"
 
 #: src/components/settings/Integrations.tsx:427
@@ -13641,7 +13775,7 @@ msgid "Sending has been paused. You can resume at any time."
 msgstr "L'invio è stato messo in pausa. Puoi riprenderlo in qualsiasi momento."
 
 #: src/components/settings/SendingRulesSettings.tsx:170
-#: src/components/settings/SettingsSidebar.tsx:92
+#: src/components/settings/SettingsSidebar.tsx:93
 msgid "Sending rules"
 msgstr "Regole di invio"
 
@@ -13690,6 +13824,10 @@ msgstr "inviato"
 #: src/pages/TransactionalNotificationsPage.tsx:211
 msgid "Sent"
 msgstr "Inviato"
+
+#: src/components/settings/SenderDomainsSettings.tsx:122
+msgid "Sent from"
+msgstr "Inviato da"
 
 #. placeholder {0}: check.field
 #: src/components/settings/SendingRulesSettings.tsx:549
@@ -13933,9 +14071,9 @@ msgstr "Imposta la larghezza schermo sotto la quale l'email passerà al layout m
 msgid "Setting up..."
 msgstr "Configurazione in corso..."
 
-#: src/components/settings/SettingsSidebar.tsx:194
+#: src/components/settings/SettingsSidebar.tsx:200
 #: src/layouts/WorkspaceLayout.tsx:526
-#: src/pages/WorkspaceSettingsPage.tsx:257
+#: src/pages/WorkspaceSettingsPage.tsx:271
 msgid "Settings"
 msgstr "Impostazioni"
 
@@ -14137,7 +14275,7 @@ msgid "SMS"
 msgstr "SMS"
 
 #: src/components/settings/GeneralSettings.tsx:418
-#: src/components/settings/SettingsSidebar.tsx:150
+#: src/components/settings/SettingsSidebar.tsx:156
 #: src/components/settings/SMTPBridgeSettings.tsx:20
 #: src/components/settings/SystemSettingsDrawer.tsx:461
 msgid "SMTP Bridge"
@@ -14377,7 +14515,7 @@ msgstr "Avvia un backfill storico dei dati delle web analytics"
 msgid "Start date cannot be in the future"
 msgstr "La data di inizio non può essere nel futuro"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1074
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1078
 msgid "Start Fresh"
 msgstr "Inizia da zero"
 
@@ -14394,7 +14532,7 @@ msgstr "Ora inizio"
 msgid "Start typing..."
 msgstr "Inizia a digitare..."
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1015
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1019
 msgid "Start Upload"
 msgstr "Inizia caricamento"
 
@@ -14470,6 +14608,11 @@ msgstr "stato modificato"
 #: src/pages/ContactsPage.tsx:666
 msgid "Status unknown"
 msgstr "Stato sconosciuto"
+
+#: src/components/settings/SenderDomainsSettings.tsx:52
+#: src/components/settings/SenderDomainsSettings.tsx:92
+msgid "Stepped back"
+msgstr "Arretrato"
 
 #: src/components/senders/SenderControl.tsx:100
 msgid "Sticky per player"
@@ -14782,7 +14925,7 @@ msgstr "Stato attività"
 msgid "Task type:"
 msgstr "Tipo di attività:"
 
-#: src/components/settings/SettingsSidebar.tsx:66
+#: src/components/settings/SettingsSidebar.tsx:67
 #: src/components/settings/WorkspaceMembers.tsx:437
 msgid "Team"
 msgstr "Team"
@@ -15151,6 +15294,14 @@ msgstr "Il broadcast continuerà l'invio da dove era stato messo in pausa."
 msgid "The broadcast will stop sending and can be resumed later."
 msgstr "Il broadcast interromperà l'invio e potrà essere ripreso in seguito."
 
+#: src/components/settings/SenderDomainsSettings.tsx:250
+msgid "The cap cannot be negative"
+msgstr "Il limite non può essere negativo"
+
+#: src/components/settings/SenderDomainsSettings.tsx:246
+msgid "The cap is required"
+msgstr "Il limite è obbligatorio"
+
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
 msgstr "Il periodo di confronto come colonne aggiuntive"
@@ -15171,7 +15322,7 @@ msgstr "Il file CSV sembra essere vuoto o non valido."
 msgid "The CSV file should have a column containing email addresses"
 msgstr "Il file CSV deve avere una colonna contenente gli indirizzi email"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1056
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1060
 msgid "The CSV file should have headers in the first row."
 msgstr "Il file CSV deve avere le intestazioni nella prima riga."
 
@@ -15278,6 +15429,10 @@ msgstr "Il provider email marketing non ha un mittente predefinito; scegli un mi
 msgid "The marketing email provider has no sender to send the test from"
 msgstr "Il provider email marketing non ha alcun mittente da cui inviare il test"
 
+#: src/components/settings/SenderDomainsSettings.tsx:254
+msgid "The most emails this domain may send in any 24 hours, across every integration its senders sit on."
+msgstr "Il numero massimo di email che questo dominio può inviare in 24 ore, su tutte le integrazioni in cui stanno i suoi mittenti."
+
 #: src/components/settings/ZapierSettings.tsx:88
 #~ msgid "The name {prefix} is already taken on this Notifuse installation. Please pick another one."
 #~ msgstr "Il nome {prefix} è già in uso in questa installazione di Notifuse. Scegline un altro."
@@ -15367,6 +15522,14 @@ msgstr "L'URL a cui inviare la richiesta POST"
 #: src/components/integrations/SupabaseIntegration.tsx:208
 msgid "The user_metadata field in Supabase will be saved to this custom JSON field"
 msgstr "Il campo user_metadata in Supabase verrà salvato in questo campo JSON personalizzato"
+
+#: src/components/settings/SenderDomainsSettings.tsx:276
+msgid "The warm-up controller writes this each morning; set it by hand only to take a domain in or out of the ramp."
+msgstr "Il controller di warm-up lo scrive ogni mattina; impostalo a mano solo per togliere un dominio dalla rampa o rimettercelo."
+
+#: src/components/settings/SenderDomainsSettings.tsx:265
+msgid "The warm-up day cannot be negative"
+msgstr "Il giorno di warm-up non può essere negativo"
 
 #: src/components/automations/config/WebhookConfigForm.tsx:36
 #: src/components/automations/utils/flowConverter.ts:585
@@ -16261,6 +16424,7 @@ msgstr "Attiva su modifiche di campi specifici"
 #~ msgid "Try adjusting your search or status filter"
 #~ msgstr "Prova a modificare la ricerca o il filtro di stato"
 
+#: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
 msgid "Try again"
 msgstr "Riprova"
@@ -16613,20 +16777,20 @@ msgstr "Aggiornato il"
 msgid "Upload"
 msgstr "Carica"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1104
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1108
 msgid "Upload Complete"
 msgstr "Caricamento completato"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1094
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1098
 msgid "Upload Error"
 msgstr "Errore di caricamento"
 
 #. placeholder {0}: error instanceof Error ? error.message : 'Unknown error'
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:940
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:944
 msgid "Upload failed: {0}"
 msgstr "Caricamento fallito: {0}"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:941
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:945
 msgid "Upload failed. Please try again."
 msgstr "Caricamento fallito. Riprova."
 
@@ -16893,6 +17057,10 @@ msgstr "Nome variante"
 msgid "Variations"
 msgstr "Varianti"
 
+#: src/components/settings/SenderDomainsSettings.tsx:331
+msgid "Vendor info"
+msgstr "Info fornitore"
+
 #: src/pages/SignInPage.tsx:335
 msgid "Verify Code"
 msgstr "Verifica codice"
@@ -17030,6 +17198,38 @@ msgstr "Durata attesa"
 msgid "Waiting for server restart..."
 msgstr "In attesa del riavvio del server..."
 
+#: src/components/settings/SenderDomainsSettings.tsx:94
+msgid "Warm"
+msgstr "Riscaldato"
+
+#: src/components/settings/SenderDomainsSettings.tsx:53
+msgid "Warm (ramp finished)"
+msgstr "Riscaldato (rampa completata)"
+
+#: src/components/settings/SenderDomainsSettings.tsx:80
+msgid "Warm-up"
+msgstr "Warm-up"
+
+#: src/components/settings/SenderDomainsSettings.tsx:260
+msgid "Warm-up day"
+msgstr "Giorno di warm-up"
+
+#: src/components/settings/SenderDomainsSettings.tsx:328
+msgid "Warm-up reason"
+msgstr "Motivo del warm-up"
+
+#: src/components/settings/SenderDomainsSettings.tsx:275
+msgid "Warm-up status"
+msgstr "Stato del warm-up"
+
+#: src/components/settings/SenderDomainsSettings.tsx:88
+msgid "Warming"
+msgstr "In riscaldamento"
+
+#: src/components/settings/SenderDomainsSettings.tsx:50
+msgid "Warming up"
+msgstr "In riscaldamento"
+
 #: src/components/automations/UpsertAutomationDrawer.tsx:137
 msgid "Warning"
 msgstr "Attenzione"
@@ -17044,7 +17244,7 @@ msgstr "Rileveremo e useremo automaticamente la favicon del tuo sito web"
 
 #: src/components/settings/GeneralSettings.tsx:414
 #: src/components/settings/PermissionsMatrix.tsx:143
-#: src/components/settings/SettingsSidebar.tsx:140
+#: src/components/settings/SettingsSidebar.tsx:146
 #: src/components/settings/WebAnalyticsSettings.tsx:232
 #: src/components/settings/WebAnalyticsSettings.tsx:242
 #: src/components/settings/WebAnalyticsSettings.tsx:291
@@ -17146,7 +17346,7 @@ msgstr "URL webhook"
 #: src/components/settings/Integrations.tsx:288
 #: src/components/settings/Integrations.tsx:296
 #: src/components/settings/Integrations.tsx:328
-#: src/components/settings/SettingsSidebar.tsx:114
+#: src/components/settings/SettingsSidebar.tsx:120
 #: src/components/settings/WebhooksSettings.tsx:207
 msgid "Webhooks"
 msgstr "Webhook"
@@ -17313,6 +17513,10 @@ msgstr "Dove porta il menu Aiuto, ad esempio il tuo runbook o la tua pagina di a
 msgid "Which acquisition channels and campaigns brought the most sessions this period, and which ones grew or shrank?"
 msgstr "Quali canali di acquisizione e campagne hanno generato più sessioni in questo periodo, e quali sono cresciuti o diminuiti?"
 
+#: src/components/settings/SenderDomainsSettings.tsx:269
+msgid "Which day of the ramp the domain is on. A field left empty is kept as it is."
+msgstr "Il giorno della rampa in cui si trova il dominio. Un campo lasciato vuoto resta com'è."
+
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:502
 msgid "Which landing pages bring the most sessions, and which ones have the worst bounce rate or engagement?"
 msgstr "Quali pagine di atterraggio generano più sessioni, e quali hanno la frequenza di rimbalzo o il coinvolgimento peggiore?"
@@ -17347,7 +17551,7 @@ msgid "Will be removed"
 msgstr "Verrà rimosso"
 
 #. placeholder {0}: currentRow.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1211
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1215
 msgid "Will resume from row {0}"
 msgstr "Riprenderà dalla riga {0}"
 
@@ -17519,6 +17723,10 @@ msgstr "Scrivi markup MJML con tag di template Liquid. Questo contenuto viene in
 #: src/components/settings/SendingRulesSettings.tsx:220
 msgid "Writes the rate limit and throttle saved above to every email integration this workspace already has. Their senders, credentials and active slowdowns are kept."
 msgstr "Applica il limite di velocità e la limitazione salvati sopra a ogni integrazione email che questo spazio di lavoro ha già. Mittenti, credenziali e rallentamenti attivi vengono mantenuti."
+
+#: src/components/settings/SenderDomainsSettings.tsx:311
+msgid "Written by the checks and the sync that read them, never from here."
+msgstr "Scritto dai controlli e dalla sincronizzazione che li leggono, mai da qui."
 
 #: src/components/settings/destinationThrottleHooks.ts:55
 msgid "Yahoo"
@@ -17726,7 +17934,7 @@ msgid "You need read template and write contact permissions to send test emails"
 msgstr "Hai bisogno dei permessi di lettura template e scrittura contatti per inviare email di test"
 
 #. placeholder {0}: currentRow + 1
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1062
+#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1066
 msgid "You're continuing a previous upload session of \"{fileName}\". The upload will resume from row {0} of {totalRows}."
 msgstr "Stai continuando una sessione di caricamento precedente di \"{fileName}\". Il caricamento riprenderà dalla riga {0} di {totalRows}."
 

@@ -20,6 +20,7 @@ export const SETTINGS_SECTIONS = [
   'team',
   'integrations',
   'sending-rules',
+  'sender-domains',
   'webhooks',
   'custom-fields',
   'smtp-bridge',
@@ -90,6 +91,11 @@ export function SettingsSidebar({
       key: 'sending-rules',
       icon: <SlidersOutlined />,
       label: t`Sending rules`
+    },
+    {
+      key: 'sender-domains',
+      icon: <MailOutlined />,
+      label: t`Sender domains`
     },
     {
       key: 'webhooks',

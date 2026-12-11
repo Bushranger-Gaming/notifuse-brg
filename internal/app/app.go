@@ -123,6 +123,7 @@ type App struct {
 	taskRepo                      domain.TaskRepository
 	transactionalNotificationRepo domain.TransactionalNotificationRepository
 	messageHistoryRepo            domain.MessageHistoryRepository
+	senderDomainRepo              domain.SenderDomainRepository
 	inboundWebhookEventRepo       domain.InboundWebhookEventRepository
 	telemetryRepo                 domain.TelemetryRepository
 	analyticsRepo                 domain.AnalyticsRepository
@@ -204,6 +205,8 @@ type App struct {
 
 	// integrationSlowdownService sets the temporary slowdowns of an email integration's destination groups
 	integrationSlowdownService *service.IntegrationSlowdownService
+	// senderDomainService reads and writes the workspace's sender domain records
+	senderDomainService *service.SenderDomainService
 
 	// Cache
 	blogCache         cache.Cache // Dedicated cache for blog rendering
@@ -609,6 +612,7 @@ func (a *App) InitRepositories() error {
 	a.broadcastRepo = repository.NewBroadcastRepository(a.workspaceRepo)
 	a.transactionalNotificationRepo = repository.NewTransactionalNotificationRepository(a.workspaceRepo)
 	a.messageHistoryRepo = repository.NewMessageHistoryRepository(a.workspaceRepo)
+	a.senderDomainRepo = repository.NewSenderDomainRepository(a.workspaceRepo)
 	a.inboundWebhookEventRepo = repository.NewInboundWebhookEventRepository(a.workspaceRepo)
 	a.telemetryRepo = repository.NewTelemetryRepository(a.workspaceRepo, a.logger)
 	a.analyticsRepo = repository.NewAnalyticsRepository(a.workspaceRepo, a.logger, a.config.AnalyticsWorkMem)
@@ -912,6 +916,7 @@ func (a *App) InitServices() error {
 	a.sesService = service.NewSESService(a.authService, a.logger)
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
+	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
 	// Initialize email service
@@ -1390,6 +1395,9 @@ func (a *App) InitServices() error {
 	// Enable the send-time eligibility check (sending_rules.send_time_eligibility): the
 	// contact's current flags are re-read right before each provider send.
 	a.emailQueueWorker.SetContactRepo(a.contactRepo)
+	// Enable the per-sender-domain daily caps of the sender_domains records: every send
+	// counts against the cap of the domain its From address leaves from.
+	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
@@ -1685,6 +1693,7 @@ func (a *App) InitHandlers() error {
 	webhookRegistrationHandler := httpHandler.NewWebhookRegistrationHandler(a.webhookRegistrationService, getJWTSecret, a.logger)
 	sesHandler := httpHandler.NewSESHandler(a.sesDiscoveryService, getJWTSecret, a.logger)
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
+	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
 	supabaseWebhookHandler := httpHandler.NewSupabaseWebhookHandler(a.supabaseService, a.logger)
 	messageHistoryHandler := httpHandler.NewMessageHistoryHandler(
 		a.messageHistoryService,
@@ -1785,6 +1794,7 @@ func (a *App) InitHandlers() error {
 	webhookRegistrationHandler.RegisterRoutes(a.mux)
 	sesHandler.RegisterRoutes(a.mux)
 	integrationSlowdownHandler.RegisterRoutes(a.mux)
+	senderDomainHandler.RegisterRoutes(a.mux)
 	supabaseWebhookHandler.RegisterRoutes(a.mux)
 	messageHistoryHandler.RegisterRoutes(a.mux)
 	deliverabilityHandler.RegisterRoutes(a.mux)
