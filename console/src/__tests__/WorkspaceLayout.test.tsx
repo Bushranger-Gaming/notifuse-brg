@@ -381,3 +381,54 @@ describe('WorkspaceLayout at desktop width', () => {
     expect(content.style.marginLeft).toBe('250px')
   })
 })
+
+// The shared rule that lets a wide table scroll inside its card hangs off a class on the content
+// area (lib/outerAppScope). The automations list and the flow builder must never match it, so the
+// class is on every outer page and off every automations route.
+describe('WorkspaceLayout outer-app content marker', () => {
+  beforeEach(() => {
+    signInAsRoot()
+    setViewportNarrow(false)
+  })
+
+  const contentArea = () => screen.getByTestId('outlet').closest('.ant-layout-content') as HTMLElement
+
+  it.each([
+    '/console/workspace/ws1',
+    '/console/workspace/ws1/contacts',
+    '/console/workspace/ws1/lists',
+    '/console/workspace/ws1/broadcasts',
+    '/console/workspace/ws1/logs',
+    '/console/workspace/ws1/deliverability',
+    '/console/workspace/ws1/settings/team',
+    '/console/workspace/ws1/settings/sending-rules'
+  ])('carries the marker on %s', async (pathname) => {
+    currentPathname = pathname
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(contentArea()).toHaveClass('workspace-outer-content')
+  })
+
+  it.each([
+    '/console/workspace/ws1/automations',
+    '/console/workspace/ws1/automations/auto-123',
+    '/console/workspace/ws1/automations/auto-123/edit'
+  ])('does not carry the marker on %s', async (pathname) => {
+    currentPathname = pathname
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(contentArea()).not.toHaveClass('workspace-outer-content')
+    expect(contentArea().className).not.toMatch(/outer/)
+  })
+
+  it('does not carry the marker on the automations routes at a narrow width either', async () => {
+    setViewportNarrow(true)
+    currentPathname = '/console/workspace/ws1/automations'
+    render(<WorkspaceLayout />)
+    await screen.findByTestId('nav-menu-button')
+
+    expect(contentArea()).not.toHaveClass('workspace-outer-content')
+  })
+})

@@ -25,6 +25,7 @@ import { createEmptyPermissions, createFullPermissions } from '../services/api/p
 import { isRootUser } from '../services/api/auth'
 import { useIsNarrow } from '../hooks/useIsNarrow'
 import { getConsoleSections } from '../lib/consoleSections'
+import { outerAppContentClass } from '../lib/outerAppScope'
 import { minusBannerOffset, withBannerOffset } from '../components/license/bannerOffset'
 import {
   AppstoreOutlined,
@@ -812,7 +813,12 @@ export function WorkspaceLayout() {
               minWidth: 0
             }}
           >
-            <Content style={{ backgroundColor: '#F9F9F9', minWidth: 0 }}>
+            {/* The outer-app marker (lib/outerAppScope): the shared rules for wide content hang off
+                it, and the automations routes do not carry it. */}
+            <Content
+              className={outerAppContentClass(currentPath)}
+              style={{ backgroundColor: '#F9F9F9', minWidth: 0 }}
+            >
               <FileManagerProvider
                 key={`fm-${workspaceId}-${!userPermissions?.templates?.write}`}
                 settings={workspaces.find((w) => w.id === workspaceId)?.settings.file_manager}

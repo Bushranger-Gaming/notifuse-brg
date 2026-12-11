@@ -235,14 +235,19 @@ th.ant-table-cell.contacts-fixed-col {
    wider than the screen. Scrolling the table's own content box keeps the page
    the width of the screen on any viewport. Tables that set `scroll.x` already
    carry this inline; this covers the ones that do not.
+
+   Scoped to the outer-app content area (lib/outerAppScope): the automations
+   routes are not inside it, so the automations list and the flow builder never
+   match this rule and render exactly as they did.
 --------------------------------------------------------------------------- */
-.ant-table-wrapper .ant-table-content {
+.workspace-outer-content .ant-table-wrapper .ant-table-content {
   overflow-x: auto;
 }
 
 /* Message history (Logs, the dashboard's failed messages, a contact's messages): one line per row.
    Wrapping let a long error or address stretch a row to five lines; the table is as wide as its
-   columns instead, and scrolls in its own box (the rule above). */
+   columns instead, and scrolls in its own box (the rule above; the dashboard is inside the
+   outer-app content area). */
 .message-history-table .ant-table-cell {
   white-space: nowrap;
 }
