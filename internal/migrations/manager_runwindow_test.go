@@ -30,18 +30,21 @@ func (f fakeWorkspaceConnector) connectToWorkspace(ctx context.Context, cfg *con
 	return f.db, f.err
 }
 
+// windowTarget is the migration the window tests drive: v55, this branch's own, whose workspace
+// statements they know. The database sits one version behind it, so the window
+// (currentDBVersion, codeVersion] selects exactly v55 — whatever else is registered below it.
+const windowTarget = 55.0
+
 func managerOneVersionBehind(t *testing.T) (*Manager, sqlmock.Sqlmock, *sql.DB, float64) {
 	t.Helper()
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	codeVersion, err := GetCurrentCodeVersion()
-	require.NoError(t, err)
 	expectMigrationLockGranted(mock)
 	mock.ExpectQuery("SELECT value FROM settings WHERE key = 'db_version'").
-		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(fmt.Sprintf("%.0f", codeVersion-1)))
-	return NewManager(logger.NewLoggerWithLevel("disabled")), mock, db, codeVersion
+		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(fmt.Sprintf("%.0f", windowTarget-1)))
+	return NewManager(logger.NewLoggerWithLevel("disabled")), mock, db, windowTarget
 }
 
 func TestManager_RunMigrations_WindowFailures(t *testing.T) {
@@ -94,17 +97,17 @@ func TestManager_RunMigrations_WindowFailures(t *testing.T) {
 				AddRow("ws-1", "Demo", []byte("{}"), []byte("[]"), time.Now(), time.Now()))
 		mock.ExpectRollback()
 
-		sentinel := errors.New("cannot set local")
+		sentinel := errors.New("cannot create table")
 		expectWorkspaceHoldsTables(wsMock, true)
 		wsMock.ExpectBegin()
-		wsMock.ExpectExec("CREATE OR REPLACE FUNCTION record_email_suppression").WillReturnError(sentinel)
+		wsMock.ExpectExec("CREATE TABLE IF NOT EXISTS email_validation_jobs").WillReturnError(sentinel)
 		wsMock.ExpectRollback()
 		mock.ExpectRollback() // the migration lock
 
 		err = manager.RunMigrations(ctx, cfg, db)
 		require.ErrorContains(t, err, fmt.Sprintf("migration failed for version %.0f:", codeVersion))
 		require.ErrorContains(t, err, "workspace migration failed for workspace ws-1:")
-		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to install record_email_suppression for workspace ws-1:", codeVersion))
+		require.ErrorContains(t, err, fmt.Sprintf("v%.0f: failed to add the email validation schema for workspace ws-1:", codeVersion))
 		assert.ErrorIs(t, err, sentinel)
 		require.NoError(t, mock.ExpectationsWereMet())
 		require.NoError(t, wsMock.ExpectationsWereMet())

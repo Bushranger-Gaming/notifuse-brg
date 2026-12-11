@@ -576,11 +576,13 @@ func TestEmailValidationWorker_DailyCapIsSharedAndResetsAtWorkspaceMidnight(t *t
 	upload := b.upload("cap", "safe1@example.test", "safe2@example.test")
 	check := b.check("cap check", "safe3@example.test", "safe4@example.test")
 
-	// Run up to just before midnight: three probes happen, the fourth waits.
-	for b.clock.Now().Before(midnight.Add(-time.Second)) {
+	// Run up to just before midnight: three probes happen, the fourth waits. The loop stops with
+	// the clock short of the last step, so the pass and the reads below happen inside the old day.
+	for b.clock.Now().Add(10 * time.Second).Before(midnight.Add(-time.Second)) {
 		b.worker.ProcessWorkspace(b.ctx, b.ws)
 		b.clock.Advance(10 * time.Second)
 	}
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
 	assert.Equal(t, 3, b.probe.count(), "the cap of three is shared by the upload and the check")
 
 	status, err := b.svc.GetJob(b.ctx, evWS, check.JobID)
@@ -819,9 +821,11 @@ func TestEmailValidationService_UnusableRowsAreRejectedAtStaging(t *testing.T) {
 func TestEmailValidationService_CancelKeepsInsertedRowsAndStopsTheRest(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
 	res := b.upload("cancel", "safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test")
-	b.run(60, 20*time.Second, func() bool { return b.probe.count() == 2 && len(b.importer.emails()) == 2 })
+	// Stop after the pass that probed safe2: within a pass the insert of one row and the probe of
+	// the next happen together, so the observable point is two probes, one import, safe2 approved.
+	b.run(60, 20*time.Second, func() bool { return b.probe.count() == 2 && len(b.importer.emails()) == 1 })
 	require.Equal(t, 2, b.probe.count())
-	require.Len(t, b.importer.emails(), 2)
+	require.Len(t, b.importer.emails(), 1)
 
 	require.NoError(t, b.svc.CancelJob(b.ctx, evWS, res.JobID))
 	b.run(30, 20*time.Second, nil)
@@ -900,8 +904,11 @@ func TestEmailValidationService_FeedAndReport(t *testing.T) {
 	assert.Contains(t, body, "'=cmd@example.test", "a formula-looking address is quoted")
 	assert.Contains(t, body, "delivered70@example.test,passed,,")
 
-	// Once the job ends the feed is gone.
-	require.NoError(t, b.svc.CancelJob(b.ctx, evWS, running.JobID))
+	// Once the job ends the feed is gone. The passes drive every job of the workspace, so the
+	// running job may have finished on its own; either way it is no longer running.
+	if b.job(running.JobID).State == domain.EmailValidationJobRunning {
+		require.NoError(t, b.svc.CancelJob(b.ctx, evWS, running.JobID))
+	}
 	feed, err = b.svc.Feed(b.ctx, evWS, running.JobID)
 	require.NoError(t, err)
 	assert.Empty(t, feed)

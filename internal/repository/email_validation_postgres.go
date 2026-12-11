@@ -731,8 +731,9 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE email_validation_rows SET
-				state = $2, result = NULLIF($3, ''), reason_code = NULLIF($4, ''), reason = NULLIF($5, ''), detail = NULLIF($6, ''),
-				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = NULLIF($8, ''), attempts = $9, retry_at = $10,
+				state = $2, result = COALESCE(NULLIF($3, ''), result), reason_code = COALESCE(NULLIF($4, ''), reason_code),
+				reason = COALESCE(NULLIF($5, ''), reason), detail = COALESCE(NULLIF($6, ''), detail),
+				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
 				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at)`+contactClause+`
 			WHERE id = $1`,
 			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt); err != nil {
