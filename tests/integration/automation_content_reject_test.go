@@ -1,0 +1,363 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Notifuse/notifuse/config"
+	"github.com/Notifuse/notifuse/internal/app"
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/tests/testutil"
+	"github.com/google/uuid"
+	shortuuid "github.com/lithammer/shortuuid/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestAutomationContentRejectRetry pins the owner's ruling on content
+// rejections end to end: kp1's Gmail 5.7.1 "unsolicited" and Microsoft HM08
+// rejections are domain-driven — the SAME template lands in the inbox from kp2
+// — so a first contact to a new email that failed for something to do with our
+// sending domain is tried once more from a sender on ANOTHER sender domain of
+// the pool, and a second content rejection ADVANCES the flow: no hold, and no
+// contact-wide suppression (the contact stays active on its other lists).
+//
+// The flow's FIRST node is the pooled email step, directly after the trigger
+// (day 1): the delay behind it routes the retry back to that step by node id
+// alone, so day 1 needs no path of its own — this test is the proof.
+//
+// What it cannot show is the automation's OWN list staying active: the
+// database's bounce trigger (apply_message_status_to_contact_lists) sets the
+// message's list to bounced whenever a message records a hard bounce, whatever
+// the reason says, and changing that is a migration. The test logs that status
+// instead of asserting it, and says so in the report.
+//
+// Run on Postgres 17 + Mailpit (the micasa test bed); also compile-checked with
+// `go vet -tags integration,licdev ./tests/integration/...`. On the round-5 code
+// it fails twice: the content-rejected contact's day-1 template is never retried
+// (one send, not two) and never from the other domain's sender, and the contact
+// is marked bounced on every list it is on, not only the message's own.
+func TestAutomationContentRejectRetry(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	suite := testutil.NewIntegrationTestSuite(t, func(cfg *config.Config) testutil.AppInterface {
+		return app.NewApp(cfg)
+	})
+	defer suite.Cleanup()
+
+	ctx := context.Background()
+	err := suite.ServerManager.StartBackgroundWorkers(ctx)
+	require.NoError(t, err)
+
+	factory := suite.DataFactory
+	client := suite.APIClient
+
+	user, err := factory.CreateUser()
+	require.NoError(t, err)
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+	err = factory.AddUserToWorkspace(user.ID, workspace.ID, "owner")
+	require.NoError(t, err)
+
+	// The owner's pool shape: two kp1-like senders on domain A and one kp2-like
+	// sender on domain B, all speaking to Mailpit so every send goes out.
+	_, err = factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
+		Kind: domain.EmailProviderKindSMTP,
+		Senders: []domain.EmailSender{
+			{ID: "kp1a", Email: "kp1a@domain-a.example", Name: "Kanga One A", IsDefault: true},
+			{ID: "kp1b", Email: "kp1b@domain-a.example", Name: "Kanga One B"},
+			{ID: "kp2", Email: "kp2@domain-b.example", Name: "Kanga Two"},
+		},
+		SMTP: &domain.SMTPSettings{Host: "localhost", Port: 1025},
+	}))
+	require.NoError(t, err)
+
+	err = client.Login(user.Email, "password")
+	require.NoError(t, err)
+	client.SetWorkspaceID(workspace.ID)
+
+	list, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	// A second list the candidates are active on, which no automation reads: the
+	// witness that a content rejection no longer marks the contact bounced on
+	// every list it is on.
+	otherList, err := factory.CreateList(workspace.ID)
+	require.NoError(t, err)
+	template1, err := factory.CreateTemplate(workspace.ID)
+	require.NoError(t, err)
+	template2, err := factory.CreateTemplate(workspace.ID)
+	require.NoError(t, err)
+
+	// trigger -> email day 1 (the pooled step, the flow's FIRST node) -> delay
+	// 1 minute -> email day 2: the live cold flow's shape, with both content
+	// rejections landing on the day-1 email the delay waits on.
+	automationID := shortuuid.New()
+	triggerNodeID := shortuuid.New()
+	email1NodeID := shortuuid.New()
+	delayNodeID := shortuuid.New()
+	email2NodeID := shortuuid.New()
+
+	createReq := map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"automation": map[string]interface{}{
+			"id":           automationID,
+			"workspace_id": workspace.ID,
+			"name":         "Content Reject Retry E2E",
+			"status":       "draft",
+			"list_id":      list.ID,
+			"trigger": map[string]interface{}{
+				"event_kind": "list.subscribed",
+				"list_id":    list.ID,
+				"frequency":  "once",
+			},
+			"root_node_id": triggerNodeID,
+			"nodes": []map[string]interface{}{
+				{
+					"id":            triggerNodeID,
+					"automation_id": automationID,
+					"type":          "trigger",
+					"config":        map[string]interface{}{},
+					"next_node_id":  email1NodeID,
+					"position":      map[string]interface{}{"x": 0, "y": 0},
+				},
+				{
+					"id":            email1NodeID,
+					"automation_id": automationID,
+					"type":          "email",
+					"config": map[string]interface{}{
+						"template_id": template1.ID,
+						"sender_pool": map[string]interface{}{
+							"mode": "random",
+							"senders": []map[string]interface{}{
+								{"sender_id": "kp1a", "weight": 40},
+								{"sender_id": "kp1b", "weight": 20},
+								{"sender_id": "kp2", "weight": 40},
+							},
+						},
+					},
+					"next_node_id": delayNodeID,
+					"position":     map[string]interface{}{"x": 0, "y": 100},
+				},
+				{
+					"id":            delayNodeID,
+					"automation_id": automationID,
+					"type":          "delay",
+					"config":        map[string]interface{}{"duration": 1, "unit": "minutes"},
+					"next_node_id":  email2NodeID,
+					"position":      map[string]interface{}{"x": 0, "y": 200},
+				},
+				{
+					"id":            email2NodeID,
+					"automation_id": automationID,
+					"type":          "email",
+					"config": map[string]interface{}{
+						"template_id": template2.ID,
+					},
+					"position": map[string]interface{}{"x": 0, "y": 300},
+				},
+			},
+			"stats": map[string]interface{}{"enrolled": 0, "completed": 0, "exited": 0, "failed": 0},
+		},
+	}
+
+	resp, err := client.CreateAutomation(createReq)
+	require.NoError(t, err)
+	if resp.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		t.Fatalf("CreateAutomation: expected 201, got %d: %s", resp.StatusCode, string(body))
+	}
+	resp.Body.Close()
+
+	activateResp, err := client.ActivateAutomation(map[string]interface{}{
+		"workspace_id":  workspace.ID,
+		"automation_id": automationID,
+	})
+	require.NoError(t, err)
+	if activateResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(activateResp.Body)
+		activateResp.Body.Close()
+		t.Fatalf("ActivateAutomation: expected 200, got %d: %s", activateResp.StatusCode, string(body))
+	}
+	activateResp.Body.Close()
+
+	// The pool is random, so several candidates run the day-1 step and the one
+	// whose email a domain-A sender sent is the victim of the content
+	// rejection; the others simply run the flow out.
+	candidates := []string{
+		"content-a@example.com", "content-b@example.com", "content-c@example.com",
+		"content-d@example.com", "content-e@example.com", "content-f@example.com",
+		"content-g@example.com",
+	}
+	for _, email := range candidates {
+		_, err = factory.CreateContact(workspace.ID, testutil.WithContactEmail(email))
+		require.NoError(t, err)
+		_, err = factory.CreateContactList(workspace.ID,
+			testutil.WithContactListEmail(email),
+			testutil.WithContactListListID(list.ID),
+			testutil.WithContactListStatus(domain.ContactListStatusActive),
+		)
+		require.NoError(t, err)
+		_, err = factory.CreateContactList(workspace.ID,
+			testutil.WithContactListEmail(email),
+			testutil.WithContactListListID(otherList.ID),
+			testutil.WithContactListStatus(domain.ContactListStatusActive),
+		)
+		require.NoError(t, err)
+	}
+
+	// day1Send returns the contact's sent day-1 email's id and From address.
+	day1Send := func(email string) (messageID, from string, sent bool) {
+		messages, err := factory.GetAutomationMessages(workspace.ID, automationID)
+		if err != nil {
+			return "", "", false
+		}
+		for _, message := range messages {
+			if message.ContactEmail == email && message.TemplateID == template1.ID && !message.SentAt.IsZero() {
+				return message.ID, message.FromAddress, true
+			}
+		}
+		return "", "", false
+	}
+	victim, victimID, victimFrom := "", "", ""
+	testutil.WaitForCondition(t, func() bool {
+		for _, email := range candidates {
+			id, from, sent := day1Send(email)
+			if !sent {
+				continue
+			}
+			if strings.HasSuffix(from, "@domain-a.example") {
+				victim, victimID, victimFrom = email, id, from
+				return true
+			}
+		}
+		return false
+	}, 2*time.Minute, "waiting for a day-1 email sent from a domain-A sender")
+	require.NotEmpty(t, victim, "one of the candidates must be sent day 1 from a domain-A sender")
+
+	ingestBounce := func(email, messageID, reason string) domain.DeliveryEventCounts {
+		resp, err := client.Post("/api/messages.ingestDeliveryEvents", map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"events": []map[string]interface{}{{
+				"contact_email":     email,
+				"message_id":        messageID,
+				"event_time":        time.Now().UTC().Format(time.RFC3339Nano),
+				"type":              string(domain.DeliveryEventBounceHard),
+				"provider":          "other", // as the sync reports Bird events (the ingest takes unione, postal, ses, smtp, other)
+				"provider_event_id": uuid.New().String(),
+				"reason":            reason,
+			}},
+		})
+		require.NoError(t, err)
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+		var counts domain.DeliveryEventCounts
+		require.NoError(t, json.Unmarshal(raw, &counts))
+		return counts
+	}
+
+	// (1) A content rejection from a domain-A sender retries from the domain-B
+	// sender of the pool.
+	counts := ingestBounce(victim, victimID,
+		"550 5.7.1 [192.0.2.13 12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked")
+	require.Equal(t, 1, counts.Matched, "the content rejection must land on its message")
+
+	var retryID, retryFrom string
+	testutil.WaitForCondition(t, func() bool {
+		messages, err := factory.GetAutomationMessages(workspace.ID, automationID)
+		if err != nil {
+			return false
+		}
+		sends := 0
+		for _, message := range messages {
+			if message.ContactEmail == victim && message.TemplateID == template1.ID && !message.SentAt.IsZero() {
+				sends++
+				retryID, retryFrom = message.ID, message.FromAddress
+			}
+		}
+		return sends >= 2
+	}, 3*time.Minute, "waiting for the day-1 content retry of the victim")
+	assert.NotEqual(t, victimID, retryID, "the retry is a new send")
+	assert.Equal(t, "kp2@domain-b.example", retryFrom,
+		"the content retry must come from the sender on the other sender domain, not a same-domain sender like the one behind %s", victimFrom)
+
+	// (2) A second content rejection ADVANCES: no hold, no suppression.
+	counts = ingestBounce(victim, retryID,
+		"554 5.7.1 [HM08] Message rejected due to local policy. Please visit <url>")
+	require.Equal(t, 1, counts.Matched, "the second content rejection must land on its message")
+
+	ca, err := factory.GetContactAutomation(workspace.ID, automationID, victim)
+	require.NoError(t, err)
+	require.NotNil(t, ca)
+	var executions []*domain.NodeExecution
+	testutil.WaitForCondition(t, func() bool {
+		ca, err = factory.GetContactAutomation(workspace.ID, automationID, victim)
+		if err != nil || ca == nil {
+			return false
+		}
+		executions, err = factory.GetNodeExecutions(workspace.ID, ca.ID)
+		if err != nil {
+			return false
+		}
+		for _, execution := range executions {
+			if execution.NodeID == delayNodeID && execution.Action == domain.NodeActionCompleted &&
+				execution.Output["delay_from"] == "sent_at" && execution.Output["content_rejected"] == true {
+				return true
+			}
+		}
+		return false
+	}, 3*time.Minute, "waiting for the delay to advance past the second content rejection with the mark")
+
+	retryPasses, holdPasses, advancingMarkedPasses := 0, 0, 0
+	for _, execution := range executions {
+		if execution.NodeID != delayNodeID || execution.Action != domain.NodeActionCompleted {
+			continue
+		}
+		switch execution.Output["delay_from"] {
+		case "retry_sender_reject":
+			retryPasses++
+			assert.Equal(t, "content_rejected", execution.Output["reject_reason"])
+		case "held_sender_reject":
+			holdPasses++
+		case "sent_at":
+			if execution.Output["content_rejected"] == true {
+				advancingMarkedPasses++
+				assert.Equal(t, template1.ID, execution.Output["template_id"],
+					"the advancing mark names the template that was rejected")
+			}
+		}
+	}
+	assert.Equal(t, 1, retryPasses, "the first content rejection was answered with exactly one retry")
+	assert.Zero(t, holdPasses, "a content rejection never holds the journey")
+	assert.Equal(t, 1, advancingMarkedPasses, "the second content rejection advanced with the mark")
+
+	// No suppression of the contact: a content rejection judged the mail, not the
+	// address, so the contact stays active on every list but the one the rejected
+	// message was sent for. (That one the database's own bounce trigger still sets
+	// to bounced whenever a message records a hard bounce — see the report: making
+	// it class-aware needs a migration, which this change does not carry. So the
+	// day-2 email is gated out by that status and is not asserted here.)
+	listStatus := func(listID string) domain.ContactListStatus {
+		resp, err := client.GetContactListByIDs(workspace.ID, victim, listID)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var body struct {
+			ContactList *domain.ContactList `json:"contact_list"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		require.NotNil(t, body.ContactList)
+		return body.ContactList.Status
+	}
+	assert.Equal(t, domain.ContactListStatusActive, listStatus(otherList.ID),
+		"a content rejection is not a bad address: the contact must not be marked bounced on its other lists")
+	t.Logf("status on the automation's own list after the rejections (set by the database bounce trigger): %s", listStatus(list.ID))
+}

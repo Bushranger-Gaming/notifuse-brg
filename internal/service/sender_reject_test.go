@@ -37,26 +37,30 @@ func TestSenderRejectionPatterns_Match(t *testing.T) {
 	}
 }
 
-// TestContentRejection_OwnBehaviour pins the CRM lead's ruling: a content
+// TestContentRejection_OwnBehaviour pins the owner's ruling: a content
 // rejection is its own class, not a sender-side one — the player's address is
-// fine (no suppression), the same content from another sender would likely be
-// rejected again (no retry), and the flow advances as a normal send.
+// fine (no suppression), the rejection followed the mail's sending domain (kp1's
+// Gmail "unsolicited" and Microsoft HM08 are domain-driven; the same template
+// lands from kp2), so the email is worth one retry from another sender, and once
+// that retry is spent the flow advances: a journey is never held for content.
 func TestContentRejection_OwnBehaviour(t *testing.T) {
 	reasons := []string{
-		"hardbounce unione err_spam_rejected: 550 5.7.1 Gmail has detected that this message is likely unsolicited mail and has blocked it",
+		"hardbounce unione err_spam_rejected: 550 5.7.1 [192.0.2.13 12] Gmail has detected that this message is likely unsolicited mail and has blocked it",
 		"hardbounce unione err_delivery_failed: 554 5.7.1 rejected by rspamd filter",
 		"hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter",
 		"hardbounce unione err_delivery_failed: 550 5.7.1 [HCM2] Your mail from 192.0.2.1 was rejected",
+		"hardbounce unione err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy. Please visit <url>",
 	}
 	for _, reason := range reasons {
 		t.Run(reason, func(t *testing.T) {
 			class, behaviour := ClassifyBounce(reason)
 			assert.Equal(t, "content_rejected", class)
 			assert.False(t, behaviour.Suppress, "the filter judged the mail, not the address")
-			assert.False(t, behaviour.Retry, "the same content from another sender would likely be rejected again")
-			assert.True(t, behaviour.Advance, "a content rejection advances as a normal send")
-			assert.Empty(t, matchSenderRejection(reason),
-				"a content rejection is not a sender-side one")
+			assert.True(t, behaviour.Retry, "the rejection followed the sending domain: one retry from another sender")
+			assert.True(t, behaviour.Advance, "once the retry is spent, a content rejection advances — never a hold")
+			assert.True(t, behaviour.LogAsContent, "the content mark is an explicit field, not inferred")
+			assert.Equal(t, "content_rejected", matchSenderRejection(reason),
+				"a content rejection is retried, from a sender on another sender domain when the pool has one")
 		})
 	}
 }
@@ -81,18 +85,22 @@ func TestBounceClassBehaviours_CoverEveryClass(t *testing.T) {
 			assert.True(t, behaviour.Retry, "%s retries from another sender", class)
 			assert.False(t, behaviour.Suppress, "%s follows the sender, not the mailbox", class)
 			assert.False(t, behaviour.Advance, "%s advances only once retried or held", class)
+			assert.False(t, behaviour.LogAsContent, "the content mark belongs to the content class alone")
 		case class == "recipient_side" || class == "unknown":
 			assert.True(t, behaviour.Suppress, "%s is a dead address", class)
 			assert.False(t, behaviour.Retry, "%s is not worth a retry", class)
 			assert.True(t, behaviour.Advance, "%s advances", class)
+			assert.False(t, behaviour.LogAsContent, "the content mark belongs to the content class alone")
 		case class == "content_rejected":
 			assert.False(t, behaviour.Suppress, "the filter judged the mail, not the address")
-			assert.False(t, behaviour.Retry, "the same content would likely be rejected again")
-			assert.True(t, behaviour.Advance, "a content rejection advances as a normal send")
+			assert.True(t, behaviour.Retry, "the rejection followed the sending domain: one retry from another sender")
+			assert.True(t, behaviour.Advance, "once the retry is spent, a content rejection advances — never a hold")
+			assert.True(t, behaviour.LogAsContent, "the content mark is an explicit field, not inferred")
 		case class == "deferral_only":
 			assert.False(t, behaviour.Suppress, "a deferral is no bounce")
 			assert.False(t, behaviour.Retry, "a deferral is no rejection")
 			assert.False(t, behaviour.Advance, "a deferral has no effect of its own")
+			assert.False(t, behaviour.LogAsContent, "the content mark belongs to the content class alone")
 		default:
 			t.Errorf("unexpected class %q in the behaviour table", class)
 		}
@@ -120,7 +128,6 @@ func TestSenderRejectionPatterns_NonMatch(t *testing.T) {
 		"hardbounce smtp 550 recipient not listed in public Name & Address Book",
 		"hardbounce smtp 550 mailbox blocked",
 		"hardbounce smtp 550 blocked by the recipient's own rules",
-		"hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter", // content: advances instead
 		"err_delivery_failed: bounce-queue;reply:554 5.7.1 <<addr>>: Relay access denied",
 	}
 	for _, reason := range reasons {
@@ -132,20 +139,22 @@ func TestSenderRejectionPatterns_NonMatch(t *testing.T) {
 }
 
 // TestClassifyBounceReason_LiveBounceStrings runs the whole classification over
-// the last 7 days of live bounce texts (addresses, IPs and ids redacted by the
+// the sampled live bounce texts (addresses, IPs and ids redacted by the
 // supervisor) plus the reviewer's synthetic cases. A row pins BOTH the class and
-// the behaviour the delay node reads from it: every recipient-side, unknown,
-// deferral and content row must not retry (the content class advances instead —
-// the CRM lead's ruling), every sender-side row must. The err_will_retry rows
+// whether the delay node retries for it: every recipient-side, unknown and
+// deferral row must not (they suppress, advance or count for nothing), every
+// sender-side and content row must — the owner's ruling reads a content
+// rejection as "our sending domain, not their mailbox". The err_will_retry rows
 // are the deferrals: they classify as deferral_only and count for nothing on
 // their own (the delay node judges only messages with bounced_at set).
 func TestClassifyBounceReason_LiveBounceStrings(t *testing.T) {
 	tests := []struct {
-		reason     string
-		class      string
-		senderSide bool
+		reason string
+		class  string
+		retry  bool
 	}{
-		// Live texts, taken word for word from the sampled week.
+		// Live texts, taken word for word from the samples (example.* domains and
+		// 192.0.2.x addresses where a real one appears).
 		{reason: "err_will_retry: 421 4.7.28 Gmail has detected an unusual rate of mail originating from your SPF domain [track.example.com 35]. To protect our users from spam, mail sent from your domain has been temporarily rate limited", class: "deferral_only"},
 		{reason: "err_will_retry: 421 4.7.28 Gmail has detected an unusual rate of mail originating from your DKIM domain [example.com 36]. To protect our users from spam, mail sent from your domain has been temporarily rate limited", class: "deferral_only"},
 		{reason: "err_will_retry: 421 4.7.0 [TSS04] Messages from 192.0.2.1 temporarily deferred due to unexpected volume or user complaints - 192.0.2.1; see <url>", class: "deferral_only"},
@@ -172,14 +181,42 @@ func TestClassifyBounceReason_LiveBounceStrings(t *testing.T) {
 		{reason: "err_delivery_failed: bounce-queue;reply:554 5.7.1 <<addr>>: Relay access denied", class: "unknown"},
 		{reason: "hardbounce unione <tok>", class: "unknown"},
 		// The live Gmail DMARC rejection, as its multi-line 550-5.7.26 body stores.
-		{reason: "email.bounced: 550 550-5.7.26 {hash} email from signupbonus.example is not accepted due to\n550-5.7.26 domain's DMARC policy. Please contact the {hash} of\n550-5.7.26 signupbonus.example domain if this was a legitimate mail. To learn about\n550-5.7.26 the DMARC ini", class: "authentication_failed", senderSide: true},
-		{reason: "email.bounced: 550 550 5.7.606 Access denied, banned sending IP [192.0.2.7]. To request removal from this list please visit <url> and follow the directions. For more information please go to <url>", class: "microsoft_banned_sender", senderSide: true},
-		{reason: "hardbounce unione err_delivery_failed: 550 5.7.1 Message rejected: sender domain is blocklisted, ref: <url>", class: "sender_blocklisted", senderSide: true},
-		{reason: "hardbounce unione err_spam_rejected: 550 5.7.1 [192.0.2.13 12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked. For more information, go to <url>", class: "content_rejected"},
-		{reason: "hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter", class: "content_rejected"},
-		{reason: "hardbounce unione err_delivery_failed: 554 5.7.1 rejected by rspamd filter", class: "content_rejected"},
-		{reason: "hardbounce unione err_unknown: 554 5.7.1 rejected by rspamd filter", class: "content_rejected"},
-		{reason: "hardbounce unione err_delivery_failed: 550 5.7.1 [HCM2] Your mail from <ip> was rejected. Please visit <url>", class: "content_rejected"},
+		{reason: "email.bounced: 550 550-5.7.26 {hash} email from signupbonus.example is not accepted due to\n550-5.7.26 domain's DMARC policy. Please contact the {hash} of\n550-5.7.26 signupbonus.example domain if this was a legitimate mail. To learn about\n550-5.7.26 the DMARC ini", class: "authentication_failed", retry: true},
+		{reason: "email.bounced: 550 550 5.7.606 Access denied, banned sending IP [192.0.2.7]. To request removal from this list please visit <url> and follow the directions. For more information please go to <url>", class: "microsoft_banned_sender", retry: true},
+		{reason: "hardbounce unione err_delivery_failed: 550 5.7.1 Message rejected: sender domain is blocklisted, ref: <url>", class: "sender_blocklisted", retry: true},
+		{reason: "hardbounce unione err_spam_rejected: 550 5.7.1 [192.0.2.13 12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked. For more information, go to <url>", class: "content_rejected", retry: true},
+		{reason: "hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter", class: "content_rejected", retry: true},
+		{reason: "hardbounce unione err_delivery_failed: 554 5.7.1 rejected by rspamd filter", class: "content_rejected", retry: true},
+		{reason: "hardbounce unione err_unknown: 554 5.7.1 rejected by rspamd filter", class: "content_rejected", retry: true},
+		{reason: "hardbounce unione err_delivery_failed: 550 5.7.1 [HCM2] Your mail from 192.0.2.1 was rejected. Please visit <url>", class: "content_rejected", retry: true},
+		// Round 6: today's live lines, redacted. Microsoft's HM08 local-policy
+		// verdict is the content class, and so is UniOne's err_spam_rejected
+		// prefix alone — read AFTER recipient precedence, so the same prefix over a
+		// bad-address line stays recipient-side and a 5.1.1 stays suppressed.
+		{reason: "hardbounce unione err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy. Please visit <url> Txn ID <id>-d357-4f74-a917-<id>", class: "content_rejected", retry: true},
+		{reason: "err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy. Please visit <url> Txn ID <id>-866f-49e7-8b2a-<id>", class: "content_rejected", retry: true},
+		{reason: "err_user_unknown: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit <url>", class: "recipient_side"},
+		{reason: "hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter", class: "content_rejected", retry: true},
+		// The CRM lead's late ruling: the label err_spam_rejected AND the word
+		// policy make "mailbox unavailable" the generic words of a policy refusal,
+		// not a dead mailbox — content, retried and never suppressed — while the
+		// same text under the err_user_unknown label (above, live: 63 of them)
+		// stays recipient-side.
+		{reason: "hardbounce unione err_spam_rejected: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit <url>", class: "content_rejected", retry: true},
+		{reason: "err_spam_rejected: 550 Requested action not taken: mailbox unavailable Reject due to policy restrictions. For explanation visit <url>", class: "content_rejected", retry: true},
+		// Everything else a bad address says still wins over the label, policy
+		// word or not: a bare 5.1.1, "user unknown", "does not exist".
+		{reason: "err_spam_rejected: 550 Requested action not taken: mailbox unavailable", class: "recipient_side"},
+		{reason: "hardbounce unione err_spam_rejected: 550 5.1.1 <<addr>>: user does not exist", class: "recipient_side"},
+		{reason: "hardbounce unione err_spam_rejected: 550 5.1.1 <<addr>> Reject due to policy restrictions", class: "recipient_side"},
+		{reason: "hardbounce unione err_spam_rejected: 550 User unknown. Requested action not taken: mailbox unavailable Reject due to policy restrictions", class: "recipient_side"},
+		{reason: "hardbounce unione err_spam_rejected: 550 The account does not exist. Reject due to policy restrictions", class: "recipient_side"},
+		// A blocklist mention stays sender-side, even inside a 5.7.1 line and
+		// whatever else the line says.
+		{reason: "hardbounce unione err_spam_rejected: 550 5.7.1 Message rejected: sender domain is blocklisted, ref: <url>", class: "sender_blocklisted", retry: true},
+		{reason: "550 5.7.1 Service unavailable; Client host [192.0.2.7] blocked using zen.spamhaus.example; see <url>", class: "sender_blocklisted", retry: true},
+		{reason: "hardbounce unione err_spam_rejected: 550 5.7.1 This message is likely unsolicited mail, and the sender domain is blocklisted", class: "sender_blocklisted", retry: true},
+		{reason: "hardbounce unione err_spam_rejected: 550 5.7.1 the sending domain's mail was refused", class: "content_rejected", retry: true},
 		// The reviewer's synthetic cases.
 		{reason: "550 recipient not listed in public Name & Address Book", class: "recipient_side"},
 		{reason: "550 mailbox blocked", class: "unknown"},
@@ -191,11 +228,11 @@ func TestClassifyBounceReason_LiveBounceStrings(t *testing.T) {
 			assert.Equal(t, tt.class, classifyBounceReason(tt.reason),
 				"the classification of a live bounce text is pinned")
 			expected := ""
-			if tt.senderSide {
+			if tt.retry {
 				expected = tt.class
 			}
 			assert.Equal(t, expected, matchSenderRejection(tt.reason),
-				"recipient-side, unknown, deferral and content reasons must never count as sender-side")
+				"recipient-side, unknown and deferral reasons must never count as worth a retry")
 		})
 	}
 }

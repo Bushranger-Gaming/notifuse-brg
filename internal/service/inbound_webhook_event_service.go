@@ -393,7 +393,7 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 			})
 			switch class {
 			case domain.BounceClassificationHard:
-				hardEmails = append(hardEmails, event.RecipientEmail)
+				suppress := true
 				if event.MessageID != nil && *event.MessageID != "" {
 					reason := fmt.Sprintf("%s %s %s", event.BounceType, event.BounceCategory, event.BounceDiagnostic)
 					// Cut at a character: half of one is not UTF-8, which
@@ -405,6 +405,25 @@ func (s *InboundWebhookEventService) applyStoredEvents(ctx context.Context, work
 						Timestamp:  event.Timestamp,
 						StatusInfo: &reason,
 					})
+					// The reason the message now stores is the one the flow's
+					// classifier reads (this service's own ClassifyBounce, not the
+					// domain's provider-shape one above): a bounce that followed the
+					// sender or the mail's content — not the mailbox — does not
+					// suppress the contact on all its lists (the contact-wide
+					// MarkEmailsAsBounced below). The message is still marked bounced,
+					// so the delay behind its step judges it and answers with the
+					// retry. The message's own list is a different path: the
+					// database's bounce trigger sets it to bounced whenever a message
+					// records a hard bounce and does not read the reason.
+					if _, behaviour := ClassifyBounce(reason); !behaviour.Suppress {
+						suppress = false
+						s.logger.WithField("workspace_id", workspaceID).
+							WithField("message_id", *event.MessageID).
+							Debug("hard bounce followed the sender or the content, not the mailbox: the contact is not suppressed")
+					}
+				}
+				if suppress {
+					hardEmails = append(hardEmails, event.RecipientEmail)
 				}
 
 			case domain.BounceClassificationSoftCount:

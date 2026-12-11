@@ -419,6 +419,49 @@ func TestIngestDeliveryEvents_HardBounceUpdatesContactStatus(t *testing.T) {
 	assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
 }
 
+// TestIngestDeliveryEvents_RejectionThatFollowsTheSenderDoesNotSuppress: a hard
+// bounce whose reason the flow's classifier reads as following the sender or the
+// mail's content — not the mailbox — still marks the message bounced (the delay
+// behind its step judges that and answers with the retry) but never marks the
+// contact bounced on its lists. gomock fails the test if MarkEmailsAsBounced is
+// called: it has no EXPECT.
+func TestIngestDeliveryEvents_RejectionThatFollowsTheSenderDoesNotSuppress(t *testing.T) {
+	reasons := []string{
+		// The owner's evidence: Gmail's unsolicited-mail block, Microsoft's HM08
+		// local-policy verdict, and a DMARC refusal.
+		"err_spam_rejected: 550 5.7.1 [192.0.2.13 12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked",
+		"err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy. Please visit <url>",
+		"550 5.7.26 Unauthenticated email from domain example.com: rejected by the recipient domain's DMARC policy",
+	}
+	for _, reason := range reasons {
+		t.Run(reason, func(t *testing.T) {
+			f := newIngestFixture(t, ingestMember())
+			f.noStoredEvents()
+
+			e := event(domain.DeliveryEventBounceHard, "player@example.com", f.now)
+			e.MessageID = "msg-1"
+			e.Reason = reason
+
+			f.messageHistory.EXPECT().
+				GetRecipients(gomock.Any(), ingestWorkspaceID, []string{"msg-1"}).
+				Return(map[string]string{"msg-1": "player@example.com"}, nil)
+			f.storeEventsReturning(nil)
+			f.messageHistory.EXPECT().SetStatusesIfNotSet(gomock.Any(), ingestWorkspaceID, gomock.Any()).
+				DoAndReturn(func(_ context.Context, _ string, updates []domain.MessageEventUpdate) error {
+					require.Len(t, updates, 1)
+					assert.Equal(t, domain.MessageEventBounced, updates[0].Event,
+						"the message is still marked bounced, so the delay judges it")
+					return nil
+				})
+			f.markEffectsApplied()
+
+			counts, err := f.service.IngestDeliveryEvents(context.Background(), ingestWorkspaceID, []domain.DeliveryEventIngest{e})
+			require.NoError(t, err)
+			assert.Equal(t, &domain.DeliveryEventCounts{Matched: 1}, counts)
+		})
+	}
+}
+
 // TestIngestDeliveryEvents_SoftBounceIsRecordedOnly: a soft bounce stores the
 // event, but never marks the message bounced nor the contact's list status, and
 // never even runs the consecutive-soft-bounce counter — the sync job that reports

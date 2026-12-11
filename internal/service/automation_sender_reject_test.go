@@ -12,10 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The delay node's answer to a sender-side rejection of the journey's newest
-// email: judge the outcome when the delay is due (a bounce arrives minutes after
-// the send), retry the email step once from another sender of its pool, then hold
-// the journey — and leave every other bounce to advance exactly as before.
+// The delay node's answer to a rejection of the journey's newest email: judge
+// the outcome when the delay is due (a bounce arrives minutes after the send),
+// retry the email step once from another sender of its pool — then hold the
+// journey for a sender-side class, or advance it for a content one, which never
+// holds — and leave every other bounce to advance exactly as before.
 
 // senderRejectDelayParams builds the params of a due delay whose journey's email
 // step (a two-sender pool) has sent its one message, and the executor's rebuilt
@@ -160,10 +161,45 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 		assert.True(t, result.SuppressLog, "a re-check is not a new pass on the node")
 	})
 
-	t.Run("a content rejection advances the flow with no retry, marking the pass for a log-tier count", func(t *testing.T) {
+	t.Run("a content rejection retries from another sender, marked to prefer another sender domain", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		params := senderRejectDelayParams(true)
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce unione err_spam_rejected: 554 5.7.1 [HM08] Message rejected due to local policy"))
+
+		result, err := executor.Execute(context.Background(), params)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email1", *result.NextNodeID, "the journey goes back to the step that sent the email")
+		assert.Nil(t, result.ScheduledAt, "the step runs now, in this very tick")
+		assert.Equal(t, "retry_sender_reject", result.Output["delay_from"])
+		assert.Equal(t, "content_rejected", result.Output["reject_reason"])
+		assert.Equal(t, "bird-sender.example", result.Output["rejected_sender_domain"])
+		assert.Equal(t, true, result.Output["content_rejected"],
+			"the retry pass says the mail was rejected as content, for a per-day count")
+		assert.Equal(t, "tpl123", result.Output["template_id"],
+			"the mark names the template that was rejected")
+		assert.Equal(t, "email1", result.Output["retry_email_node"])
+		assert.Equal(t, "ws1_msg1", result.Output["message_id"])
+		require.NotNil(t, params.Contact)
+		assert.Equal(t, "promo@bird-sender.example",
+			params.Contact.Context[senderRejectExcludeKey("email1")],
+			"the rejected sender's address is kept for the step to exclude")
+		assert.Equal(t, true, params.Contact.Context[senderRejectContentKey("email1")],
+			"the retry is marked as a content one, so the step prefers a sender on another sender domain")
+	})
+
+	t.Run("a second content rejection after the retry advances with the mark, never holding", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		params := senderRejectDelayParams(true)
+		// The step's one retry is spent: its latest output says so.
+		params.ExecutionContext["email1"] = map[string]interface{}{
+			"node_type": "email", "message_id": "ws1_msg1", "template_id": "tpl123", "sender_reject_retry": true,
+		}
 		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
 			"hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter"))
 
@@ -172,18 +208,35 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 		require.NotNil(t, result)
 
 		require.NotNil(t, result.NextNodeID)
-		assert.Equal(t, "email2", *result.NextNodeID, "a content rejection advances as a normal send")
+		assert.Equal(t, "email2", *result.NextNodeID, "a content rejection advances once its retry is spent")
 		assert.Equal(t, "sent_at", result.Output["delay_from"])
 		assert.Equal(t, true, result.Output["content_rejected"],
 			"the advancing pass says the mail was rejected as content")
 		assert.Equal(t, "tpl123", result.Output["template_id"],
 			"the mark names the template that was rejected, for a per-day count")
 		assert.Equal(t, "ws1_msg1", result.Output["message_id"])
-		assert.NotContains(t, result.Output, "reject_reason", "a content rejection is not answered, only counted")
+		assert.NotContains(t, result.Output, "reject_reason", "a content rejection is not held, only counted")
 		assert.NotContains(t, result.Output, "retry_email_node")
 		require.NotNil(t, params.Contact)
 		assert.NotContains(t, params.Contact.Context, senderRejectExcludeKey("email1"),
-			"no sender is excluded: the same content from another sender would likely be rejected again")
+			"no second retry: the one is spent")
+		assert.NotContains(t, params.Contact.Context, senderRejectContentKey("email1"))
+	})
+
+	t.Run("a content rejection with no pool on the step advances with the mark instead of holding", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
+			"hardbounce unione err_spam_rejected: 550 5.7.0 Rejected by spam filter"))
+
+		result, err := executor.Execute(context.Background(), senderRejectDelayParams(false))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID, "a single sender cannot be swapped, and content never holds")
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		assert.Equal(t, true, result.Output["content_rejected"])
 	})
 
 	t.Run("a bad-address bounce advances exactly as before", func(t *testing.T) {
@@ -309,6 +362,67 @@ func TestEmailNodeExecutor_SenderRejectRetry(t *testing.T) {
 		}
 	})
 
+	t.Run("a content retry prefers a sender on another sender domain", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		// The owner's evidence shape: two senders on kp1.example, one on kp2.example.
+		// The mail was rejected as content from kp1a, so the retry goes out from
+		// kp2 — never from kp1b, whose domain is the one that was refused.
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeRandom,
+			entry("kp1a", 34), entry("kp1b", 33), entry("kp2", 33)), nil)
+
+		for i := 0; i < 50; i++ {
+			journey := &domain.ContactAutomation{
+				ID:           "ca-content-retry",
+				ContactEmail: "content@example.com",
+				Context: map[string]interface{}{
+					senderRejectExcludeKey("email_node1"): "kp1a@kp1.example",
+					senderRejectContentKey("email_node1"): true,
+				},
+			}
+			require.NoError(t, h.executeAs(executor, journey, "email_node1", config))
+			assert.Equal(t, "kp2@kp2.example", h.entries[len(h.entries)-1].Payload.FromAddress,
+				"pick %d: the content retry must come from the sender on another sender domain", i)
+		}
+	})
+
+	t.Run("with no sender on another domain, the content retry takes any other sender", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeRandom, entry("kp1a", 50), entry("kp1b", 50)), nil)
+
+		for i := 0; i < 25; i++ {
+			journey := &domain.ContactAutomation{
+				ID:           "ca-content-same-domain",
+				ContactEmail: "samedomain@example.com",
+				Context: map[string]interface{}{
+					senderRejectExcludeKey("email_node1"): "kp1a@kp1.example",
+					senderRejectContentKey("email_node1"): true,
+				},
+			}
+			require.NoError(t, h.executeAs(executor, journey, "email_node1", config))
+			assert.Equal(t, "kp1b@kp1.example", h.entries[len(h.entries)-1].Payload.FromAddress,
+				"pick %d: the only other sender sends when the pool has none on another domain", i)
+		}
+	})
+
+	t.Run("a sender-side retry does not demand another sender domain", func(t *testing.T) {
+		h := newPoolExecutorHarness(t)
+		executor := h.newExecutor()
+		// Exclusion without the content mark: the rejection named the sender, not
+		// the mail's domain, so the pool's own order picks any other sender —
+		// here the sequential schedule's first turn, the other kp1 sender.
+		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("kp1a", 50), entry("kp1b", 50)), nil)
+		journey := &domain.ContactAutomation{
+			ID:           "ca-sender-side-retry",
+			ContactEmail: "senderside@example.com",
+			Context:      map[string]interface{}{senderRejectExcludeKey("email_node1"): "kp1a@kp1.example"},
+		}
+		require.NoError(t, h.executeAs(executor, journey, "email_node1", config))
+		assert.Equal(t, "kp1b@kp1.example", h.entries[0].Payload.FromAddress,
+			"the sender-side retry excludes the rejected sender and takes the pool's next turn")
+	})
+
 	t.Run("a sticky pool that placed the contact on the rejected sender places them on another", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		config := senderPoolConfig(poolOf(domain.SenderPoolModeSticky, entry("sender-b", 50), entry("sender-second", 50)), nil)
@@ -382,14 +496,17 @@ func TestEmailNodeExecutor_SenderRejectRetry(t *testing.T) {
 		assert.True(t, result.SuppressLog, "a re-check is not a new pass on the node")
 	})
 
-	t.Run("a queued retry carries the marker and drops the exclusion", func(t *testing.T) {
+	t.Run("a queued retry carries the marker and drops the exclusion and its content mark", func(t *testing.T) {
 		h := newPoolExecutorHarness(t)
 		executor := h.newExecutor()
 		config := senderPoolConfig(poolOf(domain.SenderPoolModeSequential, entry("sender-b", 50), entry("sender-second", 50)), nil)
 		journey := &domain.ContactAutomation{
 			ID:           "ca-marker",
 			ContactEmail: "marker@example.com",
-			Context:      map[string]interface{}{senderRejectExcludeKey("email_node1"): "sender@example.com"},
+			Context: map[string]interface{}{
+				senderRejectExcludeKey("email_node1"): "sender@example.com",
+				senderRejectContentKey("email_node1"): true,
+			},
 		}
 
 		result, err := executor.Execute(context.Background(), NodeExecutionParams{
@@ -406,6 +523,8 @@ func TestEmailNodeExecutor_SenderRejectRetry(t *testing.T) {
 			"the delay reads this to know the step's one retry is spent")
 		assert.NotContains(t, journey.Context, senderRejectExcludeKey("email_node1"),
 			"the rejected sender is dropped once the email is queued")
+		assert.NotContains(t, journey.Context, senderRejectContentKey("email_node1"),
+			"the content mark of the retry is dropped with it")
 		assert.Len(t, h.entries, 1)
 	})
 

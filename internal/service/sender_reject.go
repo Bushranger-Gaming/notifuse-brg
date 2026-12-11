@@ -13,12 +13,15 @@ import (
 // contact is suppressed and the flow moves on. A sender-side rejection — the
 // recipient refused the mail because of who sent it — follows the sender: the
 // player is not given up on, and the email is worth one retry from another
-// sender of its pool. A content rejection judged the mail itself: the address is
-// fine (no suppression), but the same content from another sender would likely
-// be rejected again, so the flow advances with no retry. The classes and their
-// behaviours live here, in one table; the flow's delay node and the
-// delivery-event code both read it through ClassifyBounce rather than pattern
-// names.
+// sender of its pool. A content rejection judged the mail itself, which the
+// owner's ruling (kp1's Gmail 5.7.1 "unsolicited" and Microsoft HM08 are
+// domain-driven; the SAME template lands in the inbox from kp2) reads as "our
+// sending domain, not their mailbox": the address is fine (no suppression) and
+// the email gets the same one retry, sent from a sender on ANOTHER sender
+// domain when the pool has one — but never a hold: once that retry is spent,
+// the flow advances. The classes and their behaviours live here, in one table;
+// the flow's delay node and the delivery-event code both read it through
+// ClassifyBounce rather than pattern names.
 
 // senderRejectionPattern is one signature of a sender-side rejection: a name for
 // the delay node's output, and the pattern a bounce reason is matched with
@@ -51,27 +54,31 @@ var recipientSideBouncePatterns = []*regexp.Regexp{
 
 // BounceClassBehaviour is what a bounce of a class does: whether the contact is
 // suppressed, whether the email is worth one retry from another sender of its
-// pool, and whether the flow advances past it. It is the ruling the flow's delay
-// node reads (retry-and-hold vs advance), and the one the delivery-event code
-// will read for suppression — a class that does not suppress must not mark the
-// contact bounced.
+// pool, and whether the flow advances past it once that retry is spent (or when
+// there is no pool to pick another sender from) instead of being held.
+// LogAsContent names the content class explicitly — the retry it gets prefers a
+// sender on another sender domain, and the passes that judge it carry the
+// content mark — rather than inferring it from the other fields.
 type BounceClassBehaviour struct {
-	Suppress bool
-	Retry    bool
-	Advance  bool
+	Suppress     bool
+	Retry        bool
+	Advance      bool
+	LogAsContent bool
 }
 
 // bounceClassBehaviours is the one table of what each class does. The
 // sender-side classes (authentication_failed, microsoft_banned_sender,
-// sender_blocklisted, sender_domain_unresolvable) retry the email and hold the
-// journey for it; recipient_side and unknown — a reason nobody recognises is
-// treated as recipient-side, because the alternative, retrying and not
-// suppressing on a guess, is what a false positive would do — suppress the
-// contact and advance; content_rejected advances without retrying (the same
-// content from another sender would likely be rejected again, and repeated
-// spam rejections cost reputation) and without suppressing (the filter judged
-// the mail, not the address); deferral_only carries no effect of its own, and
-// never reaches the delay's judgement anyway — a deferral alone sets no
+// sender_blocklisted, sender_domain_unresolvable) retry the email and, once that
+// one retry is spent, hold the journey for an hourly re-check; recipient_side
+// and unknown — a reason nobody recognises is treated as recipient-side, because
+// the alternative, retrying and not suppressing on a guess, is what a false
+// positive would do — suppress the contact and advance; content_rejected follows
+// the owner's ruling (kp1's Gmail "unsolicited" and Microsoft HM08 rejections
+// are domain-driven; the same template lands from kp2): no suppression (the
+// filter judged the mail, not the address), one retry from another sender — a
+// sender on a different sender domain when the pool has one — and then ADVANCE:
+// the journey is never held for content. deferral_only carries no effect of its
+// own, and never reaches the delay's judgement anyway — a deferral alone sets no
 // bounced_at, which is the only place the delay classifies.
 var bounceClassBehaviours = map[string]BounceClassBehaviour{
 	"recipient_side":             {Suppress: true, Advance: true},
@@ -80,21 +87,48 @@ var bounceClassBehaviours = map[string]BounceClassBehaviour{
 	"microsoft_banned_sender":    {Retry: true},
 	"sender_blocklisted":         {Retry: true},
 	"sender_domain_unresolvable": {Retry: true},
-	"content_rejected":           {Advance: true},
+	"content_rejected":           {Retry: true, Advance: true, LogAsContent: true},
 	"deferral_only":              {},
 }
 
 // contentRejectionPatterns is the spam-content class: rejections that judged the
 // MAIL, not the sender's identity and not the mailbox — Gmail's unsolicited-mail
-// block, rspamd and generic spam filters, Microsoft's HCM2 content verdict.
-// Matched after the recipient-side look and before the sender-side stems, so a
-// text that names both ("... likely unsolicited mail ... has been blocked") is
-// content, not a blocklist.
+// block, rspamd and generic spam filters, Microsoft's HCM2 and HM08 content
+// verdicts. Matched after the recipient-side look and the sender-side stems: a
+// blocklist mention stays sender-side even inside a 5.7.1 line, and Gmail's own
+// "... likely unsolicited mail ... this message has been blocked" is content
+// because the stems need a blocked SENDER or IP, not a blocked message.
 var contentRejectionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)likely unsolicited mail`),
 	regexp.MustCompile(`(?i)rejected by (?:rspamd|spam) filter`),
-	regexp.MustCompile(`(?i)\[HCM2\].*rejected`),
+	regexp.MustCompile(`(?i)\[(?:HCM2|HM08)\].*rejected`),
 }
+
+// uniOneContentPattern is UniOne's own spam verdict prefix, read only after the
+// recipient-side look and the sender-side stems: a reason that carries a
+// bad-address code or phrase stays recipient-side whatever the prefix says
+// ("err_spam_rejected: 550 5.1.1 user does not exist" is a suppressed
+// recipient), and a blocklist mention inside the same line stays sender-side.
+// A bare err_spam_rejected with neither is the provider calling the mail spam:
+// the content class.
+var uniOneContentPattern = regexp.MustCompile(`(?i)\berr_spam_rejected\b`)
+
+// policyWordPattern and mailboxUnavailablePhrase carry the CRM lead's late
+// ruling on one case. UniOne labels the line "err_spam_rejected" and the
+// provider's text is "550 Requested action not taken: mailbox unavailable
+// Reject due to policy restrictions": the label says spam, the text says policy,
+// and "mailbox unavailable" is the generic words of a policy refusal, not a dead
+// mailbox. So when the label is err_spam_rejected AND the text names a policy,
+// that one phrase does not make the reason recipient-side — the line is the
+// content class. Every other recipient signal (a 5.1.1 or other 5.1.x/5.2.x
+// code, "user unknown", "does not exist", "no such user", the err_user_*
+// prefixes, ...) still wins, with or without the label, and the same text under
+// any other label ("err_user_unknown: ... mailbox unavailable ... policy
+// restrictions") stays recipient-side.
+var (
+	policyWordPattern        = regexp.MustCompile(`(?i)\bpolicy\b`)
+	mailboxUnavailablePhrase = regexp.MustCompile(`(?i)\bmailbox unavailable\b`)
+)
 
 // deferralOnlyPattern names the deferral carrier: the sync's err_will_retry
 // lines, which say the provider will try again and never set bounced_at. Such a
@@ -150,19 +184,32 @@ var senderRejectionPatterns = []senderRejectionPattern{
 
 // classifyBounceReason sorts a bounce reason into exactly one class, in this
 // order: a recipient-side code, phrase or UniOne prefix wins outright
-// ("recipient_side"); then a spam-content rejection ("content_rejected"); then
-// the first sender-side signature that matches (its name); then the deferral
-// carrier ("deferral_only"); anything else is "unknown" — a reason nobody
-// recognises is treated as recipient-side by the caller, because the
-// alternative (retrying and not suppressing on a guess) is what a false
-// positive would do.
+// ("recipient_side") — except the one late-ruled case, an err_spam_rejected line
+// whose only recipient signal is "mailbox unavailable" next to the word policy;
+// then the first sender-side signature that matches (its name), so a blocklist
+// mention inside a 5.7.1 line, or inside an err_spam_rejected one, stays
+// sender-side; then a spam-content rejection ("content_rejected"), by its text or
+// by UniOne's err_spam_rejected prefix; then the deferral carrier
+// ("deferral_only"); anything else is "unknown" — a reason nobody recognises is
+// treated as recipient-side by the caller, because the alternative (retrying and
+// not suppressing on a guess) is what a false positive would do.
 func classifyBounceReason(reason string) string {
 	if reason == "" {
 		return "unknown"
 	}
+	uniOneSpam := uniOneContentPattern.MatchString(reason)
+	recipientView := reason
+	if uniOneSpam && policyWordPattern.MatchString(reason) {
+		recipientView = mailboxUnavailablePhrase.ReplaceAllString(reason, " ")
+	}
 	for _, pattern := range recipientSideBouncePatterns {
-		if pattern.MatchString(reason) {
+		if pattern.MatchString(recipientView) {
 			return "recipient_side"
+		}
+	}
+	for _, rejection := range senderRejectionPatterns {
+		if rejection.pattern.MatchString(reason) {
+			return rejection.name
 		}
 	}
 	for _, pattern := range contentRejectionPatterns {
@@ -170,10 +217,8 @@ func classifyBounceReason(reason string) string {
 			return "content_rejected"
 		}
 	}
-	for _, rejection := range senderRejectionPatterns {
-		if rejection.pattern.MatchString(reason) {
-			return rejection.name
-		}
+	if uniOneSpam {
+		return "content_rejected"
 	}
 	if deferralOnlyPattern.MatchString(reason) {
 		return "deferral_only"
@@ -196,10 +241,10 @@ func ClassifyBounce(reason string) (string, BounceClassBehaviour) {
 	return class, bounceClassBehaviours["recipient_side"]
 }
 
-// matchSenderRejection returns the class a bounced message's reason is a
-// sender-side rejection of — a class whose behaviour retries the email from
-// another sender — or "" when it is not: recipient-side, unknown, a deferral,
-// or a content rejection, which advances instead.
+// matchSenderRejection returns the class a bounced message's reason is worth a
+// retry for — the sender-side classes and, since the owner's ruling, the content
+// class too — or "" when it is not: recipient-side, unknown or a deferral, which
+// suppress, advance or carry no effect of their own.
 func matchSenderRejection(reason string) string {
 	class, behaviour := ClassifyBounce(reason)
 	if !behaviour.Retry {
@@ -227,11 +272,33 @@ func senderRejectExclusion(params NodeExecutionParams) string {
 	return excluded
 }
 
-// forgetSenderRejectExclusion drops the rejected sender kept for a contact's
-// journey and step once the step's email is queued.
+// senderRejectContentKey is the key, in the journey's context, under which a
+// delay node that retries a CONTENT rejection marks the retry as one — the mail
+// was rejected for its sending domain, so the retry prefers a sender on another
+// sender domain. Dropped with the excluded address once the step's email is
+// queued.
+func senderRejectContentKey(nodeID string) string {
+	return "sender_reject_content:" + nodeID
+}
+
+// senderRejectContentRetry says whether the address the delay node named as
+// rejected for this email step was rejected as content, so the retry prefers a
+// sender on a different sender domain when the pool has one.
+func senderRejectContentRetry(params NodeExecutionParams) bool {
+	if params.Contact == nil {
+		return false
+	}
+	content, _ := params.Contact.Context[senderRejectContentKey(params.Node.ID)].(bool)
+	return content
+}
+
+// forgetSenderRejectExclusion drops the rejected sender (and the content mark of
+// its retry) kept for a contact's journey and step once the step's email is
+// queued.
 func forgetSenderRejectExclusion(params NodeExecutionParams) {
 	if params.Contact != nil {
 		delete(params.Contact.Context, senderRejectExcludeKey(params.Node.ID))
+		delete(params.Contact.Context, senderRejectContentKey(params.Node.ID))
 	}
 }
 

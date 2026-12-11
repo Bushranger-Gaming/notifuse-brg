@@ -254,10 +254,11 @@ func (e *DelayNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 
 	// The delay is due: before it advances, look at what became of the newest email.
 	// A bounce usually arrives minutes after the send, so the outcome is judged now,
-	// not when the delay started. A sender-side rejection of that email is answered
-	// here — a retry from another sender of the step's pool, or a hold — and
-	// everything else advances exactly as it would have, a content rejection
-	// carrying its mark on the advancing pass.
+	// not when the delay started. A rejection that follows the sender or the mail's
+	// content is answered here — a retry from another sender of the step's pool, or
+	// a hold for the sender-side classes — and everything else advances exactly as
+	// it would have, a content rejection carrying its mark on the pass that judges
+	// it, retry or advance.
 	var rejectMark map[string]interface{}
 	if dueNow && delayFrom == "sent_at" {
 		decided, mark, handled := e.senderRejectDecision(params, newest, now)
@@ -419,16 +420,24 @@ func queuedFor(messageID string, queued []*domain.EmailQueueEntry) bool {
 // moment the delay is due to advance, reading each class's behaviour from
 // ClassifyBounce rather than its name. handled says the delay did not advance
 // and the returned result is the journey's next step; a class whose behaviour
-// retries gets that answer, a class whose behaviour advances with no
-// suppression (the content class) returns its mark for the advancing pass to
-// carry, and everything else leaves the delay to advance exactly as before.
+// retries gets that answer — the content class too, which never holds: once its
+// one retry is spent (or there is no pool, or the step that sent the email
+// cannot be found) it returns its mark for the advancing pass to carry — and
+// everything else leaves the delay to advance exactly as before.
 //
-// A sender-side rejection follows the sender, not the mailbox, so the email is
-// worth one retry from another sender of the step's pool: the journey is sent back
+// A rejection that follows the sender, not the mailbox, makes the email worth
+// one retry from another sender of the step's pool: the journey is sent back
 // to the email step that queued it, with the rejected sender's address kept in the
-// journey's context for the step to leave out of its pool. Exactly one retry per
-// email step per journey, derived from the journey's own executions (the retried
-// send's output carries sender_reject_retry). Without a pool to pick from, after
+// journey's context for the step to leave out of its pool — a content rejection
+// also marks its retry as one, so the step prefers a sender on another sender
+// domain (the owner's ruling: kp1's Gmail "unsolicited" and HM08 rejections are
+// domain-driven, and the same template lands from kp2). The step's position in
+// the flow is no part of it: the first email of a flow (day 1, directly after
+// the trigger) is retried exactly the same way, because the delay only names
+// the step to go back to. Exactly one retry per email step per journey, derived
+// from the journey's own executions (the retried
+// send's output carries sender_reject_retry). A sender-side class without a
+// pool to pick from, after
 // that one retry, or when the step that sent the email cannot be found, the
 // journey is held on this node instead and re-checked hourly — holding never sends
 // — with delay_from "held_sender_reject" and the rejection's details in the
@@ -444,16 +453,22 @@ func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, new
 	}
 	class, behaviour := ClassifyBounce(reason)
 	if !behaviour.Retry {
-		// Not a retry. A rejection that advances without suppressing the player
-		// still needs counting: the advancing pass carries the mark, so a
-		// log-tier check can read "content rejected: N (template X)" off the
-		// delay's own output.
-		if behaviour.Advance && !behaviour.Suppress {
-			return nil, contentRejectionMark(params, newest), false
-		}
 		return nil, nil, false
 	}
 	matched := class
+
+	emailNodeID := emailNodeIDForMessage(params.ExecutionContext, newest.ID)
+	canRetry := emailNodeID != "" &&
+		!emailStepAlreadyRetriedForSenderReject(params.ExecutionContext, emailNodeID) &&
+		e.emailStepHasSenderPool(params, emailNodeID)
+
+	// A content rejection never holds the journey: with no step to retry, no pool
+	// or the one retry spent, it advances carrying the content mark, so a
+	// log-tier check can read "content rejected: N (template X)" off the delay's
+	// own output.
+	if behaviour.LogAsContent && !canRetry {
+		return nil, contentRejectionMark(params, newest), false
+	}
 
 	output := map[string]interface{}{
 		"delay_unit": delayUnitOf(params.Node.Config),
@@ -466,19 +481,26 @@ func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, new
 		output[field] = value
 	}
 
-	emailNodeID := emailNodeIDForMessage(params.ExecutionContext, newest.ID)
-	if emailNodeID != "" && !emailStepAlreadyRetriedForSenderReject(params.ExecutionContext, emailNodeID) &&
-		e.emailStepHasSenderPool(params, emailNodeID) {
+	if canRetry {
 		output["delay_from"] = "retry_sender_reject"
 		output["retry_email_node"] = emailNodeID
 		// The rejected sender's address travels in the journey's context, which the
 		// executor stores with this result; the step drops it once it has queued.
+		// A content rejection marks its retry as one, for the step to prefer a
+		// sender on another sender domain, and its retry pass carries the content
+		// mark for a log-tier count.
 		if params.Contact != nil {
 			if params.Contact.Context == nil {
 				params.Contact.Context = map[string]interface{}{}
 			}
 			if newest.ChannelOptions != nil {
 				params.Contact.Context[senderRejectExcludeKey(emailNodeID)] = newest.ChannelOptions.FromAddress
+			}
+			if behaviour.LogAsContent {
+				params.Contact.Context[senderRejectContentKey(emailNodeID)] = true
+				for field, value := range contentRejectionMark(params, newest) {
+					output[field] = value
+				}
 			}
 		}
 		back := emailNodeID
@@ -503,8 +525,9 @@ func (e *DelayNodeExecutor) senderRejectDecision(params NodeExecutionParams, new
 	}, nil, true
 }
 
-// contentRejectionMark is what a delay's advancing pass records when the newest
-// email was rejected as content: that it was, the template that was rejected
+// contentRejectionMark is what a delay's pass records when the newest
+// email was rejected as content — the retry it answers with, or the advance
+// once that retry is spent: that it was, the template that was rejected
 // (read off the email step's own output) and the message that carried it, so a
 // log-tier check can count "content rejected: N (template X)" per day. The
 // alerting itself lives in the CRM, not here.
@@ -627,17 +650,38 @@ func senderPoolPickKey(nodeID string) string {
 // through the sender it was rejected for (or the one behind it) is what the retry exists to avoid,
 // so the caller holds the journey rather than send.
 //
+// preferOtherDomain, when true, is the content rejection's retry: the rejection followed the mail's
+// sending domain, so the pick prefers a sender on a DIFFERENT sender domain than the rejected one
+// when the pool has one, and falls back to any other sender when it does not.
+//
 // A step whose email could not be queued is tried again, up to three times, and each try would take
 // another turn. So the turn is taken once for each contact's journey and step: the sender it picked is
 // kept in the journey's context, which the executor stores whether the step succeeds or fails, and a
 // try that finds it there, with that sender still live in the pool, sends with it and takes no turn.
 // The email's queueing clears it (forgetPoolPick). Only the journey of a contact whose step never
 // succeeds, or a crash between the pick and the store, loses a turn, which is one turn of the sequence.
-func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool, excludeAddress string) (senderID string, starved bool, err error) {
-	resolved := domain.ResolveSenderPool(pool, func(senderID string) bool {
+func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool, excludeAddress string, preferOtherDomain bool) (senderID string, starved bool, err error) {
+	usable := func(senderID string) bool {
 		route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
 		return routeErr == nil && !route.Blocked && (excludeAddress == "" || !sameAddress(route.Sender.Email, excludeAddress))
-	})
+	}
+	resolved := domain.ResolveSenderPool(pool, usable)
+	if preferOtherDomain && excludeAddress != "" && resolved.LiveCount() > 0 {
+		// The content rejection followed the mail's sending domain: prefer a sender
+		// on another domain. When the pool has none, the exclusion-only resolution
+		// stands and any other sender sends.
+		rejectedDomain := senderDomainOf(excludeAddress)
+		otherDomain := domain.ResolveSenderPool(pool, func(senderID string) bool {
+			if !usable(senderID) {
+				return false
+			}
+			route, _ := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
+			return senderDomainOf(route.Sender.Email) != rejectedDomain
+		})
+		if otherDomain.LiveCount() > 0 {
+			resolved = otherDomain
+		}
+	}
 	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID
 	fields := func(extra map[string]interface{}) map[string]interface{} {
 		extra["workspace_id"] = params.WorkspaceID
@@ -998,13 +1042,14 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 		// so it goes out through the integration that owns it.
 		//
 		// On a sender-reject retry (the delay node kept the rejected address in the
-		// journey's context) the pool leaves that sender out; when no other sender is
+		// journey's context) the pool leaves that sender out; a content rejection's
+		// retry prefers a sender on another sender domain; when no other sender is
 		// left, the step sends nothing and holds the journey on itself for an hourly
 		// re-check instead — the same hold the delay applies, found by the same
 		// output field.
 		exclude := senderRejectExclusion(params)
 		var starved bool
-		nodeSenderID, starved, err = e.pickPoolSender(ctx, params, emailProvider, integrationID, workspace, config.SenderPool, exclude)
+		nodeSenderID, starved, err = e.pickPoolSender(ctx, params, emailProvider, integrationID, workspace, config.SenderPool, exclude, senderRejectContentRetry(params))
 		if err != nil {
 			return nil, err
 		}
