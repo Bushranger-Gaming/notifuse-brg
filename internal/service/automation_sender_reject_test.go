@@ -102,7 +102,7 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 		assert.Nil(t, result.ScheduledAt, "the step runs now, in this very tick")
 		assert.Equal(t, domain.ContactAutomationStatusActive, result.Status)
 		assert.Equal(t, "retry_sender_reject", result.Output["delay_from"])
-		assert.Equal(t, "gmail_unauthenticated", result.Output["reject_reason"])
+		assert.Equal(t, "authentication_failed", result.Output["reject_reason"])
 		assert.Equal(t, "bird-sender.example", result.Output["rejected_sender_domain"])
 		assert.Equal(t, "email1", result.Output["retry_email_node"])
 		assert.Equal(t, "ws1_msg1", result.Output["message_id"])
@@ -123,7 +123,7 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 			"node_type": "email", "message_id": "ws1_msg1", "sender_reject_retry": true,
 		}
 		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
-			"hardbounce bird 550 5.7.1 Message rejected: SPF verification failed"))
+			"hardbounce bird 550 5.7.1 Message rejected: SPF check failed"))
 
 		result, err := executor.Execute(context.Background(), params)
 		require.NoError(t, err)
@@ -151,7 +151,7 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 			"node_type": "delay", "delay_from": "held_sender_reject",
 		}
 		executor := mockSenderRejectDelay(ctrl, senderRejectBounced(
-			"hardbounce bird 550 5.7.1 Message rejected: SPF verification failed"))
+			"hardbounce bird 550 5.7.1 Message rejected: SPF check failed"))
 
 		result, err := executor.Execute(context.Background(), params)
 		require.NoError(t, err)
@@ -175,6 +175,32 @@ func TestDelayNodeExecutor_SenderRejection(t *testing.T) {
 		assert.Equal(t, "sent_at", result.Output["delay_from"])
 		require.NotNil(t, result.ScheduledAt)
 		assert.WithinDuration(t, time.Now().UTC(), *result.ScheduledAt, time.Minute)
+	})
+
+	t.Run("a deferral alone, even one naming the SPF domain, does nothing", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		// The message's only news is Gmail's 4.7.28 rate deferral (an err_will_retry
+		// line): no bounced_at, so the 4.x.x codes are not judged at all — they
+		// count only on a message whose final outcome is the hard bounce carrying
+		// them.
+		reason := "err_will_retry: 421 4.7.28 Gmail has detected an unusual rate of mail originating from your SPF domain [track.example.com 35]. To protect our users from spam, mail sent from your domain has been temporarily rate limited"
+		sentAt := time.Now().UTC().Add(-2 * time.Hour)
+		executor := mockSenderRejectDelay(ctrl, &domain.MessageHistory{
+			ID:             "ws1_msg1",
+			SentAt:         sentAt,
+			StatusInfo:     &reason,
+			ChannelOptions: &domain.ChannelOptions{FromAddress: "promo@bird-sender.example"},
+		})
+
+		result, err := executor.Execute(context.Background(), senderRejectDelayParams(true))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "email2", *result.NextNodeID, "a deferral is no bounce: the delay advances")
+		assert.Equal(t, "sent_at", result.Output["delay_from"])
+		assert.NotContains(t, result.Output, "reject_reason")
 	})
 
 	t.Run("a delivered email advances as it does without this change", func(t *testing.T) {

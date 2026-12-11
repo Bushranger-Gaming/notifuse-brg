@@ -24,22 +24,84 @@ type senderRejectionPattern struct {
 	pattern *regexp.Regexp
 }
 
-// senderRejectionPatterns is the one list of sender-side rejection signatures.
-// Each entry is matched against a bounced message's status_info (as the delivery
-// events and provider webhooks store it: "hardbounce <provider> <reason>"), and
-// the first match wins. Anything that matches none of them — the 5.1.x bad-address
-// codes, mailbox-full, temporary unavailability — is treated as a normal bounce.
+// recipientSideBouncePatterns is the first look of the classification: a reason
+// that carries one of these codes, phrases or UniOne prefixes is about the
+// RECIPIENT — its mailbox, its routing or its own rules — and is never read as a
+// sender-side rejection, whatever else it mentions. This is what keeps a
+// diagnostic that merely appends SPF/DKIM results to a 5.1.1 bounce, or a Domino
+// "recipient not listed in public Name & Address Book", on the recipient's side.
+var recipientSideBouncePatterns = []*regexp.Regexp{
+	// Enhanced status codes that name the recipient's mailbox or its routing:
+	// 5.1.x addressing, 5.2.1 disabled, 5.2.2 and 4.2.2 mailbox full, 5.4.4 no
+	// route. (5.5.0 counts only with "user unknown", which the phrase pattern
+	// below carries.)
+	regexp.MustCompile(`\b5\.1\.(?:0|1|2|6|10)\b|\b5\.2\.[12]\b|\b4\.2\.2\b|\b5\.4\.4\b`),
+	// Phrases a recipient-side bounce says, whatever the code: a dead or closed
+	// mailbox, an address the recipient's own rules refuse, a quota, a domain
+	// without mail hosts. "not listed in" is Domino's "recipient not listed in
+	// public Name & Address Book" — user unknown, despite the word "listed".
+	regexp.MustCompile(`(?i)\b(?:user unknown|does not exist|no such user|mailbox unavailable|mailbox not found|not listed in|account disabled|mailbox is disabled|inactive email address|recipient address rejected|no longer on system|recipient is invalid|over quota|out of storage|no such domain|no mail hosts)\b`),
+	// UniOne's own classification prefixes for the recipient-side classes.
+	regexp.MustCompile(`\berr_user_unknown\b|\berr_user_inactive\b|\berr_mailbox_full\b|\berr_domain_inactive\b`),
+}
+
+// contentRejectionIsSenderSide says whether a content_rejected bounce — the mail
+// was refused as spam content rather than for who sent it — counts as a
+// sender-side rejection, i.e. whether the delay node retries the email from
+// another sender and holds the journey for it. True for now: a spam filter
+// rejects our mail, not the player's address, so the address must not be given
+// up on. The CRM lead will confirm the call; if they disagree, this one line is
+// the whole change.
+const contentRejectionIsSenderSide = true
+
+// contentRejectionPatterns is the spam-content class: rejections that judged the
+// MAIL, not the sender's identity and not the mailbox — Gmail's unsolicited-mail
+// block, rspamd and generic spam filters, Microsoft's HCM2 content verdict.
+// Matched after the recipient-side look and before the sender-side stems, so a
+// text that names both ("... likely unsolicited mail ... has been blocked") is
+// content, not a blocklist.
+var contentRejectionPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)likely unsolicited mail`),
+	regexp.MustCompile(`(?i)rejected by (?:rspamd|spam) filter`),
+	regexp.MustCompile(`(?i)\[HCM2\].*rejected`),
+}
+
+// senderRejectionPatterns is the one list of sender-side rejection signatures:
+// each entry is matched against a bounced message's status_info (as the delivery
+// events and provider webhooks store it: "hardbounce <provider> <reason>") only
+// after the recipient-side and content looks above, and the first match wins.
+// The stems are deliberately tight — a false positive here would stop
+// suppressing a dead address — so they name the refusal of the SENDER, not any
+// mention of a blocklist word or an authentication word: many MTAs append
+// SPF/DKIM results to every bounce, and Gmail's 4.7.28 rate deferral names
+// "your SPF domain" while saying nothing about authentication failing.
 var senderRejectionPatterns = []senderRejectionPattern{
 	{
-		// Gmail: "550 5.7.26 Unauthenticated email from domain ... rejected by
-		// recipient's domain DMARC policy" — the live reason this exists.
-		name:    "gmail_unauthenticated",
-		pattern: regexp.MustCompile(`\b5\.7\.26\b`),
+		// Microsoft/Office 365: banned sending IP (5.7.606) and their
+		// blocklist/reverse-DNS service unavailable code (4.7.650). Both are 4xx/5xx
+		// deferral-flavoured codes, so they count only on a message whose final
+		// outcome is the hard bounce carrying them — which is the only place this
+		// list is consulted (the delay node judges a message with bounced_at set; a
+		// deferral alone, the err_will_retry lines, does nothing).
+		name:    "microsoft_banned_sender",
+		pattern: regexp.MustCompile(`\b(?:5\.7\.606|4\.7\.650)\b`),
 	},
 	{
-		// DMARC eval failure / full policy reject (5.7.27).
-		name:    "dmarc_policy_reject",
-		pattern: regexp.MustCompile(`\b5\.7\.27\b`),
+		// Authentication refused: the DMARC policy-reject codes, a DMARC policy
+		// named in words, a failed SPF/DKIM/DMARC check, "unauthenticated email".
+		// A mere mention of SPF/DKIM ("your SPF domain", an appended auth footer)
+		// does not match.
+		name:    "authentication_failed",
+		pattern: regexp.MustCompile(`(?i)5\.7\.26|5\.7\.27|dmarc policy|failed (?:spf|dkim|dmarc)|(?:spf|dkim|dmarc) (?:fail|failed|check failed)|unauthenticated email`),
+	},
+	{
+		// Blocklists and blocks of the sender or its IP: "blocklist"/"blacklist"/
+		// "spamhaus" outright, "listed in/by <some dnsbl>", a blocked sender or IP,
+		// a banned sending IP, a blocklisted sender domain. Not "blocked" alone —
+		// a blocked mailbox or a recipient's own rule blocking the mail is
+		// recipient-side (and the recipient-side look above has already run).
+		name:    "sender_blocklisted",
+		pattern: regexp.MustCompile(`(?i)blocklist|blacklist|spamhaus|block list|listed (?:in|on|at|by) [a-z]*(?:bl|spamhaus|blocklist|dbl|rbl)|sender .*blocked|ip .*blocked|banned sending ip|sender domain is blocklisted`),
 	},
 	{
 		// iCloud: "550 4.1.8 <sender> sender rejected / domain of sender address
@@ -47,40 +109,50 @@ var senderRejectionPatterns = []senderRejectionPattern{
 		name:    "sender_domain_unresolvable",
 		pattern: regexp.MustCompile(`\b4\.1\.8\b`),
 	},
-	{
-		// Microsoft/Office 365: banned sending IP (5.7.606) and their
-		// blocklist/reverse-DNS service unavailable code (4.7.650).
-		name:    "microsoft_banned_sender",
-		pattern: regexp.MustCompile(`\b(5\.7\.606|4\.7\.650)\b`),
-	},
-	{
-		// Authentication failures named in words, whatever the code: DMARC, SPF,
-		// DKIM, "unauthenticated email". Word-bounded so no ordinary word contains
-		// them.
-		name:    "authentication_failed",
-		pattern: regexp.MustCompile(`(?i)\b(dmarc|spf|dkim|unauthenticated)\b`),
-	},
-	{
-		// Blocklists: "blocked", "blocklist", "blacklist", "spamhaus", "listed"
-		// (as in "listed in Spamhaus"), matched as stems so blocked/blocking/
-		// blacklisted all hit.
-		name:    "sender_blocklisted",
-		pattern: regexp.MustCompile(`(?i)(block|blacklist|spamhaus|listed)`),
-	},
 }
 
-// matchSenderRejection returns the name of the first sender-side rejection pattern
-// reason matches, or "" when the reason is not a sender-side rejection.
-func matchSenderRejection(reason string) string {
+// classifyBounceReason sorts a bounce reason into exactly one class, in this
+// order: a recipient-side code, phrase or UniOne prefix wins outright
+// ("recipient_side"); then a spam-content rejection ("content_rejected"); then
+// the first sender-side signature that matches (its name); anything else is
+// "unknown" — a reason nobody recognises is treated as recipient-side by the
+// caller, because the alternative (retrying and not suppressing on a guess) is
+// what a false positive would do.
+func classifyBounceReason(reason string) string {
 	if reason == "" {
-		return ""
+		return "unknown"
+	}
+	for _, pattern := range recipientSideBouncePatterns {
+		if pattern.MatchString(reason) {
+			return "recipient_side"
+		}
+	}
+	for _, pattern := range contentRejectionPatterns {
+		if pattern.MatchString(reason) {
+			return "content_rejected"
+		}
 	}
 	for _, rejection := range senderRejectionPatterns {
 		if rejection.pattern.MatchString(reason) {
 			return rejection.name
 		}
 	}
-	return ""
+	return "unknown"
+}
+
+// matchSenderRejection returns the class a bounced message's reason is a
+// sender-side rejection of, or "" when it is not (recipient-side, unknown, or a
+// content rejection that does not currently count — see
+// contentRejectionIsSenderSide).
+func matchSenderRejection(reason string) string {
+	class := classifyBounceReason(reason)
+	if class == "recipient_side" || class == "unknown" {
+		return ""
+	}
+	if class == "content_rejected" && !contentRejectionIsSenderSide {
+		return ""
+	}
+	return class
 }
 
 // senderRejectExcludeKey is the key, in the journey's context (the contact
