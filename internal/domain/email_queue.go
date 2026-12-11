@@ -43,6 +43,20 @@ const (
 	EmailQueuePriorityMarketing = 5
 )
 
+// The base numbers of the recency priority bands. A step with a recency setting
+// queues its emails at its band's base plus one step per tier below the freshest, so
+// the high band runs 1..4 and the normal one 5..8 at the three tiers allowed: the
+// worst high row still stands before the best normal one, as 3 stands before 5 today.
+const (
+	// RecencyPriorityHighBase is the freshest band of a high step with a recency
+	// setting; the bands below it run 2, 3, 4.
+	RecencyPriorityHighBase = 1
+
+	// RecencyPriorityNormalBase is the freshest band of a normal step with a recency
+	// setting; the bands below it run 6, 7, 8.
+	RecencyPriorityNormalBase = 5
+)
+
 // EmailQueueEntry represents a single email in the queue
 type EmailQueueEntry struct {
 	ID            string               `json:"id"`

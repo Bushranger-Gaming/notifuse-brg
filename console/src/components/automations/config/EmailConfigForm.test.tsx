@@ -650,7 +650,10 @@ describe('EmailConfigForm sender pool', () => {
 describe('EmailConfigForm high priority', () => {
   const HELP =
     'Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails.'
-  const prioritySwitch = () => screen.getByRole('switch')
+  // The form has a second switch (the recency one), so the priority switch is the one
+  // of its own form item.
+  const prioritySwitch = () =>
+    within(screen.getByText('High priority').closest('.ant-form-item') as HTMLElement).getByRole('switch')
 
   it('offers a "High priority" switch with its help text, off for a step that has no priority', () => {
     renderForm({ template_id: 'tmpl1' })
@@ -723,5 +726,343 @@ describe('EmailConfigForm high priority', () => {
     await choose('Sender', 'News <news@example.com>')
 
     expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1', sender_id: 'sender-news', priority: 'high' })
+  })
+})
+
+// A step can send its recently active players first: the setting is saved in the node
+// config as the server reads it, and off is no key at all, as for a step that never
+// had the setting
+describe('EmailConfigForm recency priority', () => {
+  const RECENCY_HELP =
+    "Players with the most recent activity on the chosen fields are sent first, within this step's place in the queue. Players with no activity date are sent last."
+  const recencySwitch = () =>
+    within(
+      screen.getByText('Send recently active players first').closest('.ant-form-item') as HTMLElement
+    ).getByRole('switch')
+  const fieldsSelect = () =>
+    within(screen.getByText('Activity fields').closest('.ant-form-item') as HTMLElement).getByRole('combobox')
+
+  // The form is controlled by its caller, the node config panel: keep the config it reports
+  // so that each click starts from what the previous one saved
+  const renderStateful = (initial: EmailNodeConfig) => {
+    const Harness = () => {
+      const [config, setConfig] = useState<EmailNodeConfig>(initial)
+      return (
+        <I18nProvider i18n={i18n}>
+          <EmailConfigForm
+            config={config}
+            onChange={setConfig}
+            workspaceId="ws1"
+            workspace={workspace}
+          />
+        </I18nProvider>
+      )
+    }
+    render(<Harness />)
+  }
+
+  it('offers a switch with its help text, off for a step without the setting', () => {
+    renderForm({ template_id: 'tmpl1' })
+
+    expect(screen.getByText('Send recently active players first')).toBeInTheDocument()
+    expect(screen.getByText(RECENCY_HELP)).toBeInTheDocument()
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText('Activity fields')).not.toBeInTheDocument()
+  })
+
+  it('turning the switch on saves the setting with the default tiers and no field yet', async () => {
+    const onChange = renderForm({ template_id: 'tmpl1' })
+
+    await userEvent.click(recencySwitch())
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: [], tiers_days: [180, 730] }
+    })
+  })
+
+  it('turning the switch off takes the setting out of the node config', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+
+    await userEvent.click(recencySwitch())
+
+    expect('recency_priority' in lastConfig(onChange)).toBe(false)
+    expect(lastConfig(onChange)).toEqual({ template_id: 'tmpl1' })
+  })
+
+  it('shows the fields and tiers stored on the node', () => {
+    renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3', 'custom_json_2.last_play_at'], tiers_days: [90, 180] }
+    })
+
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'true')
+    const select = fieldsSelect().closest('.ant-select') as HTMLElement
+    expect(within(select).getByText('custom_datetime_3')).toBeInTheDocument()
+    expect(within(select).getByText('custom_json_2.last_play_at')).toBeInTheDocument()
+    const tiers = screen.getByText('Activity tiers (days)').closest('.ant-form-item') as HTMLElement
+    const inputs = within(tiers).getAllByRole('spinbutton')
+    expect(inputs.map((input) => (input as HTMLInputElement).value)).toEqual(['90', '180'])
+  })
+
+  it('offers the custom datetime fields for picking', async () => {
+    renderForm({ template_id: 'tmpl1', recency_priority: { fields: [], tiers_days: [180, 730] } })
+
+    await userEvent.click(fieldsSelect())
+    await waitFor(() => expect(optionContents().length).toBeGreaterThan(0))
+    // The dropdown virtualizes its list, so narrow it with the select's own search:
+    // every datetime slot answers, and nothing that is not one of them.
+    await userEvent.type(fieldsSelect(), 'custom_datetime_1')
+    await waitFor(() =>
+      expect(optionContents().map((option) => option.textContent)).toEqual([
+        'custom_datetime_1',
+        'custom_datetime_10',
+        'custom_datetime_11',
+        'custom_datetime_12',
+        'custom_datetime_13',
+        'custom_datetime_14',
+        'custom_datetime_15'
+      ])
+    )
+  })
+
+  it('saves a picked datetime field in the node config', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: [], tiers_days: [180, 730] }
+    })
+
+    await userEvent.click(fieldsSelect())
+    await waitFor(() => expect(optionContents().length).toBeGreaterThan(0))
+    await userEvent.click(optionContents().find((o) => o.textContent === 'custom_datetime_3') as HTMLElement)
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+  })
+
+  it('saves a typed custom_json_N.key field as it is spelled', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+
+    await userEvent.click(fieldsSelect())
+    await userEvent.type(fieldsSelect(), 'custom_json_2.last_play_at,')
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3', 'custom_json_2.last_play_at'], tiers_days: [180, 730] }
+    })
+  })
+
+  it('saves an edited tier and a removed one', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+
+    const tiers = screen.getByText('Activity tiers (days)').closest('.ant-form-item') as HTMLElement
+    const inputs = within(tiers).getAllByRole('spinbutton')
+    await userEvent.clear(inputs[0])
+    await userEvent.type(inputs[0], '90')
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [90, 730] }
+    })
+
+    await userEvent.click(within(tiers).getAllByText('Remove')[0])
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [730] }
+    })
+  })
+
+  it('adds a third tier and no fourth', async () => {
+    // The form is controlled by its caller, the node config panel: keep the config it
+    // reports so the re-render shows the tier it just added.
+    let config: EmailNodeConfig = {
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    }
+    const onChange = vi.fn((next: EmailNodeConfig) => {
+      config = next
+    })
+    const { rerender } = render(
+      <I18nProvider i18n={i18n}>
+        <EmailConfigForm
+          config={config}
+          onChange={onChange}
+          workspaceId="ws1"
+          workspace={workspace}
+        />
+      </I18nProvider>
+    )
+    const rerenderForm = () =>
+      rerender(
+        <I18nProvider i18n={i18n}>
+          <EmailConfigForm
+            config={config}
+            onChange={onChange}
+            workspaceId="ws1"
+            workspace={workspace}
+          />
+        </I18nProvider>
+      )
+
+    await userEvent.click(screen.getByText('Add tier'))
+    rerenderForm()
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730, 1095] }
+    })
+    expect(screen.queryByText('Add tier')).not.toBeInTheDocument()
+  })
+
+  it('is there when the workspace has no email integration, where the integration and sender fields are not', () => {
+    renderForm({ template_id: 'tmpl1' }, workspaceWith({ integrations: undefined }))
+
+    expect(screen.getByText('Send recently active players first')).toBeInTheDocument()
+  })
+
+  // The server refuses a setting with more than ten fields; the picker keeps the first
+  // ten and says why, so the config stays one the flow can be activated with
+  it('keeps the picker at ten fields and says why when an eleventh arrives', async () => {
+    const fields = Array.from({ length: 10 }, (_, i) => `custom_datetime_${i + 1}`)
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields, tiers_days: [180, 730] }
+    })
+
+    await userEvent.click(fieldsSelect())
+    await userEvent.type(fieldsSelect(), 'custom_json_2.last_play_at,')
+
+    expect(lastConfig(onChange).recency_priority?.fields).toEqual(fields)
+    expect(screen.getByText('At most 10 activity fields can be set.')).toBeInTheDocument()
+
+    // Taking a field away clears the message again
+    const remove = document.querySelector('.ant-select-selection-item-remove') as HTMLElement
+    await userEvent.click(remove)
+    expect(screen.queryByText('At most 10 activity fields can be set.')).not.toBeInTheDocument()
+    expect(lastConfig(onChange).recency_priority?.fields).toHaveLength(9)
+  })
+
+  // "Add tier" is a year past the last tier, held to 3650 days and to a strict ascent: the
+  // server refuses a wider tier and a tier that does not rise
+  it('adds a year past the last tier, clamped to 3650 days', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3600] }
+    })
+
+    await userEvent.click(screen.getByText('Add tier'))
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3600, 3650] }
+    })
+  })
+
+  it('still adds the one tier that rises when the last stands one day short of the widest', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3649] }
+    })
+
+    await userEvent.click(screen.getByText('Add tier'))
+
+    expect(lastConfig(onChange)).toEqual({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3649, 3650] }
+    })
+  })
+
+  it('disables Add tier when no larger valid tier exists', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 3650] }
+    })
+
+    const add = screen.getByText('Add tier').closest('button') as HTMLButtonElement
+    expect(add).toBeDisabled()
+
+    await userEvent.click(add)
+
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps Add tier on while a larger valid tier exists', () => {
+    renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+
+    expect(screen.getByText('Add tier').closest('button')).toBeEnabled()
+  })
+
+  it('caps a tier at the widest tier the server accepts', () => {
+    renderForm({
+      template_id: 'tmpl1',
+      recency_priority: { fields: ['custom_datetime_3'], tiers_days: [180, 730] }
+    })
+
+    const tiers = screen.getByText('Activity tiers (days)').closest('.ant-form-item') as HTMLElement
+    for (const input of within(tiers).getAllByRole('spinbutton')) {
+      expect(input).toHaveAttribute('aria-valuemax', '3650')
+    }
+  })
+
+  // A config that carries `recency_priority: null` is one without the setting, as the server
+  // reads it: the switch is off and offers nothing to edit, rather than showing on with no
+  // controls under it
+  it('shows a null setting as off, with none of its controls', async () => {
+    const onChange = renderForm({
+      template_id: 'tmpl1',
+      recency_priority: null
+    } as unknown as EmailNodeConfig)
+
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText('Activity fields')).not.toBeInTheDocument()
+    expect(screen.queryByText('Activity tiers (days)')).not.toBeInTheDocument()
+
+    // One click turns it on, with the default tiers and no field yet
+    await userEvent.click(recencySwitch())
+
+    expect(lastConfig(onChange).recency_priority).toEqual({ fields: [], tiers_days: [180, 730] })
+  })
+
+  it('opens the controls of a null setting with a single click', async () => {
+    renderStateful({ template_id: 'tmpl1', recency_priority: null } as unknown as EmailNodeConfig)
+
+    await userEvent.click(recencySwitch())
+
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('Activity fields')).toBeInTheDocument()
+    expect(screen.getByText('Activity tiers (days)')).toBeInTheDocument()
+  })
+
+  // The message belongs to the setting being edited: switching the setting off and on
+  // again must not bring back the complaint about a field list that is no longer there
+  it('drops the "at most 10" message when the setting is switched off and on again', async () => {
+    const fields = Array.from({ length: 10 }, (_, i) => `custom_datetime_${i + 1}`)
+    renderStateful({ template_id: 'tmpl1', recency_priority: { fields, tiers_days: [180, 730] } })
+
+    await userEvent.click(fieldsSelect())
+    await userEvent.type(fieldsSelect(), 'custom_json_2.last_play_at,')
+    expect(screen.getByText('At most 10 activity fields can be set.')).toBeInTheDocument()
+
+    await userEvent.click(recencySwitch())
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'false')
+
+    await userEvent.click(recencySwitch())
+    expect(recencySwitch()).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText('Activity fields')).toBeInTheDocument()
+    expect(screen.queryByText('At most 10 activity fields can be set.')).not.toBeInTheDocument()
   })
 })

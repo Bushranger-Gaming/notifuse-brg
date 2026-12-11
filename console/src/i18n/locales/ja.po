@@ -749,6 +749,10 @@ msgstr "新しいメール連携は、リクエストで独自の値が指定さ
 msgid "A newer draft was found in local storage. Would you like to restore it or discard it?"
 msgstr "ローカルストレージに新しい下書きが見つかりました。復元しますか、それとも破棄しますか?"
 
+#: src/components/automations/config/EmailConfigForm.tsx:316
+msgid "A player within the first tier is sent first, within the second next; older players and players with no date are sent last."
+msgstr "第1階層のプレイヤーが最初に、第2階層が次に送信され、それより古いプレイヤーと日付のないプレイヤーは最後に送信されます。"
+
 #. placeholder {0}: csvData.fileName
 #: src/components/contacts/BulkUpdateDrawer.tsx:398
 msgid "A previous {operation} operation for \"{0}\" was found. Would you like to resume from where you left off?"
@@ -898,6 +902,14 @@ msgstr "アクティブ購読者"
 #: src/components/segment/table_tag.tsx:30
 msgid "Activity"
 msgstr "アクティビティ"
+
+#: src/components/automations/config/EmailConfigForm.tsx:298
+msgid "Activity fields"
+msgstr "アクティビティフィールド"
+
+#: src/components/automations/config/EmailConfigForm.tsx:315
+msgid "Activity tiers (days)"
+msgstr "アクティビティ階層（日数）"
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:117
 #: src/components/settings/audit_logs/AuditLogTable.tsx:190
@@ -1100,6 +1112,10 @@ msgstr "このソーシャルブロックにソーシャル要素を追加"
 #: src/components/web_analytics/filters/FilterFormDrawer.tsx:141
 msgid "Add tags..."
 msgstr "タグを追加..."
+
+#: src/components/automations/config/EmailConfigForm.tsx:342
+msgid "Add tier"
+msgstr "階層を追加"
 
 #: src/components/contacts/BulkActionsBar.tsx:92
 #: src/components/contacts/BulkActionsBar.tsx:134
@@ -1740,6 +1756,10 @@ msgstr "少なくとも1つのルートメールアドレスが必要です"
 #: src/components/segment/input.tsx:812
 msgid "at most"
 msgstr "最大"
+
+#: src/components/automations/config/EmailConfigForm.tsx:301
+msgid "At most {maxActivityFields} activity fields can be set."
+msgstr "設定できるアクティビティフィールドは最大 {maxActivityFields} 個です。"
 
 #: src/components/settings/SendingRulesSettings.tsx:519
 msgid "At most 1440, which is 24 hours."
@@ -5673,7 +5693,7 @@ msgstr "クリックトラッキング"
 msgid "Email field mapping is required"
 msgstr "メールフィールドのマッピングが必要です"
 
-#: src/components/automations/config/EmailConfigForm.tsx:166
+#: src/components/automations/config/EmailConfigForm.tsx:250
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
 msgstr "メール連携"
@@ -5757,7 +5777,7 @@ msgstr "メール件名"
 msgid "Email subject ({0})"
 msgstr "メールの件名 ({0})"
 
-#: src/components/automations/config/EmailConfigForm.tsx:151
+#: src/components/automations/config/EmailConfigForm.tsx:235
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:321
 msgid "Email Template"
 msgstr "メールテンプレート"
@@ -7745,7 +7765,7 @@ msgstr "空のフィールドを非表示"
 msgid "High"
 msgstr "高"
 
-#: src/components/automations/config/EmailConfigForm.tsx:198
+#: src/components/automations/config/EmailConfigForm.tsx:282
 #: src/components/automations/nodes/EmailNode.tsx:98
 msgid "High priority"
 msgstr "高優先度"
@@ -10889,11 +10909,11 @@ msgstr "上線"
 msgid "Override the default sender name for this test email"
 msgstr "このテストメールのデフォルト送信者名を上書き"
 
-#: src/components/automations/config/EmailConfigForm.tsx:181
+#: src/components/automations/config/EmailConfigForm.tsx:265
 msgid "Override the sender of the template for this node"
 msgstr "このノードでテンプレートの送信者を上書きする"
 
-#: src/components/automations/config/EmailConfigForm.tsx:167
+#: src/components/automations/config/EmailConfigForm.tsx:251
 msgid "Override the workspace default email provider for this node"
 msgstr "このノードでワークスペースのデフォルトメールプロバイダーを上書きする"
 
@@ -11151,6 +11171,10 @@ msgstr "下からディメンションを選択してください"
 msgid "Pick a report to start from, or build your own."
 msgstr "出発点となるレポートを選ぶか、自分で作成してください。"
 
+#: src/components/automations/config/EmailConfigForm.tsx:308
+msgid "Pick or type a field..."
+msgstr "フィールドを選択または入力..."
+
 #: src/services/api/permissions.ts:567
 msgid "Pick the winning A/B variation and send it to the remaining audience"
 msgstr "勝利したA/Bバリエーションを選び、残りのオーディエンスに送信する"
@@ -11174,6 +11198,10 @@ msgstr "再生オプション"
 #: src/components/blog_editor/components/youtube/YoutubeNodeView.tsx:598
 msgid "Playback Options"
 msgstr "再生オプション"
+
+#: src/components/automations/config/EmailConfigForm.tsx:290
+msgid "Players with the most recent activity on the chosen fields are sent first, within this step's place in the queue. Players with no activity date are sent last."
+msgstr "選択したフィールドで最も新しいアクティビティを持つプレイヤーが、このステップのキュー内の位置に従って先に送信されます。アクティビティ日付のないプレイヤーは最後に送信されます。"
 
 #: src/components/blog/PostDrawer.tsx:899
 msgid "Please add at least one author"
@@ -12308,6 +12336,7 @@ msgstr "最新を再読み込み"
 
 #: src/components/automations/config/ConditionsField.tsx:119
 #: src/components/automations/config/ConditionsField.tsx:124
+#: src/components/automations/config/EmailConfigForm.tsx:330
 #: src/components/blog_editor/toolbars/components/LinkPopover.tsx:119
 msgid "Remove"
 msgstr "削除"
@@ -13309,7 +13338,7 @@ msgstr "ディメンションを選択"
 msgid "Select email template"
 msgstr "メールテンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:159
+#: src/components/automations/config/EmailConfigForm.tsx:243
 msgid "Select email template..."
 msgstr "メールテンプレートを選択..."
 
@@ -13409,7 +13438,7 @@ msgstr "テンプレートを選択"
 msgid "Select Template"
 msgstr "テンプレートを選択"
 
-#: src/components/automations/config/EmailConfigForm.tsx:153
+#: src/components/automations/config/EmailConfigForm.tsx:237
 msgid "Select the email template to send"
 msgstr "送信するメールテンプレートを選択"
 
@@ -13546,6 +13575,10 @@ msgstr "送信または予約"
 msgid "Send or Schedule Broadcast"
 msgstr "ブロードキャストを送信または予約"
 
+#: src/components/automations/config/EmailConfigForm.tsx:289
+msgid "Send recently active players first"
+msgstr "最近アクティブなプレイヤーを先に送信"
+
 #: src/components/settings/WebhookCard.tsx:243
 #: src/components/settings/WebhookCard.tsx:457
 msgid "Send Test"
@@ -13570,7 +13603,7 @@ msgid "Send-time eligibility"
 msgstr "送信時の適格性"
 
 #: src/components/automations/AutomationsTable.tsx:326
-#: src/components/automations/config/EmailConfigForm.tsx:180
+#: src/components/automations/config/EmailConfigForm.tsx:264
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:1017
 #: src/components/messages/MessageHistoryTable.tsx:174
 #: src/components/messages/MessageHistoryTable.tsx:470
@@ -13654,7 +13687,7 @@ msgstr ""
 msgid "Sending to {label} returns to its normal limit now."
 msgstr "{label} への送信は今すぐ通常の上限に戻ります。"
 
-#: src/components/automations/config/EmailConfigForm.tsx:199
+#: src/components/automations/config/EmailConfigForm.tsx:283
 msgid "Sends ahead of broadcasts and other automation emails in the queue. Use for welcome, verification and other time-sensitive emails."
 msgstr "キュー内のブロードキャストや他のオートメーションメールより先に送信されます。ウェルカムメール、認証メール、その他の時間が重要なメールに使用してください。"
 
@@ -14871,7 +14904,7 @@ msgstr "テンプレート名"
 msgid "Template name must be at most {TEMPLATE_NAME_MAX_LENGTH} characters long"
 msgstr "テンプレート名は{TEMPLATE_NAME_MAX_LENGTH}文字以内にしてください"
 
-#: src/components/automations/config/EmailConfigForm.tsx:130
+#: src/components/automations/config/EmailConfigForm.tsx:214
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:207
 msgid "Template sender"
 msgstr "テンプレートの送信者"
@@ -15140,6 +15173,10 @@ msgstr "上限は必須です"
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
 msgstr "比較期間を追加の列として表示"
+
+#: src/components/automations/config/EmailConfigForm.tsx:299
+msgid "The contact fields the last activity is read from. Pick a custom datetime field, or type one like custom_json_2.last_play_at that holds a date."
+msgstr "最終アクティビティの読み取り元となる連絡先フィールド。カスタム日時フィールドを選択するか、日付を持つ custom_json_2.last_play_at のようなフィールドを入力してください。"
 
 #: src/components/deliverability/SuppressedTable.tsx:69
 #~ msgid "The contact is no longer on this list"
@@ -16703,7 +16740,7 @@ msgstr "このテーマを使用"
 msgid "Use TLS"
 msgstr "TLSを使用"
 
-#: src/components/automations/config/EmailConfigForm.tsx:174
+#: src/components/automations/config/EmailConfigForm.tsx:258
 msgid "Use workspace default"
 msgstr "ワークスペースのデフォルトを使用"
 

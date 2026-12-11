@@ -56,6 +56,7 @@ func TestEmailQueueRepository_Enqueue_KeepsTheHighPriority(t *testing.T) {
 		{"a high priority row is stored as high", domain.EmailQueuePriorityHigh, domain.EmailQueuePriorityHigh},
 		{"a marketing row is stored as marketing", domain.EmailQueuePriorityMarketing, domain.EmailQueuePriorityMarketing},
 		{"a row with no priority is stored as marketing", 0, domain.EmailQueuePriorityMarketing},
+		{"a recency band row is stored as the band it was queued with", domain.RecencyPriorityNormalBase + 2, domain.RecencyPriorityNormalBase + 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			db, mock, cleanup := testutil.SetupMockDB(t)
@@ -120,5 +121,41 @@ func TestEmailQueueRepository_FetchPendingForIntegration_HighBeforeOlderMarketin
 	assert.Equal(t, []int{domain.EmailQueuePriorityHigh, domain.EmailQueuePriorityMarketing, domain.EmailQueuePriorityMarketing},
 		[]int{entries[0].Priority, entries[1].Priority, entries[2].Priority})
 	assert.True(t, entries[0].CreatedAt.After(entries[1].CreatedAt), "the high priority row is the newest")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A step with a recency setting queues its rows across the priority numbers of its band
+// (a normal step with two tiers writes 5, 6 and 7). The fetch hands them back in that
+// order with their priorities: the same ORDER BY the numbers above pin, on the numbers
+// the band spells.
+func TestEmailQueueRepository_FetchPendingForIntegration_RecencyBandsInOrder(t *testing.T) {
+	ctx := context.Background()
+	db, mock, cleanup := testutil.SetupMockDB(t)
+	defer cleanup()
+	repo := NewEmailQueueRepositoryWithDB(db)
+
+	now := time.Now().UTC()
+	payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{FromAddress: "sender@example.com"})
+	active := domain.RecencyPriorityNormalBase
+	dormant := domain.RecencyPriorityNormalBase + 1
+	archive := domain.RecencyPriorityNormalBase + 2
+	mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+		WithArgs("integ-1", 3).
+		WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).
+			AddRow("active-1", "pending", active, "automation", "auto-1", "integ-1", "smtp",
+				"active@example.com", "msg-3", "tpl-1", payloadJSON, 0, 3, nil, nil, now, now, nil).
+			AddRow("dormant-1", "pending", dormant, "automation", "auto-1", "integ-1", "smtp",
+				"dormant@example.com", "msg-2", "tpl-1", payloadJSON, 0, 3, nil, nil, now.Add(-2*time.Hour), now, nil).
+			AddRow("archive-1", "pending", archive, "automation", "auto-1", "integ-1", "smtp",
+				"archive@example.com", "msg-1", "tpl-1", payloadJSON, 0, 3, nil, nil, now.Add(-3*time.Hour), now, nil))
+
+	entries, err := repo.FetchPendingForIntegration(ctx, "workspace-123", "integ-1", 3)
+
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+	assert.Equal(t, []string{"active-1", "dormant-1", "archive-1"}, []string{entries[0].ID, entries[1].ID, entries[2].ID})
+	assert.Equal(t, []int{active, dormant, archive},
+		[]int{entries[0].Priority, entries[1].Priority, entries[2].Priority})
+	assert.True(t, entries[0].CreatedAt.After(entries[1].CreatedAt), "the freshest band's row is the newest")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
