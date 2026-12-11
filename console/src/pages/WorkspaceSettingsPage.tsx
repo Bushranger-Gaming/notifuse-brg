@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { Layout } from 'antd'
+import { Button, Drawer, Layout } from 'antd'
+import { MenuOutlined } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
 import { workspaceService } from '../services/api/workspace'
 import { Workspace, WorkspaceMember } from '../services/api/types'
@@ -9,12 +10,15 @@ import { GeneralSettings } from '../components/settings/GeneralSettings'
 import { SMTPBridgeSettings } from '../components/settings/SMTPBridgeSettings'
 import { Integrations } from '../components/settings/Integrations'
 import { SendingRulesSettings } from '../components/settings/SendingRulesSettings'
+import { SenderDomainsSettings } from '../components/settings/SenderDomainsSettings'
 import { CustomFieldsConfiguration } from '../components/settings/CustomFieldsConfiguration'
 import { BlogSettings } from '../components/settings/BlogSettings'
 import { WebAnalyticsSettings } from '../components/settings/WebAnalyticsSettings'
 import { WebhooksSettings } from '../components/settings/WebhooksSettings'
 import { useAuth } from '../contexts/AuthContext'
 import { isRootUser } from '../services/api/auth'
+import { useIsNarrow } from '../hooks/useIsNarrow'
+import { getConsoleSections } from '../lib/consoleSections'
 import { AuditLogsSettings } from '../components/settings/audit_logs/AuditLogsSettings'
 import { LicenseSettings } from '../components/settings/LicenseSettings'
 import { DeleteWorkspaceSection } from '../components/settings/DeleteWorkspace'
@@ -38,8 +42,18 @@ export function WorkspaceSettingsPage() {
   const [canManageCustomFields, setCanManageCustomFields] = useState(false)
   const [canManageBlog, setCanManageBlog] = useState(false)
   const [canManageWebAnalytics, setCanManageWebAnalytics] = useState(false)
+  const [canManageSenderDomains, setCanManageSenderDomains] = useState(false)
   const { refreshWorkspaces, user, workspaces } = useAuth()
   const navigate = useNavigate()
+  // Under 768px the Settings menu is a drawer behind a button above the content, so the
+  // section gets the whole width instead of sharing it with a 250px menu.
+  const isNarrow = useIsNarrow()
+  const [navOpen, setNavOpen] = useState(false)
+  const consoleSections = getConsoleSections(workspace?.settings)
+
+  useEffect(() => {
+    setNavOpen(false)
+  }, [section, isNarrow])
 
   // Get active section from URL or default to 'team'
   const activeSection: SettingsSection = SETTINGS_SECTIONS.includes(section as SettingsSection)
@@ -95,6 +109,9 @@ export function WorkspaceSettingsPage() {
           currentUserMember?.role === 'owner' ||
             currentUserMember?.permissions?.web_analytics?.write === true
         )
+        // Sender domain records can be managed by owners or members with broadcasts:write
+        // (mirrors the backend HasPermission(broadcasts, write) check).
+        setCanManageSenderDomains(currentUserMember?.permissions?.broadcasts?.write === true)
       }
     } catch (error) {
       console.error(t`Failed to fetch workspace members`, error)
@@ -151,6 +168,15 @@ export function WorkspaceSettingsPage() {
             onWorkspaceUpdate={handleWorkspaceUpdate}
           />
         )
+      case 'sender-domains':
+        // Mirrors the backend's grant: write access to broadcasts, the one the slowdown API
+        // and the warm-up controller's writes ask for too.
+        return (
+          <SenderDomainsSettings
+            workspaceId={workspaceId}
+            canManage={isOwner || canManageSenderDomains}
+          />
+        )
       case 'webhooks':
         return workspace ? <WebhooksSettings workspaceId={workspace.id} /> : null
       case 'custom-fields':
@@ -204,27 +230,65 @@ export function WorkspaceSettingsPage() {
     }
   }
 
+  const sidebar = (
+    <SettingsSidebar
+      activeSection={activeSection}
+      onSectionChange={(next) => {
+        // Choosing a section closes the drawer, including the one already open.
+        setNavOpen(false)
+        handleSectionChange(next)
+      }}
+      isOwner={isOwner}
+      isRoot={isRootUser(user?.email)}
+      consoleSections={consoleSections}
+    />
+  )
+
   return (
     <Layout style={{ minHeight: 'calc(100vh - 48px)' }}>
-      <Sider
-        width={250}
-        style={{
-          borderRight: '1px solid #f0f0f0',
-          overflow: 'auto'
-        }}
-      >
-        <SettingsSidebar
-          activeSection={activeSection}
-          onSectionChange={handleSectionChange}
-          isOwner={isOwner}
-          isRoot={isRootUser(user?.email)}
-        />
-      </Sider>
-      <Layout>
-        <Content>
-          <div style={{ maxWidth: '700px', padding: '24px' }}>{renderSection()}</div>
+      {!isNarrow && (
+        <Sider
+          width={250}
+          style={{
+            borderRight: '1px solid #f0f0f0',
+            overflow: 'auto'
+          }}
+        >
+          {sidebar}
+        </Sider>
+      )}
+      <Layout style={{ minWidth: 0 }}>
+        <Content style={{ minWidth: 0 }}>
+          {isNarrow && (
+            <div className="flex items-center gap-2 border-b border-gray-200 px-3 py-2">
+              <Button
+                type="text"
+                data-testid="settings-nav-button"
+                aria-label={t`Open settings menu`}
+                icon={<MenuOutlined />}
+                onClick={() => setNavOpen(true)}
+              />
+              <span className="text-base font-medium">{t`Settings`}</span>
+            </div>
+          )}
+          <div style={{ maxWidth: '700px', padding: isNarrow ? '16px' : '24px' }}>
+            {renderSection()}
+          </div>
         </Content>
       </Layout>
+      {isNarrow && (
+        <Drawer
+          placement="left"
+          size={280}
+          open={navOpen}
+          onClose={() => setNavOpen(false)}
+          closable={false}
+          title={null}
+          styles={{ body: { padding: 0, backgroundColor: '#F9F9F9' } }}
+        >
+          {sidebar}
+        </Drawer>
+      )}
     </Layout>
   )
 }

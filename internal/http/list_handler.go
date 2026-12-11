@@ -15,15 +15,16 @@ import (
 // lists.subscribe answers with the membership each requested list ended up in, and
 // domain.ListService.SubscribeToLists returns an error alone. The richer call is
 // declared here, in the package that consumes it, rather than widened on the domain
-// interface: the service's other callers — the notification center, workspace
-// onboarding, the demo seeder — have no use for the statuses, and every mock of
-// domain.ListService would have to grow the method to satisfy them.
+// interface: the service's other callers — workspace onboarding, the demo seeder — have no
+// use for the statuses, and every mock of domain.ListService would have to grow the method
+// to satisfy them. The public subscribe form uses it for the address check's refusals only.
 type ListServiceWithSubscriptionResults interface {
 	domain.ListService
 
-	// SubscribeToListsWithResults subscribes and reports one membership per
-	// requested list, including the lists it deliberately left untouched.
-	SubscribeToListsWithResults(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool) ([]*domain.ContactList, error)
+	// SubscribeToListsChecked subscribes behind the address check and reports one membership per
+	// requested list, including the lists it deliberately left untouched, and the row the check
+	// rejected when it refused the address.
+	SubscribeToListsChecked(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool, mode ...domain.EmailCheckMode) (*domain.SubscribeToListsResult, error)
 }
 
 type ListHandler struct {
@@ -291,8 +292,14 @@ func (h *ListHandler) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	mode, err := domain.ParseEmailCheckMode(req.EmailCheck)
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	hasBearerToken := true
-	contactLists, err := h.service.SubscribeToListsWithResults(r.Context(), &req, hasBearerToken)
+	result, err := h.service.SubscribeToListsChecked(r.Context(), &req, hasBearerToken, emailCheckModeArg(mode)...)
 	if err != nil {
 		h.logger.WithField("error", err.Error()).Error("Failed to subscribe to lists")
 		if writeServiceError(w, err, "You do not have access to this workspace") {
@@ -306,8 +313,11 @@ func (h *ListHandler) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	// It carries the status each membership ended up in, which the request cannot
 	// predict: double opt-in, a prior unsubscribe and a bounced address each decide
 	// it server-side.
+	// rejected is additive too: one row when the address check refused the address, which is
+	// still a 200 — the caller reads the answer.
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success":       true,
-		"contact_lists": contactLists,
+		"contact_lists": result.ContactLists,
+		"rejected":      result.Rejected,
 	})
 }

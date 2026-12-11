@@ -209,7 +209,7 @@ func (s *ContactListService) UpdateContactListStatus(ctx context.Context, worksp
 // opt-out to every list the addresses have. It exists so an automated suppressor never
 // goes through UpdateContactListStatus, whose unconditional write overwrites an opt-out
 // saved concurrently and revives removed memberships.
-func (s *ContactListService) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus) (*domain.SuppressContactListsResult, error) {
+func (s *ContactListService) SuppressEmails(ctx context.Context, workspaceID string, emails []string, status domain.ContactListStatus, meta ...domain.SuppressionMeta) (*domain.SuppressContactListsResult, error) {
 	var err error
 	var userWorkspace *domain.UserWorkspace
 	ctx, _, userWorkspace, err = s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
@@ -235,7 +235,7 @@ func (s *ContactListService) SuppressEmails(ctx context.Context, workspaceID str
 		)
 	}
 
-	result, err := s.repo.SuppressEmails(ctx, workspaceID, emails, status)
+	result, err := s.repo.SuppressEmails(ctx, workspaceID, emails, status, meta...)
 	if err != nil {
 		s.logger.WithField("status", status).
 			WithField("emails", len(emails)).

@@ -498,9 +498,9 @@ func TestEmailQueueWorker_ForgetsTheWindowsOfIntegrationsNoLaneAsksAbout(t *test
 		Return([]*domain.Workspace{throttledWorkspace(6000, nil)}, nil).AnyTimes()
 
 	// What an integration deleted since, and one whose throttle was switched off, left behind.
-	gone := destinationPolicyFor(&throttledWorkspace(6000, enabledThrottle(false, 5, 300, false)).Integrations[0].EmailProvider, 6000, clock.Now())
+	gone := destinationPolicyFor(&throttledWorkspace(6000, enabledThrottle(false, 5, 300, false)).Integrations[0].EmailProvider, 6000, nil, clock.Now())
 	for _, key := range []string{"ws-1/deleted", "ws-1/intg-1", "ws-2/other"} {
-		_, ok := l.w.destThrottle.Reserve(key, gone, domain.DestinationGroupGmail, clock.Now())
+		_, ok := l.w.destThrottle.Reserve(key, key, gone, domain.DestinationGroupGmail, "", clock.Now())
 		require.True(t, ok)
 	}
 
@@ -519,8 +519,8 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 	integration := workspace.GetIntegrationByID("intg-1")
 
 	reserve := func(l *throttleLane) (DestinationSlot, bool) {
-		policy := destinationPolicyFor(&integration.EmailProvider, 6000, l.clock.Now())
-		return l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, l.clock.Now())
+		policy := destinationPolicyFor(&integration.EmailProvider, 6000, nil, l.clock.Now())
+		return l.w.destThrottle.Reserve(key, key, policy, domain.DestinationGroupGmail, "", l.clock.Now())
 	}
 
 	t.Run("a circuit that opened while the row waited leaves the place free", func(t *testing.T) {
@@ -565,8 +565,8 @@ func TestEmailQueueWorker_DestinationThrottleRefundsPlacesOfEmailsNotSent(t *tes
 		l.w.processReservedEntry(workspace, integration, rows[0], nil, l.w.rateLimiter.CurrentGeneration("intg-1"), slot)
 		require.Equal(t, []string{"a@gmail.com"}, l.sent())
 
-		policy := destinationPolicyFor(&integration.EmailProvider, 6000, l.clock.Now())
-		next, ok := l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, l.clock.Now().Add(time.Hour))
+		policy := destinationPolicyFor(&integration.EmailProvider, 6000, nil, l.clock.Now())
+		next, ok := l.w.destThrottle.Reserve(key, key, policy, domain.DestinationGroupGmail, "", l.clock.Now().Add(time.Hour))
 		require.True(t, ok)
 		assert.Equal(t, 300*time.Second, next.Delay, "a window of its own from the send, not 295s from the place")
 	})
@@ -606,10 +606,10 @@ func TestEmailQueueWorker_SpreadGapHoldsWhenAnEarlierPlaceIsHandedOverLate(t *te
 	l.runOn(clock)
 
 	// A window of a minute over 60 at the shortest gap: 500ms after each send.
-	policy := destinationPolicyFor(&integration.EmailProvider, 6000, clock.Now())
-	first, ok := l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, clock.Now().Add(time.Hour))
+	policy := destinationPolicyFor(&integration.EmailProvider, 6000, nil, clock.Now())
+	first, ok := l.w.destThrottle.Reserve(key, key, policy, domain.DestinationGroupGmail, "", clock.Now().Add(time.Hour))
 	require.True(t, ok)
-	second, ok := l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, clock.Now().Add(time.Hour))
+	second, ok := l.w.destThrottle.Reserve(key, key, policy, domain.DestinationGroupGmail, "", clock.Now().Add(time.Hour))
 	require.True(t, ok)
 	require.InDelta(t, (500 * time.Millisecond).Seconds(), second.Delay.Seconds(), 0.05, "the second place is a gap after the first")
 
@@ -702,8 +702,8 @@ func TestEmailQueueWorker_DestinationThrottleAndTheFromGuard(t *testing.T) {
 	integration := workspace.GetIntegrationByID("intg-1")
 
 	reserve := func(l *throttleLane) (DestinationSlot, bool) {
-		policy := destinationPolicyFor(&integration.EmailProvider, 6000, l.clock.Now())
-		return l.w.destThrottle.Reserve(key, policy, domain.DestinationGroupGmail, l.clock.Now())
+		policy := destinationPolicyFor(&integration.EmailProvider, 6000, nil, l.clock.Now())
+		return l.w.destThrottle.Reserve(key, key, policy, domain.DestinationGroupGmail, "", l.clock.Now())
 	}
 	// refused is a Gmail row whose From the integration does not own.
 	refused := func(email string) *domain.EmailQueueEntry {

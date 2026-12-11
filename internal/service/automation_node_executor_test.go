@@ -5159,6 +5159,124 @@ func TestEmailNodeExecutor_Execute_QueuePriority(t *testing.T) {
 	})
 }
 
+// A step with a recency setting queues each contact by the band its freshest timestamp
+// falls in, within the priority of the step (normal 5..7, high 1..3 at two tiers): the
+// enqueued entry carries the computed priority, read off the contact the node already
+// loaded, so the queue's own priority order does the sorting from there.
+func TestEmailNodeExecutor_Execute_QueuePriorityRecency(t *testing.T) {
+	recencyConfig := func(high bool) map[string]interface{} {
+		config := map[string]interface{}{
+			"template_id": "tpl123",
+			"recency_priority": map[string]interface{}{
+				"fields":     []interface{}{"custom_datetime_3", "custom_json_2.last_play_at"},
+				"tiers_days": []interface{}{180, 730},
+			},
+		}
+		if high {
+			config["priority"] = "high"
+		}
+		return config
+	}
+
+	run := func(t *testing.T, config map[string]interface{}, contact *domain.Contact) (int, error) {
+		t.Helper()
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		mockEmailQueueRepo := mocks.NewMockEmailQueueRepository(ctrl)
+		mockTemplateRepo := mocks.NewMockTemplateRepository(ctrl)
+		mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+		mockListRepo := mocks.NewMockListRepository(ctrl)
+		mockContactListRepo := mocks.NewMockContactListRepository(ctrl)
+		mockLogger := setupMockLoggerForNodeExecutor(ctrl)
+
+		executor := NewEmailNodeExecutor(mockEmailQueueRepo, mockTemplateRepo, mockWorkspaceRepo, mockListRepo, mockContactListRepo, "https://api.example.com", mockLogger)
+
+		mockWorkspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(createTestWorkspaceWithEmailProvider(), nil).AnyTimes()
+		mockTemplateRepo.EXPECT().GetTemplateByID(gomock.Any(), "ws1", "tpl123", int64(0)).Return(createTestTemplate(), nil).AnyTimes()
+		mockListRepo.EXPECT().GetListByID(gomock.Any(), "ws1", "list1").Return(&domain.List{ID: "list1", Name: "Test List"}, nil).AnyTimes()
+
+		var queued []*domain.EmailQueueEntry
+		mockEmailQueueRepo.EXPECT().
+			Enqueue(gomock.Any(), "ws1", gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, entries []*domain.EmailQueueEntry) error {
+				queued = append(queued, entries...)
+				return nil
+			}).AnyTimes()
+
+		_, err := executor.Execute(context.Background(), NodeExecutionParams{
+			WorkspaceID: "ws1",
+			Node: &domain.AutomationNode{
+				ID:         "email_node1",
+				Type:       domain.NodeTypeEmail,
+				NextNodeID: strPtr("next_node"),
+				Config:     config,
+			},
+			Contact:     &domain.ContactAutomation{ID: "ca1", ContactEmail: contact.Email},
+			ContactData: contact,
+			Automation:  &domain.Automation{ID: "auto1", Name: "Test Automation", ListID: "list1"},
+		})
+		if err != nil {
+			return 0, err
+		}
+		require.Len(t, queued, 1)
+		return queued[0].Priority, nil
+	}
+
+	now := time.Now().UTC()
+	active := &domain.Contact{
+		Email:          "active@example.com",
+		CustomDatetime3: &domain.NullableTime{Time: now.AddDate(0, 0, -10), IsNull: false},
+	}
+	dormant := &domain.Contact{
+		Email:          "dormant@example.com",
+		CustomDatetime3: &domain.NullableTime{Time: now.AddDate(0, 0, -400), IsNull: false},
+	}
+	// Its datetime column is unset, but a JSON key carries its last play.
+	occasional := &domain.Contact{
+		Email:      "occasional@example.com",
+		CustomJSON2: &domain.NullableJSON{Data: map[string]interface{}{"last_play_at": now.AddDate(0, 0, -400).Format(time.RFC3339)}, IsNull: false},
+	}
+	archive := &domain.Contact{Email: "archive@example.com"}
+
+	for _, step := range []struct {
+		high  bool
+		bands []int
+	}{
+		{high: false, bands: []int{domain.RecencyPriorityNormalBase, domain.RecencyPriorityNormalBase + 1, domain.RecencyPriorityNormalBase + 1, domain.RecencyPriorityNormalBase + 2}},
+		{high: true, bands: []int{domain.RecencyPriorityHighBase, domain.RecencyPriorityHighBase + 1, domain.RecencyPriorityHighBase + 1, domain.RecencyPriorityHighBase + 2}},
+	} {
+		name := "a normal step queues its bands by recency"
+		if step.high {
+			name = "a high step queues its bands by recency"
+		}
+		t.Run(name, func(t *testing.T) {
+			config := recencyConfig(step.high)
+			priority, err := run(t, config, active)
+			require.NoError(t, err)
+			assert.Equal(t, step.bands[0], priority, "active within the first tier")
+			priority, err = run(t, config, dormant)
+			require.NoError(t, err)
+			assert.Equal(t, step.bands[1], priority, "dormant within the second tier")
+			priority, err = run(t, config, occasional)
+			require.NoError(t, err)
+			assert.Equal(t, step.bands[2], priority, "a recency read off a JSON key lands in the same band")
+			priority, err = run(t, config, archive)
+			require.NoError(t, err)
+			assert.Equal(t, step.bands[3], priority, "a contact with no timestamp lands in the last band")
+		})
+	}
+
+	t.Run("a step whose stored recency setting cannot be read queues nothing", func(t *testing.T) {
+		_, err := run(t, map[string]interface{}{
+			"template_id":      "tpl123",
+			"recency_priority": map[string]interface{}{"fields": []interface{}{"not_a_field"}, "tiers_days": []interface{}{180}},
+		}, active)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "recency_priority")
+	})
+}
+
 func TestParseEmailNodeConfig_Priority(t *testing.T) {
 	c, err := parseEmailNodeConfig(map[string]interface{}{"template_id": "tpl123", "priority": "high"})
 	require.NoError(t, err)

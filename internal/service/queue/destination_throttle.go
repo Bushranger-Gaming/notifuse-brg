@@ -3,6 +3,8 @@ package queue
 import (
 	"context"
 	"math/rand/v2"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -10,13 +12,19 @@ import (
 )
 
 // totalBucketKey names the bucket an integration's sends share when its throttle is not
-// per destination. A group's bucket is named by the group.
+// per destination. A group's bucket is named by the group. A sender domain's bucket is
+// named by its domain, in its own scope: a domain's senders can sit on several
+// integrations and its cap is one number for all of them.
 const totalBucketKey = "*"
 
-// retainedHistory is how long the sends of a bucket are kept: the longest window an
-// integration can be given. The window can be raised at any time, and the sends of the whole
-// new window count the moment it is, so a send is not forgotten when the window it was made
-// under is over, only when no window can have it any more.
+// senderDomainBucketPrefix tells a sender domain's bucket key apart from a destination
+// group's, however a group is ever named.
+const senderDomainBucketPrefix = "sender-domain:"
+
+// retainedHistory is how long the sends of an integration's bucket are kept: the longest
+// window an integration can be given. The window can be raised at any time, and the sends of
+// the whole new window count the moment it is, so a send is not forgotten when the window it
+// was made under is over, only when no window can have it any more.
 var retainedHistory = longestThrottleWindow()
 
 func longestThrottleWindow() time.Duration {
@@ -28,6 +36,23 @@ func longestThrottleWindow() time.Duration {
 	}
 	return time.Duration(longest) * time.Second
 }
+
+// retainedDomainHistory is how long the sends of a sender domain's bucket are kept: the day
+// its cap is counted over, which no setting changes. Only these buckets keep a day, so a busy
+// integration's buckets do not hold twenty-four times the sends they need.
+const retainedDomainHistory = domain.SenderDomainCapWindow
+
+// retentionOf is how long the sends of the bucket are kept.
+func retentionOf(id destBucketID) time.Duration {
+	if strings.HasPrefix(id.key, senderDomainBucketPrefix) {
+		return retainedDomainHistory
+	}
+	return retainedHistory
+}
+
+// neverFree is a time so far away a send due then is left for no round: the earliest of
+// a bucket with no limit at all, a domain whose cap is zero.
+func neverFree(now time.Time) time.Time { return now.AddDate(1000, 0, 0) }
 
 // bucketSpec is the limit of one bucket: at most limit sends in any window.
 type bucketSpec struct {
@@ -44,18 +69,22 @@ type bucketRef struct {
 }
 
 // destinationPolicy is what an integration asks of its sends right now: the buckets they
-// draw from, derived from its throttle settings and its slowdowns in force. A send to a
-// group draws from the integration's total bucket and from the group's own, if it has one,
-// and waits for the later of the two.
+// draw from, derived from its throttle settings, its slowdowns in force and the caps of
+// its sender domains. A send to a group draws from the integration's total bucket, from
+// the group's own if it has one, and from the bucket of the domain it leaves from if the
+// workspace gave that domain a cap, and waits for the latest of them.
 type destinationPolicy struct {
 	total  *bucketSpec
 	groups map[domain.DestinationGroup]bucketSpec
+	// domains holds a bucket per sender domain the workspace capped, keyed by the
+	// lower-cased mail domain. A domain absent from it sends uncapped by this policy.
+	domains map[string]bucketSpec
 }
 
 // destinationPolicyFor derives the policy of an email provider at now. It returns nil when
 // nothing limits the integration beyond its rate limit, which is what an integration
-// without a throttle and without a slowdown in force always gets: the worker then does not
-// touch the throttle at all.
+// without a throttle, without a slowdown in force and without a capped sender domain
+// always gets: the worker then does not touch the throttle at all.
 //
 // An enabled throttle always caps the whole integration at max_per_window a window (the
 // total bucket); per destination, every group gets a bucket of its own on top, with the
@@ -67,17 +96,25 @@ type destinationPolicy struct {
 // enabled, a slowdown scales the integration's rate per minute and limits the group to that
 // per minute.
 //
+// domainCaps adds a bucket of domain.SenderDomainCapWindow for every domain it names, the
+// integration's provider's own limits unchanged beside it: the two apply at once and the
+// stricter wins, as the provider's hard limit stays the provider's. A cap of zero leaves
+// the domain's mail in the queue until the cap is raised.
+//
 // A throttle that fails validation is ignored rather than guessed at: it cannot be saved
 // that way, so one stored like that has been edited around the API.
-func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, now time.Time) *destinationPolicy {
+func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, domainCaps map[string]int, now time.Time) *destinationPolicy {
 	throttle := provider.Throttle
 	enabled := throttle != nil && throttle.Enabled && throttle.Validate() == nil
 	slowdowns := domain.ActiveDestinationSlowdowns(provider.DestinationSlowdowns, now)
-	if !enabled && len(slowdowns) == 0 {
+	if !enabled && len(slowdowns) == 0 && len(domainCaps) == 0 {
 		return nil
 	}
 
-	policy := &destinationPolicy{groups: map[domain.DestinationGroup]bucketSpec{}}
+	policy := &destinationPolicy{
+		groups:  map[domain.DestinationGroup]bucketSpec{},
+		domains: make(map[string]bucketSpec, len(domainCaps)),
+	}
 	if enabled {
 		base := bucketSpec{limit: throttle.MaxPerWindow, window: throttle.Window(), spread: throttle.SpreadRandomly}
 		total := base
@@ -95,23 +132,28 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, now
 			spec.limit = slowdown.ScaledLimit(throttle.LimitFor(slowdown.Group))
 			policy.groups[slowdown.Group] = spec
 		}
-		return policy
+	} else {
+		for _, slowdown := range slowdowns {
+			policy.groups[slowdown.Group] = bucketSpec{limit: slowdown.ScaledLimit(ratePerMinute), window: time.Minute}
+		}
 	}
-
-	for _, slowdown := range slowdowns {
-		policy.groups[slowdown.Group] = bucketSpec{limit: slowdown.ScaledLimit(ratePerMinute), window: time.Minute}
+	for name, cap := range domainCaps {
+		policy.domains[name] = bucketSpec{limit: cap, window: domain.SenderDomainCapWindow}
 	}
 	return policy
 }
 
-// chain lists the buckets a send to the group draws from.
-func (p *destinationPolicy) chain(group domain.DestinationGroup) []bucketRef {
+// chain lists the buckets a send to the group, from the domain senderDomain, draws from.
+func (p *destinationPolicy) chain(group domain.DestinationGroup, senderDomain string) []bucketRef {
 	var refs []bucketRef
 	if p.total != nil {
 		refs = append(refs, bucketRef{key: totalBucketKey, spec: *p.total})
 	}
 	if spec, ok := p.groups[group]; ok {
 		refs = append(refs, bucketRef{key: string(group), spec: spec})
+	}
+	if spec, ok := p.domains[senderDomain]; ok && senderDomain != "" {
+		refs = append(refs, bucketRef{key: senderDomainBucketPrefix + senderDomain, spec: spec})
 	}
 	return refs
 }
@@ -214,6 +256,9 @@ type DestinationThrottle struct {
 	mu      sync.Mutex
 	buckets map[destBucketID]*destBucket
 	seq     uint64
+	// seeded names the sender domain buckets that were started from the sends already made
+	// (SeedDomain), which is done once for each, however many rounds ask.
+	seeded map[destBucketID]struct{}
 
 	// now, jitter and sleep are fixed at construction; tests replace them.
 	now    func() time.Time
@@ -237,6 +282,7 @@ func sleepFor(ctx context.Context, d time.Duration) bool {
 func NewDestinationThrottle() *DestinationThrottle {
 	return &DestinationThrottle{
 		buckets: make(map[destBucketID]*destBucket),
+		seeded:  make(map[destBucketID]struct{}),
 		now:     time.Now,
 		jitter:  rand.Float64,
 		sleep:   sleepFor,
@@ -245,14 +291,19 @@ func NewDestinationThrottle() *DestinationThrottle {
 
 // earliestLocked is the first time a send may go in the bucket. Callers hold the mutex.
 func (t *DestinationThrottle) earliestLocked(id destBucketID, spec bucketSpec, now time.Time) time.Time {
+	// A bucket with no limit at all frees never: the domain's cap is zero and its mail
+	// waits in the queue until the cap is raised.
+	if spec.limit <= 0 {
+		return neverFree(now)
+	}
 	bucket, ok := t.buckets[id]
 	if !ok {
 		return now
 	}
 
-	// A send older than every window an integration can have cannot be inside one that ends
-	// now or later.
-	cutoff := now.Add(-retainedHistory)
+	// A send older than every window the bucket can have cannot be inside one that ends now or
+	// later.
+	cutoff := now.Add(-retentionOf(id))
 	drop := 0
 	for drop < len(bucket.slots) && !bucket.slots[drop].at.After(cutoff) {
 		drop++
@@ -293,22 +344,30 @@ func (t *DestinationThrottle) spreadGap(spec bucketSpec) time.Duration {
 	return gap
 }
 
-// earliestOfChainLocked is the first time a send to the group may go.
-func (t *DestinationThrottle) earliestOfChainLocked(integrationID string, chain []bucketRef, now time.Time) time.Time {
+// earliestOfChainLocked is the first time a send to the group may go. A sender domain's
+// bucket is keyed by the workspace, not the integration (domainScope), exactly as Reserve
+// books it.
+func (t *DestinationThrottle) earliestOfChainLocked(integrationID, domainScope string, chain []bucketRef, now time.Time) time.Time {
 	earliest := now
 	for _, ref := range chain {
-		if at := t.earliestLocked(destBucketID{integrationID, ref.key}, ref.spec, now); at.After(earliest) {
+		id := destBucketID{integrationID, ref.key}
+		if strings.HasPrefix(ref.key, senderDomainBucketPrefix) {
+			id = destBucketID{domainScope, ref.key}
+		}
+		if at := t.earliestLocked(id, ref.spec, now); at.After(earliest) {
 			earliest = at
 		}
 	}
 	return earliest
 }
 
-// Reserve takes the next place for a send to the group, if it falls due by deadline. The
-// slot is returned with how long to wait for it; a place due after the deadline is not
-// taken and the caller leaves the send for a later round.
-func (t *DestinationThrottle) Reserve(integrationID string, policy *destinationPolicy, group domain.DestinationGroup, deadline time.Time) (DestinationSlot, bool) {
-	chain := policy.chain(group)
+// Reserve takes the next place for a send to the group, from the domain senderDomain, if
+// it falls due by deadline. The slot is returned with how long to wait for it; a place due
+// after the deadline is not taken and the caller leaves the send for a later round.
+// domainScope names the workspace, which the domain buckets are keyed by: a domain's cap
+// counts its sends on every integration it is sent from.
+func (t *DestinationThrottle) Reserve(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (DestinationSlot, bool) {
+	chain := policy.chain(group, senderDomain)
 	if len(chain) == 0 {
 		return DestinationSlot{}, true
 	}
@@ -317,7 +376,7 @@ func (t *DestinationThrottle) Reserve(integrationID string, policy *destinationP
 	defer t.mu.Unlock()
 
 	now := t.now()
-	at := t.earliestOfChainLocked(integrationID, chain, now)
+	at := t.earliestOfChainLocked(integrationID, domainScope, chain, now)
 	if at.After(deadline) {
 		return DestinationSlot{}, false
 	}
@@ -326,6 +385,9 @@ func (t *DestinationThrottle) Reserve(integrationID string, policy *destinationP
 	slot := DestinationSlot{Delay: at.Sub(now), at: at, seq: t.seq}
 	for _, ref := range chain {
 		id := destBucketID{integrationID, ref.key}
+		if strings.HasPrefix(ref.key, senderDomainBucketPrefix) {
+			id = destBucketID{domainScope, ref.key}
+		}
 		bucket := t.buckets[id]
 		if bucket == nil {
 			bucket = &destBucket{}
@@ -462,22 +524,106 @@ func (t *DestinationThrottle) Cancel(slot DestinationSlot) {
 
 // Blocked reports the groups that cannot take a send by deadline, and whether that is
 // every group. The lane leaves the rows of those groups out of its fetch, so that a
-// full window of one group never holds up the others behind it in the queue.
+// full window of one group never holds up the others behind it in the queue. A full
+// sender domain is not a blocked group — which rows it holds back is known only row by
+// row — so its rows are simply left unreserved for a later round.
 func (t *DestinationThrottle) Blocked(integrationID string, policy *destinationPolicy, deadline time.Time) (blocked []domain.DestinationGroup, all bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	now := t.now()
 	for _, group := range domain.DestinationGroups {
-		chain := policy.chain(group)
+		chain := policy.chain(group, "")
 		if len(chain) == 0 {
 			continue
 		}
-		if t.earliestOfChainLocked(integrationID, chain, now).After(deadline) {
+		if t.earliestOfChainLocked(integrationID, integrationID, chain, now).After(deadline) {
 			blocked = append(blocked, group)
 		}
 	}
 	return blocked, len(blocked) == len(domain.DestinationGroups)
+}
+
+// DomainSeeded reports whether the domain's bucket was already started from the sends made
+// before this process began.
+func (t *DestinationThrottle) DomainSeeded(domainScope, name string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, ok := t.seeded[destBucketID{domainScope, senderDomainBucketPrefix + name}]
+	return ok
+}
+
+// SeedDomain starts a sender domain's day from the sends it had made before this process
+// began, read from the record of what was sent (message_history): the throttle keeps its
+// history in memory, and a daily cap would otherwise give a domain a second day at every
+// restart. It does so once for each domain; later calls change nothing. The times are the
+// sends' own, so the window slides as it would have had the process never stopped.
+func (t *DestinationThrottle) SeedDomain(domainScope, name string, sentAt []time.Time) {
+	id := destBucketID{domainScope, senderDomainBucketPrefix + name}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, done := t.seeded[id]; done {
+		return
+	}
+	t.seeded[id] = struct{}{}
+	if len(sentAt) == 0 {
+		return
+	}
+
+	bucket := t.buckets[id]
+	if bucket == nil {
+		bucket = &destBucket{}
+		t.buckets[id] = bucket
+	}
+	for _, at := range sentAt {
+		t.seq++
+		bucket.slots = append(bucket.slots, destSlot{seq: t.seq, at: at, sent: true})
+	}
+	sort.SliceStable(bucket.slots, func(i, j int) bool { return bucket.slots[i].at.Before(bucket.slots[j].at) })
+}
+
+// BlockedDomains reports the capped sender domains of the workspace that cannot take a
+// send by deadline: their day is spent (or their cap is zero). The lane leaves their rows
+// out of its fetch, as it does the rows of a blocked group, because their rows are the
+// oldest in the queue and never go: left in, they fill the batch ahead of every other
+// domain's and hold those back for as long as the day lasts.
+func (t *DestinationThrottle) BlockedDomains(domainScope string, policy *destinationPolicy, deadline time.Time) []string {
+	if len(policy.domains) == 0 {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	now := t.now()
+	var blocked []string
+	for name, spec := range policy.domains {
+		id := destBucketID{domainScope, senderDomainBucketPrefix + name}
+		if t.earliestLocked(id, spec, now).After(deadline) {
+			blocked = append(blocked, name)
+		}
+	}
+	sort.Strings(blocked)
+	return blocked
+}
+
+// RefusedBy tells which limit a send that Reserve refused ran into: the group's chain (the
+// integration's total and the group's own) with no place left by the deadline, or the
+// sender domain's day. Both can be, and neither is when the send would be taken. The lane
+// leaves out of its next fetch what the answer names: the group, or the domain.
+func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (groupFull, domainFull bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	now := t.now()
+	if chain := policy.chain(group, ""); len(chain) > 0 {
+		groupFull = t.earliestOfChainLocked(integrationID, domainScope, chain, now).After(deadline)
+	}
+	if spec, ok := policy.domains[senderDomain]; ok && senderDomain != "" {
+		id := destBucketID{domainScope, senderDomainBucketPrefix + senderDomain}
+		domainFull = t.earliestLocked(id, spec, now).After(deadline)
+	}
+	return groupFull, domainFull
 }
 
 // Sweep forgets the buckets with nothing left that any window can count. A bucket is emptied
@@ -486,6 +632,13 @@ func (t *DestinationThrottle) Blocked(integrationID string, policy *destinationP
 // as the process runs. They go once their last send is older than the longest window an
 // integration can have, which is as soon as nothing about them can matter, whatever window
 // the integration has by then.
+//
+// A sender domain's bucket takes its seeded marker with it: the marker says the bucket was
+// started from the sends of before the process, and a bucket that is gone has nothing of them
+// left. Left behind, the markers of the domains that were removed from the workspace would stay
+// as long as the process runs, as the buckets would. A domain that is still capped is started
+// again from the day behind it on the next round, which finds nothing the bucket did not hold:
+// every send of the last day this process made was in the bucket until this moment.
 func (t *DestinationThrottle) Sweep() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -493,8 +646,9 @@ func (t *DestinationThrottle) Sweep() {
 	now := t.now()
 	for id, bucket := range t.buckets {
 		n := len(bucket.slots)
-		if n == 0 || !bucket.slots[n-1].at.Add(retainedHistory).After(now) {
+		if n == 0 || !bucket.slots[n-1].at.Add(retentionOf(id)).After(now) {
 			delete(t.buckets, id)
+			delete(t.seeded, id)
 		}
 	}
 }

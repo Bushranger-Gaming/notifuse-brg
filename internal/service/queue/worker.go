@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -139,6 +140,38 @@ func integrationRate(integration *domain.Integration) int {
 	return defaultRatePerMinute
 }
 
+func containsGroup(list []domain.DestinationGroup, group domain.DestinationGroup) bool {
+	for _, g := range list {
+		if g == group {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(list []string, s string) bool {
+	for _, item := range list {
+		if item == s {
+			return true
+		}
+	}
+	return false
+}
+
+// entrySenderDomain is the domain a queued row sends from: the domain of its From
+// address, which the row was queued with; a row with none (it lets the provider use its
+// own default sender) is read through the sender it names, and then the provider's
+// default. "" names no domain, which no cap ever matches.
+func entrySenderDomain(provider *domain.EmailProvider, entry *domain.EmailQueueEntry) string {
+	if name := domain.SenderDomainOfEmail(entry.Payload.FromAddress); name != "" {
+		return name
+	}
+	if sender := provider.GetSender(entry.Payload.SenderID); sender != nil {
+		return domain.SenderDomainOfEmail(sender.Email)
+	}
+	return ""
+}
+
 // EmailSentCallback is called when an email is successfully sent
 type EmailSentCallback func(workspaceID string, sourceType domain.EmailQueueSourceType, sourceID string, messageID string)
 
@@ -168,6 +201,17 @@ type EmailQueueWorker struct {
 	// via SetContactRepo the same way. Without it a workspace that switched the rules on
 	// fails closed: its rows are released for retry rather than sent unchecked.
 	contactRepo domain.ContactRepository
+	// senderDomainRepo is optional; when set, the worker holds every sender domain of the
+	// workspace to the daily cap of its sender_domains record, on the destination
+	// throttle. Injected via SetSenderDomainRepo the same way. Without it, or when its
+	// read fails, the caps of that round are none: a domain with no record sends as it
+	// always did.
+	senderDomainRepo domain.SenderDomainRepository
+	// suppressionRepo is optional; when set, the worker looks the recipient up in
+	// email_suppressions (one primary-key read) right before the provider send and does not send
+	// to an address that bounced or complained. Injected via SetEmailSuppressionRepo; the app
+	// always wires it.
+	suppressionRepo domain.EmailSuppressionRepository
 	rateLimiter     *IntegrationRateLimiter
 	destThrottle    *DestinationThrottle
 	circuitBreaker  *IntegrationCircuitBreaker
@@ -448,12 +492,17 @@ func (w *EmailQueueWorker) processAllWorkspaces() {
 func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	integrations := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
 
+	// The caps of the workspace's sender domains, read once a round and shared by its
+	// lanes. A read that fails enforces nothing and says so: the caps are a limit on top
+	// of the integration's own, not a safety check that must fail closed.
+	domainCaps := w.senderDomainCaps(workspace)
+
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
 		lanes.Add(1)
 		go func(integration *domain.Integration) {
 			defer lanes.Done()
-			w.processLane(workspace, integration)
+			w.processLane(workspace, integration, domainCaps)
 		}(integration)
 	}
 
@@ -464,12 +513,63 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	lanes.Wait()
 }
 
+// senderDomainCaps reads the daily caps of the workspace's sender domains, or none. A domain
+// the throttle has not counted yet in this process starts its day from the sends already
+// made; a domain whose sends cannot be read this round is not enforced this round, rather
+// than counted from an empty day.
+func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[string]int {
+	if w.senderDomainRepo == nil {
+		return nil
+	}
+	caps, err := w.senderDomainRepo.DailyCaps(w.ctx, workspace.ID)
+	if err != nil {
+		if w.ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
+				"workspace_id": workspace.ID,
+				"error":        err.Error(),
+			}).Error("Failed to read the sender domain caps: this round enforces none")
+		}
+		return nil
+	}
+
+	var unseeded []string
+	for name := range caps {
+		if !w.destThrottle.DomainSeeded(workspace.ID, name) {
+			unseeded = append(unseeded, name)
+		}
+	}
+	if len(unseeded) == 0 {
+		return caps
+	}
+	sort.Strings(unseeded)
+	sends, err := w.senderDomainRepo.SendTimesSince(w.ctx, workspace.ID, unseeded, w.destThrottle.now().Add(-domain.SenderDomainCapWindow))
+	if err != nil {
+		if w.ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
+				"workspace_id": workspace.ID,
+				"error":        err.Error(),
+			}).Error("Failed to read the sends the sender domains already made today: those domains are not held to their caps this round")
+		}
+		held := make(map[string]int, len(caps))
+		for name, limit := range caps {
+			if w.destThrottle.DomainSeeded(workspace.ID, name) {
+				held[name] = limit
+			}
+		}
+		return held
+	}
+	for _, name := range unseeded {
+		w.destThrottle.SeedDomain(workspace.ID, name, sends[name])
+	}
+	return caps
+}
+
 // processLane sends one round of an integration's queue. It returns at once when the
 // integration's next token falls after the round, then asks the circuit breaker,
 // fetches what the integration's rate allows in a round, and dispatches the rows in
 // order, at most K at a time and each when its token falls due, until the next
 // token falls after the round's deadline. It returns once every send it started is done.
-func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration) {
+func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int) {
 	ratePerMinute := integrationRate(integration)
 	// A lane whose next token falls after this round would fetch only to send nothing.
 	// Checked before Allow, so that no probe is taken for a round that cannot send it.
@@ -477,19 +577,25 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		return
 	}
 
-	// The integration's throttle, when it has one or a slowdown is in force. Groups whose
-	// window is full for this round are left out of the fetch, so that their rows, first
-	// in the queue, cannot hold up the other groups behind them; when every group is full
-	// there is nothing to fetch, and no probe is taken for a round that cannot send it.
+	// The integration's throttle, when it has one or a slowdown is in force, and the caps
+	// of its sender domains. Groups whose window is full for this round are left out of
+	// the fetch, so that their rows, first in the queue, cannot hold up the other groups
+	// behind them; when every group is full there is nothing to fetch, and no probe is
+	// taken for a round that cannot send it.
 	throttleKey := workspace.ID + "/" + integration.ID
-	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, w.destThrottle.now())
+	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, domainCaps, w.destThrottle.now())
 	var fullGroups []domain.DestinationGroup
+	var fullDomains []string
 	if policy != nil {
 		var allFull bool
 		fullGroups, allFull = w.destThrottle.Blocked(throttleKey, policy, w.destThrottle.now().Add(w.config.RoundWindow))
 		if allFull {
 			return
 		}
+		// The sender domains that have spent their day are left out of the fetch the same
+		// way: their rows are the oldest in the queue and none of them goes until the day
+		// slides, so left in they would fill every batch and starve the other domains.
+		fullDomains = w.destThrottle.BlockedDomains(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
 	}
 
 	ticket, allowed := w.circuitBreaker.Allow(integration.ID)
@@ -513,7 +619,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}()
 
-	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups)
+	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains)
 	if err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
@@ -559,14 +665,16 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// many more it may dispatch: no more than the first fetch was sized for.
 	taken := map[string]struct{}{}
 	room := limit
-	// The groups a fetch leaves out: the ones with no place left at its start, and the ones
-	// the round found had none left as it went.
+	// The groups and the sender domains a fetch leaves out: the ones with no place left at its
+	// start, and the ones the round found had none left as it went.
 	excluded := fullGroups
+	excludedDomains := fullDomains
 
 passes:
 	for {
-		// The groups with no place left for a row of this fetch.
+		// The groups and the sender domains with no place left for a row of this fetch.
 		full := map[domain.DestinationGroup]struct{}{}
+		fullSenders := map[string]struct{}{}
 
 		for _, entry := range entries {
 			if _, done := taken[entry.ID]; done {
@@ -591,14 +699,24 @@ passes:
 			}
 			// A row whose group has no place left in this round stays in the queue as it is:
 			// not claimed, not counted as an attempt, and the rows of the other groups behind
-			// it are still sent.
+			// it are still sent. The same for a row whose sender domain has spent its day:
+			// it stays as it is, and the domain is left out of the next fetch of the round
+			// (with the group, when the group is what was full), so that the domain's
+			// remaining rows cannot fill the batches ahead of the other domains'.
 			var destSlot DestinationSlot
 			if policy != nil {
 				group := domain.DestinationGroupOf(entry.ContactEmail)
+				senderDomain := entrySenderDomain(&integration.EmailProvider, entry)
 				var reserved bool
-				destSlot, reserved = w.destThrottle.Reserve(throttleKey, policy, group, throttleDeadline)
+				destSlot, reserved = w.destThrottle.Reserve(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
 				if !reserved {
-					full[group] = struct{}{}
+					groupFull, domainFull := w.destThrottle.RefusedBy(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
+					if domainFull {
+						fullSenders[senderDomain] = struct{}{}
+					}
+					if groupFull || !domainFull {
+						full[group] = struct{}{}
+					}
 					<-slots
 					continue
 				}
@@ -663,20 +781,31 @@ passes:
 		// that are full are left out of the next fetch, until the round has seen every group
 		// it can send to. Each fetch leaves out at least one group more than the last, so
 		// there are no more fetches than groups.
-		if len(full) == 0 || room == 0 {
+		if (len(full) == 0 && len(fullSenders) == 0) || room == 0 {
 			break
 		}
+		grew := false
 		for _, group := range domain.DestinationGroups {
-			if _, ok := full[group]; ok {
+			if _, ok := full[group]; ok && !containsGroup(excluded, group) {
 				excluded = append(excluded, group)
+				grew = true
 			}
 		}
-		if len(excluded) >= len(domain.DestinationGroups) {
+		for name := range fullSenders {
+			if !containsString(excludedDomains, name) {
+				excludedDomains = append(excludedDomains, name)
+				grew = true
+			}
+		}
+		// A fetch that leaves out nothing it had not left out already would return the same
+		// rows (a row with no From address is not told apart by the fetch), and the round
+		// has seen all it can.
+		if !grew || len(excluded) >= len(domain.DestinationGroups) {
 			break
 		}
 		// The rows already dispatched are due until their sends claim them, and may come back:
 		// the fetch is longer by as many.
-		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded)
+		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains)
 		if err != nil {
 			if w.ctx.Err() == nil {
 				w.logger.WithFields(map[string]interface{}{
@@ -710,8 +839,11 @@ passes:
 }
 
 // fetchLaneRows fetches up to limit due rows of the integration, leaving out the rows of the
-// destination groups that have no place left in the round.
-func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
+// destination groups, and of the sender domains, that have no place left in the round.
+func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string) ([]*domain.EmailQueueEntry, error) {
+	if len(excludedDomains) > 0 {
+		return w.queueRepo.FetchPendingForIntegrationExcludingSenderDomains(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains)
+	}
 	if len(excluded) > 0 {
 		return w.queueRepo.FetchPendingForIntegrationExcludingGroups(w.ctx, workspaceID, integrationID, limit, excluded)
 	}
@@ -819,6 +951,18 @@ func (w *EmailQueueWorker) SetAutomationRepo(repo domain.AutomationRepository) {
 // not sent, and released for retry until the repository is wired.
 func (w *EmailQueueWorker) SetContactRepo(repo domain.ContactRepository) {
 	w.contactRepo = repo
+}
+
+// SetSenderDomainRepo injects the sender domain repository whose caps the destination
+// throttle holds each domain to. Optional; when unset a domain sends as it always did.
+func (w *EmailQueueWorker) SetSenderDomainRepo(repo domain.SenderDomainRepository) {
+	w.senderDomainRepo = repo
+}
+
+// SetEmailSuppressionRepo injects the repository the worker reads email_suppressions through.
+// Optional; when unset (a test harness) the lookup is skipped.
+func (w *EmailQueueWorker) SetEmailSuppressionRepo(repo domain.EmailSuppressionRepository) {
+	w.suppressionRepo = repo
 }
 
 // processEntry claims and sends one row whose token is due. A probe row carries the
@@ -1000,6 +1144,14 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// row without reading the contact: moving it earlier would re-open the window the
 	// check exists to close. It fails closed: a contact that cannot be read is not sent.
 	if !w.checkSendTimeEligibility(workspace, integration, entry) {
+		return nil
+	}
+
+	// A hard-bounced or complained address is not mailed, whichever contact or flow queued
+	// the row: email_suppressions is keyed by the address, so a contact re-created after its
+	// deletion is still blocked. The same last-moment position as the eligibility check, for
+	// the same reason: the row can have waited hours behind rate limits since it was queued.
+	if !w.checkNotSuppressed(workspace, integration, entry) {
 		return nil
 	}
 
@@ -1264,6 +1416,38 @@ func (w *EmailQueueWorker) checkSendTimeEligibility(workspace *domain.Workspace,
 	return true
 }
 
+// checkNotSuppressed looks the recipient up in email_suppressions, one primary-key read with no
+// scan and no join, right before the provider send, and reports whether the email may go out.
+// A suppressed address is settled the way a rule-blocked one is: skipped, with the reason on
+// its message_history row, never retried and never counted against the provider. The lookup
+// fails closed: an address whose suppression cannot be read is not sent, but a read that merely
+// failed is retried with its attempt returned, because the database being down for a minute
+// must not spend the row's attempts. The retry is backed off (the queue's own retry delay), so a
+// database that is down is not asked again by every round of every worker for the same row.
+func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry) bool {
+	if w.suppressionRepo == nil {
+		return true
+	}
+	suppression, err := w.suppressionRepo.Get(w.sendCtx, workspace.ID, entry.ContactEmail)
+	if err != nil {
+		if errors.Is(err, domain.ErrEmailSuppressionNotFound) {
+			return true
+		}
+		w.logger.WithFields(map[string]interface{}{
+			"entry_id":     entry.ID,
+			"workspace_id": workspace.ID,
+			"error":        err.Error(),
+		}).Warn("Reading the email suppression failed; the email will be retried")
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: reading the email suppression failed: "+err.Error(),
+			// The delay a failed send of this attempt gets: the row's attempts, this claim's included.
+			domain.CalculateNextRetryTime(entry.Attempts+1))
+		return false
+	}
+	w.settleNotEligible(workspace, entry, fmt.Sprintf("skipped: address suppressed (%s)", suppression.Cause))
+	return false
+}
+
 // settleNotEligible settles a queued email the send-time eligibility check refused: the
 // message_history row records why it was not sent, and the queue row is removed the way the
 // stop-on-reply guard removes one — never retried, never counted against the provider, the
@@ -1271,10 +1455,11 @@ func (w *EmailQueueWorker) checkSendTimeEligibility(workspace *domain.Workspace,
 // this the same way it is by any other not-sent email: the email node completed when the
 // row was enqueued, so nothing here owes the journey another step.
 func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry *domain.EmailQueueEntry, reason string) {
+	// The queue row and the message id name the email; the address is player data and is not
+	// logged (the reason, which says why, carries none either).
 	w.logger.WithFields(map[string]interface{}{
 		"entry_id":     entry.ID,
 		"message_id":   entry.MessageID,
-		"recipient":    entry.ContactEmail,
 		"source_type":  entry.SourceType,
 		"workspace_id": workspace.ID,
 		"reason":       reason,
@@ -1295,14 +1480,27 @@ func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry 
 // returned, while it is still the claim of integrationID. A row someone else has moved or
 // claimed since is left alone by the update itself.
 func (w *EmailQueueWorker) releaseClaim(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string) {
-	if err := w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason); err != nil {
-		// The row stays processing and is reclaimed after two minutes, as a send cut by a crash is
-		w.logger.WithFields(map[string]interface{}{
-			"entry_id":       entry.ID,
-			"integration_id": integrationID,
-			"error":          err.Error(),
-		}).Error("Failed to release a claimed email that was not sent")
+	w.logReleaseFailure(integrationID, entry,
+		w.queueRepo.ReleaseClaim(w.writeCtx, workspaceID, entry.ID, integrationID, reason))
+}
+
+// releaseClaimUntil is releaseClaim for a row that should wait before it is read again: it is
+// due at retryAt, not at once.
+func (w *EmailQueueWorker) releaseClaimUntil(workspaceID, integrationID string, entry *domain.EmailQueueEntry, reason string, retryAt time.Time) {
+	w.logReleaseFailure(integrationID, entry,
+		w.queueRepo.ReleaseClaimUntil(w.writeCtx, workspaceID, entry.ID, integrationID, reason, retryAt))
+}
+
+func (w *EmailQueueWorker) logReleaseFailure(integrationID string, entry *domain.EmailQueueEntry, err error) {
+	if err == nil {
+		return
 	}
+	// The row stays processing and is reclaimed after two minutes, as a send cut by a crash is
+	w.logger.WithFields(map[string]interface{}{
+		"entry_id":       entry.ID,
+		"integration_id": integrationID,
+		"error":          err.Error(),
+	}).Error("Failed to release a claimed email that was not sent")
 }
 
 // onceAnHour reports whether key was not seen in the last hour, and records that it is seen

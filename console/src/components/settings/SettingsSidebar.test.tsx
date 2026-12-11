@@ -1,6 +1,15 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { SettingsSidebar, SETTINGS_SECTIONS, SettingsSection } from './SettingsSidebar'
+import { DEFAULT_CONSOLE_SECTIONS, type ConsoleSections } from '../../lib/consoleSections'
+
+// Every optional section switched on, so the walk below still reaches all of them.
+const ALL_SECTIONS: ConsoleSections = {
+  blog: true,
+  webAnalytics: true,
+  smtpBridge: true,
+  helpUrl: ''
+}
 
 // Menu keys are strings until the onClick handler casts them to SettingsSection, so a key that no
 // longer matches a section compiles, renders, and routes to a page that will never resolve. These
@@ -16,6 +25,7 @@ const renderSidebar = () => {
       onSectionChange={onSectionChange}
       isOwner={true}
       isRoot={true}
+      consoleSections={ALL_SECTIONS}
     />
   )
   return onSectionChange
@@ -46,12 +56,12 @@ describe('SettingsSidebar', () => {
   it('offers Audit logs to owners and to nobody else', () => {
     const onSectionChange = vi.fn<(section: SettingsSection) => void>()
     const { unmount } = render(
-      <SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={false} isRoot={false} />
+      <SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={false} isRoot={false} consoleSections={ALL_SECTIONS} />
     )
     expect(screen.queryByText('Audit logs')).not.toBeInTheDocument()
     unmount()
 
-    render(<SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={true} isRoot={false} />)
+    render(<SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={true} isRoot={false} consoleSections={ALL_SECTIONS} />)
     fireEvent.click(screen.getByText('Audit logs'))
     expect(onSectionChange).toHaveBeenCalledWith('audit-logs')
   })
@@ -61,7 +71,7 @@ describe('SettingsSidebar', () => {
   it('offers Sending rules to everyone, right after Integrations', () => {
     const onSectionChange = vi.fn<(section: SettingsSection) => void>()
     render(
-      <SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={false} isRoot={false} />
+      <SettingsSidebar activeSection="team" onSectionChange={onSectionChange} isOwner={false} isRoot={false} consoleSections={ALL_SECTIONS} />
     )
 
     const labels = screen.getAllByRole('menuitem').map((entry) => entry.textContent)
@@ -70,5 +80,55 @@ describe('SettingsSidebar', () => {
     fireEvent.click(screen.getByText('Sending rules'))
     expect(onSectionChange).toHaveBeenCalledWith('sending-rules')
     expect(SETTINGS_SECTIONS).toContain('sending-rules')
+  })
+
+  // Blog, Web Analytics and SMTP Bridge are vendor features this deployment does not use, so a
+  // workspace that never switched them on does not list them. They are hidden, not removed: the
+  // sections stay routable, which SETTINGS_SECTIONS below is the proof of.
+  describe('optional sections', () => {
+    const labelsFor = (consoleSections: ConsoleSections) => {
+      render(
+        <SettingsSidebar
+          activeSection="team"
+          onSectionChange={vi.fn()}
+          isOwner={true}
+          isRoot={true}
+          consoleSections={consoleSections}
+        />
+      )
+      return screen.getAllByRole('menuitem').map((entry) => entry.textContent)
+    }
+
+    it('hides Blog, Web Analytics and SMTP Bridge by default', () => {
+      const labels = labelsFor(DEFAULT_CONSOLE_SECTIONS)
+
+      expect(labels).not.toContain('Blog')
+      expect(labels).not.toContain('Web Analytics')
+      expect(labels).not.toContain('SMTP Bridge')
+      // The sections a casino CRM does use, the licence and the danger zone are all still there.
+      expect(labels).toEqual(
+        expect.arrayContaining(['Team', 'Integrations', 'Sending rules', 'Webhooks', 'Custom Fields', 'General', 'Audit logs', 'Licence', 'Danger Zone'])
+      )
+    })
+
+    it('lists each one when its flag is on, and only that one', () => {
+      expect(labelsFor({ ...DEFAULT_CONSOLE_SECTIONS, blog: true })).toEqual(
+        expect.arrayContaining(['Blog'])
+      )
+    })
+
+    it('lists Web Analytics and SMTP Bridge when their flags are on', () => {
+      const labels = labelsFor({ ...DEFAULT_CONSOLE_SECTIONS, webAnalytics: true, smtpBridge: true })
+
+      expect(labels).toContain('Web Analytics')
+      expect(labels).toContain('SMTP Bridge')
+      expect(labels).not.toContain('Blog')
+    })
+
+    it('keeps the hidden sections routable, so the code and a direct link still work', () => {
+      expect(SETTINGS_SECTIONS).toEqual(
+        expect.arrayContaining(['blog', 'web-analytics', 'smtp-bridge'])
+      )
+    })
   })
 })

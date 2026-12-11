@@ -24,6 +24,9 @@ import { MessageColumnsSelector } from './MessageColumnsSelector'
 
 const STORAGE_KEY = 'message_columns_visibility_v2'
 
+// Width of the Error column of a single-line table, in px. A longer message ends in an ellipsis.
+const ERROR_COLUMN_WIDTH = 240
+
 // How many metadata pairs fit inline before the rest collapse into a +N tag.
 const METADATA_TAGS_SHOWN = 2
 const METADATA_VALUE_MAX = 24
@@ -114,6 +117,12 @@ interface MessageHistoryTableProps {
   integrations?: Integration[]
   visibleColumns?: Record<string, boolean>
   onColumnVisibilityChange?: (key: string, visible: boolean) => void
+  /**
+   * One line per row, for a card too narrow to wrap every cell: the table is as wide as its
+   * columns and scrolls inside its card, the Error column has a fixed width and its whole text in
+   * a tooltip, and "Created At" stays on one line. Off, cells wrap as they always did.
+   */
+  singleLine?: boolean
 }
 
 export function MessageHistoryTable({
@@ -131,7 +140,8 @@ export function MessageHistoryTable({
   listMap = new Map(),
   integrations = [],
   visibleColumns = {},
-  onColumnVisibilityChange
+  onColumnVisibilityChange,
+  singleLine = false
 }: MessageHistoryTableProps) {
   const { t } = useLingui()
 
@@ -402,7 +412,21 @@ export function MessageHistoryTable({
       title: t`Error`,
       key: 'status_info',
       hidden: visibleColumns.status_info === false,
+      width: singleLine ? ERROR_COLUMN_WIDTH : undefined,
       render: (record: MessageHistory) => {
+        // A fixed width, with the whole message in the tooltip: a long provider error used to
+        // wrap to five lines and make every row that tall.
+        if (singleLine) {
+          if (!record.status_info) return null
+          // max-w-[240px] below is ERROR_COLUMN_WIDTH: Tailwind reads class names as written.
+          return (
+            <Tooltip title={record.status_info} styles={{ root: { maxWidth: 420 } }}>
+              <span className="block max-w-[240px] cursor-help truncate text-xs">
+                {record.status_info}
+              </span>
+            </Tooltip>
+          )
+        }
         return (
           <div className="text-xs">
             {record.status_info && (
@@ -422,7 +446,13 @@ export function MessageHistoryTable({
       key: 'created_at',
       hidden: visibleColumns.created_at === false,
       render: (date: string) => {
-        return <Tooltip title={formatDate(date)}>{dayjs(date).fromNow()}</Tooltip>
+        return (
+          <Tooltip title={formatDate(date)}>
+            <span className={singleLine ? 'whitespace-nowrap' : undefined}>
+              {dayjs(date).fromNow()}
+            </span>
+          </Tooltip>
+        )
       }
     }
   ]
@@ -553,7 +583,14 @@ export function MessageHistoryTable({
         rowKey="id"
         pagination={false}
         size={size}
-        className={bordered ? 'border border-gray-300 rounded' : ''}
+        // singleLine: cells keep to one line (src/index.css), so the table is as wide as its
+        // columns and scrolls inside its own box instead of wrapping every cell.
+        className={[
+          singleLine ? 'message-history-table' : '',
+          bordered ? 'border border-gray-300 rounded' : ''
+        ]
+          .filter(Boolean)
+          .join(' ')}
       />
 
       {nextCursor && (

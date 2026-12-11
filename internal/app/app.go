@@ -23,6 +23,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/Notifuse/notifuse/internal/service/broadcast"
 	"github.com/Notifuse/notifuse/internal/service/queue"
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/pkg/cache"
 	pkgCrypto "github.com/Notifuse/notifuse/pkg/crypto"
 	pkgDatabase "github.com/Notifuse/notifuse/pkg/database"
@@ -116,11 +117,13 @@ type App struct {
 	contactRepo                   domain.ContactRepository
 	listRepo                      domain.ListRepository
 	contactListRepo               domain.ContactListRepository
+	emailSuppressionRepo          domain.EmailSuppressionRepository
 	templateRepo                  domain.TemplateRepository
 	broadcastRepo                 domain.BroadcastRepository
 	taskRepo                      domain.TaskRepository
 	transactionalNotificationRepo domain.TransactionalNotificationRepository
 	messageHistoryRepo            domain.MessageHistoryRepository
+	senderDomainRepo              domain.SenderDomainRepository
 	inboundWebhookEventRepo       domain.InboundWebhookEventRepository
 	telemetryRepo                 domain.TelemetryRepository
 	analyticsRepo                 domain.AnalyticsRepository
@@ -147,6 +150,8 @@ type App struct {
 	contactService                   *service.ContactService
 	listService                      *service.ListService
 	contactListService               *service.ContactListService
+	emailSuppressionService          *service.EmailSuppressionService
+	addressCheckService              *service.AddressCheckService
 	templateService                  *service.TemplateService
 	templateBlockService             *service.TemplateBlockService
 	emailService                     *service.EmailService
@@ -200,6 +205,8 @@ type App struct {
 
 	// integrationSlowdownService sets the temporary slowdowns of an email integration's destination groups
 	integrationSlowdownService *service.IntegrationSlowdownService
+	// senderDomainService reads and writes the workspace's sender domain records
+	senderDomainService *service.SenderDomainService
 
 	// Cache
 	blogCache         cache.Cache // Dedicated cache for blog rendering
@@ -600,10 +607,12 @@ func (a *App) InitRepositories() error {
 	a.contactRepo = repository.NewContactRepository(a.workspaceRepo)
 	a.listRepo = repository.NewListRepository(a.workspaceRepo)
 	a.contactListRepo = repository.NewContactListRepository(a.workspaceRepo)
+	a.emailSuppressionRepo = repository.NewEmailSuppressionRepository(a.workspaceRepo)
 	a.templateRepo = repository.NewTemplateRepository(a.workspaceRepo)
 	a.broadcastRepo = repository.NewBroadcastRepository(a.workspaceRepo)
 	a.transactionalNotificationRepo = repository.NewTransactionalNotificationRepository(a.workspaceRepo)
 	a.messageHistoryRepo = repository.NewMessageHistoryRepository(a.workspaceRepo)
+	a.senderDomainRepo = repository.NewSenderDomainRepository(a.workspaceRepo)
 	a.inboundWebhookEventRepo = repository.NewInboundWebhookEventRepository(a.workspaceRepo)
 	a.telemetryRepo = repository.NewTelemetryRepository(a.workspaceRepo, a.logger)
 	a.analyticsRepo = repository.NewAnalyticsRepository(a.workspaceRepo, a.logger, a.config.AnalyticsWorkMem)
@@ -852,6 +861,11 @@ func (a *App) InitServices() error {
 		a.logger,
 	)
 
+	// The address check shared by contacts.import, contacts.upsert and lists.subscribe: one
+	// checker, so one domain cache, for the whole process.
+	a.addressCheckService = service.NewAddressCheckService(a.newAddressChecker(), a.emailSuppressionRepo, a.contactRepo, a.logger)
+	a.contactService.SetAddressCheck(a.addressCheckService)
+
 	// Initialize contact list service
 	a.contactListService = service.NewContactListService(
 		a.contactListRepo,
@@ -902,6 +916,7 @@ func (a *App) InitServices() error {
 	a.sesService = service.NewSESService(a.authService, a.logger)
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
+	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
 	// Initialize email service
@@ -946,6 +961,8 @@ func (a *App) InitServices() error {
 		a.config.APIEndpoint,
 		a.blogCache,
 	)
+	a.listService.SetAddressCheck(a.addressCheckService)
+	a.emailSuppressionService = service.NewEmailSuppressionService(a.emailSuppressionRepo, a.authService, a.logger)
 
 	// Initialize DNS verification service (before workspace service)
 	a.dnsVerificationService = service.NewDNSVerificationService(
@@ -1378,6 +1395,12 @@ func (a *App) InitServices() error {
 	// Enable the send-time eligibility check (sending_rules.send_time_eligibility): the
 	// contact's current flags are re-read right before each provider send.
 	a.emailQueueWorker.SetContactRepo(a.contactRepo)
+	// Enable the per-sender-domain daily caps of the sender_domains records: every send
+	// counts against the cap of the domain its From address leaves from.
+	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)
+	// A hard-bounced or complained address is not mailed: one primary-key read of
+	// email_suppressions right before each provider send.
+	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
 
 	// An open circuit means the provider is refusing everything, so stop the
 	// campaigns riding on it and tell their owners. Without this the breaker only
@@ -1637,6 +1660,7 @@ func (a *App) InitHandlers() error {
 	contactHandler := httpHandler.NewContactHandler(a.contactService, getJWTSecret, a.logger)
 	listHandler := httpHandler.NewListHandler(a.listService, getJWTSecret, a.logger)
 	contactListHandler := httpHandler.NewContactListHandler(a.contactListService, getJWTSecret, a.logger)
+	emailSuppressionHandler := httpHandler.NewEmailSuppressionHandler(a.emailSuppressionService, getJWTSecret, a.logger)
 	templateHandler := httpHandler.NewTemplateHandler(a.templateService, getJWTSecret, a.logger)
 	templateBlockHandler := httpHandler.NewTemplateBlockHandler(a.templateBlockService, getJWTSecret, a.logger)
 	systemDB := a.db
@@ -1669,6 +1693,7 @@ func (a *App) InitHandlers() error {
 	webhookRegistrationHandler := httpHandler.NewWebhookRegistrationHandler(a.webhookRegistrationService, getJWTSecret, a.logger)
 	sesHandler := httpHandler.NewSESHandler(a.sesDiscoveryService, getJWTSecret, a.logger)
 	integrationSlowdownHandler := httpHandler.NewIntegrationSlowdownHandler(a.integrationSlowdownService, getJWTSecret, a.logger, a.config.IsDemo())
+	senderDomainHandler := httpHandler.NewSenderDomainHandler(a.senderDomainService, getJWTSecret, a.logger, a.config.IsDemo())
 	supabaseWebhookHandler := httpHandler.NewSupabaseWebhookHandler(a.supabaseService, a.logger)
 	messageHistoryHandler := httpHandler.NewMessageHistoryHandler(
 		a.messageHistoryService,
@@ -1756,6 +1781,7 @@ func (a *App) InitHandlers() error {
 	contactHandler.RegisterRoutes(a.mux)
 	listHandler.RegisterRoutes(a.mux)
 	contactListHandler.RegisterRoutes(a.mux)
+	emailSuppressionHandler.RegisterRoutes(a.mux)
 	templateHandler.RegisterRoutes(a.mux)
 	templateBlockHandler.RegisterRoutes(a.mux)
 	emailHandler.RegisterRoutes(a.mux)
@@ -1768,6 +1794,7 @@ func (a *App) InitHandlers() error {
 	webhookRegistrationHandler.RegisterRoutes(a.mux)
 	sesHandler.RegisterRoutes(a.mux)
 	integrationSlowdownHandler.RegisterRoutes(a.mux)
+	senderDomainHandler.RegisterRoutes(a.mux)
 	supabaseWebhookHandler.RegisterRoutes(a.mux)
 	messageHistoryHandler.RegisterRoutes(a.mux)
 	deliverabilityHandler.RegisterRoutes(a.mux)
@@ -2592,3 +2619,12 @@ func (a *App) gracefulShutdownMiddleware(next http.Handler) http.Handler {
 
 // Ensure App implements AppInterface
 var _ AppInterface = (*App)(nil)
+
+// newAddressChecker builds the address check's rules. With ADDRESS_CHECK_DNS off (or a config
+// built by hand, as the test harness does) it makes no network lookup.
+func (a *App) newAddressChecker() *addresscheck.Checker {
+	if a.config.AddressCheck.DNS {
+		return addresscheck.New(nil)
+	}
+	return addresscheck.NewWithoutDNS()
+}

@@ -11,6 +11,7 @@ import {
   SlidersOutlined
 } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
+import type { ConsoleSections } from '../../lib/consoleSections'
 
 // The menu keys are cast to SettingsSection on click, so a stale key here reaches the router
 // unchallenged. Keeping the sections as a runtime value lets a test walk the rendered menu and
@@ -19,6 +20,7 @@ export const SETTINGS_SECTIONS = [
   'team',
   'integrations',
   'sending-rules',
+  'sender-domains',
   'webhooks',
   'custom-fields',
   'smtp-bridge',
@@ -42,13 +44,19 @@ interface SettingsSidebarProps {
   // Root, not owner: the licence covers the deployment, and the server's own licence endpoints
   // are gated on requireRootUser rather than on workspace ownership.
   isRoot: boolean
+  /**
+   * Which of the optional sections are listed. Blog, Web Analytics and SMTP Bridge are hidden
+   * unless the workspace switched them on: they are not removed, a URL to one still opens it.
+   */
+  consoleSections: ConsoleSections
 }
 
 export function SettingsSidebar({
   activeSection,
   onSectionChange,
   isOwner,
-  isRoot
+  isRoot,
+  consoleSections
 }: SettingsSidebarProps) {
   const { t } = useLingui()
 
@@ -83,6 +91,11 @@ export function SettingsSidebar({
       key: 'sending-rules',
       icon: <SlidersOutlined />,
       label: t`Sending rules`
+    },
+    {
+      key: 'sender-domains',
+      icon: <MailOutlined />,
+      label: t`Sender domains`
     },
     {
       key: 'webhooks',
@@ -149,6 +162,11 @@ export function SettingsSidebar({
     }
   ]
 
+  const hiddenKeys = new Set<string>()
+  if (!consoleSections.blog) hiddenKeys.add('blog')
+  if (!consoleSections.webAnalytics) hiddenKeys.add('web-analytics')
+  if (!consoleSections.smtpBridge) hiddenKeys.add('smtp-bridge')
+
   // Retention is an owner's decision; the log itself is read under Logs → Audit logs.
   if (isOwner) {
     menuItems.push({
@@ -184,7 +202,7 @@ export function SettingsSidebar({
       <Menu
         mode="inline"
         selectedKeys={[activeSection]}
-        items={menuItems}
+        items={menuItems.filter((item) => !hiddenKeys.has(item.key))}
         onClick={({ key }) => onSectionChange(key as SettingsSection)}
         style={{ borderRight: 0, backgroundColor: '#F9F9F9' }}
       />

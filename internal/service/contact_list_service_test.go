@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
@@ -572,4 +573,27 @@ func TestContactListService_PermissionEnforcement(t *testing.T) {
 			require.Equal(t, tc.permission, permErr.Permission)
 		})
 	}
+}
+
+// The source and the date of a bounce or complaint travel to the repository, which writes them
+// to email_suppressions; a call without them reaches it exactly as it always did.
+func TestContactListService_SuppressEmails_PassesTheSourceAndDateOn(t *testing.T) {
+	mockRepo, mockAuthService, _, _, service, ctrl := setupTest(t)
+	defer ctrl.Finish()
+
+	ctx := context.Background()
+	workspaceID := "workspace123"
+	emails := []string{"test1@example.com"}
+	meta := domain.SuppressionMeta{Source: "bounce_sync", SeenAt: time.Date(2026, 11, 2, 8, 30, 0, 0, time.UTC)}
+
+	mockAuthService.EXPECT().
+		AuthenticateUserForWorkspace(ctx, workspaceID).
+		Return(ctx, &domain.User{}, contactListFullAccess(), nil)
+	mockRepo.EXPECT().
+		SuppressEmails(gomock.Any(), workspaceID, emails, domain.ContactListStatusBounced, meta).
+		Return(&domain.SuppressContactListsResult{Updated: 1, Emails: 1}, nil)
+
+	result, err := service.SuppressEmails(ctx, workspaceID, emails, domain.ContactListStatusBounced, meta)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), result.Updated)
 }

@@ -95,18 +95,23 @@ func (mr *MockContactListServiceMockRecorder) RemoveContactFromList(arg0, arg1, 
 }
 
 // SuppressEmails mocks base method.
-func (m *MockContactListService) SuppressEmails(arg0 context.Context, arg1 string, arg2 []string, arg3 domain.ContactListStatus) (*domain.SuppressContactListsResult, error) {
+func (m *MockContactListService) SuppressEmails(arg0 context.Context, arg1 string, arg2 []string, arg3 domain.ContactListStatus, arg4 ...domain.SuppressionMeta) (*domain.SuppressContactListsResult, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SuppressEmails", arg0, arg1, arg2, arg3)
+	varargs := []interface{}{arg0, arg1, arg2, arg3}
+	for _, a := range arg4 {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "SuppressEmails", varargs...)
 	ret0, _ := ret[0].(*domain.SuppressContactListsResult)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // SuppressEmails indicates an expected call of SuppressEmails.
-func (mr *MockContactListServiceMockRecorder) SuppressEmails(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+func (mr *MockContactListServiceMockRecorder) SuppressEmails(arg0, arg1, arg2, arg3 interface{}, arg4 ...interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SuppressEmails", reflect.TypeOf((*MockContactListService)(nil).SuppressEmails), arg0, arg1, arg2, arg3)
+	varargs := append([]interface{}{arg0, arg1, arg2, arg3}, arg4...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SuppressEmails", reflect.TypeOf((*MockContactListService)(nil).SuppressEmails), varargs...)
 }
 
 // UpdateContactListStatus mocks base method.

@@ -1,0 +1,88 @@
+/api/senderDomains.list:
+  get:
+    summary: List the sending domains of a workspace
+    description: |
+      Answers every sending domain of the workspace's email integrations with its record (the seed values where none is stored yet),
+      the integrations and the sender pools that send from it, and its last 24 hours (sent, delivered, deferred, bounced). Read access to the
+      workspace is what it takes, as for the sending rules; an API key with that access may ask, which is how the warm-up controller reads
+      the records it acts on.
+    operationId: listSenderDomains
+    tags: [Sender domains]
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+    responses:
+      '200':
+        description: Every sending domain
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/sender-domains.yaml#/ListSenderDomainsResponse'
+      '400':
+        description: workspace_id is missing
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller cannot read the workspace, or is not a member of it
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+
+/api/senderDomains.update:
+  post:
+    summary: Write the cap and the warm-up state of a sending domain
+    description: |
+      Writes the fields the request names of one domain's record and answers the record now in force. Needs write access to broadcasts, as
+      the slowdown API does, so that the warm-up controller can call it with an API key that is not an owner. A daily cap and a warm-up day
+      are at least 0; a cap over `warmup_target_cap` is refused while the domain is warming up. The blocklist fields and `vendor_info` are
+      refused (403) to every caller but an API key. Every write is recorded in the audit log, with the record before and after.
+    operationId: updateSenderDomain
+    tags: [Sender domains]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/sender-domains.yaml#/UpdateSenderDomainRequest'
+    responses:
+      '200':
+        description: The record now in force
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/sender-domains.yaml#/UpdateSenderDomainResponse'
+      '400':
+        description: Bad request - a negative cap or warm-up day, an unknown status, or a cap over the warm-up target
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller cannot write broadcasts, or writes a field only an API key may
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'

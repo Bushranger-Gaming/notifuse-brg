@@ -658,6 +658,24 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			position BIGINT NOT NULL DEFAULT 0,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`,
+		// One record per sending domain: daily cap, warm-up state, blocklist verdicts
+		// (V52 migration). A domain with no row sends as it always did.
+		`CREATE TABLE IF NOT EXISTS sender_domains (
+			domain TEXT PRIMARY KEY,
+			daily_cap INTEGER NOT NULL,
+			warmup_day INTEGER,
+			warmup_status TEXT,
+			warmup_gates_enabled BOOLEAN,
+			warmup_hold BOOLEAN,
+			warmup_start_date TIMESTAMPTZ,
+			last_reason TEXT,
+			blocklist_status TEXT,
+			blocklist_since TIMESTAMPTZ,
+			blocklist_checked_at TIMESTAMPTZ,
+			vendor_info JSONB,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			updated_by TEXT NOT NULL DEFAULT ''
+		)`,
 	}
 
 	// The current and next monthly web analytics partitions, so ingestion works
@@ -889,6 +907,10 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		// (shared DDL with the v38 migration). Must run after contact_timeline above,
 		// since the index is on it.
 		{failure: "failed to create usage table", statements: schema.UsageTableDefinitions()},
+		// The address check: suppressions, their lift audit, the contacts' check result columns
+		// and the email_queue index of the flow delay's lookup (shared DDL with the v51
+		// migration). Must run after contacts and email_queue above.
+		{failure: "failed to create email check tables", statements: schema.EmailCheckTableDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},
 	}

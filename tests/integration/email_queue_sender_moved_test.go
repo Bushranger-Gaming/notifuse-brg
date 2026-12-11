@@ -120,6 +120,50 @@ func TestEmailQueueRowWhoseSenderMoved(t *testing.T) {
 		require.NoError(t, queueRepo.Delete(ctx, workspace.ID, entry.ID))
 	})
 
+	t.Run("a claim released until a time is not fetched before it", func(t *testing.T) {
+		entry := testutil.CreateTestEmailQueueEntry(old.ID, "release-until@example.com", "broadcast-release-until", domain.EmailQueueSourceBroadcast)
+		require.NoError(t, queueRepo.Enqueue(ctx, workspace.ID, []*domain.EmailQueueEntry{entry}))
+		fetchesIt := func() bool {
+			rows, err := queueRepo.FetchPendingForIntegration(ctx, workspace.ID, old.ID, 100)
+			require.NoError(t, err)
+			for _, row := range rows {
+				if row.ID == entry.ID {
+					return true
+				}
+			}
+			return false
+		}
+
+		// A release due in the future: pending, the attempt given back, and the fetch passes it by.
+		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, entry.ID, old.ID))
+		retryAt := time.Now().UTC().Add(10 * time.Minute)
+		require.NoError(t, queueRepo.ReleaseClaimUntil(ctx, workspace.ID, entry.ID, old.ID, "reading the suppression failed", retryAt))
+		rows, err := queueRepo.GetBySourceID(ctx, workspace.ID, domain.EmailQueueSourceBroadcast, "broadcast-release-until")
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, domain.EmailQueueStatusPending, rows[0].Status)
+		assert.Equal(t, 0, rows[0].Attempts, "the claim's attempt is given back")
+		require.NotNil(t, rows[0].NextRetryAt)
+		assert.WithinDuration(t, retryAt, *rows[0].NextRetryAt, time.Second)
+		assert.False(t, fetchesIt(), "a row released until later is not read again by the next round")
+
+		// Once the time has passed it is due, and a plain release is due at once with no retry time.
+		db, err := factory.GetWorkspaceDB(workspace.ID)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, `UPDATE email_queue SET next_retry_at = NOW() - INTERVAL '1 second' WHERE id = $1`, entry.ID)
+		require.NoError(t, err)
+		assert.True(t, fetchesIt(), "due once its time has passed")
+
+		require.NoError(t, queueRepo.MarkAsProcessing(ctx, workspace.ID, entry.ID, old.ID))
+		require.NoError(t, queueRepo.ReleaseClaim(ctx, workspace.ID, entry.ID, old.ID, "claim released"))
+		rows, err = queueRepo.GetBySourceID(ctx, workspace.ID, domain.EmailQueueSourceBroadcast, "broadcast-release-until")
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Nil(t, rows[0].NextRetryAt, "a release with no time is due at once")
+		assert.True(t, fetchesIt())
+		require.NoError(t, queueRepo.Delete(ctx, workspace.ID, entry.ID))
+	})
+
 	t.Run("a retry takes the target's provider kind and rate limit with the rows it requeues", func(t *testing.T) {
 		entry := testutil.CreateTestEmailQueueEntry(old.ID, "retry-move@example.com", "broadcast-retry", domain.EmailQueueSourceBroadcast)
 		entry.Payload.FromAddress = "moved@notifuse.test"

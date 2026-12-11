@@ -123,3 +123,61 @@
           application/json:
             schema:
               $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/emailSuppressions.lift:
+  post:
+    summary: Lift an address's suppression
+    description: |
+      Deletes the suppression of an address (a hard bounce or a complaint that `contactLists.suppress` remembered), so the address can be imported and mailed again, and writes who lifted it, why, and what it was to `email_suppression_lifts`. When a contact has the address, its timeline gets an entry too, and a check result that only said "suppressed" goes back to `unchecked`. List memberships already marked `bounced` or `complained` are not changed: re-enable them per list afterwards.
+
+      An address with no suppression answers 404. **Requires:** write access to both lists and contacts.
+    operationId: liftEmailSuppression
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/contact.yaml#/LiftEmailSuppressionRequest'
+    responses:
+      '200':
+        description: Suppression lifted
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/contact.yaml#/LiftEmailSuppressionResponse'
+      '400':
+        description: Bad request - validation failed (a reason is required)
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+            examples:
+              missingReason:
+                value:
+                  error: reason is required
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - write access to lists and contacts required
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '404':
+        description: The address has no suppression
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '500':
+        description: Internal server error
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'

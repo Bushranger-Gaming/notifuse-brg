@@ -213,6 +213,21 @@ func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationExclud
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegrationExcludingGroups", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegrationExcludingGroups), arg0, arg1, arg2, arg3, arg4)
 }
 
+// FetchPendingForIntegrationExcludingSenderDomains mocks base method.
+func (m *MockEmailQueueRepository) FetchPendingForIntegrationExcludingSenderDomains(arg0 context.Context, arg1, arg2 string, arg3 int, arg4 []domain.DestinationGroup, arg5 []string) ([]*domain.EmailQueueEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchPendingForIntegrationExcludingSenderDomains", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].([]*domain.EmailQueueEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchPendingForIntegrationExcludingSenderDomains indicates an expected call of FetchPendingForIntegrationExcludingSenderDomains.
+func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationExcludingSenderDomains(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegrationExcludingSenderDomains", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegrationExcludingSenderDomains), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
 // FetchPendingOrphans mocks base method.
 func (m *MockEmailQueueRepository) FetchPendingOrphans(arg0 context.Context, arg1 string, arg2 []string, arg3 int) ([]*domain.EmailQueueEntry, error) {
 	m.ctrl.T.Helper()
@@ -446,6 +461,20 @@ func (m *MockEmailQueueRepository) ReleaseClaim(arg0 context.Context, arg1, arg2
 func (mr *MockEmailQueueRepositoryMockRecorder) ReleaseClaim(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseClaim", reflect.TypeOf((*MockEmailQueueRepository)(nil).ReleaseClaim), arg0, arg1, arg2, arg3, arg4)
+}
+
+// ReleaseClaimUntil mocks base method.
+func (m *MockEmailQueueRepository) ReleaseClaimUntil(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseClaimUntil", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseClaimUntil indicates an expected call of ReleaseClaimUntil.
+func (mr *MockEmailQueueRepositoryMockRecorder) ReleaseClaimUntil(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseClaimUntil", reflect.TypeOf((*MockEmailQueueRepository)(nil).ReleaseClaimUntil), arg0, arg1, arg2, arg3, arg4, arg5)
 }
 
 // ReleaseThrottled mocks base method.

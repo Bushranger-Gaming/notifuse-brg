@@ -650,7 +650,11 @@ func senderPoolPickKey(nodeID string) string {
 // keeps), or "" when no sender of the pool can send marketing email any more, for the template's
 // sender to send: the pool replaces the step's own sender. A pool sender that cannot send is skipped
 // and the weights of the others carry on in proportion. Each is logged once for each automation and
-// step instead of once per contact.
+// step instead of once per contact. Before the pick the pool is narrowed to the entries that may
+// serve the recipient's mailbox provider (poolForRecipientGroup); when no entry serves it the whole
+// pool sends, which is said once per automation, step and group. A pool with group-limited entries
+// keeps its sequential turns for each group (AutomationSenderPoolGroupScope), the whole-pool
+// fallback of a group included; a pool without them keeps the one position of the step, as ever.
 //
 // excludeAddress, when not empty, is a sender this send must not use — the sender a recipient
 // rejected on the step's previous send, whose address the delay node kept in the journey's context.
@@ -670,17 +674,38 @@ func senderPoolPickKey(nodeID string) string {
 // The email's queueing clears it (forgetPoolPick). Only the journey of a contact whose step never
 // succeeds, or a crash between the pick and the store, loses a turn, which is one turn of the sequence.
 func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecutionParams, emailProvider *domain.EmailProvider, integrationID string, router domain.SenderRouter, pool *domain.SenderPool, excludeAddress string, preferOtherDomain bool) (senderID string, starved bool, err error) {
+	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID
+	fields := func(extra map[string]interface{}) map[string]interface{} {
+		extra["workspace_id"] = params.WorkspaceID
+		extra["automation_id"] = params.Automation.ID
+		extra["node_id"] = params.Node.ID
+		return extra
+	}
+	group := domain.DestinationGroupOf(params.ContactData.Email)
+	limited := poolForRecipientGroup(pool, params.ContactData.Email)
+	// A pool with group-limited entries is one pool for each group, which takes its turns from
+	// its own scope below; a pool without them is the one pool it always was.
+	grouped := limited != pool
+	if limited == nil {
+		// No entry of the pool serves the recipient's group: the whole pool carries on rather
+		// than the send failing, which is said once per automation, step and group.
+		if e.blockedSenderWarned.First(key + "/pool-group-empty/" + string(group)) {
+			e.logger.WithFields(fields(map[string]interface{}{"destination_group": group})).
+				Warn("No sender of the sender pool serves the recipient's mailbox provider, sending from the whole pool")
+		}
+		limited = pool
+	}
 	usable := func(senderID string) bool {
 		route, routeErr := router.ResolveSenderRoute(emailProvider, integrationID, senderID, "")
 		return routeErr == nil && !route.Blocked && (excludeAddress == "" || !sameAddress(route.Sender.Email, excludeAddress))
 	}
-	resolved := domain.ResolveSenderPool(pool, usable)
+	resolved := domain.ResolveSenderPool(limited, usable)
 	if preferOtherDomain && excludeAddress != "" && resolved.LiveCount() > 0 {
 		// The content rejection followed the mail's sending domain: prefer a sender
 		// on another domain. When the pool has none, the exclusion-only resolution
 		// stands and any other sender sends.
 		rejectedDomain := senderDomainOf(excludeAddress)
-		otherDomain := domain.ResolveSenderPool(pool, func(senderID string) bool {
+		otherDomain := domain.ResolveSenderPool(limited, func(senderID string) bool {
 			if !usable(senderID) {
 				return false
 			}
@@ -690,13 +715,6 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		if otherDomain.LiveCount() > 0 {
 			resolved = otherDomain
 		}
-	}
-	key := params.WorkspaceID + "/" + params.Automation.ID + "/" + params.Node.ID
-	fields := func(extra map[string]interface{}) map[string]interface{} {
-		extra["workspace_id"] = params.WorkspaceID
-		extra["automation_id"] = params.Automation.ID
-		extra["node_id"] = params.Node.ID
-		return extra
 	}
 	// A sender-reject retry skips senders for a reason that is not the pool's
 	// configuration (the rejected address), so its skipping is not warned: the
@@ -736,6 +754,12 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		intn = mrand.IntN
 	}
 	scope := domain.AutomationSenderPoolScope(params.Automation.ID, params.Node.ID)
+	if grouped {
+		// One position for each group: with the recipients of two groups interleaved, a shared
+		// position hands every other turn to each group, and when a group's senders are two the
+		// same one takes all of that group's turns. Each group's senders share its volume by weight.
+		scope = domain.AutomationSenderPoolGroupScope(params.Automation.ID, params.Node.ID, group)
+	}
 	tookTurn := false
 	picked, chooseErr := resolved.Choose(params.WorkspaceID, params.ContactData.Email, func() (int64, error) {
 		tookTurn = true
@@ -751,6 +775,39 @@ func (e *EmailNodeExecutor) pickPoolSender(ctx context.Context, params NodeExecu
 		params.Contact.Context[pickKey] = picked
 	}
 	return picked, false, nil
+}
+
+// poolForRecipientGroup narrows a sender pool to the entries that may serve a recipient's
+// destination group (the classifier of the destination throttle, DestinationGroupOf), before
+// the weighted pick: an entry with only_groups is kept only for a group it lists, and one with
+// except_groups for a group it does not, so the weights carry on in proportion among what is
+// left. It returns the pool itself, untouched, when no entry carries a group list — the picks
+// of a pool saved before the lists existed are exactly what they were — and nil when no entry
+// serves the group, for the caller to fall back to the whole pool. The group comes from the
+// throttle's domain list alone, with no MX lookup: a custom domain whose mail is hosted on
+// Microsoft is "other", not "microsoft".
+func poolForRecipientGroup(pool *domain.SenderPool, email string) *domain.SenderPool {
+	group := domain.DestinationGroupOf(email)
+	limited := false
+	kept := make([]domain.SenderPoolEntry, 0, len(pool.Senders))
+	for i := range pool.Senders {
+		entry := &pool.Senders[i]
+		if len(entry.OnlyGroups) > 0 || len(entry.ExceptGroups) > 0 {
+			limited = true
+		}
+		if entry.ServesGroup(group) {
+			kept = append(kept, *entry)
+		}
+	}
+	if !limited {
+		return pool
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	filtered := *pool
+	filtered.Senders = kept
+	return &filtered
 }
 
 // forgetPoolPick drops the sender kept for a contact's journey and step once the step's email is queued.
@@ -1148,12 +1205,15 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	// domain.WebIdentifyTokenTTL sits in the database. Only the TrackingSettings
 	// struct itself stays out of storage; the HTML it produced does not.
 	//
-	// The priority is the step's: a step marked high priority queues ahead of every
-	// marketing row, so that a welcome email does not wait behind a campaign's backlog.
+	// The priority is the step's, spread across its band by the contact's recency when
+	// the step asks for that: a step marked high priority queues ahead of every marketing
+	// row, so that a welcome email does not wait behind a campaign's backlog, and a step
+	// with a recency setting sends its recently active contacts first within that order.
+	// The contact is already loaded here, so the recency costs no extra query.
 	entry := &domain.EmailQueueEntry{
 		ID:            uuid.New().String(),
 		Status:        domain.EmailQueueStatusPending,
-		Priority:      config.QueuePriority(),
+		Priority:      config.QueuePriority(params.ContactData),
 		SourceType:    domain.EmailQueueSourceAutomation,
 		SourceID:      params.Automation.ID,
 		IntegrationID: integrationID,

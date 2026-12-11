@@ -1,0 +1,452 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/lib/pq"
+)
+
+// SenderDomainRepository reads and writes the sender_domains table of a workspace
+// database. The table is written through the sender domains API, field by field under the row's
+// lock (Patch), and read by the queue worker on every round (DailyCaps) and by the Sender
+// domains page (List, StatsSince); every query is a primary-key or index read.
+type SenderDomainRepository struct {
+	workspaceRepo domain.WorkspaceRepository
+}
+
+// NewSenderDomainRepository creates a SenderDomainRepository.
+func NewSenderDomainRepository(workspaceRepo domain.WorkspaceRepository) *SenderDomainRepository {
+	return &SenderDomainRepository{workspaceRepo: workspaceRepo}
+}
+
+// senderDomainColumns is every column of sender_domains, in the order the scans read them.
+const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmup_gates_enabled,
+	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
+	blocklist_checked_at, vendor_info, updated_at, updated_by`
+
+func scanSenderDomain(scanner interface {
+	Scan(dest ...interface{}) error
+}) (*domain.SenderDomain, error) {
+	record := &domain.SenderDomain{}
+	// vendor_info is scanned through a plain byte slice: a NULL column cannot land in a
+	// json.RawMessage, and a domain the provider said nothing about has none.
+	var vendorInfo []byte
+	err := scanner.Scan(
+		&record.Domain,
+		&record.DailyCap,
+		&record.WarmupDay,
+		&record.WarmupStatus,
+		&record.WarmupGatesEnabled,
+		&record.WarmupHold,
+		&record.WarmupStartDate,
+		&record.LastReason,
+		&record.BlocklistStatus,
+		&record.BlocklistSince,
+		&record.BlocklistCheckedAt,
+		&vendorInfo,
+		&record.UpdatedAt,
+		&record.UpdatedBy,
+	)
+	if err != nil {
+		return nil, err
+	}
+	record.VendorInfo = json.RawMessage(vendorInfo)
+	return record, nil
+}
+
+// List returns every stored record, by domain.
+func (r *SenderDomainRepository) List(ctx context.Context, workspaceID string) ([]domain.SenderDomain, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, `SELECT `+senderDomainColumns+` FROM sender_domains ORDER BY domain`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list sender domains: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var records []domain.SenderDomain
+	for rows.Next() {
+		record, err := scanSenderDomain(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain: %w", err)
+		}
+		records = append(records, *record)
+	}
+	return records, rows.Err()
+}
+
+// Get returns one record, or nil when the domain has none.
+func (r *SenderDomainRepository) Get(ctx context.Context, workspaceID, domainName string) (*domain.SenderDomain, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	row := db.QueryRowContext(ctx, `SELECT `+senderDomainColumns+` FROM sender_domains WHERE domain = $1`, domainName)
+	record, err := scanSenderDomain(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get the sender domain: %w", err)
+	}
+	return record, nil
+}
+
+// sqlTx is what Patch needs of a transaction.
+type sqlTx interface {
+	QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
+}
+
+// lockSenderDomain reads the record of one domain and holds its row lock until the transaction
+// ends; nil when the domain has none.
+func lockSenderDomain(ctx context.Context, tx sqlTx, name string) (*domain.SenderDomain, error) {
+	record, err := scanSenderDomain(tx.QueryRowContext(ctx,
+		`SELECT `+senderDomainColumns+` FROM sender_domains WHERE domain = $1 FOR UPDATE`, name))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender domain for update: %w", err)
+	}
+	return record, nil
+}
+
+// patchedColumns lists the columns the request names, with what it writes into each: the
+// request's own fields and no others. Column names are fixed here, never taken from a caller.
+func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, values []interface{}) {
+	set := func(column string, value interface{}) {
+		columns = append(columns, column)
+		values = append(values, value)
+	}
+	if req.DailyCap != nil {
+		set("daily_cap", *req.DailyCap)
+	}
+	if req.WarmupDay != nil {
+		set("warmup_day", *req.WarmupDay)
+	}
+	if req.WarmupStatus != nil {
+		set("warmup_status", *req.WarmupStatus)
+	}
+	if req.WarmupGatesEnabled != nil {
+		set("warmup_gates_enabled", *req.WarmupGatesEnabled)
+	}
+	if req.WarmupHold != nil {
+		set("warmup_hold", *req.WarmupHold)
+	}
+	if req.WarmupStartDate != nil {
+		set("warmup_start_date", *req.WarmupStartDate)
+	}
+	if req.LastReason != nil {
+		set("last_reason", strings.TrimSpace(*req.LastReason))
+	}
+	if req.BlocklistStatus != nil {
+		set("blocklist_status", *req.BlocklistStatus)
+	}
+	if req.BlocklistSince != nil {
+		set("blocklist_since", *req.BlocklistSince)
+	}
+	if req.BlocklistCheckedAt != nil {
+		set("blocklist_checked_at", *req.BlocklistCheckedAt)
+	}
+	if len(req.VendorInfo) > 0 {
+		set("vendor_info", []byte(req.VendorInfo))
+	}
+	return columns, values
+}
+
+// Patch writes the fields the request names of one domain's record, and only those, in one
+// transaction that holds the row's lock from the read of what is there to the commit. Writers
+// of different fields (the warm-up controller's cap and day, the domain check's verdict, a
+// person's hold) therefore each land on top of the other's, which a read, a merge in the
+// application and a write of the whole row did not give them: the second writer put back the
+// first's old values of the fields it never named. A domain with no record is created at the
+// seed cap in the same transaction; a request the record refuses (its warm-up target) rolls
+// that back, so a refusal leaves nothing behind. It answers the record as it was before the
+// write (nil when there was none) and as it is committed.
+func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, req *domain.UpdateSenderDomainRequest, now time.Time, updatedBy string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to begin the sender domain update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	name := domain.NormalizeSenderDomain(req.Domain)
+	before, err := lockSenderDomain(ctx, tx, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if before == nil {
+		// Created here, at the seed cap, and held by this transaction until it ends. When
+		// another transaction created the row between the read and this insert, the insert does
+		// nothing and the row it made is the one to lock and read.
+		created, err := tx.ExecContext(ctx,
+			`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by)
+				VALUES ($1, $2, $3, $4)
+				ON CONFLICT (domain) DO NOTHING`,
+			name, domain.SenderDomainSeedDailyCap, now, updatedBy)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to create the sender domain: %w", err)
+		}
+		if n, err := created.RowsAffected(); err == nil && n == 0 {
+			if before, err = lockSenderDomain(ctx, tx, name); err != nil {
+				return nil, nil, err
+			}
+			if before == nil {
+				return nil, nil, fmt.Errorf("the sender domain %s vanished while it was being updated", name)
+			}
+		}
+	}
+
+	// What the request would make of the record under the lock, checked before it is written.
+	candidate := req.AppliedTo(before, now, updatedBy)
+	if err := req.CheckWarmupTarget(&candidate); err != nil {
+		return nil, nil, err
+	}
+
+	columns, values := patchedColumns(req)
+	args := []interface{}{name}
+	assignments := make([]string, 0, len(columns)+2)
+	for i, column := range columns {
+		args = append(args, values[i])
+		assignments = append(assignments, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+	args = append(args, now, updatedBy)
+	assignments = append(assignments,
+		fmt.Sprintf("updated_at = $%d", len(args)-1), fmt.Sprintf("updated_by = $%d", len(args)))
+
+	after, err := scanSenderDomain(tx.QueryRowContext(ctx,
+		`UPDATE sender_domains SET `+strings.Join(assignments, ", ")+
+			` WHERE domain = $1 RETURNING `+senderDomainColumns, args...))
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to update the sender domain: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, fmt.Errorf("failed to commit the sender domain update: %w", err)
+	}
+	return before, after, nil
+}
+
+// DailyCaps returns the cap of every domain that has a record.
+func (r *SenderDomainRepository) DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, `SELECT domain, daily_cap FROM sender_domains`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender domain caps: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	caps := make(map[string]int)
+	for rows.Next() {
+		var name string
+		var cap int
+		if err := rows.Scan(&name, &cap); err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain cap: %w", err)
+		}
+		// Keyed the way the worker reads a row's From domain, whoever wrote the row's key.
+		caps[domain.NormalizeSenderDomain(name)] = cap
+	}
+	return caps, rows.Err()
+}
+
+// senderDomainOfSQL is the SQL twin of domain.SenderDomainOfEmail: the lower-cased mail domain
+// of an address expression, read after the LAST "@" (a quoted local part may hold others), with
+// the ASCII whitespace trimmed, and "" for an address with none. Every place that reads the
+// domain out of a stored From address uses it — the queue fetch that leaves a spent domain's
+// rows out, the page's counts, the restart's seed of the day — so that they all agree with the
+// worker that counts a send under domain.SenderDomainOfEmail. The two are pinned together by a
+// test against PostgreSQL over addresses that tell the readings apart.
+func senderDomainOfSQL(address string) string {
+	return `COALESCE(lower(substring(btrim(` + address + `, E' \t\r\n\v\f') from '@([^@]*)$')), '')`
+}
+
+// senderDomainDeferralPattern is what a failed send's status_info says when the receiving
+// server deferred it: a 4xx reply code opening a line ("451 4.7.1 try again later") or a 4.x.x
+// enhanced status code, never a number inside a longer one or an IPv4 address. It is written
+// with [0-9] and no backslash, which a Go raw string and a PostgreSQL string literal would read
+// each their own way.
+const senderDomainDeferralPattern = `(^|[^0-9.])(4[0-9]{2}([ -]|$)|4[.][0-9]{1,3}[.][0-9]{1,3}([^0-9.]|$))`
+
+// StatsSince returns each domain's sends from the given moment on. A message belongs to
+// the domain of the From address its channel options carry, which every queued send
+// records; a deferral is a send that failed on a 4xx answer and never bounced — the same
+// reading the warm-up controller makes of Postal and SMTP mail. The sent_at index carries
+// the range.
+func (r *SenderDomainRepository) StatsSince(ctx context.Context, workspaceID string, since time.Time) (map[string]domain.SenderDomainStats, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain,
+			COUNT(*) AS sent,
+			COUNT(*) FILTER (WHERE delivered_at IS NOT NULL) AS delivered,
+			COUNT(*) FILTER (WHERE failed_at IS NOT NULL AND bounced_at IS NULL
+				AND coalesce(status_info, '') ~ '`+senderDomainDeferralPattern+`') AS deferred,
+			COUNT(*) FILTER (WHERE bounced_at IS NOT NULL) AS bounced
+		FROM message_history
+		WHERE sent_at >= $1
+			AND channel = 'email'
+			AND channel_options->>'from_address' IS NOT NULL
+		GROUP BY sender_domain
+	`, since)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender domain stats: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	stats := make(map[string]domain.SenderDomainStats)
+	for rows.Next() {
+		var name string
+		var one domain.SenderDomainStats
+		if err := rows.Scan(&name, &one.Sent, &one.Delivered, &one.Deferred, &one.Bounced); err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain's stats: %w", err)
+		}
+		stats[name] = one
+	}
+	return stats, rows.Err()
+}
+
+// PoolUsers returns every broadcast not yet finished and every automation not deleted that has
+// a sender pool, with the ids of the senders in it. Both are one pass over a table that holds
+// a workspace's few hundred broadcasts and automations, each row read for the pools its JSON
+// carries; a row with none yields nothing.
+func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID string) ([]domain.SenderPoolUser, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT 'broadcast' AS kind, b.id, b.name, pool_sender ->> 'sender_id' AS sender_id
+		FROM broadcasts b
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(b.test_settings -> 'variations') = 'array'
+				THEN b.test_settings -> 'variations' ELSE '[]'::jsonb END) AS v
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(v -> 'sender_pool' -> 'senders') = 'array'
+				THEN v -> 'sender_pool' -> 'senders' ELSE '[]'::jsonb END) AS pool_sender
+		WHERE b.status NOT IN ('processed', 'cancelled', 'failed')
+		UNION ALL
+		SELECT 'automation' AS kind, a.id, a.name, pool_sender ->> 'sender_id' AS sender_id
+		FROM automations a
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(a.nodes) = 'array' THEN a.nodes ELSE '[]'::jsonb END) AS n
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(n -> 'config' -> 'sender_pool' -> 'senders') = 'array'
+				THEN n -> 'config' -> 'sender_pool' -> 'senders' ELSE '[]'::jsonb END) AS pool_sender
+		WHERE a.deleted_at IS NULL AND n ->> 'type' = 'email'
+		ORDER BY 1, 3, 2
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender pools: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var users []domain.SenderPoolUser
+	for rows.Next() {
+		var kind, id, name string
+		var senderID sql.NullString
+		if err := rows.Scan(&kind, &id, &name, &senderID); err != nil {
+			return nil, fmt.Errorf("failed to read a sender pool: %w", err)
+		}
+		if !senderID.Valid || senderID.String == "" {
+			continue
+		}
+		if n := len(users); n > 0 && users[n-1].Kind == kind && users[n-1].ID == id {
+			users[n-1].SenderIDs = append(users[n-1].SenderIDs, senderID.String)
+			continue
+		}
+		users = append(users, domain.SenderPoolUser{Kind: kind, ID: id, Name: name, SenderIDs: []string{senderID.String}})
+	}
+	return users, rows.Err()
+}
+
+// SendTimesSince returns, for each of the domains given, when its messages were sent from the
+// given moment on, oldest first: what the destination throttle starts a domain's day from after
+// a restart, because it keeps its places in memory and a day is longer than a process lives.
+//
+// What it counts, and where that differs from what the throttle charged. The throttle holds one
+// place for every time a queue row was handed to the provider, at that moment. message_history
+// holds one row for each message, dated by its first attempt (the row's sent_at is never moved
+// by a retry). This reads the messages of the queue (a broadcast's or an automation's, as the
+// throttle only ever sees those; a transactional or any other direct send is not a place it
+// held), one place for each, by the domain of the From address its channel options carry (the
+// same reading the worker makes: senderDomainOfSQL). The two agree for a message sent at its
+// first attempt, which is nearly all of them. They differ in three ways, none of which the
+// existing data can settle, a per-attempt ledger being what it would take:
+//   - a message attempted more than once (a provider failure that was retried, an attempt the
+//     provider refused for its pace and gave back) held one place a try in the throttle and
+//     holds one here, dated by the first try: after a restart a domain can send as many more
+//     than its cap as the day's extra tries were, and a retried message's place frees up a
+//     little early;
+//   - a row the worker settled without handing it to the provider (skipped at send time, its
+//     sender refused) has a history row and held no place: the seed holds one the throttle did
+//     not, which can only make the domain send less after a restart, never more;
+//   - a send cut by a shutdown, or a pace refusal on a row with no history yet, held a place and
+//     has no row, like the extra tries.
+//
+// The bound, then: after a restart a domain can send over its cap by the number of extra tries
+// (and uncounted refusals) it made in the last 24 hours, which for a domain with no retry that
+// day is none; and it can send under its cap by the number of rows the worker settled unsent,
+// which is the safe side. The throttle itself, once running, counts every try exactly.
+// The sent_at index carries the range, and only the rows of the named domains come back, at most
+// what their caps let through in a day.
+func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error) {
+	times := make(map[string][]time.Time, len(domains))
+	if len(domains) == 0 {
+		return times, nil
+	}
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	lowered := make([]string, len(domains))
+	for i, name := range domains {
+		lowered[i] = domain.NormalizeSenderDomain(name)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, sent_at
+		FROM message_history
+		WHERE sent_at >= $1
+			AND channel = 'email'
+			AND (broadcast_id IS NOT NULL OR automation_id IS NOT NULL)
+			AND `+senderDomainOfSQL("channel_options->>'from_address'")+` = ANY($2)
+		ORDER BY sent_at
+	`, since, pq.Array(lowered))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender domain sends: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var name string
+		var sentAt time.Time
+		if err := rows.Scan(&name, &sentAt); err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain send: %w", err)
+		}
+		times[name] = append(times[name], sentAt)
+	}
+	return times, rows.Err()
+}

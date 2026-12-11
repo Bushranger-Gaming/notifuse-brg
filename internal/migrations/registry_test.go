@@ -2,6 +2,12 @@ package migrations
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Notifuse/notifuse/config"
@@ -107,7 +113,9 @@ func TestMigrationRegistryImpl_GetMigration(t *testing.T) {
 	assert.Nil(t, result)
 }
 
-func TestMigrationRegistryImpl_RegisterOverwrite(t *testing.T) {
+// A version registered twice is refused: the registry is a map, so accepting it would keep only
+// the last migration to register and the first would silently never run.
+func TestMigrationRegistryImpl_RegisterRefusesADuplicateVersion(t *testing.T) {
 	registry := &MigrationRegistryImpl{
 		migrations: make(map[float64]MajorMigrationInterface),
 	}
@@ -116,15 +124,16 @@ func TestMigrationRegistryImpl_RegisterOverwrite(t *testing.T) {
 	migration2 := &mockMigration{version: 3.0, hasSystemUpdate: false}
 
 	registry.Register(migration1)
-	registry.Register(migration2)
+	assert.PanicsWithValue(t,
+		"migrations: version 3 is registered twice (*migrations.mockMigration and *migrations.mockMigration): take the next free version number",
+		func() { registry.Register(migration2) })
 
-	// Should overwrite the first migration
+	// The first registration is untouched.
 	assert.Len(t, registry.migrations, 1)
-
 	result, exists := registry.GetMigration(3.0)
 	assert.True(t, exists)
-	assert.Equal(t, migration2, result)
-	assert.False(t, result.HasSystemUpdate())
+	assert.Equal(t, migration1, result)
+	assert.True(t, result.HasSystemUpdate())
 }
 
 func TestDefaultRegistry_Register(t *testing.T) {
@@ -244,4 +253,46 @@ func TestMigrationRegistryImpl_ConcurrentAccess(t *testing.T) {
 	migrations := registry.GetMigrations()
 	assert.Len(t, migrations, 1)
 	assert.Equal(t, 1.0, migrations[0].GetMajorVersion())
+}
+
+// The registry is a map keyed by version, so a second migration claiming a version already
+// taken silently replaces the first: its schema change never runs and nothing fails. This reads the
+// sources, where both claims are still visible: every migration file registers one VnMigration,
+// the registered type of each version is named for that version, and the registry holds as many
+// of them as the sources register.
+func TestMigrationSources_NoTwoMigrationsClaimOneVersion(t *testing.T) {
+	files, err := filepath.Glob("v*.go")
+	require.NoError(t, err)
+
+	registerCall := regexp.MustCompile(`Register\(&(V\d+Migration)\{\}\)`)
+	registered := map[string]string{} // type name -> file
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		source, err := os.ReadFile(file)
+		require.NoError(t, err)
+		for _, match := range registerCall.FindAllStringSubmatch(string(source), -1) {
+			if other, dup := registered[match[1]]; dup {
+				t.Errorf("%s is registered by both %s and %s", match[1], other, file)
+			}
+			registered[match[1]] = file
+		}
+	}
+	require.NotEmpty(t, registered, "the sources register migrations")
+
+	named := regexp.MustCompile(`^V(\d+)Migration$`)
+	inRegistry := 0
+	for _, migration := range GetRegisteredMigrations() {
+		name := reflect.TypeOf(migration).Elem().Name()
+		match := named.FindStringSubmatch(name)
+		if match == nil {
+			continue // a test double
+		}
+		inRegistry++
+		assert.Equal(t, match[1], strconv.Itoa(int(migration.GetMajorVersion())),
+			"%s answers for the version its name says: two types claiming one version replace each other in the registry", name)
+	}
+	assert.Equal(t, len(registered), inRegistry,
+		"every migration the sources register is in the registry: a version claimed twice leaves one out")
 }

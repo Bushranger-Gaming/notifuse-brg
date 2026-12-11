@@ -43,6 +43,20 @@ const (
 	EmailQueuePriorityMarketing = 5
 )
 
+// The base numbers of the recency priority bands. A step with a recency setting
+// queues its emails at its band's base plus one step per tier below the freshest, so
+// the high band runs 1..4 and the normal one 5..8 at the three tiers allowed: the
+// worst high row still stands before the best normal one, as 3 stands before 5 today.
+const (
+	// RecencyPriorityHighBase is the freshest band of a high step with a recency
+	// setting; the bands below it run 2, 3, 4.
+	RecencyPriorityHighBase = 1
+
+	// RecencyPriorityNormalBase is the freshest band of a normal step with a recency
+	// setting; the bands below it run 6, 7, 8.
+	RecencyPriorityNormalBase = 5
+)
+
 // EmailQueueEntry represents a single email in the queue
 type EmailQueueEntry struct {
 	ID            string               `json:"id"`
@@ -237,6 +251,13 @@ type EmailQueueRepository interface {
 	// keeps a full group from filling the batch ahead of the others.
 	FetchPendingForIntegrationExcludingGroups(ctx context.Context, workspaceID string, integrationID string, limit int, excluded []DestinationGroup) ([]*EmailQueueEntry, error)
 
+	// FetchPendingForIntegrationExcludingSenderDomains is FetchPendingForIntegrationExcludingGroups
+	// that also leaves out the rows whose From address is on one of the sender domains
+	// given, the domains that have spent their daily cap. Without it a spent domain's rows,
+	// first in the queue and never sent, would fill every batch and keep the other
+	// domains' rows from being fetched at all. Rows with no From address are left in.
+	FetchPendingForIntegrationExcludingSenderDomains(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string) ([]*EmailQueueEntry, error)
+
 	// FetchPendingOrphans returns up to limit due rows whose integration is not in
 	// integrationIDs, so that rows of a deleted integration still reach a terminal
 	// state. An empty list matches every due row.
@@ -266,6 +287,11 @@ type EmailQueueRepository interface {
 	// a row still processing on integrationID is changed, so a row another instance has since
 	// moved or claimed is left alone.
 	ReleaseClaim(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string) error
+
+	// ReleaseClaimUntil is ReleaseClaim for a row that must not be read again at once, because
+	// what stopped it (a database read that failed) will most likely still fail: the row is
+	// pending, its attempt is returned, and it is not due before retryAt.
+	ReleaseClaimUntil(ctx context.Context, workspaceID string, id string, integrationID string, errorMsg string, retryAt time.Time) error
 
 	// RebindToIntegration moves a row the worker has claimed to the integration that owns
 	// its From, and leaves it pending for that integration's lane: the integration, the

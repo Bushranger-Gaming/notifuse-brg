@@ -23,6 +23,7 @@ import { List, Workspace } from '../../services/api/types'
 import { Segment } from '../../services/api/segment'
 import dayjs from '../../lib/dayjs'
 import { TrackingConsentEditor } from './TrackingConsent'
+import { EmailCheckPanel } from './EmailCheck'
 import { InlineEditableField } from './InlineEditableField'
 import { getFieldType } from './fieldTypes'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -125,6 +126,9 @@ export function ContactDetailsDrawer({
   const queryClient = useQueryClient()
   const [statusModalVisible, setStatusModalVisible] = React.useState(false)
   const [subscribeModalVisible, setSubscribeModalVisible] = React.useState(false)
+  // A contact has more than twenty fields and most are empty. They stay out of the way, so the
+  // few that hold something are what the eye lands on, until asked for.
+  const [showEmptyFields, setShowEmptyFields] = React.useState(false)
   const [selectedList, setSelectedList] = React.useState<ContactListWithName | null>(null)
   const [statusForm] = Form.useForm()
   const [subscribeForm] = Form.useForm()
@@ -291,7 +295,14 @@ export function ContactDetailsDrawer({
   // Mutation for adding contact to a list
   const addToListMutation = useMutation({
     mutationFn: (params: SubscribeToListsRequest) => listsApi.subscribe(params),
-    onSuccess: () => {
+    onSuccess: (response) => {
+      // The address check can refuse the address with a 200: say so, instead of a success
+      const refusal = response.rejected?.[0]
+      if (refusal) {
+        messageApi.warning(refusal.reason)
+        setSubscribeModalVisible(false)
+        return
+      }
       messageApi.success(t`Contact added to list successfully`)
       queryClient.invalidateQueries({ queryKey: ['contact_details', workspace.id, contactEmail] })
       queryClient.invalidateQueries({ queryKey: ['contacts', workspace.id] })
@@ -350,7 +361,9 @@ export function ContactDetailsDrawer({
 
     const response = await contactsApi.upsert({
       workspace_id: workspace.id,
-      contact: contactData
+      contact: contactData,
+      // The contact exists: the address check marks it and never refuses an edit of another field
+      email_check: 'mark_only'
     })
 
     if (response.action === 'error') {
@@ -721,6 +734,11 @@ export function ContactDetailsDrawer({
     }
   ]
 
+  const isUnsetValue = (value: unknown) => value === null || value === undefined || value === ''
+  const emptyFieldCount =
+    editableFields.filter((field) => isUnsetValue(field.value)).length +
+    jsonFields.filter((field) => isUnsetValue(field.value)).length
+
   // Prepare contact lists with enhanced information
   const contactListsWithNames = contact?.contact_lists.map((list) => ({
     ...list,
@@ -864,6 +882,16 @@ export function ContactDetailsDrawer({
                 onSave={handleFieldsUpdate}
               />
 
+              <EmailCheckPanel
+                workspaceId={workspace.id}
+                contact={contact}
+                disabled={isLoadingContact}
+                onLifted={() => {
+                  refetchContact()
+                  refetchTimeline()
+                }}
+              />
+
               {/* Set custom fields */}
               {editableFields
                 .filter((field) => field.key.startsWith('custom_') && field.value !== null && field.value !== undefined && field.value !== '')
@@ -902,6 +930,33 @@ export function ContactDetailsDrawer({
                 />
               ))}
 
+              {/* Read-only fields */}
+              {readOnlyFields.map((field) => (
+                <div
+                  key={field.key}
+                  className="py-2 px-4 grid grid-cols-2 text-xs gap-1 border-b border-dashed border-gray-300"
+                >
+                  <span className="text-gray-500">{field.label}</span>
+                  <span className="text-primary">{field.value || '—'}</span>
+                </div>
+              ))}
+
+              {emptyFieldCount > 0 && (
+                <div className="px-4 py-2">
+                  <Button
+                    type="link"
+                    size="small"
+                    className="!px-0"
+                    data-testid="toggle-empty-fields"
+                    onClick={() => setShowEmptyFields((shown) => !shown)}
+                  >
+                    {showEmptyFields ? t`Hide empty fields` : t`Show empty fields`}
+                  </Button>
+                </div>
+              )}
+
+              {showEmptyFields && (
+                <>
               {/* Labeled but unset custom fields (priority display) */}
               {editableFields
                 .filter((field) =>
@@ -945,17 +1000,6 @@ export function ContactDetailsDrawer({
                   onSave={handleFieldUpdate}
                   isLoading={isLoadingContact}
                 />
-              ))}
-
-              {/* Read-only fields */}
-              {readOnlyFields.map((field) => (
-                <div
-                  key={field.key}
-                  className="py-2 px-4 grid grid-cols-2 text-xs gap-1 border-b border-dashed border-gray-300"
-                >
-                  <span className="font-semibold text-slate-600">{field.label}</span>
-                  <span className="text-gray-500">{field.value || '—'}</span>
-                </div>
               ))}
 
               {/* Unset standard fields */}
@@ -1102,6 +1146,8 @@ export function ContactDetailsDrawer({
                   />
                 )
               })()}
+                </>
+              )}
             </div>
           </div>
 

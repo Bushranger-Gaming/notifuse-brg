@@ -2547,9 +2547,9 @@ func TestEmailNodeConfig_Priority(t *testing.T) {
 	})
 
 	t.Run("high queues with the high priority, anything else as marketing", func(t *testing.T) {
-		assert.Equal(t, EmailQueuePriorityHigh, EmailNodeConfig{Priority: "high"}.QueuePriority())
-		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{Priority: "normal"}.QueuePriority())
-		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{}.QueuePriority())
+		assert.Equal(t, EmailQueuePriorityHigh, EmailNodeConfig{Priority: "high"}.QueuePriority(nil))
+		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{Priority: "normal"}.QueuePriority(nil))
+		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{}.QueuePriority(nil))
 	})
 }
 

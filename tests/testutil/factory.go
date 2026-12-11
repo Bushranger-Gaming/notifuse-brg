@@ -937,6 +937,14 @@ func WithContactCustomString1(value string) ContactOption {
 	}
 }
 
+// WithContactCustomDatetime3 sets the contact's third custom datetime, the field a
+// recency priority test reads the contact's last activity from.
+func WithContactCustomDatetime3(value time.Time) ContactOption {
+	return func(c *domain.Contact) {
+		c.CustomDatetime3 = &domain.NullableTime{Time: value, IsNull: false}
+	}
+}
+
 // List options
 func WithListName(name string) ListOption {
 	return func(l *domain.List) {

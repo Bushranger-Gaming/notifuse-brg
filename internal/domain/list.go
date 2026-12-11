@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -417,6 +418,18 @@ type SubscribeToListsRequest struct {
 	WorkspaceID string   `json:"workspace_id"`
 	Contact     Contact  `json:"contact"`
 	ListIDs     []string `json:"list_ids"`
+	// EmailCheck is "mark_only" for a caller whose contact must never be refused: an invalid
+	// address is stored marked invalid and subscribed to nothing. Empty rejects it.
+	EmailCheck string `json:"email_check,omitempty"`
+}
+
+// SubscribeToListsResult is what lists.subscribe reports: the membership each requested list
+// ended up in, and the address check's refusal when it stopped the subscription.
+type SubscribeToListsResult struct {
+	ContactLists []*ContactList `json:"contact_lists"`
+	// Rejected holds one row (row 1) when the address check refused the address: nothing was
+	// written, and the request still answers 200.
+	Rejected []RejectedContact `json:"rejected"`
 }
 
 func (r *SubscribeToListsRequest) Validate() (err error) {
@@ -424,7 +437,10 @@ func (r *SubscribeToListsRequest) Validate() (err error) {
 		return fmt.Errorf("workspace_id is required")
 	}
 
-	if err := r.Contact.Validate(); err != nil {
+	// An address that is not an address passes here: the address check answers for it (reason
+	// `syntax`), and the service refuses it itself when no check is wired. Any other fault of the
+	// contact is still a malformed request.
+	if err := r.Contact.Validate(); err != nil && !errors.Is(err, ErrInvalidEmailFormat) {
 		return fmt.Errorf("invalid contact: %w", err)
 	}
 

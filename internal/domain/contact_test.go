@@ -1522,7 +1522,6 @@ func TestBatchImportContactsRequest_Validate(t *testing.T) {
 
 func TestUpsertContactRequest_Validate(t *testing.T) {
 	validContact := `{"email":"test@example.com"}`
-	invalidContact := `{"email":"invalid-email"}`
 
 	tests := []struct {
 		name    string
@@ -1545,10 +1544,18 @@ func TestUpsertContactRequest_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "invalid contact data",
+			name: "a contact with no email is a malformed request",
 			request: UpsertContactRequest{
 				WorkspaceID: "workspace123",
-				Contact:     json.RawMessage(invalidContact),
+				Contact:     json.RawMessage(`{"first_name":"Sam"}`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "a contact with a bad date is a malformed request",
+			request: UpsertContactRequest{
+				WorkspaceID: "workspace123",
+				Contact:     json.RawMessage(`{"email":"test@example.com","created_at":"yesterday"}`),
 			},
 			wantErr: true,
 		},
@@ -1569,6 +1576,41 @@ func TestUpsertContactRequest_Validate(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An address that is not an address is not a malformed request: the address check names it
+// (reason `syntax`) in a 200, as it does for an import row. The request carries the raw
+// normalised address, and nothing else, to the service.
+func TestUpsertContactRequest_Validate_AMalformedAddressReachesTheCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name, contact, want string
+	}{
+		{"not an address", `{"email":"not an address","first_name":"Sam"}`, "not an address"},
+		{"no domain", `{"email":"sam@"}`, "sam@"},
+		{"normalised like an import row", `{"email":"  Sam@@Example.COM "}`, "sam@@example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := UpsertContactRequest{WorkspaceID: "workspace123", Contact: json.RawMessage(tc.contact)}
+
+			contact, workspaceID, err := req.Validate()
+
+			require.NoError(t, err)
+			assert.Equal(t, "workspace123", workspaceID)
+			require.NotNil(t, contact)
+			assert.Equal(t, tc.want, contact.Email)
+			assert.Nil(t, contact.FirstName, "nothing but the address is carried: the service refuses to store it")
+			assert.ErrorIs(t, contact.Validate(), ErrInvalidEmailFormat, "and the contact still cannot be stored unchecked")
+		})
+	}
+
+	t.Run("an empty address is still a malformed request", func(t *testing.T) {
+		req := UpsertContactRequest{WorkspaceID: "workspace123", Contact: json.RawMessage(`{"email":"  "}`)}
+
+		contact, _, err := req.Validate()
+
+		require.Error(t, err)
+		assert.Nil(t, contact)
+	})
 }
 
 func TestErrContactNotFound_Error(t *testing.T) {

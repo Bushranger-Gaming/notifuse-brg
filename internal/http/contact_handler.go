@@ -246,7 +246,13 @@ func (h *ContactHandler) handleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := h.service.BatchImportContacts(r.Context(), workspaceID, contacts, req.SubscribeToLists)
+	mode, err := domain.ParseEmailCheckMode(req.EmailCheck)
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	result := h.service.BatchImportContacts(r.Context(), workspaceID, contacts, req.SubscribeToLists, emailCheckModeArg(mode)...)
 	if result.Error != "" {
 		h.logger.WithField("error", result.Error).Error("Failed to import contacts")
 		// The import reports its refusal through the response rather than an error
@@ -285,6 +291,7 @@ func (h *ContactHandler) handleUpsert(w http.ResponseWriter, r *http.Request) {
 	var requestData struct {
 		WorkspaceID string          `json:"workspace_id"`
 		Contact     json.RawMessage `json:"contact"`
+		EmailCheck  string          `json:"email_check"`
 	}
 	if err := json.Unmarshal(body, &requestData); err != nil {
 		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
@@ -295,6 +302,7 @@ func (h *ContactHandler) handleUpsert(w http.ResponseWriter, r *http.Request) {
 	req := domain.UpsertContactRequest{
 		WorkspaceID: requestData.WorkspaceID,
 		Contact:     requestData.Contact,
+		EmailCheck:  requestData.EmailCheck,
 	}
 
 	contact, workspaceID, err := req.Validate()
@@ -303,7 +311,14 @@ func (h *ContactHandler) handleUpsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := h.service.UpsertContact(r.Context(), workspaceID, contact)
+	mode, err := domain.ParseEmailCheckMode(req.EmailCheck)
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// A refused address is a 200 with action "rejected": the answer, not a failure of the call.
+	result := h.service.UpsertContactChecked(r.Context(), workspaceID, contact, emailCheckModeArg(mode)...)
 	if result.Action == domain.UpsertContactOperationError {
 		h.logger.WithField("error", result.Error).Error("Failed to upsert contact")
 		// Same as the import route: the operation struct is the only channel the
@@ -316,4 +331,13 @@ func (h *ContactHandler) handleUpsert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, result)
+}
+
+// emailCheckModeArg is the optional mode argument of the contact service: none for the default,
+// so a call without email_check is the call it always was.
+func emailCheckModeArg(mode domain.EmailCheckMode) []domain.EmailCheckMode {
+	if mode == domain.EmailCheckEnforce {
+		return nil
+	}
+	return []domain.EmailCheckMode{mode}
 }

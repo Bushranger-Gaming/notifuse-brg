@@ -579,6 +579,20 @@ func TestInitializeWorkspaceDatabase_SenderPoolCursorsTable(t *testing.T) {
 	assert.Contains(t, cursors, "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
 }
 
+func TestInitializeWorkspaceDatabase_SenderDomains(t *testing.T) {
+	domains := recordWorkspaceSchema(t).statementContaining(t, "CREATE TABLE IF NOT EXISTS sender_domains")
+
+	// The v52 migration creates the same table in existing workspaces, so a fresh install
+	// and an upgraded one cannot diverge. Every field the warm-up and blocklist writers
+	// own is NULL until they write it; the cap has no default because a row always names
+	// one (the migration seeds 480, the API writes what it is given).
+	assert.Contains(t, domains, "domain TEXT PRIMARY KEY")
+	assert.Contains(t, domains, "daily_cap INTEGER NOT NULL")
+	assert.Contains(t, domains, "warmup_status TEXT")
+	assert.Contains(t, domains, "vendor_info JSONB")
+	assert.NotContains(t, domains, "VARCHAR")
+}
+
 func TestInitializeWorkspaceDatabase_WebhookDeliveryClaimSchema(t *testing.T) {
 	rec := recordWorkspaceSchema(t)
 	deliveries := rec.statementContaining(t, "CREATE TABLE IF NOT EXISTS webhook_deliveries")
@@ -655,4 +669,31 @@ func TestInitializeWorkspaceDatabaseContext(t *testing.T) {
 		assert.ErrorContains(t, err, "failed to prepare workspace schema transaction: permission denied")
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+// A fresh workspace gets the address check schema the v51 migration installs on upgraded ones,
+// byte for byte and once, after the tables it alters and indexes (contacts, email_queue), so both
+// populations serve the import check, the send-path lookup and the flow delay's queue lookup the
+// same way (TestV51Migration_RunsTheSharedDefinitions pins the migration side).
+func TestInitializeWorkspaceDatabase_EmailCheckSchema(t *testing.T) {
+	rec := recordWorkspaceSchema(t)
+
+	contacts := rec.indexOfStatementContaining(t, "CREATE TABLE IF NOT EXISTS contacts")
+	emailQueue := rec.indexOfStatementContaining(t, "CREATE TABLE IF NOT EXISTS email_queue")
+	for _, want := range schema.EmailCheckTableDefinitions() {
+		count := 0
+		at := -1
+		for i, stmt := range rec.issued {
+			if stmt == want {
+				count++
+				at = i
+			}
+		}
+		assert.Equal(t, 1, count, "issued once, from the shared definitions: %s", want)
+		assert.Greater(t, at, contacts, "after contacts: %s", want)
+		assert.Greater(t, at, emailQueue, "after email_queue: %s", want)
+	}
+	assert.Contains(t,
+		rec.statementContaining(t, "idx_email_queue_automation_contact"),
+		"ON email_queue (source_id, contact_email) WHERE source_type = 'automation'")
 }

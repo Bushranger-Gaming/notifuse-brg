@@ -29,14 +29,18 @@ import (
 // handler renders are supplied per test through subscribeResults.
 type listServiceStub struct {
 	*mocks.MockListService
-	results []*domain.ContactList
+	results  []*domain.ContactList
+	rejected []domain.RejectedContact
+	// modes records the address check mode the handler asked for, per call.
+	modes [][]domain.EmailCheckMode
 }
 
-func (s *listServiceStub) SubscribeToListsWithResults(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool) ([]*domain.ContactList, error) {
+func (s *listServiceStub) SubscribeToListsChecked(ctx context.Context, payload *domain.SubscribeToListsRequest, hasBearerToken bool, mode ...domain.EmailCheckMode) (*domain.SubscribeToListsResult, error) {
+	s.modes = append(s.modes, mode)
 	if err := s.MockListService.SubscribeToLists(ctx, payload, hasBearerToken); err != nil {
 		return nil, err
 	}
-	return s.results, nil
+	return &domain.SubscribeToListsResult{ContactLists: s.results, Rejected: append([]domain.RejectedContact{}, s.rejected...)}, nil
 }
 
 // subscribeResults points the handler's stub at the memberships lists.subscribe
@@ -1188,7 +1192,7 @@ func TestListHandler_HandleSubscribe_OldClientShape(t *testing.T) {
 		handler.handleSubscribe(rr, httpReq)
 		require.Equal(t, http.StatusOK, rr.Code)
 
-		assert.JSONEq(t, `{"success":true,"contact_lists":[]}`, rr.Body.String())
+		assert.JSONEq(t, `{"success":true,"contact_lists":[],"rejected":[]}`, rr.Body.String())
 	})
 }
 
