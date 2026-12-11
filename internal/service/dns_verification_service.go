@@ -66,8 +66,11 @@ func (s *DNSVerificationService) TrustedEndpointHost(domainURL string) (string, 
 	if err != nil {
 		return "", false
 	}
+	// The host goes through the same normalisation and the same exact-hostname rule as the list
+	// entries: ASCII only (a look-alike such as U+0130 is not folded onto "i"), no IPv4 literal in
+	// any notation, no wildcard. Whatever fails is not a host that can be on the list.
 	host := config.NormalizeHost(parsed.Hostname())
-	if host == "" {
+	if !config.IsExactHostname(host) {
 		return "", false
 	}
 	_, trusted := s.trustedHosts[host]

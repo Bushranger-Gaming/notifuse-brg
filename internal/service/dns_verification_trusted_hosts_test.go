@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -168,6 +169,67 @@ func TestDNSVerificationService_TrustedEndpointHost(t *testing.T) {
 		var nilService *DNSVerificationService
 		_, trusted = nilService.TrustedEndpointHost(trustedTestURL)
 		assert.False(t, trusted)
+	})
+
+	t.Run("a look-alike of the listed host is not the listed host", func(t *testing.T) {
+		dns, _, _ := newTrustedHostsDNSService(t, ctrl, "go.kangapokies2.com")
+
+		// Unicode lower-casing folds U+0130 and U+212A onto the ASCII letters i and k, but a browser
+		// resolves each of these as its own punycode name. Written as escapes: the source says which
+		// character each one is.
+		for name, u := range map[string]string{
+			"dotted capital I (U+0130)":               "https://go.kangapok\u0130es2.com",
+			"dotted capital I, percent-encoded":       "https://go.kangapok%C4%B0es2.com",
+			"Kelvin sign (U+212A)":                    "https://go.\u212aangapokies2.com",
+			"Kelvin sign, percent-encoded":            "https://go.%E2%84%AAangapokies2.com",
+			"Cyrillic a (U+0430)":                     "https://go.k\u0430ngapokies2.com",
+			"Cyrillic o (U+043E)":                     "https://go.kangap\u043ekies2.com",
+			"fullwidth g (U+FF47)":                    "https://\uff47o.kangapokies2.com",
+			"fullwidth capital G (U+FF27)":            "https://\uff27O.kangapokies2.com",
+			"dotless i (U+0131)":                      "https://go.kangapok\u0131es2.com",
+			"dotted capital I with a port and a path": "https://go.kangapok\u0130es2.com:8443/x",
+		} {
+			host, trusted := dns.TrustedEndpointHost(u)
+			assert.False(t, trusted, "%s: %s", name, u)
+			assert.Equal(t, "", host, name)
+		}
+
+		_, trusted := dns.TrustedEndpointHost("https://go.xn--kangapokies2-u4g.com")
+		assert.False(t, trusted, "the punycode name of a look-alike is a different host")
+	})
+
+	t.Run("a look-alike entry on the list trusts nothing, parsed or handed over directly", func(t *testing.T) {
+		dns, _, _ := newTrustedHostsDNSService(t, ctrl, "go.kangapok\u0130es2.com,go.\u212aangapokies2.com")
+		for _, u := range []string{"https://go.kangapokies2.com", "https://go.kangapok\u0130es2.com", "https://go.\u212aangapokies2.com"} {
+			_, trusted := dns.TrustedEndpointHost(u)
+			assert.False(t, trusted, u)
+		}
+
+		direct := NewDNSVerificationService(pkgmocks.NewMockLogger(ctrl), trustedTestAPIEndpoint)
+		direct.SetTrustedHosts([]string{"go.kangapok\u0130es2.com", "go.\u212aangapokies2.com"})
+		for _, u := range []string{"https://go.kangapokies2.com", "https://go.kangapok\u0130es2.com", "https://go.\u212aangapokies2.com"} {
+			_, trusted := direct.TrustedEndpointHost(u)
+			assert.False(t, trusted, "SetTrustedHosts must not fold a look-alike onto ASCII: %s", u)
+		}
+	})
+
+	t.Run("an IPv4 address in any notation a browser accepts is never trusted", func(t *testing.T) {
+		// Each of these reaches the loopback (or a private address) in a browser. None is a hostname,
+		// so none can be listed, and none can be matched.
+		legacy := []string{"127.0.0.1", "127.1", "2130706433", "0x7f000001", "0177.0.0.1", "0x7f.1", "0x7f.0x0.0x0.0x1", "10.1"}
+
+		dns, _, _ := newTrustedHostsDNSService(t, ctrl, strings.Join(legacy, ","))
+		direct := NewDNSVerificationService(pkgmocks.NewMockLogger(ctrl), trustedTestAPIEndpoint)
+		direct.SetTrustedHosts(legacy)
+
+		for _, h := range legacy {
+			for _, u := range []string{"https://" + h, "http://" + h + ":8080/x"} {
+				_, trusted := dns.TrustedEndpointHost(u)
+				assert.False(t, trusted, "listed through the environment: %s", u)
+				_, trusted = direct.TrustedEndpointHost(u)
+				assert.False(t, trusted, "listed through SetTrustedHosts: %s", u)
+			}
+		}
 	})
 
 	t.Run("a new list replaces the old one", func(t *testing.T) {
@@ -336,6 +398,25 @@ func TestWorkspaceService_UpdateWorkspace_CustomEndpointTrustedHosts(t *testing.
 		assert.Contains(t, got.err.Error(), "A record verification failed")
 		assert.Nil(t, got.saved)
 		assert.Positive(t, got.resolver.lookups())
+	})
+
+	t.Run("a look-alike of a listed host is still checked, not skipped", func(t *testing.T) {
+		got := run(t, "go.kangapokies2.com", "https://go.kangapok\u0130es2.com", "")
+
+		require.Error(t, got.err)
+		assert.Contains(t, got.err.Error(), "A record verification failed")
+		assert.Nil(t, got.saved)
+		assert.Positive(t, got.resolver.lookups(), "the DNS check must run for a host that is not the listed one")
+	})
+
+	t.Run("an IPv4 literal is still checked, whatever the list says", func(t *testing.T) {
+		for _, host := range []string{"127.1", "2130706433", "0x7f000001", "0177.0.0.1", "0x7f.1"} {
+			got := run(t, host, "https://"+host, "")
+
+			require.Error(t, got.err, host)
+			assert.Nil(t, got.saved, host)
+			assert.Positive(t, got.resolver.lookups(), "%s must be checked, not trusted", host)
+		}
 	})
 
 	t.Run("a sibling of a listed host is still checked", func(t *testing.T) {
