@@ -1401,6 +1401,10 @@ func (a *App) InitServices() error {
 	// A hard-bounced or complained address is not mailed: one primary-key read of
 	// email_suppressions right before each provider send.
 	a.emailQueueWorker.SetEmailSuppressionRepo(a.emailSuppressionRepo)
+	// A message that failed before and is sent again (a retry, a revived row) is marked as sent
+	// in message_history just before the provider call, dated at that send; a row whose history
+	// cannot be written is put back in the queue instead of holding its integration.
+	a.emailQueueWorker.SetHistoryResender(a.messageHistoryRepo)
 
 	// An open circuit means the provider is refusing everything, so stop the
 	// campaigns riding on it and tell their owners. Without this the breaker only
