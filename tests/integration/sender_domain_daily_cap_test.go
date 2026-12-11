@@ -356,7 +356,8 @@ func TestBroadcastIntegrationHardLimitWinsOverDomainCap(t *testing.T) {
 
 // The throttle keeps its history in memory, and the app has just started: the sends the domain
 // made earlier today are in message_history, not in the throttle. The cap counts them, or every
-// restart would give every domain a second day.
+// restart would give every domain a second day. It counts the queue's sends, which are the places
+// the throttle held: a transactional send from the same domain is a history row and was never one.
 func TestBroadcastSenderDomainCapCountsSendsMadeBeforeTheProcessBegan(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
@@ -391,16 +392,30 @@ func TestBroadcastSenderDomainCapCountsSendsMadeBeforeTheProcessBegan(t *testing
 	require.NoError(t, client.Login(user.Email, "password"))
 	client.SetWorkspaceID(workspace.ID)
 
-	// Two sends from the domain an hour ago, one from another domain, and one from this
-	// domain two days ago: only the first two are in the day.
+	// Two queue sends from the domain an hour and three hours ago; and what is not a place the
+	// throttle held: one from another domain, one from this domain two days ago, and a
+	// transactional send from this domain (never through the queue, never charged) two hours
+	// ago. Only the first two are in the day.
+	earlier := "earlier-broadcast"
+	transactional := "welcome-notification"
 	for _, sent := range []struct {
-		from string
-		age  time.Duration
-	}{{from, time.Hour}, {from, 3 * time.Hour}, {"news@other-" + tag + ".example.org", time.Hour}, {from, 48 * time.Hour}} {
+		from          string
+		age           time.Duration
+		broadcast     *string
+		transactional *string
+	}{
+		{from: from, age: time.Hour, broadcast: &earlier},
+		{from: from, age: 3 * time.Hour, broadcast: &earlier},
+		{from: "news@other-" + tag + ".example.org", age: time.Hour, broadcast: &earlier},
+		{from: from, age: 48 * time.Hour, broadcast: &earlier},
+		{from: from, age: 2 * time.Hour, transactional: &transactional},
+	} {
 		_, err := factory.CreateMessageHistory(workspace.ID, func(m *domain.MessageHistory) {
 			m.TemplateID = "tpl-" + uuid.New().String()[:8] // the column holds 32 characters, a UUID has 36
 			m.ChannelOptions = &domain.ChannelOptions{FromAddress: sent.from}
 			m.SentAt = time.Now().UTC().Add(-sent.age)
+			m.BroadcastID = sent.broadcast
+			m.TransactionalNotificationID = sent.transactional
 		})
 		require.NoError(t, err)
 	}

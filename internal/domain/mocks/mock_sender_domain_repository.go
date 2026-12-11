@@ -81,6 +81,22 @@ func (mr *MockSenderDomainRepositoryMockRecorder) List(arg0, arg1 interface{}) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockSenderDomainRepository)(nil).List), arg0, arg1)
 }
 
+// Patch mocks base method.
+func (m *MockSenderDomainRepository) Patch(arg0 context.Context, arg1 string, arg2 *domain.UpdateSenderDomainRequest, arg3 time.Time, arg4 string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Patch", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(*domain.SenderDomain)
+	ret1, _ := ret[1].(*domain.SenderDomain)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// Patch indicates an expected call of Patch.
+func (mr *MockSenderDomainRepositoryMockRecorder) Patch(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Patch", reflect.TypeOf((*MockSenderDomainRepository)(nil).Patch), arg0, arg1, arg2, arg3, arg4)
+}
+
 // PoolUsers mocks base method.
 func (m *MockSenderDomainRepository) PoolUsers(arg0 context.Context, arg1 string) ([]domain.SenderPoolUser, error) {
 	m.ctrl.T.Helper()
@@ -124,18 +140,4 @@ func (m *MockSenderDomainRepository) StatsSince(arg0 context.Context, arg1 strin
 func (mr *MockSenderDomainRepositoryMockRecorder) StatsSince(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StatsSince", reflect.TypeOf((*MockSenderDomainRepository)(nil).StatsSince), arg0, arg1, arg2)
-}
-
-// Upsert mocks base method.
-func (m *MockSenderDomainRepository) Upsert(arg0 context.Context, arg1 string, arg2 *domain.SenderDomain) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Upsert", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// Upsert indicates an expected call of Upsert.
-func (mr *MockSenderDomainRepositoryMockRecorder) Upsert(arg0, arg1, arg2 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Upsert", reflect.TypeOf((*MockSenderDomainRepository)(nil).Upsert), arg0, arg1, arg2)
 }

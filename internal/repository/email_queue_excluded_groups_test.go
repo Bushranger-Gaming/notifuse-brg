@@ -208,7 +208,7 @@ func TestEmailQueueRepository_FetchPendingForIntegrationExcludingGroups(t *testi
 }
 
 func TestExcludedFilter(t *testing.T) {
-	const sender = `COALESCE(lower(substring(btrim(payload->>'from_address') from '@([^@]*)$')), '')`
+	sender := senderDomainSQL
 	gmail := domain.DestinationDomainPattern(domain.DestinationGroupGmail)
 
 	t.Run("with no sender domains it is the groups' filter", func(t *testing.T) {
@@ -247,7 +247,7 @@ func TestEmailQueueRepository_FetchPendingForIntegrationExcludingSenderDomains(t
 		now := time.Now().UTC()
 		payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{FromAddress: "news@live.example.com"})
 
-		filter := regexp.QuoteMeta(`integration_id = $1 AND COALESCE(lower(substring(btrim(payload->>'from_address') from '@([^@]*)$')), '') <> ALL($3)`)
+		filter := regexp.QuoteMeta(`integration_id = $1 AND ` + senderDomainSQL + ` <> ALL($3)`)
 		mock.ExpectQuery(`(?s)WHERE \(` + filter + `\) AND \(status = 'pending'.*` +
 			`UNION ALL.*WHERE \(` + filter + `\) AND \(status = 'failed'.*` +
 			`UNION ALL.*WHERE \(` + filter + `\) AND \(status = 'processing'.*` +

@@ -160,10 +160,19 @@ type SenderDomainView struct {
 	Last24h SenderDomainStats `json:"last_24h"`
 }
 
-// SenderDomainOfEmail returns the lower-cased mail domain after the last "@" of an
-// address, or "" for an address with none.
+// senderDomainSpace is the whitespace trimmed off an address and off a domain: the ASCII
+// set, which the SQL that reads the same From addresses out of the queue and message_history
+// (repository.senderDomainOfSQL) trims too, so both read one domain out of one address.
+const senderDomainSpace = " \t\r\n\v\f"
+
+// SenderDomainOfEmail returns the lower-cased mail domain after the LAST "@" of an
+// address, or "" for an address with none. The last "@" is the one that starts the domain:
+// a quoted local part may hold others ("a@b"@example.com is mail for example.com). It is
+// the one reading of a From address's domain: the sends are counted under it (the worker),
+// the page and the restart read the day's sends by it (the repository's SQL mirrors it and a
+// test pins the two together), and the seed of the migration takes it from the senders.
 func SenderDomainOfEmail(email string) string {
-	email = strings.TrimSpace(email)
+	email = strings.Trim(email, senderDomainSpace)
 	at := strings.LastIndex(email, "@")
 	if at < 0 || at == len(email)-1 {
 		return ""
@@ -174,7 +183,7 @@ func SenderDomainOfEmail(email string) string {
 // NormalizeSenderDomain is the key a mail domain is stored and counted under: trimmed and
 // lower-cased, as SenderDomainOfEmail returns it.
 func NormalizeSenderDomain(name string) string {
-	return strings.ToLower(strings.TrimSpace(name))
+	return strings.ToLower(strings.Trim(name, senderDomainSpace))
 }
 
 // WarmupOn reports whether the record's warm-up is in force: a status is set and it names
@@ -229,7 +238,7 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.WorkspaceID == "" {
 		return fmt.Errorf("workspace_id is required")
 	}
-	domain := strings.ToLower(strings.TrimSpace(r.Domain))
+	domain := NormalizeSenderDomain(r.Domain)
 	if domain == "" || strings.ContainsAny(domain, "@ \t") {
 		return fmt.Errorf("domain must be a mail domain, for example mail.example.com")
 	}
@@ -276,7 +285,7 @@ func knownSenderBlocklistStatus(status string) bool {
 // changes its pace by accident.
 func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.Time, updatedBy string) SenderDomain {
 	record := SenderDomain{
-		Domain:   strings.ToLower(strings.TrimSpace(r.Domain)),
+		Domain:   NormalizeSenderDomain(r.Domain),
 		DailyCap: SenderDomainSeedDailyCap,
 	}
 	if existing != nil {
@@ -331,14 +340,34 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	return record
 }
 
+// CheckWarmupTarget refuses the record the request makes when its warm-up is on and its cap is
+// over the warm-up target the caller passed. The target stays with the warm-up controller until
+// its numbers move into the sending rules, so a request that does not pass one is not bound by
+// a number this app does not have.
+func (r *UpdateSenderDomainRequest) CheckWarmupTarget(record *SenderDomain) error {
+	if r.WarmupTargetCap != nil && record.WarmupOn() && record.DailyCap > *r.WarmupTargetCap {
+		return NewValidationError(fmt.Sprintf(
+			"daily_cap must be at most the warm-up target %d while the domain is warming up", *r.WarmupTargetCap))
+	}
+	return nil
+}
+
 // SenderDomainRepository reads and writes the workspace's sender_domains table.
 type SenderDomainRepository interface {
 	// List returns every stored record, by domain.
 	List(ctx context.Context, workspaceID string) ([]SenderDomain, error)
 	// Get returns one record, or nil when the domain has none.
 	Get(ctx context.Context, workspaceID, domain string) (*SenderDomain, error)
-	// Upsert writes one record whole; the row's key is its Domain.
-	Upsert(ctx context.Context, workspaceID string, record *SenderDomain) error
+	// Patch writes the fields the request names of one domain's record, and only those, in
+	// one transaction that holds the row's lock from the read of what is there to the commit:
+	// two writers at once (the warm-up controller, the domain check, a person in the console)
+	// each change their own fields on top of the other's, and none writes back a stale
+	// copy of a field it did not name. A domain with no record is created at the seed cap in
+	// the same transaction, so a refused request creates nothing. The request's warm-up target
+	// is checked against the record it would make, under the lock. It answers the record as it
+	// was just before (nil when there was none) and as it is committed, which is what the audit
+	// log records.
+	Patch(ctx context.Context, workspaceID string, req *UpdateSenderDomainRequest, now time.Time, updatedBy string) (before, after *SenderDomain, err error)
 	// DailyCaps returns the cap of every domain that has a record. A domain absent from
 	// the answer sends as it always did.
 	DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error)

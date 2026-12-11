@@ -88,14 +88,27 @@ func (f *senderDomainFixture) holdRecords() {
 		DoAndReturn(func(_ context.Context, _, name string) (*domain.SenderDomain, error) {
 			return f.records[name], nil
 		}).AnyTimes()
-	f.repo.EXPECT().Upsert(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, record *domain.SenderDomain) error {
-			f.records[record.Domain] = record
-			return nil
-		}).AnyTimes()
+	f.holdPatch()
 	f.repo.EXPECT().StatsSince(gomock.Any(), senderDomainWorkspaceID, gomock.Any()).
 		Return(map[string]domain.SenderDomainStats{}, nil).AnyTimes()
 	f.repo.EXPECT().PoolUsers(gomock.Any(), senderDomainWorkspaceID).Return(nil, nil).AnyTimes()
+}
+
+// holdPatch has the repository's Patch answer from f.records the way the transaction does: the
+// request is applied to the record that is there, a refused one writes nothing, and what was
+// there before and what is there now come back.
+func (f *senderDomainFixture) holdPatch() {
+	f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, req *domain.UpdateSenderDomainRequest, now time.Time, by string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+			name := domain.NormalizeSenderDomain(req.Domain)
+			before := f.records[name]
+			record := req.AppliedTo(before, now, by)
+			if err := req.CheckWarmupTarget(&record); err != nil {
+				return nil, nil, err
+			}
+			f.records[name] = &record
+			return before, &record, nil
+		}).AnyTimes()
 }
 
 // senderDomainWorkspace is a workspace with one email integration of three senders on two
@@ -146,7 +159,7 @@ func TestSenderDomainServiceList(t *testing.T) {
 
 		require.Equal(t, "shop.example.org", views[1].Domain)
 		assert.False(t, views[1].HasRecord)
-		assert.Equal(t, domain.SenderDomainSeedDailyCap, views[1].DailyCap,
+		assert.Equal(t, 480, views[1].DailyCap,
 			"a domain without a record shows the seed values")
 	})
 
@@ -299,7 +312,7 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 			r.DailyCap = nil
 		}))
 		require.NoError(t, err)
-		assert.Equal(t, domain.SenderDomainSeedDailyCap, record.DailyCap)
+		assert.Equal(t, 480, record.DailyCap)
 	})
 
 	t.Run("a domain named with capitals or padding is the stored record, not a new one", func(t *testing.T) {
@@ -381,6 +394,79 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 			r.DailyCap = senderDomainIntPtr(20000)
 		}))
 		require.NoError(t, err)
+	})
+
+	t.Run("writes through one patch, reads nothing first, and audits the pair the patch committed", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		// Only Patch is expected: a read of the record before it, which another writer could
+		// have outdated by the time of the write, would fail the test as an unexpected call.
+		held := &domain.SenderDomain{Domain: "mail.example.com", DailyCap: 2000, UpdatedBy: "controller"}
+		committed := &domain.SenderDomain{Domain: "mail.example.com", DailyCap: 1200, UpdatedBy: "caller"}
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), f.now, "caller").
+			DoAndReturn(func(_ context.Context, _ string, req *domain.UpdateSenderDomainRequest, _ time.Time, _ string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+				assert.Equal(t, "mail.example.com", req.Domain, "the name the record is stored under")
+				require.NotNil(t, req.DailyCap)
+				assert.Equal(t, 1200, *req.DailyCap)
+				assert.Nil(t, req.WarmupDay, "a field the request did not name is not sent to be written")
+				return held, committed, nil
+			})
+
+		audit := domain.NewAuditRecord("", "", "")
+		ctx := domain.WithAuditRecord(context.Background(), audit)
+		record, err := f.service.Update(ctx, request(func(r *domain.UpdateSenderDomainRequest) { r.Domain = " Mail.Example.com " }))
+
+		require.NoError(t, err)
+		assert.Equal(t, committed, record)
+		event, _ := audit.Finalize(200)
+		assert.Equal(t, domain.AuditTargetSenderDomain, event.TargetType)
+		assert.Equal(t, "mail.example.com", event.TargetID)
+		require.Contains(t, event.Changes, "daily_cap")
+		assert.EqualValues(t, 2000, event.Changes["daily_cap"].Old, "the cap the transaction found, not one read before")
+		assert.EqualValues(t, 1200, event.Changes["daily_cap"].New)
+	})
+
+	t.Run("a domain with no record is audited as a record that did not exist", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		created := &domain.SenderDomain{Domain: "mail.example.com", DailyCap: 1200, UpdatedBy: "caller"}
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, created, nil)
+
+		audit := domain.NewAuditRecord("", "", "")
+		_, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), request(nil))
+
+		require.NoError(t, err)
+		event, _ := audit.Finalize(200)
+		require.Contains(t, event.Changes, "record")
+		assert.Equal(t, false, event.Changes["record"].Old)
+		assert.Equal(t, true, event.Changes["record"].New)
+	})
+
+	t.Run("a refusal of the record is the caller's error, and no audit row records a change", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, nil, domain.NewValidationError("daily_cap must be at most the warm-up target 9095 while the domain is warming up"))
+
+		audit := domain.NewAuditRecord("", "", "")
+		_, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), request(nil))
+
+		var validation domain.ValidationError
+		require.ErrorAs(t, err, &validation)
+		event, _ := audit.Finalize(400)
+		assert.Empty(t, event.Changes)
+	})
+
+	t.Run("a failed write is an error", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, nil, errors.New("boom"))
+
+		_, err := f.service.Update(context.Background(), request(nil))
+
+		assert.ErrorContains(t, err, "boom")
 	})
 
 	t.Run("a member without the grant is refused", func(t *testing.T) {

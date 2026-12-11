@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -227,30 +228,23 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 		)
 	}
 
+	// The write itself is one transaction under the row's lock (Patch): the fields the request
+	// names are written on top of whatever is committed at that moment, so that a writer of
+	// other fields (the warm-up controller, the domain check, another person) is never undone,
+	// and the record before and after that the audit logs are the ones the transaction saw.
 	req.Domain = domain.NormalizeSenderDomain(req.Domain)
-	existing, err := s.repo.Get(ctx, req.WorkspaceID, req.Domain)
+	before, after, err := s.repo.Patch(ctx, req.WorkspaceID, &req, s.now(), user.ID)
 	if err != nil {
-		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
-			WithField("error", err.Error()).Error("Failed to read the sender domain")
+		var validation domain.ValidationError
+		if !errors.As(err, &validation) {
+			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
+				WithField("error", err.Error()).Error("Failed to write the sender domain")
+		}
 		return nil, err
 	}
 
-	record := req.AppliedTo(existing, s.now(), user.ID)
-	// The ramp's target stays with the warm-up controller until the numbers move into the
-	// sending rules; the caller that knows it passes it, and a cap over it is refused.
-	if record.WarmupOn() && req.WarmupTargetCap != nil && record.DailyCap > *req.WarmupTargetCap {
-		return nil, domain.NewValidationError(fmt.Sprintf(
-			"daily_cap must be at most the warm-up target %d while the domain is warming up", *req.WarmupTargetCap))
-	}
-
-	if err := s.repo.Upsert(ctx, req.WorkspaceID, &record); err != nil {
-		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
-			WithField("error", err.Error()).Error("Failed to write the sender domain")
-		return nil, err
-	}
-
-	s.audit(ctx, existing, &record)
-	return &record, nil
+	s.audit(ctx, before, after)
+	return after, nil
 }
 
 // audit names what the request changed: the domain, and the record before and after.

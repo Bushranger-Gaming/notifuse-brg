@@ -20,6 +20,44 @@ func TestSenderDomainOfEmail(t *testing.T) {
 	assert.Equal(t, "b.com", SenderDomainOfEmail("\"a@b\"@b.com"))
 	assert.Equal(t, "", SenderDomainOfEmail("nodomain"))
 	assert.Equal(t, "", SenderDomainOfEmail("trailing@"))
+	// Padding the address came with is not part of the domain, on either side.
+	assert.Equal(t, "mail.example.com", SenderDomainOfEmail(" \tNews@Mail.Example.com\r\n"))
+	assert.Equal(t, "", SenderDomainOfEmail("   "))
+}
+
+// The seed is today's effective pace, a number the day-one tests pin by its value: a change of
+// the constant must fail them, so it is written out here too.
+func TestSenderDomainSeedDailyCapIsTodaysPace(t *testing.T) {
+	assert.Equal(t, 480, SenderDomainSeedDailyCap)
+}
+
+func TestUpdateSenderDomainRequestCheckWarmupTarget(t *testing.T) {
+	warming := SenderWarmupStatusWarming
+	warm := SenderWarmupStatusWarm
+	over := &SenderDomain{DailyCap: 9096, WarmupStatus: &warming}
+
+	t.Run("a cap over the target of a domain on the ramp is refused", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WarmupTargetCap: senderDomainIntPtr(9095)}
+		err := req.CheckWarmupTarget(over)
+		var validation ValidationError
+		require.ErrorAs(t, err, &validation)
+		assert.Contains(t, err.Error(), "warm-up target 9095")
+	})
+
+	t.Run("a cap at the target is fine", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WarmupTargetCap: senderDomainIntPtr(9096)}
+		assert.NoError(t, req.CheckWarmupTarget(over))
+	})
+
+	t.Run("a request that names no target is bound by none", func(t *testing.T) {
+		assert.NoError(t, (&UpdateSenderDomainRequest{}).CheckWarmupTarget(over))
+	})
+
+	t.Run("a domain off the ramp is not bound by the target", func(t *testing.T) {
+		req := UpdateSenderDomainRequest{WarmupTargetCap: senderDomainIntPtr(9095)}
+		assert.NoError(t, req.CheckWarmupTarget(&SenderDomain{DailyCap: 20000, WarmupStatus: &warm}))
+		assert.NoError(t, req.CheckWarmupTarget(&SenderDomain{DailyCap: 20000}))
+	})
 }
 
 func TestSenderDomainWarmupOn(t *testing.T) {
@@ -128,7 +166,7 @@ func TestUpdateSenderDomainRequestAppliedTo(t *testing.T) {
 		req := UpdateSenderDomainRequest{WarmupStatus: senderDomainStrPtr(SenderWarmupStatusWarming)}
 		record := req.AppliedTo(nil, now, "user-1")
 
-		assert.Equal(t, SenderDomainSeedDailyCap, record.DailyCap)
+		assert.Equal(t, 480, record.DailyCap)
 		assert.Equal(t, &status, record.WarmupStatus)
 	})
 

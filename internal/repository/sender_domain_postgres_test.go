@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
 
@@ -104,45 +105,194 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 	})
 }
 
-func TestSenderDomainRepository_Upsert(t *testing.T) {
+// A lock on the row, taken inside the transaction, is what makes two writers of different
+// fields both land; the statements below pin the shape that does it: the read is FOR UPDATE, the
+// write names only the request's fields, the commit follows the write, and a refusal rolls back.
+func TestSenderDomainRepository_Patch(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	earlier := now.Add(-time.Hour)
+	intPtr := func(v int) *int { return &v }
+	strPtr := func(v string) *string { return &v }
+	boolPtr := func(v bool) *bool { return &v }
 
-	t.Run("writes every column, one row per domain", func(t *testing.T) {
+	const lockRead = `(?s)SELECT domain, daily_cap.+FROM sender_domains WHERE domain = \$1 FOR UPDATE`
+	held := func(cap int) *sqlmock.Rows {
+		day, status := 4, "warming"
+		return sqlmock.NewRows(senderDomainTestColumns).
+			AddRow("mail.example.com", cap, day, status, true, false, earlier, "clean day", nil, nil, nil, nil, earlier, "controller")
+	}
+
+	t.Run("names only the request's fields, under a lock taken first, and commits once", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
-		day, status, gates := 5, "warming", true
-		record := &domain.SenderDomain{
-			Domain: "mail.example.com", DailyCap: 976, WarmupDay: &day, WarmupStatus: &status,
-			WarmupGatesEnabled: &gates, VendorInfo: json.RawMessage(`{"a":1}`), UpdatedAt: now, UpdatedBy: "user-1",
-		}
-		mock.ExpectExec(`INSERT INTO sender_domains.+ON CONFLICT \(domain\) DO UPDATE SET`).
-			WithArgs("mail.example.com", 976, &day, &status, &gates, nil, nil, nil, nil, nil, nil,
-				[]byte(`{"a":1}`), now, "user-1").
-			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WithArgs("mail.example.com").WillReturnRows(held(1200))
+		mock.ExpectQuery(`UPDATE sender_domains SET daily_cap = \$2, updated_at = \$3, updated_by = \$4 WHERE domain = \$1 RETURNING domain`).
+			WithArgs("mail.example.com", 1300, now, "user-1").
+			WillReturnRows(held(1300))
+		mock.ExpectCommit()
 
-		require.NoError(t, repo.Upsert(ctx, "ws-1", record))
+		before, after, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "Mail.Example.com", DailyCap: intPtr(1300),
+		}, now, "user-1")
+
+		require.NoError(t, err)
+		require.NotNil(t, before)
+		assert.Equal(t, 1200, before.DailyCap, "what the lock found, for the audit log")
+		assert.Equal(t, 1300, after.DailyCap)
+		require.NotNil(t, after.WarmupStatus)
+		assert.Equal(t, "warming", *after.WarmupStatus, "a field the request did not name is the committed one")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("a record with no vendor info writes NULL, never an empty JSON", func(t *testing.T) {
+	t.Run("every field the request names is set, in one statement, and no other", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
-		mock.ExpectExec(`INSERT INTO sender_domains`).
-			WithArgs("mail.example.com", 480, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, now, "migration").
-			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
+		mock.ExpectQuery(`UPDATE sender_domains SET daily_cap = \$2, warmup_day = \$3, warmup_status = \$4, warmup_gates_enabled = \$5, warmup_hold = \$6, `+
+			`warmup_start_date = \$7, last_reason = \$8, blocklist_status = \$9, blocklist_since = \$10, blocklist_checked_at = \$11, vendor_info = \$12, `+
+			`updated_at = \$13, updated_by = \$14 WHERE domain = \$1 RETURNING`).
+			WithArgs("mail.example.com", 976, 5, "held", false, true, earlier, "bounce rate 3%", "listed", earlier, now, []byte(`{"a":1}`), now, "key-1").
+			WillReturnRows(held(976))
+		mock.ExpectCommit()
 
-		require.NoError(t, repo.Upsert(ctx, "ws-1", &domain.SenderDomain{
-			Domain: "mail.example.com", DailyCap: 480, UpdatedAt: now, UpdatedBy: "migration",
-		}))
+		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "mail.example.com",
+			DailyCap: intPtr(976), WarmupDay: intPtr(5), WarmupStatus: strPtr("held"),
+			WarmupGatesEnabled: boolPtr(false), WarmupHold: boolPtr(true), WarmupStartDate: &earlier,
+			LastReason: strPtr("  bounce rate 3% "), BlocklistStatus: strPtr("listed"),
+			BlocklistSince: &earlier, BlocklistCheckedAt: &now, VendorInfo: json.RawMessage(`{"a":1}`),
+		}, now, "key-1")
+
+		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("a database error is wrapped", func(t *testing.T) {
+	t.Run("a request naming nothing still stamps who wrote and when, and writes no field", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
-		mock.ExpectExec(`INSERT INTO sender_domains`).WillReturnError(errors.New("boom"))
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
+		mock.ExpectQuery(`UPDATE sender_domains SET updated_at = \$2, updated_by = \$3 WHERE domain = \$1`).
+			WithArgs("mail.example.com", now, "user-1").WillReturnRows(held(1200))
+		mock.ExpectCommit()
 
-		err := repo.Upsert(ctx, "ws-1", &domain.SenderDomain{Domain: "mail.example.com", UpdatedAt: now})
+		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "mail.example.com"}, now, "user-1")
 
-		assert.ErrorContains(t, err, "failed to upsert the sender domain")
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a domain with no record is created at the seed cap in the same transaction", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnError(sql.ErrNoRows)
+		mock.ExpectExec(`INSERT INTO sender_domains \(domain, daily_cap, updated_at, updated_by\)\s+VALUES \(\$1, \$2, \$3, \$4\)\s+ON CONFLICT \(domain\) DO NOTHING`).
+			WithArgs("mail.example.com", 480, now, "user-1").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery(`UPDATE sender_domains SET warmup_hold = \$2, updated_at`).
+			WithArgs("mail.example.com", true, now, "user-1").WillReturnRows(held(480))
+		mock.ExpectCommit()
+
+		before, after, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "mail.example.com", WarmupHold: boolPtr(true),
+		}, now, "user-1")
+
+		require.NoError(t, err)
+		assert.Nil(t, before, "there was no record before: the audit says so")
+		assert.Equal(t, 480, after.DailyCap)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a row another writer created between the read and the insert is the one that is locked and read", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnError(sql.ErrNoRows)
+		mock.ExpectExec(`INSERT INTO sender_domains .+ON CONFLICT \(domain\) DO NOTHING`).WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(lockRead).WillReturnRows(held(2000))
+		mock.ExpectQuery(`UPDATE sender_domains SET daily_cap = \$2`).WillReturnRows(held(1300))
+		mock.ExpectCommit()
+
+		before, after, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(1300),
+		}, now, "user-1")
+
+		require.NoError(t, err)
+		require.NotNil(t, before, "the record the other writer committed")
+		assert.Equal(t, 2000, before.DailyCap)
+		assert.Equal(t, 1300, after.DailyCap)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a cap over the warm-up target is refused under the lock and rolls everything back", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnError(sql.ErrNoRows)
+		mock.ExpectExec(`INSERT INTO sender_domains`).WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectRollback()
+
+		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "mail.example.com",
+			DailyCap: intPtr(9096), WarmupStatus: strPtr("warming"), WarmupTargetCap: intPtr(9095),
+		}, now, "user-1")
+
+		var validation domain.ValidationError
+		require.ErrorAs(t, err, &validation, "the caller's error, not a failure of the write")
+		assert.Contains(t, err.Error(), "warm-up target 9095")
+		require.NoError(t, mock.ExpectationsWereMet(), "no UPDATE, no COMMIT: the row the refusal created is rolled back")
+	})
+
+	t.Run("the target is checked against the record the lock found, not the request alone", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnRows(held(1200)) // already warming
+		mock.ExpectRollback()
+
+		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(9096), WarmupTargetCap: intPtr(9095),
+		}, now, "user-1")
+
+		assert.ErrorContains(t, err, "warm-up target 9095")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a failed write rolls back and is wrapped", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
+		mock.ExpectQuery(`UPDATE sender_domains`).WillReturnError(errors.New("boom"))
+		mock.ExpectRollback()
+
+		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(1300),
+		}, now, "user-1")
+
+		assert.ErrorContains(t, err, "failed to update the sender domain")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a failed read rolls back and is wrapped", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnError(errors.New("boom"))
+		mock.ExpectRollback()
+
+		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "mail.example.com"}, now, "user-1")
+
+		assert.ErrorContains(t, err, "failed to read the sender domain for update")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a failed commit is an error, not a success", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectBegin()
+		mock.ExpectQuery(lockRead).WillReturnRows(held(1200))
+		mock.ExpectQuery(`UPDATE sender_domains`).WillReturnRows(held(1300))
+		mock.ExpectCommit().WillReturnError(errors.New("boom"))
+
+		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(1300),
+		}, now, "user-1")
+
+		assert.ErrorContains(t, err, "failed to commit the sender domain update")
 	})
 }
 
@@ -188,6 +338,24 @@ func TestSenderDomainRepository_StatsSince(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, domain.SenderDomainStats{Sent: 100, Delivered: 90, Deferred: 6, Bounced: 4}, stats["mail.example.com"])
+	})
+
+	t.Run("groups by the same reading of the From domain as the seed and the fetch", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		mock.ExpectQuery(`(?s)SELECT ` + regexp.QuoteMeta(senderDomainOfSQL("channel_options->>'from_address'")) + ` AS sender_domain`).
+			WithArgs(since).
+			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "sent", "delivered", "deferred", "bounced"}))
+
+		_, err := repo.StatsSince(ctx, "ws-1", since)
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the reading is the last at-sign, never the second", func(t *testing.T) {
+		assert.NotContains(t, senderDomainOfSQL("x"), "split_part", "split_part(.., '@', 2) cuts a quoted local part's own at-sign")
+		assert.Contains(t, senderDomainOfSQL("x"), `'@([^@]*)$'`)
+		assert.Equal(t, senderDomainOfSQL("payload->>'from_address'"), senderDomainSQL, "the queue fetch reads it the same way")
 	})
 
 	t.Run("the deferral pattern has no backslash for a Go raw string and PostgreSQL to read differently", func(t *testing.T) {
@@ -267,6 +435,21 @@ func TestSenderDomainRepository_SendTimesSince(t *testing.T) {
 			"a.example.com": {first, second},
 			"b.example.com": {first},
 		}, times)
+	})
+
+	t.Run("counts the messages of the queue only, by the one reading of the From domain", func(t *testing.T) {
+		repo, mock := setupSenderDomainRepo(t)
+		// What the throttle charges is a queue send: a broadcast's or an automation's. A
+		// transactional or other direct send has a history row and was never a place it held.
+		mock.ExpectQuery(`(?s)AND \(broadcast_id IS NOT NULL OR automation_id IS NOT NULL\)\s+AND `+
+			regexp.QuoteMeta(senderDomainOfSQL("channel_options->>'from_address'"))+` = ANY\(\$2\)`).
+			WithArgs(since, pq.Array([]string{"a.example.com"})).
+			WillReturnRows(sqlmock.NewRows([]string{"sender_domain", "sent_at"}))
+
+		_, err := repo.SendTimesSince(ctx, "ws-1", []string{" A.Example.com "}, since)
+
+		require.NoError(t, err, "and the names asked for are read the way the keys are stored")
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("no domain is no query", func(t *testing.T) {

@@ -377,10 +377,9 @@ func (r *EmailQueueRepository) FetchPendingForIntegrationExcludingGroups(ctx con
 	return scanEmailQueueEntries(rows)
 }
 
-// senderDomainSQL is the mail domain of a row's From address in lower case, read the way
-// domain.SenderDomainOfEmail reads it: after the last "@" of the address, "" for a row
-// with none.
-const senderDomainSQL = `COALESCE(lower(substring(btrim(payload->>'from_address') from '@([^@]*)$')), '')`
+// senderDomainSQL is the mail domain of a queue row's From address, read by the one reading
+// every other place uses (senderDomainOfSQL).
+var senderDomainSQL = senderDomainOfSQL("payload->>'from_address'")
 
 // excludedFilter is excludedGroupsFilter that also leaves out the rows sent from the
 // excluded sender domains, bound as one array after the group patterns.
@@ -391,7 +390,7 @@ func excludedFilter(excludedGroups []domain.DestinationGroup, excludedSenderDoma
 	}
 	lowered := make([]string, len(excludedSenderDomains))
 	for i, name := range excludedSenderDomains {
-		lowered[i] = strings.ToLower(strings.TrimSpace(name))
+		lowered[i] = domain.NormalizeSenderDomain(name)
 	}
 	args = append(args, pq.Array(lowered))
 	return filter + fmt.Sprintf(` AND %s <> ALL($%d)`, senderDomainSQL, len(args)+2), args

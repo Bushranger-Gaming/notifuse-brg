@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -118,7 +119,7 @@ func TestSenderDomainRoutes(t *testing.T) {
 		require.Len(t, views, 2)
 		assert.Equal(t, "mail.example.com", views[0].Domain)
 		assert.False(t, views[0].HasRecord, "a fresh workspace has stored nothing yet")
-		assert.Equal(t, domain.SenderDomainSeedDailyCap, views[0].DailyCap)
+		assert.Equal(t, 480, views[0].DailyCap)
 		require.Len(t, views[0].Integrations, 1)
 		assert.Equal(t, []string{"news@mail.example.com"}, views[0].Integrations[0].SenderAddresses)
 		assert.Equal(t, "shop.example.org", views[1].Domain)
@@ -324,4 +325,87 @@ func TestSenderDomainRoutes(t *testing.T) {
 		assert.ElementsMatch(t, wantPools, mail.Pools, "a pool with a sender on the domain; a finished broadcast and a deleted automation are none")
 		assert.ElementsMatch(t, wantPools, shop.Pools)
 	})
+
+	t.Run("an address with an at-sign in its quoted local part is a send of the domain after the last one", func(t *testing.T) {
+		f.asUser()
+		before := f.list(t)[0].Last24h.Sent
+		_, err := f.factory.CreateMessageHistory(f.client.GetWorkspaceID(), func(m *domain.MessageHistory) {
+			m.TemplateID = "tpl-" + uuid.New().String()[:8]
+			m.ChannelOptions = &domain.ChannelOptions{FromAddress: `"news@brand"@Mail.Example.com`}
+			m.SentAt = time.Now().UTC().Add(-time.Hour)
+		})
+		require.NoError(t, err)
+
+		views := f.list(t)
+
+		assert.Equal(t, before+1, views[0].Last24h.Sent, "counted under mail.example.com, where the worker charged it")
+	})
+}
+
+// Writers of different fields of one domain both land. The warm-up controller writes the cap and
+// the day, the domain check the blocklist verdict, a person the hold and the reason, through the
+// one route and at any moment. The route read the record, merged what the request named into it
+// and wrote the whole row back: the writer that read first wrote the other's fields back to
+// their old values, and its audit row named a "before" the write had not replaced.
+func TestSenderDomainRoutesWritersOfDifferentFieldsAllLand(t *testing.T) {
+	testutil.SkipIfShort(t)
+	f := newSenderDomainRouteFixture(t)
+	f.asAPIKey()
+	workspaceID := f.client.GetWorkspaceID()
+
+	// The record exists first, as it does once the migration has seeded it.
+	status, body := f.update(t, map[string]interface{}{"workspace_id": workspaceID, "domain": "mail.example.com", "daily_cap": 480})
+	require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+	const rounds = 15
+	for round := 1; round <= rounds; round++ {
+		statuses := []string{"warming", "held"}
+		verdicts := []string{"clear", "listed"}
+		requests := []map[string]interface{}{
+			{"daily_cap": 1000 + round},
+			{"warmup_day": round},
+			{"warmup_status": statuses[round%2]},
+			{"warmup_gates_enabled": round%2 == 0},
+			{"warmup_hold": round%2 == 1},
+			{"last_reason": fmt.Sprintf("round %d", round)},
+			{"blocklist_status": verdicts[round%2]},
+		}
+		var wg sync.WaitGroup
+		statuses2 := make([]int, len(requests))
+		for i := range requests {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				request := map[string]interface{}{"workspace_id": workspaceID, "domain": "mail.example.com"}
+				for key, value := range requests[i] {
+					request[key] = value
+				}
+				resp, err := f.client.Post("/api/senderDomains.update", request)
+				if err != nil {
+					return
+				}
+				statuses2[i] = resp.StatusCode
+				resp.Body.Close()
+			}(i)
+		}
+		wg.Wait()
+		for i, code := range statuses2 {
+			require.Equal(t, http.StatusOK, code, "writer %d of round %d", i, round)
+		}
+
+		record := f.list(t)[0]
+		require.Equal(t, 1000+round, record.DailyCap, "round %d: the cap", round)
+		require.NotNil(t, record.WarmupDay, "round %d: the day", round)
+		require.Equal(t, round, *record.WarmupDay, "round %d: the day", round)
+		require.NotNil(t, record.WarmupStatus, "round %d: the status", round)
+		require.Equal(t, statuses[round%2], *record.WarmupStatus, "round %d: the status", round)
+		require.NotNil(t, record.WarmupGatesEnabled, "round %d: the gates", round)
+		require.Equal(t, round%2 == 0, *record.WarmupGatesEnabled, "round %d: the gates", round)
+		require.NotNil(t, record.WarmupHold, "round %d: the hold", round)
+		require.Equal(t, round%2 == 1, *record.WarmupHold, "round %d: the hold", round)
+		require.NotNil(t, record.LastReason, "round %d: the reason", round)
+		require.Equal(t, fmt.Sprintf("round %d", round), *record.LastReason, "round %d: the reason", round)
+		require.NotNil(t, record.BlocklistStatus, "round %d: the verdict", round)
+		require.Equal(t, verdicts[round%2], *record.BlocklistStatus, "round %d: the verdict", round)
+	}
 }
