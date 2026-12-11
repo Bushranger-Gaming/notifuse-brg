@@ -94,10 +94,10 @@ type SenderDomain struct {
 
 // SenderDomainStats is a domain's sends of one window, read from message_history.
 type SenderDomainStats struct {
-	Sent     int `json:"sent"`
+	Sent      int `json:"sent"`
 	Delivered int `json:"delivered"`
-	Deferred int `json:"deferred"`
-	Bounced  int `json:"bounced"`
+	Deferred  int `json:"deferred"`
+	Bounced   int `json:"bounced"`
 }
 
 // SenderDomainUse names one place a domain is sent from: the integration and the sender
@@ -119,6 +119,29 @@ func (v *SenderDomainView) UseOf(integrationID string) *SenderDomainUse {
 	return nil
 }
 
+// SenderPoolKind says what kind of send holds a sender pool.
+const (
+	SenderPoolKindBroadcast  = "broadcast"
+	SenderPoolKindAutomation = "automation"
+)
+
+// SenderDomainPool names one sender pool that sends from a domain: the broadcast or the
+// automation whose pool has a sender on it.
+type SenderDomainPool struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// SenderPoolUser is a broadcast or an automation with a sender pool, and the ids of the
+// senders in it, as the repository reads them.
+type SenderPoolUser struct {
+	Kind      string
+	ID        string
+	Name      string
+	SenderIDs []string
+}
+
 // SenderDomainView is a record as the Sender domains page reads it: the stored fields,
 // which integrations send from the domain, and its last 24 hours.
 type SenderDomainView struct {
@@ -130,6 +153,9 @@ type SenderDomainView struct {
 	// Integrations is every email integration with a sender on the domain, so the page
 	// can say what uses it.
 	Integrations []SenderDomainUse `json:"integrations"`
+	// Pools is every broadcast and automation, not finished or deleted, whose sender pool
+	// has a sender on the domain.
+	Pools []SenderDomainPool `json:"pools"`
 	// Last24h is the domain's sends of the day behind now.
 	Last24h SenderDomainStats `json:"last_24h"`
 }
@@ -137,11 +163,18 @@ type SenderDomainView struct {
 // SenderDomainOfEmail returns the lower-cased mail domain after the last "@" of an
 // address, or "" for an address with none.
 func SenderDomainOfEmail(email string) string {
+	email = strings.TrimSpace(email)
 	at := strings.LastIndex(email, "@")
 	if at < 0 || at == len(email)-1 {
 		return ""
 	}
 	return strings.ToLower(email[at+1:])
+}
+
+// NormalizeSenderDomain is the key a mail domain is stored and counted under: trimmed and
+// lower-cased, as SenderDomainOfEmail returns it.
+func NormalizeSenderDomain(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
 }
 
 // WarmupOn reports whether the record's warm-up is in force: a status is set and it names
@@ -178,10 +211,10 @@ type UpdateSenderDomainRequest struct {
 	// and every other caller is not bound by a number this app does not have.
 	WarmupTargetCap *int `json:"warmup_target_cap,omitempty"`
 
-	BlocklistStatus    *string          `json:"blocklist_status,omitempty"`
-	BlocklistSince     *time.Time       `json:"blocklist_since,omitempty"`
-	BlocklistCheckedAt *time.Time       `json:"blocklist_checked_at,omitempty"`
-	VendorInfo         json.RawMessage  `json:"vendor_info,omitempty"`
+	BlocklistStatus    *string         `json:"blocklist_status,omitempty"`
+	BlocklistSince     *time.Time      `json:"blocklist_since,omitempty"`
+	BlocklistCheckedAt *time.Time      `json:"blocklist_checked_at,omitempty"`
+	VendorInfo         json.RawMessage `json:"vendor_info,omitempty"`
 }
 
 // WritableOnlyByAPIKey reports whether the request touches a field the console may not
@@ -309,6 +342,14 @@ type SenderDomainRepository interface {
 	// DailyCaps returns the cap of every domain that has a record. A domain absent from
 	// the answer sends as it always did.
 	DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error)
+	// PoolUsers returns every broadcast not yet finished and every automation not deleted
+	// that has a sender pool, with the ids of the senders in it.
+	PoolUsers(ctx context.Context, workspaceID string) ([]SenderPoolUser, error)
+	// SendTimesSince returns, for each of the domains given, when its messages were sent
+	// from the given moment on, oldest first, read from message_history by the From address.
+	// It is what the destination throttle starts a domain's day from after a restart: its
+	// history is kept in memory, and a day is longer than a process lives.
+	SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error)
 	// StatsSince returns each domain's sends from the given moment on, read from
 	// message_history by the From address of its messages.
 	StatsSince(ctx context.Context, workspaceID string, since time.Time) (map[string]SenderDomainStats, error)

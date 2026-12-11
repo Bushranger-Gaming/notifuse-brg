@@ -24,9 +24,9 @@ import (
 // regenerating.
 type V52Migration struct{}
 
-func (m *V52Migration) GetMajorVersion() float64 { return 52.0 }
-func (m *V52Migration) HasSystemUpdate() bool    { return false }
-func (m *V52Migration) HasWorkspaceUpdate() bool { return true }
+func (m *V52Migration) GetMajorVersion() float64  { return 52.0 }
+func (m *V52Migration) HasSystemUpdate() bool     { return false }
+func (m *V52Migration) HasWorkspaceUpdate() bool  { return true }
 func (m *V52Migration) ShouldRestartServer() bool { return false }
 
 func (m *V52Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db DBExecutor) error {

@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"math/rand/v2"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -247,6 +248,9 @@ type DestinationThrottle struct {
 	mu      sync.Mutex
 	buckets map[destBucketID]*destBucket
 	seq     uint64
+	// seeded names the sender domain buckets that were started from the sends already made
+	// (SeedDomain), which is done once for each, however many rounds ask.
+	seeded map[destBucketID]struct{}
 
 	// now, jitter and sleep are fixed at construction; tests replace them.
 	now    func() time.Time
@@ -270,6 +274,7 @@ func sleepFor(ctx context.Context, d time.Duration) bool {
 func NewDestinationThrottle() *DestinationThrottle {
 	return &DestinationThrottle{
 		buckets: make(map[destBucketID]*destBucket),
+		seeded:  make(map[destBucketID]struct{}),
 		now:     time.Now,
 		jitter:  rand.Float64,
 		sleep:   sleepFor,
@@ -529,6 +534,88 @@ func (t *DestinationThrottle) Blocked(integrationID string, policy *destinationP
 		}
 	}
 	return blocked, len(blocked) == len(domain.DestinationGroups)
+}
+
+// DomainSeeded reports whether the domain's bucket was already started from the sends made
+// before this process began.
+func (t *DestinationThrottle) DomainSeeded(domainScope, name string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, ok := t.seeded[destBucketID{domainScope, senderDomainBucketPrefix + name}]
+	return ok
+}
+
+// SeedDomain starts a sender domain's day from the sends it had made before this process
+// began, read from the record of what was sent (message_history): the throttle keeps its
+// history in memory, and a daily cap would otherwise give a domain a second day at every
+// restart. It does so once for each domain; later calls change nothing. The times are the
+// sends' own, so the window slides as it would have had the process never stopped.
+func (t *DestinationThrottle) SeedDomain(domainScope, name string, sentAt []time.Time) {
+	id := destBucketID{domainScope, senderDomainBucketPrefix + name}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, done := t.seeded[id]; done {
+		return
+	}
+	t.seeded[id] = struct{}{}
+	if len(sentAt) == 0 {
+		return
+	}
+
+	bucket := t.buckets[id]
+	if bucket == nil {
+		bucket = &destBucket{}
+		t.buckets[id] = bucket
+	}
+	for _, at := range sentAt {
+		t.seq++
+		bucket.slots = append(bucket.slots, destSlot{seq: t.seq, at: at, sent: true})
+	}
+	sort.SliceStable(bucket.slots, func(i, j int) bool { return bucket.slots[i].at.Before(bucket.slots[j].at) })
+}
+
+// BlockedDomains reports the capped sender domains of the workspace that cannot take a
+// send by deadline: their day is spent (or their cap is zero). The lane leaves their rows
+// out of its fetch, as it does the rows of a blocked group, because their rows are the
+// oldest in the queue and never go: left in, they fill the batch ahead of every other
+// domain's and hold those back for as long as the day lasts.
+func (t *DestinationThrottle) BlockedDomains(domainScope string, policy *destinationPolicy, deadline time.Time) []string {
+	if len(policy.domains) == 0 {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	now := t.now()
+	var blocked []string
+	for name, spec := range policy.domains {
+		id := destBucketID{domainScope, senderDomainBucketPrefix + name}
+		if t.earliestLocked(id, spec, now).After(deadline) {
+			blocked = append(blocked, name)
+		}
+	}
+	sort.Strings(blocked)
+	return blocked
+}
+
+// RefusedBy tells which limit a send that Reserve refused ran into: the group's chain (the
+// integration's total and the group's own) with no place left by the deadline, or the
+// sender domain's day. Both can be, and neither is when the send would be taken. The lane
+// leaves out of its next fetch what the answer names: the group, or the domain.
+func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, policy *destinationPolicy, group domain.DestinationGroup, senderDomain string, deadline time.Time) (groupFull, domainFull bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	now := t.now()
+	if chain := policy.chain(group, ""); len(chain) > 0 {
+		groupFull = t.earliestOfChainLocked(integrationID, domainScope, chain, now).After(deadline)
+	}
+	if spec, ok := policy.domains[senderDomain]; ok && senderDomain != "" {
+		id := destBucketID{domainScope, senderDomainBucketPrefix + senderDomain}
+		domainFull = t.earliestLocked(id, spec, now).After(deadline)
+	}
+	return groupFull, domainFull
 }
 
 // Sweep forgets the buckets with nothing left that any window can count. A bucket is emptied

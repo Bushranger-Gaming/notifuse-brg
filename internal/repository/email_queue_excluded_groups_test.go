@@ -11,6 +11,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/repository/testutil"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -200,6 +201,96 @@ func TestEmailQueueRepository_FetchPendingForIntegrationExcludingGroups(t *testi
 
 		entries, err := repo.FetchPendingForIntegrationExcludingGroups(ctx, "workspace-123", "integ-1", 7,
 			[]domain.DestinationGroup{domain.DestinationGroupGmail})
+
+		assert.Nil(t, entries)
+		assert.ErrorContains(t, err, "failed to query pending emails")
+	})
+}
+
+func TestExcludedFilter(t *testing.T) {
+	const sender = `COALESCE(lower(substring(btrim(payload->>'from_address') from '@([^@]*)$')), '')`
+	gmail := domain.DestinationDomainPattern(domain.DestinationGroupGmail)
+
+	t.Run("with no sender domains it is the groups' filter", func(t *testing.T) {
+		filter, args := excludedFilter([]domain.DestinationGroup{domain.DestinationGroupGmail}, nil)
+		groupFilter, groupArgs := excludedGroupsFilter([]domain.DestinationGroup{domain.DestinationGroupGmail})
+
+		assert.Equal(t, groupFilter, filter)
+		assert.Equal(t, groupArgs, args)
+	})
+
+	t.Run("the sender domains are one array, bound after the group patterns", func(t *testing.T) {
+		filter, args := excludedFilter([]domain.DestinationGroup{domain.DestinationGroupGmail}, []string{"Spent.Example.com ", "b.example.com"})
+
+		assert.Equal(t, `integration_id = $1 AND NOT (COALESCE(lower(substring(btrim(contact_email) from '@([^@]*)$')), '') ~ $3) AND `+sender+` <> ALL($4)`, filter)
+		require.Len(t, args, 2)
+		assert.Equal(t, gmail, args[0])
+		assert.Equal(t, pq.Array([]string{"spent.example.com", "b.example.com"}), args[1], "trimmed and lower-cased, as the worker keys them")
+	})
+
+	t.Run("with no group left out the array is the first bound value", func(t *testing.T) {
+		filter, args := excludedFilter(nil, []string{"spent.example.com"})
+
+		assert.Equal(t, `integration_id = $1 AND `+sender+` <> ALL($3)`, filter)
+		assert.Equal(t, []interface{}{pq.Array([]string{"spent.example.com"})}, args)
+	})
+}
+
+func TestEmailQueueRepository_FetchPendingForIntegrationExcludingSenderDomains(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("filters the integration's rows on the excluded sender domains in every eligibility branch", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		now := time.Now().UTC()
+		payloadJSON, _ := json.Marshal(domain.EmailQueuePayload{FromAddress: "news@live.example.com"})
+
+		filter := regexp.QuoteMeta(`integration_id = $1 AND COALESCE(lower(substring(btrim(payload->>'from_address') from '@([^@]*)$')), '') <> ALL($3)`)
+		mock.ExpectQuery(`(?s)WHERE \(` + filter + `\) AND \(status = 'pending'.*` +
+			`UNION ALL.*WHERE \(` + filter + `\) AND \(status = 'failed'.*` +
+			`UNION ALL.*WHERE \(` + filter + `\) AND \(status = 'processing'.*` +
+			`\)\s*AND \(` + filter + `\) AND .*LIMIT \$2\s+FOR UPDATE SKIP LOCKED`).
+			WithArgs("integ-1", 7, pq.Array([]string{"spent.example.com"})).
+			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns).AddRow(
+				"entry-1", "pending", 1, "broadcast", "bcast-1", "integ-1", "smtp",
+				"user@outlook.com", "msg-1", "tpl-1", payloadJSON, 0, 3,
+				nil, nil, now, now, nil,
+			))
+
+		entries, err := repo.FetchPendingForIntegrationExcludingSenderDomains(ctx, "workspace-123", "integ-1", 7, nil, []string{"spent.example.com"})
+
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("with no sender domain to leave out it is the groups' fetch", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+			WithArgs("integ-1", 7).
+			WillReturnRows(sqlmock.NewRows(emailQueueRowColumns))
+
+		entries, err := repo.FetchPendingForIntegrationExcludingSenderDomains(ctx, "workspace-123", "integ-1", 7, nil, nil)
+
+		require.NoError(t, err)
+		assert.Empty(t, entries)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("wraps a query error", func(t *testing.T) {
+		db, mock, cleanup := testutil.SetupMockDB(t)
+		defer cleanup()
+		repo := NewEmailQueueRepositoryWithDB(db)
+
+		mock.ExpectQuery(`SELECT .+ FROM email_queue WHERE id IN`).
+			WillReturnError(errors.New("database error"))
+
+		entries, err := repo.FetchPendingForIntegrationExcludingSenderDomains(ctx, "workspace-123", "integ-1", 7, nil, []string{"spent.example.com"})
 
 		assert.Nil(t, entries)
 		assert.ErrorContains(t, err, "failed to query pending emails")

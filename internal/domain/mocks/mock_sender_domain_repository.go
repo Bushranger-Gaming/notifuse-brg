@@ -81,6 +81,36 @@ func (mr *MockSenderDomainRepositoryMockRecorder) List(arg0, arg1 interface{}) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockSenderDomainRepository)(nil).List), arg0, arg1)
 }
 
+// PoolUsers mocks base method.
+func (m *MockSenderDomainRepository) PoolUsers(arg0 context.Context, arg1 string) ([]domain.SenderPoolUser, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PoolUsers", arg0, arg1)
+	ret0, _ := ret[0].([]domain.SenderPoolUser)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PoolUsers indicates an expected call of PoolUsers.
+func (mr *MockSenderDomainRepositoryMockRecorder) PoolUsers(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PoolUsers", reflect.TypeOf((*MockSenderDomainRepository)(nil).PoolUsers), arg0, arg1)
+}
+
+// SendTimesSince mocks base method.
+func (m *MockSenderDomainRepository) SendTimesSince(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string][]time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SendTimesSince", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(map[string][]time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SendTimesSince indicates an expected call of SendTimesSince.
+func (mr *MockSenderDomainRepositoryMockRecorder) SendTimesSince(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SendTimesSince", reflect.TypeOf((*MockSenderDomainRepository)(nil).SendTimesSince), arg0, arg1, arg2, arg3)
+}
+
 // StatsSince mocks base method.
 func (m *MockSenderDomainRepository) StatsSince(arg0 context.Context, arg1 string, arg2 time.Time) (map[string]domain.SenderDomainStats, error) {
 	m.ctrl.T.Helper()

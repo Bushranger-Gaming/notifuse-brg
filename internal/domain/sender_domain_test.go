@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func senderDomainIntPtr(v int) *int    { return &v }
+func senderDomainIntPtr(v int) *int       { return &v }
 func senderDomainStrPtr(v string) *string { return &v }
-func senderDomainBoolPtr(v bool) *bool { return &v }
+func senderDomainBoolPtr(v bool) *bool    { return &v }
 
 func TestSenderDomainOfEmail(t *testing.T) {
 	assert.Equal(t, "mail.example.com", SenderDomainOfEmail("news@mail.example.com"))
@@ -52,15 +52,15 @@ func TestUpdateSenderDomainRequestValidate(t *testing.T) {
 	})
 
 	refusals := map[string]func(*UpdateSenderDomainRequest){
-		"no workspace":     func(r *UpdateSenderDomainRequest) { r.WorkspaceID = "" },
-		"no domain":        func(r *UpdateSenderDomainRequest) { r.Domain = "" },
-		"an address":       func(r *UpdateSenderDomainRequest) { r.Domain = "news@mail.example.com" },
-		"negative cap":     func(r *UpdateSenderDomainRequest) { r.DailyCap = senderDomainIntPtr(-1) },
-		"negative day":     func(r *UpdateSenderDomainRequest) { r.WarmupDay = senderDomainIntPtr(-1) },
-		"unknown status":   func(r *UpdateSenderDomainRequest) { r.WarmupStatus = senderDomainStrPtr("fast") },
-		"unknown block":    func(r *UpdateSenderDomainRequest) { r.BlocklistStatus = senderDomainStrPtr("maybe") },
-		"invalid vendor":   func(r *UpdateSenderDomainRequest) { r.VendorInfo = json.RawMessage("{not json") },
-		"negative target":  func(r *UpdateSenderDomainRequest) { r.WarmupTargetCap = senderDomainIntPtr(-1) },
+		"no workspace":    func(r *UpdateSenderDomainRequest) { r.WorkspaceID = "" },
+		"no domain":       func(r *UpdateSenderDomainRequest) { r.Domain = "" },
+		"an address":      func(r *UpdateSenderDomainRequest) { r.Domain = "news@mail.example.com" },
+		"negative cap":    func(r *UpdateSenderDomainRequest) { r.DailyCap = senderDomainIntPtr(-1) },
+		"negative day":    func(r *UpdateSenderDomainRequest) { r.WarmupDay = senderDomainIntPtr(-1) },
+		"unknown status":  func(r *UpdateSenderDomainRequest) { r.WarmupStatus = senderDomainStrPtr("fast") },
+		"unknown block":   func(r *UpdateSenderDomainRequest) { r.BlocklistStatus = senderDomainStrPtr("maybe") },
+		"invalid vendor":  func(r *UpdateSenderDomainRequest) { r.VendorInfo = json.RawMessage("{not json") },
+		"negative target": func(r *UpdateSenderDomainRequest) { r.WarmupTargetCap = senderDomainIntPtr(-1) },
 	}
 	for name, spoil := range refusals {
 		t.Run(name, func(t *testing.T) {

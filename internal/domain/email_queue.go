@@ -237,6 +237,13 @@ type EmailQueueRepository interface {
 	// keeps a full group from filling the batch ahead of the others.
 	FetchPendingForIntegrationExcludingGroups(ctx context.Context, workspaceID string, integrationID string, limit int, excluded []DestinationGroup) ([]*EmailQueueEntry, error)
 
+	// FetchPendingForIntegrationExcludingSenderDomains is FetchPendingForIntegrationExcludingGroups
+	// that also leaves out the rows whose From address is on one of the sender domains
+	// given, the domains that have spent their daily cap. Without it a spent domain's rows,
+	// first in the queue and never sent, would fill every batch and keep the other
+	// domains' rows from being fetched at all. Rows with no From address are left in.
+	FetchPendingForIntegrationExcludingSenderDomains(ctx context.Context, workspaceID string, integrationID string, limit int, excludedGroups []DestinationGroup, excludedSenderDomains []string) ([]*EmailQueueEntry, error)
+
 	// FetchPendingOrphans returns up to limit due rows whose integration is not in
 	// integrationIDs, so that rows of a deleted integration still reach a terminal
 	// state. An empty list matches every due row.

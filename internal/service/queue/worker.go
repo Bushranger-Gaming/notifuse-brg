@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -139,6 +140,24 @@ func integrationRate(integration *domain.Integration) int {
 	return defaultRatePerMinute
 }
 
+func containsGroup(list []domain.DestinationGroup, group domain.DestinationGroup) bool {
+	for _, g := range list {
+		if g == group {
+			return true
+		}
+	}
+	return false
+}
+
+func containsString(list []string, s string) bool {
+	for _, item := range list {
+		if item == s {
+			return true
+		}
+	}
+	return false
+}
+
 // entrySenderDomain is the domain a queued row sends from: the domain of its From
 // address, which the row was queued with; a row with none (it lets the provider use its
 // own default sender) is read through the sender it names, and then the provider's
@@ -188,12 +207,12 @@ type EmailQueueWorker struct {
 	// read fails, the caps of that round are none: a domain with no record sends as it
 	// always did.
 	senderDomainRepo domain.SenderDomainRepository
-	rateLimiter     *IntegrationRateLimiter
-	destThrottle    *DestinationThrottle
-	circuitBreaker  *IntegrationCircuitBreaker
-	errorClassifier *emailerror.Classifier
-	config          *EmailQueueWorkerConfig
-	logger          logger.Logger
+	rateLimiter      *IntegrationRateLimiter
+	destThrottle     *DestinationThrottle
+	circuitBreaker   *IntegrationCircuitBreaker
+	errorClassifier  *emailerror.Classifier
+	config           *EmailQueueWorkerConfig
+	logger           logger.Logger
 
 	// lastCleanupTime throttles the retention sweep, which walks every workspace.
 	lastCleanupTime time.Time
@@ -489,7 +508,10 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	lanes.Wait()
 }
 
-// senderDomainCaps reads the daily caps of the workspace's sender domains, or none.
+// senderDomainCaps reads the daily caps of the workspace's sender domains, or none. A domain
+// the throttle has not counted yet in this process starts its day from the sends already
+// made; a domain whose sends cannot be read this round is not enforced this round, rather
+// than counted from an empty day.
 func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[string]int {
 	if w.senderDomainRepo == nil {
 		return nil
@@ -503,6 +525,36 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[str
 			}).Error("Failed to read the sender domain caps: this round enforces none")
 		}
 		return nil
+	}
+
+	var unseeded []string
+	for name := range caps {
+		if !w.destThrottle.DomainSeeded(workspace.ID, name) {
+			unseeded = append(unseeded, name)
+		}
+	}
+	if len(unseeded) == 0 {
+		return caps
+	}
+	sort.Strings(unseeded)
+	sends, err := w.senderDomainRepo.SendTimesSince(w.ctx, workspace.ID, unseeded, w.destThrottle.now().Add(-domain.SenderDomainCapWindow))
+	if err != nil {
+		if w.ctx.Err() == nil {
+			w.logger.WithFields(map[string]interface{}{
+				"workspace_id": workspace.ID,
+				"error":        err.Error(),
+			}).Error("Failed to read the sends the sender domains already made today: those domains are not held to their caps this round")
+		}
+		held := make(map[string]int, len(caps))
+		for name, limit := range caps {
+			if w.destThrottle.DomainSeeded(workspace.ID, name) {
+				held[name] = limit
+			}
+		}
+		return held
+	}
+	for _, name := range unseeded {
+		w.destThrottle.SeedDomain(workspace.ID, name, sends[name])
 	}
 	return caps
 }
@@ -528,12 +580,17 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	throttleKey := workspace.ID + "/" + integration.ID
 	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, domainCaps, w.destThrottle.now())
 	var fullGroups []domain.DestinationGroup
+	var fullDomains []string
 	if policy != nil {
 		var allFull bool
 		fullGroups, allFull = w.destThrottle.Blocked(throttleKey, policy, w.destThrottle.now().Add(w.config.RoundWindow))
 		if allFull {
 			return
 		}
+		// The sender domains that have spent their day are left out of the fetch the same
+		// way: their rows are the oldest in the queue and none of them goes until the day
+		// slides, so left in they would fill every batch and starve the other domains.
+		fullDomains = w.destThrottle.BlockedDomains(workspace.ID, policy, w.destThrottle.now().Add(w.config.RoundWindow))
 	}
 
 	ticket, allowed := w.circuitBreaker.Allow(integration.ID)
@@ -557,7 +614,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}()
 
-	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups)
+	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains)
 	if err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
@@ -603,14 +660,16 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// many more it may dispatch: no more than the first fetch was sized for.
 	taken := map[string]struct{}{}
 	room := limit
-	// The groups a fetch leaves out: the ones with no place left at its start, and the ones
-	// the round found had none left as it went.
+	// The groups and the sender domains a fetch leaves out: the ones with no place left at its
+	// start, and the ones the round found had none left as it went.
 	excluded := fullGroups
+	excludedDomains := fullDomains
 
 passes:
 	for {
-		// The groups with no place left for a row of this fetch.
+		// The groups and the sender domains with no place left for a row of this fetch.
 		full := map[domain.DestinationGroup]struct{}{}
+		fullSenders := map[string]struct{}{}
 
 		for _, entry := range entries {
 			if _, done := taken[entry.ID]; done {
@@ -636,16 +695,23 @@ passes:
 			// A row whose group has no place left in this round stays in the queue as it is:
 			// not claimed, not counted as an attempt, and the rows of the other groups behind
 			// it are still sent. The same for a row whose sender domain has spent its day:
-			// the group it happens to go to is left out of the next fetch of the round,
-			// which holds back only that group's later rows until the round ends.
+			// it stays as it is, and the domain is left out of the next fetch of the round
+			// (with the group, when the group is what was full), so that the domain's
+			// remaining rows cannot fill the batches ahead of the other domains'.
 			var destSlot DestinationSlot
 			if policy != nil {
 				group := domain.DestinationGroupOf(entry.ContactEmail)
+				senderDomain := entrySenderDomain(&integration.EmailProvider, entry)
 				var reserved bool
-				destSlot, reserved = w.destThrottle.Reserve(throttleKey, workspace.ID, policy, group,
-					entrySenderDomain(&integration.EmailProvider, entry), throttleDeadline)
+				destSlot, reserved = w.destThrottle.Reserve(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
 				if !reserved {
-					full[group] = struct{}{}
+					groupFull, domainFull := w.destThrottle.RefusedBy(throttleKey, workspace.ID, policy, group, senderDomain, throttleDeadline)
+					if domainFull {
+						fullSenders[senderDomain] = struct{}{}
+					}
+					if groupFull || !domainFull {
+						full[group] = struct{}{}
+					}
 					<-slots
 					continue
 				}
@@ -710,20 +776,31 @@ passes:
 		// that are full are left out of the next fetch, until the round has seen every group
 		// it can send to. Each fetch leaves out at least one group more than the last, so
 		// there are no more fetches than groups.
-		if len(full) == 0 || room == 0 {
+		if (len(full) == 0 && len(fullSenders) == 0) || room == 0 {
 			break
 		}
+		grew := false
 		for _, group := range domain.DestinationGroups {
-			if _, ok := full[group]; ok {
+			if _, ok := full[group]; ok && !containsGroup(excluded, group) {
 				excluded = append(excluded, group)
+				grew = true
 			}
 		}
-		if len(excluded) >= len(domain.DestinationGroups) {
+		for name := range fullSenders {
+			if !containsString(excludedDomains, name) {
+				excludedDomains = append(excludedDomains, name)
+				grew = true
+			}
+		}
+		// A fetch that leaves out nothing it had not left out already would return the same
+		// rows (a row with no From address is not told apart by the fetch), and the round
+		// has seen all it can.
+		if !grew || len(excluded) >= len(domain.DestinationGroups) {
 			break
 		}
 		// The rows already dispatched are due until their sends claim them, and may come back:
 		// the fetch is longer by as many.
-		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded)
+		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains)
 		if err != nil {
 			if w.ctx.Err() == nil {
 				w.logger.WithFields(map[string]interface{}{
@@ -757,8 +834,11 @@ passes:
 }
 
 // fetchLaneRows fetches up to limit due rows of the integration, leaving out the rows of the
-// destination groups that have no place left in the round.
-func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup) ([]*domain.EmailQueueEntry, error) {
+// destination groups, and of the sender domains, that have no place left in the round.
+func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string) ([]*domain.EmailQueueEntry, error) {
+	if len(excludedDomains) > 0 {
+		return w.queueRepo.FetchPendingForIntegrationExcludingSenderDomains(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains)
+	}
 	if len(excluded) > 0 {
 		return w.queueRepo.FetchPendingForIntegrationExcludingGroups(w.ctx, workspaceID, integrationID, limit, excluded)
 	}

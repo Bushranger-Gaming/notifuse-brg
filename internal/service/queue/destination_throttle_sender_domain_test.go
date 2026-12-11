@@ -155,3 +155,148 @@ func TestEntrySenderDomain(t *testing.T) {
 		entry(domain.EmailQueuePayload{})),
 		"a provider with no sender at all names no domain")
 }
+
+// A spent domain is known before a send is tried, so the lane can leave its rows out of the
+// fetch; and a refused send says which limit it ran into.
+func TestDestinationThrottleBlockedDomainsAndRefusals(t *testing.T) {
+	const (
+		workspace = "ws-1"
+		intg      = "ws-1/intg-1"
+	)
+	th, clock := clockedThrottle(0)
+	policy := domainPolicyOf(t, &domain.EmailProvider{}, 6000,
+		map[string]int{"spent.example.com": 1, "live.example.com": 5, "parked.example.com": 0}, clock.Now())
+	round := clock.Now().Add(2 * time.Second)
+
+	assert.Equal(t, []string{"parked.example.com"}, th.BlockedDomains(workspace, policy, round),
+		"a cap of zero is spent from the start; the others have room")
+
+	slot, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupGmail, "spent.example.com", round)
+	require.True(t, ok)
+	require.True(t, th.Handoff(context.Background(), slot))
+
+	assert.Equal(t, []string{"parked.example.com", "spent.example.com"}, th.BlockedDomains(workspace, policy, round),
+		"the day of the first is now full, in order")
+	assert.Nil(t, th.BlockedDomains(workspace, &destinationPolicy{}, round), "a policy with no domain caps blocks none")
+	assert.Equal(t, []string{"parked.example.com"}, th.BlockedDomains("ws-2", policy, round),
+		"another workspace's day is its own")
+
+	t.Run("a refusal names the domain when its day is what is full", func(t *testing.T) {
+		_, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupGmail, "spent.example.com", round)
+		require.False(t, ok)
+		groupFull, domainFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupGmail, "spent.example.com", round)
+		assert.False(t, groupFull)
+		assert.True(t, domainFull)
+	})
+
+	t.Run("a refusal names the group when the integration's window is what is full", func(t *testing.T) {
+		th, clock := clockedThrottle(0)
+		provider := providerWithThrottle(enabledThrottle(false, 1, 300, false))
+		policy := domainPolicyOf(t, provider, 6000, map[string]int{"live.example.com": 5}, clock.Now())
+		round := clock.Now().Add(2 * time.Second)
+		slot, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupOther, "live.example.com", round)
+		require.True(t, ok)
+		require.True(t, th.Handoff(context.Background(), slot))
+
+		_, ok = th.Reserve(intg, workspace, policy, domain.DestinationGroupOther, "live.example.com", round)
+		require.False(t, ok)
+		groupFull, domainFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupOther, "live.example.com", round)
+		assert.True(t, groupFull, "the window of one holds the second send")
+		assert.False(t, domainFull, "the domain's day of five has room")
+	})
+
+	t.Run("a send that would be taken is refused by nothing", func(t *testing.T) {
+		groupFull, domainFull := th.RefusedBy(intg, workspace, policy, domain.DestinationGroupGmail, "live.example.com", round)
+		assert.False(t, groupFull)
+		assert.False(t, domainFull)
+	})
+}
+
+// Day one: the migration seeds every domain at 480 a day, "today's effective per-domain pace"
+// of the Kanga integration (5 an hour-quarter, 480 a day in all). For that setup the seeded cap
+// binds nowhere: over two days of attempts every minute the throttle lets exactly as many
+// sends through with the seeded rows as without them.
+func TestSeededSenderDomainCapChangesNoPaceOfTheExistingSetup(t *testing.T) {
+	const (
+		workspace = "ws-1"
+		intg      = "ws-1/intg-1"
+		name      = "mail.example.com"
+	)
+	// The throttle of 10 Dec 2026: 5 per 15 minutes in all, with the group limits that add up
+	// to more than that, which is what the total's cap of PR #34 holds to 480 a day.
+	provider := &domain.EmailProvider{Throttle: throttleJSON(t, `{"enabled": true, "per_destination": true, "max_per_window": 5,
+		"window_seconds": 900, "group_limits": {"gmail": 4, "microsoft": 2, "yahoo": 1, "apple": 1, "other": 1}}`)}
+	groups := domain.DestinationGroups
+
+	run := func(caps map[string]int) (sent int, perDay [2]int) {
+		th, clock := clockedThrottle(0)
+		policy := destinationPolicyFor(provider, 6000, caps, clock.Now())
+		require.NotNil(t, policy)
+		start := clock.Now()
+		for minute := 0; minute < 2*24*60; minute++ {
+			for attempt := 0; attempt < 12; attempt++ {
+				group := groups[(minute+attempt)%len(groups)]
+				slot, ok := th.Reserve(intg, workspace, policy, group, name, clock.Now())
+				if !ok {
+					continue
+				}
+				require.True(t, th.Handoff(context.Background(), slot))
+				sent++
+				perDay[int(clock.Now().Sub(start)/(24*time.Hour))]++
+			}
+			clock.Advance(time.Minute)
+		}
+		return sent, perDay
+	}
+
+	without, withoutPerDay := run(nil)
+	with, withPerDay := run(map[string]int{name: domain.SenderDomainSeedDailyCap})
+
+	assert.Equal(t, 480, withoutPerDay[0], "the integration alone lets 480 through in the first day")
+	assert.Equal(t, without, with, "the seeded cap changes nothing over two days")
+	assert.Equal(t, withoutPerDay, withPerDay, "nor on either day")
+
+	// And the harness would see a cap that did bind: the same two days under a cap of 100.
+	_, tightPerDay := run(map[string]int{name: 100})
+	assert.Equal(t, [2]int{100, 100}, tightPerDay)
+}
+
+// A domain's day is started once from the sends made before the process began, with the
+// times they were made at.
+func TestDestinationThrottleSeedDomain(t *testing.T) {
+	const (
+		workspace = "ws-1"
+		intg      = "ws-1/intg-1"
+		name      = "mail.example.com"
+	)
+	th, clock := clockedThrottle(0)
+	policy := domainPolicyOf(t, &domain.EmailProvider{}, 6000, map[string]int{name: 3}, clock.Now())
+	far := clock.Now().Add(domain.SenderDomainCapWindow)
+
+	assert.False(t, th.DomainSeeded(workspace, name))
+	th.SeedDomain(workspace, name, []time.Time{clock.Now().Add(-time.Hour), clock.Now().Add(-5 * time.Hour)})
+	assert.True(t, th.DomainSeeded(workspace, name))
+	assert.False(t, th.DomainSeeded("ws-2", name), "the workspace's own")
+
+	// Two of the three are spent: one place, then none until the older of the two leaves the day.
+	slot, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupOther, name, far)
+	require.True(t, ok)
+	assert.Zero(t, slot.Delay, "a place is free now")
+	require.True(t, th.Handoff(context.Background(), slot))
+
+	next, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupOther, name, far)
+	require.True(t, ok)
+	assert.Equal(t, domain.SenderDomainCapWindow-5*time.Hour, next.Delay,
+		"the next place is the day after the oldest send, five hours back")
+
+	t.Run("a second seeding changes nothing", func(t *testing.T) {
+		th.SeedDomain(workspace, name, []time.Time{clock.Now().Add(-time.Minute), clock.Now().Add(-time.Minute), clock.Now().Add(-time.Minute)})
+		_, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupOther, name, clock.Now().Add(time.Minute))
+		assert.False(t, ok, "still waiting on the oldest send's day, not on a count that grew")
+	})
+
+	t.Run("a domain with no send behind it is seeded empty, once", func(t *testing.T) {
+		th.SeedDomain(workspace, "quiet.example.com", nil)
+		assert.True(t, th.DomainSeeded(workspace, "quiet.example.com"))
+	})
+}

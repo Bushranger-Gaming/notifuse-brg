@@ -149,4 +149,40 @@ func TestEmailQueueFetchExcludingGroupsOnPostgres(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"due@outlook.com"}, emailsOf(entries))
 	})
+
+	t.Run("leaves out the rows sent from a spent sender domain, and only those", func(t *testing.T) {
+		const integrationID = "intg-sender-domains"
+		// A backlog of the spent domain's mail, oldest in the queue, then another domain's, then
+		// a row with no From address at all, which no domain can claim.
+		var spentFirst []*domain.EmailQueueEntry
+		for i := 0; i < 30; i++ {
+			entry := testutil.CreateTestEmailQueueEntry(integrationID, fmt.Sprintf("s%02d@outlook.com", i), "domain-sql", domain.EmailQueueSourceBroadcast)
+			entry.Payload.FromAddress = "News@Spent.Example.com"
+			spentFirst = append(spentFirst, entry)
+		}
+		live := testutil.CreateTestEmailQueueEntry(integrationID, "live@outlook.com", "domain-sql", domain.EmailQueueSourceBroadcast)
+		live.Payload.FromAddress = "news@live.example.com"
+		bare := testutil.CreateTestEmailQueueEntry(integrationID, "bare@outlook.com", "domain-sql", domain.EmailQueueSourceBroadcast)
+		bare.Payload.FromAddress = ""
+		gmailSpent := testutil.CreateTestEmailQueueEntry(integrationID, "g@gmail.com", "domain-sql", domain.EmailQueueSourceBroadcast)
+		gmailSpent.Payload.FromAddress = "news@live.example.com"
+		for _, entry := range append(spentFirst, live, bare, gmailSpent) {
+			require.NoError(t, queueRepo.Enqueue(ctx, workspace.ID, []*domain.EmailQueueEntry{entry}))
+		}
+
+		entries, err := queueRepo.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspace.ID, integrationID, 3, nil,
+			[]string{"spent.example.com"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"live@outlook.com", "bare@outlook.com", "g@gmail.com"}, emailsOf(entries),
+			"the limit counts the rows left, the domain is read case-insensitively, a row with no From stays")
+
+		entries, err = queueRepo.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspace.ID, integrationID, 3,
+			[]domain.DestinationGroup{domain.DestinationGroupGmail}, []string{"spent.example.com", "live.example.com"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"bare@outlook.com"}, emailsOf(entries), "the groups and the domains both apply")
+
+		entries, err = queueRepo.FetchPendingForIntegrationExcludingSenderDomains(ctx, workspace.ID, integrationID, 2, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"s00@outlook.com", "s01@outlook.com"}, emailsOf(entries), "with nothing excluded it is the plain fetch")
+	})
 }

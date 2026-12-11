@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/lib/pq"
 )
 
 // SenderDomainRepository reads and writes the sender_domains table of a workspace
@@ -28,7 +29,9 @@ const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmu
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
 	blocklist_checked_at, vendor_info, updated_at, updated_by`
 
-func scanSenderDomain(scanner interface{ Scan(dest ...interface{}) error }) (*domain.SenderDomain, error) {
+func scanSenderDomain(scanner interface {
+	Scan(dest ...interface{}) error
+}) (*domain.SenderDomain, error) {
 	record := &domain.SenderDomain{}
 	// vendor_info is scanned through a plain byte slice: a NULL column cannot land in a
 	// json.RawMessage, and a domain the provider said nothing about has none.
@@ -181,6 +184,13 @@ func (r *SenderDomainRepository) DailyCaps(ctx context.Context, workspaceID stri
 	return caps, rows.Err()
 }
 
+// senderDomainDeferralPattern is what a failed send's status_info says when the receiving
+// server deferred it: a 4xx reply code opening a line ("451 4.7.1 try again later") or a 4.x.x
+// enhanced status code, never a number inside a longer one or an IPv4 address. It is written
+// with [0-9] and no backslash, which a Go raw string and a PostgreSQL string literal would read
+// each their own way.
+const senderDomainDeferralPattern = `(^|[^0-9.])(4[0-9]{2}([ -]|$)|4[.][0-9]{1,3}[.][0-9]{1,3}([^0-9.]|$))`
+
 // StatsSince returns each domain's sends from the given moment on. A message belongs to
 // the domain of the From address its channel options carry, which every queued send
 // records; a deferral is a send that failed on a 4xx answer and never bounced — the same
@@ -197,7 +207,7 @@ func (r *SenderDomainRepository) StatsSince(ctx context.Context, workspaceID str
 			COUNT(*) AS sent,
 			COUNT(*) FILTER (WHERE delivered_at IS NOT NULL) AS delivered,
 			COUNT(*) FILTER (WHERE failed_at IS NOT NULL AND bounced_at IS NULL
-				AND coalesce(status_info, '') ~ '^\\s*4') AS deferred,
+				AND coalesce(status_info, '') ~ '`+senderDomainDeferralPattern+`') AS deferred,
 			COUNT(*) FILTER (WHERE bounced_at IS NOT NULL) AS bounced
 		FROM message_history
 		WHERE sent_at >= $1
@@ -220,4 +230,97 @@ func (r *SenderDomainRepository) StatsSince(ctx context.Context, workspaceID str
 		stats[name] = one
 	}
 	return stats, rows.Err()
+}
+
+// PoolUsers returns every broadcast not yet finished and every automation not deleted that has
+// a sender pool, with the ids of the senders in it. Both are one pass over a table that holds
+// a workspace's few hundred broadcasts and automations, each row read for the pools its JSON
+// carries; a row with none yields nothing.
+func (r *SenderDomainRepository) PoolUsers(ctx context.Context, workspaceID string) ([]domain.SenderPoolUser, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT 'broadcast' AS kind, b.id, b.name, pool_sender ->> 'sender_id' AS sender_id
+		FROM broadcasts b
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(b.test_settings -> 'variations') = 'array'
+				THEN b.test_settings -> 'variations' ELSE '[]'::jsonb END) AS v
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(v -> 'sender_pool' -> 'senders') = 'array'
+				THEN v -> 'sender_pool' -> 'senders' ELSE '[]'::jsonb END) AS pool_sender
+		WHERE b.status NOT IN ('processed', 'cancelled', 'failed')
+		UNION ALL
+		SELECT 'automation' AS kind, a.id, a.name, pool_sender ->> 'sender_id' AS sender_id
+		FROM automations a
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(a.nodes) = 'array' THEN a.nodes ELSE '[]'::jsonb END) AS n
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(n -> 'config' -> 'sender_pool' -> 'senders') = 'array'
+				THEN n -> 'config' -> 'sender_pool' -> 'senders' ELSE '[]'::jsonb END) AS pool_sender
+		WHERE a.deleted_at IS NULL AND n ->> 'type' = 'email'
+		ORDER BY 1, 3, 2
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender pools: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var users []domain.SenderPoolUser
+	for rows.Next() {
+		var kind, id, name string
+		var senderID sql.NullString
+		if err := rows.Scan(&kind, &id, &name, &senderID); err != nil {
+			return nil, fmt.Errorf("failed to read a sender pool: %w", err)
+		}
+		if !senderID.Valid || senderID.String == "" {
+			continue
+		}
+		if n := len(users); n > 0 && users[n-1].Kind == kind && users[n-1].ID == id {
+			users[n-1].SenderIDs = append(users[n-1].SenderIDs, senderID.String)
+			continue
+		}
+		users = append(users, domain.SenderPoolUser{Kind: kind, ID: id, Name: name, SenderIDs: []string{senderID.String}})
+	}
+	return users, rows.Err()
+}
+
+// SendTimesSince returns, for each of the domains given, when its messages were sent from the
+// given moment on, oldest first. A message belongs to the domain of the From address its channel
+// options carry, as in StatsSince; the sent_at index carries the range, and only the rows of the
+// named domains come back, which is at most what their caps let through in a day.
+func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string][]time.Time, error) {
+	times := make(map[string][]time.Time, len(domains))
+	if len(domains) == 0 {
+		return times, nil
+	}
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT lower(split_part(channel_options->>'from_address', '@', 2)) AS sender_domain, sent_at
+		FROM message_history
+		WHERE sent_at >= $1
+			AND channel = 'email'
+			AND lower(split_part(channel_options->>'from_address', '@', 2)) = ANY($2)
+		ORDER BY sent_at
+	`, since, pq.Array(domains))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender domain sends: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var name string
+		var sentAt time.Time
+		if err := rows.Scan(&name, &sentAt); err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain send: %w", err)
+		}
+		times[name] = append(times[name], sentAt)
+	}
+	return times, rows.Err()
 }

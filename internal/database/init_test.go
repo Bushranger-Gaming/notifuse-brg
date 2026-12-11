@@ -593,7 +593,6 @@ func TestInitializeWorkspaceDatabase_SenderDomains(t *testing.T) {
 	assert.NotContains(t, domains, "VARCHAR")
 }
 
-
 func TestInitializeWorkspaceDatabase_WebhookDeliveryClaimSchema(t *testing.T) {
 	rec := recordWorkspaceSchema(t)
 	deliveries := rec.statementContaining(t, "CREATE TABLE IF NOT EXISTS webhook_deliveries")
