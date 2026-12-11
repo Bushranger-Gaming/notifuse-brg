@@ -312,6 +312,33 @@ func TestSenderSideForms_NoFalsePositives(t *testing.T) {
 	}
 }
 
+// TestRelayRefusals_AreRecipientSide pins the CRM lead's ruling on the live
+// relay refusals: "... is not permitted to relay through this server without
+// authentication" and "Relay access denied" are RECIPIENT-side. The recipient
+// domain's MX is refusing to relay, which means that host does not serve the
+// recipient's domain at all — the address is not deliverable there — so the
+// player is suppressed as before. They are not read as a SENDER-side SMTP
+// authentication failure, whatever the words "authentication" and "your mail
+// client" suggest. No stem matches them, so they stay unknown, which behaves as
+// recipient-side (suppress, advance, no retry). Texts as sampled, redacted.
+func TestRelayRefusals_AreRecipientSide(t *testing.T) {
+	reasons := []string{
+		"hardbounce unione err_delivery_failed: 550 Please turn on SMTP Authentication in your mail client. smtp1.mail.kangapokies1.com [<ip>]:62916 is not permitted to relay through this server without authentication.",
+		"hardbounce unione err_delivery_failed: 550 Please turn on SMTP Authentication in your mail client. smtp1.mail.kangapokies1.com [<ip>]:49678 is not permitted to relay through this server without authentication.",
+		"err_delivery_failed: bounce-queue;reply:554 5.7.1 <<addr>>: Relay access denied",
+	}
+	for _, reason := range reasons {
+		t.Run(reason, func(t *testing.T) {
+			class, behaviour := ClassifyBounce(reason)
+			assert.Equal(t, "unknown", class)
+			assert.True(t, behaviour.Suppress, "the recipient's domain is not served by that host: suppressed")
+			assert.False(t, behaviour.Retry, "not worth a retry from another sender")
+			assert.True(t, behaviour.Advance)
+			assert.Empty(t, matchSenderRejection(reason))
+		})
+	}
+}
+
 // TestClassifyBounceReason_LiveBounceStrings runs the whole classification over
 // the sampled live bounce texts (addresses, IPs and ids redacted by the
 // supervisor) plus the reviewer's synthetic cases. A row pins BOTH the class and
