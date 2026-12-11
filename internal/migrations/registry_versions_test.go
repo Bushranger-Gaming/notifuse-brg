@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -102,12 +103,53 @@ func TestMigrationFiles_VersionsAreContiguous(t *testing.T) {
 	}
 }
 
-// The newest migration is at or below the code version: above it, the dispatcher never selects it.
+// checkCodeVersionAgainstNewestMigration says whether a code version and the newest migration
+// belong together. The MAJOR of the code version is the newest migration: a schema change bumps
+// the major, and the minor moves for everything else, so a code-only release (51.1 with the newest
+// migration 51) is valid. A newest migration above the code version never runs (the dispatcher
+// selects only versions up to the code's), and a major with no migration behind it is a schema
+// change that forgot its migration.
+func checkCodeVersionAgainstNewestMigration(codeVersion, newestMigration float64) error {
+	if newestMigration > codeVersion {
+		return fmt.Errorf("migration %v is above the code version %v and never runs", newestMigration, codeVersion)
+	}
+	if math.Floor(codeVersion) != newestMigration {
+		return fmt.Errorf("the code version %v has major %v, but the newest migration is %v: a schema change bumps the major, and takes a migration", codeVersion, math.Floor(codeVersion), newestMigration)
+	}
+	return nil
+}
+
+func TestCheckCodeVersionAgainstNewestMigration(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		code, migration float64
+		wantErr         bool
+	}{
+		{"the release that shipped the migration", 51.0, 51, false},
+		{"a code-only minor release after it", 51.1, 51, false},
+		{"a later code-only minor release", 51.12, 51, false},
+		{"the code is behind the newest migration", 50.9, 51, true},
+		{"the code is a major behind", 50.0, 51, true},
+		{"a major bumped with no migration behind it", 52.0, 51, true},
+		{"a minor of a major with no migration behind it", 52.3, 51, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkCodeVersionAgainstNewestMigration(tc.code, tc.migration)
+			if tc.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+// The newest migration is the major of the code version: above it, the dispatcher never selects
+// it; below it, a schema change has no migration. A code-only minor release (51.1) is fine.
 func TestMigrationFiles_NewestIsReachableFromTheCodeVersion(t *testing.T) {
 	codeVersion, err := GetCurrentCodeVersion()
 	require.NoError(t, err)
 	registered := GetRegisteredMigrations()
 	newest := registered[len(registered)-1].GetMajorVersion()
-	assert.LessOrEqual(t, newest, codeVersion, "migration %v is above the code version and never runs", newest)
-	assert.Equal(t, newest, codeVersion, "the code version is the newest migration: a schema change bumps the major")
+	assert.NoError(t, checkCodeVersionAgainstNewestMigration(codeVersion, newest))
 }
