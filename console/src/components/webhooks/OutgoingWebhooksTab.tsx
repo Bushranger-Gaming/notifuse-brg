@@ -10,6 +10,7 @@ import {
   faPaperPlane
 } from '@fortawesome/free-solid-svg-icons'
 import dayjs from '../../lib/dayjs'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { useAuth } from '../../contexts/AuthContext'
 import {
   webhookSubscriptionApi,
@@ -271,7 +272,8 @@ export function OutgoingWebhooksTab({ workspaceId }: OutgoingWebhooksTabProps) {
   // Format date
   const formatDate = (dateString: string | undefined): string => {
     if (!dateString) return '-'
-    return t`${dayjs(dateString).format('lll')} in ${currentWorkspace?.settings.timezone || 'UTC'}`
+    const timezone = resolveWorkspaceTimezone(currentWorkspace?.settings.timezone)
+    return t`${formatInTimezone(dateString, timezone, 'lll')} in ${timezone}`
   }
 
   // Render filter buttons

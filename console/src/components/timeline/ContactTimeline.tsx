@@ -33,6 +33,7 @@ import dayjs from '../../lib/dayjs'
 import TemplatePreviewDrawer from '../templates/TemplatePreviewDrawer'
 import { getProviderIcon } from '../integrations/EmailProviders'
 import { formatValue, formatEventName, getSourceBadge } from '../../utils/formatters'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { WebPageDrawer } from './WebPageDrawer'
 import { safeExternalUrl } from '../../utils/safeHtml'
 
@@ -80,6 +81,7 @@ const isWebsiteHost = (hostname: string, website: URL | null): boolean => {
 interface ContactTimelineProps {
   entries: ContactTimelineEntry[]
   loading?: boolean
+  /** The zone the times are shown in; the workspace's own timezone when left out. */
   timezone?: string
   workspace?: Workspace
   segments?: Segment[]
@@ -91,7 +93,7 @@ interface ContactTimelineProps {
 export function ContactTimeline({
   entries,
   loading = false,
-  timezone = 'UTC',
+  timezone: timezoneProp,
   workspace,
   segments = [],
   onLoadMore,
@@ -99,6 +101,7 @@ export function ContactTimeline({
   isLoadingMore = false
 }: ContactTimelineProps) {
   const { t } = useLingui()
+  const timezone = timezoneProp || resolveWorkspaceTimezone(workspace?.settings?.timezone)
 
   // The page a "View website" button opened, null when the drawer is closed.
   const [previewURL, setPreviewURL] = React.useState<string | null>(null)
@@ -323,7 +326,7 @@ export function ContactTimeline({
           </Tag>
         )}
         {suffixContent}
-        <Tooltip title={`${dayjs(entry.created_at).format('LLLL')} in ${timezone}`}>
+        <Tooltip title={`${formatInTimezone(entry.created_at, timezone, 'LLLL')} in ${timezone}`}>
           <span>
             <Text type="secondary" className="text-xs cursor-help">
               {dayjs(entry.created_at).fromNow()}
@@ -563,7 +566,7 @@ export function ContactTimeline({
                   } else if (typeof value === 'string' && value.match(/^\d{4}-\d{2}-\d{2}T/)) {
                     // Likely a date string
                     displayValue = (
-                      <Tooltip title={`${dayjs(value).format('LLLL')} in ${timezone}`}>
+                      <Tooltip title={`${formatInTimezone(value, timezone, 'LLLL')} in ${timezone}`}>
                         <span>
                           <Text>{dayjs(value).fromNow()}</Text>
                         </span>
@@ -824,7 +827,7 @@ export function ContactTimeline({
                   {t`updated`}
                 </Tag>
               )}
-              <Tooltip title={`${dayjs(entry.created_at).format('LLLL')} in ${timezone}`}>
+              <Tooltip title={`${formatInTimezone(entry.created_at, timezone, 'LLLL')} in ${timezone}`}>
                 <span>
                   <Text type="secondary" className="text-xs cursor-help">
                     {dayjs(entry.created_at).fromNow()}
@@ -853,7 +856,7 @@ export function ContactTimeline({
               {customEventData?.occurred_at && customEventData.occurred_at !== entry.created_at && (
                 <div className="text-sm">
                   <Tooltip
-                    title={`${dayjs(customEventData.occurred_at).format('LLLL')} in ${timezone}`}
+                    title={`${formatInTimezone(customEventData.occurred_at, timezone, 'LLLL')} in ${timezone}`}
                   >
                     <span>
                       <Text type="secondary" className="cursor-help">

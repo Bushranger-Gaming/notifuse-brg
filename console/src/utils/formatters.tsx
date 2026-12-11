@@ -2,6 +2,7 @@ import React from 'react'
 import { Tag, Tooltip } from 'antd'
 import numbro from 'numbro'
 import dayjs from '../lib/dayjs'
+import { formatInTimezone } from '../lib/workspaceTimezone'
 
 /**
  * Smart formatting for all JSON types
@@ -43,7 +44,7 @@ export const formatValue = (value: unknown, timezone?: string): React.ReactNode 
     if (date.isValid()) {
       const timezoneSuffix = timezone ? ` in ${timezone}` : ''
       return (
-        <Tooltip title={`${date.format('LLLL')}${timezoneSuffix}`}>
+        <Tooltip title={`${timezone ? formatInTimezone(value, timezone, 'LLLL') : date.format('LLLL')}${timezoneSuffix}`}>
           <span style={{ cursor: 'help', borderBottom: '1px dotted #999' }}>
             {date.fromNow()}
           </span>

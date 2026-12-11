@@ -6,6 +6,7 @@ import { blogPostsApi, BlogPost } from '../../services/api/blog'
 import type { Workspace } from '../../services/api/types'
 import dayjs from '../../lib/dayjs'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 interface PublishModalProps {
   post: BlogPost | null
@@ -20,6 +21,10 @@ type PublishMode = 'now' | 'custom'
 export function PublishModal({ post, visible, onClose, workspaceId, workspace }: PublishModalProps) {
   const { t } = useLingui()
   const [form] = Form.useForm()
+  // The zone a publication time is read in: starts as the workspace's own, and the form names it
+  const workspaceTimezone = resolveWorkspaceTimezone(workspace?.settings?.timezone)
+  const selectedTimezone: string | undefined = Form.useWatch('timezone', form)
+  const scheduleTimezone = selectedTimezone || workspaceTimezone
   const [publishMode, setPublishMode] = useState<PublishMode>('now')
   const queryClient = useQueryClient()
 
@@ -42,20 +47,18 @@ export function PublishModal({ post, visible, onClose, workspaceId, workspace }:
   // Reset form when modal opens
   useEffect(() => {
     if (visible) {
-      const defaultTimezone = workspace?.settings?.timezone || 'UTC'
-
       form.setFieldsValue({
         publish_mode: 'now',
         publication_date: null,
         publication_time: '12:00',
-        timezone: defaultTimezone
+        timezone: workspaceTimezone
       })
     }
     // Reset publish mode to 'now' when modal opens - this is intentional initial state setup
     if (visible) {
       setPublishMode('now')
     }
-  }, [visible, form, workspace])
+  }, [visible, form, workspaceTimezone])
 
   const handleSubmit = async () => {
     if (!post) return
@@ -146,7 +149,7 @@ export function PublishModal({ post, visible, onClose, workspaceId, workspace }:
               <Col span={12}>
                 <Form.Item
                   name="publication_time"
-                  label={t`Time`}
+                  label={t`Time (${scheduleTimezone})`}
                   rules={[
                     {
                       required: publishMode === 'custom',

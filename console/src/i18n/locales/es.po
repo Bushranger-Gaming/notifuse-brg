@@ -174,15 +174,14 @@ msgstr "{0} correos entregados correctamente (ocultos del gráfico)"
 msgid "{0} imported, {1} rejected"
 msgstr "{0} importados, {1} rechazados"
 
-#. placeholder {0}: dayjs(dateString).format('lll')
-#. placeholder {1}: currentWorkspace?.settings.timezone || 'UTC'
-#: src/components/webhooks/InboundWebhookEventsTab.tsx:343
-#: src/components/webhooks/OutgoingWebhooksTab.tsx:274
-msgid "{0} in {1}"
-msgstr "{0} en {1}"
+#~ msgid "{0} in {1}"
+#~ msgstr "{0} en {1}"
 
 #. placeholder {0}: formatAuditDate(value, timezone)
+#. placeholder {0}: formatInTimezone(dateString, timezone, 'lll')
 #: src/components/settings/audit_logs/AuditLogTable.tsx:176
+#: src/components/webhooks/InboundWebhookEventsTab.tsx:345
+#: src/components/webhooks/OutgoingWebhooksTab.tsx:276
 msgid "{0} in {timezone}"
 msgstr "{0} en {timezone}"
 
@@ -15992,14 +15991,17 @@ msgstr "Ajustes de limitación"
 msgid "Throttling, below, applies on top of this limit."
 msgstr "La limitación, más abajo, se aplica además de este límite."
 
-#: src/components/blog/PublishModal.tsx:149
-#: src/components/broadcasts/SendOrScheduleModal.tsx:228
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:154
 #: src/components/web_analytics/explore/BreakdownModal.tsx:69
 #: src/components/web_analytics/explore/DimensionSelector.tsx:103
 #: src/components/web_analytics/FilterBuilder.tsx:61
 msgid "Time"
 msgstr "Hora"
+
+#: src/components/blog/PublishModal.tsx:152
+#: src/components/broadcasts/SendOrScheduleModal.tsx:236
+msgid "Time ({scheduleTimezone})"
+msgstr "Hora ({scheduleTimezone})"
 
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:155
 msgid "Time is required"

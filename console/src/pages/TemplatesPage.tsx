@@ -30,7 +30,7 @@ import { faTerminal } from '@fortawesome/free-solid-svg-icons'
 import { CreateTemplateDrawer } from '../components/templates/CreateTemplateDrawer'
 import { renderCategoryTag } from '../components/templates'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
-import dayjs from '../lib/dayjs'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../lib/workspaceTimezone'
 import TemplatePreviewDrawer from '../components/templates/TemplatePreviewDrawer'
 import SendTemplateModal from '../components/templates/SendTemplateModal'
 import { useLingui } from '@lingui/react/macro'
@@ -342,12 +342,12 @@ export function TemplatesPage() {
       render: (date: string) => (
         <Tooltip
           title={
-            dayjs(date).tz(workspace?.settings.timezone).format('llll') +
+            formatInTimezone(date, workspace?.settings.timezone, 'llll') +
             ' in ' +
-            workspace?.settings.timezone
+            resolveWorkspaceTimezone(workspace?.settings.timezone)
           }
         >
-          <span>{dayjs(date).format('ll')}</span>
+          <span>{formatInTimezone(date, workspace?.settings.timezone, 'll')}</span>
         </Tooltip>
       )
     },

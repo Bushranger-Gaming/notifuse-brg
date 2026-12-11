@@ -6,9 +6,9 @@ import type { AutomationStatsRange } from '../automations/AutomationStatsDrawer'
  * above reads it (pkg/analytics/sql_builder.go): timeRange is [first day, last day], both
  * YYYY-MM-DD, and a bare date names a whole day in the selected timezone, so the period runs
  * from the start of the first day up to, and not including, the start of the day after the
- * last. AnalyticsPage passes tomorrow in the browser's own timezone as the last day, which is
- * how today ends up inside the range whichever timezone is selected; this does not assume
- * the last day is tomorrow in the selected timezone. `to` is exclusive.
+ * last. AnalyticsPage passes tomorrow in the selected timezone as the last day, so today is
+ * inside the range; this does not assume the last day is tomorrow, and holds for any last
+ * day the caller passes. `to` is exclusive.
  *
  * An unknown timezone reads as UTC. The label names the days the period covers, with the
  * last day clamped to today in the selected timezone (`now` is only there for tests).

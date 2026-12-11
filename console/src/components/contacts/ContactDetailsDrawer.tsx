@@ -22,6 +22,7 @@ import { Contact } from '../../services/api/contacts'
 import { List, Workspace } from '../../services/api/types'
 import { Segment } from '../../services/api/segment'
 import dayjs from '../../lib/dayjs'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { TrackingConsentEditor } from './TrackingConsent'
 import { EmailCheckPanel } from './EmailCheck'
 import { InlineEditableField } from './InlineEditableField'
@@ -94,6 +95,8 @@ export function ContactDetailsDrawer({
   buttonProps
 }: ContactDetailsDrawerProps) {
   const { t } = useLingui()
+  // The zone every date in the drawer is shown in: the workspace's own
+  const workspaceTimezone = resolveWorkspaceTimezone(workspace.settings.timezone)
   // Internal drawer visibility state
   const [internalVisible, setInternalVisible] = React.useState(false)
   const [gravatarUrl, setGravatarUrl] = React.useState<string>('')
@@ -433,7 +436,7 @@ export function ContactDetailsDrawer({
   // Format date using dayjs
   const formatDate = (dateString: string | undefined): string => {
     if (!dateString) return '-'
-    return `${dayjs(dateString).format('lll')} in ${workspace.settings.timezone}`
+    return `${formatInTimezone(dateString, workspaceTimezone, 'lll')} in ${workspaceTimezone}`
   }
 
   // Get color for list status
@@ -878,6 +881,7 @@ export function ContactDetailsDrawer({
                 clicks={contact?.tracking_clicks_consent}
                 updatedAt={contact?.tracking_consent_updated_at}
                 source={contact?.tracking_consent_source}
+                timezone={workspaceTimezone}
                 disabled={isLoadingContact}
                 onSave={handleFieldsUpdate}
               />
@@ -885,6 +889,7 @@ export function ContactDetailsDrawer({
               <EmailCheckPanel
                 workspaceId={workspace.id}
                 contact={contact}
+                timezone={workspaceTimezone}
                 disabled={isLoadingContact}
                 onLifted={() => {
                   refetchContact()
@@ -1209,7 +1214,7 @@ export function ContactDetailsDrawer({
 
                       return (
                         <Tooltip
-                          title={`${dayjs(date).format('LLLL')} in ${workspace.settings.timezone}`}
+                          title={`${formatInTimezone(date, workspaceTimezone, 'LLLL')} in ${workspaceTimezone}`}
                         >
                           <span>{dayjs(date).fromNow()}</span>
                         </Tooltip>
@@ -1267,7 +1272,7 @@ export function ContactDetailsDrawer({
                         <ContactTimeline
                           entries={allTimelineEntries}
                           loading={loadingTimeline}
-                          timezone={contact?.timezone || workspace.settings.timezone}
+                          timezone={workspaceTimezone}
                           workspace={workspace}
                           segments={segments}
                           onLoadMore={handleLoadMoreTimeline}

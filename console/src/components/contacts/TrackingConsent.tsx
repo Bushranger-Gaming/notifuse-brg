@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { App, Button, Select, Space, Tag, Tooltip } from 'antd'
 import { EditOutlined, InfoCircleOutlined } from '@ant-design/icons'
-import dayjs from '../../lib/dayjs'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { useLingui } from '@lingui/react/macro'
 import type { TrackingConsent } from '../../services/api/contacts'
 
@@ -86,6 +86,8 @@ interface TrackingConsentEditorProps {
   clicks?: TrackingConsent | null
   updatedAt?: string
   source?: string
+  /** The zone the change time is shown in: the workspace's own timezone, else the browser's. */
+  timezone?: string
   disabled?: boolean
   /** Saves the consents that changed, in one write. */
   onSave: (changes: TrackingConsentChanges) => Promise<void>
@@ -101,6 +103,7 @@ export function TrackingConsentEditor({
   clicks,
   updatedAt,
   source,
+  timezone,
   disabled,
   onSave
 }: TrackingConsentEditorProps) {
@@ -115,7 +118,7 @@ export function TrackingConsentEditor({
   // The values the form opened with: only a consent the admin changed from these is
   // written, so one that changed elsewhere meanwhile is not overwritten.
   const [initial, setInitial] = useState({ opens: 'unknown', clicks: 'unknown' })
-  const changedAt = updatedAt ? dayjs(updatedAt).format('LLL') : ''
+  const changedAt = updatedAt ? formatInTimezone(updatedAt, timezone, 'LLL') : ''
   const changedFrom = sourceLabel(source)
 
   // A consent that changes elsewhere while the form is open shows its new value,

@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { Workspace } from '../../services/api/workspace'
 import { WebAnalyticsSettings } from '../../services/api/web_analytics'
-import { getBrowserTimezone } from '../../lib/timezoneNormalizer'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import {
   computeComparisonRange,
   computeDateRange,
@@ -144,8 +144,8 @@ export function WebAnalyticsProvider(props: { workspaceId: string; children: Rea
 
   const period = search.period && DATE_PRESETS.includes(search.period) ? search.period : DEFAULT_PERIOD
   const comparison: ComparisonMode = search.comparison ?? DEFAULT_COMPARISON
-  const timezone =
-    search.timezone || workspace?.settings?.timezone || getBrowserTimezone() || 'UTC'
+  // The workspace's own zone unless the link names another one
+  const timezone = search.timezone || resolveWorkspaceTimezone(workspace?.settings?.timezone)
 
   // Restore the last period the operator used, but never override a link they
   // followed: an explicit period in the URL always wins.

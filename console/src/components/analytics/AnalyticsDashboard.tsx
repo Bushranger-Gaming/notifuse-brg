@@ -12,6 +12,7 @@ import { LiveFlowsTable } from './LiveFlowsTable'
 import { NewContactsTable } from './NewContactsTable'
 import { emailProviders } from '../integrations/EmailProviders'
 import { analyticsService } from '../../services/api/analytics'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 interface AnalyticsDashboardProps {
   workspace: Workspace
@@ -27,8 +28,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   const { t } = useLingui()
   const navigate = useNavigate()
 
+  // The zone the dashboard reads in: the one the page selected, else the workspace's own
+  const zone = timezone || resolveWorkspaceTimezone(workspace.settings.timezone)
+
   // Use timeRange and timezone as refresh key to update components when they change
-  const refreshKey = `${timeRange[0]}-${timeRange[1]}-${timezone || ''}`
+  const refreshKey = `${timeRange[0]}-${timeRange[1]}-${zone}`
 
   // Query for total contacts count
   const { data: totalContactsData, isLoading: totalContactsLoading } = useQuery({
@@ -49,13 +53,15 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
   // Query for new contacts in the given date range
   const { data: newContactsData, isLoading: newContactsLoading } = useQuery({
-    queryKey: ['analytics', 'new-contacts', workspace.id, timeRange[0], timeRange[1]],
+    queryKey: ['analytics', 'new-contacts', workspace.id, timeRange[0], timeRange[1], zone],
     queryFn: async () => {
       return analyticsService.query(
         {
           schema: 'contacts',
           measures: ['count'],
           dimensions: [],
+          // A bare date names a whole day in this zone, the same as the chart's days
+          timezone: zone,
           filters: [
             {
               member: 'created_at',
@@ -201,7 +207,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         key={`email-metrics-${refreshKey}`}
         workspace={workspace}
         timeRange={timeRange}
-        timezone={timezone}
+        timezone={zone}
       />
 
       <div className="mt-8">
@@ -212,16 +218,24 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           key={workspace.id}
           workspace={workspace}
           timeRange={timeRange}
-          timezone={timezone}
+          timezone={zone}
         />
       </div>
 
       <div className="mt-8">
-        <NewContactsTable key={`new-contacts-${refreshKey}`} workspace={workspace} />
+        <NewContactsTable
+          key={`new-contacts-${refreshKey}`}
+          workspace={workspace}
+          timezone={zone}
+        />
       </div>
 
       <div className="mt-8">
-        <FailedMessagesTable key={`failed-messages-${refreshKey}`} workspace={workspace} />
+        <FailedMessagesTable
+          key={`failed-messages-${refreshKey}`}
+          workspace={workspace}
+          timezone={zone}
+        />
       </div>
     </div>
   )

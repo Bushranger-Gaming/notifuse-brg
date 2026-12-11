@@ -18,6 +18,8 @@ import { broadcastApi } from '../../services/api/broadcast'
 import type { Workspace } from '../../services/api/types'
 import dayjs from '../../lib/dayjs'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
+import { nowInTimezone } from '../../lib/workspaceTimezone'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 
 // Feature flag for recipient timezone functionality
 const ENABLE_RECIPIENT_TIMEZONE = false
@@ -41,6 +43,11 @@ export function SendOrScheduleModal({
 }: SendOrScheduleModalProps) {
   const { t } = useLingui()
   const [form] = Form.useForm()
+  // A send time is a wall-clock time, so it starts in the workspace's own timezone and the
+  // form names the zone next to it; the browser's zone has no say in it.
+  const workspaceTimezone = useWorkspaceTimezone(workspaceId)
+  const selectedTimezone: string | undefined = Form.useWatch('timezone', form)
+  const scheduleTimezone = selectedTimezone || workspaceTimezone
   const [isScheduled, setIsScheduled] = useState(false)
   const [loading, setLoading] = useState(false)
 
@@ -69,14 +76,11 @@ export function SendOrScheduleModal({
 
   // Reset form when modal opens
   const handleOpen = () => {
-    // Get the default timezone from broadcast or workspace or fall back to UTC
-    const defaultTimezone = broadcast?.schedule?.timezone || 'UTC'
-
     form.setFieldsValue({
       is_scheduled: false,
       scheduled_date: null,
       scheduled_time: '11:00',
-      timezone: defaultTimezone,
+      timezone: workspaceTimezone,
       use_recipient_timezone: false
     })
     setIsScheduled(false)
@@ -215,8 +219,12 @@ export function SendOrScheduleModal({
                   <DatePicker
                     format="YYYY-MM-DD"
                     disabledDate={(current) => {
-                      // Can't select days before today
-                      return current && current < dayjs().startOf('day')
+                      // Can't select days before today, which is today in the schedule's zone
+                      return (
+                        current &&
+                        current.format('YYYY-MM-DD') <
+                          nowInTimezone(scheduleTimezone).format('YYYY-MM-DD')
+                      )
                     }}
                     style={{ width: '100%' }}
                   />
@@ -225,7 +233,7 @@ export function SendOrScheduleModal({
               <Col span={12}>
                 <Form.Item
                   name="scheduled_time"
-                  label={t`Time`}
+                  label={t`Time (${scheduleTimezone})`}
                   rules={[
                     {
                       required: isScheduled,

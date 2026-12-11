@@ -36,6 +36,7 @@ import {
 } from '../hooks/useBulkContactAction'
 import { contactListApi } from '../services/api/contact_list'
 import dayjs from '../lib/dayjs'
+import { formatDateInTimezone, resolveWorkspaceTimezone } from '../lib/workspaceTimezone'
 import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
 import numbro from 'numbro'
 import { PlusOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons'
@@ -129,7 +130,7 @@ export function ContactsPage() {
 
   // Get the current workspace timezone
   const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
-  const workspaceTimezone = currentWorkspace?.settings.timezone || 'UTC'
+  const workspaceTimezone = resolveWorkspaceTimezone(currentWorkspace?.settings.timezone)
 
   const [visibleColumns, setVisibleColumns] =
     React.useState<Record<string, boolean>>(DEFAULT_VISIBLE_COLUMNS)
@@ -1021,7 +1022,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_1',
       key: 'custom_datetime_1',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_1 ? new Date(record.custom_datetime_1).toLocaleDateString() : '-',
+        record.custom_datetime_1 ? formatDateInTimezone(record.custom_datetime_1, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_1
     },
     {
@@ -1029,7 +1030,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_2',
       key: 'custom_datetime_2',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_2 ? new Date(record.custom_datetime_2).toLocaleDateString() : '-',
+        record.custom_datetime_2 ? formatDateInTimezone(record.custom_datetime_2, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_2
     },
     {
@@ -1037,7 +1038,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_3',
       key: 'custom_datetime_3',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_3 ? new Date(record.custom_datetime_3).toLocaleDateString() : '-',
+        record.custom_datetime_3 ? formatDateInTimezone(record.custom_datetime_3, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_3
     },
     {
@@ -1045,7 +1046,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_4',
       key: 'custom_datetime_4',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_4 ? new Date(record.custom_datetime_4).toLocaleDateString() : '-',
+        record.custom_datetime_4 ? formatDateInTimezone(record.custom_datetime_4, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_4
     },
     {
@@ -1053,7 +1054,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_5',
       key: 'custom_datetime_5',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_5 ? new Date(record.custom_datetime_5).toLocaleDateString() : '-',
+        record.custom_datetime_5 ? formatDateInTimezone(record.custom_datetime_5, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_5
     },
     {
@@ -1061,7 +1062,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_6',
       key: 'custom_datetime_6',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_6 ? new Date(record.custom_datetime_6).toLocaleDateString() : '-',
+        record.custom_datetime_6 ? formatDateInTimezone(record.custom_datetime_6, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_6
     },
     {
@@ -1069,7 +1070,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_7',
       key: 'custom_datetime_7',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_7 ? new Date(record.custom_datetime_7).toLocaleDateString() : '-',
+        record.custom_datetime_7 ? formatDateInTimezone(record.custom_datetime_7, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_7
     },
     {
@@ -1077,7 +1078,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_8',
       key: 'custom_datetime_8',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_8 ? new Date(record.custom_datetime_8).toLocaleDateString() : '-',
+        record.custom_datetime_8 ? formatDateInTimezone(record.custom_datetime_8, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_8
     },
     {
@@ -1085,7 +1086,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_9',
       key: 'custom_datetime_9',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_9 ? new Date(record.custom_datetime_9).toLocaleDateString() : '-',
+        record.custom_datetime_9 ? formatDateInTimezone(record.custom_datetime_9, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_9
     },
     {
@@ -1093,7 +1094,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_10',
       key: 'custom_datetime_10',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_10 ? new Date(record.custom_datetime_10).toLocaleDateString() : '-',
+        record.custom_datetime_10 ? formatDateInTimezone(record.custom_datetime_10, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_10
     },
     {
@@ -1101,7 +1102,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_11',
       key: 'custom_datetime_11',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_11 ? new Date(record.custom_datetime_11).toLocaleDateString() : '-',
+        record.custom_datetime_11 ? formatDateInTimezone(record.custom_datetime_11, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_11
     },
     {
@@ -1109,7 +1110,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_12',
       key: 'custom_datetime_12',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_12 ? new Date(record.custom_datetime_12).toLocaleDateString() : '-',
+        record.custom_datetime_12 ? formatDateInTimezone(record.custom_datetime_12, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_12
     },
     {
@@ -1117,7 +1118,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_13',
       key: 'custom_datetime_13',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_13 ? new Date(record.custom_datetime_13).toLocaleDateString() : '-',
+        record.custom_datetime_13 ? formatDateInTimezone(record.custom_datetime_13, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_13
     },
     {
@@ -1125,7 +1126,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_14',
       key: 'custom_datetime_14',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_14 ? new Date(record.custom_datetime_14).toLocaleDateString() : '-',
+        record.custom_datetime_14 ? formatDateInTimezone(record.custom_datetime_14, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_14
     },
     {
@@ -1133,7 +1134,7 @@ export function ContactsPage() {
       dataIndex: 'custom_datetime_15',
       key: 'custom_datetime_15',
       render: (_: unknown, record: Contact) =>
-        record.custom_datetime_15 ? new Date(record.custom_datetime_15).toLocaleDateString() : '-',
+        record.custom_datetime_15 ? formatDateInTimezone(record.custom_datetime_15, workspaceTimezone) : '-',
       hidden: !visibleColumns.custom_datetime_15
     },
     {

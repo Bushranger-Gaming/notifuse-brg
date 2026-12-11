@@ -131,6 +131,11 @@ export function normalizeTimezone(timezone: string): string {
 
 /**
  * Gets the browser's timezone and normalizes it to the canonical IANA name
+ *
+ * Not for choosing the zone a page shows or a picker defaults to: that is the workspace's
+ * timezone (resolveWorkspaceTimezone / useWorkspaceTimezone), with the browser's as the
+ * fallback only for a workspace that has none. The create-workspace and setup screens call
+ * this directly because there is no workspace yet.
  * 
  * @returns The normalized canonical timezone name
  * 
