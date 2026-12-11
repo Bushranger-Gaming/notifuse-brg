@@ -801,12 +801,15 @@ func (e *EmailNodeExecutor) Execute(ctx context.Context, params NodeExecutionPar
 	// domain.WebIdentifyTokenTTL sits in the database. Only the TrackingSettings
 	// struct itself stays out of storage; the HTML it produced does not.
 	//
-	// The priority is the step's: a step marked high priority queues ahead of every
-	// marketing row, so that a welcome email does not wait behind a campaign's backlog.
+	// The priority is the step's, spread across its band by the contact's recency when
+	// the step asks for that: a step marked high priority queues ahead of every marketing
+	// row, so that a welcome email does not wait behind a campaign's backlog, and a step
+	// with a recency setting sends its recently active contacts first within that order.
+	// The contact is already loaded here, so the recency costs no extra query.
 	entry := &domain.EmailQueueEntry{
 		ID:            uuid.New().String(),
 		Status:        domain.EmailQueueStatusPending,
-		Priority:      config.QueuePriority(),
+		Priority:      config.QueuePriority(params.ContactData),
 		SourceType:    domain.EmailQueueSourceAutomation,
 		SourceID:      params.Automation.ID,
 		IntegrationID: integrationID,

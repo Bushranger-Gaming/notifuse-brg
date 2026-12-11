@@ -94,6 +94,31 @@ func TestEmailQueueWorker_HighPriorityRowsGoFirst(t *testing.T) {
 
 		assert.Equal(t, []string{"cold1@example.com"}, l.sent(), "intg-1's lane takes its own oldest row, the other integration's welcome email waits for its lane")
 	})
+
+	// A step with a recency setting queues its contacts across the numbers of a band (a
+	// high step with two tiers writes 1, 2 and 3; a normal one 5, 6 and 7). The worker
+	// sends them in that order, whatever their age.
+	t.Run("the bands of a recency step go in their order, whatever their age", func(t *testing.T) {
+		rows := []*domain.EmailQueueEntry{
+			queuedAt("intg-1", "archive@example.com", domain.RecencyPriorityNormalBase+2, time.Second),
+			queuedAt("intg-1", "dormant@example.com", domain.RecencyPriorityNormalBase+1, 2*time.Minute),
+			queuedAt("intg-1", "active@example.com", domain.RecencyPriorityNormalBase, 3*time.Minute),
+			queuedAt("intg-1", "welcome@example.com", domain.RecencyPriorityHighBase, 4*time.Minute),
+		}
+		l := newThrottleLane(t, batchOf(1), 0, rows...)
+		workspace := throttledWorkspace(6000, nil)
+
+		for range 4 {
+			l.round(t, workspace)
+		}
+
+		assert.Equal(t, []string{
+			"welcome@example.com",
+			"active@example.com",
+			"dormant@example.com",
+			"archive@example.com",
+		}, l.sent(), "the freshest band of each step goes first, the oldest row within the queue last")
+	})
 }
 
 // The destination throttle holds a row back when its group's window is full, and the fetch leaves

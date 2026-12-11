@@ -743,6 +743,10 @@ type EmailNodeConfig struct {
 	// Priority is "high" for a step whose emails go ahead of broadcasts and of the other
 	// automation emails waiting in the queue. Absent or "normal" queues them as before.
 	Priority string `json:"priority,omitempty"`
+	// RecencyPriority sends the step's emails to recently active contacts first, within
+	// the band of the step's own priority (high or marketing). Absent keeps the plain
+	// high/marketing priority exactly as it was.
+	RecencyPriority *RecencyPriority `json:"recency_priority,omitempty"`
 }
 
 // Validate validates the email node config
@@ -760,15 +764,30 @@ func (c EmailNodeConfig) Validate() error {
 			return err
 		}
 	}
+	if c.RecencyPriority != nil {
+		if err := c.RecencyPriority.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// QueuePriority is the priority the emails of this step are queued with.
-func (c EmailNodeConfig) QueuePriority() int {
-	if c.Priority == EmailNodePriorityHigh {
-		return EmailQueuePriorityHigh
+// QueuePriority is the priority the emails of this step are queued with. A contact is
+// read only by a step with a recency setting, which spreads its emails across the band
+// of the step's priority by the contact's freshest timestamp; a step without one queues
+// exactly as it always did, whatever the contact.
+func (c EmailNodeConfig) QueuePriority(contact *Contact) int {
+	if c.RecencyPriority == nil {
+		if c.Priority == EmailNodePriorityHigh {
+			return EmailQueuePriorityHigh
+		}
+		return EmailQueuePriorityMarketing
 	}
-	return EmailQueuePriorityMarketing
+	base := RecencyPriorityNormalBase
+	if c.Priority == EmailNodePriorityHigh {
+		base = RecencyPriorityHighBase
+	}
+	return base + c.RecencyPriority.PriorityOffset(contact, time.Now().UTC())
 }
 
 func validateEmailNodePriority(priority string) error {
@@ -781,25 +800,42 @@ func validateEmailNodePriority(priority string) error {
 }
 
 // validateEmailNodeDraft is the save-time check of an email node's config bag: a priority
-// that is present must be "high" or "normal"; nothing is required, so a node still being
-// set up stays savable. The bag is read as the node executor reads it (a JSON round trip
-// into EmailNodeConfig, which matches keys whatever their case), so that a key spelled
+// that is present must be "high" or "normal", and a recency setting that is present must
+// name fields the contact model has; nothing is required, so a node still being set up
+// stays savable. The bag is read as the node executor reads it (a JSON round trip into
+// EmailNodeConfig, which matches keys whatever their case), so that a key spelled
 // "PRIORITY" is checked as the priority it is sent with. A null or missing key is absent.
 func validateEmailNodeDraft(config map[string]interface{}) error {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return fmt.Errorf("invalid email node config: %w", err)
 	}
-	var probe struct {
+	var priorityProbe struct {
 		Priority *string `json:"priority"`
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
+	if err := json.Unmarshal(data, &priorityProbe); err != nil {
 		return fmt.Errorf("invalid email node priority: must be a string, %s or %s", EmailNodePriorityNormal, EmailNodePriorityHigh)
 	}
-	if probe.Priority == nil {
-		return nil
+	if priorityProbe.Priority != nil {
+		if err := validateEmailNodePriority(*priorityProbe.Priority); err != nil {
+			return err
+		}
 	}
-	return validateEmailNodePriority(*probe.Priority)
+	var recencyProbe struct {
+		RecencyPriority *RecencyPriority `json:"recency_priority"`
+	}
+	if err := json.Unmarshal(data, &recencyProbe); err != nil {
+		return fmt.Errorf("invalid email node recency_priority: must be an object with fields (an array of strings) and tiers_days (an array of numbers)")
+	}
+	if recencyProbe.RecencyPriority != nil {
+		// A setting with no field picked yet stays savable, as a draft without a template
+		// does; what it does spell (field names, tiers) must already be valid.
+		if len(recencyProbe.RecencyPriority.Fields) == 0 {
+			return nil
+		}
+		return recencyProbe.RecencyPriority.Validate()
+	}
+	return nil
 }
 
 // BranchPath represents a branch path in a branch node

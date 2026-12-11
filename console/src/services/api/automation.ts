@@ -146,6 +146,18 @@ export interface DelayNodeConfig extends NodeConfigBase {
 
 export type EmailNodePriority = 'normal' | 'high'
 
+/**
+ * Sends recently active players first within the step's priority band: the latest
+ * timestamp among the fields says how fresh a player is, each tier is one band, and a
+ * player with no timestamp lands in the last band. Absent keeps the plain priority.
+ */
+export interface RecencyPriority {
+  /** Contact fields the last activity is read from: custom_datetime_N or custom_json_N.key */
+  fields: string[]
+  /** Ascending day counts of the bands, freshest first */
+  tiers_days: number[]
+}
+
 export interface EmailNodeConfig extends NodeConfigBase {
   template_id: string
   integration_id?: string
@@ -156,6 +168,7 @@ export interface EmailNodeConfig extends NodeConfigBase {
   from_override?: string
   /** 'high' sends the step's emails ahead of broadcasts and other automation emails in the queue. Absent or 'normal' is the default. */
   priority?: EmailNodePriority
+  recency_priority?: RecencyPriority
 }
 
 export interface BranchPath {

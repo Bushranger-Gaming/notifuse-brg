@@ -1,0 +1,340 @@
+package domain
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// recency holds the setting exactly as the brief spells it, the shape the console saves.
+func recency() *RecencyPriority {
+	return &RecencyPriority{
+		Fields:    []string{"custom_datetime_3", "custom_datetime_4", "custom_json_2.last_play_at", "custom_json_2.last_deposit_at", "custom_json_2.last_transaction_at"},
+		TiersDays: []int{180, 730},
+	}
+}
+
+// recencyContact is a contact whose custom_datetime_3 is set to when, and whose
+// custom_json_2 holds the key/value pairs given.
+func recencyContact(when time.Time, json map[string]interface{}) *Contact {
+	return &Contact{
+		Email:           "player@example.com",
+		CustomDatetime3: &NullableTime{Time: when, IsNull: false},
+		CustomJSON2:     &NullableJSON{Data: json, IsNull: false},
+	}
+}
+
+func TestRecencyPriority_Validate(t *testing.T) {
+	t.Run("the brief's setting validates", func(t *testing.T) {
+		assert.NoError(t, recency().Validate())
+	})
+
+	t.Run("at least one field is required", func(t *testing.T) {
+		err := RecencyPriority{Fields: []string{}, TiersDays: []int{180}}.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "field")
+	})
+
+	t.Run("at most ten fields", func(t *testing.T) {
+		fields := make([]string, RecencyPriorityMaxFields+1)
+		for i := range fields {
+			fields[i] = "custom_datetime_" + string(rune('1'+i))
+		}
+		err := RecencyPriority{Fields: fields, TiersDays: []int{180}}.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "at most")
+	})
+
+	for _, field := range []string{
+		"email",               // not a custom field
+		"custom_string_1",     // a custom field, but no timestamp
+		"custom_number_1",     // a custom field, but no timestamp
+		"custom_datetime_0",   // slots run from 1
+		"custom_datetime_16",  // there are fifteen datetime slots
+		"custom_datetime_3.x", // a datetime column has no key
+		"custom_json_6.x",     // there are five JSON slots
+		"custom_json_2.",      // an empty key
+		"custom_json_2.a.b",   // only a top-level key
+		"custom_json_2",       // the JSON field itself is not a timestamp
+		"Custom_Datetime_3",   // the column names are lowercase
+	} {
+		t.Run("rejects the field "+field, func(t *testing.T) {
+			err := RecencyPriority{Fields: []string{field}, TiersDays: []int{180}}.Validate()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), field)
+		})
+	}
+
+	t.Run("every datetime column and JSON key it allows validates", func(t *testing.T) {
+		r := RecencyPriority{Fields: []string{"custom_datetime_1", "custom_datetime_15", "custom_json_1.x", "custom_json_5.y"}, TiersDays: []int{1}}
+		assert.NoError(t, r.Validate())
+	})
+
+	t.Run("at least one tier is required", func(t *testing.T) {
+		err := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{}}.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "tier")
+	})
+
+	t.Run("at most three tiers", func(t *testing.T) {
+		err := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: []int{30, 180, 730, 3650}}.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "at most")
+	})
+
+	for _, tiers := range [][]int{
+		{0},         // not positive
+		{-180, 730}, // not positive
+		{730, 180},  // descending
+		{180, 180},  // equal is not ascending
+	} {
+		t.Run("rejects the tiers", func(t *testing.T) {
+			err := RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: tiers}.Validate()
+			require.Error(t, err, tiers)
+		})
+	}
+}
+
+// The setting is read off the contact as it was stored: a custom datetime column, or
+// a top-level key of a custom JSON field holding an RFC 3339 timestamp (or a plain
+// date). Anything else on those fields is ignored, and the latest timestamp wins.
+func TestRecencyPriority_LatestTimestamp(t *testing.T) {
+	day := func(days int) time.Time { return time.Now().UTC().AddDate(0, 0, -days) }
+
+	t.Run("reads a custom datetime column", func(t *testing.T) {
+		latest, ok := recency().LatestTimestamp(recencyContact(day(10), nil))
+		require.True(t, ok)
+		assert.WithinDuration(t, day(10), latest, time.Minute)
+	})
+
+	t.Run("reads a JSON key holding an RFC 3339 timestamp", func(t *testing.T) {
+		contact := recencyContact(time.Time{}, map[string]interface{}{
+			"last_play_at": day(5).Format(time.RFC3339),
+		})
+		// The datetime column is unset: only the JSON key speaks.
+		contact.CustomDatetime3 = nil
+		latest, ok := recency().LatestTimestamp(contact)
+		require.True(t, ok)
+		assert.WithinDuration(t, day(5), latest, time.Minute)
+	})
+
+	t.Run("reads a JSON key holding a plain date", func(t *testing.T) {
+		contact := &Contact{
+			Email:       "player@example.com",
+			CustomJSON2: &NullableJSON{Data: map[string]interface{}{"last_deposit_at": day(400).Format("2006-01-02")}, IsNull: false},
+		}
+		latest, ok := recency().LatestTimestamp(contact)
+		require.True(t, ok)
+		assert.WithinDuration(t, day(400), latest, 24*time.Hour)
+	})
+
+	t.Run("the latest of the fields wins", func(t *testing.T) {
+		contact := recencyContact(day(100), map[string]interface{}{
+			"last_play_at":        day(200).Format(time.RFC3339), // older than the column
+			"last_deposit_at":     day(20).Format(time.RFC3339),  // the latest of all
+			"last_transaction_at": day(60).Format("2006-01-02"),
+		})
+		latest, ok := recency().LatestTimestamp(contact)
+		require.True(t, ok)
+		assert.WithinDuration(t, day(20), latest, time.Minute)
+	})
+
+	t.Run("unset, unparseable and non-string values are ignored", func(t *testing.T) {
+		contact := recencyContact(time.Time{}, map[string]interface{}{
+			"last_play_at":        "yesterday", // not a timestamp
+			"last_deposit_at":     1700000000,  // a number, not a string
+			"last_transaction_at": nil,         // a null value
+		})
+		contact.CustomDatetime3 = &NullableTime{IsNull: true} // set to NULL
+
+		_, ok := recency().LatestTimestamp(contact)
+		assert.False(t, ok, "nothing on the contact says when it was last active")
+	})
+
+	t.Run("a contact with none of the fields set says nothing", func(t *testing.T) {
+		_, ok := recency().LatestTimestamp(&Contact{Email: "player@example.com"})
+		assert.False(t, ok)
+	})
+
+	t.Run("a JSON field that holds no object is ignored", func(t *testing.T) {
+		contact := &Contact{
+			Email:       "player@example.com",
+			CustomJSON2: &NullableJSON{Data: []interface{}{"2026-01-01"}, IsNull: false},
+		}
+		_, ok := recency().LatestTimestamp(contact)
+		assert.False(t, ok)
+	})
+
+	t.Run("a nil contact says nothing", func(t *testing.T) {
+		_, ok := recency().LatestTimestamp(nil)
+		assert.False(t, ok)
+	})
+}
+
+// The offset is the band the contact falls in: 0 within the first tier, 1 within the
+// second, and one past the last tier when older than them all or with no timestamp.
+func TestRecencyPriority_PriorityOffset(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+
+	t.Run("a contact active within the first tier offsets by zero", func(t *testing.T) {
+		contact := recencyContact(now.AddDate(0, 0, -10), nil)
+		assert.Equal(t, 0, recency().PriorityOffset(contact, now))
+	})
+
+	t.Run("a contact within the second tier offsets by one", func(t *testing.T) {
+		contact := recencyContact(now.AddDate(0, 0, -400), nil)
+		assert.Equal(t, 1, recency().PriorityOffset(contact, now))
+	})
+
+	t.Run("a contact exactly at a tier's edge falls within it", func(t *testing.T) {
+		contact := recencyContact(now.AddDate(0, 0, -180).Add(time.Second), nil)
+		assert.Equal(t, 0, recency().PriorityOffset(contact, now), "a second short of 180 days is within the first tier")
+		contact = recencyContact(now.AddDate(0, 0, -180), nil)
+		assert.Equal(t, 0, recency().PriorityOffset(contact, now), "exactly 180 days is within the first tier")
+		contact = recencyContact(now.AddDate(0, 0, -180).Add(-time.Second), nil)
+		assert.Equal(t, 1, recency().PriorityOffset(contact, now), "a second past 180 days is in the second tier")
+	})
+
+	t.Run("an older contact offsets past the last tier", func(t *testing.T) {
+		contact := recencyContact(now.AddDate(-5, 0, 0), nil)
+		assert.Equal(t, 2, recency().PriorityOffset(contact, now))
+	})
+
+	t.Run("a contact with no timestamp offsets past the last tier", func(t *testing.T) {
+		assert.Equal(t, 2, recency().PriorityOffset(&Contact{Email: "player@example.com"}, now))
+	})
+
+	t.Run("a nil contact offsets past the last tier", func(t *testing.T) {
+		assert.Equal(t, 2, recency().PriorityOffset(nil, now))
+	})
+}
+
+// QueuePriority is the seam the email node enqueues through: with a recency setting it
+// spreads the step's emails across the band of its priority (high 1..4, normal 5..8 at
+// the three tiers allowed), without one it stands exactly where it always did.
+func TestEmailNodeConfig_QueuePriorityWithRecency(t *testing.T) {
+	now := time.Now().UTC()
+	active := recencyContact(now.AddDate(0, 0, -10), nil)   // within 180 days
+	dormant := recencyContact(now.AddDate(0, 0, -400), nil) // within 730 days
+	archive := &Contact{Email: "old@example.com"}           // no timestamp
+
+	t.Run("a normal step queues its bands 5, 6 and 7", func(t *testing.T) {
+		config := EmailNodeConfig{TemplateID: "tmpl123", RecencyPriority: recency()}
+		assert.Equal(t, 5, config.QueuePriority(active))
+		assert.Equal(t, 6, config.QueuePriority(dormant))
+		assert.Equal(t, 7, config.QueuePriority(archive))
+	})
+
+	t.Run("a high step queues its bands 1, 2 and 3", func(t *testing.T) {
+		config := EmailNodeConfig{TemplateID: "tmpl123", Priority: "high", RecencyPriority: recency()}
+		assert.Equal(t, 1, config.QueuePriority(active))
+		assert.Equal(t, 2, config.QueuePriority(dormant))
+		assert.Equal(t, 3, config.QueuePriority(archive))
+	})
+
+	t.Run("without the setting the priority is exactly what it always was", func(t *testing.T) {
+		assert.Equal(t, EmailQueuePriorityHigh, EmailNodeConfig{Priority: "high"}.QueuePriority(active))
+		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{Priority: "normal"}.QueuePriority(active))
+		assert.Equal(t, EmailQueuePriorityMarketing, EmailNodeConfig{}.QueuePriority(nil))
+	})
+
+	t.Run("the worst high band stands before the best normal one, for every tier count", func(t *testing.T) {
+		for tiers := 1; tiers <= RecencyPriorityMaxTiers; tiers++ {
+			days := make([]int, tiers)
+			for i := range days {
+				days[i] = 30 * (i + 1)
+			}
+			r := &RecencyPriority{Fields: []string{"custom_datetime_3"}, TiersDays: days}
+			worstHigh := EmailNodeConfig{Priority: "high", RecencyPriority: r}.QueuePriority(nil)
+			bestNormal := EmailNodeConfig{RecencyPriority: r}.QueuePriority(active)
+			assert.Less(t, worstHigh, bestNormal,
+				"with %d tiers the worst high priority %d must stand before the best normal one %d", tiers, worstHigh, bestNormal)
+		}
+	})
+}
+
+// The setting rides in the node's config bag as the console writes it, and a stored
+// setting that cannot be read is refused when the flow is saved rather than at every
+// contact that reaches the step.
+func TestRecencyPriority_ConfigBag(t *testing.T) {
+	t.Run("unmarshals from the node config's JSON", func(t *testing.T) {
+		var config EmailNodeConfig
+		require.NoError(t, json.Unmarshal([]byte(`{
+			"template_id": "tmpl123",
+			"recency_priority": {"fields": ["custom_datetime_3"], "tiers_days": [180, 730]}
+		}`), &config))
+		require.NotNil(t, config.RecencyPriority)
+		assert.Equal(t, []string{"custom_datetime_3"}, config.RecencyPriority.Fields)
+		assert.Equal(t, []int{180, 730}, config.RecencyPriority.TiersDays)
+	})
+
+	t.Run("an absent key reads as no setting", func(t *testing.T) {
+		var config EmailNodeConfig
+		require.NoError(t, json.Unmarshal([]byte(`{"template_id": "tmpl123"}`), &config))
+		assert.Nil(t, config.RecencyPriority)
+	})
+
+	t.Run("a null key reads as no setting", func(t *testing.T) {
+		var config EmailNodeConfig
+		require.NoError(t, json.Unmarshal([]byte(`{"template_id": "tmpl123", "recency_priority": null}`), &config))
+		assert.Nil(t, config.RecencyPriority)
+	})
+
+	t.Run("Validate refuses an invalid setting", func(t *testing.T) {
+		config := EmailNodeConfig{TemplateID: "tmpl123", RecencyPriority: &RecencyPriority{
+			Fields: []string{"not_a_field"}, TiersDays: []int{180},
+		}}
+		err := config.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "recency_priority")
+	})
+
+	t.Run("the node's save-time check refuses an invalid setting", func(t *testing.T) {
+		node := &AutomationNode{
+			ID:           "email1",
+			AutomationID: "auto1",
+			Type:         NodeTypeEmail,
+			Config: map[string]interface{}{
+				"template_id":      "tmpl123",
+				"recency_priority": map[string]interface{}{"fields": []interface{}{"custom_datetime_3"}, "tiers_days": []interface{}{730, 180}},
+			},
+		}
+		err := node.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "recency_priority")
+	})
+
+	t.Run("the node's save-time check accepts the brief's setting", func(t *testing.T) {
+		node := &AutomationNode{
+			ID:           "email1",
+			AutomationID: "auto1",
+			Type:         NodeTypeEmail,
+			Config: map[string]interface{}{
+				"template_id": "tmpl123",
+				"recency_priority": map[string]interface{}{
+					"fields":     []interface{}{"custom_datetime_3", "custom_json_2.last_play_at"},
+					"tiers_days": []interface{}{180, 730},
+				},
+			},
+		}
+		assert.NoError(t, node.Validate())
+	})
+
+	t.Run("the node's save-time check refuses a setting of the wrong type", func(t *testing.T) {
+		node := &AutomationNode{
+			ID:           "email1",
+			AutomationID: "auto1",
+			Type:         NodeTypeEmail,
+			Config: map[string]interface{}{
+				"template_id":      "tmpl123",
+				"recency_priority": 180,
+			},
+		}
+		err := node.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "recency_priority")
+	})
+}
