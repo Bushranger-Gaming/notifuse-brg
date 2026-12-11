@@ -378,7 +378,7 @@ describe('LiveFlowsTable', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Welcome flow' }))
 
-    expect(await screen.findByText('Stats — Welcome flow')).toBeInTheDocument()
+    expect(await screen.findByText('Stats for Welcome flow')).toBeInTheDocument()
     expect(getAutomationStats).toHaveBeenCalledWith('ws-1', 'auto-w', FROM, TO)
     // The drawer says which period its numbers cover, since they match the row's.
     expect(screen.getByText('Period: Dec 2, 2026 – Dec 15, 2026')).toBeInTheDocument()
