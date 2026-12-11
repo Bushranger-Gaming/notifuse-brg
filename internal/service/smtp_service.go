@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/textproto"
@@ -33,6 +34,44 @@ func getSMTPDialTimeout() time.Duration {
 	return 30 * time.Second
 }
 
+// getSMTPCommandTimeout returns how long one SMTP exchange — a command and its reply,
+// or a write and the reply it waits for — may take before the send gives up on it.
+// Can be overridden via SMTP_COMMAND_TIMEOUT environment variable for testing.
+//
+// Default is 30 seconds, the same as the dial. RFC 5321's minutes-long timers are
+// sized for a receiver taking arbitrary traffic from strangers; this client hands a
+// pre-composed message to a relay it authenticates with, where half a minute without
+// a reply is a server that has hung. A hung send holds the integration's only SMTP
+// lane slot (SMTP send concurrency is one), so every second it waits past a real
+// reply time is a second the queue's other rows wait with it.
+func getSMTPCommandTimeout() time.Duration {
+	if timeout := os.Getenv("SMTP_COMMAND_TIMEOUT"); timeout != "" {
+		if d, err := time.ParseDuration(timeout); err == nil {
+			return d
+		}
+	}
+	return 30 * time.Second
+}
+
+// getSMTPMessageTimeout returns how long one message's whole SMTP conversation —
+// connection, greeting, EHLO, STARTTLS, AUTH, MAIL FROM, the RCPT TOs, DATA and its
+// reply — may take, whatever the individual exchanges add up to. Can be overridden
+// via SMTP_MESSAGE_TIMEOUT environment variable for testing.
+//
+// Default is 120 seconds: four times the command timeout, roughly what a
+// conversation of a dozen exchanges (a message with CC and BCC recipients) needs
+// when every reply takes as long as the command timeout allows, so a normal-sized
+// conversation never runs into it, but a server that answers every command just
+// inside its own deadline cannot hold the lane for as long as its patience.
+func getSMTPMessageTimeout() time.Duration {
+	if timeout := os.Getenv("SMTP_MESSAGE_TIMEOUT"); timeout != "" {
+		if d, err := time.ParseDuration(timeout); err == nil {
+			return d
+		}
+	}
+	return 120 * time.Second
+}
+
 // implicitTLSPort is the port on which SMTP servers expect a TLS handshake
 // immediately after the TCP connection is opened (SMTPS), before any SMTP
 // greeting. Package variable so tests can substitute an ephemeral port.
@@ -53,16 +92,82 @@ var smtpTLSConfig = func(host string) *tls.Config {
 // that both go-mail and net/smtp.Client.Mail() add when the server advertises
 // support for them. This causes problems with strict SMTP servers like Sender.net
 // (issue #172).
+//
+// The connection also bounds the server side of the conversation: every exchange —
+// a command and its reply, or a write and the reply it waits for — waits at most
+// commandTimeout for the server, and no exchange's deadline goes past
+// messageDeadline, so a server that accepts the connection and then stops answering
+// can hold the send for one exchange at most, not for ever.
 type smtpConnection struct {
 	conn   net.Conn
 	reader *bufio.Reader
+	// ctx is the send's context: its cancellation is refused before every exchange
+	// and, through the watcher sendRawEmailWithSettings starts, unblocks an exchange
+	// that is already waiting on the server.
+	ctx context.Context
+	// commandTimeout bounds one exchange; zero means no bound.
+	commandTimeout time.Duration
+	// messageDeadline is when the whole message's conversation ends, whatever the
+	// per-exchange timeouts add up to; zero means no cap.
+	messageDeadline time.Time
+	// exchangeBound is the bound beginExchange set for the current exchange, which
+	// is what endExchange names when the deadline passes.
+	exchangeBound time.Duration
 }
 
-func newSMTPConnection(conn net.Conn) *smtpConnection {
+// newSMTPConnection wraps a connection to an SMTP server with the send's context
+// and the deadlines its exchanges are bounded by.
+func newSMTPConnection(conn net.Conn, ctx context.Context, commandTimeout time.Duration, messageDeadline time.Time) *smtpConnection {
 	return &smtpConnection{
-		conn:   conn,
-		reader: bufio.NewReader(conn),
+		conn:            conn,
+		reader:          bufio.NewReader(conn),
+		ctx:             ctx,
+		commandTimeout:  commandTimeout,
+		messageDeadline: messageDeadline,
 	}
+}
+
+// beginExchange bounds the next SMTP exchange by the command timeout, capped at the
+// message deadline, and refuses to start one after the send was cancelled. The
+// deadline lands on the net.Conn, so it covers the command's write and its reply's
+// read alike.
+func (c *smtpConnection) beginExchange(op string) error {
+	ctxErr := c.ctx.Err()
+	if ctxErr != nil {
+		return fmt.Errorf("%s: the send was cancelled: %w", op, ctxErr)
+	}
+	if c.commandTimeout <= 0 {
+		return nil
+	}
+	deadline := time.Now().Add(c.commandTimeout)
+	bound := c.commandTimeout
+	if !c.messageDeadline.IsZero() && deadline.After(c.messageDeadline) {
+		deadline = c.messageDeadline
+		bound = time.Until(c.messageDeadline)
+	}
+	if err := c.conn.SetDeadline(deadline); err != nil {
+		return fmt.Errorf("%s: setting the exchange deadline failed: %w", op, err)
+	}
+	c.exchangeBound = bound
+	return nil
+}
+
+// endExchange reports an exchange's outcome. A send cancelled while it waited says so
+// (the worker leaves the row in processing, as for a crash: nothing refused
+// anything), and a deadline that passed is named as the timeout it is — the stage,
+// the bound, and no address, which is what the queue row's last_error and its log
+// line keep. Anything else is the transport error itself, with its stage prefixed.
+func (c *smtpConnection) endExchange(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctxErr := c.ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%s: the send was cancelled: %w", op, ctxErr)
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return fmt.Errorf("%s timed out after %s", op, c.exchangeBound.Round(time.Millisecond))
+	}
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 func (c *smtpConnection) readResponse() (int, string, error) {
@@ -138,18 +243,94 @@ func (c *smtpConnection) readMultilineResponseWithLines() (int, []string, error)
 	}
 }
 
+// sendCommand sends one SMTP command and reads its reply, within the exchange
+// deadline. The stage the deadline error names is the command's first word, so no
+// address of the command's own text lands in the error.
 func (c *smtpConnection) sendCommand(cmd string) (int, string, error) {
-	if _, err := fmt.Fprintf(c.conn, "%s\r\n", cmd); err != nil {
-		return 0, "", err
-	}
-	return c.readResponse()
+	op, _, _ := strings.Cut(cmd, " ")
+	return c.sendCommandAs(op, cmd)
 }
 
-func (c *smtpConnection) sendCommandMultilineWithLines(cmd string) (int, []string, error) {
+// sendCommandAs is sendCommand with the stage the deadline error names given by the
+// caller: some commands' text would name no stage anyone can read (the AUTH LOGIN
+// handshake's legs send a base64 string as their whole command).
+func (c *smtpConnection) sendCommandAs(op string, cmd string) (int, string, error) {
+	if err := c.beginExchange(op); err != nil {
+		return 0, "", err
+	}
 	if _, err := fmt.Fprintf(c.conn, "%s\r\n", cmd); err != nil {
+		return 0, "", c.endExchange(op, err)
+	}
+	code, line, err := c.readResponse()
+	if err != nil {
+		return 0, "", c.endExchange(op, err)
+	}
+	return code, line, nil
+}
+
+// sendCommandMultilineWithLines is sendCommand for a reply that may span several
+// lines (an EHLO's advertised capabilities).
+func (c *smtpConnection) sendCommandMultilineWithLines(cmd string) (int, []string, error) {
+	op, _, _ := strings.Cut(cmd, " ")
+	if err := c.beginExchange(op); err != nil {
 		return 0, nil, err
 	}
-	return c.readMultilineResponseWithLines()
+	if _, err := fmt.Fprintf(c.conn, "%s\r\n", cmd); err != nil {
+		return 0, nil, c.endExchange(op, err)
+	}
+	code, lines, err := c.readMultilineResponseWithLines()
+	if err != nil {
+		return 0, nil, c.endExchange(op, err)
+	}
+	return code, lines, nil
+}
+
+// readGreeting reads the server's banner, the first thing it says, within the
+// exchange deadline: a relay that accepts the connection and then never greets is
+// the plainest hang there is.
+func (c *smtpConnection) readGreeting() (int, error) {
+	if err := c.beginExchange("the greeting"); err != nil {
+		return 0, err
+	}
+	code, err := c.readMultilineResponse()
+	if err != nil {
+		return 0, c.endExchange("the greeting", err)
+	}
+	return code, nil
+}
+
+// readFinalReply reads the reply that ends a message: the response to its body's
+// terminating dot.
+func (c *smtpConnection) readFinalReply() (int, string, error) {
+	if err := c.beginExchange("the message reply"); err != nil {
+		return 0, "", err
+	}
+	code, text, err := c.readResponse()
+	if err != nil {
+		return 0, "", c.endExchange("the message reply", err)
+	}
+	return code, text, nil
+}
+
+// writeDotBody writes the message body with dot-stuffing (RFC 5321 section 4.5.2) and
+// the terminating dot, within the exchange deadline: a server that answers DATA
+// with 354 and then stops reading cannot make the send wait for it past the
+// deadline. The deadline covers the flushes too, which the writes of a large body
+// are interrupted by.
+func (c *smtpConnection) writeDotBody(msg []byte) error {
+	if err := c.beginExchange("the message body"); err != nil {
+		return err
+	}
+	tw := textproto.NewWriter(bufio.NewWriter(c.conn))
+	dw := tw.DotWriter()
+	if _, err := dw.Write(msg); err != nil {
+		dw.Close()
+		return c.endExchange("the message body", err)
+	}
+	if err := dw.Close(); err != nil {
+		return c.endExchange("the message body", err)
+	}
+	return nil
 }
 
 func (c *smtpConnection) Close() error {
@@ -160,27 +341,6 @@ func (c *smtpConnection) Close() error {
 type OAuth2TokenProvider interface {
 	GetAccessToken(settings *domain.SMTPSettings) (string, error)
 	InvalidateCacheForSettings(settings *domain.SMTPSettings)
-}
-
-// sendRawEmail sends an email using raw SMTP commands without the problematic
-// SMTP extensions (BODY=8BITMIME, SMTPUTF8) that cause issues with strict SMTP
-// servers like Sender.net (issue #172).
-//
-// Both go-mail and Go's standard library smtp.Client.Mail() automatically add
-// these extensions when the server advertises support, so we need to bypass
-// them by sending raw SMTP commands.
-//
-// Deprecated: Use sendRawEmailWithSettings for new code that needs OAuth2 support.
-func sendRawEmail(host string, port int, username, password string, useTLS bool, from string, to []string, msg []byte) error {
-	settings := &domain.SMTPSettings{
-		Host:     host,
-		Port:     port,
-		Username: username,
-		Password: password,
-		UseTLS:   useTLS,
-		AuthType: "basic",
-	}
-	return sendRawEmailWithSettings(settings, from, to, msg, nil)
 }
 
 // parseAuthMechanisms extracts the SASL mechanisms advertised in an EHLO reply.
@@ -220,9 +380,9 @@ func sortedKeys(m map[string]bool) []string {
 func smtpAuthPlain(c *smtpConnection, username, password string) error {
 	authString := fmt.Sprintf("\x00%s\x00%s", username, password)
 	encoded := base64.StdEncoding.EncodeToString([]byte(authString))
-	code, _, err := c.sendCommand("AUTH PLAIN " + encoded)
+	code, _, err := c.sendCommandAs("AUTH PLAIN", "AUTH PLAIN "+encoded)
 	if err != nil {
-		return fmt.Errorf("AUTH failed: %w", err)
+		return err
 	}
 	if code != 235 {
 		return fmt.Errorf("authentication failed with code: %d", code)
@@ -235,23 +395,23 @@ func smtpAuthPlain(c *smtpConnection, username, password string) error {
 // (which are server-specific and may be localized). This is required for servers
 // that advertise only AUTH LOGIN, such as Azure Communication Services.
 func smtpAuthLogin(c *smtpConnection, username, password string) error {
-	code, _, err := c.sendCommand("AUTH LOGIN")
+	code, _, err := c.sendCommandAs("AUTH LOGIN", "AUTH LOGIN")
 	if err != nil {
-		return fmt.Errorf("AUTH LOGIN failed: %w", err)
+		return err
 	}
 	if code != 334 {
 		return fmt.Errorf("authentication failed with code: %d", code)
 	}
-	code, _, err = c.sendCommand(base64.StdEncoding.EncodeToString([]byte(username)))
+	code, _, err = c.sendCommandAs("AUTH LOGIN username", base64.StdEncoding.EncodeToString([]byte(username)))
 	if err != nil {
-		return fmt.Errorf("AUTH LOGIN username failed: %w", err)
+		return err
 	}
 	if code != 334 {
 		return fmt.Errorf("authentication failed (username) with code: %d", code)
 	}
-	code, _, err = c.sendCommand(base64.StdEncoding.EncodeToString([]byte(password)))
+	code, _, err = c.sendCommandAs("AUTH LOGIN password", base64.StdEncoding.EncodeToString([]byte(password)))
 	if err != nil {
-		return fmt.Errorf("AUTH LOGIN password failed: %w", err)
+		return err
 	}
 	if code != 235 {
 		return fmt.Errorf("authentication failed with code: %d", code)
@@ -259,9 +419,40 @@ func smtpAuthLogin(c *smtpConnection, username, password string) error {
 	return nil
 }
 
+// sendRawEmail sends an email using raw SMTP commands without the problematic
+// SMTP extensions (BODY=8BITMIME, SMTPUTF8) that cause issues with strict SMTP
+// servers like Sender.net (issue #172).
+//
+// Both go-mail and Go's standard library smtp.Client.Mail() automatically add
+// these extensions when the server advertises support, so we need to bypass
+// them by sending raw SMTP commands.
+//
+// Deprecated: Use sendRawEmailWithSettings for new code that needs OAuth2 support.
+func sendRawEmail(host string, port int, username, password string, useTLS bool, from string, to []string, msg []byte) error {
+	settings := &domain.SMTPSettings{
+		Host:     host,
+		Port:     port,
+		Username: username,
+		Password: password,
+		UseTLS:   useTLS,
+		AuthType: "basic",
+	}
+	return sendRawEmailWithSettings(context.Background(), settings, from, to, msg, nil)
+}
+
 // sendRawEmailWithSettings sends an email using raw SMTP commands with full settings support.
 // It supports both basic authentication and OAuth2 (XOAUTH2) authentication.
-func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []string, msg []byte, oauth2Provider OAuth2TokenProvider) error {
+//
+// The whole conversation is deadline-bounded, and honours cancellation: each
+// exchange — a command and its reply, a write and the reply it waits for — waits at
+// most the command timeout for the server, no exchange's deadline goes past the
+// message deadline, and a cancelled send (a stop that has waited out its shutdown
+// grace) is refused before every exchange and unblocked while it waits. A server
+// that stops answering can therefore hold the send for one exchange at most, not
+// for ever; on the timeout the send fails with a timeout error, which the queue's
+// classifier reads as a retryable provider error, so the row is retried — not
+// bounced, not given up on.
+func sendRawEmailWithSettings(ctx context.Context, settings *domain.SMTPSettings, from string, to []string, msg []byte, oauth2Provider OAuth2TokenProvider) error {
 	addr := net.JoinHostPort(settings.Host, fmt.Sprintf("%d", settings.Port))
 
 	// Connect to SMTP server with configurable timeout
@@ -271,16 +462,46 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 		return fmt.Errorf("failed to connect: %w", err)
 	}
 
+	// The message deadline, from the moment the connection was dialled: everything
+	// below the dial shares it, so a conversation of many exchanges cannot outlast
+	// its message either. A context with an earlier deadline (a shutdown that has
+	// waited out its grace) caps it.
+	messageDeadline := time.Now().Add(getSMTPMessageTimeout())
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(messageDeadline) {
+		messageDeadline = deadline
+	}
+
+	// The deadlines bound a server that has hung; a cancellation must not wait for
+	// the next one to arrive. Setting a deadline on a net.Conn is safe from another
+	// goroutine while an operation is blocked on it, and a past deadline wakes that
+	// operation at once with the deadline error, which the exchange reports as the
+	// cancellation it is. The watcher reads the conn variable, so it stays with the
+	// connection the STARTTLS upgrade swaps in below.
+	watchDone := make(chan struct{})
+	defer close(watchDone)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = conn.SetDeadline(time.Now())
+		case <-watchDone:
+		}
+	}()
+
 	// On the SMTPS port the server starts with a TLS handshake instead of a
 	// plaintext greeting, so the connection must be upgraded before any SMTP
 	// exchange. STARTTLS is skipped later on such connections.
 	implicitTLS := settings.UseTLS && settings.Port == implicitTLSPort
 	if implicitTLS {
 		tlsConn := tls.Client(conn, smtpTLSConfig(settings.Host))
-		// The dialer timeout only covers the TCP connect; bound the handshake
-		// too, so a server that accepts the connection but never speaks TLS
-		// cannot block the sender forever.
-		conn.SetDeadline(time.Now().Add(getSMTPDialTimeout()))
+		// The dialer timeout only covers the TCP connect; bound the handshake too —
+		// by the dial, and by the message deadline like every exchange — so a
+		// server that accepts the connection but never speaks TLS cannot block the
+		// sender forever.
+		handshakeDeadline := time.Now().Add(getSMTPDialTimeout())
+		if handshakeDeadline.After(messageDeadline) {
+			handshakeDeadline = messageDeadline
+		}
+		conn.SetDeadline(handshakeDeadline)
 		if err := tlsConn.Handshake(); err != nil {
 			conn.Close()
 			return fmt.Errorf("implicit TLS handshake failed: %w", err)
@@ -289,13 +510,13 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 		conn = tlsConn
 	}
 
-	smtpConn := newSMTPConnection(conn)
+	smtpConn := newSMTPConnection(conn, ctx, getSMTPCommandTimeout(), messageDeadline)
 	defer smtpConn.Close()
 
 	// Read greeting (use multiline to handle RFC 5321 multi-line banners - issue #183)
-	code, err := smtpConn.readMultilineResponse()
+	code, err := smtpConn.readGreeting()
 	if err != nil {
-		return fmt.Errorf("failed to read greeting: %w", err)
+		return err
 	}
 	if code != 220 {
 		return fmt.Errorf("unexpected greeting code: %d", code)
@@ -313,7 +534,7 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 	}
 	code, ehloLines, err := smtpConn.sendCommandMultilineWithLines(fmt.Sprintf("EHLO %s", hostname))
 	if err != nil {
-		return fmt.Errorf("EHLO failed: %w", err)
+		return err
 	}
 	if code != 250 {
 		return fmt.Errorf("EHLO rejected with code %s", smtpReplyDetail(code, strings.Join(ehloLines, " ")))
@@ -327,22 +548,27 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 		var startTLSResp string
 		code, startTLSResp, err = smtpConn.sendCommand("STARTTLS")
 		if err != nil {
-			return fmt.Errorf("STARTTLS command failed: %w", err)
+			return err
 		}
 		if code != 220 {
 			return fmt.Errorf("STARTTLS rejected with code %s", smtpReplyDetail(code, startTLSResp))
 		}
 
-		// Upgrade connection to TLS, bounding the handshake like the dial
+		// Upgrade connection to TLS, bounding the handshake like the dial, and by
+		// the message deadline like every exchange.
 		tlsConn := tls.Client(conn, smtpTLSConfig(settings.Host))
-		conn.SetDeadline(time.Now().Add(getSMTPDialTimeout()))
+		handshakeDeadline := time.Now().Add(getSMTPDialTimeout())
+		if handshakeDeadline.After(messageDeadline) {
+			handshakeDeadline = messageDeadline
+		}
+		conn.SetDeadline(handshakeDeadline)
 		if err := tlsConn.Handshake(); err != nil {
 			return fmt.Errorf("TLS handshake failed: %w", err)
 		}
 		conn.SetDeadline(time.Time{})
 
 		// Replace connection with TLS connection
-		smtpConn = newSMTPConnection(tlsConn)
+		smtpConn = newSMTPConnection(tlsConn, ctx, getSMTPCommandTimeout(), messageDeadline)
 		defer smtpConn.Close()
 
 		// Send EHLO again after TLS. Capabilities advertised here supersede the
@@ -351,7 +577,7 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 		var tlsEhloLines []string
 		code, tlsEhloLines, err = smtpConn.sendCommandMultilineWithLines(fmt.Sprintf("EHLO %s", hostname))
 		if err != nil {
-			return fmt.Errorf("EHLO after TLS failed: %w", err)
+			return err
 		}
 		if code != 250 {
 			return fmt.Errorf("EHLO after TLS rejected with code %s", smtpReplyDetail(code, strings.Join(tlsEhloLines, " ")))
@@ -377,9 +603,9 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 		xoauth2String := fmt.Sprintf("user=%s\x01auth=Bearer %s\x01\x01", from, accessToken)
 		encoded := base64.StdEncoding.EncodeToString([]byte(xoauth2String))
 
-		code, response, err := smtpConn.sendCommand(fmt.Sprintf("AUTH XOAUTH2 %s", encoded))
+		code, response, err := smtpConn.sendCommandAs("AUTH XOAUTH2", fmt.Sprintf("AUTH XOAUTH2 %s", encoded))
 		if err != nil {
-			return fmt.Errorf("XOAUTH2 AUTH failed: %w", err)
+			return err
 		}
 		if code != 235 {
 			// Try refresh once if this looks like a token expiry (535)
@@ -388,7 +614,7 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 				if newToken, retryErr := oauth2Provider.GetAccessToken(settings); retryErr == nil {
 					retryXoauth2 := fmt.Sprintf("user=%s\x01auth=Bearer %s\x01\x01", from, newToken)
 					retryEncoded := base64.StdEncoding.EncodeToString([]byte(retryXoauth2))
-					if retryCode, _, retryErr := smtpConn.sendCommand(fmt.Sprintf("AUTH XOAUTH2 %s", retryEncoded)); retryErr == nil && retryCode == 235 {
+					if retryCode, _, retryErr := smtpConn.sendCommandAs("AUTH XOAUTH2", fmt.Sprintf("AUTH XOAUTH2 %s", retryEncoded)); retryErr == nil && retryCode == 235 {
 						goto authComplete
 					}
 				}
@@ -436,7 +662,7 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 	// MAIL FROM - without any extensions (this is the key fix for issue #172)
 	code, mailFromResp, err := smtpConn.sendCommand(fmt.Sprintf("MAIL FROM:<%s>", from))
 	if err != nil {
-		return fmt.Errorf("MAIL FROM failed: %w", err)
+		return err
 	}
 	if code != 250 {
 		return fmt.Errorf("MAIL FROM rejected with code %s", smtpReplyDetail(code, mailFromResp))
@@ -450,7 +676,10 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 		var rcptResp string
 		code, rcptResp, err = smtpConn.sendCommand(fmt.Sprintf("RCPT TO:<%s>", recipient))
 		if err != nil {
-			return fmt.Errorf("RCPT TO failed for %s: %w", recipient, err)
+			// The exchange's own error names the stage and no address: it is what
+			// the queue row's last_error and the log line keep, and an address
+			// there is player data in a place that has no use for it.
+			return err
 		}
 		if code != 250 && code != 251 {
 			return fmt.Errorf("RCPT TO rejected for %s with code %s", recipient, smtpReplyDetail(code, rcptResp))
@@ -461,7 +690,7 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 	var dataResp string
 	code, dataResp, err = smtpConn.sendCommand("DATA")
 	if err != nil {
-		return fmt.Errorf("DATA command failed: %w", err)
+		return err
 	}
 	if code != 354 {
 		return fmt.Errorf("DATA rejected with code %s", smtpReplyDetail(code, dataResp))
@@ -474,21 +703,15 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 	// The DotWriter handles this automatically and also sends the terminating
 	// CRLF.CRLF sequence when Close() is called.
 	// See: https://datatracker.ietf.org/doc/html/rfc5321#section-4.5.2
-	tw := textproto.NewWriter(bufio.NewWriter(smtpConn.conn))
-	dw := tw.DotWriter()
-	if _, err := dw.Write(msg); err != nil {
-		dw.Close()
-		return fmt.Errorf("failed to write message: %w", err)
-	}
-	if err := dw.Close(); err != nil {
-		return fmt.Errorf("failed to close message: %w", err)
+	if err := smtpConn.writeDotBody(msg); err != nil {
+		return err
 	}
 
 	// Read response after DATA
 	var sendResp string
-	code, sendResp, err = smtpConn.readResponse()
+	code, sendResp, err = smtpConn.readFinalReply()
 	if err != nil {
-		return fmt.Errorf("failed to read DATA response: %w", err)
+		return err
 	}
 	if code != 250 {
 		return fmt.Errorf("message rejected with code %s", smtpReplyDetail(code, sendResp))
@@ -498,9 +721,7 @@ func sendRawEmailWithSettings(settings *domain.SMTPSettings, from string, to []s
 	_, _, _ = smtpConn.sendCommand("QUIT")
 
 	return nil
-}
-
-// smtpReplyDetail formats a rejection so the server's own explanation survives.
+} // smtpReplyDetail formats a rejection so the server's own explanation survives.
 // The code comes first because status_info is stored truncated at 255 characters:
 // whatever else is lost, the code has to reach the log. The text is bounded so one
 // verbose server cannot crowd out the rest of the message.
@@ -676,6 +897,7 @@ func (s *SMTPService) SendEmail(ctx context.Context, request domain.SendEmailPro
 	// Send using native net/smtp (avoids BODY=8BITMIME extension issues - fix for issue #172)
 	// Use sendRawEmailWithSettings for OAuth2 support
 	if err := sendRawEmailWithSettings(
+		ctx,
 		smtpSettings,
 		request.FromAddress,
 		recipients,
