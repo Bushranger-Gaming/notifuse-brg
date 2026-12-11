@@ -417,7 +417,7 @@ export function ListsPage() {
           ))}
         </Row>
       ) : filteredLists.length > 0 ? (
-        <Space orientation="vertical" size="large">
+        <Space orientation="vertical" size="large" className="max-w-full">
           {filteredLists.map((list: List) => (
             <Card
               title={

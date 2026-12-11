@@ -141,7 +141,7 @@ export function InlineEditableField({
   // Format display value
   const formatDisplayValue = () => {
     if (value === null || value === undefined || value === '') {
-      return <span className="text-gray-400 italic">{t`Not set`}</span>
+      return <span className="text-gray-400">{t`Not set`}</span>
     }
 
     if (fieldType === 'json') {
@@ -283,7 +283,7 @@ export function InlineEditableField({
   if (isEditing) {
     return (
       <div className="py-2 px-4 bg-blue-50 border-b border-dashed border-gray-300">
-        <div className="text-xs font-semibold text-slate-600 mb-2">{labelToDisplay}</div>
+        <div className="text-xs text-gray-500 mb-2">{labelToDisplay}</div>
         <div className="mb-2">{renderInput()}</div>
         <div className="flex justify-end">
           <Space size="small">
@@ -330,14 +330,16 @@ export function InlineEditableField({
       onClick={disabled ? undefined : handleStartEdit}
     >
       <div className="grid grid-cols-2 gap-1">
+        {/* The label is the quiet part and the value the loud one: muted, regular-weight label,
+            primary-colour value. It used to be the other way round. */}
         {showTooltip ? (
-          <span className="font-semibold text-slate-600" title={technicalName}>
+          <span className="text-gray-500" title={technicalName}>
             {labelToDisplay}
           </span>
         ) : (
-          <span className="font-semibold text-slate-600">{labelToDisplay}</span>
+          <span className="text-gray-500">{labelToDisplay}</span>
         )}
-        <span>{formatDisplayValue()}</span>
+        <span className="text-primary">{formatDisplayValue()}</span>
       </div>
       {!disabled && (
         <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center">

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { WorkspaceLayout } from '../layouts/WorkspaceLayout'
@@ -61,7 +61,11 @@ const grantAll = (value: boolean) => ({
   web_analytics: { read: value, write: value }
 })
 
-const signInAsRoot = () => {
+// Blog, Web Analytics and SMTP Bridge are hidden until a workspace switches them on; the suites
+// that exercise those entries run against a workspace that has.
+const ALL_SECTIONS_ON = { show_blog: true, show_web_analytics: true, show_smtp_bridge: true }
+
+const signInWith = (settings: Record<string, unknown>) => {
   vi.clearAllMocks()
   currentPathname = '/console/workspace/ws1'
   vi.mocked(useNavigate).mockReturnValue(mockNavigate as never)
@@ -69,9 +73,28 @@ const signInAsRoot = () => {
   vi.mocked(useAuth).mockReturnValue({
     signout: vi.fn(),
     refreshWorkspaces: vi.fn(),
-    workspaces: [{ id: 'ws1', name: 'Workspace One', settings: {} }],
+    workspaces: [{ id: 'ws1', name: 'Workspace One', settings }],
     user: { id: 'u1', email: 'root@example.com' }
   } as never)
+}
+
+const signInAsRoot = () => signInWith({ console: ALL_SECTIONS_ON })
+
+// The shell's narrow layout is chosen by matchMedia, which jsdom answers "no" to by default.
+const setViewportNarrow = (narrow: boolean) => {
+  vi.mocked(window.matchMedia).mockImplementation(
+    (query: string) =>
+      ({
+        matches: narrow && query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }) as unknown as MediaQueryList
+  )
 }
 
 describe('WorkspaceLayout sidebar groups', () => {
@@ -111,7 +134,7 @@ describe('WorkspaceLayout sidebar groups', () => {
     })
   })
 
-  it('falls back to the blog when the member cannot read templates', async () => {
+  it('falls back to the blog when the member cannot read templates and the blog is switched on', async () => {
     vi.mocked(isRootUser).mockReturnValue(false)
     vi.mocked(workspaceService.getMembers).mockResolvedValue({
       members: [
@@ -162,5 +185,250 @@ describe('WorkspaceLayout web analytics entries', () => {
     await screen.findByText('Filters')
 
     expect(selectedLabel()).toBe('Filters')
+  })
+})
+
+describe('WorkspaceLayout optional sections', () => {
+  const labels = (selector: string) =>
+    Array.from(document.querySelectorAll(selector)).map((node) => node.textContent)
+
+  it('hides Web Analytics and Blog from the sidebar of a workspace that never switched them on', async () => {
+    signInWith({})
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(screen.queryByText('Web Analytics')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Content'))
+    // File Manager and Templates are the group's own; Blog is the hidden one.
+    expect(screen.getByText('File Manager')).toBeInTheDocument()
+    expect(screen.getByText('Templates')).toBeInTheDocument()
+    expect(screen.queryByText('Blog')).not.toBeInTheDocument()
+  })
+
+  it('lists Blog when the workspace switched it on, and Web Analytics when it did', async () => {
+    signInWith({ console: { show_blog: true, show_web_analytics: false, show_smtp_bridge: false } })
+    render(<WorkspaceLayout />)
+    await userEvent.click(await screen.findByText('Content'))
+
+    expect(screen.getByText('Blog')).toBeInTheDocument()
+    expect(screen.queryByText('Web Analytics')).not.toBeInTheDocument()
+  })
+
+  it('lists Web Analytics when the workspace switched it on', async () => {
+    signInWith({ console: { show_blog: false, show_web_analytics: true, show_smtp_bridge: false } })
+    render(<WorkspaceLayout />)
+
+    expect(await screen.findByText('Web Analytics')).toBeInTheDocument()
+  })
+
+  it('leaves the rest of the sidebar alone', async () => {
+    signInWith({})
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(labels('.ant-menu-item, .ant-menu-submenu-title')).toEqual(
+      expect.arrayContaining([
+        'Dashboard',
+        'Contacts',
+        'Lists',
+        'Broadcasts',
+        'Automations',
+        'Transactional',
+        'Content',
+        'Logs',
+        'Deliverability',
+        'Settings'
+      ])
+    )
+  })
+
+  it('falls back to File Manager when the member cannot read templates and the blog is hidden', async () => {
+    signInWith({})
+    vi.mocked(isRootUser).mockReturnValue(false)
+    vi.mocked(workspaceService.getMembers).mockResolvedValue({
+      members: [
+        {
+          user_id: 'u1',
+          permissions: { ...grantAll(true), templates: { read: false, write: false } }
+        }
+      ]
+    } as never)
+    render(<WorkspaceLayout />)
+
+    await userEvent.click(await screen.findByText('Content'))
+
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: '/console/workspace/$workspaceId/file-manager',
+      params: { workspaceId: 'ws1' }
+    })
+  })
+})
+
+// The Help menu used to open the vendor's public docs and its public GitHub issue tracker, which
+// is where a BRG staff member's bug report, with whatever they pasted into it, would have landed.
+describe('WorkspaceLayout help menu', () => {
+  const VENDOR = /github\.com\/notifuse|docs\.notifuse\.com/i
+
+  const allHrefs = () =>
+    Array.from(document.querySelectorAll('a[href]')).map((anchor) => anchor.getAttribute('href') ?? '')
+
+  it('has no Help menu when the workspace names no help link', async () => {
+    signInWith({ console: ALL_SECTIONS_ON })
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(screen.queryByTestId('header-help')).not.toBeInTheDocument()
+    expect(screen.queryByText('Documentation')).not.toBeInTheDocument()
+    expect(screen.queryByText(/report an issue/i)).not.toBeInTheDocument()
+    expect(allHrefs().filter((href) => VENDOR.test(href))).toEqual([])
+  })
+
+  it("opens the workspace's own help link, and nothing from the vendor", async () => {
+    signInWith({ console: { ...ALL_SECTIONS_ON, help_url: 'https://wiki.example.invalid/crm-help' } })
+    render(<WorkspaceLayout />)
+
+    await userEvent.click(await screen.findByTestId('header-help'))
+    const link = await screen.findByRole('link', { name: /help and support/i })
+
+    expect(link).toHaveAttribute('href', 'https://wiki.example.invalid/crm-help')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'))
+    expect(screen.queryByText('Documentation')).not.toBeInTheDocument()
+    expect(screen.queryByText(/report an issue/i)).not.toBeInTheDocument()
+    expect(allHrefs().filter((href) => VENDOR.test(href))).toEqual([])
+  })
+})
+
+describe('WorkspaceLayout under 768px', () => {
+  beforeEach(() => {
+    signInAsRoot()
+    setViewportNarrow(true)
+  })
+  afterEach(() => setViewportNarrow(false))
+
+  it('replaces the sidebar with a menu button', async () => {
+    render(<WorkspaceLayout />)
+
+    expect(await screen.findByTestId('nav-menu-button')).toBeInTheDocument()
+    expect(document.querySelector('.workspace-sider')).toBeNull()
+    // The nav lives in the drawer, which is not open yet.
+    expect(screen.queryByText('Contacts')).not.toBeInTheDocument()
+  })
+
+  it('opens the nav in a drawer from the menu button and closes it when a link is chosen', async () => {
+    render(<WorkspaceLayout />)
+
+    await userEvent.click(await screen.findByTestId('nav-menu-button'))
+    const drawer = await waitFor(() => {
+      const open = document.querySelector('.ant-drawer-open') as HTMLElement | null
+      expect(open).not.toBeNull()
+      return open as HTMLElement
+    })
+    expect(within(drawer).getByText('Contacts')).toBeInTheDocument()
+    expect(within(drawer).getByText('Dashboard')).toBeInTheDocument()
+    expect(within(drawer).getByText('Settings')).toBeInTheDocument()
+
+    await userEvent.click(within(drawer).getByText('Contacts'))
+
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+  })
+
+  it('keeps the workspace switcher and the user menu in the header, on screen', async () => {
+    render(<WorkspaceLayout />)
+
+    const header = (await screen.findByTestId('nav-menu-button')).closest('.ant-layout-header') as HTMLElement
+    // Logout is one click from the avatar; the email is dropped to make room for it.
+    const userMenu = within(header).getByTestId('header-user-menu')
+    expect(userMenu).toBeInTheDocument()
+    expect(within(userMenu).queryByText('root@example.com')).not.toBeInTheDocument()
+    expect(userMenu).toHaveAttribute('aria-label', 'root@example.com')
+    expect(header.querySelector('.ant-select')).not.toBeNull()
+  })
+
+  it('keeps Help reachable as an icon when the workspace has a help link', async () => {
+    signInWith({ console: { ...ALL_SECTIONS_ON, help_url: 'https://wiki.example.invalid/crm-help' } })
+    setViewportNarrow(true)
+    render(<WorkspaceLayout />)
+
+    const help = await screen.findByTestId('header-help')
+    expect(help).toHaveAttribute('aria-label', 'Help')
+    expect(within(help).queryByText('Help')).not.toBeInTheDocument()
+  })
+
+  it('does not carry the desktop margin or width', async () => {
+    render(<WorkspaceLayout />)
+
+    const header = (await screen.findByTestId('nav-menu-button')).closest('.ant-layout-header') as HTMLElement
+    expect(header.style.width).toBe('100%')
+    const content = screen.getByTestId('outlet').closest('.ant-layout') as HTMLElement
+    expect(content.style.marginLeft).toBe('0px')
+  })
+})
+
+describe('WorkspaceLayout at desktop width', () => {
+  beforeEach(() => {
+    signInAsRoot()
+    setViewportNarrow(false)
+  })
+
+  it('keeps the 250px sidebar and no menu button', async () => {
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(document.querySelector('.workspace-sider')).not.toBeNull()
+    expect(screen.queryByTestId('nav-menu-button')).not.toBeInTheDocument()
+    const content = screen.getByTestId('outlet').closest('.ant-layout') as HTMLElement
+    expect(content.style.marginLeft).toBe('250px')
+  })
+})
+
+// The shared rule that lets a wide table scroll inside its card hangs off a class on the content
+// area (lib/outerAppScope). The automations list and the flow builder must never match it, so the
+// class is on every outer page and off every automations route.
+describe('WorkspaceLayout outer-app content marker', () => {
+  beforeEach(() => {
+    signInAsRoot()
+    setViewportNarrow(false)
+  })
+
+  const contentArea = () => screen.getByTestId('outlet').closest('.ant-layout-content') as HTMLElement
+
+  it.each([
+    '/console/workspace/ws1',
+    '/console/workspace/ws1/contacts',
+    '/console/workspace/ws1/lists',
+    '/console/workspace/ws1/broadcasts',
+    '/console/workspace/ws1/logs',
+    '/console/workspace/ws1/deliverability',
+    '/console/workspace/ws1/settings/team',
+    '/console/workspace/ws1/settings/sending-rules'
+  ])('carries the marker on %s', async (pathname) => {
+    currentPathname = pathname
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(contentArea()).toHaveClass('workspace-outer-content')
+  })
+
+  it.each([
+    '/console/workspace/ws1/automations',
+    '/console/workspace/ws1/automations/auto-123',
+    '/console/workspace/ws1/automations/auto-123/edit'
+  ])('does not carry the marker on %s', async (pathname) => {
+    currentPathname = pathname
+    render(<WorkspaceLayout />)
+    await screen.findByText('Contacts')
+
+    expect(contentArea()).not.toHaveClass('workspace-outer-content')
+    expect(contentArea().className).not.toMatch(/outer/)
+  })
+
+  it('does not carry the marker on the automations routes at a narrow width either', async () => {
+    setViewportNarrow(true)
+    currentPathname = '/console/workspace/ws1/automations'
+    render(<WorkspaceLayout />)
+    await screen.findByTestId('nav-menu-button')
+
+    expect(contentArea()).not.toHaveClass('workspace-outer-content')
   })
 })
