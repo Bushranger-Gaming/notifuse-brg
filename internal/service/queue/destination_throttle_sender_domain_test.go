@@ -300,3 +300,48 @@ func TestDestinationThrottleSeedDomain(t *testing.T) {
 		assert.True(t, th.DomainSeeded(workspace, "quiet.example.com"))
 	})
 }
+
+// Only a sender domain's bucket keeps the sends of a day: an integration's buckets keep the
+// longest window an integration can have, as they always did, and are not made twenty-four
+// times larger by the daily caps.
+func TestDestinationThrottleKeepsADayOnlyForSenderDomains(t *testing.T) {
+	const (
+		workspace = "ws-1"
+		intg      = "ws-1/intg-1"
+		name      = "mail.example.com"
+	)
+	th, clock := clockedThrottle(0)
+	provider := providerWithThrottle(enabledThrottle(true, 100, 60, false))
+	policy := domainPolicyOf(t, provider, 6000, map[string]int{name: 100}, clock.Now())
+	far := clock.Now().Add(2 * domain.SenderDomainCapWindow)
+
+	send := func() {
+		slot, ok := th.Reserve(intg, workspace, policy, domain.DestinationGroupGmail, name, far)
+		require.True(t, ok)
+		require.True(t, th.Handoff(context.Background(), slot))
+	}
+	slotsOf := func(id destBucketID) int {
+		th.mu.Lock()
+		defer th.mu.Unlock()
+		if bucket, ok := th.buckets[id]; ok {
+			return len(bucket.slots)
+		}
+		return 0
+	}
+	total := destBucketID{intg, totalBucketKey}
+	group := destBucketID{intg, string(domain.DestinationGroupGmail)}
+	day := destBucketID{workspace, senderDomainBucketPrefix + name}
+
+	send()
+	clock.Advance(retainedHistory + time.Minute)
+	send()
+
+	assert.Equal(t, 1, slotsOf(total), "the integration's total forgot the send older than its longest window")
+	assert.Equal(t, 1, slotsOf(group), "so did the group's")
+	assert.Equal(t, 2, slotsOf(day), "the domain's day still counts it")
+
+	clock.Advance(domain.SenderDomainCapWindow)
+	th.Sweep()
+	assert.Zero(t, slotsOf(day), "a day on, nothing is left of either")
+	assert.Zero(t, slotsOf(total))
+}

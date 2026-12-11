@@ -21,25 +21,33 @@ const totalBucketKey = "*"
 // group's, however a group is ever named.
 const senderDomainBucketPrefix = "sender-domain:"
 
-// retainedHistory is how long the sends of a bucket are kept: the longest window an
-// integration can be given, and the day a sender domain's cap is counted over. The
-// window can be raised at any time, and the sends of the whole new window count the
-// moment it is, so a send is not forgotten when the window it was made under is over,
-// only when no window can have it any more.
-var retainedHistory = longestBucketWindow()
+// retainedHistory is how long the sends of an integration's bucket are kept: the longest
+// window an integration can be given. The window can be raised at any time, and the sends of
+// the whole new window count the moment it is, so a send is not forgotten when the window it
+// was made under is over, only when no window can have it any more.
+var retainedHistory = longestThrottleWindow()
 
-func longestBucketWindow() time.Duration {
+func longestThrottleWindow() time.Duration {
 	longest := 0
 	for _, seconds := range domain.ThrottleWindowSeconds {
 		if seconds > longest {
 			longest = seconds
 		}
 	}
-	longestDuration := time.Duration(longest) * time.Second
-	if domain.SenderDomainCapWindow > longestDuration {
-		return domain.SenderDomainCapWindow
+	return time.Duration(longest) * time.Second
+}
+
+// retainedDomainHistory is how long the sends of a sender domain's bucket are kept: the day
+// its cap is counted over, which no setting changes. Only these buckets keep a day, so a busy
+// integration's buckets do not hold twenty-four times the sends they need.
+const retainedDomainHistory = domain.SenderDomainCapWindow
+
+// retentionOf is how long the sends of the bucket are kept.
+func retentionOf(id destBucketID) time.Duration {
+	if strings.HasPrefix(id.key, senderDomainBucketPrefix) {
+		return retainedDomainHistory
 	}
-	return longestDuration
+	return retainedHistory
 }
 
 // neverFree is a time so far away a send due then is left for no round: the earliest of
@@ -293,9 +301,9 @@ func (t *DestinationThrottle) earliestLocked(id destBucketID, spec bucketSpec, n
 		return now
 	}
 
-	// A send older than every window an integration can have cannot be inside one that ends
-	// now or later.
-	cutoff := now.Add(-retainedHistory)
+	// A send older than every window the bucket can have cannot be inside one that ends now or
+	// later.
+	cutoff := now.Add(-retentionOf(id))
 	drop := 0
 	for drop < len(bucket.slots) && !bucket.slots[drop].at.After(cutoff) {
 		drop++
@@ -631,7 +639,7 @@ func (t *DestinationThrottle) Sweep() {
 	now := t.now()
 	for id, bucket := range t.buckets {
 		n := len(bucket.slots)
-		if n == 0 || !bucket.slots[n-1].at.Add(retainedHistory).After(now) {
+		if n == 0 || !bucket.slots[n-1].at.Add(retentionOf(id)).After(now) {
 			delete(t.buckets, id)
 		}
 	}
