@@ -70,7 +70,7 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		// No UpsertContact, GetLists or AddContactToList expectation: a rejected address
 		// creates no contact and no membership, and sends no double opt-in email.
 
-		result, err := f.service.SubscribeToListsChecked(ctx, request("sam@gmial.com"), true)
+		result, err := f.service.SubscribeToListsChecked(ctx, request("sam@gmail.comm"), true)
 
 		require.NoError(t, err)
 		require.NotNil(t, result.ContactLists, "the answer's array is [], not null")
@@ -153,7 +153,7 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 	for _, refused := range []struct {
 		name, email, code string
 	}{
-		{"a typo domain", "sam@gmial.com", "typo_domain"},
+		{"a typo domain", "sam@gmail.comm", "typo_domain"},
 		{"a disposable domain", "fan@mailinator.com", "disposable"},
 		{"a domain the resolver says does not exist", "ghost@dead.example", "no_mail_domain"},
 	} {
@@ -210,7 +210,7 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 			})
 		// No GetLists or AddContactToList expectation: an invalid address is never subscribed.
 
-		result, err := f.service.SubscribeToListsChecked(ctx, request("sam@gmial.com"), true, domain.EmailCheckMarkOnly)
+		result, err := f.service.SubscribeToListsChecked(ctx, request("sam@gmail.comm"), true, domain.EmailCheckMarkOnly)
 
 		require.NoError(t, err)
 		assert.Empty(t, result.Rejected)
@@ -228,7 +228,7 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 			Return(false, errors.New("failed to store email check results: deadlock"))
 		// No GetLists or AddContactToList expectation: the contact and its check are one write.
 
-		result, err := f.service.SubscribeToListsChecked(ctx, request("sam@gmial.com"), true, domain.EmailCheckMarkOnly)
+		result, err := f.service.SubscribeToListsChecked(ctx, request("sam@gmail.comm"), true, domain.EmailCheckMarkOnly)
 
 		require.Error(t, err)
 		assert.Nil(t, result)
@@ -254,7 +254,7 @@ func TestListService_SubscribeToListsChecked(t *testing.T) {
 		// stored as it always was.
 		f.contacts.EXPECT().UpsertContact(gomock.Any(), workspaceID, gomock.Any()).Return(true, nil)
 		f.lists.EXPECT().GetLists(gomock.Any(), workspaceID).Return([]*domain.List{}, nil)
-		payload := request("sam@gmial.com")
+		payload := request("sam@gmail.comm")
 		payload.ListIDs = nil
 
 		memberships, err := f.service.SubscribeToListsWithResults(ctx, payload, true)
