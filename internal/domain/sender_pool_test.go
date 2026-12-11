@@ -239,6 +239,88 @@ func TestSenderPool_ReplacesTheSenderOverrideWhenSaved(t *testing.T) {
 	})
 }
 
+// A broadcast's sending does not classify its recipients, so a variation's pool must not carry the
+// destination-group lists a flow's email step honours: refused, as a 400, on create and on update.
+func TestBroadcastVariationPools_RefuseDestinationGroups(t *testing.T) {
+	limited := func(only, except []DestinationGroup) *SenderPool {
+		return &SenderPool{Mode: SenderPoolModeSequential, Senders: []SenderPoolEntry{
+			{SenderID: "sender-a", Weight: 50, OnlyGroups: only, ExceptGroups: except},
+			{SenderID: "sender-b", Weight: 50},
+		}}
+	}
+	microsoft := []DestinationGroup{DestinationGroupMicrosoft}
+	const refusal = "variation 2: sender_pool: sender sender-a has only_groups or except_groups; destination groups apply to flow email steps only"
+
+	t.Run("validateVariationPools refuses an entry with either list", func(t *testing.T) {
+		for name, pool := range map[string]*SenderPool{
+			"only_groups":   limited(microsoft, nil),
+			"except_groups": limited(nil, microsoft),
+		} {
+			err := validateVariationPools([]BroadcastVariation{{TemplateID: "a"}, {TemplateID: "b", SenderPool: pool}})
+			require.Error(t, err, name)
+			assert.Contains(t, err.Error(), refusal, name)
+			var validationErr ValidationError
+			assert.ErrorAs(t, err, &validationErr, "%s: a 400, not a 500", name)
+		}
+	})
+
+	t.Run("an entry with an empty list, or none, is as valid as before", func(t *testing.T) {
+		pool := limited([]DestinationGroup{}, nil)
+		require.NoError(t, validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: pool}}))
+		require.NoError(t, validateVariationPools([]BroadcastVariation{{TemplateID: "a", SenderPool: twoSenderPool(SenderPoolModeRandom)}}))
+	})
+
+	t.Run("a created broadcast with the lists is refused, one without them is unchanged", func(t *testing.T) {
+		create := func(pool *SenderPool) (*Broadcast, error) {
+			request := &CreateBroadcastRequest{
+				WorkspaceID: "ws-1",
+				Name:        "Pool",
+				Audience:    AudienceSettings{List: "list-1"},
+				TestSettings: BroadcastTestSettings{Variations: []BroadcastVariation{
+					{TemplateID: "tpl-a"},
+					{TemplateID: "tpl-b", SenderPool: pool},
+				}},
+			}
+			return request.Validate()
+		}
+		_, err := create(limited(microsoft, nil))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), refusal)
+
+		broadcast, err := create(twoSenderPool(SenderPoolModeRandom))
+		require.NoError(t, err)
+		assert.Equal(t, twoSenderPool(SenderPoolModeRandom), broadcast.TestSettings.Variations[1].SenderPool)
+	})
+
+	t.Run("an updated broadcast with the lists is refused, one without them is unchanged", func(t *testing.T) {
+		update := func(entry string) (*Broadcast, error) {
+			var request UpdateBroadcastRequest
+			require.NoError(t, json.Unmarshal([]byte(`{
+				"workspace_id": "ws-1", "id": "b1", "name": "Pool",
+				"audience": {"list": "list-1"},
+				"schedule": {"is_scheduled": false},
+				"test_settings": {"variations": [{"template_id": "tpl-a"}, {"template_id": "tpl-b", "sender_pool": `+
+				`{"mode": "sticky", "senders": [{"sender_id": "sender-a", "weight": 40`+entry+`}, {"sender_id": "sender-b", "weight": 60}]}}]}
+			}`), &request))
+			existing := &Broadcast{ID: "b1", WorkspaceID: "ws-1", Name: "Old", Status: BroadcastStatusDraft, Audience: AudienceSettings{List: "list-1"}}
+			return request.Validate(existing)
+		}
+		for _, entry := range []string{`, "only_groups": ["microsoft"]`, `, "except_groups": ["microsoft"]`} {
+			_, err := update(entry)
+			require.Error(t, err, entry)
+			assert.Contains(t, err.Error(), refusal, entry)
+		}
+
+		updated, err := update("")
+		require.NoError(t, err)
+		assert.Equal(t, twoSenderPool(SenderPoolModeSticky), updated.TestSettings.Variations[1].SenderPool)
+	})
+
+	t.Run("the pool of a flow's email step keeps its lists", func(t *testing.T) {
+		assert.NoError(t, EmailNodeConfig{TemplateID: "tpl", SenderPool: limited(microsoft, nil)}.Validate())
+	})
+}
+
 func TestEmailNodeConfig_ValidateChecksTheSenderPool(t *testing.T) {
 	assert.NoError(t, EmailNodeConfig{TemplateID: "tpl"}.Validate(), "a step without a pool is as valid as it was")
 	assert.NoError(t, EmailNodeConfig{TemplateID: "tpl", SenderPool: twoSenderPool(SenderPoolModeSticky)}.Validate())
