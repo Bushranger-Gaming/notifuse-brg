@@ -214,11 +214,14 @@ type MessageHistoryRepository interface {
 	Upsert(ctx context.Context, workspaceID string, secretKey string, message *MessageHistory) error
 
 	// BeginResend records, just before the provider is called, that a message that has been
-	// tried before is being sent again: sent_at is at, and a failure the row recorded is cleared
-	// with its text. A message with no row (a first send) matches nothing, and the answer says
-	// whether a row was there. It waits for the row's lock like any update, so the context's
-	// deadline is what tells the caller the row cannot be written now.
-	BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time) (bool, error)
+	// tried before is being sent again: sent_at is at, a failure the row recorded is cleared
+	// with its text, and the row takes the sender of this attempt, options (the channel options a
+	// send of it writes: the From address, its name, the reply-to), in place of the attempt
+	// before's, which may have been another integration's. A message with no row (a first send)
+	// matches nothing, and the answer says whether a row was there. It waits for the row's lock
+	// like any update, so the context's deadline is what tells the caller the row cannot be
+	// written now. Nil options leave the row's as they are.
+	BeginResend(ctx context.Context, workspaceID string, messageID string, at time.Time, options *ChannelOptions) (bool, error)
 
 	// GetByExternalID retrieves a message history by external ID for idempotency checks
 	GetByExternalID(ctx context.Context, workspaceID string, secretKey string, externalID string) (*MessageHistory, error)

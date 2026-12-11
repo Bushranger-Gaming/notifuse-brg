@@ -37,18 +37,18 @@ func (m *MockMessageHistoryRepository) EXPECT() *MockMessageHistoryRepositoryMoc
 }
 
 // BeginResend mocks base method.
-func (m *MockMessageHistoryRepository) BeginResend(arg0 context.Context, arg1, arg2 string, arg3 time.Time) (bool, error) {
+func (m *MockMessageHistoryRepository) BeginResend(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 *domain.ChannelOptions) (bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BeginResend", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "BeginResend", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // BeginResend indicates an expected call of BeginResend.
-func (mr *MockMessageHistoryRepositoryMockRecorder) BeginResend(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+func (mr *MockMessageHistoryRepositoryMockRecorder) BeginResend(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginResend", reflect.TypeOf((*MockMessageHistoryRepository)(nil).BeginResend), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeginResend", reflect.TypeOf((*MockMessageHistoryRepository)(nil).BeginResend), arg0, arg1, arg2, arg3, arg4)
 }
 
 // Create mocks base method.
