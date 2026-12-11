@@ -183,9 +183,9 @@ func TestAddressCheck_Import(t *testing.T) {
 
 		rows := rejectedRows(t, body)
 		require.Len(t, rows, 4)
-		assert.Equal(t, "disposable", rows[2]["reason_code"])
+		assert.Equal(t, "typo_domain", rows[2]["reason_code"])
 		assert.Equal(t, typoRow, rows[2]["email"])
-		assert.Equal(t, "", rows[2]["suggestion"], "AfterShip lists gmial.com as disposable and offers no suggestion for it")
+		assert.Equal(t, e.addr("slip", "gmail.com"), rows[2]["suggestion"])
 		assert.NotEmpty(t, rows[2]["reason"])
 		assert.Equal(t, "disposable", rows[3]["reason_code"])
 		assert.Equal(t, "", rows[3]["suggestion"])
@@ -255,7 +255,7 @@ func TestAddressCheck_Import(t *testing.T) {
 
 		assert.Equal(t, "risky", e.storedCheck(okRow).Status)
 		assert.Equal(t, "invalid", e.storedCheck(typoRow).Status)
-		assert.Equal(t, "disposable", e.storedCheck(typoRow).Reason.String)
+		assert.Equal(t, "typo_domain", e.storedCheck(typoRow).Reason.String)
 		assert.Equal(t, "disposable", e.storedCheck(tempRow).Reason.String)
 		assert.Equal(t, "suppressed_bounced", e.storedCheck(blocked).Reason.String)
 
@@ -343,8 +343,8 @@ func TestAddressCheck_Upsert(t *testing.T) {
 		assert.Equal(t, "rejected", body["action"])
 		rows := rejectedRows(t, body)
 		require.Len(t, rows, 1)
-		assert.Equal(t, "disposable", rows[1]["reason_code"])
-		assert.Equal(t, "", rows[1]["suggestion"])
+		assert.Equal(t, "typo_domain", rows[1]["reason_code"])
+		assert.Equal(t, e.addr("slip", "gmail.com"), rows[1]["suggestion"])
 		assert.False(t, e.contactExists(typo))
 	})
 
@@ -440,7 +440,7 @@ func TestAddressCheck_Subscribe(t *testing.T) {
 		assert.Empty(t, body["contact_lists"])
 		rows := rejectedRows(t, body)
 		require.Len(t, rows, 1)
-		assert.Equal(t, "disposable", rows[1]["reason_code"])
+		assert.Equal(t, "typo_domain", rows[1]["reason_code"])
 		assert.False(t, e.contactExists(typo))
 	})
 

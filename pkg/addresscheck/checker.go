@@ -29,7 +29,9 @@ type Checker struct {
 	timeout  time.Duration
 	parallel int
 	// verifier is AfterShip's email-verifier, used for its parser, its disposable list, its role
-	// list, its free-provider list and its typo suggestion only. Its SMTP check is off and its
+	// list and its free-provider list only. Typos stay with typo.go: AfterShip knows no Australian
+	// provider, answers gmail.com.au with kmail.com.au, and lists gmial.com and its like as
+	// disposable, which loses the correction. Its SMTP check is off and its
 	// list auto-update is off: it never opens a connection of its own, and the DNS rules below
 	// (implicit MX, null MX, the cache) stay this package's.
 	verifier *emailverifier.Verifier
@@ -91,7 +93,7 @@ func (c *Checker) CheckBatchWith(ctx context.Context, emails []string, known Kno
 		index  int
 		local  string
 		domain string
-		// suggested is the popular domain AfterShip's typo suggestion found. The suggester is
+		// suggested is the popular domain one edit away (suggestDomain). That match is
 		// fuzzy (a real company's domain can sit one edit from a popular one), so it is a typo
 		// only when DNS says the domain cannot receive mail; with a mail server the address is
 		// risky and the suggestion is carried for the report.
@@ -129,7 +131,15 @@ func (c *Checker) CheckBatchWith(ctx context.Context, emails []string, known Kno
 		}
 		suggested := ""
 		if !opts.SkipTypo {
-			suggested = c.suggestDomain(domain)
+			var reviewed bool
+			suggested, reviewed = suggestDomain(domain)
+			if reviewed {
+				// A misspelling a person reviewed is a typo whatever DNS or the disposable list say:
+				// the address carries its correction instead of being called disposable.
+				results[i].decide(StatusInvalid, ReasonTypoDomain,
+					fmt.Sprintf("The domain %s looks like a typo of %s", domain, suggested), local+"@"+suggested)
+				continue
+			}
 		}
 		if !opts.SkipDisposable && c.verifier.IsDisposable(domain) {
 			suggestion := ""
@@ -178,16 +188,6 @@ func (c *Checker) CheckBatchWith(ctx context.Context, emails []string, known Kno
 		}
 	}
 	return results
-}
-
-// suggestDomain is AfterShip's typo suggestion for a domain, or "" when it has none. A domain it
-// would suggest to itself (a popular one) has none.
-func (c *Checker) suggestDomain(domain string) string {
-	suggested := c.verifier.SuggestDomain(domain)
-	if suggested == domain {
-		return ""
-	}
-	return suggested
 }
 
 // isRole reports whether the local part is a role name. A '+tag' suffix does not hide it:
