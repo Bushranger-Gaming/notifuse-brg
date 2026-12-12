@@ -1,0 +1,509 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { App, Modal, Select, message } from 'antd'
+import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
+import { ArrowLeft } from 'lucide-react'
+import { useDebounce } from 'use-debounce'
+import { useAuth } from '../../contexts/AuthContext'
+import { contactsApi } from '../../services/api/contacts'
+import { testEmailValidationConnection } from '../../services/api/emailValidation'
+import type { EmailValidationJobRef, ExistingContactsMode } from '../../services/api/emailValidation'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { useContactsCsvUpload } from '../contacts/ContactsCsvUploadProvider'
+import { mapRowToContact } from '../contacts/csvRows'
+import { useContactFields } from '../contacts/useContactFields'
+import { BeforeYouStart } from './BeforeYouStart'
+import { DuplicateNotices } from './DuplicateNotices'
+import { ImportFileStep, type FileSource } from './ImportFileStep'
+import { ExistingContactsChoice } from './ExistingContactsChoice'
+import { FlowsPreview } from './FlowsPreview'
+import { MatchColumns } from './MatchColumns'
+import { ModeCards, type ImportMode } from './ModeCards'
+import { importQueryKeys, useImportJobs, useImportLists, useValidatorStatus } from './hooks'
+import { flowsForImport, startsLiveFlows, type ImportFlows } from './flows'
+import { useWorkspaceFlows } from './useWorkspaceFlows'
+import {
+  addressesOf,
+  autoMapColumns,
+  parseCsvFile,
+  parsePastedAddresses,
+  type FileProblem,
+  type ImportFile
+} from './importFile'
+import { classifyValidatorProblem, rowsAhead, validatorState } from './jobDisplay'
+
+/** The address of an earlier import. Until the job page exists, that is the history it is listed in. */
+function useJobTarget(workspaceId: string) {
+  const navigate = useNavigate()
+  return (_job: EmailValidationJobRef) =>
+    navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
+}
+
+/**
+ * The start page of an import: the file, the list, the column matches and how the addresses are
+ * checked, with the validator's state and Start beside them. A cold import is staged in a job that
+ * the server checks in the background; a warm one runs as the console always ran an import.
+ */
+export function NewImportPage() {
+  const { t } = useLingui()
+  const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId' })
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  // The hook, not the static Modal: the confirmation then wears the console's theme.
+  const { modal: appModal } = App.useApp()
+  const confirm = typeof appModal.confirm === 'function' ? appModal.confirm : Modal.confirm
+  const { workspaces } = useAuth()
+  const workspace = workspaces.find((candidate) => candidate.id === workspaceId)
+  const timezone = useWorkspaceTimezone(workspaceId)
+  const fields = useContactFields(workspace)
+  const { openDrawerWithFile } = useContactsCsvUpload()
+  const openJob = useJobTarget(workspaceId)
+
+  const { data: lists } = useImportLists(workspaceId)
+  const statusQuery = useValidatorStatus(workspaceId)
+  const { data: jobs } = useImportJobs(workspaceId)
+  const flowsQuery = useWorkspaceFlows(workspaceId)
+  const validator = validatorState(statusQuery.data)
+
+  const [source, setSource] = useState<FileSource>('upload')
+  const [uploaded, setUploaded] = useState<ImportFile | null>(null)
+  const [problem, setProblem] = useState<FileProblem | null>(null)
+  const [reading, setReading] = useState(false)
+  const [pasteText, setPasteText] = useState('')
+  const [pastedText] = useDebounce(pasteText, 500)
+  const pasted = useMemo(
+    () => parsePastedAddresses(pastedText, t`Pasted addresses`),
+    // The label is part of the file only; a language change must not read the list again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pastedText]
+  )
+  const file = source === 'paste' ? pasted : uploaded
+
+  const [listIds, setListIds] = useState<string[]>([])
+  const [mappings, setMappings] = useState<Record<string, string>>({})
+  const [mode, setMode] = useState<ImportMode>('cold')
+  const [importAll, setImportAll] = useState(false)
+  // People already in the CRM: left alone unless asked.
+  const [existing, setExisting] = useState<ExistingContactsMode>('skip')
+  const [blindConfirmed, setBlindConfirmed] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
+  const [testing, setTesting] = useState(false)
+  // Set before anything else when Start is pressed and cleared when the press is over (the confirmation
+  // included), so two clicks in the same tick can never send two imports.
+  const busy = useRef(false)
+  const [checkingFlows, setCheckingFlows] = useState(false)
+  // Alive while the page is: the confirmation and what is done after an answer come back are tied to it.
+  const alive = useRef(true)
+  const confirmation = useRef<{ destroy: () => void } | null>(null)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      // The browser's Back button, or any other way out, closes the question: it must not stay
+      // open over another page with an OK that still starts this import.
+      alive.current = false
+      confirmation.current?.destroy()
+      confirmation.current = null
+    }
+  }, [])
+
+  // A file read, or a list pasted, is matched to the contact fields on its own to begin with.
+  const fileId = file?.id
+  useEffect(() => {
+    setMappings(file ? autoMapColumns(file, fields) : {})
+    setImportAll(false)
+    setStartError(null)
+    // Matched again for a new file, not for a change of the labels the fields carry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileId])
+
+  const readFile = async (chosen: File) => {
+    setReading(true)
+    setProblem(null)
+    try {
+      const result = await parseCsvFile(chosen)
+      if ('headers' in result) {
+        setUploaded(result)
+      } else {
+        setUploaded(null)
+        setProblem(result)
+      }
+    } finally {
+      setReading(false)
+    }
+  }
+
+  // "Start without seeing the flows" is for the moment the flows could not be read. Once they have
+  // been read, it is spent: a later failure asks again.
+  useEffect(() => {
+    setBlindConfirmed(false)
+  }, [flowsQuery.dataUpdatedAt])
+
+  const emailColumn = mappings.email
+  const noEmailColumn = Boolean(file) && !emailColumn && !problem
+
+  // The split "N new / M already in a job / same file", asked before anything is staged. Only the
+  // addresses travel: the dry run stages nothing and does not need the other columns.
+  const dryRun = useQuery({
+    queryKey: ['import-dry-run', workspaceId, file?.id, emailColumn, existing],
+    enabled: mode === 'cold' && Boolean(file) && Boolean(emailColumn) && !problem,
+    queryFn: () =>
+      contactsApi.stageVerifiedImport({
+        workspace_id: workspaceId,
+        contacts: addressesOf(file as ImportFile, emailColumn).map((email) => ({ email })),
+        dry_run: true,
+        existing_contacts: existing
+      }),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false
+  })
+  const split = mode === 'cold' ? dryRun.data : undefined
+  const toStage = split ? (importAll ? split.new_rows + split.already_in_job : split.new_rows) : null
+
+  const dryRunMessage = dryRun.error instanceof Error ? dryRun.error.message : ''
+  // A warm import, and a cold one that updates people already in the CRM, write to existing
+  // contacts too: flows triggered by a contact being updated may start for them. So does a cold
+  // import on a server that does not count the people already in the CRM (the answer has no
+  // already_in_crm): such a server does not skip them either, whatever was chosen.
+  const serverSkipsExisting = split !== undefined && split.already_in_crm !== undefined
+  const updatesExisting = mode === 'warm' || existing === 'update' || !serverSkipsExisting
+  const flows = flowsQuery.data ? flowsForImport(flowsQuery.data, listIds, { updatesExisting }) : null
+  const flowsFailed = flowsQuery.isError
+  const several = listIds.length > 1
+  const noList = listIds.length === 0
+  const listNames = new Map((lists ?? []).map((list) => [list.id, list.name]))
+
+  // The server's words about a failed test, said in plain words; what it said stays with the server.
+  const plainProblem = (raw: string | undefined): string => {
+    switch (classifyValidatorProblem(raw)) {
+      case 'unreachable':
+        return t`The validator's address can't be reached`
+      case 'refused':
+        return t`The validator refused the access token`
+      default:
+        return raw || t`The validator did not answer`
+    }
+  }
+
+  const testConnection = async () => {
+    setTesting(true)
+    try {
+      const integration = (workspace?.integrations ?? []).find(
+        (candidate) => candidate.type === 'email_validation'
+      )
+      const result = await testEmailValidationConnection({
+        workspace_id: workspaceId,
+        integration_id: integration?.id
+      })
+      if (result.reachable) {
+        message.success(t`The validator answered.`)
+      } else {
+        message.error(plainProblem(result.error))
+      }
+      await queryClient.invalidateQueries({ queryKey: importQueryKeys.status(workspaceId) })
+    } catch (failure) {
+      message.error(failure instanceof Error ? failure.message : t`The test could not be run.`)
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const performStart = async () => {
+    if (!file || !emailColumn) return
+    setStartError(null)
+    if (mode === 'warm') {
+      // Today's import, from the same page: the drawer reads nothing again and starts at once.
+      openDrawerWithFile(workspaceId, lists ?? [], {
+        fileName: file.name,
+        headers: file.headers,
+        rows: file.rows,
+        mappings,
+        listIds,
+        isPaste: file.source === 'paste'
+      })
+      return
+    }
+    setStarting(true)
+    try {
+      const contacts = file.rows
+        .map((row) => mapRowToContact(row, file.headers, mappings))
+        .filter((contact) => Boolean(contact.email))
+      const result = await contactsApi.stageVerifiedImport({
+        workspace_id: workspaceId,
+        contacts,
+        subscribe_to_lists: listIds.length > 0 ? listIds : undefined,
+        name: file.source === 'upload' ? file.name : undefined,
+        import_all_anyway: importAll,
+        existing_contacts: existing
+      })
+      await queryClient.invalidateQueries({ queryKey: importQueryKeys.jobs(workspaceId) })
+      const name = result.job?.name ?? file.name
+      message.success(t`Import started: ${name}`)
+      // The import has started either way; the page takes the person to the history only if they are still on it.
+      if (alive.current) await navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
+    } catch (failure) {
+      setStartError(failure instanceof Error ? failure.message : t`The server did not accept the import.`)
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  // The flows as they are now: the answer on the page can be an hour old, and somebody may have
+  // switched a flow on since. Null when they could not be read.
+  const readFlowsAgain = async (): Promise<ImportFlows | null> => {
+    const answer = await flowsQuery.refetch()
+    if (answer.isError || !answer.data) return null
+    return flowsForImport(answer.data, listIds, { updatesExisting })
+  }
+
+  // The last word before people can get emails because of this import: the live flows it starts,
+  // named again, from a fresh read of the automations. Said only when there are some; flows that
+  // cannot be read are handled by the tick box above.
+  const confirmThenStart = (fresh: ImportFlows) => {
+    const starts = fresh.starts.map((flow) => flow.name).join(', ')
+    const names = fresh.mayStart.map((flow) => flow.name).join(', ')
+    let pressed = false
+    confirmation.current = confirm({
+      title: t`Start this import?`,
+      width: 520,
+      content: (
+        <div className="flex flex-col gap-2">
+          {fresh.starts.length > 0 ? (
+            <p className="!m-0 text-sm font-medium" data-testid="confirm-live">
+              {t`These live flows start for the people this import adds: ${starts}. People will get emails because of it.`}
+            </p>
+          ) : null}
+          {fresh.mayStart.length > 0 ? (
+            <p className="!m-0 text-sm" data-testid="confirm-may">
+              {t`May also start: ${names}. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly.`}
+            </p>
+          ) : null}
+        </div>
+      ),
+      okText: t`Start import`,
+      cancelText: t`Cancel`,
+      onOk: async () => {
+        if (pressed || !alive.current) return
+        pressed = true
+        try {
+          await performStart()
+        } finally {
+          busy.current = false
+        }
+      },
+      onCancel: () => {
+        busy.current = false
+      }
+    })
+  }
+
+  const start = async () => {
+    if (busy.current) return
+    busy.current = true
+    let handedOver = false
+    setCheckingFlows(true)
+    try {
+      const fresh = await readFlowsAgain()
+      // The page was left while the flows were read: nothing is asked and nothing starts.
+      if (!alive.current) return
+      if (!fresh && !blindConfirmed) {
+        // The flows cannot be read now: the page says so above and asks for the tick box.
+        return
+      }
+      if (fresh && startsLiveFlows(fresh)) {
+        handedOver = true
+        confirmThenStart(fresh)
+        return
+      }
+      await performStart()
+      // A start made without seeing the flows used up the tick.
+      if (!fresh && alive.current) setBlindConfirmed(false)
+    } finally {
+      setCheckingFlows(false)
+      if (!handedOver) busy.current = false
+    }
+  }
+
+  // Why Start cannot be pressed, when the page does not already say so beside it.
+  let startDisabled = false
+  let startHint = ''
+  if (!file) {
+    startDisabled = true
+    startHint = t`Choose a file or paste addresses to start.`
+  } else if (problem || noEmailColumn) {
+    startDisabled = true
+    startHint = t`Fix the file above to start.`
+  } else if (mode === 'cold') {
+    if (statusQuery.isError) {
+      startDisabled = true
+      startHint = t`The validator's status could not be read.`
+    } else if (validator !== 'ok') {
+      startDisabled = true
+      startHint = validator === 'loading' ? t`Checking the validator.` : ''
+    } else if (dryRun.isLoading || dryRun.isFetching) {
+      startDisabled = true
+      startHint = t`Checking the file against earlier imports.`
+    } else if (dryRun.isError) {
+      startDisabled = true
+      startHint = t`The file could not be checked against earlier imports.`
+    } else if (toStage === 0) {
+      startDisabled = true
+      startHint = t`Every address is already in an import. Choose Import all anyway to check them again.`
+    }
+  }
+  if (!startDisabled) {
+    if (flowsQuery.isLoading) {
+      startDisabled = true
+      startHint = t`Looking up the flows that start from these lists.`
+    } else if (flowsFailed && !blindConfirmed) {
+      startDisabled = true
+      startHint = t`Confirm above that you want to start without seeing the flows.`
+    }
+  }
+  const startLabel =
+    mode === 'cold' && split && split.already_in_job > 0 && toStage !== null
+      ? t`${plural(toStage, {
+          one: 'Start import (# address)',
+          other: 'Start import (# addresses)'
+        })}`
+      : t`Start import`
+
+  return (
+    <div className="flex flex-col gap-6" data-testid="new-import-page">
+      <div className="flex flex-col gap-2">
+        <Link
+          to="/console/workspace/$workspaceId/contacts/import"
+          params={{ workspaceId }}
+          className="inline-flex items-center gap-1.5 self-start text-sm leading-[22px] !font-normal !text-[#7763f1]"
+          data-testid="back-to-imports"
+        >
+          <ArrowLeft aria-hidden size={14} strokeWidth={2} />
+          {t`Imports`}
+        </Link>
+        <h1 className="!m-0 !text-2xl !leading-8 font-medium text-[#1e1e1e]">{t`New import`}</h1>
+        <p className="!m-0 max-w-[720px] text-sm leading-[22px] text-[#5f6775]">
+          {t`Upload a CSV or paste addresses, choose the list, match the columns and decide how the addresses are checked.`}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-8 xl:flex-row xl:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-7">
+          <ImportFileStep
+            source={source}
+            onSourceChange={setSource}
+            file={file}
+            problem={problem}
+            noEmailColumn={noEmailColumn}
+            reading={reading}
+            onFile={(chosen) => void readFile(chosen)}
+            pasteText={pasteText}
+            onPasteChange={setPasteText}
+          />
+
+          {split && file && !problem && (split.same_file_job || split.already_in_job > 0) ? (
+            <DuplicateNotices
+              split={split}
+              jobs={jobs}
+              listNames={listNames}
+              timezone={timezone}
+              importAll={importAll}
+              onImportAll={setImportAll}
+              onOpenJob={openJob}
+            />
+          ) : null}
+
+          {dryRun.isError && mode === 'cold' ? (
+            <p className="!m-0 text-xs leading-[18px] text-[#cf1322]" role="alert" data-testid="dry-run-error">
+              {t`The file could not be checked against earlier imports: ${dryRunMessage}`}
+            </p>
+          ) : null}
+
+          <section className="flex flex-col gap-3" aria-labelledby="import-list-heading">
+            <div className="flex flex-col gap-1">
+              <h2 id="import-list-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
+                {t`Add to list`}
+              </h2>
+              <p className="!m-0 text-xs leading-[18px] text-[#5f6775]">
+                {noList
+                  ? t`Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere.`
+                  : several
+                    ? t`Contacts that pass are added to these lists. Rejected addresses are not added anywhere.`
+                    : t`Contacts that pass are added to this list. Rejected addresses are not added anywhere.`}
+              </p>
+            </div>
+            <Select
+              mode="multiple"
+              allowClear
+              className="w-full"
+              aria-label={t`Add to list`}
+              placeholder={t`Choose a list`}
+              value={listIds}
+              onChange={setListIds}
+              optionFilterProp="label"
+              options={(lists ?? []).map((list) => ({ value: list.id, label: list.name }))}
+              maxTagCount="responsive"
+              data-testid="list-select"
+            />
+          </section>
+
+          <FlowsPreview
+            mode={mode}
+            listNames={listNames}
+            loading={flowsQuery.isLoading}
+            failed={flowsFailed}
+            onRetry={() => void flowsQuery.refetch()}
+            flows={flows}
+            confirmedBlind={blindConfirmed}
+            onConfirmedBlindChange={setBlindConfirmed}
+          />
+
+          {mode === 'cold' ? <ExistingContactsChoice value={existing} onChange={setExisting} several={several} noList={noList} /> : null}
+
+          {file && !problem ? (
+            <section className="flex flex-col gap-3" aria-labelledby="import-match-heading">
+              <div className="flex flex-col gap-1">
+                <h2 id="import-match-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
+                  {t`Match columns`}
+                </h2>
+                <p className="!m-0 text-xs leading-[18px] text-[#5f6775]">
+                  {t`Match your CSV columns to contact fields. Email is required.`}
+                </p>
+              </div>
+              <MatchColumns file={file} fields={fields} mappings={mappings} onChange={setMappings} />
+            </section>
+          ) : null}
+
+          <section className="flex flex-col gap-3" aria-labelledby="import-mode-heading">
+            <h2 id="import-mode-heading" className="!m-0 text-base font-medium leading-6 text-[#1e1e1e]">
+              {t`How to check the addresses`}
+            </h2>
+            <ModeCards mode={mode} onChange={setMode} several={several} noList={noList} />
+          </section>
+        </div>
+
+        <BeforeYouStart
+          workspaceId={workspaceId}
+          mode={mode}
+          status={statusQuery.data}
+          statusFailed={statusQuery.isError}
+          validator={validator}
+          split={split}
+          existing={existing}
+          toStage={toStage}
+          rowsAhead={rowsAhead(jobs ?? [])}
+          testing={testing}
+          onTestConnection={() => void testConnection()}
+          starting={starting || checkingFlows}
+          startLabel={startLabel}
+          startDisabled={startDisabled}
+          startHint={startHint}
+          startError={startError}
+          onStart={() => void start()}
+        />
+      </div>
+    </div>
+  )
+}
