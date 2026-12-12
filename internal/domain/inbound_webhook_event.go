@@ -90,6 +90,13 @@ const (
 	WebhookSourceSendGrid WebhookSource = "sendgrid"
 )
 
+// WebhookIntegrationDeliveryEvents is the integration_id the delivery-events sync ingest
+// stores every ingested event under (IngestDeliveryEvents): a not-integration no provider
+// integration carries, so it marks a row as the sync's whatever provider the row's source
+// names — and that source is the sync provider's own name, which for ses doubles as a
+// built-in webhook source.
+const WebhookIntegrationDeliveryEvents = "delivery-events"
+
 // InboundWebhookEvent represents an event received from an email provider or integration webhook
 type InboundWebhookEvent struct {
 	ID             string         `json:"id"`
@@ -178,6 +185,11 @@ type InboundWebhookEventListParams struct {
 func (p *InboundWebhookEventListParams) FromQuery(query url.Values) error {
 	// Parse cursor and basic string filters
 	p.Cursor = query.Get("cursor")
+	if p.Cursor != "" {
+		if _, _, err := DecodeTimeCursor(p.Cursor); err != nil {
+			return err
+		}
+	}
 	p.WorkspaceID = query.Get("workspace_id")
 	p.EventType = EmailEventType(query.Get("event_type"))
 	p.RecipientEmail = query.Get("recipient_email")
@@ -324,8 +336,16 @@ type InboundWebhookEventRepository interface {
 	// successful delivery (or all-time if it has never been delivered to).
 	// Only bounces of emails sent to that address count: an event's message ID
 	// must name a message_history row whose contact_email is the address.
-	// Events whose bounce subtype describes a message-level rejection
-	// (MessageTooLarge, ContentRejected, AttachmentRejected) are excluded.
+	// A bounce counts only when it is classified the way its ingest classified it
+	// (InboundWebhookEvent.BounceInput, the provider kind mapped from the event's
+	// source) and that classification is SoftCount AND its stored reason's class
+	// suppresses: a hard verdict never counts (it is the hard path's business), and
+	// a sender-side or content rejection — which is not about the mailbox — never
+	// counts, whatever its number, and breaks no streak: the count's
+	// "consecutive" stays "since the last successful delivery".
+	// windowDays, when positive, also leaves out bounces older than that many days (the
+	// workspace's soft_bounce_rule.window_days); zero counts every bounce since the last
+	// delivery, as before the rule had a window.
 	// The returned map only contains entries with a positive count.
-	CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string) (map[string]int, error)
+	CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string, windowDays int) (map[string]int, error)
 }

@@ -28,7 +28,8 @@ func NewSenderDomainRepository(workspaceRepo domain.WorkspaceRepository) *Sender
 // senderDomainColumns is every column of sender_domains, in the order the scans read them.
 const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmup_gates_enabled,
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
-	blocklist_checked_at, vendor_info, updated_at, updated_by`
+	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
+	updated_at, updated_by`
 
 func scanSenderDomain(scanner interface {
 	Scan(dest ...interface{}) error
@@ -50,11 +51,20 @@ func scanSenderDomain(scanner interface {
 		&record.BlocklistSince,
 		&record.BlocklistCheckedAt,
 		&vendorInfo,
+		&record.State,
+		&record.StateReason,
+		&record.StateSince,
+		&record.StateBy,
 		&record.UpdatedAt,
 		&record.UpdatedBy,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if record.State == "" {
+		// The column's default is active; the rows the state columns were added to came
+		// through as active, and so does a record that has not been written since.
+		record.State = domain.SenderDomainStateActive
 	}
 	record.VendorInfo = json.RawMessage(vendorInfo)
 	return record, nil
@@ -124,7 +134,12 @@ func lockSenderDomain(ctx context.Context, tx sqlTx, name string) (*domain.Sende
 
 // patchedColumns lists the columns the request names, with what it writes into each: the
 // request's own fields and no others. Column names are fixed here, never taken from a caller.
-func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, values []interface{}) {
+// The state columns are written whole from the candidate the request makes of the record
+// (req.AppliedTo), because the state moves two ways: by the State the request names, and
+// by the blocklist verdict it names — a listing holds the domain, a delisting releases
+// the hold the listing made — and the second is a change to columns the request never
+// named.
+func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain) (columns []string, values []interface{}) {
 	set := func(column string, value interface{}) {
 		columns = append(columns, column)
 		values = append(values, value)
@@ -158,6 +173,16 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest) (columns []string, va
 	}
 	if req.BlocklistCheckedAt != nil {
 		set("blocklist_checked_at", *req.BlocklistCheckedAt)
+	}
+	if req.State != nil || req.BlocklistStatus != nil {
+		// One of the two ways the state moves was named, so all four of its columns are
+		// written together: a state without its reason, since and by is half a hold. The
+		// values are the candidate's, which is the record under the lock with the state
+		// move the request makes of it.
+		set("state", candidate.State)
+		set("state_reason", candidate.StateReason)
+		set("state_since", candidate.StateSince)
+		set("state_by", candidate.StateBy)
 	}
 	if len(req.VendorInfo) > 0 {
 		set("vendor_info", []byte(req.VendorInfo))
@@ -213,13 +238,19 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		}
 	}
 
+	// Who may write the state, judged on the record as it is under the lock: a person releases
+	// or overwrites only a manual hold, the controllers' holds are changed by API keys only.
+	if err := req.CheckStateWriter(before); err != nil {
+		return nil, nil, err
+	}
+
 	// What the request would make of the record under the lock, checked before it is written.
 	candidate := req.AppliedTo(before, now, updatedBy)
 	if err := req.CheckWarmupTarget(&candidate); err != nil {
 		return nil, nil, err
 	}
 
-	columns, values := patchedColumns(req)
+	columns, values := patchedColumns(req, &candidate)
 	args := []interface{}{name}
 	assignments := make([]string, 0, len(columns)+2)
 	for i, column := range columns {
@@ -450,4 +481,56 @@ func (r *SenderDomainRepository) SendTimesSince(ctx context.Context, workspaceID
 		times[name] = append(times[name], sentAt)
 	}
 	return times, rows.Err()
+}
+
+// SendCountsSince returns how many messages each of the domains given sent from the given moment
+// on: SendTimesSince's reading (the queue's messages, by the domain of the From address their
+// channel options carry, across every integration) as one COUNT for each domain instead of one row
+// for each message, which is all the pool pick asks. A domain that sent nothing is absent from the
+// answer. The sent_at index carries the range, and the database counts what it filters, so what
+// comes back is as many numbers as there are domains asked about, never as many rows as the caps
+// let through in a day. The OFFSET 0 keeps the From domain, a regular expression over the stored
+// address, to one evaluation per message of the window: without it the planner folds the inner
+// select into the outer one and evaluates the expression again for the filter and the grouping.
+func (r *SenderDomainRepository) SendCountsSince(ctx context.Context, workspaceID string, domains []string, since time.Time) (map[string]int, error) {
+	counts := make(map[string]int, len(domains))
+	if len(domains) == 0 {
+		return counts, nil
+	}
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	lowered := make([]string, len(domains))
+	for i, name := range domains {
+		lowered[i] = domain.NormalizeSenderDomain(name)
+	}
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT sender_domain, COUNT(*)
+		FROM (
+			SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain
+			FROM message_history
+			WHERE sent_at >= $1
+				AND channel = 'email'
+				AND (broadcast_id IS NOT NULL OR automation_id IS NOT NULL)
+			OFFSET 0
+		) sends
+		WHERE sender_domain = ANY($2)
+		GROUP BY sender_domain
+	`, since, pq.Array(lowered))
+	if err != nil {
+		return nil, fmt.Errorf("failed to count the sender domain sends: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var name string
+		var count int
+		if err := rows.Scan(&name, &count); err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain's send count: %w", err)
+		}
+		counts[name] = count
+	}
+	return counts, rows.Err()
 }

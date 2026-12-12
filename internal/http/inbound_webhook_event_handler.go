@@ -272,8 +272,6 @@ func (h *InboundWebhookEventHandler) handleList(w http.ResponseWriter, r *http.R
 	// Parse query parameters into InboundWebhookEventListParams
 	params := domain.InboundWebhookEventListParams{}
 	if err := params.FromQuery(r.URL.Query()); err != nil {
-		h.logger.WithField("error", err.Error()).
-			Error("Invalid inbound webhook event list parameters")
 		WriteJSONError(w, "Invalid parameters: "+err.Error(), http.StatusBadRequest)
 		return
 	}

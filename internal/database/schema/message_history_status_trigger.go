@@ -43,18 +43,47 @@ package schema
 //     Before 47 a bounce replaced 'unsubscribed' too and a complaint replaced any status, so
 //     a later re-enable of the bounce made an opted-out contact active again.
 //     Applying the same status twice changes nothing the second time.
+//
+// From 53 a hard bounce is also class-aware, and a suppression is also remembered by address:
+//   - The writer that records the bounce says whether it suppresses, through the
+//     transaction-local setting notifuse.bounce_suppresses ('on' or 'off', set with
+//     set_config(..., true) in the transaction of the message_history update). The writer
+//     knows the bounce's class (the ingest reads the reason it is storing); the class is not
+//     copied into SQL. A bounce that followed the sender or the mail's content, not the
+//     mailbox, says 'off': it changes no list status and writes no email_suppressions row.
+//     A setting that is absent or empty, which is every other writer, suppresses: the
+//     behaviour before 53 is the default, and the safe one.
+//   - A bounce that suppresses and every complaint write email_suppressions, through
+//     record_email_suppression(): the address stays blocked after its contact is deleted, and
+//     the queue worker's per-send lookup refuses it. For one address the function writes the
+//     address BEFORE the list row, the order contactLists.suppress takes. That alone does not
+//     keep two writers of SEVERAL addresses from deadlocking: a bulk update fires this
+//     function row by row in whatever order it reaches the rows (A, then B), and a suppress of
+//     [B, A] would hold B and wait for A. So the order across addresses is fixed by the
+//     callers, not here: the message status batch (MessageHistoryRepository.SetStatusesIfNotSet)
+//     and contactLists.suppress each take the advisory lock of every address they will write,
+//     in ascending key order, before writing any (repository.lockEmailAddresses). A writer that
+//     does not take them (a single message's update) holds one address at a time and cannot
+//     close a cycle. A message with no list writes neither, as before.
 func ApplyMessageStatusToContactListsFunction() string {
 	return `CREATE OR REPLACE FUNCTION apply_message_status_to_contact_lists(
 			p_email VARCHAR, p_list_id VARCHAR, p_complained_at TIMESTAMPTZ, p_bounced_at TIMESTAMPTZ)
 		RETURNS VOID AS $$
+		DECLARE
+			v_bounce_suppresses BOOLEAN;
 		BEGIN
 			IF p_list_id IS NULL THEN
 				RETURN;
 			END IF;
 
+			-- Whether a hard bounce suppresses is the writer's to say (see the function's
+			-- documentation); absent or empty means it does
+			v_bounce_suppresses := COALESCE(NULLIF(current_setting('notifuse.bounce_suppresses', true), ''), 'on') <> 'off';
+
 			-- Complaint: replaces an active, pending or bounced status; an unsubscribed
 			-- row keeps the opt-out it already records
 			IF p_complained_at IS NOT NULL THEN
+				PERFORM record_email_suppression(p_email, 'complained', 'message_history', p_complained_at);
 				UPDATE contact_lists
 				SET status = 'complained',
 					updated_at = p_complained_at
@@ -72,9 +101,11 @@ func ApplyMessageStatusToContactListsFunction() string {
 				END IF;
 			END IF;
 
-			-- Hard bounce: turns an active or pending row into bounced, so a dead address stops
-			-- being mailed, and nothing else: it never replaces an opt-out or a complaint
-			IF p_bounced_at IS NOT NULL THEN
+			-- Hard bounce that suppresses: turns an active or pending row into bounced, so a
+			-- dead address stops being mailed, and nothing else: it never replaces an opt-out
+			-- or a complaint. A bounce that followed the sender or the content changes nothing.
+			IF p_bounced_at IS NOT NULL AND v_bounce_suppresses THEN
+				PERFORM record_email_suppression(p_email, 'bounced', 'message_history', p_bounced_at);
 				UPDATE contact_lists
 				SET status = 'bounced',
 					updated_at = p_bounced_at
@@ -91,6 +122,39 @@ func ApplyMessageStatusToContactListsFunction() string {
 					WHERE contact_lists.status IN ('active', 'pending');
 				END IF;
 			END IF;
+		END;
+		$$ LANGUAGE plpgsql;`
+}
+
+// RecordEmailSuppressionFunction returns record_email_suppression(), the SQL form of the
+// upsert contactListRepository.SuppressEmails writes (upsertEmailSuppressionsQuery in
+// internal/repository/contact_list_postgres.go), for the message_history status function to
+// call. The rules are that statement's, word for word: a complaint outranks a bounce (the
+// stronger cause is kept, with the source that reported it), first_seen only moves earlier
+// and last_seen only later, so a re-run or an old date never rewrites history. The address is
+// stored lower-cased, the key of the table. An erased contact's messages keep the address
+// redacted (DELETED_EMAIL); that is no address, so nothing is stored for it.
+//
+// It is a function of its own, and not the Go statement called from here, because the status
+// function runs inside the database, per message row, with a single address; the Go statement
+// takes an array of addresses from a Go transaction. They are two texts of one rule, and
+// TestEmailSuppressionWritersAgree (tests/integration) runs both on PostgreSQL and compares
+// the rows. Installed by the new-workspace path (internal/database/init.go) and by v53.
+func RecordEmailSuppressionFunction() string {
+	return `CREATE OR REPLACE FUNCTION record_email_suppression(
+			p_email VARCHAR, p_cause TEXT, p_source TEXT, p_seen_at TIMESTAMPTZ)
+		RETURNS VOID AS $$
+		BEGIN
+			IF p_email IS NULL OR p_email = '' OR p_email = 'DELETED_EMAIL' THEN
+				RETURN;
+			END IF;
+			INSERT INTO email_suppressions (email, cause, source, first_seen, last_seen)
+			VALUES (lower(p_email), p_cause, p_source, p_seen_at, p_seen_at)
+			ON CONFLICT (email) DO UPDATE SET
+				cause = CASE WHEN email_suppressions.cause = 'complained' OR EXCLUDED.cause = 'complained' THEN 'complained' ELSE 'bounced' END,
+				source = CASE WHEN EXCLUDED.cause = 'complained' AND email_suppressions.cause <> 'complained' THEN EXCLUDED.source ELSE email_suppressions.source END,
+				first_seen = LEAST(email_suppressions.first_seen, EXCLUDED.first_seen),
+				last_seen = GREATEST(email_suppressions.last_seen, EXCLUDED.last_seen);
 		END;
 		$$ LANGUAGE plpgsql;`
 }

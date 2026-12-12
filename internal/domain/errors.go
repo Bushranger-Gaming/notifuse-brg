@@ -16,6 +16,10 @@ func (e *ErrNotFound) Error() string {
 	return fmt.Sprintf("%s not found with ID: %s", e.Entity, e.ID)
 }
 
+// ErrContactNotInAutomation: the contact has no journey in that automation. An ordinary answer (a
+// 404), not a fault; it names no contact, so it can be logged.
+var ErrContactNotInAutomation = errors.New("the contact has no journey in this automation")
+
 // Task-specific errors
 type ErrTaskExecution struct {
 	TaskID string

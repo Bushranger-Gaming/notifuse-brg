@@ -21,7 +21,7 @@ const serverDefaults = {
     hard_bounce_red_pct: 5
   },
   bounce_alert: { enabled: true, rate_pct: 3, min_sent: 200 },
-  soft_bounce_rule: { enabled: true, count: 3, window_days: 30 },
+  soft_bounce_rule: { enabled: true, count: 5, window_days: 30 },
   signup_alert: { enabled: true },
   auto_slowdown: { enabled: true, trigger_421_pct: 3, factor: 0.25, duration_minutes: 60 },
   default_integration_throttle: {
@@ -34,8 +34,7 @@ const serverDefaults = {
       spread_randomly: true,
       group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
     }
-  },
-  send_time_eligibility: { enabled: false }
+  }
 }
 
 describe('DEFAULT_SENDING_RULES', () => {

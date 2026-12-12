@@ -13,9 +13,14 @@ import { visibleMessageColumns } from './visibleMessageColumns'
 
 interface FailedMessagesTableProps {
   workspace: Workspace
+  // The zone the dashboard shows; the workspace's own when the card is used without one
+  timezone?: string
 }
 
-export const FailedMessagesTable: React.FC<FailedMessagesTableProps> = ({ workspace }) => {
+export const FailedMessagesTable: React.FC<FailedMessagesTableProps> = ({
+  workspace,
+  timezone
+}) => {
   const { t } = useLingui()
   const navigate = useNavigate()
   const [messages, setMessages] = useState<MessageHistory[]>([])
@@ -83,6 +88,7 @@ export const FailedMessagesTable: React.FC<FailedMessagesTableProps> = ({ worksp
           bordered={false}
           size="small"
           workspace={workspace}
+          timezone={timezone}
         />
       )}
     </Card>

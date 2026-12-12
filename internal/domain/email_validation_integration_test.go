@@ -1,0 +1,182 @@
+package domain
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func validEmailValidationSettings() *EmailValidationSettings {
+	return &EmailValidationSettings{
+		EndpointURL:        "https://validator-api.example.test/",
+		AccessClientID:     "abc123.access",
+		AccessClientSecret: "super-secret-token-value",
+		Enabled:            true,
+	}
+}
+
+func TestEmailValidationSettings_Defaults(t *testing.T) {
+	s := &EmailValidationSettings{}
+	assert.Equal(t, 4, s.EffectivePacePerMinute(), "the probe box is sized for four a minute")
+	assert.Equal(t, 30, s.EffectiveUnknownRetryMinutes())
+	assert.True(t, s.TypoSuggestionsOn(), "absent means on")
+	assert.True(t, s.DisposableCheckOn(), "absent means on")
+	assert.Equal(t, EmailValidationProviderReacher, s.ProviderName())
+	assert.Equal(t, 4*24*60, s.DailyCapacity())
+	assert.False(t, s.Ready(), "no endpoint and not enabled")
+
+	off := false
+	s = &EmailValidationSettings{PacePerMinute: 6, DailyCap: 1000, TypoSuggestions: &off, DisposableCheck: &off, Enabled: true, EndpointURL: "http://x.test"}
+	assert.Equal(t, 6, s.EffectivePacePerMinute())
+	assert.False(t, s.TypoSuggestionsOn())
+	assert.False(t, s.DisposableCheckOn())
+	assert.Equal(t, 1000, s.DailyCapacity(), "a daily cap under the pace's capacity is the capacity")
+	assert.True(t, s.Ready())
+
+	s = &EmailValidationSettings{PacePerMinute: 1, DailyCap: 100000}
+	assert.Equal(t, 1440, s.DailyCapacity(), "a daily cap over the pace's capacity does not raise it")
+}
+
+func TestEmailValidationSettings_Validate(t *testing.T) {
+	t.Run("a complete configuration validates, trims the URL and encrypts the secret", func(t *testing.T) {
+		s := validEmailValidationSettings()
+		require.NoError(t, s.Validate("passphrase"))
+		assert.Equal(t, "https://validator-api.example.test", s.EndpointURL)
+		assert.Empty(t, s.AccessClientSecret, "the plaintext is cleared once encrypted")
+		assert.NotEmpty(t, s.EncryptedAccessClientSecret)
+		assert.NotContains(t, s.EncryptedAccessClientSecret, "super-secret-token-value")
+	})
+
+	t.Run("a local probe needs no token", func(t *testing.T) {
+		s := &EmailValidationSettings{EndpointURL: "http://reacher:8080"}
+		require.NoError(t, s.Validate("passphrase"))
+		assert.Empty(t, s.EncryptedAccessClientSecret)
+	})
+
+	bad := map[string]*EmailValidationSettings{
+		"no endpoint":                {},
+		"not a URL":                  {EndpointURL: "validator"},
+		"ftp scheme":                 {EndpointURL: "ftp://validator.test"},
+		"credentials in the URL":     {EndpointURL: "https://user:pass@validator.test"},
+		"a query in the URL":         {EndpointURL: "https://validator.test/?token=1"},
+		"a client id without secret": {EndpointURL: "https://validator.test", AccessClientID: "id"},
+		"a secret without client id": {EndpointURL: "https://validator.test", AccessClientSecret: "secret"},
+		"a negative pace":            {EndpointURL: "https://validator.test", PacePerMinute: -1},
+		"a pace over the maximum":    {EndpointURL: "https://validator.test", PacePerMinute: 61},
+		"a negative daily cap":       {EndpointURL: "https://validator.test", DailyCap: -1},
+		"a retry under 30 minutes":   {EndpointURL: "https://validator.test", UnknownRetryMinutes: 10},
+		"a retry over a day":         {EndpointURL: "https://validator.test", UnknownRetryMinutes: 24*60 + 1},
+		"another provider":           {EndpointURL: "https://validator.test", Provider: "zerobounce"},
+	}
+	for name, settings := range bad {
+		t.Run("refuses "+name, func(t *testing.T) {
+			assert.Error(t, settings.Validate("passphrase"))
+		})
+	}
+}
+
+func TestEmailValidationSettings_SecretRoundTrip(t *testing.T) {
+	s := validEmailValidationSettings()
+	require.NoError(t, s.Validate("passphrase"))
+	stored, err := json.Marshal(s)
+	require.NoError(t, err)
+	assert.NotContains(t, string(stored), "super-secret-token-value", "the stored form holds no plaintext")
+
+	var loaded EmailValidationSettings
+	require.NoError(t, json.Unmarshal(stored, &loaded))
+	require.NoError(t, loaded.DecryptSecretKeys("passphrase"))
+	assert.Equal(t, "super-secret-token-value", loaded.AccessClientSecret)
+
+	var wrong EmailValidationSettings
+	require.NoError(t, json.Unmarshal(stored, &wrong))
+	assert.Error(t, wrong.DecryptSecretKeys("another passphrase"), "the secret does not decrypt under another key")
+}
+
+func TestIntegration_EmailValidation(t *testing.T) {
+	t.Run("validates, saves encrypted and loads decrypted", func(t *testing.T) {
+		integration := Integration{
+			ID: "int1", Name: "Email validation", Type: IntegrationTypeEmailValidation,
+			EmailValidationSettings: validEmailValidationSettings(),
+		}
+		require.NoError(t, integration.Validate("key"))
+		require.NoError(t, integration.BeforeSave("key"))
+
+		stored, err := json.Marshal(integration)
+		require.NoError(t, err)
+		assert.NotContains(t, string(stored), "super-secret-token-value")
+
+		var loaded Integration
+		require.NoError(t, json.Unmarshal(stored, &loaded))
+		require.NoError(t, loaded.AfterLoad("key"))
+		assert.Equal(t, "super-secret-token-value", loaded.EmailValidationSettings.AccessClientSecret)
+		assert.Equal(t, "abc123.access", loaded.EmailValidationSettings.AccessClientID)
+	})
+
+	t.Run("refuses a record without settings", func(t *testing.T) {
+		integration := Integration{ID: "int1", Name: "x", Type: IntegrationTypeEmailValidation}
+		assert.ErrorContains(t, integration.Validate("key"), "email validation settings are required")
+	})
+
+	t.Run("BeforeSave encrypts a secret that Validate did not see", func(t *testing.T) {
+		integration := Integration{ID: "int1", Name: "x", Type: IntegrationTypeEmailValidation, EmailValidationSettings: validEmailValidationSettings()}
+		require.NoError(t, integration.BeforeSave("key"))
+		assert.Empty(t, integration.EmailValidationSettings.AccessClientSecret)
+		assert.NotEmpty(t, integration.EmailValidationSettings.EncryptedAccessClientSecret)
+	})
+}
+
+// The console and every API reader get the workspace through Redact: the decrypted secret is
+// gone, and only the hint of its last characters (to tell which token is configured) is left.
+func TestIntegration_EmailValidationRedact(t *testing.T) {
+	integration := Integration{
+		ID: "int1", Name: "x", Type: IntegrationTypeEmailValidation,
+		EmailValidationSettings: validEmailValidationSettings(),
+	}
+	require.NoError(t, integration.BeforeSave("key"))
+	require.NoError(t, integration.AfterLoad("key"))
+	require.Equal(t, "super-secret-token-value", integration.EmailValidationSettings.AccessClientSecret)
+
+	integration.Redact()
+
+	wire, err := json.Marshal(integration)
+	require.NoError(t, err)
+	assert.NotContains(t, string(wire), "super-secret-token-value", "no plaintext in a response")
+	assert.Empty(t, integration.EmailValidationSettings.AccessClientSecret)
+	assert.Equal(t, "abc123.access", integration.EmailValidationSettings.AccessClientID, "the id is not a secret")
+	assert.NotEmpty(t, integration.EmailValidationSettings.EncryptedAccessClientSecret, "the console can show it is configured")
+	hint := integration.CredentialHints["email_validation.access_client_secret"]
+	assert.NotEmpty(t, hint)
+	assert.True(t, strings.HasSuffix("super-secret-token-value", hint))
+	assert.Less(t, len(hint), len("super-secret-token-value"))
+
+	// A workspace served to someone who is not yet a member carries no integration at all.
+	ws := &Workspace{Integrations: []Integration{{ID: "int1", Name: "x", Type: IntegrationTypeEmailValidation, EmailValidationSettings: validEmailValidationSettings()}}}
+	ws.RedactForPublic()
+	publicWire, err := json.Marshal(ws)
+	require.NoError(t, err)
+	assert.NotContains(t, string(publicWire), "super-secret-token-value")
+	assert.NotContains(t, string(publicWire), "abc123.access")
+}
+
+func TestCreateAndUpdateIntegrationRequests_EmailValidation(t *testing.T) {
+	create := CreateIntegrationRequest{
+		WorkspaceID: "ws", Name: "Email validation", Type: IntegrationTypeEmailValidation,
+		EmailValidationSettings: validEmailValidationSettings(),
+	}
+	require.NoError(t, create.Validate("key"))
+
+	missing := CreateIntegrationRequest{WorkspaceID: "ws", Name: "x", Type: IntegrationTypeEmailValidation}
+	assert.ErrorContains(t, missing.Validate("key"), "email validation settings are required")
+
+	// An update that leaves the secret blank keeps the stored one: the request alone is valid.
+	update := UpdateIntegrationRequest{
+		WorkspaceID: "ws", IntegrationID: "i", Name: "x",
+		EmailValidationSettings: &EmailValidationSettings{EndpointURL: "https://validator.test", AccessClientID: "abc.access"},
+	}
+	assert.NoError(t, update.Validate("key"))
+	update.EmailValidationSettings.PacePerMinute = 500
+	assert.Error(t, update.Validate("key"))
+}

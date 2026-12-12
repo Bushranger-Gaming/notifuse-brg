@@ -46,7 +46,7 @@ func TestEmailQueueWorker_FailureLogsOnATimeoutCarryNoAddress(t *testing.T) {
 		Return(errors.New("failed to send email: RCPT TO timed out after 30s"))
 
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 
 	require.NotEmpty(t, records.matching("Failed to send email"), "the failure was settled and logged")
@@ -67,7 +67,7 @@ func TestEmailQueueWorker_ClassifiedErrorLogRedactsTheAddressTheServerErrorCarri
 		Return(errors.New("failed to send email: RCPT TO rejected for " + rows[0].ContactEmail + " with code 550: mailbox unavailable"))
 
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 
 	classified := records.matching("Classified send error")
@@ -99,7 +99,7 @@ func TestEmailQueueWorker_CountsTheEmailsTheServerNeverConfirmed(t *testing.T) {
 	)
 
 	within(t, 5*time.Second, func() {
-		lt.w.processWorkspace(eligibilityWorkspace(nil))
+		lt.w.processWorkspace(queueWorkspace(nil))
 	})
 
 	said := records.matching("never confirmed")

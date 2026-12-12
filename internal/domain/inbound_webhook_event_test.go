@@ -68,7 +68,7 @@ func TestInboundWebhookEventListParams_FromQuery(t *testing.T) {
 			name: "valid basic parameters",
 			queryParams: map[string]string{
 				"workspace_id":    "workspace-123",
-				"cursor":          "cursor-abc",
+				"cursor":          "MjAyNi0xMi0xMVQyMzowOTo0My4xMjM0NTZafm1zZy0x",
 				"limit":           "50",
 				"event_type":      "delivered",
 				"recipient_email": "test@example.com",
@@ -76,7 +76,7 @@ func TestInboundWebhookEventListParams_FromQuery(t *testing.T) {
 			},
 			expected: InboundWebhookEventListParams{
 				WorkspaceID:    "workspace-123",
-				Cursor:         "cursor-abc",
+				Cursor:         "MjAyNi0xMi0xMVQyMzowOTo0My4xMjM0NTZafm1zZy0x",
 				Limit:          50,
 				EventType:      EmailEventDelivered,
 				RecipientEmail: "test@example.com",

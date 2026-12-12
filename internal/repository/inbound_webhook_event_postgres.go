@@ -253,34 +253,13 @@ func (r *inboundWebhookEventRepository) ListEvents(ctx context.Context, workspac
 
 	// Handle cursor-based pagination
 	if params.Cursor != "" {
-		// Decode the base64 cursor
-		decodedCursor, err := base64.StdEncoding.DecodeString(params.Cursor)
+		cursorTime, cursorID, err := domain.DecodeTimeCursor(params.Cursor)
 		if err != nil {
 			// codecov:ignore:start
 			tracing.MarkSpanError(ctx, err)
 			// codecov:ignore:end
-			return nil, fmt.Errorf("invalid cursor encoding: %w", err)
+			return nil, err
 		}
-
-		// Parse the compound cursor (timestamp~id)
-		cursorStr := string(decodedCursor)
-		cursorParts := strings.Split(cursorStr, "~")
-		if len(cursorParts) != 2 {
-			// codecov:ignore:start
-			tracing.MarkSpanError(ctx, fmt.Errorf("invalid cursor format"))
-			// codecov:ignore:end
-			return nil, fmt.Errorf("invalid cursor format: expected timestamp~id")
-		}
-
-		cursorTime, err := time.Parse(time.RFC3339Nano, cursorParts[0])
-		if err != nil {
-			// codecov:ignore:start
-			tracing.MarkSpanError(ctx, err)
-			// codecov:ignore:end
-			return nil, fmt.Errorf("invalid cursor timestamp format: %w", err)
-		}
-
-		cursorID := cursorParts[1]
 
 		// Query for events before the cursor (newer events first)
 		// Either timestamp is less than cursor time
@@ -492,28 +471,35 @@ func (r *inboundWebhookEventRepository) MarkDeliveryEventEffectsApplied(ctx cont
 	return nil
 }
 
-// countConsecutiveSoftBouncesSQL counts bounce events that count toward the
-// soft-bounce threshold for each recipient email since that email's last
-// successful delivery.
+// countConsecutiveSoftBouncesSQL reads the bounce events that could count toward the
+// soft-bounce threshold for each recipient email since that email's last successful
+// delivery.
 //
-// We do not filter on bounce_type because the per-provider string varies
-// (`Transient` for SES, `Failed` for Mailgun, `Bounce` for SparkPost/SMTP,
-// `bounce`/`blocked`/`dropped` for SendGrid, etc.) — a strict allow-list would
-// silently exclude most providers' soft bounces. Instead we count every
-// `type='bounce'` event in the window minus message-level rejections, and rely
-// on the per-event `domain.ClassifyBounce` call in the service to have already
-// gated which events become a count attempt.
+// We do not filter on bounce_type or bounce_category because the per-provider strings
+// vary (`Transient` for SES, `Failed` for Mailgun, `Bounce` for SparkPost/SMTP,
+// `bounce`/`blocked`/`dropped` for SendGrid, etc.) and every hand-kept SQL list of them
+// has drifted from the classifier (the SES-only ignore list missed Postmark's
+// MessageContent/RuleBlocked). The whole judgement lives in the one classifier the
+// ingest ruled by, in Go: how permanent the bounce is (ClassifyBounce, on the provider
+// kind the event's source maps to) and whether its stored reason suppresses
+// (BounceCountsTowardSuppression). Only a SoftCount verdict that suppresses counts; a
+// hard verdict and a sender-side or content rejection never do, whatever their number,
+// and a non-suppressing bounce breaks no streak: the "consecutive" of the count stays
+// "since the last successful delivery", the only reset a player's address knows.
 //
-// Edge case: a hard bounce since last delivery would also be counted, but a
-// hard bounce already flipped contact_lists.status='bounced', so the eventual
-// MarkEmailsAsBounced UPDATE is a no-op via its status guard.
+// The query returns one row per DISTINCT stored reason — recipient, bounce_type,
+// bounce_category, bounce_diagnostic, source and integration_id, with the number of events
+// that carry it — so the classifier runs once per distinct reason and the count multiplies,
+// not once per event. The integration_id rides along because the source alone cannot say
+// which provider kind a row is judged as: the delivery-events sync stores its rows under
+// the sync provider's name, and ses is also the built-in SES webhook's source.
 //
 // A bounce counts only when it names an email sent to that address. The service
 // stores no other event, so this only leaves out what was stored before it checked
 // that. Its addresses are the ones stored on the emails, so the match is exact.
 //
-// The ignored-subtype filter must stay in sync with the SoftIgnore branch of
-// ClassifyBounce.
+// $2 is the workspace's soft_bounce_rule.window_days: a positive value leaves out
+// bounces older than that many days, zero counts every bounce since the last delivery.
 const countConsecutiveSoftBouncesSQL = `
 WITH last_delivery AS (
   SELECT contact_email AS email, MAX(delivered_at) AS ts
@@ -522,20 +508,25 @@ WITH last_delivery AS (
      AND delivered_at IS NOT NULL
    GROUP BY contact_email
 )
-SELECT e.recipient_email, COUNT(*)::int
+SELECT e.recipient_email, coalesce(e.bounce_type, ''), coalesce(e.bounce_category, ''),
+       coalesce(e.bounce_diagnostic, ''), coalesce(e.source, ''), coalesce(e.integration_id, ''), COUNT(*)::int
   FROM inbound_webhook_events e
   JOIN message_history mh ON mh.id = e.message_id AND mh.contact_email = e.recipient_email
   LEFT JOIN last_delivery d ON d.email = e.recipient_email
  WHERE e.recipient_email = ANY($1)
    AND e.type = 'bounce'
-   AND lower(coalesce(e.bounce_category, '')) NOT IN
-        ('messagetoolarge','contentrejected','attachmentrejected')
    AND e.timestamp > COALESCE(d.ts, 'epoch'::timestamptz)
- GROUP BY e.recipient_email`
+   AND ($2::int <= 0 OR e.timestamp > now() - make_interval(days => $2::int))
+ GROUP BY e.recipient_email, e.bounce_type, e.bounce_category, e.bounce_diagnostic, e.source, e.integration_id`
 
-// CountConsecutiveSoftBounces returns, per email, the number of countable soft
-// bounces recorded since that email's last successful delivery.
-func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string) (map[string]int, error) {
+// CountConsecutiveSoftBounces returns, per email, the number of countable soft bounces
+// that suppress the address — classified at count time through the same construction the
+// ingest classified with (BounceInput, the provider kind the event's source and
+// integration_id resolve to): only a SoftCount verdict whose stored reason suppresses
+// counts, never a hard verdict and never a sender-side or content rejection — recorded
+// since that email's last successful delivery, and within the last windowDays days when
+// that is positive.
+func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.Context, workspaceID string, emails []string, windowDays int) (map[string]int, error) {
 	// codecov:ignore:start
 	ctx, span := tracing.StartServiceSpan(ctx, "InboundWebhookEventRepository", "CountConsecutiveSoftBounces")
 	defer tracing.EndSpan(span, nil)
@@ -556,7 +547,7 @@ func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
-	rows, err := workspaceDB.QueryContext(ctx, countConsecutiveSoftBouncesSQL, pq.Array(emails))
+	rows, err := workspaceDB.QueryContext(ctx, countConsecutiveSoftBouncesSQL, pq.Array(emails), windowDays)
 	if err != nil {
 		// codecov:ignore:start
 		tracing.MarkSpanError(ctx, err)
@@ -566,15 +557,28 @@ func (r *inboundWebhookEventRepository) CountConsecutiveSoftBounces(ctx context.
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var email string
-		var count int
-		if err := rows.Scan(&email, &count); err != nil {
+		var email, bounceType, bounceCategory, bounceDiagnostic, source, integrationID string
+		var occurrences int
+		if err := rows.Scan(&email, &bounceType, &bounceCategory, &bounceDiagnostic, &source, &integrationID, &occurrences); err != nil {
 			// codecov:ignore:start
 			tracing.MarkSpanError(ctx, err)
 			// codecov:ignore:end
 			return nil, fmt.Errorf("failed to scan soft-bounce count row: %w", err)
 		}
-		result[email] = count
+		// One classification per distinct stored reason, the same one construction the
+		// ingest classified with: the provider kind comes from the event's own source and
+		// integration_id, exactly the kind its ingest judged it as.
+		event := &domain.InboundWebhookEvent{
+			Source:           domain.WebhookSource(source),
+			IntegrationID:    integrationID,
+			BounceType:       bounceType,
+			BounceCategory:   bounceCategory,
+			BounceDiagnostic: bounceDiagnostic,
+		}
+		verdict := domain.ClassifyBounceEvent(event.BounceInput(event.BounceProviderKind()))
+		if verdict.Classification == domain.BounceClassificationSoftCount && verdict.Behaviour.Suppress {
+			result[email] += occurrences
+		}
 	}
 
 	if err := rows.Err(); err != nil {

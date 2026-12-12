@@ -326,7 +326,12 @@ func TestEmailQueueResendAfterAuthenticationFailure(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.NotNil(t, result.ScheduledAt)
-			assert.Equal(t, "sent_at", result.Output["delay_from"], "a re-sent message is one the delay can count from")
+			// The day is not up, so the delay stays on its own node until it is (it judges what became of the
+			// email when it is due) and says which send it counts from: the one that went out.
+			assert.Equal(t, "waiting_until_due", result.Output["delay_from"])
+			countedFrom, ok := result.Output["sent_at"].(time.Time)
+			require.True(t, ok, "the delay says which send it counts from: %v", result.Output["sent_at"])
+			assert.WithinDuration(t, sent.SentAt, countedFrom, time.Second, "a re-sent message is one the delay can count from")
 			assert.WithinDuration(t, sent.SentAt.Add(24*time.Hour), *result.ScheduledAt, time.Second)
 			assert.True(t, result.ScheduledAt.After(resetAt.Add(23*time.Hour)),
 				"the day counts from the re-send, so it ends %s, a day after %s, not three days ago", result.ScheduledAt, resetAt)

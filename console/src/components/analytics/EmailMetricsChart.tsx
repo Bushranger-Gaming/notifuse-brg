@@ -15,6 +15,7 @@ import { analyticsService, AnalyticsQuery, AnalyticsResponse } from '../../servi
 import { Workspace } from '../../services/api/types'
 import { isPartiallyTracked } from '../../lib/emailTracking'
 import { TrackedTooltipTitle } from '../common/TrackedTooltipTitle'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 interface EmailMetricsChartProps {
   workspace: Workspace
@@ -74,7 +75,7 @@ export const EmailMetricsChart: React.FC<EmailMetricsChartProps> = ({
       schema: 'message_history',
       measures: visibleMeasures,
       dimensions: [],
-      timezone: timezone || workspace.settings.timezone || 'UTC',
+      timezone: timezone || resolveWorkspaceTimezone(workspace.settings.timezone),
       timeDimensions: [
         {
           dimension: 'sent_at',
@@ -120,7 +121,7 @@ export const EmailMetricsChart: React.FC<EmailMetricsChartProps> = ({
         'count_clicks_tracked'
       ],
       dimensions: [],
-      timezone: timezone || workspace.settings.timezone || 'UTC',
+      timezone: timezone || resolveWorkspaceTimezone(workspace.settings.timezone),
       timeDimensions: [
         {
           dimension: 'sent_at',

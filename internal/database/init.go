@@ -673,6 +673,11 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			blocklist_since TIMESTAMPTZ,
 			blocklist_checked_at TIMESTAMPTZ,
 			vendor_info JSONB,
+			state TEXT NOT NULL DEFAULT 'active'
+				CHECK (state IN ('active', 'held_gate', 'held_blocklist', 'held_manual')),
+			state_reason TEXT,
+			state_since TIMESTAMPTZ,
+			state_by TEXT NOT NULL DEFAULT '',
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_by TEXT NOT NULL DEFAULT ''
 		)`,
@@ -698,6 +703,9 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		// Complaint and hard bounce list status, then the message history changes trigger
 		// function that applies it before writing the timeline. Both are shared with the v42
 		// migration so a fresh workspace and an upgraded one record the same statuses.
+		// The status function remembers a suppression by address through
+		// record_email_suppression(), which is shared with the v53 migration.
+		schema.RecordEmailSuppressionFunction(),
 		schema.ApplyMessageStatusToContactListsFunction(),
 		schema.TrackMessageHistoryChangesFunction(),
 		// Inbound webhook event changes trigger function

@@ -2395,7 +2395,6 @@ type laneTest struct {
 	workspaceRepo *mocks.MockWorkspaceRepository
 	email         *mocks.MockEmailServiceInterface
 	automation    *mocks.MockAutomationRepository
-	contacts      *mocks.MockContactRepository
 
 	historyMu      sync.Mutex
 	historyCtxErrs []error
@@ -2423,7 +2422,6 @@ func newLaneTestWithLogger(t *testing.T, cfg *EmailQueueWorkerConfig, log logger
 		workspaceRepo: mocks.NewMockWorkspaceRepository(ctrl),
 		email:         mocks.NewMockEmailServiceInterface(ctrl),
 		automation:    mocks.NewMockAutomationRepository(ctrl),
-		contacts:      mocks.NewMockContactRepository(ctrl),
 	}
 	queueRepo := mocks.NewMockEmailQueueRepository(ctrl)
 	lt.queue.wire(queueRepo)

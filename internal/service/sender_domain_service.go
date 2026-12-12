@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -150,6 +151,9 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 				SenderDomain: domain.SenderDomain{
 					Domain:   name,
 					DailyCap: domain.SenderDomainSeedDailyCap,
+					// No record means no state was ever written: active, like the
+					// column's default and every record of a pre-state era.
+					State: domain.SenderDomainStateActive,
 				},
 				Integrations: []domain.SenderDomainUse{{
 					IntegrationID:   integration.ID,
@@ -220,11 +224,12 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 	if err := req.Validate(); err != nil {
 		return nil, domain.NewValidationError(err.Error())
 	}
-	if req.WritableOnlyByAPIKey() && ctx.Value(domain.UserTypeKey) != string(domain.UserTypeAPIKey) {
+	byAPIKey := ctx.Value(domain.UserTypeKey) == string(domain.UserTypeAPIKey)
+	if req.WritableOnlyByAPIKey() && !byAPIKey {
 		return nil, domain.NewPermissionError(
 			senderDomainResource,
 			senderDomainPermission,
-			"The blocklist verdicts and vendor info of a sender domain are written by the domain check and the sync, not from the console",
+			"The blocklist verdicts and vendor info of a sender domain are written by the domain check and the sync, not from the console, and the gate and blocklist hold states are written by the controllers",
 		)
 	}
 
@@ -233,28 +238,39 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 	// other fields (the warm-up controller, the domain check, another person) is never undone,
 	// and the record before and after that the audit logs are the ones the transaction saw.
 	req.Domain = domain.NormalizeSenderDomain(req.Domain)
+	// Whether the caller is a controller's API key is the service's word, never the body's: the
+	// repository judges who may write the state on the record it holds under the lock.
+	req.ByAPIKey = byAPIKey
 	before, after, err := s.repo.Patch(ctx, req.WorkspaceID, &req, s.now(), user.ID)
 	if err != nil {
+		// A refusal the caller can read (a validation, a permission) is not a fault of the server.
 		var validation domain.ValidationError
-		if !errors.As(err, &validation) {
+		var permission *domain.PermissionError
+		if !errors.As(err, &validation) && !errors.As(err, &permission) {
 			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
 				WithField("error", err.Error()).Error("Failed to write the sender domain")
 		}
 		return nil, err
 	}
 
-	s.audit(ctx, before, after)
+	s.audit(ctx, before, after, req.State, req.StateReason)
 	return after, nil
 }
 
-// audit names what the request changed: the domain, and the record before and after.
-func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain) {
+// audit names what the request changed: the domain, and the record before and after. A hold or
+// a release carries the reason its writer gave as the row's metadata too: the record keeps a
+// hold's reason while the hold stands, and drops it with the release, so the release's own
+// reason is only in the audit row.
+func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain, state, reason *string) {
 	record := domain.AuditFromContext(ctx)
 	if record == nil {
 		return
 	}
 	record.SetTarget(domain.AuditTargetSenderDomain, after.Domain, "")
 	record.SetChanges(domain.AuditDiff(senderDomainAuditMap(before), senderDomainAuditMap(after)))
+	if state != nil && reason != nil && strings.TrimSpace(*reason) != "" {
+		record.AddMetadata("state_change_reason", strings.TrimSpace(*reason))
+	}
 }
 
 // senderDomainAuditMap is the record as the audit log reads it: every field, so an old and
@@ -280,6 +296,10 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		"blocklist_since":      record.BlocklistSince,
 		"blocklist_checked_at": record.BlocklistCheckedAt,
 		"vendor_info":          vendorInfo,
+		"state":                record.State,
+		"state_reason":         record.StateReason,
+		"state_since":          record.StateSince,
+		"state_by":             record.StateBy,
 		"updated_by":           record.UpdatedBy,
 	}
 }
