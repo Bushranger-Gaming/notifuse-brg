@@ -1582,6 +1582,17 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	}
 	status.MicrosoftLane = laneStopOf(gate, vc.settings)
 	status.Brakes = brakesOf(gate)
+	status.PausedGroups = []string{}
+	// The waiting people of the uploads, per group: the number the console's warning shows. It is
+	// read whatever the settings say (also with no integration at all, while jobs wait).
+	status.WaitingByGroup = map[string]int{}
+	if waiting, err := s.repo.UploadsWaitingByGroup(ctx, workspaceID); err == nil {
+		for _, group := range domain.EmailValidationGroupsInOrder {
+			status.WaitingByGroup[group] = waiting[group]
+		}
+	} else {
+		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Email validation could not sum the waiting people of the uploads")
+	}
 	if gate.BlockedReason != "" {
 		status.Blocked = gate.BlockedReason
 		if status.LastError == "" {
@@ -1592,6 +1603,11 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 		return status, nil
 	}
 	settings := vc.settings
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if settings.PausedOf(group) {
+			status.PausedGroups = append(status.PausedGroups, group)
+		}
+	}
 	status.Configured = true
 	status.On = settings.Ready()
 	status.DailyCapacity = settings.DailyCapacity()

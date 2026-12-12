@@ -75,6 +75,15 @@ func TestEmailValidationPause_InTheMiddleItsPeopleWait(t *testing.T) {
 	assert.Nil(t, status.Job.ETA.FinishAt, "no finish is promised while a paused group still has people")
 	assert.Nil(t, status.Job.ETA.NextStartAt)
 
+	// The status block names the paused groups and the waiting people of the uploads.
+	block, err := b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.Equal(t, []string{domain.EmailValidationGroupGmail}, block.PausedGroups)
+	assert.Equal(t, 1, block.WaitingByGroup[domain.EmailValidationGroupGmail])
+	for _, group := range []string{domain.EmailValidationGroupApple, domain.EmailValidationGroupMicrosoft, domain.EmailValidationGroupYahoo, domain.EmailValidationGroupOther} {
+		assert.Zero(t, block.WaitingByGroup[group], group)
+	}
+
 	// The others went on and finished; nothing of the paused group was inserted.
 	assert.Equal(t, []string{"s1@example.test", "s2@example.test", "u1@gmail.com"}, b.importer.emails())
 
@@ -86,6 +95,9 @@ func TestEmailValidationPause_InTheMiddleItsPeopleWait(t *testing.T) {
 	assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, "u2@gmail.com").State)
 	assert.Equal(t, domain.EmailValidationResultSafe, b.rowState(res.JobID, "u2@gmail.com").Result)
 	evCountsAreTheRowsOwn(b, res.JobID)
+	block, err = b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	assert.Zero(t, block.WaitingByGroup[domain.EmailValidationGroupGmail], "nothing waits any more")
 }
 
 // Unpausing goes on where it stopped: the tries, the doubts and the file order stay. A row whose
@@ -350,6 +362,35 @@ func TestEmailValidationPause_CancelWorksOnTheWaitingPeopleOfAPausedGroup(t *tes
 	assert.Equal(t, []string{"ok1@example.test"}, b.importer.emails())
 	assert.Zero(t, b.probe.askedFor("g1@gmail.com"), "never asked, also not by the cancel")
 	evCountsAreTheRowsOwn(b, res.JobID)
+}
+
+// waiting_by_group on the status block: the people of every running AND paused upload not decided
+// yet (staged, waiting, retry), whatever the group's method or pause; a check adds nobody.
+func TestEmailValidationStatus_WaitingByGroupCountsTheUploads(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	first := b.upload("first", "unknown1@gmail.com", "safe1@gmail.com", "ok1@example.test")
+	second := b.upload("second", "b1@gmail.com", "b2@gmail.com")
+	require.NoError(t, b.svc.PauseJob(b.ctx, evWS, second.JobID)) // a paused upload's people count too
+	checked := b.check("a check adds nobody", "c1@gmail.com", "c2@yahoo.com")
+
+	b.run(40, 30*time.Second, func() bool {
+		state, attempts, _, _, _ := b.rowRaw(first.JobID, "unknown1@gmail.com")
+		return state == domain.EmailValidationRowRetry && attempts == 1 &&
+			b.rowState(first.JobID, "safe1@gmail.com").State == domain.EmailValidationRowPassed &&
+			b.rowState(first.JobID, "ok1@example.test").State == domain.EmailValidationRowPassed
+	})
+
+	block, err := b.svc.Status(b.ctx, evWS)
+	require.NoError(t, err)
+	// The first job's retrying person and the second job's two staged people, all Gmail.
+	assert.Equal(t, map[string]int{
+		domain.EmailValidationGroupGmail:     3,
+		domain.EmailValidationGroupApple:     0,
+		domain.EmailValidationGroupMicrosoft: 0,
+		domain.EmailValidationGroupYahoo:     0,
+		domain.EmailValidationGroupOther:     0,
+	}, block.WaitingByGroup)
+	_ = checked
 }
 
 // The 1,000-row run with a pause and an unpause of one group: the other group goes on while the

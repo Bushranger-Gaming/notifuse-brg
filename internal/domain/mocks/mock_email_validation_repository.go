@@ -389,6 +389,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) HasSwitchedOffWork(arg0, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasSwitchedOffWork", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasSwitchedOffWork), arg0, arg1, arg2)
 }
 
+// UploadsWaitingByGroup mocks base method.
+func (m *MockEmailValidationRepository) UploadsWaitingByGroup(arg0 context.Context, arg1 string) (map[string]int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UploadsWaitingByGroup", arg0, arg1)
+	ret0, _ := ret[0].(map[string]int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UploadsWaitingByGroup indicates an expected call of UploadsWaitingByGroup.
+func (mr *MockEmailValidationRepositoryMockRecorder) UploadsWaitingByGroup(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UploadsWaitingByGroup", reflect.TypeOf((*MockEmailValidationRepository)(nil).UploadsWaitingByGroup), arg0, arg1)
+}
 
 // ProcessSwitchedOff indicates an expected call of ProcessSwitchedOff.
 func (mr *MockEmailValidationRepositoryMockRecorder) ProcessSwitchedOff(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {

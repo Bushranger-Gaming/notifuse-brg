@@ -1202,6 +1202,31 @@ func (r *emailValidationRepository) HasSwitchedOffWork(ctx context.Context, work
 	return has, nil
 }
 
+// UploadsWaitingByGroup is one sum over the running and paused uploads' pending_groups.
+func (r *emailValidationRepository) UploadsWaitingByGroup(ctx context.Context, workspaceID string) (map[string]int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT g.key, SUM(g.value::int) FROM email_validation_jobs j, jsonb_each_text(j.pending_groups) g
+		WHERE j.kind = 'upload' AND j.state IN ('running', 'paused') GROUP BY g.key`)
+	if err != nil {
+		return nil, dbCause(fmt.Errorf("failed to sum the waiting people of the uploads: %w", err))
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var group string
+		var n int
+		if err := rows.Scan(&group, &n); err != nil {
+			return nil, err
+		}
+		out[group] = n
+	}
+	return out, rows.Err()
+}
+
 // MoveToLane needs no counter: a row keeps its state, its tries and the time it is asked again.
 func (r *emailValidationRepository) MoveToLane(ctx context.Context, workspaceID, group, lane string, limit int) (int, error) {
 	db, err := r.db(ctx, workspaceID)

@@ -681,6 +681,15 @@ type EmailValidationStatus struct {
 	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
 	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
 	Brakes []EmailValidationBrake `json:"brakes"`
+	// PausedGroups are the provider groups whose checks are stopped (the groups' paused setting):
+	// their people wait, decided by nothing, whatever the group's method says.
+	PausedGroups []string `json:"paused_groups"`
+	// WaitingByGroup is the people of every running AND paused upload not decided yet (staged,
+	// waiting, retry), per provider group, whatever the group's method or pause: the number the
+	// console's warning shows. Uploads only - a check adds nobody. A staged person's group is read
+	// from the domain name until the rules stage has looked up the mail server, so the number can
+	// still move a little while the rules run.
+	WaitingByGroup map[string]int `json:"waiting_by_group"`
 	// Timezone is the workspace's, the one the daily count resets in.
 	Timezone string `json:"timezone"`
 }
@@ -1053,6 +1062,11 @@ type EmailValidationRepository interface {
 	// was resumed trigger the matching of its waiting rows at the next pass instead of the
 	// reroute's own interval.
 	HasSwitchedOffWork(ctx context.Context, workspaceID string, groups []string) (bool, error)
+
+	// UploadsWaitingByGroup is the undecided people (staged, waiting, retry) of every running AND
+	// paused upload, per provider group: one sum over the jobs' pending_groups, no rows read.
+	// Uploads only - a check adds nobody.
+	UploadsWaitingByGroup(ctx context.Context, workspaceID string) (map[string]int, error)
 
 	// MoveToLane moves up to limit rows of a provider group that wait for a check in another lane
 	// to lane, and answers how many it moved. Everything else about a row stays as it is.
