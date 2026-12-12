@@ -146,7 +146,7 @@ describe('NewImportPage: the page', () => {
     const { container } = renderPage()
 
     expect(screen.getByText('Free rules')).toBeInTheDocument()
-    expect(screen.getByText('Mailbox probe')).toBeInTheDocument()
+    expect(screen.getByText('Mailbox check')).toBeInTheDocument()
     expect(screen.getByText('Inserted or rejected')).toBeInTheDocument()
     expect(screen.getByText('Already delivered')).toBeInTheDocument()
     // Contacts at a provider the checker cannot judge are added, marked not checked.

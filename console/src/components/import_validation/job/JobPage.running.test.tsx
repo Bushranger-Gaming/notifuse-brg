@@ -182,7 +182,7 @@ describe('the live feed', () => {
     // 19:46:41 UTC is 05:46:41 in Brisbane.
     expect(rows[0]).toHaveTextContent('05:46:41')
     expect(rows[0]).toHaveTextContent('qa+cold1847@example.test')
-    expect(rows[0]).toHaveTextContent('Mailbox probe')
+    expect(rows[0]).toHaveTextContent('Mailbox check')
     expect(rows[0]).toHaveTextContent('Passed · safe')
     expect(rows[0]).toHaveTextContent('Mailbox exists')
     expect(rows[1]).toHaveTextContent('Free rules')

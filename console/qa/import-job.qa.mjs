@@ -419,7 +419,7 @@ async function main() {
       if (width >= 768) {
         const firstRow = (await page.locator('[data-testid=feed-table] tbody tr').first().innerText()).replace(/\s+/g, ' ')
         const clock = fmtBrisbane(feed[0].checked_at, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(/^24:/, '00:')
-        check(`[${width}] the feed shows each decision's time on the workspace clock, with address, stage, result and reason`, firstRow.includes(clock) && firstRow.includes(addr('cold', 1847)) && firstRow.includes('Mailbox probe') && firstRow.includes('Passed · safe') && firstRow.includes('Mailbox exists'), `${firstRow} (clock ${clock})`)
+        check(`[${width}] the feed shows each decision's time on the workspace clock, with address, stage, result and reason`, firstRow.includes(clock) && firstRow.includes(addr('cold', 1847)) && firstRow.includes('Mailbox check') && firstRow.includes('Passed · safe') && firstRow.includes('Mailbox exists'), `${firstRow} (clock ${clock})`)
         const rowsShown = await page.locator('[data-testid=feed-table] tbody tr').count()
         check(`[${width}] the feed shows ten of the fourteen and offers all`, rowsShown === 10 && (await text(page, 'feed-toggle')) === 'Show all 14 validations', `${rowsShown}`)
       } else {
