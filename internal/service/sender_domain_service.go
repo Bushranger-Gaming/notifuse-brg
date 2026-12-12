@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -162,8 +163,9 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 					// The warm-up is off and its settings are the defaults a first write is
 					// given, so the page shows what switching it on would do.
 					WarmupStartCap:         domain.SenderWarmupDefaultStartCap,
-					WarmupGrowthPct:        domain.SenderWarmupDefaultGrowthPct,
-					WarmupDays:             domain.SenderWarmupDefaultDays,
+					WarmupSteps:            domain.DefaultWarmupSteps(),
+					WarmupBadDayCutPct:     domain.SenderWarmupDefaultBadDayCutPct,
+					WarmupMinUsePct:        domain.SenderWarmupDefaultMinUsePct,
 					BounceStopEnabled:      true,
 					BounceStopThresholdPct: domain.SenderBounceStopDefaultPct,
 					// No record means no state was ever written: active, like the
@@ -215,10 +217,10 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 // senderHistoryDays is how many Brisbane days the page's small history holds.
 const senderHistoryDays = 14
 
-// describe fills what the page reads beyond the stored record: the day of the ramp, today's cap and
-// tomorrow's if today is clean, today's hard-bounce rate, the limit that holds the pace and the
-// last 14 days. A history that cannot be read leaves the days empty, as the counts are: the pace and
-// the state are still true.
+// describe fills what the page reads beyond the stored record: today's limit and tomorrow's two
+// ways, the growth the next day's step adds, today's hard-bounce rate, the limit that holds the
+// pace and the last 14 days with the limit of each. A history that cannot be read leaves the days
+// empty, as the counts are: the pace and the state are still true.
 func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, workspace *domain.Workspace, views []domain.SenderDomainView, now time.Time) {
 	today := domain.BrisbaneDay(now)
 	var days map[string]map[string]domain.SenderDayCounts
@@ -245,9 +247,11 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 	for i := range views {
 		view := &views[i]
 		view.TodaysCap = view.EffectiveDailyCap()
-		view.TomorrowsCapIfClean = view.TomorrowCap()
+		view.TomorrowsCapIfClean = domain.WarmupRoundCap(view.TomorrowCapIfClean())
+		view.TomorrowsCapIfBad = domain.WarmupRoundCap(view.TomorrowCapIfBad())
 		if view.WarmupEnabled {
-			view.WarmupProgress = &domain.SenderWarmupProgress{Day: view.WarmupDayNumber(), Of: view.WarmupDays}
+			growth := view.SenderDomain.NextGrowthPct()
+			view.NextGrowthPct = &growth
 		}
 		var used []domain.EmailProvider
 		for _, use := range view.Integrations {
@@ -262,25 +266,42 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 			rate := math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
 			view.HardBounceRateToday = &rate
 		}
-		view.History = senderHistory(today, counts, logsByDomain[view.Domain])
+		view.History = senderHistory(today, &view.SenderDomain, counts, logsByDomain[view.Domain])
 	}
 }
 
 // senderHistory is the last 14 Brisbane days of one domain, newest first. What happened on a day
 // is what the log says of it: its stop, its resume at midnight, and the judgement made on the
-// morning after, which is the day's verdict.
-func senderHistory(today time.Time, counts map[string]domain.SenderDayCounts, entries []domain.SenderDomainLogEntry) []domain.SenderHistoryDay {
+// morning after, which is the day's verdict. The limit of a day is the one the judgement of that
+// day's reset left in force (the log's cap_after); a day no judgement covers — before the
+// warm-up began, or a day the log lost — carries the limit that stood last, and a day before
+// the oldest judgement the history can read shows none.
+func senderHistory(today time.Time, record *domain.SenderDomain, counts map[string]domain.SenderDayCounts, entries []domain.SenderDomainLogEntry) []domain.SenderHistoryDay {
 	type key struct{ day, kind string }
 	byKey := make(map[key]domain.SenderDomainLogEntry, len(entries))
 	for _, entry := range entries {
 		byKey[key{domain.BrisbaneDayString(entry.Day), entry.Kind}] = entry
 	}
-	history := make([]domain.SenderHistoryDay, 0, senderHistoryDays)
-	for i := 0; i < senderHistoryDays; i++ {
+	// Walk oldest first, so each day's limit is known before the row that carries it is
+	// written; the rows are collected newest first below.
+	known := !record.WarmupEnabled
+	var limit int
+	if known {
+		limit = record.DailyCap
+	}
+	rows := make([]domain.SenderHistoryDay, 0, senderHistoryDays)
+	for i := senderHistoryDays - 1; i >= 0; i-- {
 		day := today.AddDate(0, 0, -i)
 		name := domain.BrisbaneDayString(day)
 		one := counts[name]
 		row := domain.SenderHistoryDay{Date: name, Sent: one.Sent}
+		if entry, ok := byKey[key{name, domain.SenderLogKindJudgement}]; ok {
+			limit = domain.WarmupRoundCap(entry.CapAfter)
+			known = true
+		}
+		if known {
+			row.Limit = limit
+		}
 		if one.Sent > 0 {
 			row.BouncedPct = math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
 		}
@@ -299,12 +320,14 @@ func senderHistory(today time.Time, counts map[string]domain.SenderDayCounts, en
 				happened = append(happened, fmt.Sprintf("held at day %d", entry.DayAfter))
 			case domain.SenderWarmupOutcomeSteppedBack:
 				happened = append(happened, fmt.Sprintf("stepped back to day %d", entry.DayAfter))
-			default:
-				happened = append(happened, fmt.Sprintf("stayed at day %d", entry.DayAfter))
 			}
 		}
 		row.Happened = strings.Join(happened, "; ")
-		history = append(history, row)
+		rows = append(rows, row)
+	}
+	history := make([]domain.SenderHistoryDay, 0, senderHistoryDays)
+	for i := len(rows) - 1; i >= 0; i-- {
+		history = append(history, rows[i])
 	}
 	return history
 }
@@ -386,6 +409,15 @@ func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.S
 	}
 }
 
+// stepsText is the record's growth scale as one word the audit diff can read.
+func stepsText(record *domain.SenderDomain) string {
+	encoded, err := json.Marshal(record.WarmupSteps)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
 // senderDomainAuditMap is the record as the audit log reads it: every field, so an old and
 // a new map diff into exactly what changed.
 func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
@@ -415,8 +447,10 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		"state_by":                  record.StateBy,
 		"warmup_enabled":            record.WarmupEnabled,
 		"warmup_start_cap":          record.WarmupStartCap,
-		"warmup_growth_pct":         record.WarmupGrowthPct,
-		"warmup_days":               record.WarmupDays,
+		"warmup_steps":              stepsText(record),
+		"warmup_bad_day_cut_pct":    record.WarmupBadDayCutPct,
+		"warmup_min_use_pct":        record.WarmupMinUsePct,
+		"warmup_cap":                record.WarmupCap,
 		"feedback_source":           record.FeedbackSource,
 		"bounce_stop_enabled":       record.BounceStopEnabled,
 		"bounce_stop_threshold_pct": record.BounceStopThresholdPct,

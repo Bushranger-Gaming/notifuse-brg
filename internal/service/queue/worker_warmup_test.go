@@ -38,12 +38,17 @@ func warmingLane(t *testing.T, cfg *EmailQueueWorkerConfig, records []domain.Sen
 	return l
 }
 
-// warmingRecord is a record of a domain whose warm-up is on at the 1-based day given, with the
-// default curve, and a daily_cap that must not matter.
+// warmingRecord is a record of a domain whose warm-up is on at the 1-based day given, on the
+// default scale with its exact limit, and a daily_cap that must not matter.
 func warmingRecord(name string, day int) domain.SenderDomain {
+	limit := 500.0
+	for d := 2; d <= day; d++ {
+		limit *= 1 + domain.WarmupGrowthForDay(domain.DefaultWarmupSteps(), d)/100
+	}
 	return domain.SenderDomain{
 		Domain: name, DailyCap: 480, State: domain.SenderDomainStateActive,
-		WarmupEnabled: true, WarmupDay: &day, WarmupStartCap: 500, WarmupGrowthPct: 25, WarmupDays: 14,
+		WarmupEnabled: true, WarmupDay: &day, WarmupStartCap: 500, WarmupCap: &limit,
+		WarmupSteps: domain.DefaultWarmupSteps(),
 	}
 }
 
@@ -91,27 +96,29 @@ func mostIn(times []time.Time, window time.Duration) int {
 }
 
 func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
-	// A domain on day 6 of the ramp: 500 * 1.25^5 = 1,526 a day, 16 in any 15 minutes. The
-	// integration is hand-set to 5 in 15 minutes, per destination.
+	// A domain on day 6 of the scale: 500 grown 25% four times and 15% once is 1,403.8, so the
+	// day's cap is the rounded 1,404 and the window 15 in any 15 minutes (the bucket and the
+	// pool pick read the rounded limit). The integration is hand-set to 5 in 15 minutes, per
+	// destination.
 	handSet := `{"enabled": true, "per_destination": true, "max_per_window": 5, "window_seconds": 900}`
 
-	t.Run("a domain on day 6 on a 5-per-15-minutes integration really reaches its cap of 1,526", func(t *testing.T) {
+	t.Run("a domain on day 6 on a 5-per-15-minutes integration really reaches its cap of 1,404", func(t *testing.T) {
 		record := warmingRecord("warm.example.com", 6)
-		require.Equal(t, 1526, record.EffectiveDailyCap())
+		require.Equal(t, 1404, record.EffectiveDailyCap())
 		l := warmingLane(t, batchOf(200), []domain.SenderDomain{record}, manyRows(1700, "w", "warm.example.com", "intg-1")...)
 		workspace := capsWorkspace("warm.example.com")
 		workspace.Integrations[0].EmailProvider.Throttle = throttleJSON(t, handSet)
 
 		times := runADay(t, l, workspace)
 
-		assert.Len(t, times, 1526, "the day's cap, reached through the integration's 5-per-window total, and not one more")
-		assert.Equal(t, domain.WarmupWindowLimit(1526), mostIn(times, domain.SenderWarmupWindow), "16 in 15 minutes is the domain's own pace")
+		assert.Len(t, times, 1404, "the day's cap, reached through the integration's 5-per-window total, and not one more")
+		assert.Equal(t, domain.WarmupWindowLimit(1404), mostIn(times, domain.SenderWarmupWindow), "15 in 15 minutes is the domain's own pace")
 	})
 
 	t.Run("the same domain with the warm-up off is held to the hand-set total", func(t *testing.T) {
 		record := warmingRecord("warm.example.com", 6)
 		record.WarmupEnabled = false
-		record.DailyCap = 1526
+		record.DailyCap = 1404
 		l := warmingLane(t, batchOf(200), []domain.SenderDomain{record}, manyRows(1700, "w", "warm.example.com", "intg-1")...)
 		workspace := capsWorkspace("warm.example.com")
 		workspace.Integrations[0].EmailProvider.Throttle = throttleJSON(t, handSet)
@@ -145,7 +152,7 @@ func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
 	})
 
 	t.Run("a domain that is not warming beside a warming one keeps the integration's limits", func(t *testing.T) {
-		warm := warmingRecord("warm.example.com", 6)
+		warm := warmingRecord("warm.example.com", 6) // 1,404 on the default scale
 		plain := domain.SenderDomain{Domain: "plain.example.com", DailyCap: 100000, State: domain.SenderDomainStateActive}
 		rows := append(manyRows(1700, "w", "warm.example.com", "intg-1"), manyRows(800, "p", "plain.example.com", "intg-1")...)
 		l := warmingLane(t, batchOf(200), []domain.SenderDomain{warm, plain}, rows...)
@@ -155,7 +162,7 @@ func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
 		runADay(t, l, workspace)
 
 		counts := sentByPrefix(l.sent(), "w", "p")
-		assert.Equal(t, 1526, counts["w"], "the warming domain reaches its cap whatever the other domain does to the total")
+		assert.Equal(t, 1404, counts["w"], "the warming domain reaches its cap whatever the other domain does to the total")
 		assert.LessOrEqual(t, counts["p"], 500, "the other domain is held to the integration's 5-per-15-minutes total (about 480 a day)")
 		assert.Greater(t, counts["p"], 0)
 	})

@@ -9,18 +9,21 @@ import (
 )
 
 // V56Migration gives sender_domains the settings of its warm-up and of its bounce stop, and a
-// log of what happened to a domain on each Brisbane day (12 Dec 2026).
+// log of what happened to a domain on each day (12 Dec 2026).
 //
 // Until 56 the warm-up lived outside the engine: a controller on the CRM box judged each
 // integration's day and rewrote its throttle (max_per_window and group_limits), and a
 // second script held a domain through the blocklist trigger tables. From 56 the engine owns
-// both. While `warmup_enabled` is on the domain's cap is today's point of the curve
-// (`warmup_start_cap` grown `warmup_growth_pct` a day over `warmup_days` days) and
-// `daily_cap` is ignored; the domain's day is judged once a Brisbane day on the day before
-// from the feedback source the domain declares (`feedback_source`); and a domain whose hard
-// bounces of the day reach `bounce_stop_threshold_pct` stops for the rest of the day
-// (`held_gate`, v54's state, with the reason in plain words) and is sending again from Brisbane
-// midnight. `bounce_stop_today_rate` and `bounce_stop_at` are the engine's own writes.
+// both. While `warmup_enabled` is on the domain's limit is `warmup_cap` (the start limit
+// `warmup_start_cap` when it is NULL), moved one judged day at a time along the growth scale
+// `warmup_steps` (25% for days 2-5, 15% for 6-10, 10% for 11-14, 3% forever after), with a
+// bad day cutting it by `warmup_bad_day_cut_pct` never below the start limit, and a clean day
+// that sent less than `warmup_min_use_pct` of its limit holding it where it is; `daily_cap`
+// is ignored. The domain's day is judged once a day on the day before from the feedback
+// source the domain declares (`feedback_source`); and a domain whose hard bounces of the day
+// reach `bounce_stop_threshold_pct` stops for the rest of the day (`held_gate`, v54's state,
+// with the reason in plain words) and is sending again when the day turns.
+// `bounce_stop_today_rate` and `bounce_stop_at` are the engine's own writes.
 //
 // Every column is added IF NOT EXISTS with a default, and none writes a row's cap: the
 // warm-up is off for every row that exists (`warmup_enabled` false), so `daily_cap` stays the
@@ -46,14 +49,20 @@ func (m *V56Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db 
 	return nil
 }
 
+// v56DefaultSteps is the growth scale every row starts on: days 2-5 grow 25%, 6-10 15%,
+// 11-14 10%, and 15 onwards 3% a day forever.
+const v56DefaultSteps = `[{"until_day":5,"growth_pct":25},{"until_day":10,"growth_pct":15},{"until_day":14,"growth_pct":10},{"until_day":null,"growth_pct":3}]`
+
 // v56WorkspaceStatements is every statement the workspace update runs, in order. All are
 // idempotent, and none writes a row.
 func v56WorkspaceStatements() []string {
 	return []string{
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_enabled BOOLEAN NOT NULL DEFAULT false`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_start_cap INTEGER NOT NULL DEFAULT 500`,
-		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_growth_pct NUMERIC NOT NULL DEFAULT 25`,
-		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_days INTEGER NOT NULL DEFAULT 14`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_steps JSONB NOT NULL DEFAULT '` + v56DefaultSteps + `'`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_bad_day_cut_pct NUMERIC NOT NULL DEFAULT 25`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_min_use_pct NUMERIC NOT NULL DEFAULT 50`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_cap NUMERIC`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS feedback_source TEXT`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_enabled BOOLEAN NOT NULL DEFAULT true`,
 		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_threshold_pct NUMERIC NOT NULL DEFAULT 5`,

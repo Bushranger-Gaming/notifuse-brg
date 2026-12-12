@@ -56,9 +56,10 @@ func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
 	freshLog := columnsOf(t, db, "sender_domain_log")
 	require.NotEmpty(t, freshLog, "init.go creates the log of the days")
 
-	// Take the workspace back to 55: the nine columns and the log are not there yet, and
+	// Take the workspace back to 55: the eleven columns and the log are not there yet, and
 	// the rows it has are the ones of v52 and v54 (caps 480 and 976, one mid-ramp, one held).
-	for _, column := range []string{"warmup_enabled", "warmup_start_cap", "warmup_growth_pct", "warmup_days",
+	for _, column := range []string{"warmup_enabled", "warmup_start_cap", "warmup_steps", "warmup_bad_day_cut_pct",
+		"warmup_min_use_pct", "warmup_cap",
 		"feedback_source", "bounce_stop_enabled", "bounce_stop_threshold_pct", "bounce_stop_today_rate", "bounce_stop_at"} {
 		_, err := db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE sender_domains DROP COLUMN IF EXISTS %s`, column))
 		require.NoError(t, err)
@@ -78,27 +79,32 @@ func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
 	require.NoError(t, migration.UpdateWorkspace(ctx, &config.Config{}, asSeen, db))
 	require.NoError(t, migration.UpdateWorkspace(ctx, &config.Config{}, asSeen, db), "idempotent: a second run changes nothing")
 
-	rows, err := db.QueryContext(ctx, `SELECT domain, daily_cap, warmup_day, warmup_enabled, warmup_start_cap, warmup_growth_pct::float8,
-			warmup_days, feedback_source, bounce_stop_enabled, bounce_stop_threshold_pct::float8, bounce_stop_today_rate, bounce_stop_at, state
+	rows, err := db.QueryContext(ctx, `SELECT domain, daily_cap, warmup_day, warmup_enabled, warmup_start_cap,
+			warmup_steps, warmup_bad_day_cut_pct::float8, warmup_min_use_pct::float8, warmup_cap,
+			feedback_source, bounce_stop_enabled, bounce_stop_threshold_pct::float8, bounce_stop_today_rate, bounce_stop_at, state
 		FROM sender_domains ORDER BY domain`)
 	require.NoError(t, err)
 	defer func() { _ = rows.Close() }()
 	caps := map[string]int{}
 	for rows.Next() {
 		var name, state string
-		var cap, startCap, days int
+		var cap, startCap int
 		var day sql.NullInt64
+		var steps string
 		var enabled, stopEnabled bool
-		var growth, threshold float64
+		var cut, minUse, threshold float64
+		var limit sql.NullFloat64
 		var feedback sql.NullString
 		var todayRate sql.NullFloat64
 		var stopAt sql.NullTime
-		require.NoError(t, rows.Scan(&name, &cap, &day, &enabled, &startCap, &growth, &days, &feedback, &stopEnabled, &threshold, &todayRate, &stopAt, &state))
+		require.NoError(t, rows.Scan(&name, &cap, &day, &enabled, &startCap, &steps, &cut, &minUse, &limit, &feedback, &stopEnabled, &threshold, &todayRate, &stopAt, &state))
 		caps[name] = cap
 		assert.False(t, enabled, "%s: the warm-up is off", name)
 		assert.Equal(t, 500, startCap)
-		assert.Equal(t, 25.0, growth)
-		assert.Equal(t, 14, days)
+		assert.JSONEq(t, `[{"until_day":5,"growth_pct":25},{"until_day":10,"growth_pct":15},{"until_day":14,"growth_pct":10},{"until_day":null,"growth_pct":3}]`, steps)
+		assert.Equal(t, 25.0, cut)
+		assert.Equal(t, 50.0, minUse)
+		assert.False(t, limit.Valid, "no limit of its own until the ramp begins: the start limit is the start cap")
 		assert.False(t, feedback.Valid, "no feedback source until a person declares one")
 		assert.True(t, stopEnabled)
 		assert.Equal(t, 5.0, threshold)

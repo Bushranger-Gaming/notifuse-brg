@@ -29,7 +29,8 @@ func NewSenderDomainRepository(workspaceRepo domain.WorkspaceRepository) *Sender
 const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmup_gates_enabled,
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
 	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
-	warmup_enabled, warmup_start_cap, warmup_growth_pct, warmup_days, feedback_source,
+	warmup_enabled, warmup_start_cap, warmup_steps, warmup_bad_day_cut_pct, warmup_min_use_pct,
+	warmup_cap, feedback_source,
 	bounce_stop_enabled, bounce_stop_threshold_pct, bounce_stop_today_rate, bounce_stop_at,
 	updated_at, updated_by`
 
@@ -37,9 +38,11 @@ func scanSenderDomain(scanner interface {
 	Scan(dest ...interface{}) error
 }) (*domain.SenderDomain, error) {
 	record := &domain.SenderDomain{}
-	// vendor_info is scanned through a plain byte slice: a NULL column cannot land in a
-	// json.RawMessage, and a domain the provider said nothing about has none.
-	var vendorInfo []byte
+	// vendor_info and warmup_steps are scanned through plain byte slices: a NULL column
+	// cannot land in a json.RawMessage or a slice. The steps that cannot be read fall back
+	// to the defaults in the domain's own accessors, so a bad document never stops a
+	// domain's growth.
+	var vendorInfo, steps []byte
 	err := scanner.Scan(
 		&record.Domain,
 		&record.DailyCap,
@@ -59,8 +62,10 @@ func scanSenderDomain(scanner interface {
 		&record.StateBy,
 		&record.WarmupEnabled,
 		&record.WarmupStartCap,
-		&record.WarmupGrowthPct,
-		&record.WarmupDays,
+		&steps,
+		&record.WarmupBadDayCutPct,
+		&record.WarmupMinUsePct,
+		&record.WarmupCap,
 		&record.FeedbackSource,
 		&record.BounceStopEnabled,
 		&record.BounceStopThresholdPct,
@@ -76,6 +81,11 @@ func scanSenderDomain(scanner interface {
 		// The column's default is active; the rows the state columns were added to came
 		// through as active, and so does a record that has not been written since.
 		record.State = domain.SenderDomainStateActive
+	}
+	if len(steps) > 0 {
+		if err := json.Unmarshal(steps, &record.WarmupSteps); err != nil {
+			return nil, fmt.Errorf("failed to read the warm-up steps: %w", err)
+		}
 	}
 	record.VendorInfo = json.RawMessage(vendorInfo)
 	return record, nil
@@ -150,7 +160,7 @@ func lockSenderDomain(ctx context.Context, tx sqlTx, name string) (*domain.Sende
 // by the blocklist verdict it names — a listing holds the domain, a delisting releases
 // the hold the listing made — and the second is a change to columns the request never
 // named.
-func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain) (columns []string, values []interface{}) {
+func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.SenderDomain, stepsJSON []byte) (columns []string, values []interface{}) {
 	set := func(column string, value interface{}) {
 		columns = append(columns, column)
 		values = append(values, value)
@@ -198,11 +208,17 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 	if req.WarmupStartCap != nil {
 		set("warmup_start_cap", *req.WarmupStartCap)
 	}
-	if req.WarmupGrowthPct != nil {
-		set("warmup_growth_pct", *req.WarmupGrowthPct)
+	if stepsJSON != nil {
+		set("warmup_steps", []byte(stepsJSON))
 	}
-	if req.WarmupDays != nil {
-		set("warmup_days", *req.WarmupDays)
+	if req.WarmupBadDayCutPct != nil {
+		set("warmup_bad_day_cut_pct", *req.WarmupBadDayCutPct)
+	}
+	if req.WarmupMinUsePct != nil {
+		set("warmup_min_use_pct", *req.WarmupMinUsePct)
+	}
+	if req.WarmupCap != nil {
+		set("warmup_cap", *req.WarmupCap)
 	}
 	if req.FeedbackSource != nil {
 		set("feedback_source", *req.FeedbackSource)
@@ -214,9 +230,9 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 		set("bounce_stop_threshold_pct", *req.BounceStopThresholdPct)
 	}
 	if req.WarmupEnabled != nil {
-		// Switching the warm-up on or off moves the day, the status and the start date with
-		// it (AppliedTo): those columns are written from the candidate, unless the request
-		// named them itself above.
+		// Switching the warm-up on or off moves the day, the limit, the status and the start
+		// date with it (AppliedTo): those columns are written from the candidate, unless the
+		// request named them itself above.
 		set("warmup_enabled", *req.WarmupEnabled)
 		named := make(map[string]bool, len(columns))
 		for _, column := range columns {
@@ -224,6 +240,9 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 		}
 		if !named["warmup_day"] {
 			set("warmup_day", candidate.WarmupDay)
+		}
+		if !named["warmup_cap"] {
+			set("warmup_cap", candidate.WarmupCap)
 		}
 		if !named["warmup_status"] {
 			set("warmup_status", candidate.WarmupStatus)
@@ -298,7 +317,18 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		return nil, nil, err
 	}
 
-	columns, values := patchedColumns(req, &candidate)
+	// The growth scale a request names is encoded here, where an error can leave the whole
+	// write undone; the columns below only carry bytes.
+	var stepsJSON []byte
+	if req.WarmupSteps != nil {
+		encoded, err := json.Marshal(req.WarmupSteps)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to encode the warm-up steps: %w", err)
+		}
+		stepsJSON = encoded
+	}
+
+	columns, values := patchedColumns(req, &candidate, stepsJSON)
 	args := []interface{}{name}
 	assignments := make([]string, 0, len(columns)+2)
 	for i, column := range columns {

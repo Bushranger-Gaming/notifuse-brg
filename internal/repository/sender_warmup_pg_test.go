@@ -202,16 +202,23 @@ func (r *warmupRig) unioneEvent(job, email, from, status, response string, at ti
 	require.NoError(r.t, err)
 }
 
-func intp(v int) *int       { return &v }
-func strp(v string) *string { return &v }
+func intp(v int) *int           { return &v }
+func strp(v string) *string     { return &v }
+func floatp(v float64) *float64 { return &v }
 
-// the warm-up of a domain that started on 5 Dec, on day 5 of the ramp, reading message_history.
+// the warm-up of a domain that started on 5 Dec, on the day given of the default scale with
+// the exact limit clean days leave there, reading message_history.
 func warmingFromMessageHistory(day int) func(*domain.UpdateSenderDomainRequest) {
 	return func(req *domain.UpdateSenderDomainRequest) {
 		start := time.Date(2026, 12, 5, 0, 0, 0, 0, domain.BrisbaneLocation)
 		req.WarmupDay = intp(day)
 		req.WarmupStartDate = &start
 		req.FeedbackSource = strp(domain.SenderFeedbackMessageHistory)
+		limit := 500.0
+		for d := 2; d <= day; d++ {
+			limit *= 1 + domain.WarmupGrowthForDay(domain.DefaultWarmupSteps(), d)/100
+		}
+		req.WarmupCap = &limit
 	}
 }
 
@@ -232,12 +239,12 @@ func TestWarmJudgementMovesTheDay(t *testing.T) {
 		wantOutcome string
 		wantEvent   string
 	}{
-		{"a clean day grows", 5, 100, 0, 6, domain.SenderWarmupStatusWarming, 1526, domain.SenderWarmupOutcomeGrew, service.SenderWarmupEventGrew},
-		{"a moderate miss holds", 5, 100, 3, 5, domain.SenderWarmupStatusHeld, 1221, domain.SenderWarmupOutcomeHeld, service.SenderWarmupEventHeld},
-		{"a bad day steps back one", 5, 100, 8, 4, domain.SenderWarmupStatusSteppedBack, 977, domain.SenderWarmupOutcomeSteppedBack, service.SenderWarmupEventSteppedBack},
-		{"day 1 can't step back", 1, 100, 8, 1, domain.SenderWarmupStatusSteppedBack, 500, domain.SenderWarmupOutcomeSteppedBack, service.SenderWarmupEventSteppedBack},
-		{"too little mail holds, never a step back", 5, 19, 19, 5, domain.SenderWarmupStatusHeld, 1221, domain.SenderWarmupOutcomeHeld, service.SenderWarmupEventHeld},
-		{"the last step of the ramp is warm", 13, 100, 0, 14, domain.SenderWarmupStatusWarm, 9095, domain.SenderWarmupOutcomeGrew, service.SenderWarmupEventGrew},
+		{"a clean, used day grows", 5, 700, 0, 6, domain.SenderWarmupStatusWarming, 1404, domain.SenderWarmupOutcomeGrew, service.SenderWarmupEventGrew},
+		{"a moderate miss holds", 5, 700, 21, 5, domain.SenderWarmupStatusHeld, 1221, domain.SenderWarmupOutcomeHeld, service.SenderWarmupEventHeld},
+		{"a bad day cuts the limit and moves the day on", 5, 700, 56, 6, domain.SenderWarmupStatusSteppedBack, 916, domain.SenderWarmupOutcomeSteppedBack, service.SenderWarmupEventSteppedBack},
+		{"a bad day at the start limit stays 500", 1, 700, 56, 2, domain.SenderWarmupStatusSteppedBack, 500, domain.SenderWarmupOutcomeSteppedBack, service.SenderWarmupEventSteppedBack},
+		{"too little mail holds, never a cut", 5, 19, 19, 5, domain.SenderWarmupStatusHeld, 1221, domain.SenderWarmupOutcomeHeld, service.SenderWarmupEventHeld},
+		{"day 15 of the endless step is warm", 14, 1800, 0, 15, domain.SenderWarmupStatusWarm, 3703, domain.SenderWarmupOutcomeGrew, service.SenderWarmupEventGrew},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -272,8 +279,8 @@ func TestWarmJudgementMovesTheDay(t *testing.T) {
 	t.Run("a held domain that is still held says nothing the second day", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		rig.setUp("mail.example.com", warmingFromMessageHistory(5))
-		rig.sends("mail.example.com", 100, 3, yesterday)
-		rig.sends("mail.example.com", 100, 3, yesterday.AddDate(0, 0, 1))
+		rig.sends("mail.example.com", 700, 21, yesterday)
+		rig.sends("mail.example.com", 700, 21, yesterday.AddDate(0, 0, 1))
 
 		rig.run(now)
 		rig.run(now.AddDate(0, 0, 1))
@@ -299,23 +306,26 @@ func TestWarmJudgementMovesTheDay(t *testing.T) {
 		assert.Empty(t, rig.log.changes())
 	})
 
-	t.Run("a warm-up held by hand does not grow, and still steps back on a bad day", func(t *testing.T) {
+	t.Run("a warm-up held by hand does not grow, and still cuts on a bad day", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		rig.setUp("mail.example.com", func(req *domain.UpdateSenderDomainRequest) {
 			warmingFromMessageHistory(5)(req)
 			hold := true
 			req.WarmupHold = &hold
 		})
-		rig.sends("mail.example.com", 100, 0, yesterday)
+		rig.sends("mail.example.com", 700, 0, yesterday)
 		rig.run(now)
 		record := rig.record("mail.example.com")
 		assert.Equal(t, 5, *record.WarmupDay, "a clean day would have grown it")
 		assert.Equal(t, domain.SenderWarmupStatusHeld, *record.WarmupStatus)
 		assert.Contains(t, *record.LastReason, "held by hand")
+		assert.Equal(t, 1221, record.EffectiveDailyCap())
 
-		rig.sends("mail.example.com", 100, 8, yesterday.AddDate(0, 0, 1))
+		rig.sends("mail.example.com", 700, 56, yesterday.AddDate(0, 0, 1))
 		rig.run(now.AddDate(0, 0, 1))
-		assert.Equal(t, 4, *rig.record("mail.example.com").WarmupDay)
+		record = rig.record("mail.example.com")
+		assert.Equal(t, 6, *record.WarmupDay)
+		assert.Equal(t, 916, record.EffectiveDailyCap())
 	})
 
 	t.Run("a domain whose warm-up is off is left alone", func(t *testing.T) {
@@ -345,7 +355,7 @@ func (r *warmupRig) logEntries() ([]domain.SenderDomainLogEntry, error) {
 func TestWarmJudgementIsMadeOnceADayWithManyWorkers(t *testing.T) {
 	rig := newWarmupRig(t)
 	rig.setUp("mail.example.com", warmingFromMessageHistory(5))
-	rig.sends("mail.example.com", 100, 0, brisbane(2026, 12, 11, 12, 0))
+	rig.sends("mail.example.com", 700, 0, brisbane(2026, 12, 11, 12, 0))
 	now := brisbane(2026, 12, 12, 0, 20)
 
 	const workers = 8
@@ -371,7 +381,7 @@ func TestWarmJudgementIsMadeOnceADayWithManyWorkers(t *testing.T) {
 	assert.Equal(t, 6, *rig.record("mail.example.com").WarmupDay)
 
 	// The next day is judged once more, on its own yesterday.
-	rig.sends("mail.example.com", 100, 0, brisbane(2026, 12, 12, 12, 0))
+	rig.sends("mail.example.com", 800, 0, brisbane(2026, 12, 12, 12, 0))
 	rig.run(brisbane(2026, 12, 13, 0, 20))
 	assert.Equal(t, 7, *rig.record("mail.example.com").WarmupDay)
 }
@@ -407,7 +417,7 @@ func TestWarmFeedbackSourceIsTheDeclaredOne(t *testing.T) {
 			warmingFromMessageHistory(5)(req)
 			req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents)
 		})
-		rig.sends(name, 100, 0, yesterday)
+		rig.sends(name, 700, 0, yesterday)
 		rig.unioneEvent("job-0", "a@example.net", from, "delivered", "", yesterday)
 		for retry := 0; retry < 8; retry++ {
 			rig.unioneEvent("job-1", "b@example.net", from, "deferred", "421 4.7.0 try later", yesterday.Add(time.Duration(retry)*time.Minute))
@@ -427,7 +437,7 @@ func TestWarmFeedbackSourceIsTheDeclaredOne(t *testing.T) {
 			warmingFromMessageHistory(5)(req)
 			req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents)
 		})
-		for i := 0; i < 100; i++ {
+		for i := 0; i < 700; i++ {
 			rig.insert(message{from: from, sentAt: yesterday.Add(time.Duration(i) * time.Second), failed: i < 40, statusInfo: "451 4.7.1 try again later"})
 		}
 		rig.unioneEvent("job-0", "a@example.net", from, "delivered", "", yesterday)
@@ -449,7 +459,8 @@ func TestWarmFeedbackSourceIsTheDeclaredOne(t *testing.T) {
 		rig.run(now)
 
 		record := rig.record(name)
-		assert.Equal(t, 4, *record.WarmupDay, "40% deferred is a bad day")
+		assert.Equal(t, 6, *record.WarmupDay, "40% deferred is a bad day: the day moves on, the limit is cut")
+		assert.Equal(t, 916, record.EffectiveDailyCap(), "1221 cut 25%")
 		assert.Contains(t, *record.LastReason, "40% deferrals")
 	})
 
@@ -526,7 +537,8 @@ func TestWarmMessagesWithNoFromAreNoOnesCleanMail(t *testing.T) {
 
 		rig.run(now)
 
-		assert.Equal(t, 4, *rig.record(name).WarmupDay, "20 of this domain's 100 bounced, whatever the unknown messages say")
+		assert.Equal(t, 6, *rig.record(name).WarmupDay, "20 of this domain's 100 bounced, whatever the unknown messages say")
+		assert.Equal(t, 916, rig.record(name).EffectiveDailyCap())
 	})
 
 	t.Run("and another domain's sends are not this one's", func(t *testing.T) {
@@ -559,5 +571,141 @@ func TestWarmBounceBelongsToTheDayTheMessageWasSent(t *testing.T) {
 
 	rig.run(brisbane(2026, 12, 12, 9, 0))
 
-	assert.Equal(t, 4, *rig.record(name).WarmupDay, "10% bounced is a bad day, and it is yesterday's")
+	assert.Equal(t, 6, *rig.record(name).WarmupDay, "10% bounced is a bad day, and it is yesterday's")
+	assert.Equal(t, 916, rig.record(name).EffectiveDailyCap(), "the cut, not a step back")
+}
+
+// The use rule through the engine, at a limit of 500: 245 sent clean holds, 250 sent clean
+// grows; the day's messages are counted by the domain of their From address against the limit
+// in force that day.
+func TestWarmUseRuleThroughTheEngine(t *testing.T) {
+	yesterday := brisbane(2026, 12, 11, 12, 0)
+	now := brisbane(2026, 12, 12, 0, 20)
+	name := "mail.example.com"
+
+	t.Run("245 of 500 sent clean holds, 250 grows", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warmingFromMessageHistory(1)) // day 1, the start limit of 500
+		rig.sends(name, 245, 0, yesterday)
+
+		rig.run(now)
+
+		record := rig.record(name)
+		assert.Equal(t, 1, *record.WarmupDay, "49% of the limit used: the day number stands still")
+		assert.Equal(t, 500, record.EffectiveDailyCap())
+		assert.Contains(t, *record.LastReason, "245 of 500 sent; the limit grows once 50% of it is used")
+
+		other := newWarmupRig(t)
+		other.setUp(name, warmingFromMessageHistory(1))
+		other.sends(name, 250, 0, yesterday)
+		other.run(now)
+		record = other.record(name)
+		assert.Equal(t, 2, *record.WarmupDay, "exactly half is used: it grows")
+		assert.Equal(t, 625, record.EffectiveDailyCap())
+	})
+
+	t.Run("a bad day with 30 sent still cuts", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warmingFromMessageHistory(1))
+		rig.sends(name, 30, 6, yesterday) // 20%: a bad day however little was sent
+
+		rig.run(now)
+
+		record := rig.record(name)
+		assert.Equal(t, 2, *record.WarmupDay)
+		assert.Equal(t, 500, record.EffectiveDailyCap(), "cut to the start limit, never below")
+	})
+
+	t.Run("setting the use rule to 0 grows at 30 sent", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
+			warmingFromMessageHistory(1)(req)
+			req.WarmupMinUsePct = floatp(0)
+		})
+		rig.sends(name, 30, 0, yesterday)
+
+		rig.run(now)
+
+		record := rig.record(name)
+		assert.Equal(t, 2, *record.WarmupDay)
+		assert.Equal(t, 625, record.EffectiveDailyCap())
+	})
+}
+
+// The exact limit is what the record keeps: it survives the day and a restart, and the bucket
+// and the pool pick read the rounded one.
+func TestWarmExactLimitSurvivesARestart(t *testing.T) {
+	name := "mail.example.com"
+	rig := newWarmupRig(t)
+	rig.setUp(name, warmingFromMessageHistory(1))
+	rig.sends(name, 400, 0, brisbane(2026, 12, 11, 12, 0))
+
+	rig.run(brisbane(2026, 12, 12, 0, 20))
+
+	record := rig.record(name)
+	require.Equal(t, 2, *record.WarmupDay)
+	require.NotNil(t, record.WarmupCap)
+	assert.Equal(t, 625.0, *record.WarmupCap)
+	assert.Equal(t, 625, record.EffectiveDailyCap())
+
+	// Day 3 grows from the exact limit of day 2; a new engine (a restart) reads it from the
+	// record and does not grow from the rounded number.
+	rig.sends(name, 400, 0, brisbane(2026, 12, 12, 12, 0))
+	restarted := service.NewSenderWarmupEngine(rig.domains.workspaceRepo, rig.domains, rig.repo, rig.log)
+	require.NoError(t, restarted.RunWorkspace(context.Background(), senderDomainPGWorkspace, brisbane(2026, 12, 13, 0, 20)))
+
+	record = rig.record(name)
+	require.Equal(t, 3, *record.WarmupDay)
+	require.NotNil(t, record.WarmupCap)
+	assert.Equal(t, 781.25, *record.WarmupCap, "kept exactly, 625 * 1.25")
+	assert.Equal(t, 781, record.EffectiveDailyCap(), "rounded where it is used")
+	assert.Equal(t, 9, domain.WarmupWindowLimit(record.EffectiveDailyCap()), "the cap bucket paces by the rounded limit")
+}
+
+// Taking the live values over at the switch: a request that gives both the day and the limit
+// starts the warm-up there; one that gives neither starts at day 1 and the start limit.
+func TestWarmTakeoverAtTheSwitch(t *testing.T) {
+	name := "mail.example.com"
+
+	t.Run("both the day and the limit are taken over", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		truth := true
+		day, limit := 9, 2135.0
+		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
+			req.WarmupEnabled = &truth
+			req.WarmupDay = &day
+			req.WarmupCap = &limit
+			req.FeedbackSource = strp(domain.SenderFeedbackMessageHistory)
+		})
+
+		record := rig.record(name)
+		assert.Equal(t, 9, *record.WarmupDay)
+		require.NotNil(t, record.WarmupCap)
+		assert.Equal(t, 2135.0, *record.WarmupCap)
+		assert.Equal(t, 2135, record.EffectiveDailyCap())
+	})
+
+	t.Run("without them, day 1 and the start limit", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, nil)
+
+		record := rig.record(name)
+		assert.Equal(t, 1, *record.WarmupDay)
+		assert.Nil(t, record.WarmupCap, "NULL is the start limit")
+		assert.Equal(t, 500, record.EffectiveDailyCap())
+	})
+
+	t.Run("switching the warm-up off goes back to daily_cap", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warmingFromMessageHistory(5))
+		off := false
+		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
+			req.WarmupEnabled = &off
+			req.DailyCap = intp(480)
+		})
+
+		record := rig.record(name)
+		assert.False(t, record.WarmupEnabled)
+		assert.Equal(t, 480, record.EffectiveDailyCap())
+	})
 }

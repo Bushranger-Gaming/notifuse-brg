@@ -8,22 +8,101 @@ import (
 	"time"
 )
 
-// The warm-up of a sender domain: its daily cap grows along a curve while the warm-up is
-// on, judged once a Brisbane day on the day before, and a bounce stop holds the domain for
-// the rest of a day whose hard bounces pass a threshold. The rules are the warm-up
-// controller's (crm_warmup.py of brg-crm), moved into the engine: the numbers below carry
-// the line of the script they are taken from.
+// The warm-up of a sender domain: while it is on, its daily limit moves one judged day at a
+// time along a growth scale of steps — 25% for days 2-5, 15% for 6-10, 10% for 11-14 and 3%
+// forever after — with a bad day cutting the limit and a clean day that barely used it
+// holding it where it is, judged once a Brisbane day on the day before; and a bounce stop
+// holds the domain for the rest of a day whose hard bounces pass a threshold. The health
+// thresholds are the warm-up controller's (crm_warmup.py of brg-crm): the numbers below
+// carry the line of the script they are taken from.
 
 // Defaults of a sender domain's warm-up and bounce stop, the values the v56 columns default to.
 const (
-	SenderWarmupDefaultStartCap     = 500
-	SenderWarmupDefaultGrowthPct    = 25.0
-	SenderWarmupDefaultDays         = 14
-	SenderBounceStopDefaultPct      = 5.0
-	SenderWarmupMaxGrowthPct        = 100.0
-	SenderWarmupMaxDays             = 60
+	SenderWarmupDefaultStartCap = 500
+	SenderBounceStopDefaultPct  = 5.0
+	// The bounds of the growth scale's own settings.
+	SenderWarmupMaxSteps            = 10
+	SenderWarmupMaxStepGrowthPct    = 100.0
+	SenderWarmupMaxBadDayCutPct     = 90.0
+	SenderWarmupMaxMinUsePct        = 100.0
 	SenderBounceStopMaxThresholdPct = 50.0
+	// SenderWarmupDefaultBadDayCutPct and SenderWarmupDefaultMinUsePct are what a bad day cuts
+	// the limit by and the share of a day's limit that must be sent before it grows.
+	SenderWarmupDefaultBadDayCutPct = 25.0
+	SenderWarmupDefaultMinUsePct    = 50.0
 )
+
+// WarmupStep is one rung of the growth scale: the growth, in percent, that REACHING a day adds
+// while the day is inside the step. Day 1 is the start limit; days 2 to the step's until_day
+// grow at its growth_pct, and the step whose until_day is null has no end. The defaults are
+// Adrian's scale of 12 Dec 2026: days 2-5 at 25%, 6-10 at 15%, 11-14 at 10%, and 3% a day
+// forever after, with a bad day cutting the limit by a quarter (never below the start).
+type WarmupStep struct {
+	// UntilDay is the last day (whole numbers from 2) the step covers; exactly the last step
+	// has it null.
+	UntilDay  *int    `json:"until_day"`
+	GrowthPct float64 `json:"growth_pct"`
+}
+
+// DefaultWarmupSteps is the growth scale a sender domain starts with. A fresh value on every
+// call: the caller may keep it.
+func DefaultWarmupSteps() []WarmupStep {
+	five, ten, fourteen := 5, 10, 14
+	return []WarmupStep{
+		{UntilDay: &five, GrowthPct: 25},
+		{UntilDay: &ten, GrowthPct: 15},
+		{UntilDay: &fourteen, GrowthPct: 10},
+		{UntilDay: nil, GrowthPct: 3},
+	}
+}
+
+// ValidateWarmupSteps checks a scale a request names: 1 to 10 steps, each until_day a whole
+// number from 2 and strictly rising, exactly the last one null, each growth between 0 and 100.
+func ValidateWarmupSteps(steps []WarmupStep) error {
+	if len(steps) < 1 || len(steps) > SenderWarmupMaxSteps {
+		return fmt.Errorf("warmup_steps must hold between 1 and %d steps", SenderWarmupMaxSteps)
+	}
+	for i, step := range steps {
+		last := i == len(steps)-1
+		if step.UntilDay == nil {
+			if !last {
+				return fmt.Errorf("warmup_steps[%d].until_day: only the last step may leave it null", i)
+			}
+		} else {
+			if *step.UntilDay < 2 {
+				return fmt.Errorf("warmup_steps[%d].until_day must be at least 2: day 1 is the start limit", i)
+			}
+			if i > 0 && steps[i-1].UntilDay != nil && *step.UntilDay <= *steps[i-1].UntilDay {
+				return fmt.Errorf("warmup_steps[%d].until_day must rise strictly", i)
+			}
+		}
+		if last && step.UntilDay != nil {
+			return fmt.Errorf("warmup_steps[%d].until_day: the last step must be null, the scale has no end", i)
+		}
+		if step.GrowthPct < 0 || step.GrowthPct > SenderWarmupMaxStepGrowthPct || math.IsNaN(step.GrowthPct) {
+			return fmt.Errorf("warmup_steps[%d].growth_pct must be between 0 and %g", i, SenderWarmupMaxStepGrowthPct)
+		}
+	}
+	return nil
+}
+
+// WarmupGrowthForDay is the growth, in percent, that reaching the day adds: 0 on day 1 (it is
+// the start), and the growth of the step the day falls in afterwards. Steps nobody validated
+// are read as the defaults, so a scale that cannot be read never stops a domain's growth.
+func WarmupGrowthForDay(steps []WarmupStep, day int) float64 {
+	if day <= 1 {
+		return 0
+	}
+	if err := ValidateWarmupSteps(steps); err != nil {
+		steps = DefaultWarmupSteps()
+	}
+	for _, step := range steps {
+		if step.UntilDay == nil || day <= *step.UntilDay {
+			return step.GrowthPct
+		}
+	}
+	return 0
+}
 
 // SenderWarmupMinSent is the fewest messages a day may hold and still be judged; fewer is no
 // data, and no data holds (crm_warmup.py MIN_SENT, line 58). It is also the volume a bounce
@@ -97,27 +176,15 @@ func BrisbaneDayString(t time.Time) string {
 	return BrisbaneDay(t).Format("2006-01-02")
 }
 
-// WarmupCapForDay is the cap of the day that is `day` days after the start date (day 0 on
-// the start date): ceil(startCap * (1 + growthPct/100)^day), held at the last day of the
-// ramp, which is day days-1 (the ramp is `days` days long, the start date the first).
-// 500 at 25% a day: 500, 625, 782, 977, 1222, 1526, ... 9095 on the 14th day, and 9095
-// after it. The product is rounded to six decimals before the ceiling, so a cap that is a
-// whole number in exact arithmetic is not pushed up by the float's last digit.
-func WarmupCapForDay(startCap int, growthPct float64, day, days int) int {
-	if startCap < 1 {
+// WarmupRoundCap rounds an exact limit to the nearest whole email: the limit itself is kept
+// exactly (warmup_cap), because what a day grew to depends on what happened, and only where
+// the number is used or shown — the day's bucket, the pool pick, the page — is it a whole
+// number of emails.
+func WarmupRoundCap(limit float64) int {
+	if limit < 0 || math.IsNaN(limit) {
 		return 0
 	}
-	if days < 1 {
-		days = 1
-	}
-	if day > days-1 {
-		day = days - 1
-	}
-	if day < 0 {
-		day = 0
-	}
-	exact := float64(startCap) * math.Pow(1+growthPct/100, float64(day))
-	return int(math.Ceil(math.Round(exact*1e6) / 1e6))
+	return int(math.Round(limit))
 }
 
 // WarmupWindowLimit is how many sends a warming domain may make in one 15-minute window:
@@ -134,61 +201,126 @@ func WarmupWindowLimit(dailyCap int) int {
 	return (dailyCap + SenderWarmupWindowsPerDay - 1) / SenderWarmupWindowsPerDay
 }
 
-// WarmupDayNumber is the day of the ramp the record is on, 1-based like the warm-up
-// controller's day (v52's warmup_day, "from 1"): day 1 is the start date. A record with no day
-// is on day 1; a day beyond the ramp is the ramp's last.
+// WarmupDayNumber is the day of the warm-up the record is on, from 1: day 1 is the start
+// limit, and there is no last day — the scale grows 3% forever. A record with no day is on
+// day 1.
 func (r *SenderDomain) WarmupDayNumber() int {
-	day := 1
 	if r.WarmupDay != nil && *r.WarmupDay > 1 {
-		day = *r.WarmupDay
+		return *r.WarmupDay
 	}
-	if days := r.warmupDays(); day > days {
-		day = days
-	}
-	return day
+	return 1
 }
 
-func (r *SenderDomain) warmupDays() int {
-	if r.WarmupDays < 1 {
-		return SenderWarmupDefaultDays
+// warmupStepsSafe is the record's growth scale, or the defaults when none is stored or what
+// is stored cannot be read.
+func (r *SenderDomain) warmupStepsSafe() []WarmupStep {
+	if err := ValidateWarmupSteps(r.WarmupSteps); err != nil {
+		return DefaultWarmupSteps()
 	}
-	return r.WarmupDays
+	return r.WarmupSteps
 }
 
-func (r *SenderDomain) warmupStartCap() int {
+// WarmupStartLimit is the limit day 1 carries: the start cap, whose own default is 500.
+func (r *SenderDomain) WarmupStartLimit() float64 {
 	if r.WarmupStartCap < 1 {
 		return SenderWarmupDefaultStartCap
 	}
-	return r.WarmupStartCap
+	return float64(r.WarmupStartCap)
 }
 
-// warmupCapOfDayNumber is the cap of the 1-based day number n of the record's own settings.
-func (r *SenderDomain) warmupCapOfDayNumber(n int) int {
-	return WarmupCapForDay(r.warmupStartCap(), r.WarmupGrowthPct, n-1, r.warmupDays())
+// WarmupLimit is the exact limit in force on the record's day: warmup_cap, or the start
+// limit when the column is NULL (the ramp began, or a takeover wrote none).
+func (r *SenderDomain) WarmupLimit() float64 {
+	if r.WarmupCap != nil && *r.WarmupCap > 0 {
+		return *r.WarmupCap
+	}
+	return r.WarmupStartLimit()
 }
 
 // EffectiveDailyCap is the cap the domain's sends are held to: while the warm-up is on the
-// warm-up owns it — today's point of the curve, with daily_cap ignored — and when it is
-// off the cap is daily_cap. It is the one number the eligibility function, the pool pick,
-// the worker's day bucket and the page read.
+// warm-up owns it — today's exact limit, rounded to the whole email, with daily_cap
+// ignored — and when it is off the cap is daily_cap. It is the one number the eligibility
+// function, the pool pick, the worker's day bucket and the page read.
 func (r *SenderDomain) EffectiveDailyCap() int {
 	if r.WarmupEnabled {
-		return r.warmupCapOfDayNumber(r.WarmupDayNumber())
+		return WarmupRoundCap(r.WarmupLimit())
 	}
 	return r.DailyCap
 }
 
-// TomorrowCap is the cap the next day would have if today is judged clean: one point on the
-// curve, held at the end of the ramp. With the warm-up off it is the daily cap.
-func (r *SenderDomain) TomorrowCap() int {
+// TomorrowCapIfClean is the exact limit the next day would have if today is judged clean and
+// used: the day's limit grown by the next day's step. TomorrowCapIfBad is the one a bad day
+// would leave: cut by the bad-day share, never below the start limit. With the warm-up off
+// both are the daily cap.
+func (r *SenderDomain) TomorrowCapIfClean() float64 {
 	if !r.WarmupEnabled {
-		return r.DailyCap
+		return float64(r.DailyCap)
 	}
-	next := r.WarmupDayNumber() + 1
-	if next > r.warmupDays() {
-		next = r.warmupDays()
+	return WarmupGrownCap(r.WarmupLimit(), r.warmupStepsSafe(), r.WarmupDayNumber()+1)
+}
+
+func (r *SenderDomain) TomorrowCapIfBad() float64 {
+	if !r.WarmupEnabled {
+		return float64(r.DailyCap)
 	}
-	return r.warmupCapOfDayNumber(next)
+	return WarmupCutCap(r.WarmupLimit(), r.BadDayCutPct(), r.WarmupStartLimit())
+}
+
+// NextGrowthPct is the growth the next day's step adds, in percent: what tomorrow's limit
+// would grow by on a clean, used day.
+func (r *SenderDomain) NextGrowthPct() float64 {
+	return WarmupGrowthForDay(r.warmupStepsSafe(), r.WarmupDayNumber()+1)
+}
+
+// BadDayCutPct is the share, in percent, a bad day cuts the limit by.
+func (r *SenderDomain) BadDayCutPct() float64 {
+	if r.WarmupBadDayCutPct < 0 || r.WarmupBadDayCutPct > SenderWarmupMaxBadDayCutPct {
+		return SenderWarmupDefaultBadDayCutPct
+	}
+	return r.WarmupBadDayCutPct
+}
+
+// MinUsePct is the share, in percent, of a day's limit that must be sent on a clean day
+// before the limit grows. Zero switches the rule off.
+func (r *SenderDomain) MinUsePct() float64 {
+	if r.WarmupMinUsePct < 0 || r.WarmupMinUsePct > SenderWarmupMaxMinUsePct {
+		return SenderWarmupDefaultMinUsePct
+	}
+	return r.WarmupMinUsePct
+}
+
+// WarmupScale is the settings a day of one record is judged under.
+type SenderWarmupScale struct {
+	StartLimit   float64
+	Steps        []WarmupStep
+	BadDayCutPct float64
+	MinUsePct    float64
+}
+
+// WarmupScale is the record's own settings, the defaults filling whatever is not stored.
+func (r *SenderDomain) WarmupScale() SenderWarmupScale {
+	return SenderWarmupScale{
+		StartLimit:   r.WarmupStartLimit(),
+		Steps:        r.warmupStepsSafe(),
+		BadDayCutPct: r.BadDayCutPct(),
+		MinUsePct:    r.MinUsePct(),
+	}
+}
+
+// WarmupGrownCap is the exact limit after a clean, used day moved the record to newDay: the
+// limit grown by the growth the new day's step adds.
+func WarmupGrownCap(limit float64, steps []WarmupStep, newDay int) float64 {
+	return limit * (1 + WarmupGrowthForDay(steps, newDay)/100)
+}
+
+// WarmupCutCap is the exact limit after a bad day: the limit cut by cutPct, never below the
+// start limit. Two bad days in a row cut twice, each from where the last one left the limit.
+func WarmupCutCap(limit, cutPct, startLimit float64) float64 {
+	cut := limit * (1 - cutPct/100)
+	if cut < startLimit {
+		return startLimit
+	}
+	return cut
 }
 
 // SenderDayHealth is what one Brisbane day of a domain's sends came to, in MESSAGES (never
@@ -233,18 +365,25 @@ func (h SenderDayHealth) Check() string {
 	return ""
 }
 
+// SenderWarmupWarmFromDay is the first day whose status word is `warm`: the ramp's own days are
+// over, and the 3%-a-day growth of the endless step has begun. The word is read by WarmupOn,
+// v52's warm-up target check, which treats a warm domain as one whose daily_cap is no longer
+// bound by the ramp; the warm-up itself never ends — the limit keeps growing by the last
+// step's growth for as long as it is on.
+const SenderWarmupWarmFromDay = 15
+
 // Warm-up outcomes of one day's judgement.
 const (
 	SenderWarmupOutcomeGrew        = "grew"
 	SenderWarmupOutcomeHeld        = "held"
 	SenderWarmupOutcomeSteppedBack = "stepped_back"
-	// SenderWarmupOutcomeSteady is a clean day at the end of the ramp: nothing to grow into.
-	SenderWarmupOutcomeSteady = "steady"
 )
 
-// SenderWarmupJudgement is the decision for the day after one judged day.
+// SenderWarmupJudgement is the decision for the day after one judged day: the day number and
+// the EXACT limit that follow from it (the limit is rounded only where it is used or shown).
 type SenderWarmupJudgement struct {
 	Day     int // the 1-based day number after the decision
+	Cap     float64
 	Status  string
 	Outcome string
 	Reason  string
@@ -262,43 +401,56 @@ func messagesWord(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
-// JudgeWarmupDay is crm_warmup.py's decide() (lines 177-221) for one domain and the health of
-// the day before. Rules, in order: unreadable health holds (fail safe); gates off grows
-// regardless; too little mail to judge holds (never a step back); a bad day steps back one
-// day, never below day 1; a moderate miss holds; a clean day grows to the end of the ramp, and
-// stays there.
-func JudgeWarmupDay(day, days int, gatesOn bool, h SenderDayHealth) SenderWarmupJudgement {
-	if days < 1 {
-		days = SenderWarmupDefaultDays
-	}
+// JudgeWarmupDay is crm_warmup.py's decide() (lines 177-221) rethought for the growth scale of
+// 12 Dec 2026, for one domain, the exact limit of its day and the health of the day before.
+// Rules, in order: unreadable health holds (fail safe); a day too short of mail to judge holds
+// (never a cut); a bad day — by the rates, or because the 5% stop fired on it — moves the day
+// on and cuts the limit, never below the start limit; a moderate miss holds; a clean day that
+// sent at least the min-use share of its limit grows by the next day's step, and a clean day
+// that did not holds, the day number standing still. With the gates off the domain grows
+// whatever the day looked like, except that a day the stop fired is still a bad day, and the
+// use rule still applies: growth answers use, not health alone.
+func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, stopFired bool, h SenderDayHealth) SenderWarmupJudgement {
 	if day < 1 {
 		day = 1
 	}
-	if day > days {
-		day = days
+	if limit < scale.StartLimit {
+		limit = scale.StartLimit
 	}
 	statusAt := func(d int) string {
-		if d >= days {
+		if d >= SenderWarmupWarmFromDay {
 			return SenderWarmupStatusWarm
 		}
 		return SenderWarmupStatusWarming
 	}
 	grow := func(reason string) SenderWarmupJudgement {
-		next := day + 1
-		if next > days {
-			next = days
+		return SenderWarmupJudgement{
+			Day: day + 1, Cap: WarmupGrownCap(limit, scale.Steps, day+1),
+			Status: statusAt(day + 1), Outcome: SenderWarmupOutcomeGrew, Reason: reason,
 		}
-		outcome := SenderWarmupOutcomeGrew
-		if next == day {
-			outcome = SenderWarmupOutcomeSteady
-		}
-		if statusAt(next) == SenderWarmupStatusWarm {
-			reason += "; at the end of the ramp, holding here"
-		}
-		return SenderWarmupJudgement{Day: next, Status: statusAt(next), Outcome: outcome, Reason: reason}
 	}
 	hold := func(reason string) SenderWarmupJudgement {
-		return SenderWarmupJudgement{Day: day, Status: SenderWarmupStatusHeld, Outcome: SenderWarmupOutcomeHeld, Reason: reason}
+		return SenderWarmupJudgement{Day: day, Cap: limit, Status: SenderWarmupStatusHeld, Outcome: SenderWarmupOutcomeHeld, Reason: reason}
+	}
+	// A bad day cuts the limit whatever the use was, and moves the day number on.
+	badDay := func(reason string) SenderWarmupJudgement {
+		return SenderWarmupJudgement{
+			Day: day + 1, Cap: WarmupCutCap(limit, scale.BadDayCutPct, scale.StartLimit),
+			Status: SenderWarmupStatusSteppedBack, Outcome: SenderWarmupOutcomeSteppedBack, Reason: reason,
+		}
+	}
+	// The use rule: a limit grows only after a clean day on which at least this share of the
+	// day's limit was sent; 0 switches the rule off. The comparison is on whole numbers, so
+	// 250 of 500 is exactly half and grows.
+	used := func() bool {
+		if scale.MinUsePct <= 0 {
+			return true
+		}
+		return float64(h.Sent)*100 >= scale.MinUsePct*limit-1e-9
+	}
+	useReason := func() string {
+		return fmt.Sprintf("%d of %d sent; the limit grows once %s of it is used",
+			h.Sent, WarmupRoundCap(limit), Percent(scale.MinUsePct/100))
 	}
 
 	unreadable := h.Unreadable
@@ -312,10 +464,21 @@ func JudgeWarmupDay(day, days int, gatesOn bool, h SenderDayHealth) SenderWarmup
 		return hold("health unreadable: " + unreadable)
 	}
 	if !gatesOn {
+		if stopFired {
+			return badDay("bad day: the bounce stop held the domain, and gates off does not make a bad day clean")
+		}
+		if !used() {
+			return hold(useReason())
+		}
 		return grow("gates off: growing regardless of health")
 	}
 	if h.Sent < SenderWarmupMinSent {
 		return hold(fmt.Sprintf("held: not enough mail to judge (%d sent)", h.Sent))
+	}
+	if stopFired {
+		// A day the 5% stop fired is a bad day even if the final rate is under the threshold:
+		// sends after the stop diluted it.
+		return badDay("bad day: the bounce stop held the domain for the day")
 	}
 	sent := float64(h.Sent)
 	deferrals, bounces, complaints := float64(h.Deferred)/sent, float64(h.Bounced)/sent, float64(h.Complained)/sent
@@ -336,15 +499,7 @@ func JudgeWarmupDay(day, days int, gatesOn bool, h SenderDayHealth) SenderWarmup
 		bad = append(bad, fmt.Sprintf("%s block-code messages (%s or more)", Percent(blocks), Percent(SenderWarmupBadBlocks)))
 	}
 	if len(bad) > 0 {
-		next := day - 1
-		if next < 1 {
-			next = 1
-		}
-		reason := "bad day: " + joinWords(bad)
-		if next == day {
-			reason += " (can't step back further)"
-		}
-		return SenderWarmupJudgement{Day: next, Status: SenderWarmupStatusSteppedBack, Outcome: SenderWarmupOutcomeSteppedBack, Reason: reason}
+		return badDay("bad day: " + joinWords(bad))
 	}
 
 	var missed []string
@@ -362,6 +517,9 @@ func JudgeWarmupDay(day, days int, gatesOn bool, h SenderDayHealth) SenderWarmup
 	}
 	if len(missed) > 0 {
 		return hold("held: " + joinWords(missed))
+	}
+	if !used() {
+		return hold(useReason())
 	}
 	return grow(fmt.Sprintf("clean day: %s deferred, %s bounced, %s complained, no block codes",
 		Percent(deferrals), Percent(bounces), Percent(complaints)))
@@ -411,7 +569,8 @@ const (
 
 // SenderDomainLogEntry is one thing that happened to a domain on a Brisbane day: the
 // day's judgement, the stop of a day, or the resume of a new one. (domain, day, kind) is the
-// key, so the judgement of a day is made once, whatever the number of workers.
+// key, so the judgement of a day is made once, whatever the number of workers. CapAfter is
+// the EXACT limit the entry left in force, rounded only where it is shown.
 type SenderDomainLogEntry struct {
 	Domain    string
 	Day       time.Time // the Brisbane day it happened on, at its midnight
@@ -420,16 +579,19 @@ type SenderDomainLogEntry struct {
 	Detail    string
 	DayBefore int
 	DayAfter  int
-	CapAfter  int
+	CapBefore float64
+	CapAfter  float64
 	CreatedAt time.Time
 }
 
-// SenderHistoryDay is one row of a domain's small history: the Brisbane day, what it sent and
-// the share of those messages that hard bounced, and what happened to the domain.
+// SenderHistoryDay is one row of a domain's small history: the Brisbane day, what it sent,
+// the share of those messages that hard bounced, the limit that was in force that day, and
+// what happened to the domain.
 type SenderHistoryDay struct {
 	Date       string  `json:"date"`
 	Sent       int     `json:"sent"`
 	BouncedPct float64 `json:"bounced_pct"`
+	Limit      int     `json:"limit,omitempty"`
 	Happened   string  `json:"happened"`
 }
 
@@ -443,12 +605,6 @@ const (
 	SenderLimitProvider    = "provider_rate"
 	SenderLimitNone        = "none"
 )
-
-// SenderWarmupProgress is "day N of M" of a domain's ramp.
-type SenderWarmupProgress struct {
-	Day int `json:"day"`
-	Of  int `json:"of"`
-}
 
 // thousands writes n with a comma between thousands: 9,095.
 func thousands(n int) string {
@@ -534,8 +690,8 @@ func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider)
 	case cap == 0:
 		return SenderLimitNone, "No daily limit on this domain: it sends at the integration's pace"
 	case warming:
-		return SenderLimitWarmupCap, fmt.Sprintf("About %s a day today, held by the warm-up's limit (day %d of %d)",
-			thousands(cap), record.WarmupDayNumber(), record.warmupDays())
+		return SenderLimitWarmupCap, fmt.Sprintf("About %s a day today, held by the warm-up's limit (day %d)",
+			thousands(cap), record.WarmupDayNumber())
 	}
 	return SenderLimitDomainCap, fmt.Sprintf("About %s a day today, held by the domain's limit", thousands(cap))
 }
@@ -572,11 +728,16 @@ type SenderWarmupRepository interface {
 	Feedback(ctx context.Context, workspaceID, domain, source string, from, to time.Time) (SenderDayFeedback, error)
 	// ApplyJudgement makes the judgement of one domain for the Brisbane day entry.Day, once: it
 	// claims (domain, day, judgement) in the log, and only the worker that wins the claim writes
-	// the record's day, status and reason, if the record is still on entry.DayBefore. It reports
+	// the record's day, limit, status and reason, if the record is still on the day and the
+	// exact limit the judgement was made of (entry.DayBefore, entry.CapBefore). It reports
 	// whether this call made the judgement.
 	ApplyJudgement(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, status string, now time.Time) (bool, error)
 	// Judged reports whether the domain's judgement of the day has been made.
 	Judged(ctx context.Context, workspaceID, domain string, day time.Time) (bool, error)
+	// StopsOnDay reports, for each domain the log records, that the bounce stop fired on the
+	// day: a day the stop fired is a bad day of the warm-up even if the final rate is under
+	// the threshold, because sends after the stop diluted it.
+	StopsOnDay(ctx context.Context, workspaceID string, day time.Time) (map[string]bool, error)
 	// ApplyStop holds an active domain in held_gate with the reason, and reports whether this
 	// call made the hold (a domain held by anyone is left as it is).
 	ApplyStop(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, reason string, ratePct float64, now time.Time) (bool, error)

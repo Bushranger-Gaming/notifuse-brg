@@ -14557,7 +14557,7 @@
           "warmup_day": {
             "type": "integer",
             "minimum": 0,
-            "description": "Which day of the ramp the domain is on."
+            "description": "Which day of the warm-up the domain is on, from 1. There is no last day: the scale grows forever."
           },
           "warmup_status": {
             "type": "string",
@@ -14634,27 +14634,40 @@
           },
           "warmup_enabled": {
             "type": "boolean",
-            "description": "Whether the warm-up owns the domain's cap. While it is on, the cap is today's point of the warm-up's curve and `daily_cap` is ignored; when it is off, the cap is `daily_cap`. Switching it on starts the ramp today, on day 1."
+            "description": "Whether the warm-up owns the domain's limit. While it is on, the limit is `warmup_cap` (the start limit when it is null) moved one judged day at a time along `warmup_steps`, and `daily_cap` is ignored; when it is off, the cap is `daily_cap`. Switching it on starts at day 1 and the start limit, unless the request gives both `warmup_day` and `warmup_cap`, which is how the live values are taken over at the switch."
           },
           "warmup_start_cap": {
             "type": "integer",
             "minimum": 1,
-            "description": "The cap of day 1 of the ramp.",
+            "description": "The limit of day 1.",
             "example": 500
           },
-          "warmup_growth_pct": {
+          "warmup_steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "The growth scale: what reaching each day adds. A step's `until_day` is the last day it covers (whole numbers from 2, strictly rising) and exactly the last step leaves it null: the scale has no end. At the defaults 500 grows to 625, 781, 977, 1221 (25% for days 2-5), 1404, 1614, 1857, 2135, 2455 (15% for 6-10), 2701, 2971, 3268, 3595 (10% for 11-14) and 3% a day forever after. Changing the scale never changes today's limit, only later days.",
+            "items": {
+              "$ref": "#/components/schemas/WarmupStep"
+            }
+          },
+          "warmup_bad_day_cut_pct": {
             "type": "number",
-            "minimum": 1,
-            "maximum": 100,
-            "description": "How much the cap grows a day, in percent. The cap of the day that is `d` days after the start date is `ceil(warmup_start_cap * (1 + warmup_growth_pct/100)^d)`: 500, 625, 782, 977, ... 9095 on the 14th day at the defaults.",
+            "minimum": 0,
+            "maximum": 90,
+            "description": "The share, in percent, a bad day cuts the limit by, never below the start limit. Two bad days in a row cut twice.",
             "example": 25
           },
-          "warmup_days": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 60,
-            "description": "How many days the ramp lasts. The cap of its last day is held for as long as the warm-up stays on.",
-            "example": 14
+          "warmup_min_use_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "The share, in percent, of a day's limit that must be sent on a clean day before the limit grows; 0 switches the rule off. A clean day under it holds the limit and the day number where they are.",
+            "example": 50
+          },
+          "warmup_cap": {
+            "type": "number",
+            "description": "Today's exact limit, kept unrounded because it depends on what happened, not on the day number; null is the start limit. Rounded to the nearest whole email only where it is used or shown. Written by the engine's judgements and by a takeover."
           },
           "feedback_source": {
             "type": "string",
@@ -14667,19 +14680,19 @@
           },
           "bounce_stop_enabled": {
             "type": "boolean",
-            "description": "Whether the domain stops for the rest of the Brisbane day when its hard bounces of the day reach `bounce_stop_threshold_pct`.",
+            "description": "Whether the domain stops for the rest of the day when its hard bounces of the day reach `bounce_stop_threshold_pct`.",
             "example": true
           },
           "bounce_stop_threshold_pct": {
             "type": "number",
             "minimum": 1,
             "maximum": 50,
-            "description": "The share of the day's messages, in percent, whose hard bounce stops the domain, once at least 20 have been sent. A message is counted on the day it was sent. The stop is the state `held_gate`, with the reason in plain words (\"5.3% of today's emails bounced\"); at Brisbane midnight the domain is sending again, and can stop again.",
+            "description": "The share of the day's messages, in percent, whose hard bounce stops the domain, once at least 20 have been sent. A message is counted on the day it was sent. The stop is the state `held_gate`, with the reason in plain words (\"5.3% of today's emails bounced\"); when the day turns the domain is sending again, and can stop again. A stop cannot be ended early: not by releasing it, and not by switching the stop off or raising its threshold — those count from the next day.",
             "example": 5
           },
           "bounce_stop_today_rate": {
             "type": "number",
-            "description": "The last hard-bounce rate of the current Brisbane day the engine read, in percent. Written by the engine."
+            "description": "The last hard-bounce rate of the current day the engine read, in percent. Written by the engine."
           },
           "bounce_stop_at": {
             "type": "string",
@@ -14788,18 +14801,23 @@
               },
               "todays_cap": {
                 "type": "integer",
-                "description": "The cap the domain is held to today: the warm-up's point of the curve while the warm-up is on, `daily_cap` otherwise."
+                "description": "The cap the domain is held to today: the exact warm-up limit rounded to the whole email while the warm-up is on, `daily_cap` otherwise."
               },
               "tomorrows_cap_if_clean": {
                 "type": "integer",
-                "description": "The cap tomorrow would have if today is judged clean: one point on, held at the end of the ramp. The same as today's while the warm-up is off."
+                "description": "The limit tomorrow would have if today is judged clean and used: the day's limit grown by the next day's step. The same as today's while the warm-up is off."
               },
-              "warmup_progress": {
-                "$ref": "#/components/schemas/SenderWarmupProgress"
+              "tomorrows_cap_if_bad": {
+                "type": "integer",
+                "description": "The limit a bad day would leave: cut by `warmup_bad_day_cut_pct`, never below the start limit. The same as today's while the warm-up is off."
+              },
+              "next_growth_pct": {
+                "type": "number",
+                "description": "The growth, in percent, the next day's step of the scale adds. Answered while the warm-up is on."
               },
               "hard_bounce_rate_today": {
                 "type": "number",
-                "description": "The share, in percent, of the messages sent on the current Brisbane day that hard bounced. Absent on a day with no sends."
+                "description": "The share, in percent, of the messages sent on the current day that hard bounced. Absent on a day with no sends."
               },
               "binding_limit": {
                 "type": "string",
@@ -14821,7 +14839,7 @@
               },
               "history": {
                 "type": "array",
-                "description": "The last 14 Brisbane days, newest first.",
+                "description": "The last 14 days, newest first.",
                 "items": {
                   "$ref": "#/components/schemas/SenderHistoryDay"
                 }
@@ -14830,25 +14848,30 @@
           }
         ]
       },
-      "SenderWarmupProgress": {
+      "WarmupStep": {
         "type": "object",
-        "description": "Day N of M of the warm-up's ramp.",
+        "description": "One rung of the growth scale: the growth, in percent, that reaching a day inside the step adds.",
         "properties": {
-          "day": {
-            "type": "integer"
+          "until_day": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 2,
+            "description": "The last day the step covers; exactly the last step of the scale leaves it null."
           },
-          "of": {
-            "type": "integer"
+          "growth_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
           }
         }
       },
       "SenderHistoryDay": {
         "type": "object",
-        "description": "One Brisbane day of a domain: what it sent, the share of those messages that hard bounced, and what happened to it.",
+        "description": "One day of a domain: what it sent, the share of those messages that hard bounced, the limit that was in force, and what happened to it.",
         "properties": {
           "date": {
             "type": "string",
-            "description": "The Brisbane day, YYYY-MM-DD."
+            "description": "The day, YYYY-MM-DD."
           },
           "sent": {
             "type": "integer"
@@ -14859,8 +14882,12 @@
           },
           "happened": {
             "type": "string",
-            "description": "What happened to the domain: its stop, its resume at midnight, and the warm-up's verdict on the day, made the next morning.",
+            "description": "What happened to the domain: its stop, its resume at the day's turn, and the warm-up's verdict on the day, made the next morning.",
             "example": "grew to day 6"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "The limit in force that day, rounded to the whole email: the one the day's reset left. Absent for a day no judgement covers, before the warm-up began."
           }
         }
       },
@@ -14964,21 +14991,11 @@
           },
           "warmup_enabled": {
             "type": "boolean",
-            "description": "Switches the warm-up on (the ramp starts today, on day 1) or off (the cap is `daily_cap` again)."
+            "description": "Switches the warm-up on or off. On starts at day 1 and the start limit, unless `warmup_day` and `warmup_cap` are both given: that is how the live values are taken over at the switch. Off gives the cap back to `daily_cap`."
           },
           "warmup_start_cap": {
             "type": "integer",
             "minimum": 1
-          },
-          "warmup_growth_pct": {
-            "type": "number",
-            "minimum": 1,
-            "maximum": 100
-          },
-          "warmup_days": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 60
           },
           "feedback_source": {
             "type": "string",
@@ -14995,6 +15012,29 @@
             "type": "number",
             "minimum": 1,
             "maximum": 50
+          },
+          "warmup_steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/WarmupStep"
+            }
+          },
+          "warmup_bad_day_cut_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 90
+          },
+          "warmup_min_use_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "warmup_cap": {
+            "type": "number",
+            "minimum": 1,
+            "description": "Today's exact limit, for a takeover with `warmup_day` or a correction by hand."
           }
         }
       },

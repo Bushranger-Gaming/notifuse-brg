@@ -137,13 +137,22 @@ type SenderDomain struct {
 	StateReason *string    `json:"state_reason,omitempty"`
 	StateSince  *time.Time `json:"state_since,omitempty"`
 	StateBy     string     `json:"state_by"`
-	// WarmupEnabled says the warm-up owns the cap: while it is on, the domain's cap is today's
-	// point of the curve (WarmupStartCap grown WarmupGrowthPct a day over WarmupDays days) and
-	// DailyCap is ignored; when it is off, the cap is DailyCap.
-	WarmupEnabled   bool    `json:"warmup_enabled"`
-	WarmupStartCap  int     `json:"warmup_start_cap"`
-	WarmupGrowthPct float64 `json:"warmup_growth_pct"`
-	WarmupDays      int     `json:"warmup_days"`
+	// WarmupEnabled says the warm-up owns the cap: while it is on, the domain's limit is
+	// WarmupCap (the start limit when it is NULL) moved one judged day at a time along
+	// WarmupSteps, and DailyCap is ignored; when it is off, the cap is DailyCap.
+	WarmupEnabled  bool `json:"warmup_enabled"`
+	WarmupStartCap int  `json:"warmup_start_cap"`
+	// WarmupSteps is the growth scale: what reaching each day adds (see WarmupStep). WarmupBadDayCutPct
+	// is the share a bad day cuts the limit by, never below the start limit; WarmupMinUsePct is the
+	// share of a day's limit that must be sent on a clean day before it grows, 0 switching the rule
+	// off. Changing the start limit or the steps never changes today's limit, only later days.
+	WarmupSteps        []WarmupStep `json:"warmup_steps"`
+	WarmupBadDayCutPct float64      `json:"warmup_bad_day_cut_pct"`
+	WarmupMinUsePct    float64      `json:"warmup_min_use_pct"`
+	// WarmupCap is today's exact limit, kept unrounded because it depends on what happened,
+	// not on the day number; NULL is the start limit. Rounded to the whole email only where
+	// it is used or shown.
+	WarmupCap *float64 `json:"warmup_cap,omitempty"`
 	// FeedbackSource is where the day's deferrals and block codes are read from: one of
 	// SenderFeedbackSources. Nil means none is declared, and a day cannot be judged.
 	FeedbackSource *string `json:"feedback_source,omitempty"`
@@ -230,13 +239,16 @@ type SenderDomainView struct {
 	Pools []SenderDomainPool `json:"pools"`
 	// Last24h is the domain's sends of the day behind now.
 	Last24h SenderDomainStats `json:"last_24h"`
-	// TodaysCap is the cap the domain is held to today (EffectiveDailyCap), and
-	// TomorrowsCapIfClean the one it would have tomorrow if today is judged clean: the same
-	// number while the warm-up is off or at the end of its ramp.
+	// TodaysCap is the cap the domain is held to today (EffectiveDailyCap, the exact limit
+	// rounded), TomorrowsCapIfClean the one it would have tomorrow if today is judged clean
+	// and used, and TomorrowsCapIfBad the one a bad day would leave. All three are the daily
+	// cap while the warm-up is off.
 	TodaysCap           int `json:"todays_cap"`
 	TomorrowsCapIfClean int `json:"tomorrows_cap_if_clean"`
-	// WarmupProgress is "day N of M" while the warm-up is on.
-	WarmupProgress *SenderWarmupProgress `json:"warmup_progress,omitempty"`
+	TomorrowsCapIfBad   int `json:"tomorrows_cap_if_bad"`
+	// NextGrowthPct is the growth, in percent, the next day's step of the scale adds; it is
+	// answered while the warm-up is on.
+	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`
 	// HardBounceRateToday is the share, in percent, of the messages sent on the current
 	// Brisbane day that hard bounced; absent on a day with no sends.
 	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
@@ -245,7 +257,7 @@ type SenderDomainView struct {
 	BindingLimit     string `json:"binding_limit"`
 	BindingLimitText string `json:"binding_limit_text"`
 	// History is the last 14 Brisbane days, newest first: what the domain sent, the share
-	// that hard bounced, and what happened to it that day.
+	// that hard bounced, the limit that was in force that day, and what happened to it.
 	History []SenderHistoryDay `json:"history"`
 }
 
@@ -303,15 +315,19 @@ type UpdateSenderDomainRequest struct {
 	WarmupStartDate    *time.Time `json:"warmup_start_date,omitempty"`
 	LastReason         *string    `json:"last_reason,omitempty"`
 
-	// The warm-up's own settings, the curve and where its feedback is read from, and the
-	// bounce stop's. Every one is a person's to write.
-	WarmupEnabled          *bool    `json:"warmup_enabled,omitempty"`
-	WarmupStartCap         *int     `json:"warmup_start_cap,omitempty"`
-	WarmupGrowthPct        *float64 `json:"warmup_growth_pct,omitempty"`
-	WarmupDays             *int     `json:"warmup_days,omitempty"`
-	FeedbackSource         *string  `json:"feedback_source,omitempty"`
-	BounceStopEnabled      *bool    `json:"bounce_stop_enabled,omitempty"`
-	BounceStopThresholdPct *float64 `json:"bounce_stop_threshold_pct,omitempty"`
+	// The warm-up's own settings, the growth scale and where its feedback is read from, and
+	// the bounce stop's. Every one is a person's to write. Switching the warm-up on starts at
+	// day 1 and the start limit unless the request gives BOTH WarmupDay and WarmupCap, which
+	// is how the live day and limit are taken over at the switch (an API key or a person).
+	WarmupEnabled          *bool        `json:"warmup_enabled,omitempty"`
+	WarmupStartCap         *int         `json:"warmup_start_cap,omitempty"`
+	WarmupSteps            []WarmupStep `json:"warmup_steps,omitempty"`
+	WarmupBadDayCutPct     *float64     `json:"warmup_bad_day_cut_pct,omitempty"`
+	WarmupMinUsePct        *float64     `json:"warmup_min_use_pct,omitempty"`
+	WarmupCap              *float64     `json:"warmup_cap,omitempty"`
+	FeedbackSource         *string      `json:"feedback_source,omitempty"`
+	BounceStopEnabled      *bool        `json:"bounce_stop_enabled,omitempty"`
+	BounceStopThresholdPct *float64     `json:"bounce_stop_threshold_pct,omitempty"`
 
 	// State and StateReason hold the domain: held_manual with a reason, or active to
 	// release it. The console's Hold button answers these two; held_gate and
@@ -370,11 +386,19 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.WarmupStartCap != nil && *r.WarmupStartCap < 1 {
 		return fmt.Errorf("warmup_start_cap must be at least 1")
 	}
-	if r.WarmupGrowthPct != nil && (*r.WarmupGrowthPct < 1 || *r.WarmupGrowthPct > SenderWarmupMaxGrowthPct) {
-		return fmt.Errorf("warmup_growth_pct must be between 1 and %d", int(SenderWarmupMaxGrowthPct))
+	if r.WarmupSteps != nil {
+		if err := ValidateWarmupSteps(r.WarmupSteps); err != nil {
+			return err
+		}
 	}
-	if r.WarmupDays != nil && (*r.WarmupDays < 1 || *r.WarmupDays > SenderWarmupMaxDays) {
-		return fmt.Errorf("warmup_days must be between 1 and %d", SenderWarmupMaxDays)
+	if r.WarmupBadDayCutPct != nil && (*r.WarmupBadDayCutPct < 0 || *r.WarmupBadDayCutPct > SenderWarmupMaxBadDayCutPct) {
+		return fmt.Errorf("warmup_bad_day_cut_pct must be between 0 and %g", SenderWarmupMaxBadDayCutPct)
+	}
+	if r.WarmupMinUsePct != nil && (*r.WarmupMinUsePct < 0 || *r.WarmupMinUsePct > SenderWarmupMaxMinUsePct) {
+		return fmt.Errorf("warmup_min_use_pct must be between 0 and %g", SenderWarmupMaxMinUsePct)
+	}
+	if r.WarmupCap != nil && *r.WarmupCap < 1 {
+		return fmt.Errorf("warmup_cap must be at least 1")
 	}
 	if r.BounceStopThresholdPct != nil && (*r.BounceStopThresholdPct < 1 || *r.BounceStopThresholdPct > SenderBounceStopMaxThresholdPct) {
 		return fmt.Errorf("bounce_stop_threshold_pct must be between 1 and %d", int(SenderBounceStopMaxThresholdPct))
@@ -436,8 +460,9 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		Domain:                 NormalizeSenderDomain(r.Domain),
 		DailyCap:               SenderDomainSeedDailyCap,
 		WarmupStartCap:         SenderWarmupDefaultStartCap,
-		WarmupGrowthPct:        SenderWarmupDefaultGrowthPct,
-		WarmupDays:             SenderWarmupDefaultDays,
+		WarmupSteps:            DefaultWarmupSteps(),
+		WarmupBadDayCutPct:     SenderWarmupDefaultBadDayCutPct,
+		WarmupMinUsePct:        SenderWarmupDefaultMinUsePct,
 		BounceStopEnabled:      true,
 		BounceStopThresholdPct: SenderBounceStopDefaultPct,
 	}
@@ -445,8 +470,10 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.DailyCap = existing.DailyCap
 		record.WarmupEnabled = existing.WarmupEnabled
 		record.WarmupStartCap = existing.WarmupStartCap
-		record.WarmupGrowthPct = existing.WarmupGrowthPct
-		record.WarmupDays = existing.WarmupDays
+		record.WarmupSteps = existing.WarmupSteps
+		record.WarmupBadDayCutPct = existing.WarmupBadDayCutPct
+		record.WarmupMinUsePct = existing.WarmupMinUsePct
+		record.WarmupCap = existing.WarmupCap
 		record.FeedbackSource = existing.FeedbackSource
 		record.BounceStopEnabled = existing.BounceStopEnabled
 		record.BounceStopThresholdPct = existing.BounceStopThresholdPct
@@ -479,11 +506,18 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	if r.WarmupStartCap != nil {
 		record.WarmupStartCap = *r.WarmupStartCap
 	}
-	if r.WarmupGrowthPct != nil {
-		record.WarmupGrowthPct = *r.WarmupGrowthPct
+	if r.WarmupSteps != nil {
+		record.WarmupSteps = r.WarmupSteps
 	}
-	if r.WarmupDays != nil {
-		record.WarmupDays = *r.WarmupDays
+	if r.WarmupBadDayCutPct != nil {
+		record.WarmupBadDayCutPct = *r.WarmupBadDayCutPct
+	}
+	if r.WarmupMinUsePct != nil {
+		record.WarmupMinUsePct = *r.WarmupMinUsePct
+	}
+	if r.WarmupCap != nil {
+		limit := *r.WarmupCap
+		record.WarmupCap = &limit
 	}
 	if r.FeedbackSource != nil {
 		record.FeedbackSource = r.FeedbackSource
@@ -498,15 +532,22 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		was := record.WarmupEnabled
 		record.WarmupEnabled = *r.WarmupEnabled
 		if record.WarmupEnabled && !was {
-			// Switching the warm-up on starts the ramp today, on day 1 and the start cap,
-			// unless the request names the day and the date itself (a ramp moved in from
-			// the controller it replaces).
-			day := 1
-			record.WarmupDay = &day
+			// Switching the warm-up on starts at day 1 and the start limit, unless the
+			// request names BOTH the day and the limit itself: that is how the live values
+			// are taken over at the switch, by an API key or a person. The day it is
+			// switched on is never judged: it only began.
+			record.WarmupCap = nil
+			if r.WarmupDay != nil && r.WarmupCap != nil {
+				limit := *r.WarmupCap
+				record.WarmupCap = &limit
+			} else {
+				day := 1
+				record.WarmupDay = &day
+			}
 			start := now
 			record.WarmupStartDate = &start
 			status := SenderWarmupStatusWarming
-			if record.warmupDays() <= 1 {
+			if record.WarmupDay != nil && *record.WarmupDay >= SenderWarmupWarmFromDay {
 				status = SenderWarmupStatusWarm
 			}
 			record.WarmupStatus = &status

@@ -168,7 +168,8 @@ func (r *SenderWarmupRepository) Judged(ctx context.Context, workspaceID, name s
 
 // insertLog writes one log entry, and reports whether it was new. A conflict does nothing unless
 // overwrite is set, which a stop uses: a domain can be stopped, released by hand and stopped again
-// in one day, and the log says the last.
+// in one day, and the log says the last. The exact limit the entry left in force is rounded to
+// the whole email here: the log is what the page reads.
 func insertLog(ctx context.Context, tx sqlTx, entry domain.SenderDomainLogEntry, now time.Time, overwrite bool) (bool, error) {
 	conflict := `DO NOTHING`
 	if overwrite {
@@ -180,7 +181,7 @@ func insertLog(ctx context.Context, tx sqlTx, entry domain.SenderDomainLogEntry,
 		VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (domain, day, kind) `+conflict,
 		domain.NormalizeSenderDomain(entry.Domain), dayString(entry.Day), entry.Kind, entry.Outcome, entry.Detail,
-		entry.DayBefore, entry.DayAfter, entry.CapAfter, now)
+		entry.DayBefore, entry.DayAfter, domain.WarmupRoundCap(entry.CapAfter), now)
 	if err != nil {
 		return false, fmt.Errorf("failed to write the sender domain log: %w", err)
 	}
@@ -189,6 +190,30 @@ func insertLog(ctx context.Context, tx sqlTx, entry domain.SenderDomainLogEntry,
 		return false, err
 	}
 	return n == 1, nil
+}
+
+// StopsOnDay reports, for each domain the log records, that the bounce stop fired on the day.
+func (r *SenderWarmupRepository) StopsOnDay(ctx context.Context, workspaceID string, day time.Time) (map[string]bool, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	rows, err := db.QueryContext(ctx,
+		`SELECT domain FROM sender_domain_log WHERE day = $1::date AND kind = $2`,
+		dayString(day), domain.SenderLogKindStop)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the day's stops: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	stops := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("failed to read a stopped domain: %w", err)
+		}
+		stops[name] = true
+	}
+	return stops, rows.Err()
 }
 
 // ApplyJudgement makes one domain's judgement of a day: it claims (domain, day, judgement) in the
@@ -213,12 +238,17 @@ func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID
 	if err != nil || !won {
 		return false, err
 	}
+	// The record is moved only if it is still on the day and the exact limit the judgement
+	// was made of, so a person's edit between the reading and the write is never overwritten.
+	// The exact limit is written unrounded: it survives the day and the restarts, and is
+	// rounded only where it is used or shown.
 	moved, err := tx.ExecContext(ctx, `
 		UPDATE sender_domains
-		SET warmup_day = $2, warmup_status = $3, last_reason = $4, updated_at = $5, updated_by = $6
+		SET warmup_day = $2, warmup_status = $3, warmup_cap = $4, last_reason = $5, updated_at = $6, updated_by = $7
 		WHERE domain = $1 AND warmup_enabled
-			AND LEAST(GREATEST(COALESCE(warmup_day, 1), 1), warmup_days) = $7`,
-		domain.NormalizeSenderDomain(entry.Domain), entry.DayAfter, status, entry.Detail, now, engineActor, entry.DayBefore)
+			AND COALESCE(warmup_day, 1) = $8 AND COALESCE(warmup_cap, warmup_start_cap) = $9`,
+		domain.NormalizeSenderDomain(entry.Domain), entry.DayAfter, status, entry.CapAfter, entry.Detail, now, engineActor,
+		entry.DayBefore, entry.CapBefore)
 	if err != nil {
 		return false, fmt.Errorf("failed to move the warm-up day: %w", err)
 	}

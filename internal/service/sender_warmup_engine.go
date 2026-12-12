@@ -202,27 +202,29 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 	if err != nil {
 		return err
 	}
+	// A day the bounce stop fired on is a bad day of the warm-up, whatever the final rate
+	// came to (sends after the stop diluted it).
+	stops, err := e.warmup.StopsOnDay(ctx, workspaceID, from)
+	if err != nil {
+		return err
+	}
 	for i := range due {
 		record := &due[i]
 		name := domain.NormalizeSenderDomain(record.Domain)
 		health := e.healthOf(ctx, workspaceID, record, counts, from, today)
 
 		before := record.WarmupDayNumber()
-		days := record.WarmupDays
-		if days < 1 {
-			days = domain.SenderWarmupDefaultDays
-		}
+		limit := record.WarmupLimit()
 		gatesOn := record.WarmupGatesEnabled == nil || *record.WarmupGatesEnabled
-		judgement := domain.JudgeWarmupDay(before, days, gatesOn, health)
-		if record.WarmupHold != nil && *record.WarmupHold && judgement.Day > before {
-			// Someone asked for the cap to be held where it is (v52's warmup_hold): a day that
-			// would have grown stays. A bad day still steps back: that is the domain's safety.
+		judgement := domain.JudgeWarmupDay(before, limit, record.WarmupScale(), gatesOn, stops[name], health)
+		if record.WarmupHold != nil && *record.WarmupHold && judgement.Outcome == domain.SenderWarmupOutcomeGrew {
+			// Someone asked for the limit to be held where it is (v52's warmup_hold): a day
+			// that would have grown stays. A bad day still cuts: that is the domain's safety.
 			judgement = domain.SenderWarmupJudgement{
-				Day: before, Status: domain.SenderWarmupStatusHeld, Outcome: domain.SenderWarmupOutcomeHeld,
+				Day: before, Cap: limit, Status: domain.SenderWarmupStatusHeld, Outcome: domain.SenderWarmupOutcomeHeld,
 				Reason: "held: the warm-up is held by hand (" + judgement.Reason + ")",
 			}
 		}
-		capAfter := domain.WarmupCapForDay(record.WarmupStartCap, record.WarmupGrowthPct, judgement.Day-1, days)
 
 		previousStatus := domain.SenderWarmupStatusWarming
 		if record.WarmupStatus != nil && *record.WarmupStatus != "" {
@@ -230,7 +232,8 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 		}
 		entry := domain.SenderDomainLogEntry{
 			Domain: name, Day: today, Kind: domain.SenderLogKindJudgement, Outcome: judgement.Outcome,
-			Detail: judgement.Reason, DayBefore: before, DayAfter: judgement.Day, CapAfter: capAfter,
+			Detail: judgement.Reason, DayBefore: before, DayAfter: judgement.Day,
+			CapBefore: limit, CapAfter: judgement.Cap,
 		}
 		won, err := e.warmup.ApplyJudgement(ctx, workspaceID, entry, judgement.Status, now)
 		if err != nil {
@@ -243,7 +246,7 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 			continue // nothing changed: the engine says nothing
 		}
 		fields := map[string]interface{}{
-			"warmup_day": judgement.Day, "warmup_days": days, "cap": capAfter, "reason": judgement.Reason,
+			"warmup_day": judgement.Day, "cap": domain.WarmupRoundCap(judgement.Cap), "reason": judgement.Reason,
 		}
 		switch judgement.Outcome {
 		case domain.SenderWarmupOutcomeHeld:

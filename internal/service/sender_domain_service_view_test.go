@@ -22,14 +22,23 @@ func (f *fakeWarmupHistory) History(_ context.Context, _ string, _, _ time.Time)
 	return f.days, f.entries, nil
 }
 
+// warmingRecordOfDay is a warming domain on `day` of the default scale, its exact limit the
+// scale's own arithmetic leaves there.
 func warmingRecordOfDay(name string, day int) *domain.SenderDomain {
 	status := domain.SenderWarmupStatusWarming
-	return &domain.SenderDomain{
+	record := &domain.SenderDomain{
 		Domain: name, DailyCap: 480, State: domain.SenderDomainStateActive,
 		WarmupEnabled: true, WarmupDay: &day, WarmupStatus: &status,
-		WarmupStartCap: 500, WarmupGrowthPct: 25, WarmupDays: 14,
+		WarmupStartCap: 500, WarmupSteps: domain.DefaultWarmupSteps(),
+		WarmupBadDayCutPct: 25, WarmupMinUsePct: 50,
 		BounceStopEnabled: true, BounceStopThresholdPct: 5,
 	}
+	limit := 500.0
+	for d := 2; d <= day; d++ {
+		limit *= 1 + domain.WarmupGrowthForDay(record.WarmupSteps, d)/100
+	}
+	record.WarmupCap = &limit
+	return record
 }
 
 func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
@@ -50,12 +59,13 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 
 		view := list(t, f)[0]
 
-		assert.Equal(t, 1526, view.TodaysCap)
-		assert.Equal(t, 1908, view.TomorrowsCapIfClean)
-		require.NotNil(t, view.WarmupProgress)
-		assert.Equal(t, domain.SenderWarmupProgress{Day: 6, Of: 14}, *view.WarmupProgress)
+		assert.Equal(t, 1404, view.TodaysCap, "day 6 of the default scale")
+		assert.Equal(t, 1614, view.TomorrowsCapIfClean, "day 7 grows 15%")
+		assert.Equal(t, 1053, view.TomorrowsCapIfBad, "a bad day cuts 25%, never below the start")
+		require.NotNil(t, view.NextGrowthPct)
+		assert.Equal(t, 15.0, *view.NextGrowthPct)
 		assert.Equal(t, domain.SenderLimitWarmupCap, view.BindingLimit)
-		assert.Equal(t, "About 1,526 a day today, held by the warm-up's limit (day 6 of 14)", view.BindingLimitText)
+		assert.Equal(t, "About 1,404 a day today, held by the warm-up's limit (day 6)", view.BindingLimitText)
 		assert.True(t, view.WarmupEnabled)
 	})
 
@@ -70,7 +80,8 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 
 		assert.Equal(t, 480, view.TodaysCap)
 		assert.Equal(t, 480, view.TomorrowsCapIfClean)
-		assert.Nil(t, view.WarmupProgress)
+		assert.Equal(t, 480, view.TomorrowsCapIfBad)
+		assert.Nil(t, view.NextGrowthPct)
 		assert.Equal(t, domain.SenderLimitDomainCap, view.BindingLimit)
 		assert.Equal(t, "About 480 a day today, held by the domain's limit", view.BindingLimitText)
 	})
@@ -115,7 +126,7 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 
 		assert.Equal(t, domain.SenderLimitHeld, view.BindingLimit)
 		assert.Equal(t, "Not sending: held by the bounce stop (until Brisbane midnight) (5.3% of today's emails bounced)", view.BindingLimitText)
-		assert.Equal(t, 782, view.TodaysCap, "the stop does not change the ramp's cap")
+		assert.Equal(t, 781, view.TodaysCap, "the stop does not change the day's limit")
 	})
 
 	t.Run("the last 14 days: what was sent, the share that bounced, and what happened", func(t *testing.T) {
@@ -166,7 +177,9 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Nil(t, view.HardBounceRateToday)
 		assert.False(t, view.HasRecord)
 		assert.Equal(t, 500, view.WarmupStartCap, "the page shows what switching the warm-up on would do")
-		assert.Equal(t, 14, view.WarmupDays)
+		assert.Equal(t, domain.DefaultWarmupSteps(), view.WarmupSteps)
+		assert.Equal(t, 25.0, view.WarmupBadDayCutPct)
+		assert.Equal(t, 50.0, view.WarmupMinUsePct)
 		assert.True(t, view.BounceStopEnabled)
 	})
 }
@@ -178,20 +191,24 @@ func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
 	f.holdRecords()
 	f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 
-	enabled, growth, days, threshold := true, 30.0, 10, 8.0
+	enabled, cut, minUse, threshold := true, 30.0, 40.0, 8.0
 	start := 400
+	until := 8
+	steps := []domain.WarmupStep{{UntilDay: &until, GrowthPct: 20}, {UntilDay: nil, GrowthPct: 3}}
 	source := domain.SenderFeedbackUnioneEvents
 	record, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
 		WorkspaceID: senderDomainWorkspaceID, Domain: "mail.example.com",
-		WarmupEnabled: &enabled, WarmupStartCap: &start, WarmupGrowthPct: &growth, WarmupDays: &days,
+		WarmupEnabled: &enabled, WarmupStartCap: &start, WarmupSteps: steps,
+		WarmupBadDayCutPct: &cut, WarmupMinUsePct: &minUse,
 		FeedbackSource: &source, BounceStopThresholdPct: &threshold,
 	})
 
 	require.NoError(t, err)
 	assert.True(t, record.WarmupEnabled)
 	assert.Equal(t, 400, record.WarmupStartCap)
-	assert.Equal(t, 30.0, record.WarmupGrowthPct)
-	assert.Equal(t, 10, record.WarmupDays)
+	assert.Equal(t, steps, record.WarmupSteps)
+	assert.Equal(t, 30.0, record.WarmupBadDayCutPct)
+	assert.Equal(t, 40.0, record.WarmupMinUsePct)
 	assert.Equal(t, 8.0, record.BounceStopThresholdPct)
 	assert.Equal(t, source, *record.FeedbackSource)
 	assert.Equal(t, 400, record.EffectiveDailyCap())

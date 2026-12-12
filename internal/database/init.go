@@ -680,8 +680,10 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			state_by TEXT NOT NULL DEFAULT '',
 			warmup_enabled BOOLEAN NOT NULL DEFAULT false,
 			warmup_start_cap INTEGER NOT NULL DEFAULT 500,
-			warmup_growth_pct NUMERIC NOT NULL DEFAULT 25,
-			warmup_days INTEGER NOT NULL DEFAULT 14,
+			warmup_steps JSONB NOT NULL DEFAULT '[{"until_day":5,"growth_pct":25},{"until_day":10,"growth_pct":15},{"until_day":14,"growth_pct":10},{"until_day":null,"growth_pct":3}]',
+			warmup_bad_day_cut_pct NUMERIC NOT NULL DEFAULT 25,
+			warmup_min_use_pct NUMERIC NOT NULL DEFAULT 50,
+			warmup_cap NUMERIC,
 			feedback_source TEXT
 				CONSTRAINT sender_domains_feedback_source_check
 				CHECK (feedback_source IS NULL OR feedback_source IN ('unione_events', 'provider_events', 'message_history')),
@@ -692,7 +694,7 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_by TEXT NOT NULL DEFAULT ''
 		)`,
-		// What happened to a sender domain on each Brisbane day: its judgement, its stop, its
+		// What happened to a sender domain on each day: its judgement, its stop, its
 		// resume (V56 migration). (domain, day, kind) is the key: a day is judged once.
 		`CREATE TABLE IF NOT EXISTS sender_domain_log (
 			domain TEXT NOT NULL,

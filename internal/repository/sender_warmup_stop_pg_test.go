@@ -341,3 +341,65 @@ func TestWarmStopDoesNotChangeTheWarmupDay(t *testing.T) {
 	assert.Equal(t, domain.SenderWarmupStatusWarming, *record.WarmupStatus)
 	assert.Equal(t, 1221, record.EffectiveDailyCap())
 }
+
+// A day the 5% stop fired on is a bad day of the warm-up even if the final rate is under the
+// threshold: the sends that arrived after the stop diluted it.
+func TestWarmStopDayIsABadDayHoweverDiluted(t *testing.T) {
+	name := "mail.example.com"
+	yesterday := brisbane(2026, 12, 11, 12, 0)
+
+	rig := newWarmupRig(t)
+	rig.setUp(name, warmingFromMessageHistory(5))
+	// 2 of the first 40 sent bounced: 5%, the stop fires mid-day.
+	rig.sends(name, 40, 2, yesterday)
+	rig.run(brisbane(2026, 12, 11, 13, 0))
+	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "the stop fired on the day")
+
+	// The rest of the day's mail was already out: 60 more sends, none bounced. The day ends at
+	// 2%, under the threshold.
+	rig.sends(name, 60, 0, yesterday.Add(2*time.Hour))
+
+	rig.run(brisbane(2026, 12, 12, 0, 20))
+
+	record := rig.record(name)
+	assert.Equal(t, 6, *record.WarmupDay, "the day moves on")
+	assert.Equal(t, 916, record.EffectiveDailyCap(), "1221 cut 25%: a stop day is a bad day, gates or rates notwithstanding")
+	require.NotNil(t, record.LastReason)
+	assert.Contains(t, *record.LastReason, "the bounce stop held the domain")
+}
+
+// A 5% stop cannot be ended early from the console: not by releasing (v54 already refuses),
+// and not by switching the stop off or raising its threshold — those count from the next day.
+func TestWarmStopIsNotEndedByASettingsChange(t *testing.T) {
+	name := "mail.example.com"
+	today := brisbane(2026, 12, 12, 9, 0)
+
+	rig := newWarmupRig(t)
+	rig.setUp(name, warmingFromMessageHistory(5))
+	rig.sends(name, 100, 6, today)
+	rig.run(brisbane(2026, 12, 12, 10, 0))
+	require.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
+
+	// The console switches the stop off and raises its threshold on the stopped domain.
+	rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
+		off, high := false, 50.0
+		req.BounceStopEnabled = &off
+		req.BounceStopThresholdPct = &high
+	})
+	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "the settings change nothing about the hold")
+
+	// The engine's passes leave it held: a release never goes out on the old day.
+	rig.run(brisbane(2026, 12, 12, 15, 0))
+	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
+
+	// The next day it is sending again, and the new settings hold.
+	rig.run(brisbane(2026, 12, 13, 0, 20))
+	assert.Equal(t, domain.SenderDomainStateActive, rig.stateOf0(name))
+}
+
+// stateOf0 is the record's state alone.
+func (r *warmupRig) stateOf0(name string) string {
+	r.t.Helper()
+	state, _ := r.stateOf(name)
+	return state
+}
