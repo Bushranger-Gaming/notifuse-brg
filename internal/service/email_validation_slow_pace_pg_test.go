@@ -70,16 +70,43 @@ func TestEmailValidationSlowPace_OneCheckEvery180Seconds(t *testing.T) {
 	assert.True(t, promised.After(began.Add(9*time.Minute)), "not the two a minute of the default")
 }
 
-// The control inbox keeps its own pace: its provider being asked once an hour does not hold the check
-// every other provider's answers need.
-func TestEmailValidationSlowPace_TheControlInboxIsNotSlowed(t *testing.T) {
+// Our own checks keep their own pace: the control inbox's provider being asked once an hour does not hold
+// the check every other provider's answers need, and neither that check nor a Test connection uses up
+// the hour, or the provider's own addresses would never be asked.
+func TestEmailValidationSlowPace_OurOwnChecksNeitherWaitForItNorUseItUp(t *testing.T) {
 	hour := 3600
 	settings := defaultEvSettings()
 	settings.Groups = map[string]*domain.EmailValidationGroupSettings{domain.EmailValidationGroupGmail: {SecondsBetweenChecks: &hour}}
 	b := newEvBed(t, "UTC", settings)
-	res := b.upload("control", "safe1@gmail.com", "invalid1@example.test")
+	res := b.upload("control", "invalid1@example.test")
 	b.run(40, 15*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-	assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid1@example.test").State,
+	require.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid1@example.test").State,
 		"decided within ten minutes: the control inbox (a Gmail address) answered for it")
-	assert.Equal(t, 1, b.probe.askedFor("emilyypondd@gmail.com"))
+	require.Equal(t, 1, b.probe.askedFor("emilyypondd@gmail.com"))
+	b.clock.Advance(time.Minute)
+	_, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+	require.NoError(t, err)
+
+	b.clock.Advance(time.Minute)
+	res = b.upload("right after them", "safe1@gmail.com", "safe2@gmail.com")
+	b.run(4, 30*time.Second, nil)
+	assert.Equal(t, 1, b.probe.askedFor("safe1@gmail.com"), "the first Gmail address is asked at once")
+	assert.Equal(t, 0, b.probe.askedFor("safe2@gmail.com"), "the second an hour later")
+}
+
+// A slow provider shares its lane with others: while its next address waits for its time, the people of
+// the other providers behind it in the file go on. The worker looks at the same window the gate counts
+// in; looking at the last minute only, it would claim the waiting address on every pass, be refused, and
+// nobody behind it would ever be asked.
+func TestEmailValidationSlowPace_TheOthersInTheLaneGoOn(t *testing.T) {
+	hour := 3600
+	settings := defaultEvSettings()
+	settings.Groups = map[string]*domain.EmailValidationGroupSettings{domain.EmailValidationGroupGmail: {SecondsBetweenChecks: &hour}}
+	b := newEvBed(t, "UTC", settings)
+	b.upload("shared lane", "safe1@gmail.com", "safe2@gmail.com", "safe3@example.test", "safe4@example.test")
+	b.run(20, 15*time.Second, nil) // five minutes
+	assert.Equal(t, 1, b.probe.askedFor("safe1@gmail.com"))
+	assert.Equal(t, 0, b.probe.askedFor("safe2@gmail.com"))
+	assert.Equal(t, 1, b.probe.askedFor("safe3@example.test"))
+	assert.Equal(t, 1, b.probe.askedFor("safe4@example.test"))
 }

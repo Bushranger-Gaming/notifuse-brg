@@ -1766,7 +1766,7 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 		free := *gate.WebInFlightUntil
 		snapshot.WebFreeAt = &free
 	}
-	// Every start still kept (a few hundred at most), oldest first: each group is counted in its own
+	// Every start of the last hour (a few hundred at the paces in use), oldest first: each group is counted in its own
 	// window, the same one AcquireProbeSlot counts in, and the lanes in the last minute.
 	rows, err := db.QueryContext(ctx, `
 		SELECT lane, COALESCE(provider_group, 'other'), started_at

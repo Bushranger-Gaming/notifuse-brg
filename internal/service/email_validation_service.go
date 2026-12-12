@@ -280,8 +280,8 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	for {
 		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
 			Now: s.now(), Lane: domain.EmailValidationLanePort25,
-			// A person waits for this answer: a group paced slower than once a minute does not hold it.
-			Group: domain.EmailValidationGroupOf(s.testAddress, nil), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
+			// A person waits for this answer: a provider asked less than once a minute does not hold it.
+			Group: settings2.ControlPaceGroup(domain.EmailValidationGroupOf(s.testAddress, nil)), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
 			Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), DailyCap: settings2.DailyCap, Token: token,
 		})
 		if err != nil {

@@ -1110,7 +1110,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: canaryLane, Group: group, GroupPace: pace,
+		Now: now, Lane: canaryLane, Group: settings.ControlPaceGroup(group), GroupPace: pace,
 		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {

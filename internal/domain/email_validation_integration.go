@@ -281,6 +281,21 @@ func (s *EmailValidationSettings) GroupWindowOf(group string) time.Duration {
 	return time.Minute
 }
 
+// EmailValidationPaceControl is the name the starts of our own checks (the control inbox, Test
+// connection) are kept under when their provider is asked less than once a minute.
+const EmailValidationPaceControl = "control"
+
+// ControlPaceGroup is the group a check of our own inbox is paced and kept under: its provider's, or
+// one of its own when that provider is asked less than once a minute. Such a check is not held by the
+// slow pace, and it must not use it up either: after it no address of the provider would be asked for
+// the whole window.
+func (s *EmailValidationSettings) ControlPaceGroup(group string) string {
+	if s.GroupWindowOf(group) > time.Minute {
+		return EmailValidationPaceControl
+	}
+	return group
+}
+
 // GroupWindows is GroupWindowOf of every provider group.
 func (s *EmailValidationSettings) GroupWindows() map[string]time.Duration {
 	windows := make(map[string]time.Duration, len(EmailValidationGroupsInOrder))
