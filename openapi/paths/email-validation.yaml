@@ -440,6 +440,7 @@ components:
     properties:
       method: {type: string, enum: ['off', smtp, browser], description: 'How the group is asked. Only microsoft and yahoo may be off or browser (microsoft and yahoo ship off)'}
       pace_per_minute: {type: integer, minimum: 0, maximum: 60, description: 'The most checks of this group started in a minute; 0 or absent means the default (2)'}
+      seconds_between_checks: {type: integer, minimum: 0, maximum: 3600, description: 'For a group that is asked less than once a minute: at least this many seconds between two starts, 60 to 3600 (180 is one check every 3 minutes). When it is set pace_per_minute is ignored; 0 goes back to pace_per_minute. The control inbox is not slowed by it'}
       safe_proves_mailbox: {type: boolean, description: 'Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft)'}
       unknown_policy: {type: string, enum: [reject_after_retry, not_checked], description: 'What a real unknown of the group leads to after its one retry'}
       unknown_page_policy:
@@ -544,6 +545,7 @@ components:
           rows_ahead: {type: integer, description: 'Addresses of earlier jobs that will be asked first'}
           seconds_per_probe: {type: integer}
           pace_per_group: {type: object, additionalProperties: {type: integer}, description: 'Checks a minute per provider group; 0 means the group is not asked'}
+          seconds_between_checks: {type: object, additionalProperties: {type: integer}, description: 'The groups asked less than once a minute, with the seconds between two of their checks; such a group shows 1 in pace_per_group. Empty when there is none'}
           pending_by_group: {type: object, additionalProperties: {type: integer}, description: 'This job''s addresses still to ask, per provider group'}
           no_check: {type: integer, description: 'Addresses that need no mailbox check (their provider''s method is off), left out of every figure'}
           groups:

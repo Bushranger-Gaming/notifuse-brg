@@ -16574,6 +16574,13 @@
               "cap_resets_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "seconds_between_checks": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "description": "The groups asked less than once a minute, with the seconds between two of their checks; such a group shows 1 in pace_per_group. Empty when there is none"
               }
             }
           }
@@ -16839,6 +16846,12 @@
             ],
             "default": "no_answer",
             "description": "What the probe's headless trouble (its browser crashed, or the provider showed it a page it doesn't know) leads to after its one retry, once the checker is proven good. `no_answer` (the default, also for settings saved before the field existed): the group's unknown policy ends it, with reason code `no_answer`. `not_checked`: the address is added as not checked (reason code `not_checked`, \"The provider showed the checker a page it doesn't know\"). Timeouts, no_connect and real unknowns are not touched by it, and it does not change what the Microsoft lane's stop counts. A save that leaves it out keeps the stored value."
+          },
+          "seconds_between_checks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "For a group that is asked less than once a minute: at least this many seconds between two starts, 60 to 3600 (180 is one check every 3 minutes). When it is set pace_per_minute is ignored; 0 goes back to pace_per_minute. The control inbox is not slowed by it"
           }
         }
       },
