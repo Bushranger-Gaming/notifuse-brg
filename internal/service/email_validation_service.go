@@ -1417,7 +1417,8 @@ func (s *EmailValidationService) ReportOnly(ctx context.Context, workspaceID, jo
 		return "", err
 	}
 	out.Flush()
-	name := strings.NewReplacer(" ", "-", "/", "-", "\\", "-", "\"", "", ":", "-").Replace(strings.ToLower(strings.TrimSpace(job.Name)))
+	// The name of a job made from a file is often the file's own name: its .csv is not doubled.
+	name := strings.NewReplacer(" ", "-", "/", "-", "\\", "-", "\"", "", ":", "-").Replace(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(job.Name)), ".csv"))
 	if name == "" {
 		name = job.ID
 	}

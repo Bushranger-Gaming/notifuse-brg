@@ -169,7 +169,7 @@
   get:
     summary: One job's status (cheap, meant to be polled every few seconds)
     description: |
-      The job's counters (`total`, `staged`, `checked`, `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`
+      The job's counters (`total`, `staged`, `checked` (= `passed` + `not_checked` + `rejected`), `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`
       (never holding the suppressed or the already-contact addresses), `already_in_crm`, `suppressed`, `unknown_retrying`, `approved`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by
       reason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `groups`) and the validator's summary (`probes_today` beside the
       integration's `daily_cap`, null when it has none). Two primary-key reads and no count over rows. For every job, at every stage:
@@ -427,7 +427,7 @@ components:
       row: {type: integer}
       email: {type: string}
       state: {type: string}
-      outcome: {type: string, enum: [passed, 'added, not checked', rejected, skipped, cancelled, pending], description: 'skipped is an address that was already a contact (reason_code already_contact)'}
+      outcome: {type: string, enum: [passed, 'added, not checked', rejected, 'already in CRM', suppressed, cancelled, pending], description: 'already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected'}
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
       reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), invalid_contact, syntax'}
       reason: {type: string}
@@ -454,7 +454,7 @@ components:
         properties:
           total: {type: integer}
           staged: {type: integer}
-          checked: {type: integer}
+          checked: {type: integer, description: 'Decided by a check: passed + not_checked + rejected'}
           passed: {type: integer}
           passed_safe: {type: integer}
           passed_risky: {type: integer}
