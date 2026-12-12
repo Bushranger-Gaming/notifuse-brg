@@ -17,8 +17,8 @@ export type SendsVerdict =
   | { kind: 'last_failed'; at: string }
   /** The last email went out, and none failed in the last hour. */
   | { kind: 'ok'; at: string }
-  /** Nothing reached the provider since the server started: neither good nor bad. */
-  | { kind: 'none'; since: string }
+  /** The provider took no email since the server started: neither good nor bad. */
+  | { kind: 'none'; since: string; badAddresses?: number }
 
 /**
  * What an integration's sends say of it. An error outranks a send, because one email that went
@@ -34,7 +34,9 @@ export function sendsVerdict(since: string, entry: IntegrationHealthEntry): Send
     return { kind: 'last_failed', at: entry.last_error_at }
   }
   if (entry.last_sent_at) return { kind: 'ok', at: entry.last_sent_at }
-  return { kind: 'none', since }
+  // Bad addresses alone say nothing of the provider, and are said beside it.
+  const badAddresses = entry.recipient_errors_last_hour ?? 0
+  return badAddresses > 0 ? { kind: 'none', since, badAddresses } : { kind: 'none', since }
 }
 
 export type HealthRow =
@@ -44,7 +46,7 @@ export type HealthRow =
   | { kind: 'last_failed'; at: string; error?: string; errorClass?: string }
   | { kind: 'webhooks'; webhook: 'unregistered' | 'incomplete' | 'failed'; sends?: SendsVerdict }
   | { kind: 'ok'; at: string }
-  | { kind: 'none'; since: string }
+  | { kind: 'none'; since: string; badAddresses?: number }
   /** A server that does not answer the sends: what the webhooks say is all there is. */
   | { kind: 'reports' }
   | { kind: 'smtp' }

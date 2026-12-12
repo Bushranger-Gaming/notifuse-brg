@@ -353,6 +353,7 @@ describe('EmailSendingTable — health and slowdowns', () => {
         int_send_1: {
           last_sent_at: null,
           errors_last_hour: null,
+          recipient_errors_last_hour: null,
           last_error: null,
           last_error_class: null,
           last_error_at: null,
@@ -377,6 +378,15 @@ describe('EmailSendingTable — health and slowdowns', () => {
 
     expect(await screen.findByText('No sends since 1 Dec 14:00')).toBeInTheDocument()
     expect(screen.queryByText('OK')).not.toBeInTheDocument()
+  })
+
+  it('keeps bad addresses out of the errors', async () => {
+    answer({ errors_last_hour: 0, recipient_errors_last_hour: 1 })
+    renderTable()
+
+    expect(await screen.findByText('No sends since 1 Dec 14:00')).toBeInTheDocument()
+    expect(screen.getByText('1 bad address in 1 h')).toBeInTheDocument()
+    expect(screen.getByTestId('email-sending-summary')).not.toHaveTextContent('with an error')
   })
 
   it('says in red that emails are refused, counts the row, and gives the words of the provider', async () => {

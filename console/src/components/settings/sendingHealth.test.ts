@@ -6,6 +6,7 @@ const SINCE = '2026-12-12T04:00:00Z'
 const entry = (over: Partial<IntegrationHealthEntry> = {}): IntegrationHealthEntry => ({
   last_sent_at: null,
   errors_last_hour: null,
+  recipient_errors_last_hour: null,
   last_error: null,
   last_error_class: null,
   last_error_at: null,
@@ -47,6 +48,17 @@ describe('sendsVerdict', () => {
     expect(sendsVerdict(SINCE, entry({ errors_last_hour: 0, last_error_at: LATER }))).toEqual({
       kind: 'last_failed',
       at: LATER
+    })
+  })
+
+  it('does not blame the provider for bad addresses', () => {
+    expect(
+      sendsVerdict(SINCE, entry({ last_sent_at: SENT, errors_last_hour: 0, recipient_errors_last_hour: 4 }))
+    ).toEqual({ kind: 'ok', at: SENT })
+    expect(sendsVerdict(SINCE, entry({ errors_last_hour: 0, recipient_errors_last_hour: 4 }))).toEqual({
+      kind: 'none',
+      since: SINCE,
+      badAddresses: 4
     })
   })
 

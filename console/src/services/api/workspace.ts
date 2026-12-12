@@ -396,7 +396,10 @@ export interface Integration {
 export interface IntegrationHealthEntry {
   /** Every field but `waiting` is null until something reached the provider. */
   last_sent_at: string | null
+  /** The sends the provider itself failed or refused; a bad address is counted apart. */
   errors_last_hour: number | null
+  /** The sends refused for the address they went to: the list's fault, not the provider's. */
+  recipient_errors_last_hour: number | null
   /** The provider's words, with every email address taken out by the server. */
   last_error: string | null
   last_error_class: string | null

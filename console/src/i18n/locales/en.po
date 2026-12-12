@@ -813,6 +813,14 @@ msgstr "None since {started}"
 msgid "Webhooks could not be read"
 msgstr "Webhooks could not be read"
 
+#: src/components/settings/SendingHealth.tsx:106
+msgid "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
+msgstr "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
+
+#: src/components/settings/SendingHealth.tsx:140
+msgid "Bad addresses in the last hour"
+msgstr "Bad addresses in the last hour"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

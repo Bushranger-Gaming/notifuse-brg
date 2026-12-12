@@ -99,7 +99,13 @@ export function HealthCell({
     }
     case 'none': {
       const since = moment(row.since, timezone)
-      return <span className={`whitespace-nowrap ${MUTED}`}>{t`No sends since ${since}`}</span>
+      const bad = row.badAddresses ?? 0
+      return (
+        <TwoLines
+          first={<span className={MUTED}>{t`No sends since ${since}`}</span>}
+          second={bad > 0 ? plural(bad, { one: '# bad address in 1 h', other: '# bad addresses in 1 h' }) : undefined}
+        />
+      )
     }
     case 'reports':
       return <OkDot>{t`Reports bounces`}</OkDot>
@@ -129,6 +135,12 @@ export function SendingFacts({
     [
       t`Errors in the last hour`,
       entry.errors_last_hour === null ? t`None since ${started}` : entry.errors_last_hour.toLocaleString()
+    ],
+    [
+      t`Bad addresses in the last hour`,
+      entry.recipient_errors_last_hour === null
+        ? t`None since ${started}`
+        : entry.recipient_errors_last_hour.toLocaleString()
     ],
     [t`Emails waiting`, entry.waiting.toLocaleString()]
   ]
