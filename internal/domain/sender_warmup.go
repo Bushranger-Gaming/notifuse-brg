@@ -589,7 +589,7 @@ const (
 	SenderLogKindStop      = "stop"
 	SenderLogKindResume    = "resume"
 	// SenderLogKindFeedbackSource is the engine's own choice of a feedback source for a
-	// warming domain that had none, the audit row of that write.
+	// warming domain that had none.
 	SenderLogKindFeedbackSource = "feedback_source"
 )
 
@@ -813,7 +813,7 @@ type SenderWarmupRepository interface {
 	// message_history.
 	DetectFeedbackSource(ctx context.Context, workspaceID, domain string, since, until time.Time) (string, error)
 	// SetFeedbackSource stores the source the engine chose for a warming domain that has none,
-	// audited as the engine's write, only where none is set. It reports whether it wrote.
+	// as the engine's write, only where none is set. It reports whether it wrote.
 	SetFeedbackSource(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, source string, now time.Time) (bool, error)
 	// Judged reports whether the domain's judgement of the day has been made.
 	Judged(ctx context.Context, workspaceID, domain string, day time.Time) (bool, error)

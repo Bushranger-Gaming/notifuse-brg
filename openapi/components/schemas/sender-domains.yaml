@@ -405,7 +405,7 @@ UpdateSenderDomainRequest:
       type: string
       minLength: 10
       maxLength: 500
-      description: "Why the stop is switched off: required (at least 10 characters after trimming) when the request makes the stop stop applying to a domain it applied to; taken if given when it is switched on. Kept in the audit row's metadata and on the record with who and when (`bounce_stop_reason`, `bounce_stop_changed_by`, `bounce_stop_changed_at`, returned by `senderDomains.list`). Goes with `bounce_stop_enabled`."
+      description: "Why the stop is switched off: required (at least 10 characters after trimming) when the request makes the stop stop applying to a domain it applied to; taken if given when it is switched on. Kept on the record with who and when (`bounce_stop_reason`, `bounce_stop_changed_by`, `bounce_stop_changed_at`, returned by `senderDomains.list`). Goes with `bounce_stop_enabled`."
     bounce_stop_threshold_pct:
       type: number
       minimum: 1

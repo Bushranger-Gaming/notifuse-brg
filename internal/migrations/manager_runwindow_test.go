@@ -30,21 +30,18 @@ func (f fakeWorkspaceConnector) connectToWorkspace(ctx context.Context, cfg *con
 	return f.db, f.err
 }
 
-// windowTarget is the migration the window tests drive: v55, this branch's own, whose workspace
-// statements they know. The database sits one version behind it, so the window
-// (currentDBVersion, codeVersion] selects exactly v55 — whatever else is registered below it.
-const windowTarget = 55.0
-
 func managerOneVersionBehind(t *testing.T) (*Manager, sqlmock.Sqlmock, *sql.DB, float64) {
 	t.Helper()
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
+	codeVersion, err := GetCurrentCodeVersion()
+	require.NoError(t, err)
 	expectMigrationLockGranted(mock)
 	mock.ExpectQuery("SELECT value FROM settings WHERE key = 'db_version'").
-		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(fmt.Sprintf("%.0f", windowTarget-1)))
-	return NewManager(logger.NewLoggerWithLevel("disabled")), mock, db, windowTarget
+		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(fmt.Sprintf("%.0f", codeVersion-1)))
+	return NewManager(logger.NewLoggerWithLevel("disabled")), mock, db, codeVersion
 }
 
 func TestManager_RunMigrations_WindowFailures(t *testing.T) {

@@ -416,7 +416,7 @@ type UpdateSenderDomainRequest struct {
 	BounceStopThresholdPct *float64     `json:"bounce_stop_threshold_pct,omitempty"`
 	// BounceStopReason says why the stop is switched off for a domain it applied to: required
 	// then (at least MinBounceStopReason characters after trimming, at most
-	// MaxSenderDomainReason), kept in the audit row and on the record with who and when;
+	// MaxSenderDomainReason), kept on the record with who and when;
 	// switching it on takes one if given. It goes with bounce_stop_enabled.
 	BounceStopReason *string `json:"bounce_stop_reason,omitempty"`
 	// BounceStopScopeAll is the workspace's bounce_stop_scope as "all", set by the service

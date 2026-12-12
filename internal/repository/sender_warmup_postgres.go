@@ -195,7 +195,7 @@ func (r *SenderWarmupRepository) DetectFeedbackSource(ctx context.Context, works
 }
 
 // SetFeedbackSource stores the source the engine chose for a warming domain that has none,
-// audited as the engine's write: updated_by names the engine, and the log keeps a row of kind
+// as the engine's write: updated_by names the engine, and the log keeps a row of kind
 // feedback_source with what was chosen and why. It changes the record only where no source is
 // set yet, so a person's choice made in between is never overwritten, and it reports whether
 // this call wrote it.

@@ -186,7 +186,7 @@ const SenderFeedbackLookback = 14 * 24 * time.Hour
 
 // chooseFeedbackSources gives every warming domain that has no feedback source the one its own
 // events of the last 14 days arrived in (unione_events, then provider_events), stored as the
-// engine's write and audited. When none is found the domain keeps none: its days are held, and
+// engine's write. When none is found the domain keeps none: its days are held, and
 // senderDomains.list says so (feedback_missing). It never falls back to message_history: our own
 // failures do not show a provider's deferrals. A failure only logs: the next pass looks again.
 func (e *SenderWarmupEngine) chooseFeedbackSources(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time) {
@@ -316,10 +316,6 @@ func startedBefore(record *domain.SenderDomain, day sendingDay) bool {
 	return day.schedule.DayStart(*record.WarmupStartDate).Before(day.start)
 }
 
-// judgeDay judges, once for the sending day, every domain whose warm-up is on, on the day
-// before. The day's use is read two ways: what was sent against the day's limit, and whether
-// the sliding 24-hour window ever reached the limit — the cap slides (v52), so an evening
-// that filled it can leave the next day far under the day's limit while it was really held.
 // judgeDay judges, once for the sending day, every domain whose warm-up is on, on the day
 // before. The day's use is read two ways: what was sent against the day's limit, and whether
 // the sliding 24-hour window ever reached the limit — the cap slides (v52), so an evening
