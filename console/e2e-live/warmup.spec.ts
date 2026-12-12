@@ -93,6 +93,7 @@ test('switches the daily stop off with a reason, shows it, and switches it on ag
   const turnOff = page.getByRole('button', { name: 'Turn it off' })
   await expect(turnOff).toBeDisabled()
   await page.getByLabel('Reason (required)').fill('running a one-off test')
+  await page.waitForTimeout(500)
   await page.screenshot({ path: 'test-results/live/stop-off-dialog-1440.png' })
   await turnOff.click()
   await save(page)
