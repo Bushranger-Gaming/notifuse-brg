@@ -1289,6 +1289,115 @@ async function main() {
       }
     }
 
+    // ===========================================================================================
+    // An import never loosens what protects a player (the server's rule, PR 75): a contact stored with Self-excluded true,
+    // Marketing allowed false and Account disabled true is imported again with "Update them", through the page, from a file
+    // that says false / true / false (the CRM's own column names), from a file without the three columns with the box ticked,
+    // and as an import without checks. The page does not leave these people out (the file does not say they must not be
+    // emailed), so the server's rule is what holds. The contact is read back: all three values unchanged; a contact with
+    // empty values gets them filled. Made-up yahoo.com addresses, added without a checker.
+    // ===========================================================================================
+    if (!ONLY || ONLY === 'archive') {
+      const WANT = ['true', 'false', 'true']
+      const FILLED = ['false', 'true', 'false']
+      const three = (c) => [c?.custom_string_3, c?.custom_string_4, c?.custom_string_5]
+      const get = async (email) => (await raw('GET', `/api/contacts.getByEmail?workspace_id=${WS}&email=${encodeURIComponent(email)}`)).json.contact
+      const put = (email, extra) => api('POST', '/api/contacts.upsert', { workspace_id: WS, contact: { email, first_name: 'Prot', ...extra } })
+      const jobDone = async (id) => {
+        let found
+        for (let i = 0; i < 144; i++) {
+          found = (await api('GET', `/api/emailValidation.job?workspace_id=${WS}&job_id=${id}`)).job
+          if (['finished', 'failed', 'cancelled'].includes(found.state)) break
+          await sleep(5000)
+        }
+        return found
+      }
+      const strictOne = (email) => put(email, { custom_string_3: 'true', custom_string_4: 'false', custom_string_5: 'true' })
+      const stamp2 = Date.now().toString(36)
+      const addr2 = (n) => `qa+prot${stamp2}${n}@yahoo.com`
+      const { context, page } = await newPage(browser, 1440)
+      const answers = []
+      page.on('response', async (res) => {
+        if (!res.url().includes('/api/contacts.import') || res.request().method() !== 'POST') return
+        if (String(res.request().postData() || '').includes('"dry_run":true')) return
+        try {
+          answers.push(await res.json())
+        } catch {
+          /* no answer */
+        }
+      })
+      const upload = async (lines, name) => {
+        await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+        await page.setInputFiles('input[type=file]', csv(lines, name))
+        await page.waitForSelector('[data-testid=this-import]', { timeout: 30000 })
+      }
+      const coldUpdate = async () => {
+        await page.getByTestId('existing-update').locator('input[type=radio]').click()
+        await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled, null, { timeout: 30000 })
+        await page.getByTestId('start-import').click()
+        const dialog = page.locator('.ant-modal-confirm')
+        if (await dialog.waitFor({ timeout: 4000 }).then(() => true, () => false)) await dialog.getByRole('button', { name: 'Start import' }).click()
+        await page.waitForURL(/\/contacts\/import\/jobs\//, { timeout: 60000 })
+        return jobDone(page.url().split('/jobs/')[1])
+      }
+
+      // 1. A file with the CRM's own column names, false / true / false: the page leaves nobody out, the server keeps the stricter values.
+      {
+        const strict = addr2('a1')
+        const empty = addr2('a2')
+        await strictOne(strict)
+        await put(empty, {})
+        check('a contact is stored with Self-excluded true, Marketing allowed false and Account disabled true', three(await get(strict)).join() === WANT.join(), three(await get(strict)).join())
+        await upload(['Email,First Name,Self-excluded,Marketing allowed,Account disabled', `${strict},Ava,false,true,false`, `${empty},Noah,false,true,false`], 'protected-columns.csv')
+        check('the page leaves nobody out for a file that says false / true / false', (await page.getByTestId('left-out').count()) === 0)
+        const job = await coldUpdate()
+        check('the cold import with "Update them" finishes', job?.state === 'finished' && job.counts.inserted === 2, JSON.stringify(job?.counts))
+        const kept = await get(strict)
+        check('the contact with the stricter values keeps all three unchanged (true / false / true)', three(kept).join() === WANT.join() && kept.first_name === 'Ava', JSON.stringify(three(kept)))
+        check('the job says one person kept a stricter protection', job?.kept_stricter === 1, String(job?.kept_stricter))
+        check('the contact with empty values gets them filled (false / true / false)', three(await get(empty)).join() === FILLED.join(), three(await get(empty)).join())
+        await shot(page, '90-import-never-loosens', 1440, { settle: 500 })
+      }
+
+      // 2. A file without the three columns, the box ticked: it sets false / true / false for everybody, and the stricter values stay.
+      {
+        const strict = addr2('b1')
+        const empty = addr2('b2')
+        await strictOne(strict)
+        await put(empty, {})
+        await upload(['Email,First Name', `${strict},Ava`, `${empty},Noah`], 'protected-box.csv')
+        const box = page.getByTestId('fixed-values')
+        check('the box is offered, ticked, for a file without the three columns', (await box.count()) === 1 && (await box.getByRole('checkbox').isChecked()))
+        const job = await coldUpdate()
+        check('the cold import with the box and "Update them" finishes', job?.state === 'finished' && job.counts.inserted === 2, JSON.stringify(job?.counts))
+        check('the contact with the stricter values keeps all three unchanged (the box set false / true / false)', three(await get(strict)).join() === WANT.join(), three(await get(strict)).join())
+        check('the job says one person kept a stricter protection', job?.kept_stricter === 1, String(job?.kept_stricter))
+        check('the contact with empty values gets the three values of the box', three(await get(empty)).join() === FILLED.join(), three(await get(empty)).join())
+      }
+
+      // 3. The same file as an import without checks (the drawer): the call's answer says who kept a stricter value.
+      {
+        const strict = addr2('c1')
+        const empty = addr2('c2')
+        await strictOne(strict)
+        await put(empty, {})
+        answers.length = 0
+        await upload(['Email,First Name,Self-excluded,Marketing allowed,Account disabled', `${strict},Ava,false,true,false`, `${empty},Noah,false,true,false`], 'protected-warm.csv')
+        await page.getByTestId('mode-warm').click()
+        await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled)
+        await page.getByTestId('start-import').click()
+        const dialog = page.locator('.ant-modal-confirm')
+        await dialog.waitFor({ timeout: 20000 })
+        await dialog.getByRole('button', { name: 'Start import' }).click()
+        await page.waitForSelector('.ant-drawer-open', { timeout: 20000 })
+        await page.waitForSelector('text=Upload Complete', { timeout: 60000 })
+        check('the import without checks keeps all three values of the contact unchanged (true / false / true)', three(await get(strict)).join() === WANT.join(), three(await get(strict)).join())
+        check('the import without checks fills the contact with empty values (false / true / false)', three(await get(empty)).join() === FILLED.join(), three(await get(empty)).join())
+        check('the answer of the import says one person kept a stricter protection', answers.reduce((sum, a) => sum + (a.kept_stricter ?? 0), 0) === 1, JSON.stringify(answers.map((a) => a.kept_stricter)))
+      }
+      await context.close()
+    }
+
     check('no API route the console calls is missing on the server', api404.length === 0, api404.join(' '))
   } finally {
     await browser.close()
