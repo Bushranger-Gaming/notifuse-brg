@@ -21155,3 +21155,152 @@ msgstr "L'adresse déjà dans une importation ({alreadyText}) est exclue."
 #: src/components/import_validation/DuplicateNotices.tsx:43
 msgid "The address is already in an import"
 msgstr "L'adresse est déjà dans une importation"
+
+#: src/components/import_validation/job/SlowProviders.tsx:31
+msgid "{minutes, plural, one {{name} is asked slowly: 1 check every minute.} other {{name} is asked slowly: 1 check every # minutes.}}"
+msgstr "{minutes, plural, one {{name} est interrogé lentement : 1 vérification par minute.} other {{name} est interrogé lentement : 1 vérification toutes les # minutes.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:35
+msgid "{name} is asked slowly: 1 check every {seconds} seconds."
+msgstr "{name} est interrogé lentement : 1 vérification toutes les {seconds} secondes."
+
+#: src/components/integrations/ProviderChoices.tsx:57
+msgid "{people, plural, one {# person is waiting for their check.} other {# people are waiting for their check.}}"
+msgstr "{people, plural, one {# personne attend sa vérification.} other {# personnes attendent leur vérification.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:70
+msgid "{people, plural, one {# person is waiting. Choose Check and they are checked in the order of the file.} other {# people are waiting. Choose Check and they are checked in the order of the file.}}"
+msgstr "{people, plural, one {# personne attend. Choisissez Vérifier et elle sera vérifiée dans l'ordre du fichier.} other {# personnes attendent. Choisissez Vérifier et elles seront vérifiées dans l'ordre du fichier.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:138
+msgid "{people, plural, one {# person is waiting.} other {# people are waiting.}}"
+msgstr "{people, plural, one {# personne attend.} other {# personnes attendent.}}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:70
+msgid "{people, plural, one {# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so an email to this person can bounce.} other {# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.}}"
+msgstr "{people, plural, one {# personne en attente est ajoutée sans vérification, environ cinq minutes après la désactivation. Les personnes d'un import en pause sont ajoutées dès que vous le reprenez. Personne n'est vérifié par la suite : un e-mail envoyé à cette personne peut donc rebondir.} other {# personnes en attente sont ajoutées sans vérification, environ cinq minutes après la désactivation. Les personnes d'un import en pause sont ajoutées dès que vous le reprenez. Personne n'est vérifié par la suite : des e-mails envoyés à certaines d'entre elles peuvent donc rebondir.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:151
+msgid "{people, plural, one {Switching {name} off adds # waiting person without a check} other {Switching {name} off adds # waiting people without a check}}"
+msgstr "{people, plural, one {Désactiver {name} ajoute # personne en attente sans vérification} other {Désactiver {name} ajoute # personnes en attente sans vérification}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:192
+msgid "{rowsAhead, plural, one {# person of an earlier import is still waiting. People at the same provider are checked in that order.} other {# people of earlier imports are still waiting. People at the same provider are checked in that order.}}"
+msgstr "{rowsAhead, plural, one {# personne d'un import précédent attend encore. Les personnes du même fournisseur sont vérifiées dans cet ordre.} other {# personnes d'imports précédents attendent encore. Les personnes du même fournisseur sont vérifiées dans cet ordre.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:36
+msgid "{waiting, plural, one {# person is waiting for it.} other {# people are waiting for it.}}"
+msgstr "{waiting, plural, one {# personne l'attend.} other {# personnes l'attendent.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:141
+msgid "A workspace owner can start them again on the page of the import."
+msgstr "Un propriétaire de l'espace de travail peut les relancer sur la page de l'import."
+
+#: src/components/integrations/ProviderChoices.tsx:54
+msgid "Addresses are checked before anyone is added."
+msgstr "Les adresses sont vérifiées avant que quelqu'un ne soit ajouté."
+
+#: src/components/integrations/ProviderChoices.tsx:46
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Check"
+msgstr "Vérifier"
+
+#: src/components/integrations/ProviderChoices.tsx:179
+msgid "Choose Pause if you only want to stop asking {name}. Then everybody waits."
+msgstr "Choisissez Pause si vous voulez seulement arrêter d'interroger {name}. Tout le monde attend alors."
+
+#: src/components/integrations/ProviderChoices.tsx:171
+#: src/components/integrations/ProviderOffQuestion.tsx:67
+msgid "Counting the waiting people…"
+msgstr "Comptage des personnes en attente…"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:75
+msgid "If you only want to stop asking {name}, pause it. Then everybody waits and nobody is added."
+msgstr "Si vous voulez seulement arrêter d'interroger {name}, mettez-le en pause. Tout le monde attend alors et personne n'est ajouté."
+
+#: src/components/integrations/ProviderChoices.tsx:67
+msgid "Nobody is checked and nobody is added."
+msgstr "Personne n'est vérifié et personne n'est ajouté."
+
+#: src/components/integrations/ProviderChoices.tsx:65
+msgid "Nobody is checked and nobody is added. They wait until you choose Off."
+msgstr "Personne n'est vérifié et personne n'est ajouté. Elles attendent que vous choisissiez Désactivé."
+
+#: src/components/integrations/ProviderChoices.tsx:48
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Off"
+msgstr "Désactivé"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:210
+#: src/components/integrations/ProviderChoices.tsx:204
+msgid "Only workspace owners can change this."
+msgstr "Seuls les propriétaires de l'espace de travail peuvent modifier ceci."
+
+#: src/components/integrations/ProviderChoices.tsx:43
+msgid "Outlook, Hotmail, Live, MSN and other domains with Microsoft mail"
+msgstr "Outlook, Hotmail, Live, MSN et d'autres domaines avec messagerie Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:165
+#: src/components/integrations/ProviderOffQuestion.tsx:53
+msgid "Pause instead"
+msgstr "Mettre en pause à la place"
+
+#: src/components/integrations/ProviderChoices.tsx:78
+msgid "People are added without a check, and are not checked later."
+msgstr "Les personnes sont ajoutées sans vérification et ne sont pas vérifiées par la suite."
+
+#: src/components/integrations/ProviderChoices.tsx:201
+msgid "Providers"
+msgstr "Fournisseurs"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:79
+msgid "Set back to Check within five minutes, and the people still waiting are checked after all."
+msgstr "Repassez sur Vérifier dans les cinq minutes, et les personnes encore en attente seront finalement vérifiées."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:78
+msgid "Set back to Pause within five minutes, and the people still waiting are not added."
+msgstr "Repassez sur Pause dans les cinq minutes, et les personnes encore en attente ne seront pas ajoutées."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:50
+msgid "Switch {names} off"
+msgstr "Désactiver {names}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:40
+msgid "Switch {names} off?"
+msgstr "Désactiver {names} ?"
+
+#: src/components/integrations/ProviderChoices.tsx:150
+msgid "Switching {name} off adds the waiting people without a check"
+msgstr "Désactiver {name} ajoute les personnes en attente sans vérification"
+
+#: src/components/integrations/ProviderChoices.tsx:176
+msgid "They are added about five minutes after you save, and are not checked later. People in a paused upload are added once you resume it."
+msgstr "Elles sont ajoutées environ cinq minutes après l'enregistrement et ne sont pas vérifiées par la suite. Les personnes d'un import en pause sont ajoutées dès que vous le reprenez."
+
+#: src/components/integrations/ProviderChoices.tsx:135
+msgid "They stopped themselves on {since} ({timezone}), because too many checks got no answer."
+msgstr "Elles se sont arrêtées d'elles-mêmes le {since} ({timezone}), car trop de vérifications sont restées sans réponse."
+
+#: src/components/integrations/ProviderChoices.tsx:136
+msgid "They stopped themselves, because too many checks got no answer."
+msgstr "Elles se sont arrêtées d'elles-mêmes, car trop de vérifications sont restées sans réponse."
+
+#: src/components/integrations/ProviderChoices.tsx:173
+msgid "We couldn't read how many people are waiting, so we can't show the number."
+msgstr "Nous n'avons pas pu lire combien de personnes attendent, nous ne pouvons donc pas afficher le nombre."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:69
+msgid "We couldn't read how many people are waiting. All of them are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce."
+msgstr "Nous n'avons pas pu lire combien de personnes attendent. Toutes sont ajoutées sans vérification, environ cinq minutes après la désactivation. Les personnes d'un import en pause sont ajoutées dès que vous le reprenez. Personne n'est vérifié par la suite : des e-mails envoyés à certaines d'entre elles peuvent donc rebondir."
+
+#: src/components/integrations/ProviderChoices.tsx:203
+msgid "What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked."
+msgstr "Ce qui arrive aux adresses Microsoft et Yahoo dans un import. Les autres fournisseurs sont toujours vérifiés."
+
+#: src/components/integrations/ProviderChoices.tsx:80
+msgid "Yahoo says yes to every address, so a check tells us nothing."
+msgstr "Yahoo répond oui à toutes les adresses, donc une vérification ne nous apprend rien."
+
+#: src/components/integrations/ProviderChoices.tsx:42
+msgid "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
+msgstr "Yahoo, Ymail, Rocketmail et d'autres domaines avec messagerie Yahoo"
