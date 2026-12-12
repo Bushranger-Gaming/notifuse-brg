@@ -1,6 +1,7 @@
 // QA of Contacts > Import and validation (PR 1) against a REAL Notifuse server, never a mock.
 //
 //   QA_BASE=http://host:18062 QA_MAIL=http://host:18063 QA_OUT=/tmp/qa-out node qa/import-validation.qa.mjs
+//   (add QA_ONLY=flows to run only the flows and confirmation part)
 //
 // What it needs: a server of this branch's tree (the console is served by it at /console/), with a
 // workspace (QA_WORKSPACE, default qademo) and its mailbox (Mailpit) for the sign-in code. It signs
@@ -27,6 +28,8 @@ const OUT = process.env.QA_OUT || 'qa-out'
 const EMIT = process.env.QA_EMIT === '1'
 const WIDTHS = (process.env.QA_WIDTHS || '1440,1728,390').split(',').map(Number)
 const HEIGHT = 900
+// QA_ONLY=flows runs only the flows and confirmation part (the start page's last word before an import).
+const ONLY = process.env.QA_ONLY || ''
 if (!BASE || !MAIL) throw new Error('QA_BASE and QA_MAIL are required')
 fs.mkdirSync(OUT, { recursive: true })
 
@@ -235,7 +238,7 @@ async function main() {
   const browser = await chromium.launch()
   const api404 = []
   try {
-    for (const width of WIDTHS) {
+    if (!ONLY) for (const width of WIDTHS) {
       const { context, page } = await newPage(browser, width)
       const requests = []
       page.on('request', (r) => requests.push({ url: r.url(), at: Date.now() }))
@@ -306,6 +309,7 @@ async function main() {
       if (pageErrors.length) console.log(`page errors at ${width}: ${pageErrors.join(' / ')}`)
     }
 
+    if (!ONLY) {
     // ===========================================================================================
     // Jobs through the real API, then the history in each state the real server shows.
     // ===========================================================================================
@@ -414,6 +418,7 @@ async function main() {
       }
       await context.close()
     }
+    }
 
     // ===========================================================================================
     // The start page, in each state the real server leaves it in.
@@ -422,7 +427,7 @@ async function main() {
       'email,first_name,last_name,country,source',
       ...addr('cold', 5).map((e, i) => `${e},${['Ava', 'Noah', 'Mia', 'Leo', 'Ivy'][i]},${['Reed', 'Cole', 'Lane', 'Park', 'Shaw'][i]},AU,dec-cold`)
     ]
-    for (const [mode, label] of [
+    if (!ONLY) for (const [mode, label] of [
       ['none', 'not-set-up'],
       ['off', 'validator-off'],
       ['unreachable', 'validator-unreachable']
@@ -477,6 +482,7 @@ async function main() {
     }
 
     // The flows an import starts, from real automations: live, paused, draft and a segment flow.
+    await setValidator('unreachable')
     await ensureSegment('qaaus', 'QA Australians')
     await ensureFlow('Cold campaign', { event_kind: 'list.subscribed', list_id: 'qacold' }, 'live')
     await ensureFlow('Cross-sell', { event_kind: 'list.subscribed', list_id: 'qacross' }, 'paused')
@@ -518,7 +524,7 @@ async function main() {
       }
       await context.close()
     }
-    {
+    if (!ONLY) {
       const { context, page } = await newPage(browser, WIDTHS[0])
       await open(page, areaUrl(), '[data-testid=imports-table]')
       const lists = await page.getByTestId('imports-table').innerText()
@@ -526,6 +532,81 @@ async function main() {
       await context.close()
     }
 
+    // The last word: the flows are read again when Start is pressed. A flow switched on after the page
+    // was loaded (here through the API, as another person in another tab would) is named in the
+    // confirmation; one switched off since is not. Two clicks at once open one confirmation.
+    {
+      const width = WIDTHS[0]
+      const flowId = async (name) => ((await api('GET', `/api/automations.list?workspace_id=${WS}`)).automations || []).find((a) => a.name === name)?.id
+      await ensureFlow('Stale check', { event_kind: 'list.subscribed', list_id: 'qaplayers' }, 'paused')
+      const id = await flowId('Stale check')
+      const setFlow = (action) => api('POST', `/api/automations.${action}`, { workspace_id: WS, automation_id: id })
+      const status = async () => ((await api('GET', `/api/automations.list?workspace_id=${WS}`)).automations || []).find((a) => a.id === id)?.status
+      if ((await status()) !== 'paused') await setFlow('pause')
+
+      const { context, page } = await newPage(browser, width)
+      const reads = []
+      page.on('request', (r) => {
+        if (r.url().includes('/api/automations.list')) reads.push(r.url())
+      })
+      const staged = []
+      page.on('request', (r) => {
+        if (r.url().includes('/api/contacts.import') && !String(r.postData() || '').includes('"dry_run":true')) staged.push(r.url())
+      })
+      await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', csv(['email', ...addr('stale', 3)], 'stale-check.csv'))
+      await page.waitForSelector('[data-testid=file-chosen]')
+      await chooseLists(page, 'Kanga players')
+      await page.waitForSelector('[data-testid=flows-paused]', { timeout: 20000 })
+      check(`[${width}] the page shows the flow as paused before anyone switches it on`, (await page.getByTestId('flows-paused').innerText()).includes('Stale check is paused'), await page.getByTestId('flows-preview').innerText().then((x) => x.replace(/\s+/g, ' ').slice(0, 120)))
+      await page.getByTestId('mode-warm').click()
+      await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled)
+      check(`[${width}] nothing is shown as live from the players list yet`, (await page.getByTestId('flows-live').count()) === 0)
+
+      // Somebody else switches the flow on; this page still shows it paused.
+      await setFlow('activate')
+      check(`[${width}] the server now says the flow is live`, (await status()) === 'live', String(await status()))
+      check(`[${width}] the page still shows the old answer (paused)`, (await page.getByTestId('flows-paused').count()) === 1)
+      const readsBefore = reads.length
+      await page.getByTestId('start-import').click()
+      await page.waitForSelector('.ant-modal-confirm', { timeout: 20000 })
+      const dialog = await page.locator('.ant-modal-confirm').innerText()
+      check(`[${width}] Start read the flows again (one more read)`, reads.length === readsBefore + 1, `${reads.length - readsBefore} reads`)
+      check(`[${width}] the confirmation names the flow that went live after the page loaded`, dialog.includes('Stale check') && dialog.includes('People will get emails because of it.'), dialog.replace(/\s+/g, ' ').slice(0, 200))
+      check(`[${width}] nothing was started before the confirmation was answered`, (await page.locator('.ant-drawer-open').count()) === 0 && staged.length === 0)
+      await shot(page, '62-new-import-confirm-stale-flow', width)
+      await page.locator('.ant-modal-confirm').getByRole('button', { name: 'Cancel' }).click()
+      await page.waitForSelector('.ant-modal-confirm', { state: 'detached', timeout: 10000 })
+
+      // Cancelled: Start works again, and the flow is switched off meanwhile, so the new answer drops it.
+      await setFlow('pause')
+      await page.getByTestId('start-import').click()
+      await page.waitForSelector('.ant-modal-confirm', { timeout: 20000 })
+      const again = await page.locator('.ant-modal-confirm').innerText()
+      check(`[${width}] a flow switched off since the page loaded is not named any more`, !again.includes('Stale check'), again.replace(/\s+/g, ' ').slice(0, 200))
+      await page.locator('.ant-modal-confirm').getByRole('button', { name: 'Cancel' }).click()
+      await page.waitForSelector('.ant-modal-confirm', { state: 'detached', timeout: 10000 })
+
+      // Two clicks in the same tick: one confirmation, nothing started twice.
+      await setFlow('activate')
+      await page.evaluate(() => {
+        const button = document.querySelector('[data-testid=start-import]')
+        button.click()
+        button.click()
+      })
+      await page.waitForSelector('.ant-modal-confirm', { timeout: 20000 })
+      await sleep(1500)
+      check(`[${width}] two clicks at once open one confirmation`, (await page.locator('.ant-modal-confirm').count()) === 1, `${await page.locator('.ant-modal-confirm').count()} dialogs`)
+      await page.locator('.ant-modal-confirm').getByRole('button', { name: 'Cancel' }).click()
+      await page.waitForSelector('.ant-modal-confirm', { state: 'detached', timeout: 10000 })
+      check(`[${width}] no import was started by any of these presses`, staged.length === 0 && (await page.locator('.ant-drawer-open').count()) === 0)
+      await setFlow('pause')
+      check(`[${width}] the test flow is left paused`, (await status()) === 'paused', String(await status()))
+      await context.close()
+    }
+
+
+    if (!ONLY) {
     // Duplicate states, from the real dry run: a job already holds these addresses.
     await setValidator('unreachable')
     const DUP = addr('dup', 6)
@@ -600,6 +681,7 @@ async function main() {
         drawerText.replace(/\s+/g, ' ').slice(0, 140)
       )
       await context.close()
+    }
     }
 
     check('no API route the console calls is missing on the server', api404.length === 0, api404.join(' '))
