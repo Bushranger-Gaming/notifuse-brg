@@ -76,6 +76,26 @@ msgstr "(vacío)"
 msgid "(original: {0})"
 msgstr "(original: {0})"
 
+#. placeholder {0}: figures.total
+#: src/components/import_validation/CheckView.tsx:382
+msgid "{0, plural, one {# address checked} other {# addresses checked}}"
+msgstr "{0, plural, one {# dirección comprobada} other {# direcciones comprobadas}}"
+
+#. placeholder {0}: split.already_in_job
+#: src/components/import_validation/NewCheck.tsx:388
+msgid "{0, plural, one {# address is already being checked and is left out.} other {# addresses are already being checked and are left out.}}"
+msgstr "{0, plural, one {# dirección ya se está comprobando y se deja fuera.} other {# direcciones ya se están comprobando y se dejan fuera.}}"
+
+#. placeholder {0}: split.duplicates_in_file
+#: src/components/import_validation/NewCheck.tsx:380
+msgid "{0, plural, one {# address is repeated in your list and is checked once.} other {# addresses are repeated in your list and are checked once.}}"
+msgstr "{0, plural, one {# dirección está repetida en su lista y se comprueba una sola vez.} other {# direcciones están repetidas en su lista y se comprueban una sola vez.}}"
+
+#. placeholder {0}: jobs.length
+#: src/components/import_validation/EarlierChecks.tsx:279
+msgid "{0, plural, one {# check} other {# checks}}"
+msgstr "{0, plural, one {# comprobación} other {# comprobaciones}}"
+
 #. placeholder {0}: progress.total
 #: src/components/contacts/BulkActionProgressModal.tsx:79
 msgid "{0, plural, one {# contact} other {# contacts}}"
@@ -85,6 +105,11 @@ msgstr "{0, plural, one {# contacto} other {# contactos}}"
 #: src/components/import_validation/ImportsTab.tsx:472
 msgid "{0, plural, one {# import} other {# imports}}"
 msgstr "{0, plural, one {# importación} other {# importaciones}}"
+
+#. placeholder {0}: split.unusable
+#: src/components/import_validation/NewCheck.tsx:396
+msgid "{0, plural, one {# line has no address and is left out.} other {# lines have no address and are left out.}}"
+msgstr "{0, plural, one {# línea no tiene dirección y se deja fuera.} other {# líneas no tienen dirección y se dejan fuera.}}"
 
 #. placeholder {0}: split.unusable
 #: src/components/import_validation/BeforeYouStart.tsx:179
@@ -332,6 +357,10 @@ msgstr "{0}-{1} de {total} automatizaciones"
 msgid "{0}-{1} of {total} broadcasts"
 msgstr "{0}-{1} de {total} envíos masivos"
 
+#: src/components/import_validation/CheckView.tsx:122
+msgid "{ahead, plural, one {# address of earlier checks and imports is checked first.} other {# addresses of earlier checks and imports are checked first.}}"
+msgstr "{ahead, plural, one {# dirección de comprobaciones e importaciones anteriores se comprueba primero.} other {# direcciones de comprobaciones e importaciones anteriores se comprueban primero.}}"
+
 #: src/components/import_validation/DuplicateNotices.tsx:88
 msgid "{alreadyText} of {totalText} addresses are already in an import"
 msgstr "{alreadyText} de {totalText} direcciones ya están en una importación"
@@ -352,6 +381,10 @@ msgstr "{category} ({0})"
 #: src/pages/ListsPage.tsx:284
 msgid "{category} ({count})"
 msgstr "{category} ({count})"
+
+#: src/components/import_validation/CheckView.tsx:383
+msgid "{checkedText} of {totalText} checked"
+msgstr "{checkedText} de {totalText} comprobadas"
 
 #: src/pages/BroadcastsPage.tsx:1050
 msgid "{clicks} clicks out of {recipients} recipients"
@@ -522,12 +555,18 @@ msgid "{more, plural, one {The list \"{listName}\" can't be deleted while the li
 msgstr "{more, plural, one {La lista \"{listName}\" no se puede eliminar mientras las automatizaciones en vivo \"{first}\", \"{second}\", \"{third}\" y # más la usen. Páusalas primero o modifícalas para que dejen de usar la lista.} other {La lista \"{listName}\" no se puede eliminar mientras las automatizaciones en vivo \"{first}\", \"{second}\", \"{third}\" y # más la usen. Páusalas primero o modifícalas para que dejen de usar la lista.}}"
 
 #: src/components/import_validation/ImportFileStep.tsx:77
+#: src/components/import_validation/NewCheck.tsx:61
 msgid "{name} is an Excel file. Save it as CSV (comma separated) and upload it again."
 msgstr "{name} es un archivo de Excel. Guárdalo como CSV (separado por comas) y súbelo de nuevo."
 
 #: src/components/import_validation/ImportFileStep.tsx:84
+#: src/components/import_validation/NewCheck.tsx:67
 msgid "{name} is not a CSV file. Save the list as CSV (comma separated) and upload it again."
 msgstr "{name} no es un archivo CSV. Guarda la lista como CSV (separado por comas) y súbela de nuevo."
+
+#: src/components/import_validation/NewCheck.tsx:73
+msgid "{name} is over 30 MB. Split the list and check the parts one by one."
+msgstr "{name} supera los 30 MB. Divida la lista y compruebe las partes una por una."
 
 #: src/pages/BroadcastsPage.tsx:1009
 msgid "{opens} opens out of {recipients} recipients"
@@ -557,21 +596,46 @@ msgstr "{propertyCount} propiedades"
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. ¿Quiso decir {suggestion}?"
 
+#: src/components/import_validation/CheckView.tsx:443
+msgid "{rejectedText} of {totalText} rejected"
+msgstr "{rejectedText} de {totalText} rechazadas"
+
 #: src/components/import_validation/ImportFileStep.tsx:108
 msgid "{rowCount, plural, one {# address read} other {# addresses read}}"
 msgstr "{rowCount, plural, one {# dirección leída} other {# direcciones leídas}}"
+
+#: src/components/import_validation/NewCheck.tsx:373
+msgid "{rowCount, plural, one {# address will be checked} other {# addresses will be checked}}"
+msgstr "{rowCount, plural, one {Se comprobará # dirección} other {Se comprobarán # direcciones}}"
 
 #: src/components/import_validation/ImportFileStep.tsx:107
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# fila} other {# filas}}"
 
+#: src/components/import_validation/NewCheck.tsx:431
+msgid "{rowCount, plural, one {Check # address} other {Check # addresses}}"
+msgstr "{rowCount, plural, one {Comprobar # dirección} other {Comprobar # direcciones}}"
+
 #: src/components/import_validation/BeforeYouStart.tsx:171
 msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
 msgstr "{rowsAhead, plural, one {# dirección de una importación anterior se comprueba primero.} other {# direcciones de importaciones anteriores se comprueban primero.}}"
 
+#: src/components/import_validation/EarlierChecks.tsx:285
 #: src/components/import_validation/ImportsTab.tsx:479
 msgid "{running} running"
 msgstr "{running} en curso"
+
+#: src/components/import_validation/CheckView.tsx:393
+msgid "{safeText} safe · {riskyText} risky"
+msgstr "{safeText} seguras · {riskyText} de riesgo"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:323
+msgid "{safeText} safe · {riskyText} risky · {deliveredText} already delivered"
+msgstr "{safeText} seguras · {riskyText} de riesgo · {deliveredText} ya entregadas"
+
+#: src/components/import_validation/NewCheck.tsx:328
+msgid "{sameName} has the same content as a check started on {sameWhen}. You can check it again."
+msgstr "{sameName} tiene el mismo contenido que una comprobación iniciada el {sameWhen}. Puede volver a comprobarla."
 
 #: src/components/contacts/ExportContactsModal.tsx:134
 msgid "{seconds} second"
@@ -596,6 +660,10 @@ msgstr "{selectedCount, plural, one {Esto eliminará permanentemente # contacto.
 #: src/pages/BroadcastsPage.tsx:215
 msgid "{share}% tracked"
 msgstr "{share} % con seguimiento"
+
+#: src/components/import_validation/CheckRowsTable.tsx:150
+msgid "{shown, plural, one {Showing # address} other {Showing # addresses}}"
+msgstr "{shown, plural, one {Mostrando # dirección} other {Mostrando # direcciones}}"
 
 #: src/components/import_validation/BeforeYouStart.tsx:164
 msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
@@ -823,6 +891,10 @@ msgstr "Una breve descripción del propósito de esta notificación"
 msgid "A bulk action is already running"
 msgstr "Ya hay una acción masiva en curso"
 
+#: src/components/import_validation/NewCheck.tsx:409
+msgid "A check only reads the addresses and reports what it found. To add people, use Import contacts."
+msgstr "Una comprobación solo lee las direcciones e informa de lo que encuentra. Para añadir personas, use Importar contactos."
+
 #: src/components/settings/SendingRulesSettings.tsx:379
 msgid "A contact who soft bounces too often is treated as bounced. Read by the CRM sync every run."
 msgstr "Un contacto con demasiados rechazos temporales se trata como rechazado. Lo lee la sincronización del CRM en cada ejecución."
@@ -842,6 +914,10 @@ msgstr "Un CSV necesita una fila de encabezado y al menos una dirección. Elige 
 #: src/components/settings/SendingRulesSettings.tsx:579
 msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
 msgstr "Un campo vacío no supera una comprobación «enviar solo cuando», por lo que el correo se bloquea."
+
+#: src/components/import_validation/CheckView.tsx:104
+msgid "A mailbox check waits and tries again by itself when the validator answers."
+msgstr "Una comprobación de buzón espera y vuelve a intentarlo sola cuando el validador responde."
 
 #: src/components/settings/SendingRulesSettings.tsx:616
 msgid "A new email integration starts with these values when its request does not set its own. Read by Notifuse when the integration is created."
@@ -1263,6 +1339,7 @@ msgid "Additional context about this event"
 msgstr "Contexto adicional sobre este evento"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:124
+#: src/components/import_validation/CheckRowsTable.tsx:123
 #: src/pages/ContactsPage.tsx:481
 #: src/pages/ContactsPage.tsx:810
 msgid "Address"
@@ -1280,7 +1357,11 @@ msgstr "Línea de dirección 1"
 msgid "Address Line 2"
 msgstr "Línea de dirección 2"
 
+#: src/components/import_validation/CheckView.tsx:389
+#: src/components/import_validation/EarlierChecks.tsx:143
+#: src/components/import_validation/EarlierChecks.tsx:216
 #: src/components/import_validation/ImportFileStep.tsx:168
+#: src/components/import_validation/NewCheck.tsx:258
 msgid "Addresses"
 msgstr "Direcciones"
 
@@ -1291,6 +1372,10 @@ msgstr "Direcciones que ya están en una importación"
 #: src/components/import_validation/ImportsTab.tsx:509
 msgid "Addresses are never listed here. Totals and reasons only; the full report and the rejected file are downloads. A running import shows its addresses in its live feed."
 msgstr "Aquí nunca se listan direcciones. Solo totales y motivos; el informe completo y el archivo de rechazados son descargas. Una importación en curso muestra sus direcciones en su feed en directo."
+
+#: src/components/import_validation/CheckView.tsx:331
+msgid "Addresses not checked yet will never be checked. The results so far and the report stay."
+msgstr "Las direcciones aún sin comprobar no se comprobarán nunca. Los resultados hasta ahora y el informe se conservan."
 
 #: src/components/settings/WebAnalyticsSettings.tsx:363
 msgid "Adds a signed identity to the links of tracked emails, so a recipient who clicks one is recognised on landing without any code on your site. Their visit is then tied to their contact record — timeline entries, goals and automation enrolments. Unlike identify(), which your own server calls, this one is minted by Notifuse for every recipient of every tracked send, which is why it is off by default."
@@ -1393,6 +1478,7 @@ msgid "Alignment"
 msgstr "Alineación"
 
 #: src/components/analytics/EmailMetricsChart.tsx:297
+#: src/components/import_validation/CheckView.tsx:265
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:124
 #: src/components/web_analytics/tabs/FiltersTab.tsx:152
 #: src/pages/BroadcastsPage.tsx:1761
@@ -1469,6 +1555,8 @@ msgstr "Dominios permitidos"
 msgid "Allowed email domains"
 msgstr "Dominios de correo permitidos"
 
+#: src/components/import_validation/CheckView.tsx:398
+#: src/components/import_validation/checkWords.ts:80
 #: src/components/import_validation/ModeCards.tsx:77
 msgid "Already delivered"
 msgstr "Ya entregada"
@@ -1476,6 +1564,10 @@ msgstr "Ya entregada"
 #: src/components/import_validation/DuplicateNotices.tsx:124
 msgid "Already delivered addresses skip the probe; the rest are checked again."
 msgstr "Las direcciones ya entregadas se saltan la sonda; el resto se vuelve a comprobar."
+
+#: src/components/import_validation/checkWords.ts:118
+msgid "Already delivered, passes without a mailbox check"
+msgstr "Ya entregada, pasa sin comprobación del buzón"
 
 #: src/components/settings/CustomFieldsConfiguration.tsx:263
 msgid "already set"
@@ -1530,6 +1622,10 @@ msgstr "Una dirección que la sonda no pudo juzgar se vuelve a probar una vez tr
 #: src/components/import_validation/ModeCards.tsx:78
 msgid "An address with a past delivery skips the probe and passes."
 msgstr "Una dirección con una entrega anterior se salta la sonda y pasa."
+
+#: src/components/import_validation/checkWords.ts:31
+msgid "An earlier email to this address bounced"
+msgstr "Un correo anterior a esta dirección rebotó"
 
 #: src/components/contacts/ExportContactsModal.tsx:374
 msgid "An error occurred during export"
@@ -1879,6 +1975,10 @@ msgstr "Pídeme ayuda para escribir tu blog..."
 #: src/components/license/LicenceGateNotice.tsx:134
 #~ msgid "Ask the person who runs this Notifuse instance to install a licence."
 #~ msgstr ""
+
+#: src/components/import_validation/ValidationStatusTab.tsx:88
+msgid "Asked"
+msgstr "Consultado"
 
 #: src/components/segment/form_leaf.tsx:487
 #: src/components/segment/input.tsx:811
@@ -2773,6 +2873,7 @@ msgstr "Tamaño del botón"
 msgid "Buy a licence"
 msgstr ""
 
+#: src/components/import_validation/EarlierChecks.tsx:142
 #: src/components/import_validation/ImportsTab.tsx:248
 msgid "By"
 msgstr "Por"
@@ -2791,6 +2892,14 @@ msgstr "Campaña"
 #: src/pages/WebAnalyticsLivePage.tsx:200
 msgid "Campaigns"
 msgstr "Campañas"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:104
+msgid "Can't tell"
+msgstr "No se puede saber"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:144
+msgid "Can't tell means the list gave no answer we can trust. It does not mean the server is not listed."
+msgstr "No se puede saber significa que la lista no dio una respuesta fiable. No significa que el servidor no figure en ella."
 
 #: src/components/automations/AutomationCard.tsx:157
 #: src/components/automations/AutomationCard.tsx:213
@@ -2910,14 +3019,26 @@ msgstr "Cancelar envío masivo"
 msgid "Cancel broadcast?"
 msgstr "¿Cancelar el envío masivo?"
 
+#: src/components/import_validation/CheckView.tsx:332
+#: src/components/import_validation/CheckView.tsx:337
+msgid "Cancel check"
+msgstr "Cancelar la comprobación"
+
 #: src/components/contacts/BulkUpdateDrawer.tsx:432
 msgid "Cancel Operation?"
 msgstr "¿Cancelar operación?"
+
+#: src/components/import_validation/CheckView.tsx:330
+msgid "Cancel this check?"
+msgstr "¿Cancelar esta comprobación?"
 
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:374
 msgid "Cancel Upload?"
 msgstr "¿Cancelar subida?"
 
+#: src/components/import_validation/CheckView.tsx:270
+#: src/components/import_validation/checkWords.ts:88
+#: src/components/import_validation/checkWords.ts:140
 #: src/components/import_validation/ImportsTab.tsx:49
 #: src/pages/BroadcastsPage.tsx:358
 #: src/pages/BroadcastsPage.tsx:536
@@ -2962,6 +3083,10 @@ msgstr "Capitalizar"
 #: src/pages/AutomationsPage.tsx:450
 msgid "Cards"
 msgstr "Tarjetas"
+
+#: src/components/import_validation/checkWords.ts:54
+msgid "Catch-all domain: the mailbox cannot be confirmed"
+msgstr "Dominio que acepta todo: no se puede confirmar el buzón"
 
 #: src/components/blog/BlogSidebar.tsx:96
 msgid "Categories"
@@ -3110,31 +3235,62 @@ msgid "Channels"
 msgstr "Canales"
 
 #: src/components/automations/nodes/ListStatusBranchNode.tsx:54
+#: src/components/import_validation/EarlierChecks.tsx:139
 msgid "Check"
 msgstr "Verificar"
 
+#: src/components/import_validation/CheckView.tsx:46
 #: src/components/import_validation/ImportValidationLayout.tsx:88
 msgid "Check a list"
 msgstr "Comprobar una lista"
 
 #: src/components/import_validation/ComingNext.tsx:9
-msgid "Check a list is coming next"
-msgstr "Comprobar una lista llegará próximamente"
+#~ msgid "Check a list is coming next"
+#~ msgstr "Comprobar una lista llegará próximamente"
 
 #: src/components/settings/SystemSettingsDrawer.tsx:705
 #: src/pages/SetupWizard.tsx:566
 msgid "Check for Updates"
 msgstr "Buscar actualizaciones"
 
+#: src/components/import_validation/CheckView.tsx:255
+msgid "Check of a list · started {started}"
+msgstr "Comprobación de una lista · iniciada {started}"
+
+#: src/components/import_validation/CheckView.tsx:255
+msgid "Check of a list · started {started} by {by}"
+msgstr "Comprobación de una lista · iniciada {started} por {by}"
+
+#: src/components/import_validation/NewCheck.tsx:168
+msgid "Check started: {started}"
+msgstr "Comprobación iniciada: {started}"
+
 #: src/components/contacts/EmailCheck.tsx:91
 msgid "Checked {checkedAt}"
 msgstr "Comprobado {checkedAt}"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:78
+msgid "Checker"
+msgstr "Comprobador"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:109
+msgid "Checker's server on block lists"
+msgstr "Servidor del comprobador en listas de bloqueo"
+
+#: src/components/import_validation/CheckView.tsx:112
+msgid "Checking goes on at {resets}. Nothing is lost."
+msgstr "La comprobación continúa a las {resets}. No se pierde nada."
+
+#: src/components/import_validation/CheckView.tsx:113
+msgid "Checking goes on when the daily count starts again. Nothing is lost."
+msgstr "La comprobación continúa cuando el recuento diario vuelve a empezar. No se pierde nada."
 
 #: src/components/import_validation/NewImportPage.tsx:212
 msgid "Checking the file against earlier imports."
 msgstr "Comprobando el archivo con las importaciones anteriores."
 
 #: src/components/import_validation/BeforeYouStart.tsx:97
+#: src/components/import_validation/NewCheck.tsx:202
 #: src/components/import_validation/ValidatorStatusChip.tsx:39
 msgid "Checking the validator"
 msgstr "Comprobando el validador"
@@ -3142,6 +3298,14 @@ msgstr "Comprobando el validador"
 #: src/components/import_validation/NewImportPage.tsx:209
 msgid "Checking the validator."
 msgstr "Comprobando el validador."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:168
+msgid "Checks today"
+msgstr "Comprobaciones de hoy"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:180
+msgid "Checks used today"
+msgstr "Comprobaciones usadas hoy"
 
 #: src/components/import_validation/NewImportPage.tsx:199
 msgid "Choose a file or paste addresses to start."
@@ -3238,6 +3402,7 @@ msgstr "Haz clic para opciones"
 #: src/components/contacts/BulkUpdateDrawer.tsx:645
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1014
 #: src/components/import_validation/ImportFileStep.tsx:158
+#: src/components/import_validation/NewCheck.tsx:295
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Haz clic o arrastra un archivo CSV a esta área para subir"
 
@@ -4768,6 +4933,7 @@ msgstr "Diario"
 msgid "Daily bounce rate alert"
 msgstr "Alerta diaria de tasa de rechazo"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:194
 #: src/components/integrations/EmailValidationIntegration.tsx:358
 #: src/components/settings/Integrations.tsx:2022
 msgid "Daily cap"
@@ -5243,6 +5409,7 @@ msgstr "Entregando"
 #~ msgstr "Entrega"
 
 #: src/components/contacts/emailCheckLabels.ts:41
+#: src/components/import_validation/checkWords.ts:100
 msgid "Delivery history"
 msgstr "Historial de entregas"
 
@@ -5322,6 +5489,10 @@ msgstr "Dispositivos y tecnología"
 msgid "Diagnostic:"
 msgstr "Diagnóstico:"
 
+#: src/components/import_validation/CheckRowsTable.tsx:33
+msgid "Did you mean {suggestion}?"
+msgstr "¿Quiso decir {suggestion}?"
+
 #: src/components/web_analytics/explore/ExploreTable.tsx:83
 #: src/components/web_analytics/filters/TestFilterModal.tsx:176
 msgid "Dimension"
@@ -5390,6 +5561,8 @@ msgid "Display video player controls"
 msgstr "Mostrar controles del reproductor de vídeo"
 
 #: src/components/contacts/emailCheckLabels.ts:18
+#: src/components/import_validation/checkWords.ts:21
+#: src/components/import_validation/checkWords.ts:64
 msgid "Disposable email domain"
 msgstr "Dominio de correo desechable"
 
@@ -5516,10 +5689,14 @@ msgstr "Descargar correos fallidos (.csv)"
 msgid "Download file"
 msgstr "Descargar archivo"
 
+#: src/components/import_validation/CheckView.tsx:343
+#: src/components/import_validation/EarlierChecks.tsx:124
 #: src/components/import_validation/ImportsTab.tsx:159
 msgid "Download the partial report of {name}"
 msgstr "Descargar el informe parcial de {name}"
 
+#: src/components/import_validation/CheckView.tsx:343
+#: src/components/import_validation/EarlierChecks.tsx:124
 #: src/components/import_validation/ImportsTab.tsx:159
 msgid "Download the report of {name}"
 msgstr "Descargar el informe de {name}"
@@ -5683,6 +5860,15 @@ msgstr "Cada peso debe ser un número entero de 1 a 100"
 #: src/components/settings/ZapierSettings.tsx:225
 #~ msgid "Each Zapier connection needs its own key, so give a second one a different name."
 #~ msgstr "Cada conexión de Zapier necesita su propia clave, así que dale un nombre distinto a la segunda."
+
+#: src/components/import_validation/EarlierChecks.tsx:135
+#: src/components/import_validation/EarlierChecks.tsx:274
+msgid "Earlier checks"
+msgstr "Comprobaciones anteriores"
+
+#: src/components/import_validation/CheckView.tsx:126
+msgid "Earlier checks and imports are checked first."
+msgstr "Las comprobaciones e importaciones anteriores se comprueban primero."
 
 #: src/pages/ListsPage.tsx:107
 msgid "edit"
@@ -6107,6 +6293,10 @@ msgid "Email validation integration saved successfully"
 msgstr "Integración de validación de correo electrónico guardada exitosamente"
 
 #: src/components/import_validation/BeforeYouStart.tsx:155
+#: src/components/import_validation/CheckView.tsx:91
+#: src/components/import_validation/CheckView.tsx:102
+#: src/components/import_validation/NewCheck.tsx:347
+#: src/components/import_validation/ValidationStatusTab.tsx:93
 msgid "Email validation settings"
 msgstr "Ajustes de validación de correo"
 
@@ -6592,6 +6782,10 @@ msgstr "Errores"
 msgid "Errors ({0} of {1} shown)"
 msgstr "Errores ({0} de {1} mostrados)"
 
+#: src/components/import_validation/CheckView.tsx:290
+msgid "Estimated finish {estimate}"
+msgstr "Finalización estimada {estimate}"
+
 #: src/components/segment/input.tsx:652
 msgid "event"
 msgstr "evento"
@@ -6815,6 +7009,7 @@ msgid "Extra high"
 msgstr "Muy alto"
 
 #: src/components/import_validation/BeforeYouStart.tsx:112
+#: src/components/import_validation/ValidationStatusTab.tsx:223
 #: src/components/timeline/ContactTimeline.tsx:1016
 msgid "failed"
 msgstr "fallido"
@@ -7399,6 +7594,10 @@ msgstr "Error al actualizar configuración del espacio de trabajo: {errorMessage
 msgid "Failed to verify code"
 msgstr "Error al verificar el código"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:249
+msgid "Failed: {testError}"
+msgstr "Falló: {testError}"
+
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:110
 msgid "Failure"
 msgstr "Fallo"
@@ -7577,9 +7776,14 @@ msgstr "Encuentra esto en Azure Portal > Azure Active Directory > Resumen"
 msgid "Find this in Google Cloud Console > APIs & Services > Credentials"
 msgstr "Encuentra esto en Google Cloud Console > APIs y servicios > Credenciales"
 
+#: src/components/import_validation/checkWords.ts:138
 #: src/components/import_validation/ImportsTab.tsx:47
 msgid "Finished"
 msgstr "Terminada"
+
+#: src/components/import_validation/CheckView.tsx:256
+msgid "finished {finished}"
+msgstr "terminada {finished}"
 
 #: src/services/api/permissions.ts:575
 msgid "Fire a test data-feed request for a named recipient"
@@ -7611,6 +7815,7 @@ msgstr "Primeros valores"
 msgid "Fix the endpoint, then switch this webhook back on to resume deliveries."
 msgstr "Corrige el punto final y vuelve a habilitar este webhook para reanudar las entregas."
 
+#: src/components/import_validation/NewCheck.tsx:181
 #: src/components/import_validation/NewImportPage.tsx:202
 msgid "Fix the file above to start."
 msgstr "Corrige el archivo de arriba para empezar."
@@ -7622,6 +7827,10 @@ msgstr "Corrige los campos resaltados antes de guardar"
 #: src/components/settings/WebhookCard.tsx:309
 msgid "Fix the Zap in Zapier, then switch this webhook back on to resume deliveries."
 msgstr "Corrige el Zap en Zapier y vuelve a habilitar este webhook para reanudar las entregas."
+
+#: src/components/import_validation/CheckView.tsx:455
+msgid "fixable"
+msgstr "corregible"
 
 #: src/components/analytics/LiveFlowsTable.tsx:208
 msgid "Flow"
@@ -7741,6 +7950,7 @@ msgstr "Se encontraron {0} direcciones de correo"
 msgid "Found unsaved changes from {0}"
 msgstr "Se encontraron cambios sin guardar de {0}"
 
+#: src/components/import_validation/checkWords.ts:102
 #: src/components/import_validation/ModeCards.tsx:68
 msgid "Free rules"
 msgstr "Reglas gratuitas"
@@ -8552,6 +8762,10 @@ msgstr "Importando archivos..."
 msgid "Imports"
 msgstr "Importaciones"
 
+#: src/components/import_validation/CheckView.tsx:233
+msgid "Imports are listed under Imports. Check a list only shows checks."
+msgstr "Las importaciones aparecen en Importaciones. Comprobar una lista solo muestra comprobaciones."
+
 #: src/components/web_analytics/FilterBuilder.tsx:43
 msgid "in"
 msgstr "está en"
@@ -8897,6 +9111,10 @@ msgstr "URL del emisor"
 msgid "Issuer URL is required"
 msgstr "La URL del emisor es obligatoria"
 
+#: src/components/import_validation/CheckView.tsx:196
+msgid "It may have been removed, or the address is not right. Open one of the earlier checks from the list."
+msgstr "Puede que se haya eliminado, o que la dirección no sea correcta. Abra una de las comprobaciones anteriores desde la lista."
+
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:312
 #: src/components/email_builder/ui/FontStyleInput.tsx:124
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:537
@@ -8964,6 +9182,10 @@ msgstr "Mantener entre 35-140 caracteres"
 msgid "Keep it concise and descriptive"
 msgstr "Mantener conciso y descriptivo"
 
+#: src/components/import_validation/CheckView.tsx:333
+msgid "Keep running"
+msgstr "Seguir en marcha"
+
 #: src/components/settings/SendingRulesSettings.tsx:495
 msgid "Keep this share of the limit"
 msgstr "Conservar esta parte del límite"
@@ -9026,6 +9248,10 @@ msgstr "Advertencia de archivo grande"
 msgid "Large images can significantly slow down email loading times for recipients, especially on mobile devices or slow connections."
 msgstr "Las imágenes grandes pueden ralentizar significativamente los tiempos de carga de correo para los destinatarios, especialmente en dispositivos móviles o conexiones lentas."
 
+#: src/components/import_validation/ValidationStatusTab.tsx:271
+msgid "Last {days} days"
+msgstr "Últimos {days} días"
+
 #: src/pages/WebAnalyticsLivePage.tsx:57
 #~ msgid "Last {WINDOW_MINUTES} minutes"
 #~ msgstr ""
@@ -9059,9 +9285,21 @@ msgstr "Último cambio {changedAt} desde {changedFrom}"
 msgid "Last check"
 msgstr "Última comprobación"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:240
+msgid "Last connection test"
+msgstr "Última prueba de conexión"
+
 #: src/components/blog/RecentThemesTable.tsx:165
 msgid "Last Edited"
 msgstr "Última edición"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:226
+msgid "Last error"
+msgstr "Último error"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:225
+msgid "Last error and last test"
+msgstr "Último error y última prueba"
 
 #: src/components/broadcasts/GlobalFeedSettings.tsx:153
 msgid "Last fetched:"
@@ -9080,6 +9318,10 @@ msgstr "Última modificación"
 #: src/pages/ContactsPage.tsx:761
 msgid "Last Name"
 msgstr "Apellido"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:89
+msgid "Last successful check"
+msgstr "Última comprobación correcta"
 
 #: src/components/import_validation/BeforeYouStart.tsx:101
 msgid "Last test failed · {when}"
@@ -9440,6 +9682,10 @@ msgstr "Listar los bloques de plantilla reutilizables del espacio de trabajo"
 msgid "List theme versions"
 msgstr "Listar las versiones de tema"
 
+#: src/components/import_validation/NewCheck.tsx:236
+msgid "List to check"
+msgstr "Lista a comprobar"
+
 #: src/components/automations/config/ListStatusBranchConfigForm.tsx:25
 msgid "List to Check"
 msgstr "Lista a verificar"
@@ -9458,6 +9704,7 @@ msgstr "Lista actualizada exitosamente"
 msgid "List:"
 msgstr "Lista:"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:103
 #: src/components/settings/SenderDomainsSettings.tsx:114
 msgid "Listed"
 msgstr "Listada"
@@ -9644,10 +9891,27 @@ msgstr "minúsculas"
 msgid "Magic code sent to your email"
 msgstr "Código mágico enviado a tu correo"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:168
+msgid "Mailbox checks started today, against what today allows."
+msgstr "Comprobaciones de buzón iniciadas hoy, frente a lo que permite el día."
+
+#: src/components/import_validation/checkWords.ts:17
+msgid "Mailbox does not exist"
+msgstr "El buzón no existe"
+
+#: src/components/import_validation/checkWords.ts:126
+msgid "Mailbox exists"
+msgstr "El buzón existe"
+
 #: src/components/contacts/emailCheckLabels.ts:26
 msgid "Mailbox not verified yet"
 msgstr "Buzón aún sin verificar"
 
+#: src/components/import_validation/checkWords.ts:119
+msgid "Mailbox not verified yet; asked again later"
+msgstr "Buzón aún sin verificar; se vuelve a consultar más tarde"
+
+#: src/components/import_validation/checkWords.ts:103
 #: src/components/import_validation/ModeCards.tsx:71
 msgid "Mailbox probe"
 msgstr "Sonda del buzón"
@@ -10156,6 +10420,10 @@ msgstr "Nombre"
 msgid "Name (A to Z)"
 msgstr "Nombre (A a Z)"
 
+#: src/components/import_validation/NewCheck.tsx:305
+msgid "Name (optional)"
+msgstr "Nombre (opcional)"
+
 #: src/pages/AutomationsPage.tsx:294
 msgid "Name (Z to A)"
 msgstr "Nombre (Z a A)"
@@ -10184,6 +10452,14 @@ msgstr "Nombrar un espacio lo renombra en todos los sitios donde aparece: panele
 #: src/components/settings/Integrations.tsx:2555
 msgid "Needs these extra IAM permissions: ses:CreateTenant, ses:CreateTenantResourceAssociation, ses:GetTenant, ses:PutTenantSuppressionAttributes, ses:ListEmailIdentities. Add ses:ListTenants and ses:ListTenantResources for the pickers below, and ses:DeleteTenant plus ses:DeleteTenantResourceAssociation so the tenant is removed with the integration instead of billing forever."
 msgstr "Necesita estos permisos IAM adicionales: ses:CreateTenant, ses:CreateTenantResourceAssociation, ses:GetTenant, ses:PutTenantSuppressionAttributes, ses:ListEmailIdentities. Añade ses:ListTenants y ses:ListTenantResources para los selectores de abajo, y ses:DeleteTenant más ses:DeleteTenantResourceAssociation para que el tenant se elimine junto con la integración en lugar de facturar para siempre."
+
+#: src/components/import_validation/CheckView.tsx:408
+msgid "Neither passed nor rejected"
+msgstr "Ni aprobadas ni rechazadas"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:256
+msgid "Never run"
+msgstr "Nunca se ha hecho"
 
 #: src/components/blog/BlogSidebar.tsx:108
 msgid "New Category"
@@ -10251,6 +10527,8 @@ msgstr "Más nuevos primero"
 msgid "Next"
 msgstr "Siguiente"
 
+#: src/components/import_validation/CheckView.tsx:284
+#: src/components/import_validation/EarlierChecks.tsx:91
 #: src/components/import_validation/ImportsTab.tsx:131
 #: src/components/import_validation/ImportsTab.tsx:384
 msgid "Next check {nextCheck}"
@@ -10315,6 +10593,10 @@ msgstr "Sin acceso"
 msgid "No active workflows"
 msgstr "No hay workflows activos"
 
+#: src/components/import_validation/CheckRowsTable.tsx:88
+msgid "No addresses in this group yet."
+msgstr "Aún no hay direcciones en este grupo."
+
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:106
 #: src/components/web_analytics/annotations/AnnotationTable.tsx:171
 msgid "No annotations yet"
@@ -10347,6 +10629,10 @@ msgstr "Sin automatizaciones aún"
 #: src/components/web_analytics/filters/BackfillStatus.tsx:153
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "Aún no se ha ejecutado ningún relleno retroactivo. Ejecuta uno para aplicar estas reglas a las sesiones y objetivos históricos."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:120
+msgid "No block list has been asked yet."
+msgstr "Todavía no se ha consultado ninguna lista de bloqueo."
 
 #: src/components/analytics/LiveFlowsTable.tsx:189
 #: src/components/common/MessageStatTiles.tsx:92
@@ -10407,6 +10693,10 @@ msgstr "Sin datos para el gráfico"
 msgid "No checks are configured. They are written through the workspaces.updateSendingRules API."
 msgstr "No hay comprobaciones configuradas. Se escriben a través de la API workspaces.updateSendingRules."
 
+#: src/components/import_validation/EarlierChecks.tsx:292
+msgid "No checks yet. Paste a list or choose a file above to run one."
+msgstr "Aún no hay comprobaciones. Pegue una lista o elija un archivo arriba para iniciar una."
+
 #: src/pages/WebAnalyticsLivePage.tsx:161
 msgid "No city data"
 msgstr "Sin datos de ciudades"
@@ -10459,6 +10749,7 @@ msgstr "Sin datos de países"
 msgid "No CSV data available"
 msgstr "No hay datos CSV disponibles"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:195
 #: src/components/settings/Integrations.tsx:2023
 msgid "No daily cap"
 msgstr "Sin límite diario"
@@ -10516,6 +10807,7 @@ msgid "No email integrations available. Please configure one in Settings."
 msgstr "No hay integraciones de correo disponibles. Por favor, configura una en Configuración."
 
 #: src/components/import_validation/BeforeYouStart.tsx:108
+#: src/components/import_validation/NewCheck.tsx:210
 msgid "No email validation is set up in Email validation settings."
 msgstr "No hay ninguna validación de correo configurada en los ajustes de validación de correo."
 
@@ -10526,6 +10818,10 @@ msgstr "No se enviaron correos en este período"
 #: src/components/web_analytics/filters/BackfillStatus.tsx:121
 msgid "No error message was recorded."
 msgstr "No se registró ningún mensaje de error."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:235
+msgid "No error recorded"
+msgstr "Ningún error registrado"
 
 #: src/components/email_builder/MjmlCodeEditor.tsx:805
 msgid "No errors"
@@ -10848,6 +11144,10 @@ msgstr "Ninguno"
 msgid "None of the {columns} columns holds addresses. Pick the email column in Match columns, or check that the first row is the header."
 msgstr "Ninguna de las {columns} columnas contiene direcciones. Elige la columna de correo en Asociar columnas, o comprueba que la primera fila sea el encabezado."
 
+#: src/components/import_validation/ValidationStatusTab.tsx:90
+msgid "None yet"
+msgstr "Ninguna todavía"
+
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:285
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:311
 #: src/components/email_builder/ui/FontStyleInput.tsx:109
@@ -10856,6 +11156,7 @@ msgid "Normal"
 msgstr "Normal"
 
 #: src/components/contacts/emailCheckLabels.ts:10
+#: src/components/import_validation/checkWords.ts:19
 msgid "Not a valid email address"
 msgstr "No es una dirección de correo válida"
 
@@ -10863,19 +11164,32 @@ msgstr "No es una dirección de correo válida"
 msgid "Not all visitors come with the same intent. This rate should be interpreted with caution as it includes all traffic regardless of purpose."
 msgstr "No todos los visitantes llegan con la misma intención. Esta tasa debe interpretarse con cautela, ya que incluye todo el tráfico sea cual sea su propósito."
 
+#: src/components/import_validation/ValidationStatusTab.tsx:71
+msgid "Not answering"
+msgstr "No responde"
+
 #: src/components/settings/Integrations.tsx:452
 #: src/components/settings/Integrations.tsx:458
 msgid "Not assigned"
 msgstr "No asignado"
 
+#: src/components/import_validation/CheckView.tsx:406
+#: src/components/import_validation/checkWords.ts:84
+#: src/components/import_validation/EarlierChecks.tsx:147
+#: src/components/import_validation/EarlierChecks.tsx:220
 #: src/components/import_validation/ImportsTab.tsx:255
 #: src/components/import_validation/ImportsTab.tsx:398
+#: src/components/import_validation/ValidationStatusTab.tsx:329
 msgid "Not checked"
 msgstr "Sin comprobar"
 
 #: src/components/settings/SenderDomainsSettings.tsx:325
 msgid "Not checked yet"
 msgstr "Aún sin comprobar"
+
+#: src/components/import_validation/CheckView.tsx:432
+msgid "Not checked: the mail provider of these addresses does not allow a mailbox check, so they were neither passed nor rejected."
+msgstr "Sin comprobar: el proveedor de correo de estas direcciones no permite comprobar el buzón, así que no se aprobaron ni se rechazaron."
 
 #: src/components/analytics/AnalyticsDashboard.tsx:165
 #: src/components/analytics/AnalyticsDashboard.tsx:189
@@ -10897,6 +11211,10 @@ msgstr "no contiene"
 #: src/components/settings/Integrations.tsx:2788
 msgid "not created yet — register webhooks"
 msgstr "aún no creado — registra los webhooks"
+
+#: src/components/import_validation/CheckView.tsx:424
+msgid "Not decided yet"
+msgstr "Aún sin decidir"
 
 #: src/components/web_analytics/FilterBuilder.tsx:38
 #: src/components/web_analytics/lib/filterCatalog.ts:217
@@ -10925,6 +11243,10 @@ msgstr "no está en"
 msgid "Not in List"
 msgstr "No está en lista"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:102
+msgid "Not listed"
+msgstr "No figura"
+
 #: src/components/settings/Integrations.tsx:1254
 msgid "Not now"
 msgstr "Ahora no"
@@ -10939,6 +11261,10 @@ msgstr "No se reactiva automáticamente: nada indica que este contacto estuviera
 msgid "Not resolved"
 msgstr "No resuelto"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:336
+msgid "Not safe to send to"
+msgstr "No es seguro enviar"
+
 #: src/components/contacts/InlineEditableField.tsx:144
 #: src/components/settings/BlogSettings.tsx:243
 #: src/components/settings/BlogSettings.tsx:247
@@ -10950,6 +11276,10 @@ msgstr "No resuelto"
 #: src/components/templates/TemplatePreviewDrawer.tsx:320
 msgid "Not set"
 msgstr "No establecido"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:65
+msgid "Not set up"
+msgstr "Sin configurar"
 
 #: src/components/settings/GeneralSettings.tsx:213
 msgid "Not tracked"
@@ -10979,13 +11309,33 @@ msgstr "Notas"
 msgid "Nothing has been recorded over the last 24 hours. Check that this snippet is still installed on your website."
 msgstr "No se ha registrado nada en las últimas 24 horas. Comprueba que este fragmento sigue instalado en tu sitio web."
 
+#: src/components/import_validation/NewCheck.tsx:408
+msgid "Nothing is added to any contact list"
+msgstr "No se añade nada a ninguna lista de contactos"
+
 #: src/components/license/LicenceGateNotice.tsx:67
 #~ msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 #~ msgstr "No se registra nada y no se rechaza nada: esta página, la exportación y el ajuste de retención siguen disponibles, y las entradas registradas mientras una licencia cubría los registros de auditoría siguen siendo legibles."
 
+#: src/components/import_validation/CheckView.tsx:79
+msgid "Nothing is checked until you resume. The results so far stay."
+msgstr "No se comprueba nada hasta que lo reanude. Los resultados hasta ahora se conservan."
+
+#: src/components/import_validation/NewCheck.tsx:361
+msgid "Nothing read yet."
+msgstr "Todavía no se ha leído nada."
+
 #: src/components/settings/SenderDomainsSettings.tsx:126
 msgid "Nothing sends from it"
 msgstr "Nada envía desde este dominio"
+
+#: src/components/import_validation/CheckView.tsx:279
+msgid "Nothing was added to any contact list."
+msgstr "No se añadió nada a ninguna lista de contactos."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:316
+msgid "Nothing was checked in this time."
+msgstr "No se comprobó nada en este tiempo."
 
 #: src/components/deliverability/SuppressedTable.tsx:127
 msgid "Nothing was re-enabled. The lists may have changed in the meantime, and the table now shows their current state."
@@ -11086,6 +11436,10 @@ msgstr "Ocurrió:"
 msgid "of {0} tracked"
 msgstr "de {0} con seguimiento"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:172
+msgid "of {capacityText} today"
+msgstr "de {capacityText} hoy"
+
 #: src/components/broadcasts/BroadcastStats.tsx:269
 #~ msgid "of {clicksBase} tracked"
 #~ msgstr ""
@@ -11128,6 +11482,10 @@ msgstr "Aceptar"
 msgid "On"
 msgstr "Activados"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:59
+msgid "On and answering"
+msgstr "Activado y responde"
+
 #: src/components/settings/SenderDomainsSettings.tsx:283
 msgid "On, the cap grows only on a healthy day. Kept as it is when left empty."
 msgstr "Activados, el límite solo crece en un día sano. Se deja como está si queda vacío."
@@ -11146,8 +11504,13 @@ msgid "Once per contact"
 msgstr "Una vez por contacto"
 
 #: src/components/import_validation/ImportFileStep.tsx:169
+#: src/components/import_validation/NewCheck.tsx:259
 msgid "One address per line"
 msgstr "Una dirección por línea"
+
+#: src/components/import_validation/NewCheck.tsx:263
+msgid "One address per line. A comma, semicolon or tab separated list works too: the first column is read."
+msgstr "Una dirección por línea. También sirve una lista separada por comas, puntos y comas o tabuladores: se lee la primera columna."
 
 #: src/services/api/permissions.ts:916
 msgid "One endpoint, but it is the whole assistant: /api/llm.chat streams through the workspace's own provider integration, on the workspace's own billing. When a Firecrawl integration is configured it also lets the assistant run the scrape and search tools from the server, so this grant reaches the open web through your credentials."
@@ -11233,6 +11596,10 @@ msgstr "Solo los propietarios del espacio de trabajo pueden modificar integracio
 msgid "Open and click tracking"
 msgstr "Seguimiento de aperturas y clics"
 
+#: src/components/import_validation/EarlierChecks.tsx:149
+msgid "Open and download"
+msgstr "Abrir y descargar"
+
 #: src/components/segment/form_leaf.tsx:383
 #: src/components/segment/input.tsx:786
 msgid "Open email"
@@ -11253,6 +11620,10 @@ msgstr "Imagen Open Graph"
 #: src/components/seo/MissingMetaTagsWarning.tsx:43
 msgid "Open Graph Title"
 msgstr "Título Open Graph"
+
+#: src/components/import_validation/CheckView.tsx:229
+msgid "Open Imports"
+msgstr "Abrir Importaciones"
 
 #: src/components/file_manager/fileManager.tsx:913
 msgid "Open in a window"
@@ -11282,6 +11653,10 @@ msgstr "Tasa de apertura"
 msgid "Open settings menu"
 msgstr "Abrir el menú de configuración"
 
+#: src/components/import_validation/NewCheck.tsx:324
+msgid "Open that check"
+msgstr "Abrir esa comprobación"
+
 #: src/components/import_validation/DuplicateNotices.tsx:71
 msgid "Open that import"
 msgstr "Abrir esa importación"
@@ -11289,6 +11664,10 @@ msgstr "Abrir esa importación"
 #: src/components/settings/audit_logs/AuditLogsSettings.tsx:41
 msgid "Open the audit log"
 msgstr "Abrir el registro de auditoría"
+
+#: src/components/import_validation/EarlierChecks.tsx:49
+msgid "Open the results of {name}"
+msgstr "Abrir los resultados de {name}"
 
 #: src/pages/WebAnalyticsPage.tsx:127
 #~ msgid "Open the settings tab to install the tracking snippet"
@@ -11523,6 +11902,8 @@ msgstr "Vistas de página"
 msgid "Parent Frame"
 msgstr "Marco padre"
 
+#: src/components/import_validation/CheckView.tsx:346
+#: src/components/import_validation/EarlierChecks.tsx:126
 #: src/components/import_validation/ImportsTab.tsx:162
 msgid "Partial report (CSV)"
 msgstr "Informe parcial (CSV)"
@@ -11536,10 +11917,36 @@ msgstr "Partición {0} de {partitionTotal}"
 msgid "Partitions already rewritten keep their new values."
 msgstr "Las particiones ya reescritas conservan sus nuevos valores."
 
+#: src/components/import_validation/CheckView.tsx:266
+#: src/components/import_validation/CheckView.tsx:391
+#: src/components/import_validation/EarlierChecks.tsx:144
+#: src/components/import_validation/EarlierChecks.tsx:217
 #: src/components/import_validation/ImportsTab.tsx:252
 #: src/components/import_validation/ImportsTab.tsx:394
+#: src/components/import_validation/ValidationStatusTab.tsx:248
+#: src/components/import_validation/ValidationStatusTab.tsx:321
 msgid "Passed"
 msgstr "Aprobadas"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:247
+msgid "Passed · {testStatus}"
+msgstr "Correcto · {testStatus}"
+
+#: src/components/import_validation/checkWords.ts:78
+msgid "Passed · risky"
+msgstr "Aprobada · de riesgo"
+
+#: src/components/import_validation/checkWords.ts:78
+msgid "Passed · safe"
+msgstr "Aprobada · segura"
+
+#: src/components/import_validation/CheckView.tsx:400
+msgid "Passed without a mailbox check"
+msgstr "Aprobadas sin comprobar el buzón"
+
+#: src/components/import_validation/checkWords.ts:41
+msgid "Passed, but the contact could not be added"
+msgstr "Aprobada, pero no se pudo añadir el contacto"
 
 #: src/components/transactional/ApiCommandModal.tsx:598
 msgid "Password"
@@ -11554,8 +11961,13 @@ msgstr "Contraseña (opcional)"
 #~ msgstr ""
 
 #: src/components/import_validation/ImportFileStep.tsx:124
+#: src/components/import_validation/NewCheck.tsx:247
 msgid "Paste addresses"
 msgstr "Pegar direcciones"
+
+#: src/components/import_validation/NewCheck.tsx:181
+msgid "Paste addresses or choose a file to start."
+msgstr "Pegue direcciones o elija un archivo para empezar."
 
 #: src/components/settings/LicenseSettings.tsx:209
 msgid "Paste the key from your purchase email. It is verified offline against a signing key built into this binary — nothing is sent anywhere."
@@ -11573,6 +11985,7 @@ msgstr "Pega esta URL en el campo URL de la API cuando conectes tu cuenta de Not
 msgid "Paste YouTube URL..."
 msgstr "Pega la URL de YouTube..."
 
+#: src/components/import_validation/NewCheck.tsx:111
 #: src/components/import_validation/NewImportPage.tsx:69
 msgid "Pasted addresses"
 msgstr "Direcciones pegadas"
@@ -11584,6 +11997,7 @@ msgstr "Acceso estilo ruta"
 #: src/components/contacts/BulkActionProgressModal.tsx:50
 #: src/components/contacts/BulkUpdateDrawer.tsx:571
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:979
+#: src/components/import_validation/CheckView.tsx:325
 msgid "Pause"
 msgstr "Pausar"
 
@@ -11618,6 +12032,7 @@ msgstr "¿Pausar envío masivo?"
 
 #: src/components/automations/AutomationCard.tsx:67
 #: src/components/automations/AutomationsTable.tsx:151
+#: src/components/import_validation/checkWords.ts:142
 #: src/components/import_validation/ImportsTab.tsx:51
 #: src/pages/AutomationsPage.tsx:396
 #: src/pages/BroadcastsPage.tsx:293
@@ -12390,6 +12805,8 @@ msgstr "El procesamiento se detuvo antes de completarse."
 msgid "Progress"
 msgstr "Progreso"
 
+#: src/components/import_validation/CheckView.tsx:387
+#: src/components/import_validation/EarlierChecks.tsx:89
 #: src/components/import_validation/ImportsTab.tsx:128
 #: src/components/import_validation/ImportsTab.tsx:374
 msgid "Progress of {name}"
@@ -12464,6 +12881,10 @@ msgstr "Compra"
 msgid "Push"
 msgstr "Push"
 
+#: src/components/import_validation/NewCheck.tsx:55
+msgid "Put one address on each line, or the addresses in the first column. Choose another file."
+msgstr "Ponga una dirección en cada línea, o las direcciones en la primera columna. Elija otro archivo."
+
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:329
 #~ msgid "Querying {what}"
 #~ msgstr ""
@@ -12471,6 +12892,11 @@ msgstr "Push"
 #: src/components/import_validation/ImportsTab.tsx:63
 msgid "Queued behind another import"
 msgstr "En cola tras otra importación"
+
+#: src/components/import_validation/CheckView.tsx:120
+#: src/components/import_validation/checkWords.ts:154
+msgid "Queued behind earlier work"
+msgstr "En cola tras trabajos anteriores"
 
 #: src/pages/BroadcastsPage.tsx:806
 msgid "Queued emails will not be sent. In-flight sends will complete."
@@ -12566,18 +12992,22 @@ msgid "Reacher asks the mail server, within the limits set in Email validation s
 msgstr "Reacher consulta al servidor de correo, dentro de los límites fijados en los ajustes de validación de correo."
 
 #: src/components/import_validation/BeforeYouStart.tsx:110
+#: src/components/import_validation/NewCheck.tsx:212
 msgid "Reacher is not answering"
 msgstr "Reacher no responde"
 
 #: src/components/import_validation/BeforeYouStart.tsx:107
+#: src/components/import_validation/NewCheck.tsx:209
 msgid "Reacher is not set up"
 msgstr "Reacher no está configurado"
 
 #: src/components/import_validation/BeforeYouStart.tsx:99
+#: src/components/import_validation/NewCheck.tsx:204
 msgid "Reacher is on and reachable"
 msgstr "Reacher está activado y accesible"
 
 #: src/components/import_validation/BeforeYouStart.tsx:104
+#: src/components/import_validation/NewCheck.tsx:206
 msgid "Reacher is switched off"
 msgstr "Reacher está desactivado"
 
@@ -12743,6 +13173,14 @@ msgstr "Lee la guía de configuración de Zapier"
 msgid "Reading Time"
 msgstr "Tiempo de lectura"
 
+#: src/components/import_validation/NewCheck.tsx:184
+msgid "Reading your list."
+msgstr "Leyendo su lista."
+
+#: src/components/import_validation/NewCheck.tsx:364
+msgid "Reading your list…"
+msgstr "Leyendo su lista…"
+
 #: src/components/settings/SendingRulesSettings.tsx:565
 msgid "Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API."
 msgstr "Lee los campos actuales del contacto en el momento del envío y bloquea el correo si una comprobación falla, de modo que un jugador que se autoexcluye después de poner el correo en cola no lo recibe. Las comprobaciones se configuran a través de la API."
@@ -12759,6 +13197,7 @@ msgstr "Listo para usar"
 #: src/components/contacts/EmailCheck.tsx:129
 #: src/components/deliverability/SuppressedTable.tsx:221
 #: src/components/deliverability/SuppressedTable.tsx:267
+#: src/components/import_validation/CheckRowsTable.tsx:126
 msgid "Reason"
 msgstr "Motivo"
 
@@ -12892,6 +13331,7 @@ msgid "Referrers"
 msgstr "Referentes"
 
 #: src/components/contacts/ContactDetailsDrawer.tsx:803
+#: src/components/import_validation/ValidationStatusTab.tsx:409
 #: src/components/logs/AuditLogActions.tsx:32
 #: src/components/logs/AuditLogActions.tsx:37
 #: src/components/messages/MessageHistoryTable.tsx:507
@@ -12907,6 +13347,10 @@ msgstr "Actualizar"
 #: src/pages/BroadcastsPage.tsx:685
 msgid "Refresh Broadcast"
 msgstr "Actualizar envío masivo"
+
+#: src/components/import_validation/CheckView.tsx:495
+msgid "Refresh results"
+msgstr "Actualizar los resultados"
 
 #: src/services/api/permissions.ts:571
 msgid "Refresh the broadcast's data feed by calling the configured external URL"
@@ -12962,10 +13406,24 @@ msgstr "Rechazar correo desechable"
 msgid "Reject Disposable Email Addresses"
 msgstr "Rechazar direcciones de correo desechables"
 
+#: src/components/import_validation/CheckView.tsx:267
+#: src/components/import_validation/CheckView.tsx:414
+#: src/components/import_validation/checkWords.ts:82
+#: src/components/import_validation/EarlierChecks.tsx:145
+#: src/components/import_validation/EarlierChecks.tsx:218
 #: src/components/import_validation/ImportsTab.tsx:253
 #: src/components/import_validation/ImportsTab.tsx:395
+#: src/components/import_validation/ValidationStatusTab.tsx:336
 msgid "Rejected"
 msgstr "Rechazadas"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:340
+msgid "Rejected by reason"
+msgstr "Rechazadas por motivo"
+
+#: src/components/import_validation/CheckView.tsx:442
+msgid "Rejects by reason"
+msgstr "Rechazos por motivo"
 
 #: src/components/email_builder/blocks/MjSocialElementBlock.tsx:393
 msgid "Rel"
@@ -13089,6 +13547,7 @@ msgid "Repeat Y"
 msgstr "Repetir Y"
 
 #: src/components/import_validation/ImportFileStep.tsx:143
+#: src/components/import_validation/NewCheck.tsx:280
 msgid "Replace file"
 msgstr "Reemplazar archivo"
 
@@ -13121,6 +13580,8 @@ msgstr "Responder a"
 msgid "Report — {dimensions}"
 msgstr "Informe — {dimensions}"
 
+#: src/components/import_validation/CheckView.tsx:346
+#: src/components/import_validation/EarlierChecks.tsx:126
 #: src/components/import_validation/ImportsTab.tsx:162
 #: src/components/import_validation/ImportsTab.tsx:258
 msgid "Report (CSV)"
@@ -13274,6 +13735,10 @@ msgstr "¿Restaurar borrador?"
 msgid "Resubscribed"
 msgstr "Resuscrito"
 
+#: src/components/import_validation/CheckRowsTable.tsx:125
+msgid "Result"
+msgstr "Resultado"
+
 #: src/components/segment/table_schemas.ts:161
 msgid "Result of the last check of the email address"
 msgstr "Resultado de la última comprobación de la dirección de correo"
@@ -13287,6 +13752,9 @@ msgid "Result:"
 msgstr "Resultado:"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:714
+#: src/components/import_validation/CheckRowsTable.tsx:118
+#: src/components/import_validation/CheckView.tsx:474
+#: src/components/import_validation/EarlierChecks.tsx:53
 msgid "Results"
 msgstr "Resultados"
 
@@ -13300,6 +13768,7 @@ msgstr "Resultados:"
 #: src/components/contacts/BulkUpdateDrawer.tsx:581
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:406
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:984
+#: src/components/import_validation/CheckView.tsx:75
 msgid "Resume"
 msgstr "Reanudar"
 
@@ -13351,6 +13820,10 @@ msgstr "¿Reintentar los destinatarios fallidos?"
 #: src/pages/BroadcastsPage.tsx:729
 msgid "Retry the recipients the provider refused"
 msgstr "Reintentar los destinatarios que el proveedor rechazó"
+
+#: src/components/import_validation/checkWords.ts:86
+msgid "Retrying"
+msgstr "Reintentando"
 
 #: src/components/settings/PermissionScopePresets.tsx:54
 msgid "Revoke all"
@@ -13438,6 +13911,10 @@ msgstr "Regla actualizada"
 msgid "Run a backfill task immediately"
 msgstr "Ejecutar una tarea de relleno retroactivo inmediatamente"
 
+#: src/components/import_validation/NewCheck.tsx:229
+msgid "Run a list through the validator without importing it. Nothing is added to any contact list."
+msgstr "Pase una lista por el validador sin importarla. No se añade nada a ninguna lista de contactos."
+
 #: src/services/api/permissions.ts:292
 msgid "Run a segment build/recompute task immediately"
 msgstr "Ejecutar una tarea de construcción/recálculo de segmento inmediatamente"
@@ -13486,6 +13963,7 @@ msgstr "Ejecutar prueba"
 msgid "Run Test"
 msgstr "Ejecutar prueba"
 
+#: src/components/import_validation/checkWords.ts:144
 #: src/components/import_validation/ImportsTab.tsx:53
 #: src/pages/BroadcastsPage.tsx:530
 msgid "Running"
@@ -14442,6 +14920,10 @@ msgstr "Secuencial"
 msgid "Sequential - takes turns in proportion to the weights"
 msgstr "Secuencial - se turnan en proporción a los pesos"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:114
+msgid "Server address"
+msgstr "Dirección del servidor"
+
 #: src/pages/SetupWizard.tsx:211
 msgid "Server is restarting with new configuration..."
 msgstr "El servidor se está reiniciando con la nueva configuración..."
@@ -14677,6 +15159,8 @@ msgid "Share of a provider's sends in the last 15 minutes that were refused with
 msgstr "Proporción de los envíos de un proveedor en los últimos 15 minutos que fueron rechazados con un 421 u otro rechazo temporal por límite de tasa."
 
 #: src/components/contacts/emailCheckLabels.ts:24
+#: src/components/import_validation/checkWords.ts:25
+#: src/components/import_validation/checkWords.ts:62
 msgid "Shared role address"
 msgstr "Dirección de rol compartida"
 
@@ -14692,6 +15176,7 @@ msgstr "Etiquetas cortas en minúsculas para filtrar la lista de notificaciones;
 msgid "Short lowercase labels used to filter the template list; leave empty for none."
 msgstr "Etiquetas cortas en minúsculas para filtrar la lista de plantillas; déjalo vacío para ninguna."
 
+#: src/components/import_validation/CheckView.tsx:481
 #: src/components/settings/WebhookCard.tsx:351
 msgid "Show"
 msgstr "Mostrar"
@@ -14724,10 +15209,18 @@ msgstr "Mostrar la evolución"
 msgid "Show fewer columns"
 msgstr "Mostrar menos columnas"
 
+#: src/components/import_validation/CheckRowsTable.tsx:154
+msgid "Show more"
+msgstr "Mostrar más"
+
 #. placeholder {0}: totalCount - limit
 #: src/components/blog/RecentThemesTable.tsx:264
 msgid "Show More ({0} remaining)"
 msgstr "Mostrar más ({0} restantes)"
+
+#: src/components/import_validation/CheckView.tsx:505
+msgid "Show results so far"
+msgstr "Mostrar los resultados hasta ahora"
 
 #: src/components/settings/PermissionsMatrix.tsx:202
 #~ msgid "Show the endpoints this permission gates"
@@ -14745,6 +15238,10 @@ msgstr "Mostrando los 200 enlaces principales por clics únicos."
 #: src/components/automations/config/NovuMessageConfigForm.tsx:124
 #~ msgid "Shown by workflows that use the flow's text (e.g. CRM · Message)"
 #~ msgstr ""
+
+#: src/components/import_validation/NewCheck.tsx:311
+msgid "Shown in Earlier checks"
+msgstr "Se muestra en Comprobaciones anteriores"
 
 #: src/pages/SignInPage.tsx:244
 msgid "Sign In"
@@ -14815,6 +15312,8 @@ msgstr "Tamaño"
 #: src/components/contacts/BulkActionProgressModal.tsx:102
 #: src/components/contacts/BulkActionProgressModal.tsx:140
 #: src/components/contacts/BulkUpdateDrawer.tsx:727
+#: src/components/import_validation/EarlierChecks.tsx:146
+#: src/components/import_validation/EarlierChecks.tsx:219
 #: src/components/import_validation/ImportsTab.tsx:254
 #: src/components/import_validation/ImportsTab.tsx:396
 msgid "Skipped"
@@ -15084,6 +15583,10 @@ msgstr "Argumentos SQL:"
 msgid "SSO (OpenID Connect)"
 msgstr "SSO (OpenID Connect)"
 
+#: src/components/import_validation/CheckRowsTable.tsx:124
+msgid "Stage"
+msgstr "Etapa"
+
 #: src/components/import_validation/ImportsTab.tsx:251
 #: src/components/import_validation/ImportsTab.tsx:393
 msgid "Staged"
@@ -15104,6 +15607,10 @@ msgstr "Iniciar una tarea de envío de un envío masivo inmediatamente"
 #: src/services/api/permissions.ts:768
 msgid "Start a historical backfill of web analytics data"
 msgstr "Iniciar un relleno retroactivo histórico de los datos de analíticas web"
+
+#: src/components/import_validation/NewCheck.tsx:432
+msgid "Start check"
+msgstr "Iniciar la comprobación"
 
 #: src/components/web_analytics/toolbar.tsx:67
 msgid "Start date cannot be in the future"
@@ -15159,6 +15666,7 @@ msgstr "Empieza a escribir..."
 msgid "started"
 msgstr "iniciado"
 
+#: src/components/import_validation/EarlierChecks.tsx:141
 #: src/components/import_validation/ImportsTab.tsx:247
 #: src/pages/BroadcastsPage.tsx:1236
 msgid "Started"
@@ -15200,6 +15708,7 @@ msgstr "Estadísticas de {0}"
 #: src/components/contacts/ContactDetailsDrawer.tsx:1192
 #: src/components/deliverability/SuppressedTable.tsx:214
 #: src/components/deliverability/SuppressedTable.tsx:253
+#: src/components/import_validation/EarlierChecks.tsx:140
 #: src/components/import_validation/ImportsTab.tsx:246
 #: src/components/messages/MessageHistoryTab.tsx:572
 #: src/components/settings/Integrations.tsx:2009
@@ -15234,6 +15743,10 @@ msgstr "Fijo por jugador"
 #: src/components/senders/SenderControl.tsx:105
 msgid "Sticky per player - each player always gets the same sender; best for reputation"
 msgstr "Fijo por jugador - cada jugador recibe siempre el mismo remitente; lo mejor para la reputación"
+
+#: src/components/import_validation/CheckView.tsx:422
+msgid "Still to check"
+msgstr "Pendientes de comprobar"
 
 #: src/components/automations/UpsertAutomationDrawer.tsx:237
 msgid "Stops this automation for a contact as soon as they reply to one of its emails. This requires inbound reply forwarding to be configured at your email provider (ESP): replies to your sending domain must be routed to the provider, which forwards them to Notifuse. Without that setup, replies aren't detected and the sequence won't stop."
@@ -15476,7 +15989,12 @@ msgstr "Cambia al modo Vista previa para ver cómo se verá tu correo para los d
 msgid "Switch to Preview mode to see the breakpoint effects. The edit mode shows the raw structure, but only preview mode compiles the MJML template and renders the responsive behavior properly."
 msgstr "Cambia al modo Vista previa para ver los efectos del punto de quiebre. El modo de edición muestra la estructura sin procesar, pero solo el modo de vista previa compila la plantilla MJML y renderiza correctamente el comportamiento responsive."
 
+#: src/components/import_validation/ValidationStatusTab.tsx:62
+msgid "Switched off"
+msgstr "Desactivado"
+
 #: src/components/import_validation/BeforeYouStart.tsx:105
+#: src/components/import_validation/NewCheck.tsx:207
 msgid "Switched off in Email validation settings."
 msgstr "Desactivado en los ajustes de validación de correo."
 
@@ -15813,6 +16331,10 @@ msgstr "Probar regla"
 msgid "Test sample size (%)"
 msgstr "Tamaño de muestra de prueba (%)"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:260
+msgid "Test the connection in Email validation settings"
+msgstr "Pruebe la conexión en los ajustes de validación de correo"
+
 #: src/components/automations/config/ABTestConfigForm.tsx:117
 msgid "Test Variants"
 msgstr "Variantes de prueba"
@@ -15906,6 +16428,18 @@ msgstr "Las {alreadyText} que ya están en una importación se dejan fuera."
 msgid "The address will be mailed again. Say why, so the next person can see it."
 msgstr "La dirección volverá a recibir correos. Indique el motivo para que la siguiente persona lo vea."
 
+#: src/components/import_validation/NewCheck.tsx:296
+msgid "The addresses are read from the first column."
+msgstr "Las direcciones se leen de la primera columna."
+
+#: src/components/import_validation/EarlierChecks.tsx:275
+msgid "The addresses of a check are in its results and its report, never in this list."
+msgstr "Las direcciones de una comprobación están en sus resultados y su informe, nunca en esta lista."
+
+#: src/components/import_validation/CheckView.tsx:475
+msgid "The addresses of this check and what became of each. They are here and in the report only."
+msgstr "Las direcciones de esta comprobación y qué pasó con cada una. Solo están aquí y en el informe."
+
 #: src/services/api/permissions.ts:903
 msgid "The AI assistant: chat over the workspace's configured LLM integration, and the server-side tools it may call."
 msgstr "El asistente de IA: chat a través de la integración LLM configurada en el espacio de trabajo, y las herramientas del lado del servidor que puede llamar."
@@ -15944,6 +16478,26 @@ msgstr "El límite no puede ser negativo"
 msgid "The cap is required"
 msgstr "El límite es obligatorio"
 
+#: src/components/import_validation/CheckView.tsx:175
+msgid "The check could not be changed"
+msgstr "No se pudo cambiar la comprobación"
+
+#: src/components/import_validation/CheckView.tsx:201
+msgid "The check could not be loaded"
+msgstr "No se pudo cargar la comprobación"
+
+#: src/components/import_validation/NewCheck.tsx:413
+msgid "The check could not be started"
+msgstr "No se pudo iniciar la comprobación"
+
+#: src/components/import_validation/checkWords.ts:116
+msgid "The checker cannot judge this mail provider"
+msgstr "El comprobador no puede juzgar este proveedor de correo"
+
+#: src/components/import_validation/NewCheck.tsx:351
+msgid "The checker is not available now"
+msgstr "El comprobador no está disponible ahora"
+
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
 msgstr "El periodo de comparación como columnas adicionales"
@@ -15963,6 +16517,14 @@ msgstr "Los campos de contacto de los que se lee la última actividad. Elija un 
 #: src/components/deliverability/SuppressedTable.tsx:69
 #~ msgid "The contact is no longer on this list"
 #~ msgstr "El contacto ya no está en esta lista"
+
+#: src/components/import_validation/checkWords.ts:39
+msgid "The contact's fields are not valid"
+msgstr "Los campos del contacto no son válidos"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:198
+msgid "The count starts again"
+msgstr "El recuento vuelve a empezar"
 
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:484
 msgid "The CSV file appears to be empty or invalid."
@@ -15985,7 +16547,12 @@ msgstr "El rango de fechas actual, los filtros y el umbral de sesión"
 msgid "The currently published theme will be unpublished automatically."
 msgstr "El tema actualmente publicado se despublicará automáticamente."
 
+#: src/components/import_validation/CheckView.tsx:110
+msgid "The daily limit is reached"
+msgstr "Se alcanzó el límite diario"
+
 #: src/components/contacts/emailCheckLabels.ts:20
+#: src/components/import_validation/checkWords.ts:23
 msgid "The domain cannot receive email"
 msgstr "El dominio no puede recibir correos"
 
@@ -15993,9 +16560,22 @@ msgstr "El dominio no puede recibir correos"
 msgid "The domain could not be checked"
 msgstr "No se pudo comprobar el dominio"
 
+#: src/components/import_validation/checkWords.ts:60
+msgid "The domain has no mail server"
+msgstr "El dominio no tiene servidor de correo"
+
 #: src/components/contacts/emailCheckLabels.ts:16
+#: src/components/import_validation/checkWords.ts:27
 msgid "The domain looks like a typo"
 msgstr "El dominio parece un error tipográfico"
+
+#: src/components/import_validation/checkWords.ts:35
+msgid "The domain's mail records could not be read"
+msgstr "No se pudieron leer los registros de correo del dominio"
+
+#: src/components/import_validation/EarlierChecks.tsx:256
+msgid "The earlier checks could not be loaded"
+msgstr "No se pudieron cargar las comprobaciones anteriores"
 
 #: src/components/templates/CreateTemplateDrawer.tsx:1022
 msgid "The editor mode can't be changed after the template is created. To use the other editor, create a new template and copy the content with Import MJML or Export MJML."
@@ -16038,6 +16618,14 @@ msgstr "No se pudo comprobar el archivo con las importaciones anteriores."
 msgid "The following validation errors were found in your import:"
 msgstr "Se encontraron los siguientes errores de validación en tu importación:"
 
+#: src/components/import_validation/CheckView.tsx:93
+msgid "The free rules decide what they can. A mailbox check waits, and starts by itself when the validator is switched on."
+msgstr "Las reglas gratuitas deciden lo que pueden. Una comprobación de buzón espera y arranca sola cuando se activa el validador."
+
+#: src/components/import_validation/NewCheck.tsx:352
+msgid "The free rules still decide what they can. A mailbox check waits, and starts by itself when the validator answers."
+msgstr "Las reglas gratuitas siguen decidiendo lo que pueden. Una comprobación de buzón espera y arranca sola cuando el validador responde."
+
 #: src/components/ai-assistant/useAIAssistant.tsx:896
 msgid "The generated email has issues that prevent it from rendering:"
 msgstr "El correo generado tiene problemas que impiden su renderizado:"
@@ -16059,6 +16647,10 @@ msgstr "No se pudieron cargar las importaciones"
 msgid "The inbound events email providers send back — bounces, complaints, deliveries and replies — as the raw rows the provider posted."
 msgstr "Los eventos entrantes que devuelven los proveedores de correo —rebotes, quejas, entregas y respuestas— tal cual, como las filas sin procesar que publicó el proveedor."
 
+#: src/components/import_validation/checkWords.ts:56
+msgid "The inbox is full"
+msgstr "La bandeja de entrada está llena"
+
 #. placeholder {0}: connected.email
 #: src/components/settings/ZapierSettings.tsx:254
 msgid "The key is listed in Settings → Team as {0}, where its permissions can be widened."
@@ -16067,6 +16659,10 @@ msgstr "La clave aparece en Configuración → Equipo como {0}, donde puedes amp
 #: src/components/web_analytics/filters/BackfillStatus.tsx:118
 msgid "The last backfill failed"
 msgstr "El último relleno retroactivo ha fallado"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:68
+msgid "The last connection test failed"
+msgstr "La última prueba de conexión falló"
 
 #: src/components/settings/LicenseSettings.tsx:70
 msgid "The licence covers this whole deployment rather than this workspace. Ask the person who runs this Notifuse instance."
@@ -16084,9 +16680,29 @@ msgstr "La lista \"{listName}\" no se puede eliminar mientras las automatizacion
 msgid "The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\" and \"{third}\" use it. Pause them first, or change them to stop using the list."
 msgstr "La lista \"{listName}\" no se puede eliminar mientras las automatizaciones en vivo \"{first}\", \"{second}\" y \"{third}\" la usen. Páusalas primero o modifícalas para que dejen de usar la lista."
 
+#: src/components/import_validation/NewCheck.tsx:368
+msgid "The list could not be read: {dryRunMessage}"
+msgstr "No se pudo leer la lista: {dryRunMessage}"
+
+#: src/components/import_validation/NewCheck.tsx:187
+msgid "The list could not be read."
+msgstr "No se pudo leer la lista."
+
 #: src/services/api/permissions.ts:882
 msgid "The log names every member's email and IP address and records refused actions. Grant read to the people who need to answer \"who did this\", not to everyone."
 msgstr "El registro nombra el email y la IP de cada miembro y anota las acciones rechazadas. Conceda lectura a quienes deban responder «quién hizo esto», no a todo el mundo."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:78
+msgid "The mailbox checker that every check and every cold import asks."
+msgstr "El comprobador de buzones al que recurren cada comprobación y cada importación en frío."
+
+#: src/components/import_validation/checkWords.ts:37
+msgid "The mailbox could not be confirmed"
+msgstr "No se pudo confirmar el buzón"
+
+#: src/components/import_validation/checkWords.ts:58
+msgid "The mailbox is disabled"
+msgstr "El buzón está desactivado"
 
 #: src/components/settings/BlogSettings.tsx:344
 msgid "The main title for your blog"
@@ -16112,6 +16728,10 @@ msgstr "El máximo de correos que este dominio puede enviar en cualquier períod
 msgid "The Novu workflow that sends the in-app message and web push"
 msgstr "El workflow de Novu que envía el mensaje en la app y el web push"
 
+#: src/components/import_validation/CheckView.tsx:358
+msgid "The numbers could not be refreshed"
+msgstr "No se pudieron actualizar las cifras"
+
 #: src/services/api/permissions.ts:694
 msgid "The outbound message log: every email the workspace sent, its delivery status, and the engagement counted against it."
 msgstr "El registro de mensajes salientes: todos los correos que envió el espacio de trabajo, su estado de entrega y la interacción contabilizada sobre ellos."
@@ -16125,8 +16745,8 @@ msgid "The primary language for template content. Translations are stored for ot
 msgstr "El idioma principal del contenido de las plantillas. Las traducciones se almacenan para los demás idiomas."
 
 #: src/components/import_validation/ComingNext.tsx:22
-msgid "The probe's details and the totals of the last 30 days will be here. The chip at the top of the page already says whether the validator is on and how its last test went."
-msgstr "Aquí estarán los detalles de la sonda y los totales de los últimos 30 días. La etiqueta de la parte superior de la página ya indica si el validador está activado y cómo fue su última prueba."
+#~ msgid "The probe's details and the totals of the last 30 days will be here. The chip at the top of the page already says whether the validator is on and how its last test went."
+#~ msgstr "Aquí estarán los detalles de la sonda y los totales de los últimos 30 días. La etiqueta de la parte superior de la página ya indica si el validador está activado y cómo fue su última prueba."
 
 #. placeholder {0}: gap.fromFileRow.toLocaleString()
 #: src/components/contacts/ImportResumeNotice.tsx:30
@@ -16139,6 +16759,7 @@ msgid "The provider refused {0} recipients and every retry was used up. Open the
 msgstr "El proveedor rechazó {0} destinatarios y se agotaron todos los reintentos. Consulta los registros para ver por qué y vuelve a intentarlo."
 
 #: src/components/import_validation/ImportsTab.tsx:436
+#: src/components/import_validation/useReportDownload.ts:21
 msgid "The report could not be downloaded"
 msgstr "No se pudo descargar el informe"
 
@@ -16149,6 +16770,10 @@ msgstr "No se pudo encontrar el espacio de trabajo solicitado."
 #: src/components/ai-assistant/useAIAssistant.tsx:382
 msgid "The response was cut off because it reached the token limit. Lower the reasoning effort, simplify the request, or raise the token limit, then try again."
 msgstr "La respuesta se ha cortado porque alcanzó el límite de tokens. Reduce el esfuerzo de razonamiento, simplifica la petición o sube el límite de tokens, y vuelve a intentarlo."
+
+#: src/components/import_validation/CheckRowsTable.tsx:71
+msgid "The results could not be loaded"
+msgstr "No se pudieron cargar los resultados"
 
 #: src/components/segment/button_upsert.tsx:353
 msgid "The segment has been created!"
@@ -16165,6 +16790,10 @@ msgstr "El archivo seleccionado"
 #: src/components/settings/SendingRulesSettings.tsx:188
 msgid "The sending rules could not be loaded."
 msgstr "No se pudieron cargar las reglas de envío."
+
+#: src/components/import_validation/NewCheck.tsx:172
+msgid "The server did not accept the check."
+msgstr "El servidor no aceptó la comprobación."
 
 #: src/components/import_validation/NewImportPage.tsx:188
 msgid "The server did not accept the import."
@@ -16194,6 +16823,10 @@ msgstr "No se pudo ejecutar la prueba."
 msgid "The top {MAX_ROWS} rows by session count"
 msgstr "Las {MAX_ROWS} filas principales por número de sesiones"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:288
+msgid "The totals could not be loaded"
+msgstr "No se pudieron cargar los totales"
+
 #: src/components/broadcasts/GlobalFeedSettings.tsx:99
 msgid "The URL must be publicly accessible. A POST request will be sent with broadcast and list information."
 msgstr "La URL debe ser accesible públicamente. Se enviará una solicitud POST con información del broadcast y la lista."
@@ -16218,7 +16851,17 @@ msgstr "El validador respondió."
 msgid "The validator did not answer."
 msgstr "El validador no respondió."
 
+#: src/components/import_validation/CheckView.tsx:100
+msgid "The validator is not answering"
+msgstr "El validador no responde"
+
+#: src/components/import_validation/CheckView.tsx:89
+msgid "The validator is switched off"
+msgstr "El validador está desactivado"
+
 #: src/components/import_validation/BeforeYouStart.tsx:95
+#: src/components/import_validation/NewCheck.tsx:200
+#: src/components/import_validation/ValidationStatusTab.tsx:420
 msgid "The validator's status could not be read"
 msgstr "No se pudo leer el estado del validador"
 
@@ -16271,6 +16914,10 @@ msgstr "¡La configuración del espacio de trabajo ha sido actualizada!"
 msgid "The workspace's audit log: who changed what, from where, and whether it was allowed. Owners always read it; a member or an API key reads it only with this grant."
 msgstr "El registro de auditoría del workspace: quién cambió qué, desde dónde y si estaba permitido. Los propietarios siempre lo leen; un miembro o una clave API solo con este permiso."
 
+#: src/components/import_validation/ValidationStatusTab.tsx:331
+msgid "Their mail provider cannot be checked"
+msgstr "Su proveedor de correo no se puede comprobar"
+
 #: src/components/blog/ThemeEditorDrawer.tsx:250
 msgid "Theme created successfully"
 msgstr "Tema creado exitosamente"
@@ -16287,9 +16934,25 @@ msgstr "Tema actualizado exitosamente"
 msgid "Theme Versions"
 msgstr "Versiones del tema"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:190
+msgid "There is no capacity to measure against: the checker is not set up or is switched off."
+msgstr "No hay capacidad con la que comparar: el comprobador no está configurado o está desactivado."
+
+#: src/components/import_validation/NewCheck.tsx:190
+msgid "There is no new address to check."
+msgstr "No hay ninguna dirección nueva que comprobar."
+
 #: src/services/api/permissions.ts:880
 msgid "There is nothing to write: the log is append-only, and the retention setting is owner-only. The switch is granted and locked for the same reason as the other unenforced verbs."
 msgstr "No hay nada que escribir: el registro es de solo anexado y la retención es exclusiva de los propietarios. El interruptor está concedido y bloqueado por la misma razón que los demás verbos no aplicados."
+
+#: src/components/import_validation/NewCheck.tsx:164
+msgid "There was no address to check."
+msgstr "No había ninguna dirección que comprobar."
+
+#: src/components/import_validation/CheckView.tsx:366
+msgid "These are the last numbers that came in."
+msgstr "Estas son las últimas cifras recibidas."
 
 #: src/components/settings/Integrations.tsx:2633
 msgid "These AWS credentials can't list tenants or configuration sets (needs ses:ListTenants). Type the names instead."
@@ -16420,6 +17083,19 @@ msgstr "Este envío masivo se canceló antes de completarse."
 msgid "This cannot be undone."
 msgstr "Esto no se puede deshacer."
 
+#: src/components/import_validation/NewCheck.tsx:334
+#: src/components/import_validation/NewCheck.tsx:338
+msgid "This check"
+msgstr "Esta comprobación"
+
+#: src/components/import_validation/CheckView.tsx:195
+msgid "This check does not exist"
+msgstr "Esta comprobación no existe"
+
+#: src/components/import_validation/CheckView.tsx:71
+msgid "This check is paused"
+msgstr "Esta comprobación está en pausa"
+
 #: src/components/license/LicenseBanner.tsx:191
 #: src/components/settings/LicenseSettings.tsx:127
 #~ msgid "This console is read-only: single sign-on is enabled and this deployment's licence does not include it."
@@ -16462,12 +17138,21 @@ msgid "This feature makes an HTTP request for each recipient before sending thei
 msgstr "Esta función realiza una solicitud HTTP para cada destinatario antes de enviar su email. Esto puede ralentizar significativamente el procesamiento del broadcast. Si la solicitud del feed falla después de los reintentos, el broadcast se pausará automáticamente."
 
 #: src/components/import_validation/ImportFileStep.tsx:91
+#: src/components/import_validation/NewCheck.tsx:79
 msgid "This file could not be read"
 msgstr "No se pudo leer este archivo"
+
+#: src/components/import_validation/NewCheck.tsx:54
+msgid "This file has no addresses"
+msgstr "Este archivo no tiene direcciones"
 
 #: src/components/import_validation/ImportFileStep.tsx:69
 msgid "This file has no rows"
 msgstr "Este archivo no tiene filas"
+
+#: src/components/import_validation/NewCheck.tsx:72
+msgid "This file is too big"
+msgstr "Este archivo es demasiado grande"
 
 #: src/components/import_validation/DuplicateNotices.tsx:67
 msgid "This file was already imported"
@@ -16501,8 +17186,14 @@ msgstr "Esta importación se ejecuta en esta pestaña del navegador. Mantenla ab
 msgid "This invitation link is invalid or has expired."
 msgstr "Este enlace de invitación es inválido o ha expirado."
 
+#: src/components/import_validation/CheckView.tsx:222
+msgid "This is an import, not a check"
+msgstr "Esto es una importación, no una comprobación"
+
 #: src/components/import_validation/ImportFileStep.tsx:76
 #: src/components/import_validation/ImportFileStep.tsx:83
+#: src/components/import_validation/NewCheck.tsx:60
+#: src/components/import_validation/NewCheck.tsx:66
 msgid "This is not a CSV file"
 msgstr "Este no es un archivo CSV"
 
@@ -16535,6 +17226,10 @@ msgstr ""
 #~ msgid "This limit applies to the senders of this integration; throttling applies on top."
 #~ msgstr "Este límite se aplica a los remitentes de esta integración; la limitación se aplica además."
 
+#: src/components/import_validation/NewCheck.tsx:359
+msgid "This list"
+msgstr "Esta lista"
+
 #: src/components/settings/WebAnalyticsSettings.tsx:301
 #~ msgid "This list does two things. It filters incoming beats — other origins are silently ignored, and leaving it empty accepts every origin. It also gates email-click identification: a tracked link only carries an identity token for a domain listed here, so while this is empty no email link can identify a contact. Use *.example.com to cover both example.com and its subdomains — example.com on its own does not match www.example.com."
 #~ msgstr ""
@@ -16542,6 +17237,10 @@ msgstr ""
 #: src/components/settings/WebAnalyticsSettings.tsx:316
 msgid "This list does two things. It filters incoming beats — other origins are silently ignored. It also gates email-click identification: a tracked link only carries an identity token for a domain listed here, so while this is empty no email link can identify a contact. Use *.example.com to cover both example.com and its subdomains — example.com on its own does not match www.example.com."
 msgstr "Esta lista hace dos cosas. Filtra las señales entrantes: los demás orígenes se ignoran en silencio. También controla la identificación por clic en correo: un enlace con seguimiento solo lleva un token de identidad para un dominio listado aquí, así que mientras esto esté vacío ningún enlace de correo puede identificar a un contacto. Usa *.example.com para cubrir tanto example.com como sus subdominios: example.com por sí solo no coincide con www.example.com."
+
+#: src/components/import_validation/NewCheck.tsx:320
+msgid "This list was already checked"
+msgstr "Esta lista ya se comprobó"
 
 #: src/components/transactional/UpsertTransactionalNotificationDrawer.tsx:283
 msgid "This notification is managed by an integration and cannot be renamed"
@@ -16566,6 +17265,10 @@ msgstr "Este permiso no controla ningún endpoint hoy en día."
 #: src/components/settings/PermissionsMatrix.tsx:200
 msgid "This permission is not enforced yet, so it is always granted. It cannot be turned off."
 msgstr "Este permiso todavía no se aplica, así que siempre está concedido. No se puede desactivar."
+
+#: src/components/import_validation/checkWords.ts:33
+msgid "This person reported an earlier email as spam"
+msgstr "Esta persona marcó un correo anterior como spam"
 
 #: src/components/blog/PostDrawer.tsx:477
 #~ msgid "This post's template was changed by someone else while you were editing. Overwrite it with your changes, or reload the latest version (your changes will be lost)?"
@@ -16727,6 +17430,7 @@ msgstr "La limitación, más abajo, se aplica además de este límite."
 
 #: src/components/blog/PublishModal.tsx:149
 #: src/components/broadcasts/SendOrScheduleModal.tsx:228
+#: src/components/import_validation/CheckRowsTable.tsx:122
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:154
 #: src/components/web_analytics/explore/BreakdownModal.tsx:69
 #: src/components/web_analytics/explore/DimensionSelector.tsx:103
@@ -16920,11 +17624,16 @@ msgstr "Para detener estos eventos, desactiva el Zap en Zapier. Zapier eliminar�
 msgid "To use the {0}, you need to configure the Anthropic integration in your workspace settings."
 msgstr "Para usar {0}, necesitas configurar la integración de Anthropic en la configuración de tu espacio de trabajo."
 
+#: src/components/import_validation/ValidationStatusTab.tsx:174
+msgid "today"
+msgstr "hoy"
+
 #: src/components/web_analytics/toolbar.tsx:15
 msgid "Today"
 msgstr "Hoy"
 
 #: src/components/import_validation/BeforeYouStart.tsx:88
+#: src/components/import_validation/ValidationStatusTab.tsx:25
 msgid "today {clock}"
 msgstr "hoy {clock}"
 
@@ -17165,7 +17874,13 @@ msgstr "Activar en cambios de campo específicos"
 #~ msgid "Try adjusting your search or status filter"
 #~ msgstr "Prueba a ajustar tu búsqueda o el filtro de estado"
 
+#: src/components/import_validation/CheckRowsTable.tsx:74
+#: src/components/import_validation/CheckView.tsx:204
+#: src/components/import_validation/CheckView.tsx:362
+#: src/components/import_validation/EarlierChecks.tsx:259
 #: src/components/import_validation/ImportsTab.tsx:457
+#: src/components/import_validation/ValidationStatusTab.tsx:291
+#: src/components/import_validation/ValidationStatusTab.tsx:424
 #: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
 msgid "Try again"
@@ -17336,6 +18051,10 @@ msgstr "desconocida"
 #: src/pages/BroadcastsPage.tsx:1345
 msgid "Unknown"
 msgstr "Desconocido"
+
+#: src/components/import_validation/checkWords.ts:29
+msgid "Unknown after one retry"
+msgstr "Desconocido tras un reintento"
 
 #: src/components/analytics/NewContactsTable.tsx:125
 #: src/pages/ContactsPage.tsx:677
@@ -17541,6 +18260,7 @@ msgid "Upload Complete"
 msgstr "Subida completada"
 
 #: src/components/import_validation/ImportFileStep.tsx:123
+#: src/components/import_validation/NewCheck.tsx:248
 msgid "Upload CSV"
 msgstr "Subir CSV"
 
@@ -17792,10 +18512,11 @@ msgid "Validation status"
 msgstr "Estado de la validación"
 
 #: src/components/import_validation/ComingNext.tsx:21
-msgid "Validation status is coming next"
-msgstr "El estado de la validación llegará próximamente"
+#~ msgid "Validation status is coming next"
+#~ msgstr "El estado de la validación llegará próximamente"
 
 #: src/components/import_validation/BeforeYouStart.tsx:147
+#: src/components/import_validation/NewCheck.tsx:341
 msgid "Validator"
 msgstr "Validador"
 
@@ -17878,6 +18599,7 @@ msgid "Verifying invitation..."
 msgstr "Verificando invitación..."
 
 #: src/components/blog/RecentThemesTable.tsx:113
+#: src/components/import_validation/ValidationStatusTab.tsx:87
 msgid "Version"
 msgstr "Versión"
 
@@ -18002,22 +18724,32 @@ msgstr "vs."
 msgid "Wait Duration"
 msgstr "Duración de espera"
 
+#: src/components/import_validation/CheckView.tsx:269
+#: src/components/import_validation/checkWords.ts:90
+#: src/components/import_validation/checkWords.ts:156
 #: src/components/import_validation/ImportsTab.tsx:65
 msgid "Waiting"
 msgstr "En espera"
+
+#: src/components/import_validation/checkWords.ts:120
+msgid "Waiting for its turn"
+msgstr "Esperando su turno"
 
 #: src/pages/SetupWizard.tsx:338
 msgid "Waiting for server restart..."
 msgstr "Esperando reinicio del servidor..."
 
+#: src/components/import_validation/checkWords.ts:152
 #: src/components/import_validation/ImportsTab.tsx:61
 msgid "Waiting for the daily cap"
 msgstr "Esperando el límite diario"
 
+#: src/components/import_validation/checkWords.ts:150
 #: src/components/import_validation/ImportsTab.tsx:59
 msgid "Waiting: validator not answering"
 msgstr "En espera: el validador no responde"
 
+#: src/components/import_validation/checkWords.ts:148
 #: src/components/import_validation/ImportsTab.tsx:57
 msgid "Waiting: validator off"
 msgstr "En espera: validador desactivado"
@@ -18267,6 +18999,10 @@ msgstr "Qué le pasa a cada dirección"
 msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 msgstr "Qué produjo el resultado: import_rules, delivery_history, unione_validation, bouncezero"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:272
+msgid "What the validator decided for checks and imports together. Counts only: no address is kept here."
+msgstr "Lo que el validador decidió para comprobaciones e importaciones juntas. Solo recuentos: aquí no se guarda ninguna dirección."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:389
 msgid "What this does"
 msgstr "Qué hace esto"
@@ -18274,6 +19010,10 @@ msgstr "Qué hace esto"
 #: src/components/settings/Integrations.tsx:3069
 msgid "What this sender is for"
 msgstr "Para qué sirve este remitente"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:225
+msgid "What went wrong most recently, and how the last connection test ended."
+msgstr "Lo que falló más recientemente y cómo terminó la última prueba de conexión."
 
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:95
 #: src/components/settings/audit_logs/AuditLogTable.tsx:181
@@ -18346,12 +19086,21 @@ msgid "When you select a block, its settings appear here. Modify colors, text, s
 msgstr "Cuando seleccionas un bloque, su configuración aparece aquí. Modifica colores, texto, espaciado, alineación y otras propiedades para personalizar el diseño de tu correo."
 
 #: src/components/import_validation/ImportFileStep.tsx:119
+#: src/components/import_validation/NewCheck.tsx:240
 msgid "Where the addresses come from"
 msgstr "De dónde vienen las direcciones"
 
 #: src/components/settings/GeneralSettings.tsx:425
 msgid "Where the Help menu leads, such as your runbook or support page. Leave it empty to hide the Help menu."
 msgstr "A dónde lleva el menú Ayuda, por ejemplo tu runbook o tu página de soporte. Déjalo vacío para ocultar el menú Ayuda."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:397
+msgid "Whether the checker is on and answering, how much of today it has used, and what it decided in the last 30 days."
+msgstr "Si el comprobador está activado y responde, cuánto de hoy ha usado y qué decidió en los últimos 30 días."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:110
+msgid "Whether the server the checker connects from is on a public block list."
+msgstr "Si el servidor desde el que se conecta el comprobador figura en una lista de bloqueo pública."
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:497
 msgid "Which acquisition channels and campaigns brought the most sessions this period, and which ones grew or shrank?"
@@ -18364,6 +19113,10 @@ msgstr "El día de la rampa en que está el dominio. Un campo que queda vacío s
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:502
 msgid "Which landing pages bring the most sessions, and which ones have the worst bounce rate or engagement?"
 msgstr "¿Qué páginas de destino traen más sesiones, y cuáles tienen la peor tasa de rebote o interacción?"
+
+#: src/components/import_validation/CheckView.tsx:502
+msgid "While the check runs, the counts above update by themselves. The addresses are read when you ask, and when the check ends."
+msgstr "Mientras se ejecuta la comprobación, las cifras de arriba se actualizan solas. Las direcciones se leen cuando usted lo pide y cuando termina la comprobación."
 
 #: src/components/settings/audit_logs/AuditLogsSettings.tsx:32
 msgid "Who did what in this workspace: members, permissions, API keys, integrations, settings and content changes, with the address it came from and whether it was allowed."
@@ -18538,6 +19291,10 @@ msgstr "Espacio de trabajo:"
 msgid "Workspaces"
 msgstr ""
 
+#: src/components/import_validation/CheckView.tsx:416
+msgid "Would not be added"
+msgstr "No se añadirían"
+
 #: src/components/email_builder/blocks/MjWrapperBlock.tsx:44
 msgid "Wrapper Attributes"
 msgstr "Atributos del contenedor"
@@ -18673,6 +19430,10 @@ msgstr "Ayer"
 msgid "You can close this page. The import keeps running and shows under Imports."
 msgstr "Puedes cerrar esta página. La importación sigue en marcha y aparece en Importaciones."
 
+#: src/components/import_validation/NewCheck.tsx:435
+msgid "You can leave this page. The check keeps running and shows under Earlier checks."
+msgstr "Puede salir de esta página. La comprobación sigue en marcha y aparece en Comprobaciones anteriores."
+
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:431
 msgid "You can only upload CSV files!"
 msgstr "¡Solo puedes subir archivos CSV!"
@@ -18783,8 +19544,8 @@ msgid "You need read template and write contact permissions to send test emails"
 msgstr "Necesitas permisos de lectura de plantilla y escritura de contacto para enviar correos de prueba"
 
 #: src/components/import_validation/ComingNext.tsx:10
-msgid "You will be able to run a list through the validator without importing it. Until then nothing is lost: an import still checks every address before it goes into a list."
-msgstr "Podrás pasar una lista por el validador sin importarla. Hasta entonces no se pierde nada: una importación sigue comprobando cada dirección antes de entrar en una lista."
+#~ msgid "You will be able to run a list through the validator without importing it. Until then nothing is lost: an import still checks every address before it goes into a list."
+#~ msgstr "Podrás pasar una lista por el validador sin importarla. Hasta entonces no se pierde nada: una importación sigue comprobando cada dirección antes de entrar en una lista."
 
 #. placeholder {0}: currentRow + 1
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1021
