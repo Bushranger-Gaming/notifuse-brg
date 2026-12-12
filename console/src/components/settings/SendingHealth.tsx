@@ -136,14 +136,12 @@ export function SendingFacts({
       t`Errors in the last hour`,
       entry.errors_last_hour === null ? t`None since ${started}` : entry.errors_last_hour.toLocaleString()
     ],
-    [
-      t`Bad addresses in the last hour`,
-      entry.recipient_errors_last_hour === null
-        ? t`None since ${started}`
-        : entry.recipient_errors_last_hour.toLocaleString()
-    ],
     [t`Emails waiting`, entry.waiting.toLocaleString()]
   ]
+  // Said only when there are some: a bad address is the list's matter, not the provider's.
+  if (entry.recipient_errors_last_hour) {
+    facts.push([t`Bad addresses in the last hour`, entry.recipient_errors_last_hour.toLocaleString()])
+  }
   if (entry.last_error_at) {
     facts.push([
       t`Last error`,
