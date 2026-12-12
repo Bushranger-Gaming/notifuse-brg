@@ -132,11 +132,13 @@ func (s *queueMessageSender) heldSenderDomains(ctx context.Context, workspaceID 
 }
 
 // resolvePoolOutsideHeldDomains resolves a pool against the integrations of a send, leaving out the
-// senders whose sender domain is held: their volume is shared among the pool's other senders in
-// proportion to the weights, as for a sender that cannot send marketing email. A pool whose every
-// sender that could send is on a held domain is resolved as if nothing were held: its rows are queued
-// as ever and wait in the queue — the worker never fetches a held domain's rows — until a domain is
-// released, never failed and never moved to the template's sender, which can sit on a held domain
+// senders whose sender domain is held and the senders of an integration that is switched off: their
+// volume is shared among the pool's other senders in proportion to the weights, as for a sender that
+// cannot send marketing email. A pool whose every sender that could send is held back — by a held
+// domain, or by a switched-off integration — is resolved as if nothing were: its rows are queued
+// as ever and wait in the queue — the worker never fetches a held domain's rows and gives a
+// switched-off integration no lane — until a domain is released or the integration switched on,
+// never failed and never moved to the template's sender, which can sit on a held domain
 // itself.
 func (s *queueMessageSender) resolvePoolOutsideHeldDomains(workspaceID, broadcastID, templateID string, pool *domain.SenderPool, router domain.SenderRouter, provider *domain.EmailProvider, integrationID string, held map[string]struct{}) *domain.ResolvedSenderPool {
 	resolved := domain.ResolveSenderPoolRoutes(pool, router, provider, integrationID)
@@ -144,19 +146,26 @@ func (s *queueMessageSender) resolvePoolOutsideHeldDomains(workspaceID, broadcas
 	// transactional for marketing owns) is said of the pool as the routes resolve it, before any
 	// hold: a held domain's sender is skipped for its own reason, said below.
 	warnSenderPool(s.logger, &s.blockedSenderWarned, workspaceID, broadcastID, templateID, resolved)
-	if len(held) == 0 {
-		return resolved
+	// The integration the route names says itself whether it may send now, so a
+	// switched-off integration's senders leave the pool without a second read.
+	routeOf := func(senderID string) (domain.SenderRoute, bool) {
+		route, err := router.ResolveSenderRoute(provider, integrationID, senderID, "")
+		return route, err == nil
+	}
+	offSender := func(senderID string) bool {
+		route, ok := routeOf(senderID)
+		return ok && !route.SendingEnabled
 	}
 	heldSender := func(senderID string) bool {
-		route, err := router.ResolveSenderRoute(provider, integrationID, senderID, "")
-		if err != nil {
+		route, ok := routeOf(senderID)
+		if !ok {
 			return false
 		}
 		_, isHeld := held[domain.SenderDomainOfEmail(route.Sender.Email)]
 		return isHeld
 	}
 	outside := domain.ResolveSenderPool(pool, func(senderID string) bool {
-		return resolved.Has(senderID) && !heldSender(senderID)
+		return resolved.Has(senderID) && !offSender(senderID) && !heldSender(senderID)
 	})
 	if outside.LiveCount() == resolved.LiveCount() {
 		return resolved
@@ -167,12 +176,23 @@ func (s *queueMessageSender) resolvePoolOutsideHeldDomains(workspaceID, broadcas
 				"broadcast_id": broadcastID,
 				"workspace_id": workspaceID,
 				"template_id":  templateID,
-			}).Warn("Every sender of the sender pool is on a held sender domain: its rows are queued and wait in the queue until a domain is released")
+			}).Warn("Every sender of the sender pool is held back — its domain is held, or its integration is switched off: its rows are queued and wait in the queue until one of that changes")
 		}
 		return resolved
 	}
 	for _, entry := range pool.Senders {
 		if !resolved.Has(entry.SenderID) || outside.Has(entry.SenderID) {
+			continue
+		}
+		if offSender(entry.SenderID) {
+			if s.blockedSenderWarned.First(workspaceID + "/" + broadcastID + "/" + templateID + "/pool-integration-off/" + entry.SenderID) {
+				s.logger.WithFields(map[string]interface{}{
+					"broadcast_id": broadcastID,
+					"workspace_id": workspaceID,
+					"template_id":  templateID,
+					"sender_id":    entry.SenderID,
+				}).Warn("Sender of the sender pool is on a switched-off integration, skipping it and sharing its volume among the others")
+			}
 			continue
 		}
 		if s.blockedSenderWarned.First(workspaceID + "/" + broadcastID + "/" + templateID + "/pool-held/" + entry.SenderID) {
