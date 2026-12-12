@@ -83,6 +83,21 @@ describe('people already in the CRM and people who must not be mailed, on a fini
     expect(screen.queryByTestId('stat-not-checked')).not.toBeInTheDocument()
   })
 
+  it('says how many were not asked again because of an earlier check, and nothing when there are none', async () => {
+    const done = finishedJob({ counts: counts({ total: 10, passed_safe: 10, inserted: 10 }) })
+    const view = renderPage(withJob({ ...done, checked_recently: 7 }))
+    expect(await screen.findByTestId('checked-recently-note')).toHaveTextContent(
+      'Checked less than 30 days ago: 7 people were not asked again. The earlier answer counts.'
+    )
+    view.unmount()
+    const one = renderPage(withJob({ ...done, checked_recently: 1 }))
+    expect(await screen.findByTestId('checked-recently-note')).toHaveTextContent('1 person was not asked again.')
+    one.unmount()
+    renderPage(withJob(done))
+    await screen.findByTestId('stat-passed')
+    expect(screen.queryByTestId('checked-recently-note')).not.toBeInTheDocument()
+  })
+
   it('draws them as their own segments of the bar, which never passes its end', async () => {
     renderPage(withJob(finishedJob({ counts: BOTH, rejects: { invalid: 5 } })))
 
@@ -261,6 +276,13 @@ describe('the same on a running import', () => {
     expect(rows[2]).toHaveTextContent('Delivery history')
     expect(rows[2]).toHaveTextContent('Already delivered, passes without a probe')
     expect(rows[2]).not.toHaveTextContent('Left alone')
+  })
+
+  it('names the earlier check as the stage of somebody who was not asked again', async () => {
+    renderPage(poll(), [feedRow({ id: 43, email: 'qa+rec1@example.test', state: 'passed', outcome: 'passed', result: 'safe', reason_code: undefined, reason: undefined, stage: 'rules', detail: 'recent_check' })])
+    const table = await screen.findByTestId('feed-table')
+    expect(table).toHaveTextContent('Earlier check')
+    expect(table).not.toHaveTextContent('Free rules')
   })
 
   it('leaves them out of the Rejected filter: they are not rejected', async () => {

@@ -21723,3 +21723,11 @@ msgstr "The server can't be reached."
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:140
 msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
 msgstr "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
+msgstr "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Earlier check"
+msgstr "Earlier check"

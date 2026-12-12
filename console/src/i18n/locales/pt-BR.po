@@ -21723,3 +21723,11 @@ msgstr "Não é possível contatar o servidor."
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:140
 msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
 msgstr "Esta importação roda na própria aba. Se você a fechar, ela para; o mesmo arquivo pode ser iniciado de novo."
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
+msgstr "Verificados há menos de 30 dias: {0, plural, one {# pessoa não foi verificada de novo.} other {# pessoas não foram verificadas de novo.}} Vale a resposta anterior."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Earlier check"
+msgstr "Verificação anterior"

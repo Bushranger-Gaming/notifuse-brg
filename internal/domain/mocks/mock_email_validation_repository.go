@@ -714,3 +714,18 @@ func (mr *MockEmailValidationRepositoryMockRecorder) PendingAhead(arg0, arg1, ar
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingAhead", reflect.TypeOf((*MockEmailValidationRepository)(nil).PendingAhead), arg0, arg1, arg2)
 }
+
+// RecentMailboxChecks mocks base method.
+func (m *MockEmailValidationRepository) RecentMailboxChecks(arg0 context.Context, arg1 string, arg2 []string, arg3 time.Time) (map[string]domain.EmailCheckWrite, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecentMailboxChecks", arg0, arg1, arg2, arg3)
+	ret0, _ := ret[0].(map[string]domain.EmailCheckWrite)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RecentMailboxChecks indicates an expected call of RecentMailboxChecks.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecentMailboxChecks(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecentMailboxChecks", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecentMailboxChecks), arg0, arg1, arg2, arg3)
+}

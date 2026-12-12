@@ -21723,3 +21723,11 @@ msgstr "Le serveur est injoignable."
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:140
 msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
 msgstr "Cette importation s'exécute dans l'onglet lui-même. Si vous le fermez, elle s'arrête ; le même fichier peut être relancé."
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
+msgstr "Vérifiés il y a moins de 30 jours : {0, plural, one {# personne n'a pas été vérifiée de nouveau.} other {# personnes n'ont pas été vérifiées de nouveau.}} La réponse précédente compte."
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Earlier check"
+msgstr "Vérification précédente"

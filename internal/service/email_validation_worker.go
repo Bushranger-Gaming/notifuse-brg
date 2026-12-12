@@ -346,6 +346,10 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 		}
 		now := w.now()
 		day := vc.day(now)
+		recent, err := w.recentChecks(ctx, workspaceID, rows, now)
+		if err != nil {
+			return nil, err
+		}
 		decisions := make([]domain.EmailValidationDecision, len(rows))
 		for i, row := range rows {
 			r := results[i]
@@ -368,6 +372,9 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 			case r.Status == addresscheck.StatusValid && r.Source == addresscheck.SourceDeliveryHistory:
 				// An earlier email to this address was delivered: the mailbox is known to work, no probe.
 				d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultDelivered
+			case recentDecision(&d, recent[row.Email], row.JobKind):
+				// Decided on a mailbox check already on record: no probe, whatever the provider's
+				// method or pause says now.
 			case settings.MethodOf(group) == domain.EmailValidationMethodOff && providerOffAddable(routes[group], now):
 				// The checker cannot judge this provider (its method is off, and it has been off
 				// for five minutes): the address is added as not checked, never rejected for it,
@@ -383,6 +390,52 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 		return decisions, nil
 	})
 	return n, err
+}
+
+// recentChecks reads the mailbox checks on record for the people of the uploads among the rows. A
+// check of a list asks every mailbox: it was started to ask them.
+func (w *EmailValidationWorker) recentChecks(ctx context.Context, workspaceID string, rows []domain.EmailValidationClaimedRow, now time.Time) (map[string]domain.EmailCheckWrite, error) {
+	var emails []string
+	for _, row := range rows {
+		if row.JobKind == domain.EmailValidationJobUpload {
+			emails = append(emails, row.Email)
+		}
+	}
+	return w.repo.RecentMailboxChecks(ctx, workspaceID, emails, now.Add(-domain.EmailValidationRecentCheck))
+}
+
+// recentDecision decides a row on a mailbox check its contact carries, with the words an answer of
+// the checker itself gets. It answers false, and leaves the decision alone, when there is none or
+// when it does not say what the mailbox is.
+func recentDecision(d *domain.EmailValidationDecision, check domain.EmailCheckWrite, jobKind string) bool {
+	switch check.Status {
+	case domain.EmailCheckStatusValid:
+		d.State, d.Result = passState(jobKind), domain.EmailValidationResultSafe
+	case domain.EmailCheckStatusRisky:
+		switch check.Reason {
+		case domain.EmailValidationReasonAcceptsAll, reacher.SubCatchAll:
+			d.State, d.Result, d.ReasonCode = passState(jobKind), domain.EmailValidationResultRisky, domain.EmailValidationReasonAcceptsAll
+			d.Reason = "This mail server accepts every address, so we can't confirm the mailbox"
+		case reacher.SubFullInbox:
+			// What an upload stored before a full mailbox was rejected.
+			d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonFullMailbox, "The mailbox is full"
+		default:
+			return false
+		}
+	case domain.EmailCheckStatusInvalid:
+		switch check.Reason {
+		case domain.EmailValidationReasonFullMailbox:
+			d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonFullMailbox, "The mailbox is full"
+		case domain.EmailSuppressionSourceMailboxMissing:
+			d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInvalid, "The mailbox does not exist"
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	d.Detail = domain.EmailValidationDetailRecentCheck
+	return true
 }
 
 // rerouteWaiting follows a change of the settings while people of a job wait for their check. The
@@ -511,7 +564,7 @@ func (w *EmailValidationWorker) insertStage(ctx context.Context, workspaceID str
 				continue
 			}
 			ids[contact.Email] = row.ID
-			verified = append(verified, VerifiedRow{Contact: contact, Result: row.Result, ReasonCode: row.ReasonCode})
+			verified = append(verified, VerifiedRow{Contact: contact, Result: row.Result, ReasonCode: row.ReasonCode, CheckOnRecord: row.Detail == domain.EmailValidationDetailRecentCheck})
 		}
 		if len(verified) == 0 {
 			return outcomes, nil

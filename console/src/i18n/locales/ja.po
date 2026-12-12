@@ -21723,3 +21723,11 @@ msgstr "サーバーに接続できません。"
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:140
 msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
 msgstr "このインポートはこのタブの中で実行されます。タブを閉じると停止します。同じファイルをもう一度始めることができます。"
+
+#: src/components/import_validation/job/JobSummary.tsx
+msgid "Checked less than 30 days ago: {0, plural, one {# person was not asked again.} other {# people were not asked again.}} The earlier answer counts."
+msgstr "30日以内に確認済み: {0, plural, other {#人は再確認していません。}}以前の回答が有効です。"
+
+#: src/components/import_validation/job/feedLook.ts
+msgid "Earlier check"
+msgstr "以前の確認"

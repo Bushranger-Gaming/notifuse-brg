@@ -72,6 +72,8 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 	}
 	job.KeptStricter = job.RejectReasons[keptStricterKey]
 	delete(job.RejectReasons, keptStricterKey)
+	job.CheckedRecently = job.RejectReasons[checkedRecentlyKey]
+	delete(job.RejectReasons, checkedRecentlyKey)
 	return &job, nil
 }
 
@@ -79,6 +81,9 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 // sits beside the reject reasons, which are the job's one open set of counters, and is no reason:
 // the job is read without it.
 const keptStricterKey = "kept_stricter"
+
+// checkedRecentlyKey is the same for the people decided by a mailbox check already on record.
+const checkedRecentlyKey = "checked_recently"
 
 // TightenJobRows: see the interface. The rows come first: one the worker is inserting is waited for
 // and is then found inserted, so its contact is written by the second step.
@@ -949,13 +954,13 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at, COALESCE(r.detail, '')`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
 	var checkedAt sql.NullTime
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt); err != nil {
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt, &c.Detail); err != nil {
 		return c, err
 	}
 	c.Contact = contact
@@ -1124,6 +1129,9 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		case domain.EmailValidationRowStaged, domain.EmailValidationRowWaiting, domain.EmailValidationRowRetry:
 			job.leave(row.State)
 			job.pending[groupOrOther(row.ProviderGroup)]--
+			if d.Detail == domain.EmailValidationDetailRecentCheck {
+				job.rejects[checkedRecentlyKey]++
+			}
 			switch newState {
 			case domain.EmailValidationRowWaiting, domain.EmailValidationRowRetry:
 				job.enter(newState)
@@ -1977,6 +1985,35 @@ const answerWindowSQL = `
 			AND ((state IN ('approved', 'passed') AND result IN ('safe', 'risky'))
 				OR (state = 'rejected' AND reason_code = 'invalid'))
 		ORDER BY checked_at DESC, id DESC LIMIT $2) recent`
+
+// RecentMailboxChecks: see the interface.
+func (r *emailValidationRepository) RecentMailboxChecks(ctx context.Context, workspaceID string, emails []string, since time.Time) (map[string]domain.EmailCheckWrite, error) {
+	checks := map[string]domain.EmailCheckWrite{}
+	if len(emails) == 0 {
+		return checks, nil
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT c.email, c.email_check_status, COALESCE(c.email_check_reason, ''), c.email_check_at FROM contacts c
+		WHERE c.email = ANY($1) AND c.email_check_source = $2 AND c.email_check_status IN ('valid', 'risky', 'invalid') AND c.email_check_at > $3
+		  AND NOT EXISTS (SELECT 1 FROM email_suppression_lifts l WHERE l.email = c.email AND l.lifted_at > c.email_check_at)`,
+		pq.Array(emails), domain.EmailCheckSourceSMTPProbe, since.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the recent mailbox checks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		check := domain.EmailCheckWrite{Source: domain.EmailCheckSourceSMTPProbe}
+		if err := rows.Scan(&check.Email, &check.Status, &check.Reason, &check.At); err != nil {
+			return nil, fmt.Errorf("failed to scan a recent mailbox check: %w", err)
+		}
+		checks[check.Email] = check
+	}
+	return checks, rows.Err()
+}
 
 // brakeHolds is the trust brake's rule over a window.
 func brakeHolds(answers, invalid int) bool {
