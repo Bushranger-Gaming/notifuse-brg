@@ -370,7 +370,7 @@ describe('why an import waits', () => {
     expect(screen.getByTestId('job-state')).toHaveTextContent('Waiting')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 checked')
-    expect(screen.getByTestId('feed-table')).toBeInTheDocument()
+    expect(await screen.findByTestId('feed-table')).toBeInTheDocument()
   })
 
   it('shows no time, not "now" and no estimate of its own, while the validator is down and the server gives none', async () => {

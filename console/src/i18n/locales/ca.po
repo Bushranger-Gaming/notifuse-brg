@@ -82,7 +82,7 @@ msgid "{0, plural, one {# address is still waiting for its check.} other {# addr
 msgstr "{0, plural, one {Encara hi ha # adreça esperant la seva comprovació.} other {Encara hi ha # adreces esperant la seva comprovació.}}"
 
 #. placeholder {0}: estimate.rowsAhead
-#: src/components/import_validation/job/JobNotices.tsx:142
+#: src/components/import_validation/job/JobNotices.tsx:150
 msgid "{0, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
 msgstr "{0, plural, one {Primer es comprova # adreça d'una importació anterior.} other {Primer es comproven # adreces d'importacions anteriors.}}"
 
@@ -3243,17 +3243,21 @@ msgstr "Comprovades"
 msgid "Checked {checkedAt}"
 msgstr "Comprovat {checkedAt}"
 
-#: src/components/import_validation/job/JobNotices.tsx:133
+#: src/components/import_validation/job/JobNotices.tsx:141
 msgid "Checking continues at {at} ({timezone}). Nothing is lost."
 msgstr "La comprovació continua el {at} ({timezone}). No es perd res."
 
-#: src/components/import_validation/job/JobNotices.tsx:133
+#: src/components/import_validation/job/JobNotices.tsx:141
 msgid "Checking continues when the day turns over. Nothing is lost."
 msgstr "La comprovació continua quan canviï el dia. No es perd res."
 
 #: src/components/import_validation/NewImportPage.tsx:212
 msgid "Checking the file against earlier imports."
 msgstr "Comprovant el fitxer amb les importacions anteriors."
+
+#: src/components/import_validation/job/JobNotices.tsx:86
+msgid "Checking the free rules first"
+msgstr "Primer es comproven les regles gratuïtes"
 
 #: src/components/import_validation/BeforeYouStart.tsx:97
 #: src/components/import_validation/ValidatorStatusChip.tsx:39
@@ -4904,7 +4908,7 @@ msgstr "Alerta diària de taxa de rebuig"
 msgid "Daily cap"
 msgstr "Límit diari"
 
-#: src/components/import_validation/job/JobNotices.tsx:129
+#: src/components/import_validation/job/JobNotices.tsx:137
 msgid "Daily cap reached: {used} checks used today"
 msgstr "Límit diari assolit: avui s'han fet {used} comprovacions"
 
@@ -5832,7 +5836,7 @@ msgstr "Cada pes ha de ser un nombre enter de l'1 al 100"
 #~ msgid "Each Zapier connection needs its own key, so give a second one a different name."
 #~ msgstr "Cada connexió de Zapier necessita la seva pròpia clau: doneu un nom diferent a la segona."
 
-#: src/components/import_validation/job/JobNotices.tsx:146
+#: src/components/import_validation/job/JobNotices.tsx:154
 msgid "Earlier imports are checked first."
 msgstr "Primer es comproven les importacions anteriors."
 
@@ -6259,9 +6263,9 @@ msgid "Email validation integration saved successfully"
 msgstr "Integració de validació de correu electrònic desada correctament"
 
 #: src/components/import_validation/BeforeYouStart.tsx:155
-#: src/components/import_validation/job/JobNotices.tsx:93
-#: src/components/import_validation/job/JobNotices.tsx:112
-#: src/components/import_validation/job/JobNotices.tsx:131
+#: src/components/import_validation/job/JobNotices.tsx:100
+#: src/components/import_validation/job/JobNotices.tsx:119
+#: src/components/import_validation/job/JobNotices.tsx:139
 msgid "Email validation settings"
 msgstr "Paràmetres de validació de correu"
 
@@ -9096,7 +9100,7 @@ msgstr "L'URL de l'emissor és obligatori"
 msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
 msgstr "Potser s'ha eliminat o l'enllaç no és correcte. Torna a Importacions per trobar la que busques."
 
-#: src/components/import_validation/job/JobPage.tsx:195
+#: src/components/import_validation/job/JobPage.tsx:196
 msgid "It tries again every few seconds."
 msgstr "Ho torna a provar cada pocs segons."
 
@@ -9292,7 +9296,7 @@ msgstr "Última modificació"
 msgid "Last Name"
 msgstr "Cognom"
 
-#: src/components/import_validation/job/JobNotices.tsx:118
+#: src/components/import_validation/job/JobNotices.tsx:125
 msgid "Last test at {when}."
 msgstr "Última prova a les {when}."
 
@@ -11239,7 +11243,7 @@ msgstr "No s'ha rebutjat res."
 #~ msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 #~ msgstr "No s'enregistra res i no es rebutja res: aquesta pàgina, l'exportació i el paràmetre de retenció continuen disponibles, i les entrades enregistrades mentre una llicència cobria els registres d'auditoria continuen sent llegibles."
 
-#: src/components/import_validation/job/JobNotices.tsx:95
+#: src/components/import_validation/job/JobNotices.tsx:102
 msgid "Nothing is checked until it is switched on again. The import goes on by itself when it is."
 msgstr "No es comprova res fins que es torni a activar. La importació continua per si sola quan ho estigui."
 
@@ -11497,7 +11501,7 @@ msgstr "Només els propietaris de l'espai de treball poden canviar les regles d'
 msgid "Only workspace owners can modify integrations"
 msgstr "Només els propietaris de l'espai de treball poden modificar integracions"
 
-#: src/components/import_validation/job/JobPage.tsx:108
+#: src/components/import_validation/job/JobPage.tsx:109
 msgid "Open {name}"
 msgstr "Obre {name}"
 
@@ -11534,7 +11538,7 @@ msgstr "Obrir en una finestra"
 msgid "Open in new tab"
 msgstr "Obrir en una pestanya nova"
 
-#: src/components/import_validation/job/JobPage.tsx:108
+#: src/components/import_validation/job/JobPage.tsx:109
 msgid "Open list"
 msgstr "Obre la llista"
 
@@ -12771,7 +12775,7 @@ msgstr "Enviar"
 #~ msgstr ""
 
 #: src/components/import_validation/ImportsTab.tsx:78
-#: src/components/import_validation/job/JobNotices.tsx:140
+#: src/components/import_validation/job/JobNotices.tsx:148
 #: src/components/import_validation/job/labels.ts:28
 msgid "Queued behind another import"
 msgstr "En cua darrere d'una altra importació"
@@ -15073,7 +15077,7 @@ msgstr "Mostrar més ({0} restants)"
 #~ msgid "Show the endpoints this permission gates"
 #~ msgstr ""
 
-#: src/components/import_validation/job/JobPage.tsx:194
+#: src/components/import_validation/job/JobPage.tsx:195
 msgid "Showing the numbers from {lastRead}."
 msgstr "Es mostren les xifres de les {lastRead}."
 
@@ -16109,7 +16113,7 @@ msgid "Test Completed"
 msgstr "Prova completada"
 
 #: src/components/import_validation/BeforeYouStart.tsx:204
-#: src/components/import_validation/job/JobNotices.tsx:110
+#: src/components/import_validation/job/JobNotices.tsx:117
 #: src/components/integrations/EmailValidationIntegration.tsx:338
 msgid "Test connection"
 msgstr "Prova la connexió"
@@ -16309,7 +16313,7 @@ msgstr "El límit no pot ser negatiu"
 msgid "The cap is required"
 msgstr "El límit és obligatori"
 
-#: src/components/import_validation/job/JobNotices.tsx:134
+#: src/components/import_validation/job/JobNotices.tsx:142
 msgid "The cap is set in Email validation settings."
 msgstr "El límit es defineix als paràmetres de validació de correu."
 
@@ -16411,6 +16415,10 @@ msgstr "No s'ha pogut comprovar el fitxer amb les importacions anteriors."
 msgid "The following validation errors were found in your import:"
 msgstr "S'han trobat els següents errors de validació a la vostra importació:"
 
+#: src/components/import_validation/job/JobNotices.tsx:87
+msgid "The free rules need no mailbox check, so they run first. The mailbox checks follow."
+msgstr "Les regles gratuïtes no necessiten comprovar la bústia, així que s'executen primer. Després venen les comprovacions de bústia."
+
 #: src/components/ai-assistant/useAIAssistant.tsx:896
 msgid "The generated email has issues that prevent it from rendering:"
 msgstr "El correu generat té problemes que n'impedeixen la renderització:"
@@ -16432,11 +16440,11 @@ msgstr "No s'ha pogut carregar la importació"
 msgid "The import could not be started"
 msgstr "No s'ha pogut iniciar la importació"
 
-#: src/components/import_validation/job/JobNotices.tsx:117
+#: src/components/import_validation/job/JobNotices.tsx:124
 msgid "The import goes on by itself as soon as the validator answers. The people already added stay in the list."
 msgstr "La importació continua per si sola així que el validador respongui. Les persones ja afegides es queden a la llista."
 
-#: src/components/import_validation/job/JobPage.tsx:144
+#: src/components/import_validation/job/JobPage.tsx:145
 msgid "The import is not in a state where that applies any more. The page now shows where it stands."
 msgstr "La importació ja no és en un estat on s'hi pugui aplicar. La pàgina mostra ara com està."
 
@@ -16457,7 +16465,7 @@ msgstr "La clau apareix a Configuració → Equip com a {0}, on podeu ampliar-ne
 msgid "The last backfill failed"
 msgstr "El darrer reompliment ha fallat"
 
-#: src/components/import_validation/job/JobPage.tsx:186
+#: src/components/import_validation/job/JobPage.tsx:187
 msgid "The latest numbers could not be read"
 msgstr "No s'han pogut llegir les xifres més recents"
 
@@ -16580,7 +16588,7 @@ msgstr "El fitxer seleccionat"
 msgid "The sending rules could not be loaded."
 msgstr "No s'han pogut carregar les regles d'enviament."
 
-#: src/components/import_validation/job/JobPage.tsx:147
+#: src/components/import_validation/job/JobPage.tsx:148
 msgid "The server did not accept it."
 msgstr "El servidor no ho ha acceptat."
 
@@ -16588,13 +16596,17 @@ msgstr "El servidor no ho ha acceptat."
 msgid "The server did not accept the import."
 msgstr "El servidor no ha acceptat la importació."
 
-#: src/components/import_validation/job/JobPage.tsx:200
+#: src/components/import_validation/job/JobPage.tsx:201
 msgid "The server did not answer."
 msgstr "El servidor no ha respost."
 
 #: src/components/import_validation/job/JobNotices.tsx:152
-msgid "The server is not checking this import right now. It goes on by itself."
-msgstr "El servidor no està comprovant aquesta importació ara mateix. Continua per si sola."
+#~ msgid "The server is not checking this import right now. It goes on by itself."
+#~ msgstr "El servidor no està comprovant aquesta importació ara mateix. Continua per si sola."
+
+#: src/components/import_validation/job/JobNotices.tsx:160
+msgid "The server reports this import as waiting."
+msgstr "El servidor informa que aquesta importació està en espera."
 
 #: src/components/timeline/WebPageDrawer.tsx:90
 msgid "The site refuses to be displayed inside another page, which is a common security setting. Open it in a new tab to see it."
@@ -17608,7 +17620,7 @@ msgstr "Activar amb canvis de camp específics"
 
 #: src/components/import_validation/ImportsTab.tsx:477
 #: src/components/import_validation/job/JobPage.tsx:81
-#: src/components/import_validation/job/JobPage.tsx:190
+#: src/components/import_validation/job/JobPage.tsx:191
 #: src/components/import_validation/job/LiveFeed.tsx:119
 #: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
@@ -18457,7 +18469,7 @@ msgid "Wait Duration"
 msgstr "Durada d'espera"
 
 #: src/components/import_validation/ImportsTab.tsx:80
-#: src/components/import_validation/job/JobNotices.tsx:151
+#: src/components/import_validation/job/JobNotices.tsx:159
 #: src/components/import_validation/job/labels.ts:30
 #: src/components/import_validation/job/LiveFeed.tsx:42
 msgid "Waiting"
@@ -18472,11 +18484,11 @@ msgstr "Esperant el reinici del servidor..."
 msgid "Waiting for the daily cap"
 msgstr "Esperant el límit diari"
 
-#: src/components/import_validation/job/JobNotices.tsx:105
+#: src/components/import_validation/job/JobNotices.tsx:112
 msgid "Waiting: the validator is not answering"
 msgstr "En espera: el validador no respon"
 
-#: src/components/import_validation/job/JobNotices.tsx:91
+#: src/components/import_validation/job/JobNotices.tsx:98
 msgid "Waiting: the validator is switched off"
 msgstr "En espera: el validador està desactivat"
 

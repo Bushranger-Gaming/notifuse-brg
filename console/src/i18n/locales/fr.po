@@ -82,7 +82,7 @@ msgid "{0, plural, one {# address is still waiting for its check.} other {# addr
 msgstr "{0, plural, one {# adresse attend encore sa vérification.} other {# adresses attendent encore leur vérification.}}"
 
 #. placeholder {0}: estimate.rowsAhead
-#: src/components/import_validation/job/JobNotices.tsx:142
+#: src/components/import_validation/job/JobNotices.tsx:150
 msgid "{0, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
 msgstr "{0, plural, one {# adresse d'une importation précédente est vérifiée en premier.} other {# adresses d'importations précédentes sont vérifiées en premier.}}"
 
@@ -3243,17 +3243,21 @@ msgstr "Vérifiées"
 msgid "Checked {checkedAt}"
 msgstr "Vérifié le {checkedAt}"
 
-#: src/components/import_validation/job/JobNotices.tsx:133
+#: src/components/import_validation/job/JobNotices.tsx:141
 msgid "Checking continues at {at} ({timezone}). Nothing is lost."
 msgstr "La vérification reprend le {at} ({timezone}). Rien n'est perdu."
 
-#: src/components/import_validation/job/JobNotices.tsx:133
+#: src/components/import_validation/job/JobNotices.tsx:141
 msgid "Checking continues when the day turns over. Nothing is lost."
 msgstr "La vérification reprend au changement de jour. Rien n'est perdu."
 
 #: src/components/import_validation/NewImportPage.tsx:212
 msgid "Checking the file against earlier imports."
 msgstr "Vérification du fichier par rapport aux importations précédentes."
+
+#: src/components/import_validation/job/JobNotices.tsx:86
+msgid "Checking the free rules first"
+msgstr "Vérification des règles gratuites en premier"
 
 #: src/components/import_validation/BeforeYouStart.tsx:97
 #: src/components/import_validation/ValidatorStatusChip.tsx:39
@@ -4904,7 +4908,7 @@ msgstr "Alerte quotidienne de taux de rebond"
 msgid "Daily cap"
 msgstr "Plafond quotidien"
 
-#: src/components/import_validation/job/JobNotices.tsx:129
+#: src/components/import_validation/job/JobNotices.tsx:137
 msgid "Daily cap reached: {used} checks used today"
 msgstr "Plafond quotidien atteint : {used} vérifications utilisées aujourd'hui"
 
@@ -5832,7 +5836,7 @@ msgstr "Chaque poids doit être un nombre entier de 1 à 100"
 #~ msgid "Each Zapier connection needs its own key, so give a second one a different name."
 #~ msgstr "Chaque connexion Zapier nécessite sa propre clé : donnez un nom différent à la seconde."
 
-#: src/components/import_validation/job/JobNotices.tsx:146
+#: src/components/import_validation/job/JobNotices.tsx:154
 msgid "Earlier imports are checked first."
 msgstr "Les importations précédentes sont vérifiées en premier."
 
@@ -6259,9 +6263,9 @@ msgid "Email validation integration saved successfully"
 msgstr "Intégration de validation d'e-mails enregistrée avec succès"
 
 #: src/components/import_validation/BeforeYouStart.tsx:155
-#: src/components/import_validation/job/JobNotices.tsx:93
-#: src/components/import_validation/job/JobNotices.tsx:112
-#: src/components/import_validation/job/JobNotices.tsx:131
+#: src/components/import_validation/job/JobNotices.tsx:100
+#: src/components/import_validation/job/JobNotices.tsx:119
+#: src/components/import_validation/job/JobNotices.tsx:139
 msgid "Email validation settings"
 msgstr "Paramètres de validation d'e-mails"
 
@@ -9096,7 +9100,7 @@ msgstr "L'URL de l'émetteur est requise"
 msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
 msgstr "Elle a peut-être été supprimée, ou le lien est incorrect. Retournez à Importations pour trouver celle que vous cherchez."
 
-#: src/components/import_validation/job/JobPage.tsx:195
+#: src/components/import_validation/job/JobPage.tsx:196
 msgid "It tries again every few seconds."
 msgstr "Une nouvelle tentative a lieu toutes les quelques secondes."
 
@@ -9292,7 +9296,7 @@ msgstr "Dernière modification"
 msgid "Last Name"
 msgstr "Nom de famille"
 
-#: src/components/import_validation/job/JobNotices.tsx:118
+#: src/components/import_validation/job/JobNotices.tsx:125
 msgid "Last test at {when}."
 msgstr "Dernier test à {when}."
 
@@ -11239,7 +11243,7 @@ msgstr "Rien n'a été rejeté."
 #~ msgid "Nothing is being recorded, and nothing is refused: this page, the export and the retention setting stay available, and entries recorded while a licence covered audit logs stay readable."
 #~ msgstr "Rien n'est enregistré, et rien n'est refusé : cette page, l'export et le réglage de rétention restent disponibles, et les entrées enregistrées pendant qu'une licence couvrait les journaux d'audit restent lisibles."
 
-#: src/components/import_validation/job/JobNotices.tsx:95
+#: src/components/import_validation/job/JobNotices.tsx:102
 msgid "Nothing is checked until it is switched on again. The import goes on by itself when it is."
 msgstr "Rien n'est vérifié tant qu'il n'est pas réactivé. L'importation reprend alors d'elle-même."
 
@@ -11497,7 +11501,7 @@ msgstr "Seuls les propriétaires de l'espace de travail peuvent modifier les rè
 msgid "Only workspace owners can modify integrations"
 msgstr "Seuls les propriétaires de l espace de travail peuvent modifier les intégrations"
 
-#: src/components/import_validation/job/JobPage.tsx:108
+#: src/components/import_validation/job/JobPage.tsx:109
 msgid "Open {name}"
 msgstr "Ouvrir {name}"
 
@@ -11534,7 +11538,7 @@ msgstr "Ouvrir dans une fenêtre"
 msgid "Open in new tab"
 msgstr "Ouvrir dans un nouvel onglet"
 
-#: src/components/import_validation/job/JobPage.tsx:108
+#: src/components/import_validation/job/JobPage.tsx:109
 msgid "Open list"
 msgstr "Ouvrir la liste"
 
@@ -12771,7 +12775,7 @@ msgstr "Push"
 #~ msgstr ""
 
 #: src/components/import_validation/ImportsTab.tsx:78
-#: src/components/import_validation/job/JobNotices.tsx:140
+#: src/components/import_validation/job/JobNotices.tsx:148
 #: src/components/import_validation/job/labels.ts:28
 msgid "Queued behind another import"
 msgstr "En attente derrière une autre importation"
@@ -15073,7 +15077,7 @@ msgstr "Afficher plus ({0} restants)"
 #~ msgid "Show the endpoints this permission gates"
 #~ msgstr ""
 
-#: src/components/import_validation/job/JobPage.tsx:194
+#: src/components/import_validation/job/JobPage.tsx:195
 msgid "Showing the numbers from {lastRead}."
 msgstr "Les chiffres affichés sont ceux de {lastRead}."
 
@@ -16109,7 +16113,7 @@ msgid "Test Completed"
 msgstr "Test terminé"
 
 #: src/components/import_validation/BeforeYouStart.tsx:204
-#: src/components/import_validation/job/JobNotices.tsx:110
+#: src/components/import_validation/job/JobNotices.tsx:117
 #: src/components/integrations/EmailValidationIntegration.tsx:338
 msgid "Test connection"
 msgstr "Tester la connexion"
@@ -16309,7 +16313,7 @@ msgstr "Le plafond ne peut pas être négatif"
 msgid "The cap is required"
 msgstr "Le plafond est obligatoire"
 
-#: src/components/import_validation/job/JobNotices.tsx:134
+#: src/components/import_validation/job/JobNotices.tsx:142
 msgid "The cap is set in Email validation settings."
 msgstr "Le plafond se règle dans les paramètres de validation d'e-mails."
 
@@ -16411,6 +16415,10 @@ msgstr "Le fichier n'a pas pu être comparé aux importations précédentes."
 msgid "The following validation errors were found in your import:"
 msgstr "Les erreurs de validation suivantes ont été trouvées dans votre import :"
 
+#: src/components/import_validation/job/JobNotices.tsx:87
+msgid "The free rules need no mailbox check, so they run first. The mailbox checks follow."
+msgstr "Les règles gratuites n'exigent aucune vérification de la boîte mail et passent donc en premier. Les vérifications des boîtes mail suivent."
+
 #: src/components/ai-assistant/useAIAssistant.tsx:896
 msgid "The generated email has issues that prevent it from rendering:"
 msgstr "L'email généré présente des problèmes qui empêchent son rendu :"
@@ -16432,11 +16440,11 @@ msgstr "L'importation n'a pas pu être chargée"
 msgid "The import could not be started"
 msgstr "L'importation n'a pas pu être lancée"
 
-#: src/components/import_validation/job/JobNotices.tsx:117
+#: src/components/import_validation/job/JobNotices.tsx:124
 msgid "The import goes on by itself as soon as the validator answers. The people already added stay in the list."
 msgstr "L'importation reprend d'elle-même dès que le validateur répond. Les personnes déjà ajoutées restent dans la liste."
 
-#: src/components/import_validation/job/JobPage.tsx:144
+#: src/components/import_validation/job/JobPage.tsx:145
 msgid "The import is not in a state where that applies any more. The page now shows where it stands."
 msgstr "L'importation n'est plus dans un état où cela s'applique. La page affiche maintenant où elle en est."
 
@@ -16457,7 +16465,7 @@ msgstr "La clé apparaît dans Paramètres → Équipe sous le nom {0}, où ses 
 msgid "The last backfill failed"
 msgstr "Le dernier recalcul historique a échoué"
 
-#: src/components/import_validation/job/JobPage.tsx:186
+#: src/components/import_validation/job/JobPage.tsx:187
 msgid "The latest numbers could not be read"
 msgstr "Les derniers chiffres n'ont pas pu être lus"
 
@@ -16580,7 +16588,7 @@ msgstr "Le fichier sélectionné"
 msgid "The sending rules could not be loaded."
 msgstr "Impossible de charger les règles d'envoi."
 
-#: src/components/import_validation/job/JobPage.tsx:147
+#: src/components/import_validation/job/JobPage.tsx:148
 msgid "The server did not accept it."
 msgstr "Le serveur ne l'a pas accepté."
 
@@ -16588,13 +16596,17 @@ msgstr "Le serveur ne l'a pas accepté."
 msgid "The server did not accept the import."
 msgstr "Le serveur n'a pas accepté l'importation."
 
-#: src/components/import_validation/job/JobPage.tsx:200
+#: src/components/import_validation/job/JobPage.tsx:201
 msgid "The server did not answer."
 msgstr "Le serveur n'a pas répondu."
 
 #: src/components/import_validation/job/JobNotices.tsx:152
-msgid "The server is not checking this import right now. It goes on by itself."
-msgstr "Le serveur ne vérifie pas cette importation pour le moment. Elle reprend d'elle-même."
+#~ msgid "The server is not checking this import right now. It goes on by itself."
+#~ msgstr "Le serveur ne vérifie pas cette importation pour le moment. Elle reprend d'elle-même."
+
+#: src/components/import_validation/job/JobNotices.tsx:160
+msgid "The server reports this import as waiting."
+msgstr "Le serveur indique que cette importation est en attente."
 
 #: src/components/timeline/WebPageDrawer.tsx:90
 msgid "The site refuses to be displayed inside another page, which is a common security setting. Open it in a new tab to see it."
@@ -17608,7 +17620,7 @@ msgstr "Déclencher sur des modifications de champs spécifiques"
 
 #: src/components/import_validation/ImportsTab.tsx:477
 #: src/components/import_validation/job/JobPage.tsx:81
-#: src/components/import_validation/job/JobPage.tsx:190
+#: src/components/import_validation/job/JobPage.tsx:191
 #: src/components/import_validation/job/LiveFeed.tsx:119
 #: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
@@ -18457,7 +18469,7 @@ msgid "Wait Duration"
 msgstr "Durée d'attente"
 
 #: src/components/import_validation/ImportsTab.tsx:80
-#: src/components/import_validation/job/JobNotices.tsx:151
+#: src/components/import_validation/job/JobNotices.tsx:159
 #: src/components/import_validation/job/labels.ts:30
 #: src/components/import_validation/job/LiveFeed.tsx:42
 msgid "Waiting"
@@ -18472,11 +18484,11 @@ msgstr "En attente du redémarrage du serveur..."
 msgid "Waiting for the daily cap"
 msgstr "En attente du plafond quotidien"
 
-#: src/components/import_validation/job/JobNotices.tsx:105
+#: src/components/import_validation/job/JobNotices.tsx:112
 msgid "Waiting: the validator is not answering"
 msgstr "En attente : le validateur ne répond pas"
 
-#: src/components/import_validation/job/JobNotices.tsx:91
+#: src/components/import_validation/job/JobNotices.tsx:98
 msgid "Waiting: the validator is switched off"
 msgstr "En attente : le validateur est désactivé"
 
