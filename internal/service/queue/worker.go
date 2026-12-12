@@ -232,6 +232,7 @@ type EmailQueueWorker struct {
 	// recordsSnapshotMaxAge, so a database hiccup does not lift every hold for the round.
 	recordsMu       sync.Mutex
 	recordsSnapshot map[string]recordsSnapshot
+	capsSnapshot    map[string]capsSnapshot // the same of their daily caps
 	// nightPauseRepo is optional; when set, the worker holds the workspace's marketing mail
 	// inside the hours its night pause names. Injected via SetNightPauseRepo. Without it the
 	// worker sends as it always did, which is how a test harness runs.
@@ -556,7 +557,7 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// The records themselves — the state each domain is in, and its warm-up — read once a
 	// round, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState),
 	// and for the caps below.
-	domainRecords, recordsReadAt := w.senderDomainRecords(workspace)
+	domainRecords, recordsReadAt, recordsOK := w.senderDomainRecords(workspace)
 
 	// The night pause of the round: the settings read once (fail closed), the filter the
 	// fetch leaves the paused rows out with, and the warming domains whose day has not been
@@ -566,13 +567,15 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 
 	// The caps of the workspace's sender domains, read once a round and shared by its
 	// lanes: a domain's daily_cap, or the warm-up's point of the day for a domain whose
-	// warm-up is on (the same number the eligibility function answers from). A read that
-	// fails enforces nothing and says so: the caps are a limit on top of the integration's
-	// own, not a safety check that must fail closed.
-	domainCaps := w.senderDomainCaps(workspace)
+	// warm-up is on (the same number the eligibility function answers from).
+	domainCaps, capsOK := w.senderDomainCaps(workspace)
 
+	// What stops a domain or limits it could not be read, and no read from the last ten
+	// minutes stands in: the workspace's marketing waits out the round. A stopped domain, or
+	// one that has spent its day, must not send because a read failed. Only flows and
+	// broadcasts pass through this queue: transactional mail goes on.
 	var lanes sync.WaitGroup
-	if nightOK {
+	if nightOK && recordsOK && capsOK {
 		for _, integration := range integrations {
 			// A switched-off integration gets no lane: nothing of it is fetched, claimed,
 			// failed or counted as an attempt, and its rows wait as they are until it is
@@ -597,23 +600,42 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	lanes.Wait()
 }
 
-// senderDomainCaps reads the daily caps of the workspace's sender domains, or none. A domain
-// the throttle has not counted yet in this process starts its day from the sends already
-// made; a domain whose sends cannot be read this round is not enforced this round, rather
-// than counted from an empty day.
-func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[string]int {
+// senderDomainCaps reads the daily caps of the workspace's sender domains, or says that it
+// cannot. A read that fails is stood in for by the last good one while it is younger than
+// recordsSnapshotMaxAge; with none that young the answer is false and the workspace's
+// marketing waits. A domain the throttle has not counted yet in this process starts its day
+// from the sends already made; while those cannot be read, that domain alone waits (a cap of
+// zero), rather than being counted from an empty day.
+func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) (map[string]int, bool) {
 	if w.senderDomainRepo == nil {
-		return nil
+		return nil, true
 	}
 	caps, err := w.senderDomainRepo.DailyCaps(w.ctx, workspace.ID)
 	if err != nil {
-		if w.ctx.Err() == nil {
-			w.logger.WithFields(map[string]interface{}{
-				"workspace_id": workspace.ID,
-				"error":        err.Error(),
-			}).Error("Failed to read the sender domain caps: this round enforces none")
+		if w.ctx.Err() != nil {
+			return nil, false
 		}
-		return nil
+		now := w.clock()
+		w.recordsMu.Lock()
+		last, ok := w.capsSnapshot[workspace.ID]
+		w.recordsMu.Unlock()
+		if !ok || now.Sub(last.at) >= recordsSnapshotMaxAge {
+			w.logUnreadable(workspace.ID, "limits", err)
+			return nil, false
+		}
+		w.logger.WithFields(map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"error":        err.Error(),
+			"snapshot_age": now.Sub(last.at).Round(time.Second).String(),
+		}).Warn("Failed to read the limits of the sender domains: this round enforces the ones of the last good read")
+		caps = last.caps
+	} else {
+		w.recordsMu.Lock()
+		if w.capsSnapshot == nil {
+			w.capsSnapshot = make(map[string]capsSnapshot)
+		}
+		w.capsSnapshot[workspace.ID] = capsSnapshot{at: w.clock(), caps: caps}
+		w.recordsMu.Unlock()
 	}
 	// A domain whose warm-up is on is held to the warm-up's cap of the day, never to its
 	// daily_cap: DailyCaps itself answers the effective cap (the rounded warm-up limit while the
@@ -627,7 +649,7 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[str
 		}
 	}
 	if len(unseeded) == 0 {
-		return caps
+		return caps, true
 	}
 	sort.Strings(unseeded)
 	sends, err := w.senderDomainRepo.SendTimesSince(w.ctx, workspace.ID, unseeded, w.destThrottle.now().Add(-domain.SenderDomainCapWindow))
@@ -636,20 +658,33 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[str
 			w.logger.WithFields(map[string]interface{}{
 				"workspace_id": workspace.ID,
 				"error":        err.Error(),
-			}).Error("Failed to read the sends the sender domains already made today: those domains are not held to their caps this round")
+			}).Error("Failed to read the sends the sender domains already made today: those domains send no marketing email this round")
 		}
 		held := make(map[string]int, len(caps))
 		for name, limit := range caps {
-			if w.destThrottle.DomainSeeded(workspace.ID, name) {
-				held[name] = limit
-			}
+			held[name] = limit
 		}
-		return held
+		for _, name := range unseeded {
+			held[name] = 0
+		}
+		return held, true
 	}
 	for _, name := range unseeded {
 		w.destThrottle.SeedDomain(workspace.ID, name, sends[name])
 	}
-	return caps
+	return caps, true
+}
+
+// logUnreadable says, once an hour for a workspace, that its marketing waits because what
+// stops or limits its sender domains cannot be read.
+func (w *EmailQueueWorker) logUnreadable(workspaceID, what string, err error) {
+	if !w.onceAnHour(&w.refusalMu, w.refusalLogged, workspaceID+"/unreadable/"+what) {
+		return
+	}
+	w.logger.WithFields(map[string]interface{}{
+		"workspace_id": workspaceID,
+		"error":        err.Error(),
+	}).Error("Failed to read the " + what + " of the sender domains and no read from the last 10 minutes stands in: no marketing email of the workspace is sent until they can be read again")
 }
 
 // recordsSnapshotMaxAge is how old the last good read of a workspace's sender domain records may
@@ -662,6 +697,12 @@ const recordsSnapshotMaxAge = 10 * time.Minute
 type recordsSnapshot struct {
 	at      time.Time
 	records map[string]domain.SenderDomain
+}
+
+// capsSnapshot is one workspace's daily caps as the last successful read saw them.
+type capsSnapshot struct {
+	at   time.Time
+	caps map[string]int
 }
 
 // clock is the worker's clock, time.Now unless a test replaced it.
@@ -688,11 +729,11 @@ func (w *EmailQueueWorker) clock() time.Time {
 // it while it is younger than recordsSnapshotMaxAge, said at Warn, and the moment answered
 // is the one that read was taken, so a snapshot from before the reset is not mistaken for
 // one of the new day. With none that young (the first round after a start, or an outage
-// that has gone on), the round sends as it did before the state existed — enforcing no
-// state — and says so at Error, exactly as the caps' read does.
-func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map[string]domain.SenderDomain, time.Time) {
+// that has gone on) the answer is false, and the workspace's marketing waits until the
+// records can be read again: nobody knows then which domain is stopped.
+func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map[string]domain.SenderDomain, time.Time, bool) {
 	if w.senderDomainRepo == nil {
-		return nil, time.Time{}
+		return nil, time.Time{}, true
 	}
 	// The moment of the read is the one its sending day was worked out at, not the one it came
 	// back at: a read that is out while the day turns speaks of the day before.
@@ -701,7 +742,7 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map
 	records, err := w.senderDomainRepo.ListForSending(w.ctx, workspace.ID, dayStart)
 	if err != nil {
 		if w.ctx.Err() != nil {
-			return nil, time.Time{}
+			return nil, time.Time{}, false
 		}
 		now := w.clock()
 		w.recordsMu.Lock()
@@ -713,13 +754,10 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map
 				"error":        err.Error(),
 				"snapshot_age": now.Sub(last.at).Round(time.Second).String(),
 			}).Warn("Failed to read the sender domain records: this round enforces the states of the last good read")
-			return last.records, last.at
+			return last.records, last.at, true
 		}
-		w.logger.WithFields(map[string]interface{}{
-			"workspace_id": workspace.ID,
-			"error":        err.Error(),
-		}).Error("Failed to read the sender domain records and no read from the last 10 minutes stands in: this round enforces no state")
-		return nil, time.Time{}
+		w.logUnreadable(workspace.ID, "records", err)
+		return nil, time.Time{}, false
 	}
 	byDomain := make(map[string]domain.SenderDomain, len(records))
 	for _, record := range records {
@@ -731,7 +769,7 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map
 	}
 	w.recordsSnapshot[workspace.ID] = recordsSnapshot{at: readAt, records: byDomain}
 	w.recordsMu.Unlock()
-	return byDomain, readAt
+	return byDomain, readAt, true
 }
 
 // nightSnapshot is one workspace's night pause settings as the last successful read saw them.

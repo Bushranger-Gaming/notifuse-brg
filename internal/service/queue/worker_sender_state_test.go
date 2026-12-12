@@ -152,51 +152,89 @@ func TestEmailQueueWorker_SenderDomainRecordKeysAreNormalised(t *testing.T) {
 	assert.Equal(t, []string{"b1@example.net"}, l.sent(), "the held domain's row waited although its record's key was written in capitals")
 }
 
-// A read of the records that fails does not lift the holds: the last good read of the workspace
-// stands in for it while it is younger than ten minutes; with none that young the round sends as it
-// did before the state existed.
-func TestEmailQueueWorker_SenderDomainRecordsReadFails(t *testing.T) {
-	l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "held.example.com"))
-	ctrl := gomock.NewController(t)
-	repo := mocks.NewMockSenderDomainRepository(ctrl)
-	failing := false
-	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).DoAndReturn(func(context.Context, string, time.Time) ([]domain.SenderDomain, error) {
-		if failing {
-			return nil, errors.New("connection lost")
-		}
-		return []domain.SenderDomain{heldRecord("held.example.com", "Bird refusing logins, 11 Dec")}, nil
-	}).AnyTimes()
-	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, nil).AnyTimes()
-	l.w.SetSenderDomainRepo(repo)
-	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
-	l.w.now = func() time.Time { return clock }
-	workspace := capsWorkspace("held.example.com")
+// What the worker cannot read for longer than ten minutes it does not guess: whichever of the records
+// (who is stopped) and the caps (who has spent the day) is missing, the last good read stands in for
+// ten minutes, then the workspace's marketing waits, the domains with nothing against them included.
+// It goes on by itself once the read works again.
+func TestEmailQueueWorker_WhatStopsADomainCannotBeRead(t *testing.T) {
+	for _, missing := range []string{"records", "caps"} {
+		t.Run(missing, func(t *testing.T) {
+			l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "held.example.com"), capsRow("a2@example.net", "live.example.com"))
+			ctrl := gomock.NewController(t)
+			repo := mocks.NewMockSenderDomainRepository(ctrl)
+			failing := ""
+			repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).DoAndReturn(func(context.Context, string, time.Time) ([]domain.SenderDomain, error) {
+				if failing == "records" {
+					return nil, errors.New("connection lost")
+				}
+				return []domain.SenderDomain{heldRecord("held.example.com", "refusing logins")}, nil
+			}).AnyTimes()
+			repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").DoAndReturn(func(context.Context, string) (map[string]int, error) {
+				if failing == "caps" {
+					return nil, errors.New("connection lost")
+				}
+				return map[string]int{"live.example.com": 100, "spent.example.com": 0}, nil
+			}).AnyTimes()
+			repo.EXPECT().SendTimesSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			l.w.SetSenderDomainRepo(repo)
+			clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+			l.w.now = func() time.Time { return clock }
+			workspace := capsWorkspace("held.example.com", "live.example.com", "spent.example.com")
+			add := func(row *domain.EmailQueueEntry) {
+				l.queue.mu.Lock()
+				l.queue.rows = append(l.queue.rows, row)
+				l.queue.mu.Unlock()
+			}
 
-	l.round(t, workspace)
-	require.Empty(t, l.sent(), "held, from a good read")
+			l.round(t, workspace)
+			require.Equal(t, []string{"a2@example.net"}, l.sent(), "held, from a good read")
 
-	failing = true
-	clock = clock.Add(9 * time.Minute)
-	l.round(t, workspace)
-	assert.Empty(t, l.sent(), "the read failed, and the good read of 9 minutes ago still holds the domain")
+			failing = missing
+			add(capsRow("b1@example.net", "live.example.com"))
+			add(capsRow("b2@example.net", "spent.example.com"))
+			clock = clock.Add(9 * time.Minute)
+			l.round(t, workspace)
+			assert.Equal(t, []string{"a2@example.net", "b1@example.net"}, l.sent(), "the good read of 9 minutes ago still holds the two domains, and only them")
 
-	clock = clock.Add(2 * time.Minute)
-	l.round(t, workspace)
-	assert.Equal(t, []string{"a1@example.net"}, l.sent(),
-		"11 minutes after the last good read nothing stands in for it: the round sends as it did before the state existed")
+			add(capsRow("c1@example.net", "live.example.com"))
+			clock = clock.Add(time.Minute)
+			l.round(t, workspace)
+			assert.Len(t, l.sent(), 2, "ten minutes without a good read: nothing goes")
+
+			failing = ""
+			l.round(t, workspace)
+			assert.Equal(t, []string{"a2@example.net", "b1@example.net", "c1@example.net"}, l.sent(), "it goes on by itself, and the two domains still wait")
+		})
+		t.Run(missing+", from the first round after a start", func(t *testing.T) {
+			l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "live.example.com"))
+			repo := mocks.NewMockSenderDomainRepository(gomock.NewController(t))
+			lost := map[string]error{missing: errors.New("connection lost")}
+			repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, lost["records"]).AnyTimes()
+			repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, lost["caps"]).AnyTimes()
+			l.w.SetSenderDomainRepo(repo)
+			l.round(t, capsWorkspace("live.example.com"))
+			assert.Empty(t, l.sent())
+		})
+	}
 }
 
-// With no good read at all (the first round after a start) a failed read enforces nothing, as the
-// caps' read does.
-func TestEmailQueueWorker_SenderDomainRecordsFirstReadFails(t *testing.T) {
-	l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "held.example.com"))
-	ctrl := gomock.NewController(t)
-	repo := mocks.NewMockSenderDomainRepository(ctrl)
-	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, errors.New("connection lost")).AnyTimes()
-	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, nil).AnyTimes()
+// After a start the sends a domain already made today are read once. While that read fails, the
+// domains with a limit wait; one without goes on.
+func TestEmailQueueWorker_TheDaysSendsCannotBeRead(t *testing.T) {
+	l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "capped.example.com"), capsRow("a2@example.net", "free.example.com"))
+	repo := mocks.NewMockSenderDomainRepository(gomock.NewController(t))
+	lost := errors.New("connection lost")
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, nil).AnyTimes()
+	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"capped.example.com": 100}, nil).AnyTimes()
+	repo.EXPECT().SendTimesSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, string, []string, time.Time) (map[string][]time.Time, error) { return nil, lost }).AnyTimes()
 	l.w.SetSenderDomainRepo(repo)
+	workspace := capsWorkspace("capped.example.com", "free.example.com")
 
-	l.round(t, capsWorkspace("held.example.com"))
+	l.round(t, workspace)
+	assert.Equal(t, []string{"a2@example.net"}, l.sent())
 
-	assert.Equal(t, []string{"a1@example.net"}, l.sent())
+	lost = nil
+	l.round(t, workspace)
+	assert.Equal(t, []string{"a2@example.net", "a1@example.net"}, l.sent())
 }
