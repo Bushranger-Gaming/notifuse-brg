@@ -1,4 +1,25 @@
 import type { Contact } from '../../services/api/contacts'
+import { Languages } from '../../lib/languages'
+
+/**
+ * A number as a spreadsheet writes it: "49998.75", or "49,998.75" with its thousands commas. Commas
+ * count only in well-formed groups of three ("1,5" is not 15, "1,23,456" is not a number). Null when
+ * the text is not a number.
+ */
+export function parseAmount(text: string): number | null {
+  const plain = Number(text)
+  if (!isNaN(plain)) return plain
+  const trimmed = text.trim()
+  if (!/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed)) return null
+  return Number(trimmed.replace(/,/g, ''))
+}
+
+/** A language written out ("English") as the CRM holds it ("en"); a code is kept; anything else is null. */
+function languageCode(text: string): string | null {
+  const wanted = text.trim().toLowerCase()
+  const found = Languages.find((language) => language.value.toLowerCase() === wanted || language.name.toLowerCase() === wanted)
+  return found ? found.value : null
+}
 
 /**
  * One CSV row as a contact, through the column matches the person made (contact field -> CSV
@@ -37,13 +58,16 @@ export function mapRowToContact(
           // cell stays empty and keeps the stored consent.
           value = value.trim().toLowerCase()
         } else if (contactField.startsWith('custom_number_')) {
-          if (typeof value === 'string' && value.trim() !== '') {
-            const numValue = Number(value)
-            // Handle NaN values
-            value = isNaN(numValue) ? null : numValue
-          } else {
-            value = null
-          }
+          value = typeof value === 'string' && value.trim() !== '' ? parseAmount(value) : null
+        } else if (contactField === 'language' && typeof value === 'string' && value.trim() !== '') {
+          // The CRM holds a language as its two letters; one it cannot read is left out, not stored as typed.
+          const code = languageCode(value)
+          if (!code) return
+          value = code
+        } else if (contactField === 'country' && typeof value === 'string' && value.trim() !== '') {
+          // A country is its two letters; a name written out is left out.
+          if (!/^[A-Za-z]{2}$/.test(value.trim())) return
+          value = value.trim().toUpperCase()
         }
 
         ;(contact as Record<string, unknown>)[contactField] = value !== '' ? value : null
