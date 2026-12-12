@@ -2966,10 +2966,14 @@ type AutomationMessageResult struct {
 	TemplateID   string
 	SentAt       time.Time
 	FromAddress  string
+	// FailedAt is set on a message that was not sent: the provider refused it, or a check
+	// before the send skipped it (a suppressed address, for one). Nil is a sent message.
+	FailedAt *time.Time
 }
 
 // GetAutomationMessages queries the message_history table in a workspace DB for
-// every message an automation sent, oldest first.
+// every message of an automation, the refused and skipped ones included (FailedAt), oldest
+// first.
 func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID string) ([]AutomationMessageResult, error) {
 	workspaceDB, err := tdf.workspaceRepo.GetConnection(context.Background(), workspaceID)
 	if err != nil {
@@ -2977,7 +2981,7 @@ func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID stri
 	}
 
 	rows, err := workspaceDB.QueryContext(context.Background(),
-		`SELECT id, contact_email, template_id, sent_at, COALESCE(channel_options->>'from_address', '')
+		`SELECT id, contact_email, template_id, sent_at, COALESCE(channel_options->>'from_address', ''), failed_at
 		FROM message_history WHERE automation_id = $1 ORDER BY sent_at ASC`,
 		automationID,
 	)
@@ -2989,7 +2993,7 @@ func (tdf *TestDataFactory) GetAutomationMessages(workspaceID, automationID stri
 	var messages []AutomationMessageResult
 	for rows.Next() {
 		var message AutomationMessageResult
-		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.TemplateID, &message.SentAt, &message.FromAddress); err != nil {
+		if err := rows.Scan(&message.ID, &message.ContactEmail, &message.TemplateID, &message.SentAt, &message.FromAddress, &message.FailedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan message_history row: %w", err)
 		}
 		messages = append(messages, message)

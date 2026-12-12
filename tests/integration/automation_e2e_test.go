@@ -3749,10 +3749,11 @@ func testAutomationUnsubscribeAllowsTransactional(t *testing.T, factory *testuti
 
 	// 10. Verify email WAS sent (transactional emails bypass subscription check). Read from the
 	// message history, not from the queue: the worker deletes a queue row the moment its email
-	// is sent, so a row is only there for a test that looks before the worker is done.
+	// is sent, so a row is only there for a test that looks before the worker is done. An email
+	// a check skipped has a history row too, with failed_at: that one was not sent.
 	testutil.WaitForCondition(t, func() bool {
 		messages, err := factory.GetAutomationMessages(workspaceID, automationID)
-		return err == nil && len(messages) == 1 && messages[0].ContactEmail == email
+		return err == nil && len(messages) == 1 && messages[0].ContactEmail == email && messages[0].FailedAt == nil
 	}, 30*time.Second, "the transactional email should be sent to the unsubscribed contact")
 
 	t.Logf("UnsubscribeAllowsTransactional E2E test passed: transactional email sent to unsubscribed contact")
