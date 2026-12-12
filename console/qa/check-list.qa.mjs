@@ -808,7 +808,7 @@ async function main() {
         // 4 people: one suppressed (done, left alone) and three waiting: the heading, the percent and the bar say 1 of 4.
         check(`[${width}] a running check counts the suppressed person as done: 1 of 4, 25%`, (await textOf(page, 'check-counts')).includes('1 of 4 done') && (await textOf(page, 'check-counts')).includes('25%'), (await textOf(page, 'check-counts')).slice(0, 100))
         const stop = await textOf(page, 'notice-microsoft-stopped')
-        check(`[${width}] the check page tells the Microsoft checks stopped, which window, how many wait, as a check`, stop.includes('6 of the last 30 checks at the other Microsoft domains got no answer (the limit is 5).') && stop.includes('2 people of this check are waiting for Microsoft.') && stop.includes('The other providers go on.') && !/import/i.test(stop), stop.slice(0, 260))
+        check(`[${width}] the check page tells the Microsoft checks stopped, which window, how many wait, as a check, and does not say the other providers go on while the check itself waits for the validator`, stop.includes('6 of the last 30 checks at the other Microsoft domains got no answer (the limit is 5).') && stop.includes('2 people of this check are waiting for Microsoft.') && !stop.includes('The other providers go on.') && !/import/i.test(stop), stop.slice(0, 260))
         check(`[${width}] the check page names the provider that is not trusted for now`, (await textOf(page, 'notice-brakes')).includes('21 of the last 50 Gmail answers said invalid.'))
         await context.close()
         allErrors.push(...seen.errors)
