@@ -864,12 +864,12 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, '')`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, '')`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion); err != nil {
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError); err != nil {
 		return c, err
 	}
 	c.Contact = contact

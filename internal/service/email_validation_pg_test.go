@@ -290,6 +290,9 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			w.WriteHeader(524)
 		case strings.HasPrefix(local, "forbidden"):
 			w.WriteHeader(http.StatusForbidden)
+		case strings.HasPrefix(local, "fault"):
+			// The checker fails on this one address every time and answers every other.
+			w.WriteHeader(http.StatusInternalServerError)
 		case strings.HasPrefix(local, "msbrowser"):
 			// The answer of the web lane: found by the headless browser.
 			w.Write(evReply(t, "safe", func(v map[string]any) {

@@ -711,6 +711,8 @@ type EmailValidationClaimedRow struct {
 	// Doubts is how many times the trust guard doubted this row's "invalid".
 	Doubts     int
 	Suggestion string
+	// LastError is what the row's last check that decided nothing said.
+	LastError  string
 }
 
 // Outcomes of the insert of an approved row, other than "written".

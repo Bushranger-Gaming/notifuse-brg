@@ -483,7 +483,16 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 	// does not answer safe, nothing is asked now. Not being able to ask it now (no slot) is no
 	// answer and is recorded nowhere.
 	if gate.NoAnswerStreak >= emailValidationStreak || gate.CanaryWanted {
-		switch w.control(ctx, workspaceID, vc) {
+		// An owed check is asked for real, whatever age the last answer has: the answer that was
+		// owed is the one of a moment ago, and a row's own check taking the lane's window every
+		// time before it would never let the control inbox in.
+		var proof controlAnswer
+		if gate.CanaryWanted {
+			proof = w.askCanary(ctx, workspaceID, vc)
+		} else {
+			proof = w.control(ctx, workspaceID, vc)
+		}
+		switch proof {
 		case controlNotSafe:
 			if err := w.repo.RecordProbeResult(ctx, workspaceID, now, "the probe cannot reach a known-good mailbox"); err != nil {
 				return err
@@ -540,10 +549,11 @@ func (w *EmailValidationWorker) probeIPListed(ctx context.Context, workspaceID s
 //     the mail server, its browser crashed) while the checker is proven good (the control inbox
 //     answered safe within its fresh minutes, or does now): it is the row's try. The first time
 //     the row goes to retry after the integration's wait, the second time its group's unknown
-//     policy ends it with reason "no answer".
-//   - the CHECKER ITSELF is down or refuses us (not reachable, a 5xx other than 524 and 504,
-//     access refused, or the control inbox does not answer safe): no try is used, nothing ends,
-//     the row keeps its place and the lane waits.
+//     policy ends it with reason "no answer". A 5xx other than 524 and 504 is this too once the
+//     control inbox has answered safe: until then it is proof of nothing.
+//   - the CHECKER ITSELF is down or refuses us (not reachable, a TLS fault, access refused, a 5xx
+//     the control inbox does not answer safe after, or the control inbox itself not answering
+//     safe): no try is used, nothing ends, the row keeps its place and the lane waits.
 //   - an "invalid" IN DOUBT (the block list can't tell, the group's brake): the row keeps its
 //     state and its tries and is not asked before a time that doubles from 15 minutes to 6 hours.
 //     Never a reject on a doubted answer, and the rows behind it go on.
@@ -565,8 +575,8 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	})
 	if err != nil || !slot.Acquired {
 		// Another probe of the lane or the group holds the window: the row is left as it is and
-		// asked again when the window opens.
-		return domain.EmailValidationDecision{}, err
+		// asked again when the window opens; what its last check said stays on it.
+		return domain.EmailValidationDecision{LastError: row.LastError}, err
 	}
 	// held is set when the lane's lease is kept on purpose (a 429): releasing it is then wrong.
 	held := false
@@ -620,6 +630,17 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// cut it): not proof the checker is down. The check counted: it reached a mail server.
 			release(false)
 			return w.noAnswer(ctx, workspaceID, vc, lane, group, row, "the check of this address timed out")
+		}
+		if errors.As(probeErr, &statusErr) && statusErr.Code >= 500 {
+			// A 5xx (other than 524 and 504, which are timeouts above) proves nothing yet: one
+			// address can make the checker fail every time while every other address is answered.
+			// The control inbox decides, in its own slot (owed if none is free): safe, and the fault
+			// is this address's - its try, one retry, then "no answer"; not safe, and the checker is
+			// down - no try is used and the lane waits. A refused connection, a TLS fault or a
+			// refused token never gets here: it stays the checker's at once.
+			_, text, _ := classifyProbeError(probeErr)
+			release(false)
+			return w.serverFault(ctx, workspaceID, vc, lane, group, row, text)
 		}
 		// The checker is down or refuses us: no try is used, nothing ends, the row keeps its place
 		// (no address, no token in the text) and asks again at the lane's next slot.
@@ -763,6 +784,7 @@ func (w *EmailValidationWorker) noAnswerDecision(settings *domain.EmailValidatio
 // good first, with the control inbox (fresh, or asked now). Only then is it the row's try; if the
 // control inbox does not answer safe the checker is not trusted just now, no try is used and
 // nothing ends; if it could not be asked for just now, the same, and the check is owed.
+
 func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string) (domain.EmailValidationDecision, error) {
 	switch w.control(ctx, workspaceID, vc) {
 	case controlNotAsked:
@@ -777,6 +799,50 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 	w.noteLaneCheck(ctx, workspaceID, lane, false)
 	at := w.now()
 	return w.noAnswerDecision(vc.settings, row, group, lane, at, vc.day(at), "The checker gave no answer about this address"), nil
+}
+
+// emailValidationFaultOwed is the last error of a row the checker failed on (a 5xx) while the
+// control inbox could not be asked for just now: the proof is owed, the row keeps its place.
+const emailValidationFaultOwed = "the checker failed on this address; the control inbox could not be asked just now"
+
+// serverFault is what a 5xx of the checker (other than 524 and 504) comes to. It proves nothing
+// yet: one address can make the checker fail every time while every other address is answered.
+// The control inbox is asked afresh (an answer from before the fault proves nothing now), in its
+// own slot:
+//   - it answers safe: the fault is this address's, the row's try (one retry, then "no answer");
+//   - it does not: the checker is down, no try is used, nothing ends, the lane waits (D5);
+//   - no slot for it just now: the proof is owed, the row keeps its place and its tries. When the
+//     owed check has answered safe and the SAME row fails again, the fault is this address's: the
+//     control inbox was answered after its first failure, and the pace gives no slot right after
+//     a check, so asking it every time the row fails would never come to an end.
+func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, text string) (domain.EmailValidationDecision, error) {
+	proven := false
+	if row.LastError == emailValidationFaultOwed {
+		gate, err := w.repo.GateState(ctx, workspaceID, vc.day(w.now()))
+		if err != nil {
+			return domain.EmailValidationDecision{}, err
+		}
+		proven = !gate.CanaryWanted && gate.CanaryOK != nil && *gate.CanaryOK
+	}
+	if !proven {
+		switch w.askCanary(ctx, workspaceID, vc) {
+		case controlNotAsked:
+			if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
+				return domain.EmailValidationDecision{}, err
+			}
+			return domain.EmailValidationDecision{LastError: emailValidationFaultOwed}, nil
+		case controlNotSafe:
+			if recordErr := w.repo.RecordProbeResult(ctx, workspaceID, w.now(), text); recordErr != nil {
+				w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a probe failure")
+			}
+			w.service.noteReachability(workspaceID, vc.settings, false, text)
+			return domain.EmailValidationDecision{LastError: text}, nil
+		}
+	}
+	w.noteNoAnswer(ctx, workspaceID, vc)
+	w.noteLaneCheck(ctx, workspaceID, lane, false)
+	at := w.now()
+	return w.noAnswerDecision(vc.settings, row, group, lane, at, vc.day(at), "The checker failed on this address"), nil
 }
 
 // noteLaneCheck records one check of the Microsoft (web) lane, answered or not, and stops the lane
@@ -927,7 +993,13 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 		}
 		return controlNotAsked
 	}
-	ok := err == nil && res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
+	if err != nil {
+		// The checker gave no answer at all (it is down, refuses us, or failed): that says nothing
+		// about the control inbox, so no failed control check is recorded - the caller treats the
+		// checker as down, which holds nothing back for five minutes and asks again at the pace.
+		return controlNotSafe
+	}
+	ok := res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
 	if recordErr := w.repo.RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the control inbox's answer")
 	}

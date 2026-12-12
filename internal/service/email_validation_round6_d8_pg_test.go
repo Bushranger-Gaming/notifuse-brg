@@ -146,6 +146,10 @@ func (c *d8Checker) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(local, "noanswer"):
 		mark("noanswer")
 		w.WriteHeader(524)
+	case strings.HasPrefix(local, "fault"):
+		// The checker fails on this one address every time and answers every other (D11).
+		mark("fault")
+		w.WriteHeader(http.StatusInternalServerError)
 	case strings.HasPrefix(local, "rate") && nth <= 2:
 		mark("429")
 		w.Header().Set("Retry-After", strconv.Itoa(c.rateWait[body.To]))
@@ -246,7 +250,7 @@ func runD8(t *testing.T, seed int64) {
 	kinds := []struct {
 		name string
 		w    int
-	}{{"safe", 52}, {"risky", 12}, {"invalid", 8}, {"unknown", 4}, {"noanswer", 2}, {"rate", 3}, {"slow", 2}, {"skipped", 2}, {"known", 5}, {"supp", 4}, {"dup", 4}, {"bad", 2}}
+	}{{"safe", 52}, {"risky", 12}, {"invalid", 8}, {"unknown", 4}, {"noanswer", 2}, {"fault", 2}, {"rate", 3}, {"slow", 2}, {"skipped", 2}, {"known", 5}, {"supp", 4}, {"dup", 4}, {"bad", 2}}
 
 	// The file: 1,000 rows. A repeat is a copy of an earlier address of the file.
 	const fileRows = 1000
@@ -417,7 +421,7 @@ func runD8(t *testing.T, seed int64) {
 		case "invalid":
 			assert.Equal(t, domain.EmailValidationRowRejected, state, "invalid")
 			assert.Equal(t, domain.EmailValidationReasonInvalid, code)
-		case "unknown", "noanswer", "skipped":
+		case "unknown", "noanswer", "skipped", "fault":
 			assert.Equal(t, 2, attempts, "%s: the try and the one retry, no more", r.kind)
 			if rejectGroups[r.group] {
 				assert.Equal(t, domain.EmailValidationRowRejected, state, "%s in %s", r.kind, r.group)
@@ -503,7 +507,7 @@ func runD8(t *testing.T, seed int64) {
 			want = 1
 		case "invalid":
 			want = 1 + doubts
-		case "unknown", "noanswer", "skipped":
+		case "unknown", "noanswer", "skipped", "fault":
 			want = 2
 		}
 		at := byAddress[r.email]
