@@ -399,7 +399,10 @@ func TestBroadcastSingleExecution_PauseAndResumeMidBatch(t *testing.T) {
 
 	// The first run is held in its first page fetch, so the pause and the
 	// resume both land before it reads the broadcast again.
-	const fetchLike = "SELECT c.email%FROM contacts c%"
+	//
+	// Matched by how it begins: pg_stat_activity keeps the first 1,024 bytes of a query
+	// (track_activity_query_size), and this one lists every column of a contact before its FROM.
+	const fetchLike = "SELECT c.email, c.%"
 	release := h.holdLock(`LOCK TABLE contacts IN ACCESS EXCLUSIVE MODE`)
 	first := h.start(task.ID)
 	h.waitUntil("the first run to block in its page fetch", func() bool { return h.blockedOn(fetchLike) == 1 })
