@@ -1259,6 +1259,7 @@ func (a *App) InitServices() error {
 	// automation executor sends through (see below).
 	a.novuBridge = newNovuBridge(a.config, service.NovuBridgeTimeout)
 	a.automationService.SetNovuBridge(a.novuBridge)
+	a.automationService.SetEnrolMissed(a.enrolMissedRepo, a.enrolMissedRunRepo)
 	if !a.novuBridge.Configured() && (a.config.NovuBridge.URL != "" || a.config.NovuBridge.Secret != "") {
 		a.logger.Warn("BRG_NOVU_BRIDGE_URL and BRG_NOVU_BRIDGE_SECRET must both be set: automation novu_message nodes cannot send until they are")
 	}

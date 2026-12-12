@@ -176,11 +176,12 @@ var AuditedActions = map[string]AuditActionSpec{
 	"broadcasts.sendToIndividual": {Category: AuditCategoryBroadcasts, TargetType: AuditTargetBroadcast, TargetKey: "id"},
 
 	// automations
-	"automations.create":   {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id", ResponseKey: "automation.id"},
-	"automations.update":   {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id"},
-	"automations.delete":   {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
-	"automations.activate": {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
-	"automations.pause":    {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.create":      {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id", ResponseKey: "automation.id"},
+	"automations.update":      {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id"},
+	"automations.delete":      {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.activate":    {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.pause":       {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.enrolMissed": {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
 
 	// lists and segments
 	"lists.create":     {Category: AuditCategoryLists, TargetType: AuditTargetList, TargetKey: "id", ResponseKey: "list.id"},

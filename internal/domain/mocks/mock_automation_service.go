@@ -77,6 +77,21 @@ func (mr *MockAutomationServiceMockRecorder) Delete(arg0, arg1, arg2 interface{}
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockAutomationService)(nil).Delete), arg0, arg1, arg2)
 }
 
+// EnrolMissed mocks base method.
+func (m *MockAutomationService) EnrolMissed(arg0 context.Context, arg1 *domain.EnrolMissedRequest) (*domain.EnrolMissedResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EnrolMissed", arg0, arg1)
+	ret0, _ := ret[0].(*domain.EnrolMissedResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// EnrolMissed indicates an expected call of EnrolMissed.
+func (mr *MockAutomationServiceMockRecorder) EnrolMissed(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnrolMissed", reflect.TypeOf((*MockAutomationService)(nil).EnrolMissed), arg0, arg1)
+}
+
 // Get mocks base method.
 func (m *MockAutomationService) Get(arg0 context.Context, arg1, arg2 string) (*domain.Automation, error) {
 	m.ctrl.T.Helper()

@@ -7922,6 +7922,83 @@
         }
       }
     },
+    "/api/automations.enrolMissed": {
+      "post": {
+        "summary": "Enrol the people who joined a flow's list while it was paused",
+        "description": "Pausing a flow drops its database trigger, so someone who joins its list while it is paused never enters it, not even after a\nresume. This route finds them and enrols them, at a set pace, as a background task that survives a restart.\n\nThe flow must be live and have a list trigger (someone subscribing, confirming or resubscribing). The people are the **active**\nmembers of the trigger's list who joined after `joined_after`, who pass the trigger's own conditions, and who were never in this\nflow: no `automation_trigger_log` row and no `contact_automations` row, whatever its status. Anyone suppressed, self-excluded\n(`custom_string_3` is `true`, any case) or disabled (`custom_string_5` is `true`, any case) is left out. Each person is enrolled\nthrough the same database function the live trigger calls, so the enrolled count, the timeline and the once-log stay right,\nalso for frequency `every_time`: the never-in-this-flow rule holds here too. Running it twice enrols nobody twice.\n\nThe order is highest lifetime deposits first when the workspace labels a numeric custom field \"lifetime deposits\" or \"total\ndeposits\" (`order_field` says which), and oldest member first otherwise.\n\n`preview: true` answers the counts and changes nothing. `action` steers or reads the run: `pause` and `stop` are acted on\nbefore the next person is enrolled, `resume` wakes a paused run, `status` answers the run and what is left. Needs write access\nto automations. The call is recorded in the audit log with the numbers (no addresses).\n",
+        "operationId": "enrolMissedAutomation",
+        "tags": [
+          "Automations"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrolMissedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The counts and, unless it was a preview, the run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolMissedResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - a missing or invalid field, a flow that is not live, a flow without a list trigger, or no run in progress to\npause, resume or stop\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller cannot write automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermissionErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A run for this automation is already in progress; `task_id` names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolMissedRunningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/subscribe": {
       "post": {
         "summary": "Subscribe to email lists",
@@ -14802,6 +14879,170 @@
         "properties": {
           "sender_domain": {
             "$ref": "#/components/schemas/SenderDomain"
+          }
+        }
+      },
+      "EnrolMissedRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "automation_id"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          },
+          "automation_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "pause",
+              "resume",
+              "stop",
+              "status"
+            ],
+            "default": "start",
+            "description": "`start` counts and starts a run (or only counts, with `preview`). The others steer or read the run in progress."
+          },
+          "joined_after": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Only members who joined the list after this moment. Required to start or preview."
+          },
+          "per_hour": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "default": 250,
+            "description": "How many people the run enrols an hour."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Count and change nothing."
+          }
+        }
+      },
+      "EnrolMissedCounts": {
+        "type": "object",
+        "description": "Numbers only.",
+        "required": [
+          "would_enter",
+          "already_in_flow",
+          "left_out"
+        ],
+        "properties": {
+          "would_enter": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Members who would be enrolled."
+          },
+          "already_in_flow": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Members with a once-log row or a journey row in this flow, whatever its status."
+          },
+          "left_out": {
+            "type": "object",
+            "description": "The others, by the first reason that applies, in this order.",
+            "required": [
+              "suppressed",
+              "self_excluded",
+              "disabled",
+              "conditions_not_met"
+            ],
+            "properties": {
+              "suppressed": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "self_excluded": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "disabled": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "conditions_not_met": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "EnrolMissedResult": {
+        "type": "object",
+        "required": [
+          "preview"
+        ],
+        "properties": {
+          "preview": {
+            "type": "boolean"
+          },
+          "task_id": {
+            "type": "string",
+            "description": "The run, when one was started or read."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "paused",
+              "completed",
+              "failed"
+            ]
+          },
+          "control": {
+            "type": "string",
+            "enum": [
+              "",
+              "pause",
+              "stop"
+            ],
+            "description": "The last pause or stop request."
+          },
+          "order_field": {
+            "type": "string",
+            "description": "The contact column members are ordered by, highest first, or `joined_at` for oldest member first.",
+            "example": "joined_at"
+          },
+          "per_hour": {
+            "type": "integer"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/EnrolMissedCounts"
+          },
+          "enrolled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People the enrol function declined after they were picked (they entered by another route in the meantime)."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EnrolMissedRunningResponse": {
+        "type": "object",
+        "required": [
+          "error",
+          "task_id"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
           }
         }
       },
