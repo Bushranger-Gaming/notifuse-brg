@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"io"
 	"net"
 	"strings"
@@ -53,7 +54,7 @@ func smtpPipe(t *testing.T, replies string) (*smtpConnection, *lockedBuffer) {
 			}
 		}
 	}()
-	conn := newSMTPConnection(client)
+	conn := newSMTPConnection(client, context.Background(), 0, time.Time{})
 	require.NoError(t, client.SetDeadline(time.Now().Add(5*time.Second)))
 	return conn, written
 }
@@ -82,7 +83,7 @@ func TestSMTPReadResponse_ProtocolGuards(t *testing.T) {
 	t.Run("EOF surfaces as an error with no code", func(t *testing.T) {
 		client, server := net.Pipe()
 		_ = server.Close()
-		c := newSMTPConnection(client)
+		c := newSMTPConnection(client, context.Background(), 0, time.Time{})
 		code, _, err := c.readResponse()
 		assert.Equal(t, 0, code)
 		assert.ErrorIs(t, err, io.EOF)
@@ -123,7 +124,7 @@ func TestSMTPReadMultilineResponse(t *testing.T) {
 	t.Run("EOF mid-multiline is an error, not an infinite loop", func(t *testing.T) {
 		client, server := net.Pipe()
 		go func() { _, _ = server.Write([]byte("250-never ends\r\n")); _ = server.Close() }()
-		c := newSMTPConnection(client)
+		c := newSMTPConnection(client, context.Background(), 0, time.Time{})
 		_, err := c.readMultilineResponse()
 		assert.ErrorIs(t, err, io.EOF)
 		_ = client.Close()
@@ -155,7 +156,7 @@ func TestSMTPSendCommand_WireFormat(t *testing.T) {
 		client, server := net.Pipe()
 		_ = server.Close()
 		_ = client.Close()
-		c := newSMTPConnection(client)
+		c := newSMTPConnection(client, context.Background(), 0, time.Time{})
 		_, _, err := c.sendCommand("NOOP")
 		assert.Error(t, err)
 	})
