@@ -19,7 +19,14 @@ export interface ReleaseForecast {
  *
  * Mounted inside the dialog, so it asks once each time the dialog is opened.
  */
-export function ReleaseNumbers({ ask }: { ask: () => Promise<ReleaseForecast> }) {
+export function ReleaseNumbers({
+  ask,
+  onSettled
+}: {
+  ask: () => Promise<ReleaseForecast>
+  /** Called once the numbers are there, or could not be read: the confirm button waits for it. */
+  onSettled: () => void
+}) {
   const { t } = useLingui()
   const [forecast, setForecast] = useState<ReleaseForecast | 'reading' | 'failed'>('reading')
 
@@ -28,6 +35,7 @@ export function ReleaseNumbers({ ask }: { ask: () => Promise<ReleaseForecast> })
     ask()
       .then((answer) => !closed && setForecast(answer))
       .catch(() => !closed && setForecast('failed'))
+      .finally(() => !closed && onSettled())
     return () => {
       closed = true
     }

@@ -105,6 +105,7 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [refusal, setRefusal] = useState('')
+  const [counted, setCounted] = useState(false)
 
   if (view.state === HELD_GATE) {
     // Only the server knows when a hold of the gate ends; one without an end stays until the
@@ -131,11 +132,14 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
   }
 
   const releasing = view.state === HELD_MANUAL
+  // A listed domain stays held, so there is nothing to count.
+  const counts = releasing && view.blocklist_status !== 'listed'
 
   const close = () => {
     setOpen(false)
     setReason('')
     setRefusal('')
+    setCounted(false)
   }
 
   const submit = async () => {
@@ -175,7 +179,10 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
         onCancel={close}
         okText={releasing ? t`Release` : t`Hold domain`}
         cancelText={t`Cancel`}
-        okButtonProps={{ disabled: reason.trim() === '', loading: update.isPending }}
+        okButtonProps={{
+          disabled: reason.trim() === '' || (counts && !counted),
+          loading: update.isPending
+        }}
       >
         <p className="!mt-0">
           {releasing
@@ -184,8 +191,9 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
               : t`${view.domain} starts sending again at once. Waiting emails go out, except those of players who excluded themselves or whose account is disabled: they are cancelled. Its daily cap and the other rules still apply.`
             : t`Broadcasts and automations stop sending from ${view.domain} until it is released. Emails already waiting go out after the release, except those of players who have excluded themselves by then or whose account is disabled. Transactional emails still go out.`}
         </p>
-        {releasing && open && view.blocklist_status !== 'listed' && (
+        {counts && open && (
           <ReleaseNumbers
+            onSettled={() => setCounted(true)}
             ask={async () => {
               const { release } = await senderDomainService.update({
                 workspace_id: workspaceId,
