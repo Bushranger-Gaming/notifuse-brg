@@ -117,12 +117,25 @@ export function sampleRows(): EmailValidationRow[] {
       outcome: 'not_checked',
       result: 'not_checked',
       reason_code: 'not_checked',
-      reason: 'The checker cannot judge this provider',
+      reason: 'The validator cannot judge this provider',
       stage: 'rules'
     }),
     row({ id: 7, row: 7, email: 'qa+wait0007@example.test', state: 'waiting', outcome: 'pending', result: undefined, checked_at: undefined }),
     row({ id: 8, row: 8, email: 'qa+retry0008@example.test', state: 'retry', outcome: 'pending', result: undefined, attempts: 1 }),
     row({ id: 9, row: 9, email: 'qa+gone0009@example.test', state: 'cancelled', outcome: 'cancelled', result: undefined, checked_at: undefined })
+  ]
+}
+
+/**
+ * The three kinds of skipped row the server will send: already a contact, not to be mailed, and a
+ * skipped row with neither reason (an address delivered to before).
+ */
+export function skippedRows(): EmailValidationRow[] {
+  const skipped = { state: 'skipped', outcome: 'passed' as const, result: undefined, stage: 'rules' as const }
+  return [
+    row({ id: 21, row: 21, email: 'qa+crm0021@example.test', ...skipped, reason_code: 'already_contact' }),
+    row({ id: 22, row: 22, email: 'qa+mute0022@example.test', ...skipped, reason_code: 'suppressed' }),
+    row({ id: 23, row: 23, email: 'qa+sent0023@example.test', ...skipped })
   ]
 }
 

@@ -2,7 +2,7 @@ import { useLingui } from '@lingui/react/macro'
 import type { EmailValidationJob } from '../../services/api/emailValidation'
 import type { EmailValidationRow } from '../../services/api/emailValidationChecks'
 import { NO_DATA } from '../../lib/format'
-import { humanizeCode, isWords, rowTone, type RowTone } from './checkDisplay'
+import { humanizeCode, isWords, rowTone, skipReason, type RowTone } from './checkDisplay'
 import { jobStatus } from './jobDisplay'
 
 /**
@@ -35,6 +35,10 @@ export function useReasonWords() {
         return t`The domain's mail records could not be read`
       case 'mailbox_unknown':
         return t`The mailbox could not be confirmed`
+      case 'already_contact':
+        return t`Already in the CRM`
+      case 'suppressed':
+        return t`Not to be mailed (unsubscribed, complained or bounced)`
       case 'invalid_contact':
         return t`The contact's fields are not valid`
       case 'not_imported':
@@ -71,13 +75,15 @@ function useDetailWords() {
 /** The label of a row's result: "Passed · safe", "Rejected", "Not checked". */
 export function useRowResultLabel() {
   const { t } = useLingui()
-  return (row: Pick<EmailValidationRow, 'outcome' | 'result' | 'reason_code' | 'state'>): string => {
+  return (row: Pick<EmailValidationRow, 'outcome' | 'result' | 'reason_code' | 'reason' | 'state'>): string => {
     const tone: RowTone = rowTone(row)
     switch (tone) {
       case 'passed':
         return row.result === 'risky' ? t`Passed · risky` : t`Passed · safe`
       case 'delivered':
         return t`Already delivered`
+      case 'skipped':
+        return t`Skipped`
       case 'rejected':
         return t`Rejected`
       case 'not_checked':
@@ -95,9 +101,10 @@ export function useRowResultLabel() {
 /** Which stage decided a row, in words: the free rules, the mailbox probe, or the delivery history. */
 export function useRowStage() {
   const { t } = useLingui()
-  return (row: Pick<EmailValidationRow, 'outcome' | 'result' | 'reason_code' | 'state' | 'stage'>): string => {
+  return (row: Pick<EmailValidationRow, 'outcome' | 'result' | 'reason_code' | 'reason' | 'state' | 'stage'>): string => {
     const tone = rowTone(row)
     if (tone === 'delivered') return t`Delivery history`
+    if (tone === 'skipped') return ''
     if (tone === 'waiting' || tone === 'retry' || tone === 'cancelled') return ''
     if (row.stage === 'rules') return t`Free rules`
     if (row.stage === 'probe') return t`Mailbox probe`
@@ -113,9 +120,15 @@ export function useRowReason() {
   return (row: EmailValidationRow): string => {
     const tone = rowTone(row)
     if (tone === 'not_checked') {
-      return isWords(row.reason) ? row.reason : t`The checker cannot judge this mail provider`
+      return isWords(row.reason) ? row.reason : t`The validator cannot judge this mail provider`
     }
     if (tone === 'delivered') return t`Already delivered, passes without a mailbox check`
+    if (tone === 'skipped') {
+      // Left out, not checked: already a contact, or not to be mailed. Never worded as a delivery.
+      return skipReason(row) === 'suppressed'
+        ? t`Not to be mailed (unsubscribed, complained or bounced)`
+        : t`Already in the CRM`
+    }
     if (tone === 'retry') return t`Mailbox not verified yet; asked again later`
     if (tone === 'waiting') return t`Waiting for its turn`
     if (isWords(row.reason)) return row.reason.trim()

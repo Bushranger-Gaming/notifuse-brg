@@ -8,6 +8,7 @@ import type { EmailValidationJobCounts } from '../../services/api/emailValidatio
 const TONE_DOT: Record<RowTone, string> = {
   passed: 'bg-[#52c41a]',
   delivered: 'bg-[#bfbfbf]',
+  skipped: 'bg-[#bfbfbf]',
   rejected: 'bg-[#ff4d4f]',
   not_checked: 'bg-[#faad14]',
   retry: 'bg-[#fa8c16]',

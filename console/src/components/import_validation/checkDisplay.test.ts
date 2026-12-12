@@ -8,10 +8,11 @@ import {
   humanizeCode,
   isWords,
   rejectLines,
-  rowTone
+  rowTone,
+  skipReason
 } from './checkDisplay'
 import { counts } from './fixtures'
-import { row } from './checkFixtures'
+import { row, skippedRows } from './checkFixtures'
 
 describe('rowTone', () => {
   it('splits a pass into probed and already delivered', () => {
@@ -24,6 +25,23 @@ describe('rowTone', () => {
     expect(rowTone(row({ outcome: 'not_checked', result: 'not_checked', reason_code: 'not_checked' }))).toBe('not_checked')
     expect(rowTone(row({ outcome: 'passed', result: 'not_checked' }))).toBe('not_checked')
     expect(rowTone(row({ outcome: 'passed', result: undefined, reason_code: 'not_checked' }))).toBe('not_checked')
+  })
+
+  it('keeps a skipped row that is already a contact or not to be mailed apart from a delivery', () => {
+    const [crm, muted, plain] = skippedRows()
+    expect(rowTone(crm)).toBe('skipped')
+    expect(rowTone(muted)).toBe('skipped')
+    // Only a skipped row with neither reason is an address that was delivered to before.
+    expect(rowTone(plain)).toBe('delivered')
+  })
+
+  it('reads the reason of a skipped row from its code or its words', () => {
+    expect(skipReason({ reason_code: 'already_contact' })).toBe('already_contact')
+    expect(skipReason({ reason_code: 'suppressed' })).toBe('suppressed')
+    expect(skipReason({ reason: ' Already_Contact ' })).toBe('already_contact')
+    expect(skipReason({ reason_code: 'syntax', reason: 'suppressed' })).toBe('suppressed')
+    expect(skipReason({ reason_code: 'syntax', reason: 'Some words' })).toBeNull()
+    expect(skipReason({})).toBeNull()
   })
 
   it('reads a rejected, a cancelled, a retrying and a waiting row', () => {
@@ -72,6 +90,18 @@ describe('barSegments', () => {
       ['delivered', 20],
       ['rejected', 10]
     ])
+  })
+
+  it('never adds up to more than 100%, even when the parts outgrow the total', () => {
+    const over = barSegments(counts({ total: 10, passed_safe: 8, passed_risky: 2, skipped_delivered: 3, rejected: 7 }))
+    const sum = over.reduce((total, segment) => total + segment.percent, 0)
+    expect(sum).toBeLessThanOrEqual(100 + 1e-9)
+    expect(sum).toBeCloseTo(100, 6)
+    // Each part keeps its share of the parts: 10 of 20 for the passes.
+    expect(over.find((segment) => segment.key === 'passed')?.percent).toBeCloseTo(50, 6)
+    // Within the total, nothing is stretched.
+    const within = barSegments(counts({ total: 10, passed_safe: 4, rejected: 1 }))
+    expect(within.map((segment) => segment.percent)).toEqual([40, 10])
   })
 
   it('adds the not-checked part only when there is one, and reads a missing field as 0', () => {

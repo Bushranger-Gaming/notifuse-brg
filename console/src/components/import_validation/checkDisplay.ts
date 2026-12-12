@@ -14,17 +14,38 @@ export const FILTER_STATES: Record<RowFilter, string[]> = {
 }
 
 /** What a row of the results is, before any words are put to it. */
-export type RowTone = 'passed' | 'delivered' | 'rejected' | 'not_checked' | 'retry' | 'waiting' | 'cancelled'
+export type RowTone = 'passed' | 'delivered' | 'skipped' | 'rejected' | 'not_checked' | 'retry' | 'waiting' | 'cancelled'
+
+/** Why the server left an address out without checking it. */
+export type SkipReason = 'already_contact' | 'suppressed'
 
 /**
- * Where one address stands. An address at a provider the checker cannot judge is its own thing
+ * The reason of a skipped row, from its reason code or, failing that, its reason, when it is one of
+ * the two the server gives: the address is already a contact, or it must not be mailed (unsubscribed,
+ * complained or bounced). Null for anything else.
+ */
+export function skipReason(row: Pick<EmailValidationRow, 'reason_code' | 'reason'>): SkipReason | null {
+  for (const value of [row.reason_code, row.reason]) {
+    const code = (value ?? '').trim().toLowerCase()
+    if (code === 'already_contact' || code === 'suppressed') return code
+  }
+  return null
+}
+
+/**
+ * Where one address stands. An address at a provider the validator cannot judge is its own thing
  * (never passed, never rejected); a pass is split into one that was probed and one that skipped
  * the probe because an earlier email to it was delivered.
  */
-export function rowTone(row: Pick<EmailValidationRow, 'outcome' | 'result' | 'reason_code' | 'state'>): RowTone {
+export function rowTone(
+  row: Pick<EmailValidationRow, 'outcome' | 'result' | 'reason_code' | 'reason' | 'state'>
+): RowTone {
   if (row.outcome === 'not_checked' || row.result === 'not_checked' || row.reason_code === 'not_checked') {
     return 'not_checked'
   }
+  // A skipped row was left out: already a contact or not to be mailed (neutral), and only one with
+  // neither reason is an address that was delivered to before.
+  if (row.state === 'skipped') return skipReason(row) ? 'skipped' : 'delivered'
   switch (row.outcome) {
     case 'rejected':
       return 'rejected'
@@ -37,7 +58,7 @@ export function rowTone(row: Pick<EmailValidationRow, 'outcome' | 'result' | 're
   }
 }
 
-/** How a block list answered about the checker's server. "Can't tell" is never "not listed". */
+/** How a block list answered about the validator's server. "Can't tell" is never "not listed". */
 export type BlocklistVerdict = 'listed' | 'not_listed' | 'cant_tell'
 
 export function blocklistVerdict(list: Pick<EmailValidationDnsbl, 'listed' | 'cant_tell'>): BlocklistVerdict {
@@ -51,7 +72,7 @@ export function blocklistVerdict(list: Pick<EmailValidationDnsbl, 'listed' | 'ca
 
 /**
  * How much of today's capacity has been used, as a whole percentage, or null when there is no
- * capacity to measure against (the checker is not set up or is switched off).
+ * capacity to measure against (the validator is not set up or is switched off).
  */
 export function capacityPercent(probesToday: number | undefined, capacity: number | undefined): number | null {
   if (typeof capacity !== 'number' || !Number.isFinite(capacity) || capacity <= 0) return null
@@ -69,7 +90,9 @@ export interface BarSegment {
 
 /**
  * The stretches of the bar for a check: passed (safe and risky), already delivered, not checked,
- * rejected. A part with nothing in it has no stretch; a missing field is 0.
+ * rejected. A part with nothing in it has no stretch; a missing field is 0. Their shares never add
+ * up to more than 100%: when the parts outgrow the total (counters read at different moments, or
+ * a server that counts a person twice), the bar is shared out over the parts instead.
  */
 export function barSegments(counts: EmailValidationJobCounts): BarSegment[] {
   const total = counts.total ?? 0
@@ -80,9 +103,9 @@ export function barSegments(counts: EmailValidationJobCounts): BarSegment[] {
     ['not_checked', counts.not_checked ?? 0],
     ['rejected', counts.rejected ?? 0]
   ]
-  return parts
-    .filter(([, count]) => count > 0)
-    .map(([key, count]) => ({ key, count, percent: Math.min(100, (count / total) * 100) }))
+  const shown = parts.filter(([, count]) => count > 0)
+  const whole = Math.max(total, shown.reduce((sum, [, count]) => sum + count, 0))
+  return shown.map(([key, count]) => ({ key, count, percent: (count / whole) * 100 }))
 }
 
 /** One line of the rejects by reason. */
@@ -123,7 +146,7 @@ export interface CheckFigures {
   risky: number
   /** Passed without a probe because an earlier email to the address was delivered. */
   delivered: number
-  /** Not checked: the checker cannot judge the provider. Shown only above 0. */
+  /** Not checked: the validator cannot judge the provider. Shown only above 0. */
   notChecked: number
   rejected: number
   /** Still to be decided: waiting for a check, or for its one retry. */
