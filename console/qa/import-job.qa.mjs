@@ -352,7 +352,8 @@ async function main() {
   })
   console.log(`seeded: finished=${finishedId} cancelled=${cancelledId} paused=${pausedId} running=${runningId} queued=${queuedId}`)
 
-  const browser = await chromium.launch()
+  // QA_CHROMIUM: a Chromium that is already installed, when the one this Playwright wants is not.
+  const browser = await chromium.launch({ executablePath: process.env.QA_CHROMIUM || undefined })
   try {
     // ===========================================================================================
     // Phase 1: the checker is on and answering as far as the server knows; 1,384 checks used today.
