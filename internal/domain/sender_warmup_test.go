@@ -175,6 +175,22 @@ func TestWarmupUseRule(t *testing.T) {
 		assert.Equal(t, SenderWarmupOutcomeGrew, got.Outcome)
 	})
 
+	t.Run("a stop day is a bad day also when its feedback cannot be read, or its counts fail Check()", func(t *testing.T) {
+		for _, gates := range []bool{true, false} {
+			unread := JudgeWarmupDay(5, 1221, withUse, gates, true, false, SenderDayHealth{Sent: 500, Unreadable: "no rows"})
+			assert.Equal(t, 6, unread.Day, "gates %v", gates)
+			assert.Equal(t, SenderWarmupOutcomeSteppedBack, unread.Outcome, "gates %v", gates)
+			assert.Equal(t, 916.0, math.Round(unread.Cap), "gates %v: 1221 cut 25%%", gates)
+
+			counting := JudgeWarmupDay(5, 1221, withUse, gates, true, false, SenderDayHealth{Sent: 100, Bounced: 150})
+			assert.Equal(t, SenderWarmupOutcomeSteppedBack, counting.Outcome, "gates %v: counts above the sends", gates)
+			assert.Equal(t, 6, counting.Day, "gates %v", gates)
+		}
+		// Without the stop the same two days still hold.
+		assert.Equal(t, SenderWarmupOutcomeHeld, JudgeWarmupDay(5, 1221, withUse, true, false, false, SenderDayHealth{Sent: 500, Unreadable: "no rows"}).Outcome)
+		assert.Equal(t, SenderWarmupOutcomeHeld, JudgeWarmupDay(5, 1221, withUse, true, false, false, SenderDayHealth{Sent: 100, Bounced: 150}).Outcome)
+	})
+
 	t.Run("an unreadable day holds, gates on or off", func(t *testing.T) {
 		for _, gates := range []bool{true, false} {
 			got := JudgeWarmupDay(5, 1221, withUse, gates, false, false, SenderDayHealth{Sent: 500, Unreadable: "no rows"})
@@ -286,7 +302,10 @@ func TestBounceStopReached(t *testing.T) {
 	assert.False(t, BounceStopReached(100, 4, 5))
 	assert.True(t, BounceStopReached(1000, 53, 5))
 	assert.False(t, BounceStopReached(19, 19, 5), "below the minimum volume the rate says nothing")
-	assert.True(t, BounceStopReached(20, 1, 5), "20 sends is the minimum, and 1 of 20 is 5%")
+	assert.False(t, BounceStopReached(20, 1, 5), "one bounce among the first 20 emails does not stop a sender")
+	assert.False(t, BounceStopReached(99, 10, 5), "99 sent is under the stop's minimum, whatever bounced")
+	assert.True(t, BounceStopReached(100, 5, 5))
+	assert.False(t, BounceStopReached(100, 4, 5))
 	assert.False(t, BounceStopReached(100, 0, 5))
 	assert.False(t, BounceStopReached(100, 50, 0), "no threshold is no stop")
 	assert.Equal(t, "5.3% of today's emails bounced", BounceStopReason(1000, 53))

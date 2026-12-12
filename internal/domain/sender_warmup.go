@@ -106,9 +106,14 @@ func WarmupGrowthForDay(steps []WarmupStep, day int) float64 {
 }
 
 // SenderWarmupMinSent is the fewest messages a day may hold and still be judged; fewer is no
-// data, and no data holds (crm_warmup.py MIN_SENT, line 58). It is also the volume a bounce
-// stop needs before it may fire: five bounces of seven sends say nothing.
+// data, and no data holds (crm_warmup.py MIN_SENT, line 58). It is the volume of the daily
+// judgement only: the 5% stop has its own, SenderBounceStopMinSent.
 const SenderWarmupMinSent = 20
+
+// SenderBounceStopMinSent is the fewest messages a day must have sent before the bounce stop may
+// fire (the live rule, kp2_bounce_gate.py MIN_SENT = 100). With 20, one bounce among the first 20
+// emails would stop a sender for the day.
+const SenderBounceStopMinSent = 100
 
 // SenderWarmupWindowsPerDay is how many 15-minute windows a day holds: a warming domain is
 // paced per window (crm_warmup.py throttle_for, lines 141-153, in a WINDOW_SECONDS = 900 s
@@ -443,6 +448,17 @@ func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, st
 			h.Sent, WarmupRoundCap(limit), Percent(scale.MinUsePct/100))
 	}
 
+	// A day the bounce stop fired on is a bad day, first of all rules: the stop has its own
+	// evidence (the day's own sends in message_history), so a day whose feedback cannot be
+	// read, or whose counts fail Check(), is still a bad day — holding it would let a domain
+	// that was stopped for bouncing keep its limit. It is so with the gates off too, and the
+	// sends after the stop that diluted the day's rate do not undo it.
+	if stopFired {
+		if !gatesOn {
+			return badDay("bad day: the bounce stop held the domain, and gates off does not make a bad day clean")
+		}
+		return badDay("bad day: the bounce stop held the domain for the day")
+	}
 	unreadable := h.Unreadable
 	if unreadable == "" {
 		unreadable = h.Check()
@@ -454,9 +470,6 @@ func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, st
 		return hold("health unreadable: " + unreadable)
 	}
 	if !gatesOn {
-		if stopFired {
-			return badDay("bad day: the bounce stop held the domain, and gates off does not make a bad day clean")
-		}
 		if !used() {
 			return hold(useReason())
 		}
@@ -464,11 +477,6 @@ func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, st
 	}
 	if h.Sent < SenderWarmupMinSent {
 		return hold(fmt.Sprintf("held: not enough mail to judge (%d sent)", h.Sent))
-	}
-	if stopFired {
-		// A day the 5% stop fired is a bad day even if the final rate is under the threshold:
-		// sends after the stop diluted it.
-		return badDay("bad day: the bounce stop held the domain for the day")
 	}
 	sent := float64(h.Sent)
 	deferrals, bounces, complaints := float64(h.Deferred)/sent, float64(h.Bounced)/sent, float64(h.Complained)/sent
@@ -535,11 +543,11 @@ func BounceStopRate(sent, bounced int) float64 {
 }
 
 // BounceStopReached reports whether the day's hard bounces have reached the threshold (a
-// percentage) with at least SenderWarmupMinSent messages sent: below that volume the rate says
+// percentage) with at least SenderBounceStopMinSent messages sent: below that volume the rate says
 // nothing and the domain never stops. The comparison is done on whole numbers, so exactly 5 of 100
 // is 5%.
 func BounceStopReached(sent, bounced int, thresholdPct float64) bool {
-	if sent < SenderWarmupMinSent || bounced <= 0 || thresholdPct <= 0 {
+	if sent < SenderBounceStopMinSent || bounced <= 0 || thresholdPct <= 0 {
 		return false
 	}
 	return float64(bounced)*100 >= thresholdPct*float64(sent)-1e-9

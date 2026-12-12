@@ -100,17 +100,17 @@ func TestWarmStopAtTheThreshold(t *testing.T) {
 	t.Run("below the minimum volume it never stops, however it bounced", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		rig.plain(name, nil)
-		rig.sends(name, 19, 19, today)
+		rig.sends(name, 99, 10, today)
 
 		rig.run(at)
 
 		state, _ := rig.stateOf(name)
-		assert.Equal(t, domain.SenderDomainStateActive, state, "19 sends say nothing")
+		assert.Equal(t, domain.SenderDomainStateActive, state, "99 sends say nothing, whatever bounced")
 
-		rig.sends(name, 1, 1, today) // the 20th
+		rig.sends(name, 1, 0, today) // the 100th: 10 of 100 is over the threshold
 		rig.run(at.Add(time.Minute))
 		state, _ = rig.stateOf(name)
-		assert.Equal(t, domain.SenderDomainStateHeldGate, state, "20 sends are enough")
+		assert.Equal(t, domain.SenderDomainStateHeldGate, state, "100 sends are enough")
 	})
 
 	t.Run("its own threshold, and a switch to turn the stop off", func(t *testing.T) {
@@ -350,14 +350,14 @@ func TestWarmStopDayIsABadDayHoweverDiluted(t *testing.T) {
 
 	rig := newWarmupRig(t)
 	rig.setUp(name, warmingFromMessageHistory(5))
-	// 2 of the first 40 sent bounced: 5%, the stop fires mid-day.
-	rig.sends(name, 40, 2, yesterday)
+	// 5 of the first 100 sent bounced: 5%, the stop fires mid-day.
+	rig.sends(name, 100, 5, yesterday)
 	rig.run(utc(2026, 12, 11, 13, 0))
 	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "the stop fired on the day")
 
-	// The rest of the day's mail was already out: 60 more sends, none bounced. The day ends at
-	// 2%, under the threshold.
-	rig.sends(name, 60, 0, yesterday.Add(2*time.Hour))
+	// The rest of the day's mail was already out: 100 more sends, none bounced. The day ends at
+	// 2.5%, under the threshold.
+	rig.sends(name, 100, 0, yesterday.Add(2*time.Hour))
 
 	rig.run(utc(2026, 12, 12, 0, 20))
 
@@ -366,6 +366,31 @@ func TestWarmStopDayIsABadDayHoweverDiluted(t *testing.T) {
 	assert.Equal(t, 916, record.EffectiveDailyCap(), "1221 cut 25%: a stop day is a bad day, gates or rates notwithstanding")
 	require.NotNil(t, record.LastReason)
 	assert.Contains(t, *record.LastReason, "the bounce stop held the domain")
+}
+
+// A day the stop fired on is a bad day also when the day's feedback cannot be read: the stop has
+// its own evidence in message_history, so a declared event source that holds no row does not
+// turn it into a held day.
+func TestWarmStopDayIsABadDayWhenTheFeedbackCannotBeRead(t *testing.T) {
+	name := "mail.example.com"
+	yesterday := utc(2026, 12, 11, 12, 0)
+
+	rig := newWarmupRig(t)
+	rig.createEventTables()
+	rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
+		warmingFromMessageHistory(5)(req)
+		req.FeedbackSource = strp(domain.SenderFeedbackUnioneEvents) // and no event ever arrives
+	})
+	rig.sends(name, 100, 6, yesterday)
+	rig.run(utc(2026, 12, 11, 13, 0))
+	require.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "the stop fired on the day")
+
+	rig.run(utc(2026, 12, 12, 0, 20))
+
+	record := rig.record(name)
+	assert.Equal(t, 6, *record.WarmupDay, "the day moves on: it is a bad day, not a held one")
+	assert.Equal(t, 916, record.EffectiveDailyCap(), "1221 cut 25%")
+	assert.Equal(t, domain.SenderDomainStateActive, rig.stateOf0(name), "and the stop is released")
 }
 
 // A 5% stop cannot be ended early from the console: not by releasing (v54 already refuses),

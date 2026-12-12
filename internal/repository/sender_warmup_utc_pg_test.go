@@ -262,7 +262,7 @@ func TestWarmResetOrderJudgeThenLimitThenRelease(t *testing.T) {
 	rig.plain(other, nil)
 	rig.installReleaseProbe()
 	// A bad day: the stop fired on the 11th.
-	rig.sends(name, 40, 2, dec(11, 12, 0, 0))
+	rig.sends(name, 100, 5, dec(11, 12, 0, 0))
 	rig.run(dec(11, 13, 0, 0))
 	require.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
 	oldCap := rig.record(name).EffectiveDailyCap()
@@ -330,7 +330,7 @@ func TestWarmTwoWorkersAtTheResetDoItOnce(t *testing.T) {
 	name := "mail.example.com"
 	rig := newWarmupRig(t)
 	rig.setUp(name, warmingFromMessageHistory(5))
-	rig.sends(name, 40, 2, dec(11, 12, 0, 0))
+	rig.sends(name, 100, 5, dec(11, 12, 0, 0))
 	rig.run(dec(11, 13, 0, 0))
 	require.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
 	judgedBefore := rig.judgements(name)
