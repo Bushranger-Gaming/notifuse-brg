@@ -1,15 +1,10 @@
-import { useEffect, useState } from 'react'
 import { Alert, Button, Descriptions, Popconfirm, Space, Spin, Tag, Tooltip, message } from 'antd'
 import { faCheck, faExclamationTriangle, faPaperPlane, faTerminal } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useLingui } from '@lingui/react/macro'
 import type { DestinationGroup, EmailProvider, Integration, Workspace } from '../../services/api/types'
 import { INBOUND_REPLY_PROVIDER_KINDS } from '../../services/api/automation'
-import {
-  getWebhookStatus,
-  registerWebhook,
-  type WebhookRegistrationStatus
-} from '../../services/api/webhook_registration'
+import { useRegisterWebhook, useWebhookStatus } from '../../hooks/useWebhookStatus'
 import { useSenderDomains } from '../../hooks/useSenderDomains'
 import { TRANSACTIONAL_ONLY_EMAIL_PROVIDERS } from '../../utils/marketingSenders'
 import { OkDot, SenderDomainStateTag, SenderHoldButton } from './SenderDomainStateControls'
@@ -57,6 +52,7 @@ export function EmailIntegrationDrawerSections({
   const { t } = useLingui()
   const provider = integration.email_provider as EmailProvider
   const activeSlowdowns = useActiveSlowdowns(provider.destination_slowdowns)
+  const off = integration.enabled === false
 
   // What the integration is for, and the two buttons that change it.
   const purposes: ('marketing' | 'transactional')[] = []
@@ -69,6 +65,16 @@ export function EmailIntegrationDrawerSections({
 
   return (
     <>
+      {off && (
+        <Alert
+          type="warning"
+          showIcon
+          className="!mt-6"
+          title={t`This integration is switched off`}
+          description={`${t`Reason`}: ${integration.disabled_reason || t`No reason given`}`}
+        />
+      )}
+
       {activeSlowdowns.length > 0 && (
         <Section title={t`Active slowdowns`}>
           <DestinationSlowdownsList
@@ -119,6 +125,7 @@ export function EmailIntegrationDrawerSections({
                   >
                     <Button
                       size="small"
+                      disabled={off}
                       type={!workspace.settings.marketing_email_provider_id ? 'primary' : undefined}
                     >
                       {t`Use for marketing`}
@@ -135,6 +142,7 @@ export function EmailIntegrationDrawerSections({
                 >
                   <Button
                     size="small"
+                    disabled={off}
                     type={!workspace.settings.transactional_email_provider_id ? 'primary' : undefined}
                   >
                     {t`Use for transactional`}
@@ -215,54 +223,16 @@ function WebhookSection({
 }) {
   const { t } = useLingui()
   const provider = integration.email_provider as EmailProvider
-  const [webhookStatus, setWebhookStatus] = useState<WebhookRegistrationStatus | null>(null)
-  const [loadingWebhooks, setLoadingWebhooks] = useState(false)
-  const [readFailed, setReadFailed] = useState(false)
-  const [registrationInProgress, setRegistrationInProgress] = useState(false)
-
-  useEffect(() => {
-    if (!workspace.id || !integration.id) return
-    // Only the non-SMTP kinds report anything, and this section is not rendered for SMTP.
-    if (provider.kind === 'smtp') return
-    let cancelled = false
-    setLoadingWebhooks(true)
-    getWebhookStatus({ workspace_id: workspace.id, integration_id: integration.id })
-      .then((response) => {
-        if (!cancelled) setWebhookStatus(response.status)
-      })
-      .catch((error) => {
-        console.error('Failed to fetch webhook status:', error)
-        if (!cancelled) setReadFailed(true)
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingWebhooks(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the section mounts with the drawer and reads once per integration
-  }, [workspace.id, integration.id])
+  const { data: webhookStatus, isLoading, isError } = useWebhookStatus(workspace.id, integration.id)
+  const register = useRegisterWebhook(workspace.id)
 
   const handleRegisterWebhooks = async () => {
-    if (!workspace.id || !integration.id) return
-
-    setRegistrationInProgress(true)
     try {
-      const response = await registerWebhook({
-        workspace_id: workspace.id,
-        integration_id: integration.id,
-        base_url: window.API_ENDPOINT || 'http://localhost:3000'
-      })
-
-      // Use the status from the registration response directly
-      setWebhookStatus(response.status)
+      await register.mutateAsync(integration.id)
       message.success(t`Webhooks registered successfully`)
     } catch (error) {
       console.error('Failed to register webhooks:', error)
-      const errorMessage = error instanceof Error ? error.message : t`Failed to register webhooks`
-      message.error(errorMessage)
-    } finally {
-      setRegistrationInProgress(false)
+      message.error(error instanceof Error ? error.message : t`Failed to register webhooks`)
     }
   }
 
@@ -303,7 +273,7 @@ function WebhookSection({
     )
   }
 
-  if (loadingWebhooks) {
+  if (isLoading) {
     return (
       <span className={`inline-flex items-center gap-2 ${MUTED}`}>
         <Spin size="small" /> {t`Reading the webhook status...`}
@@ -312,7 +282,7 @@ function WebhookSection({
   }
 
   // "Not registered" is an answer; a read that failed is none.
-  if (!webhookStatus && readFailed) {
+  if (!webhookStatus && isError) {
     return <NotRead loading={false} />
   }
 
@@ -339,7 +309,7 @@ function WebhookSection({
             size="small"
             type="primary"
             onClick={handleRegisterWebhooks}
-            loading={registrationInProgress}
+            loading={register.isPending}
           >
             {t`Register Webhooks`}
           </Button>
@@ -383,7 +353,7 @@ function WebhookSection({
             <Button
               size="small"
               type={webhookStatus.is_registered ? undefined : 'primary'}
-              loading={registrationInProgress}
+              loading={register.isPending}
             >
               {t`Re-register`}
             </Button>

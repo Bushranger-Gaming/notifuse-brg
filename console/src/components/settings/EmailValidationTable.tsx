@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { App, Button, Spin, Switch, Table, Tooltip, message } from 'antd'
+import { App, Button, Spin, Switch, Table, Tooltip } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { EditOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import { plural } from '@lingui/core/macro'
@@ -50,7 +50,7 @@ export function EmailValidationTable({
   onEdit
 }: EmailValidationTableProps) {
   const { t } = useLingui()
-  const { modal } = App.useApp()
+  const { modal, message } = App.useApp()
   const isNarrow = useIsNarrow()
   // What the last test of each integration said, by integration id. Kept in memory only:
   // the server stores nothing of a test, so a reload starts unwritten.
@@ -88,20 +88,31 @@ export function EmailValidationTable({
     const next = !(settings.enabled !== false)
     const switchIt = async () => {
       try {
+        // The update takes every setting, so it is built on what the server holds now: another
+        // owner may have changed the pace or the cap since this page was read.
+        const { workspace: current } = await workspaceService.get(workspace.id)
+        const stored = current.integrations?.find((one) => one.id === integration.id)
+        if (!stored?.email_validation_settings) {
+          throw new Error(t`This integration was deleted. Reload the page.`)
+        }
         await workspaceService.updateIntegration({
           workspace_id: workspace.id,
           integration_id: integration.id,
-          name: integration.name,
-          // Built from the stored settings: the secret the server keeps is never sent, and
-          // a blank one on update is how it is told to keep it.
-          email_validation_settings: { ...settings, enabled: next }
+          name: stored.name,
+          // The secret the server keeps is never sent, and a blank one on update is how it is
+          // told to keep it.
+          email_validation_settings: { ...stored.email_validation_settings, enabled: next }
         })
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : t`Failed to switch the integration`)
+        return
+      }
+      try {
         const response = await workspaceService.get(workspace.id)
         await onSave(response.workspace)
-      } catch (error) {
-        message.error(
-          error instanceof Error ? error.message : t`Failed to switch the integration`
-        )
+      } catch {
+        // The switch was written; only the page is behind.
+        message.warning(t`The switch is saved, but the page could not be refreshed. Reload it.`)
       }
     }
     modal.confirm({
@@ -137,7 +148,7 @@ export function EmailValidationTable({
       render: (_, integration) => {
         const settings = integration.email_validation_settings
         if (!settings) {
-          return <Switch size="small" checked disabled aria-label={t`Switch ${integration.name}`} />
+          return <span className={MUTED}>{t`Not set up`}</span>
         }
         return (
           <Switch
@@ -206,6 +217,7 @@ export function EmailValidationTable({
           <Button
             size="small"
             disabled={!isOwner}
+            loading={lastTests[integration.id]?.kind === 'running'}
             onClick={() => void runTest(integration)}
             aria-label={t`Test connection for ${integration.name}`}
           >
@@ -399,13 +411,17 @@ function ValidationCard({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 break-words text-sm font-medium">{integration.name}</span>
-        <Switch
-          size="small"
-          checked={settings ? settings.enabled !== false : true}
-          disabled={!isOwner || !settings}
-          aria-label={t`Switch ${integration.name}`}
-          onClick={onSwitch}
-        />
+        {settings ? (
+          <Switch
+            size="small"
+            checked={settings.enabled !== false}
+            disabled={!isOwner}
+            aria-label={t`Switch ${integration.name}`}
+            onClick={onSwitch}
+          />
+        ) : (
+          <span className={MUTED}>{t`Not set up`}</span>
+        )}
       </div>
       <div className="mt-1">
         <EndpointHost integration={integration} />
@@ -423,7 +439,12 @@ function ValidationCard({
         {fact(t`Last test`, <LastTestCell state={lastTest} timezone={timezone} />)}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="small" disabled={!isOwner} onClick={onTest}>
+        <Button
+          size="small"
+          disabled={!isOwner}
+          loading={lastTest?.kind === 'running'}
+          onClick={onTest}
+        >
           {t`Test connection`}
         </Button>
         <Button size="small" onClick={onEdit}>

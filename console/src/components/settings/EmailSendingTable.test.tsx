@@ -164,7 +164,14 @@ beforeEach(() => {
   vi.clearAllMocks()
   setViewportNarrow(false)
   vi.mocked(getWebhookStatus).mockResolvedValue({
-    status: { email_provider_kind: 'sendgrid', is_registered: true, endpoints: [] }
+    status: {
+      email_provider_kind: 'sendgrid',
+      is_registered: true,
+      endpoints: [
+        { webhook_id: 'w1', url: 'https://x', event_type: 'bounce', active: true },
+        { webhook_id: 'w1', url: 'https://x', event_type: 'complaint', active: true }
+      ]
+    }
   })
   vi.mocked(workspaceService.get).mockResolvedValue({
     workspace: makeWorkspace([emailIntegration()])
@@ -319,6 +326,8 @@ describe('EmailSendingTable — the sender state', () => {
 
     expect(await screen.findByText('switched off')).toBeInTheDocument()
     expect(screen.getByText('by adrian · 1 Dec')).toBeInTheDocument()
+    await userEvent.hover(screen.getByText('switched off'))
+    expect(await screen.findByText('Too many bounces this week')).toBeInTheDocument()
     // The name is muted and the switch reads off.
     expect(screen.getByRole('switch', { name: 'Switch Cold sends' })).not.toBeChecked()
   })
@@ -532,7 +541,8 @@ describe('EmailSendingTable — the switch', () => {
     // The row still reads the workspace, which was never refreshed.
     expect(workspaceService.get).not.toHaveBeenCalled()
     expect(onSave).not.toHaveBeenCalled()
-    expect(switchOf()).toBeChecked()
+    expect(await within(modal).findByText('forbidden')).toBeInTheDocument()
+    expect(screen.queryByText(/Cold sends is off/)).not.toBeInTheDocument()
   })
 
   it('reads a missing enabled as on', async () => {
@@ -651,7 +661,9 @@ describe('EmailSendingTable — the listing itself', () => {
     })
 
     const summary = await screen.findByTestId('email-sending-summary')
-    expect(summary).toHaveTextContent('3 integrations·1 with a held sender·1 switched off')
+    await waitFor(() =>
+      expect(summary).toHaveTextContent('3 integrations·1 with a held sender·1 switched off')
+    )
   })
 
   it('says the order of the checks below the table, and what a held sender does', async () => {
@@ -678,7 +690,7 @@ describe('EmailSendingTable — the listing itself', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(within(card).getByText('Cold sends')).toBeInTheDocument()
     expect(within(card).getByRole('switch', { name: 'Switch Cold sends' })).toBeInTheDocument()
-    expect(within(card).getByText('312 / 480')).toBeInTheDocument()
+    expect(await within(card).findByText('312 / 480')).toBeInTheDocument()
     expect(within(card).getByText('active')).toBeInTheDocument()
     await user.click(within(card).getByRole('button', { name: 'Edit' }))
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'int_send_1' }))
@@ -712,7 +724,14 @@ describe('EmailSendingTable: what is not known is never said', () => {
 
   it('follows a webhook registration made from the menu', async () => {
     vi.mocked(getWebhookStatus).mockResolvedValue({ status: { is_registered: false } } as never)
-    vi.mocked(registerWebhook).mockResolvedValue({ status: { is_registered: true } } as never)
+    vi.mocked(registerWebhook).mockResolvedValue({ status: {
+      email_provider_kind: 'sendgrid',
+      is_registered: true,
+      endpoints: [
+        { webhook_id: 'w1', url: 'https://x', event_type: 'bounce', active: true },
+        { webhook_id: 'w1', url: 'https://x', event_type: 'complaint', active: true }
+      ]
+    } } as never)
     const user = userEvent.setup()
     renderTable()
     await screen.findByText('Webhooks not registered')
@@ -796,5 +815,129 @@ describe('EmailSendingTable: switching on says what will go out, before it does'
     await screen.findByTestId('switch-reason')
     expect(screen.queryByTestId('release-numbers')).not.toBeInTheDocument()
     expect(workspaceService.setIntegrationEnabled).not.toHaveBeenCalled()
+  })
+})
+
+describe('EmailSendingTable: what the outside review found', () => {
+  const openSwitch = async () => {
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('switch', { name: 'Switch Cold sends' }))
+    await screen.findByTestId('switch-reason')
+    return user
+  }
+  const renderAs = (settings: Partial<Workspace['settings']>, integration = emailIntegration()) => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [domainView('example.com')] })
+    const workspace = { ...makeWorkspace([integration]), settings } as Workspace
+    const props = { members, isOwner: true, timezone: TIMEZONE, onSave: vi.fn(), onEdit: vi.fn(), onTest: vi.fn(), onSetDefault: vi.fn(), onDelete: vi.fn() }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const tree = (shown: Workspace) => (
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider i18n={i18n}>
+          <App>
+            <EmailSendingTable workspace={shown} {...props} />
+          </App>
+        </I18nProvider>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(tree(workspace))
+    return { workspace, show: (next: Workspace) => rerender(tree(next)) }
+  }
+
+  it.each([
+    ['only deliveries are reported', { is_registered: true, endpoints: [{ event_type: 'delivered', active: true }] }],
+    ['the bounce webhook is switched off at the provider', { is_registered: true, endpoints: [{ event_type: 'bounce', active: false }, { event_type: 'complaint', active: true }] }],
+    ['complaints are missing', { is_registered: true, endpoints: [{ event_type: 'bounce', active: true }] }]
+  ])('never says Reports bounces when %s', async (_case, status) => {
+    vi.mocked(getWebhookStatus).mockResolvedValue({ status } as never)
+    renderTable()
+    expect(await screen.findByText('Webhooks incomplete')).toBeInTheDocument()
+    expect(screen.queryByText('Reports bounces')).not.toBeInTheDocument()
+  })
+
+  it('says what stops when the default for transactional or marketing is switched off', async () => {
+    renderAs({ transactional_email_provider_id: 'int_send_1', marketing_email_provider_id: 'int_send_1' } as never)
+    await openSwitch()
+    expect(screen.getByText(/Password resets and sign-up confirmations will fail/)).toBeInTheDocument()
+    expect(screen.getByText(/This is the integration your marketing emails use/)).toBeInTheDocument()
+  })
+
+  it('does not warn about a default it is not', async () => {
+    renderAs({})
+    await openSwitch()
+    expect(screen.queryByText(/This is the integration your/)).not.toBeInTheDocument()
+  })
+
+  it('cannot make a switched-off integration the default', async () => {
+    const user = userEvent.setup()
+    renderAs({}, emailIntegration({ enabled: false }))
+    await user.click(await screen.findByRole('button', { name: 'More for Cold sends' }))
+    for (const label of [/^Use for marketing/, /^Use for transactional/]) {
+      const item = (await screen.findByText(label)).closest('[role="menuitem"]')
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      expect(item).toHaveTextContent('switch it on first')
+    }
+  })
+
+  it('keeps asking what the click asked, when the row changes meanwhile', async () => {
+    const { workspace, show } = renderAs({})
+    const user = await openSwitch()
+    show({ ...workspace, integrations: [emailIntegration({ enabled: false })] })
+    expect(screen.getByText('Switch off Cold sends?')).toBeInTheDocument()
+    vi.mocked(workspaceService.setIntegrationEnabled).mockResolvedValue({
+      integration: emailIntegration({ enabled: false }),
+      waiting: 0,
+      release: noRelease
+    })
+    await user.type(screen.getByTestId('switch-reason'), 'QA')
+    await user.click(screen.getByRole('button', { name: 'Switch off' }))
+    await waitFor(() =>
+      expect(workspaceService.setIntegrationEnabled).toHaveBeenCalledWith(
+        expect.objectContaining({ enabled: false })
+      )
+    )
+  })
+
+  it('does not let a switch-on be confirmed before its numbers are there', async () => {
+    let answer: (value: never) => void = () => undefined
+    vi.mocked(workspaceService.setIntegrationEnabled).mockReturnValue(
+      new Promise<never>((resolve) => {
+        answer = resolve
+      })
+    )
+    renderAs({}, emailIntegration({ enabled: false }))
+    const user = await openSwitch()
+    await user.type(screen.getByTestId('switch-reason'), 'QA')
+    expect(screen.getByRole('button', { name: 'Switch on' })).toBeDisabled()
+    answer({ integration: emailIntegration(), waiting: 3, release: noRelease } as never)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Switch on' })).toBeEnabled())
+  })
+
+  it('says in sight, not only under the pointer, that a count is shared, and gives none when off', async () => {
+    const shared = domainView('example.com', {
+      integrations: [
+        { integration_id: 'int_send_1', integration_name: 'Cold sends', sender_addresses: [] },
+        { integration_id: 'int_other', integration_name: 'Postal', sender_addresses: [] }
+      ]
+    })
+    renderTable({ views: [shared] })
+    expect(await screen.findByText('shared with Postal')).toBeInTheDocument()
+  })
+
+  it('gives a switched-off integration no count that may be another one’s', async () => {
+    renderTable({
+      integrations: [emailIntegration({ enabled: false })],
+      views: [
+        domainView('example.com', {
+          integrations: [{ integration_id: 'int_other', integration_name: 'Postal', sender_addresses: [] }]
+        })
+      ]
+    })
+    expect(await screen.findByText('switched off, not sending')).toBeInTheDocument()
+    expect(screen.queryByText('312 sent')).not.toBeInTheDocument()
+  })
+
+  it('says above the table that held senders could not be read', async () => {
+    renderTable({ readFails: true })
+    expect(await screen.findByText('held senders could not be read')).toBeInTheDocument()
   })
 })

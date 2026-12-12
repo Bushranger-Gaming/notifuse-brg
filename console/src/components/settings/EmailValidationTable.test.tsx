@@ -229,7 +229,7 @@ describe('EmailValidationTable — the switch', () => {
     await user.click(await screen.findByRole('button', { name: 'Switch off' }))
 
     await waitFor(() => expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1))
-    expect(workspaceService.get).not.toHaveBeenCalled()
+    expect(await screen.findByText('forbidden')).toBeInTheDocument()
     expect(onSave).not.toHaveBeenCalled()
     expect(switchOf()).toBeChecked()
   })
@@ -332,5 +332,35 @@ describe('EmailValidationTable: when the last test ran, and who may add', () => 
     renderTable({ integrations: [], isOwner: false })
     expect(screen.getByText('No validation integration yet')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add Reacher' })).not.toBeInTheDocument()
+  })
+})
+
+describe('EmailValidationTable: the switch writes on what the server holds now', () => {
+  const switchOff = async () => {
+    const user = userEvent.setup()
+    await user.click(screen.getByTestId('validation-switch'))
+    await user.click(await screen.findByRole('button', { name: 'Switch off' }))
+  }
+
+  it('keeps a pace another owner changed since the page was read', async () => {
+    const stored = validationIntegration()
+    stored.email_validation_settings = { ...stored.email_validation_settings!, pace_per_minute: 9 }
+    vi.mocked(workspaceService.get).mockResolvedValue({ workspace: makeWorkspace([stored]) } as never)
+    renderTable()
+    await switchOff()
+    await waitFor(() => expect(workspaceService.updateIntegration).toHaveBeenCalledTimes(1))
+    expect(
+      vi.mocked(workspaceService.updateIntegration).mock.calls[0][0].email_validation_settings
+    ).toMatchObject({ pace_per_minute: 9, enabled: false })
+  })
+
+  it('does not call the switch failed when only the refresh after it failed', async () => {
+    vi.mocked(workspaceService.get)
+      .mockResolvedValueOnce({ workspace: makeWorkspace([validationIntegration()]) } as never)
+      .mockRejectedValueOnce(new Error('offline'))
+    renderTable()
+    await switchOff()
+    expect(await screen.findByText(/The switch is saved, but the page could not be refreshed/)).toBeInTheDocument()
+    expect(screen.queryByText('offline')).not.toBeInTheDocument()
   })
 })

@@ -1627,3 +1627,84 @@ describe('Integrations — email validation', () => {
     expect(request.email_validation_settings).not.toHaveProperty('access_client_secret')
   })
 })
+
+describe('Integrations: who may do what in the drawers', () => {
+  const sending = {
+    id: 'int_send',
+    name: 'Cold sends',
+    type: 'email',
+    credential_hints: { 'sendgrid.api_key': 'a3f9' },
+    email_provider: {
+      kind: 'sendgrid',
+      sendgrid: {},
+      rate_limit_per_minute: 25,
+      senders: [
+        { id: 's1', email: 'one@example.com', name: 'One', is_default: true },
+        { id: 's2', email: 'two@example.com', name: 'Two', is_default: false, route: 'Postal' }
+      ]
+    },
+    created_at: '2026-08-01T10:00:00Z',
+    updated_at: '2026-08-01T10:00:00Z'
+  } as unknown as Integration
+  const probe = {
+    id: 'int_probe',
+    name: 'Probe',
+    type: 'email_validation',
+    email_validation_settings: { endpoint_url: 'https://validator-api.example.com', enabled: true, daily_cap: 0 },
+    created_at: '2026-08-01T10:00:00Z',
+    updated_at: '2026-08-01T10:00:00Z'
+  } as unknown as Integration
+  const openDrawer = async (name: string) => {
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name }))
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).not.toBeNull())
+    return { user, drawer: within(document.querySelector('.ant-drawer-open') as HTMLElement) }
+  }
+
+  it('gives a member nothing to write with, and no part of a key', async () => {
+    renderIntegrations({ integrations: [sending], isOwner: false })
+    const { drawer } = await openDrawer('Details of Cold sends')
+    for (const name of ['Save', 'Test Integration', 'Delete', 'Default']) {
+      expect(drawer.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+    expect(document.querySelector('.ant-drawer-open [data-icon="pen-to-square"]')).toBeNull()
+    expect(document.querySelector('.ant-drawer-open [data-icon="trash-can"]')).toBeNull()
+    expect(document.querySelector('[placeholder*="a3f9"]')).toBeNull()
+  })
+
+  it('gives an owner all of it, and shows how each sender leaves', async () => {
+    renderIntegrations({ integrations: [sending] })
+    const { drawer } = await openDrawer('Edit Cold sends')
+    for (const name of ['Save', 'Test Integration', 'Delete', 'Default']) {
+      expect(drawer.getByRole('button', { name })).toBeInTheDocument()
+    }
+    expect(document.querySelector('[placeholder*="a3f9"]')).not.toBeNull()
+    expect(drawer.getByText(/Leaves through: Postal/)).toBeInTheDocument()
+  })
+
+  it('says in the drawer why an integration is switched off', async () => {
+    renderIntegrations({
+      integrations: [{ ...sending, enabled: false, disabled_reason: 'Provider refuses us' } as Integration]
+    })
+    const { drawer } = await openDrawer('Edit Cold sends')
+    expect(drawer.getByText('Reason: Provider refuses us')).toBeInTheDocument()
+    expect(drawer.getByRole('button', { name: 'Use for transactional' })).toBeDisabled()
+  })
+
+  it('deletes the validation integration from its drawer, which then closes', async () => {
+    vi.mocked(workspaceService.deleteIntegration).mockResolvedValue({ status: 'success' } as never)
+    vi.mocked(workspaceService.get).mockResolvedValue({ workspace: makeWorkspace([sending]) } as never)
+    renderIntegrations({ integrations: [probe] })
+    // The only integration is the probe, so the page opens on its tab.
+    const { user, drawer } = await openDrawer('Edit Probe')
+    await user.click(drawer.getByRole('button', { name: 'Delete' }))
+    await user.click(await screen.findByRole('button', { name: 'Yes' }))
+    await waitFor(() =>
+      expect(workspaceService.deleteIntegration).toHaveBeenCalledWith({
+        workspace_id: 'ws1',
+        integration_id: 'int_probe'
+      })
+    )
+    await waitFor(() => expect(document.querySelector('.ant-drawer-open')).toBeNull())
+  })
+})

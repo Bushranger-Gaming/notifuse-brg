@@ -1,7 +1,22 @@
 import type { EmailProvider, Sender } from '../../services/api/types'
+import type { WebhookRegistrationStatus } from '../../services/api/webhook_registration'
 import type { SenderDomainView } from '../../services/api/senderDomains'
 import { SenderDomainOfEmail } from '../../utils/senderDomain'
 import { isSenderDomainHeld } from './senderDomainRows'
+
+/**
+ * Whether the provider tells us of bounces and complaints. "Registered" alone does not say so:
+ * a webhook can be registered for deliveries only, be switched off at the provider, or answer
+ * with an error, and then an address that bounces is mailed again.
+ */
+export function webhookHealth(
+  status: WebhookRegistrationStatus | undefined
+): 'reports' | 'incomplete' | 'unregistered' {
+  if (!status?.is_registered) return 'unregistered'
+  const hears = (event: 'bounce' | 'complaint') =>
+    (status.endpoints ?? []).some((endpoint) => endpoint.event_type === event && endpoint.active)
+  return !status.error && hears('bounce') && hears('complaint') ? 'reports' : 'incomplete'
+}
 
 /** Which of the three daily limits in force is the lowest, and so the one that stops a send. */
 export type DailyCapLimit = 'domain' | 'throttle' | 'rate'

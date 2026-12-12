@@ -314,6 +314,8 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
   // the stored one — the server preserves it.
   const secretPlaceholder = (hintKey: string, fallback: string): string => {
     if (!editingIntegrationId) return fallback
+    // A member may read the drawer; which key is in place is the owner's to know.
+    if (!isOwner) return t`Only an owner sees this`
     const hint = getIntegrationById(editingIntegrationId)?.credential_hints?.[hintKey]
     return hint ? `••••••••${hint}` : t`Leave blank to keep the current value`
   }
@@ -2148,7 +2150,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
           </div>
         ),
         key: 'actions',
-        render: (_: unknown, record: { is_default: boolean }, index: number) => (
+        render: (_: unknown, record: { is_default: boolean }, index: number) => isOwner && (
           <div className="flex justify-end">
             <Space>
               {!record.is_default && (
@@ -2387,10 +2389,14 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
             )}
             <Space>
               <Button onClick={closeProviderDrawer}>{t`Cancel`}</Button>
-              <Button onClick={handleTestFromDrawer}>{t`Test Integration`}</Button>
-              <Button type="primary" onClick={() => emailProviderForm.submit()} loading={loading}>
-                {t`Save`}
-              </Button>
+              {isOwner && (
+                <Button onClick={handleTestFromDrawer}>{t`Test Integration`}</Button>
+              )}
+              {isOwner && (
+                <Button type="primary" onClick={() => emailProviderForm.submit()} loading={loading}>
+                  {t`Save`}
+                </Button>
+              )}
             </Space>
           </div>
         }
@@ -2411,6 +2417,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         )}
         {editing && editing.type === 'email' && editing.email_provider && (
           <EmailIntegrationDrawerSections
+            key={editing.id}
             integration={editing}
             workspace={workspace}
             isOwner={isOwner}
@@ -2542,6 +2549,14 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         renderAvailableIntegrations()
       ) : (
         <Tabs
+          // Opens on the first tab that holds something, not on an empty one.
+          defaultActiveKey={
+            emailIntegrations.length > 0
+              ? 'sending'
+              : validationIntegrations.length > 0
+                ? 'validation'
+                : 'other'
+          }
           items={[
             {
               key: 'sending',
@@ -2829,7 +2844,30 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
         open={emailValidationDrawerVisible}
         onClose={closeEmailValidationDrawer}
         footer={
-          <div style={{ textAlign: 'right' }}>
+          <div className="flex items-center justify-between">
+            {editingEmailValidationIntegration && isOwner ? (
+              <Button
+                danger
+                type="text"
+                onClick={() =>
+                  modal.confirm({
+                    title: t`Delete this integration?`,
+                    content: t`This action cannot be undone.`,
+                    okText: t`Yes`,
+                    cancelText: t`No`,
+                    onOk: async () => {
+                      if (await deleteIntegration(editingEmailValidationIntegration.id)) {
+                        closeEmailValidationDrawer()
+                      }
+                    }
+                  })
+                }
+              >
+                {t`Delete`}
+              </Button>
+            ) : (
+              <span />
+            )}
             <Space>
               <Button onClick={closeEmailValidationDrawer}>{t`Cancel`}</Button>
               <Button
