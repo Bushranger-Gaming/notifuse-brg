@@ -1393,7 +1393,12 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	}
 
 	before := existingWorkspace.Settings.EffectiveSendingRules()
-	saved := rules.Clone()
+	// A change of the sending day's reset counts from the next reset of the one in force:
+	// the server records it, whatever the document carries (see SendingRules.WithChange).
+	saved, err := before.WithChange(rules.Clone(), time.Now().UTC())
+	if err != nil {
+		return nil, domain.NewValidationError(err.Error())
+	}
 	existingWorkspace.Settings.SendingRules = &saved
 	if err := s.repo.Update(ctx, existingWorkspace); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to update sending rules")

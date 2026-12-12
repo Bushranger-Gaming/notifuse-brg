@@ -37,6 +37,15 @@ type SendingRules struct {
 	// SendTimeEligibility re-checks the contact's current custom fields at the moment a
 	// queued email is sent, and blocks the send when they fail. Off by default.
 	SendTimeEligibility SendTimeEligibilityRule `json:"send_time_eligibility"`
+	// SendingDayResetUTC is the moment the sending day turns, as "HH:MM" in UTC — never
+	// the workspace's time zone. The 5% stop, the bounce count behind it, the warm-up
+	// day, its judgement and its history all run from one reset to the next; the daily
+	// cap itself stays the sliding 24 hours it always was.
+	SendingDayResetUTC string `json:"sending_day_reset_utc"`
+	// SendingDayResetChange is the server's own record of a change of the reset still
+	// settling: what the reset was before, and the moment the new one begins (the next
+	// reset of the old one). Whatever a client sends here is replaced on save.
+	SendingDayResetChange *SendingDayResetChange `json:"sending_day_reset_change,omitempty"`
 }
 
 // SendTimeEligibilityRule is the send-time half of responsible-gambling eligibility: the
@@ -167,6 +176,7 @@ func DefaultSendingRules() SendingRules {
 				},
 			},
 		},
+		SendingDayResetUTC: SendingDayResetDefaultUTC,
 	}
 }
 
@@ -175,6 +185,10 @@ func (r SendingRules) Clone() SendingRules {
 	r.DefaultIntegrationThrottle.Throttle = cloneThrottle(r.DefaultIntegrationThrottle.Throttle)
 	r.SendTimeEligibility.Sources = cloneSendTimeSources(r.SendTimeEligibility.Sources)
 	r.SendTimeEligibility.Rules = cloneSendTimeChecks(r.SendTimeEligibility.Rules)
+	if r.SendingDayResetChange != nil {
+		change := *r.SendingDayResetChange
+		r.SendingDayResetChange = &change
+	}
 	return r
 }
 
@@ -293,6 +307,14 @@ func (r *SendingRules) Validate() error {
 	}
 	if err := r.SendTimeEligibility.validate(); err != nil {
 		return fmt.Errorf("send_time_eligibility: %w", err)
+	}
+	if _, err := ParseSendingDayResetUTC(r.SendingDayResetUTC); err != nil {
+		return fmt.Errorf("sending_day_reset_utc: %w", err)
+	}
+	if r.SendingDayResetChange != nil {
+		if _, err := ParseSendingDayResetUTC(r.SendingDayResetChange.PreviousUTC); err != nil {
+			return fmt.Errorf("sending_day_reset_change.previous_utc: %w", err)
+		}
 	}
 	return nil
 }

@@ -11,7 +11,8 @@ import (
 // The warm-up of a sender domain: while it is on, its daily limit moves one judged day at a
 // time along a growth scale of steps — 25% for days 2-5, 15% for 6-10, 10% for 11-14 and 3%
 // forever after — with a bad day cutting the limit and a clean day that barely used it
-// holding it where it is, judged once a Brisbane day on the day before; and a bounce stop
+// holding it where it is, judged once a sending day (from the workspace's
+// sending_day_reset_utc to the next, always in UTC) on the day before; and a bounce stop
 // holds the domain for the rest of a day whose hard bounces pass a threshold. The health
 // thresholds are the warm-up controller's (crm_warmup.py of brg-crm): the numbers below
 // carry the line of the script they are taken from.
@@ -158,23 +159,6 @@ const (
 // Microsoft 4.7.650, Yahoo TSS04, Gmail's DMARC 5.7.26 (crm_warmup.py BLOCK_RE, line 67),
 // as a POSIX regular expression.
 const SenderWarmupBlockCodePattern = `4[.]7[.]650|TSS04|5[.]7[.]26`
-
-// BrisbaneLocation is the zone of the day the warm-up is judged in: Brisbane is UTC+10 with
-// no daylight saving (crm_warmup.py BRISBANE, lines 71-75), so a fixed zone is exact and
-// needs no tz database.
-var BrisbaneLocation = time.FixedZone("Australia/Brisbane", 10*60*60)
-
-// BrisbaneDay returns the Brisbane calendar day t falls on, as a time at that day's midnight
-// in Brisbane.
-func BrisbaneDay(t time.Time) time.Time {
-	local := t.In(BrisbaneLocation)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, BrisbaneLocation)
-}
-
-// BrisbaneDayString is the day as YYYY-MM-DD.
-func BrisbaneDayString(t time.Time) string {
-	return BrisbaneDay(t).Format("2006-01-02")
-}
 
 // WarmupRoundCap rounds an exact limit to the nearest whole email: the limit itself is kept
 // exactly (warmup_cap), because what a day grew to depends on what happened, and only where
@@ -323,7 +307,7 @@ func WarmupCutCap(limit, cutPct, startLimit float64) float64 {
 	return cut
 }
 
-// SenderDayHealth is what one Brisbane day of a domain's sends came to, in MESSAGES (never
+// SenderDayHealth is what one sending day of a domain's sends came to, in MESSAGES (never
 // events: a provider reports one event per retry, and crm_warmup.py's 12 Dec 2026 fix counts
 // distinct messages, lines 17-22).
 type SenderDayHealth struct {
@@ -410,7 +394,7 @@ func messagesWord(n int, what string) string {
 // that did not holds, the day number standing still. With the gates off the domain grows
 // whatever the day looked like, except that a day the stop fired is still a bad day, and the
 // use rule still applies: growth answers use, not health alone.
-func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, stopFired bool, h SenderDayHealth) SenderWarmupJudgement {
+func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, stopFired, heldByLimit bool, h SenderDayHealth) SenderWarmupJudgement {
 	if day < 1 {
 		day = 1
 	}
@@ -441,12 +425,18 @@ func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, st
 	}
 	// The use rule: a limit grows only after a clean day on which at least this share of the
 	// day's limit was sent; 0 switches the rule off. The comparison is on whole numbers, so
-	// 250 of 500 is exactly half and grows.
+	// 250 of 500 is exactly half and grows. A day the sender was really held by its limit
+	// also counts as used — the cap slides over 24 hours, so a late-evening burst can leave
+	// the next day little room in the window while it sent far under the day's limit — but
+	// only with the minimum volume behind it: three sends held by the cap say nothing.
 	used := func() bool {
 		if scale.MinUsePct <= 0 {
 			return true
 		}
-		return float64(h.Sent)*100 >= scale.MinUsePct*limit-1e-9
+		if float64(h.Sent)*100 >= scale.MinUsePct*limit-1e-9 {
+			return true
+		}
+		return heldByLimit && h.Sent >= SenderWarmupMinSent
 	}
 	useReason := func() string {
 		return fmt.Sprintf("%d of %d sent; the limit grows once %s of it is used",
@@ -567,13 +557,13 @@ const (
 	SenderLogKindResume    = "resume"
 )
 
-// SenderDomainLogEntry is one thing that happened to a domain on a Brisbane day: the
+// SenderDomainLogEntry is one thing that happened to a domain on a sending day: the
 // day's judgement, the stop of a day, or the resume of a new one. (domain, day, kind) is the
 // key, so the judgement of a day is made once, whatever the number of workers. CapAfter is
 // the EXACT limit the entry left in force, rounded only where it is shown.
 type SenderDomainLogEntry struct {
 	Domain    string
-	Day       time.Time // the Brisbane day it happened on, at its midnight
+	Day       time.Time // the sending day it happened on, at the day's start
 	Kind      string
 	Outcome   string
 	Detail    string
@@ -584,7 +574,7 @@ type SenderDomainLogEntry struct {
 	CreatedAt time.Time
 }
 
-// SenderHistoryDay is one row of a domain's small history: the Brisbane day, what it sent,
+// SenderHistoryDay is one row of a domain's small history: the day, what it sent,
 // the share of those messages that hard bounced, the limit that was in force that day, and
 // what happened to the domain.
 type SenderHistoryDay struct {
@@ -624,7 +614,7 @@ func thousands(n int) string {
 
 // senderHolderWords names, for the page, who holds a held domain.
 var senderHolderWords = map[string]string{
-	SenderDomainStateHeldGate:      "the bounce stop (until Brisbane midnight)",
+	SenderDomainStateHeldGate:      "the bounce stop (until the sending day turns)",
 	SenderDomainStateHeldBlocklist: "a blocklist listing",
 	SenderDomainStateHeldManual:    "a person",
 }
@@ -696,10 +686,10 @@ func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider)
 	return SenderLimitDomainCap, fmt.Sprintf("About %s a day today, held by the domain's limit", thousands(cap))
 }
 
-// SenderDayCounts are the messages one domain sent on one Brisbane day, counted from
+// SenderDayCounts are the messages one domain sent on one sending day, counted from
 // message_history by the domain of their From address: how many, and how many of those hard
 // bounced or drew a complaint, whenever the bounce or the complaint arrived (a message is
-// counted on the day it was SENT, so a bounce that arrives after midnight is yesterday's).
+// counted on the day it was SENT, so a bounce that arrives after the reset is yesterday's).
 type SenderDayCounts struct {
 	Sent       int
 	Bounced    int
@@ -726,12 +716,16 @@ type SenderWarmupRepository interface {
 	// Feedback reads one domain's deferrals and block codes for [from, to) from the declared
 	// source only. An error is an unreadable day.
 	Feedback(ctx context.Context, workspaceID, domain, source string, from, to time.Time) (SenderDayFeedback, error)
-	// ApplyJudgement makes the judgement of one domain for the Brisbane day entry.Day, once: it
-	// claims (domain, day, judgement) in the log, and only the worker that wins the claim writes
-	// the record's day, limit, status and reason, if the record is still on the day and the
-	// exact limit the judgement was made of (entry.DayBefore, entry.CapBefore). It reports
-	// whether this call made the judgement.
-	ApplyJudgement(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, status string, now time.Time) (bool, error)
+	// ApplyJudgement makes the judgement of one domain for the sending day entry.Day, once,
+	// in one transaction: it claims (domain, day, judgement) in the log, writes the record's
+	// day, limit, status and reason — only if the record is still on the day and the exact
+	// limit the judgement was made of (entry.DayBefore, entry.CapBefore) — and then, after
+	// the new limit is set, ends the bounce stop whose day ended (a stop made before
+	// dayStart): a release never goes out on the old limit. A transaction that fails rolls
+	// the judgement and the release back together, and the domain stays stopped until the
+	// next pass tries again. It reports whether this call made the judgement, and whether it
+	// ended a stop.
+	ApplyJudgement(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, status string, dayStart, now time.Time) (applied, released bool, err error)
 	// Judged reports whether the domain's judgement of the day has been made.
 	Judged(ctx context.Context, workspaceID, domain string, day time.Time) (bool, error)
 	// StopsOnDay reports, for each domain the log records, that the bounce stop fired on the
@@ -743,13 +737,19 @@ type SenderWarmupRepository interface {
 	ApplyStop(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, reason string, ratePct float64, now time.Time) (bool, error)
 	// RecordStopRate stores today's hard-bounce rate (a percentage) on the record.
 	RecordStopRate(ctx context.Context, workspaceID, domain string, ratePct float64) error
-	// ResumeGateHolds sets every domain in held_gate whose hold began before the Brisbane day
-	// `today` back to active, and returns what became of each: held_manual and held_blocklist
-	// are never touched, and a domain that is still listed lands in held_blocklist.
-	ResumeGateHolds(ctx context.Context, workspaceID string, today time.Time, now time.Time) ([]SenderResume, error)
-	// History returns, for each domain, its sends and hard bounces per Brisbane send day from
-	// `from` up to `to`, and the log entries of those days.
-	History(ctx context.Context, workspaceID string, from, to time.Time) (map[string]map[string]SenderDayCounts, []SenderDomainLogEntry, error)
+	// ReleaseStop ends the bounce stop of one domain whose day has ended, on its own — for a
+	// domain no judgement is due for (the warm-up off, or the day already judged). A stop of
+	// the current day never ends early, and a held_gate no stop made (an API key's own hold)
+	// is never touched. It reports whether this call released the domain.
+	ReleaseStop(ctx context.Context, workspaceID, domain string, dayStart, now time.Time) (bool, error)
+	// DayWindowPeaks answers, for each domain, the most messages any sliding 24 hours held
+	// at a moment of [from, to): the cap is a sliding window (v52), so an evening that fills
+	// it leaves the next morning little room, and such a day still counts as used.
+	DayWindowPeaks(ctx context.Context, workspaceID string, from, to time.Time) (map[string]int, error)
+	// History returns, for each domain, its sends and hard bounces per sending day — the days
+	// that begin at `starts` (oldest first, from the workspace's schedule), the last ending at
+	// `to` — keyed by the UTC date each day began, and the log entries of those days.
+	History(ctx context.Context, workspaceID string, starts []time.Time, to time.Time) (map[string]map[string]SenderDayCounts, []SenderDomainLogEntry, error)
 }
 
 // SenderResume is the outcome of one domain's release from a day's stop.

@@ -20,14 +20,14 @@ func TestWarmupScaleCleanDays(t *testing.T) {
 	limit := scale.StartLimit
 	for day := 1; day <= 14; day++ {
 		assert.Equal(t, want[day-1], WarmupRoundCap(limit), "day %d", day)
-		got := JudgeWarmupDay(day, limit, scale, true, false, clean)
+		got := JudgeWarmupDay(day, limit, scale, true, false, false, clean)
 		assert.Equal(t, day+1, got.Day, "day %d clean and used grows to the next", day)
 		assert.Equal(t, SenderWarmupOutcomeGrew, got.Outcome)
 		limit = got.Cap
 	}
 	assert.Equal(t, 3703, WarmupRoundCap(limit), "day 15 grows 3% forever")
 	for day := 15; day < 30; day++ {
-		limit = JudgeWarmupDay(day, limit, scale, true, false, clean).Cap
+		limit = JudgeWarmupDay(day, limit, scale, true, false, false, clean).Cap
 	}
 	assert.Equal(t, 5769, WarmupRoundCap(limit), "day 30")
 	// The exact limit is not the rounded one: it is what the record keeps.
@@ -71,12 +71,12 @@ func TestWarmupBadDayInEachStep(t *testing.T) {
 		{15, 3703, 2777, 16}, // the endless step cuts the same
 	}
 	for _, c := range cases {
-		got := JudgeWarmupDay(c.day, c.limit, scale, true, false, bad)
+		got := JudgeWarmupDay(c.day, c.limit, scale, true, false, false, bad)
 		assert.Equal(t, c.wantNext, got.Day, "day %d: a bad day still moves the day on", c.day)
 		assert.Equal(t, c.wantCap, WarmupRoundCap(got.Cap), "day %d", c.day)
 		assert.Equal(t, SenderWarmupOutcomeSteppedBack, got.Outcome)
 		// A clean day after it grows from the lower limit, by the new day's step.
-		next := JudgeWarmupDay(got.Day, got.Cap, scale, true, false, clean)
+		next := JudgeWarmupDay(got.Day, got.Cap, scale, true, false, false, clean)
 		assert.Equal(t, got.Day+1, next.Day)
 		assert.InDelta(t, got.Cap*(1+WarmupGrowthForDay(scale.Steps, got.Day+1)/100), next.Cap, 1e-9)
 	}
@@ -87,34 +87,34 @@ func TestWarmupBadDays(t *testing.T) {
 	bad := SenderDayHealth{Sent: 1000, Bounced: 60} // 6% of any limit under 1200: over the bad 5%
 
 	t.Run("two bad days in a row cut twice", func(t *testing.T) {
-		first := JudgeWarmupDay(10, 2455, scale, true, false, bad)
-		second := JudgeWarmupDay(first.Day, first.Cap, scale, true, false, bad)
+		first := JudgeWarmupDay(10, 2455, scale, true, false, false, bad)
+		second := JudgeWarmupDay(first.Day, first.Cap, scale, true, false, false, bad)
 		assert.Equal(t, 11, first.Day)
 		assert.Equal(t, 12, second.Day, "the day moves on; the limit carries the two cuts")
 		assert.Equal(t, 1381, WarmupRoundCap(second.Cap), "2455 * 0.75 * 0.75 = 1381.09")
 	})
 
 	t.Run("a bad day at the start limit stays 500", func(t *testing.T) {
-		got := JudgeWarmupDay(1, 500, scale, true, false, bad)
+		got := JudgeWarmupDay(1, 500, scale, true, false, false, bad)
 		assert.Equal(t, 2, got.Day, "the day still moves on")
 		assert.Equal(t, 500.0, got.Cap, "never below the start limit")
 	})
 
 	t.Run("a held day moves neither day nor limit", func(t *testing.T) {
-		got := JudgeWarmupDay(7, 1614.3798828125, scale, true, false, SenderDayHealth{Sent: 1000, Deferred: 150})
+		got := JudgeWarmupDay(7, 1614.3798828125, scale, true, false, false, SenderDayHealth{Sent: 1000, Deferred: 150})
 		assert.Equal(t, 7, got.Day)
 		assert.Equal(t, 1614.3798828125, got.Cap)
 		assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome)
 	})
 
 	t.Run("a bad day with 30 sent still cuts", func(t *testing.T) {
-		got := JudgeWarmupDay(7, 1614.3798828125, scale, true, false, SenderDayHealth{Sent: 30, Bounced: 5})
+		got := JudgeWarmupDay(7, 1614.3798828125, scale, true, false, false, SenderDayHealth{Sent: 30, Bounced: 5})
 		assert.Equal(t, 8, got.Day)
 		assert.Equal(t, 1211, WarmupRoundCap(got.Cap))
 	})
 
 	t.Run("a day with too little mail to judge holds, however it bounced", func(t *testing.T) {
-		got := JudgeWarmupDay(7, 1614, scale, true, false, SenderDayHealth{Sent: 19, Bounced: 19})
+		got := JudgeWarmupDay(7, 1614, scale, true, false, false, SenderDayHealth{Sent: 19, Bounced: 19})
 		assert.Equal(t, 7, got.Day)
 		assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome)
 		assert.Contains(t, got.Reason, "not enough mail to judge (19 sent)")
@@ -131,29 +131,29 @@ func TestWarmupUseRule(t *testing.T) {
 	clean250 := SenderDayHealth{Sent: 250}
 
 	t.Run("245 of 500 sent clean holds, 250 grows", func(t *testing.T) {
-		got := JudgeWarmupDay(3, 500, withUse, true, false, clean245)
+		got := JudgeWarmupDay(3, 500, withUse, true, false, false, clean245)
 		assert.Equal(t, 3, got.Day)
 		assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome)
 		assert.Contains(t, got.Reason, "245 of 500 sent; the limit grows once 50% of it is used")
 
-		got = JudgeWarmupDay(3, 500, withUse, true, false, clean250)
+		got = JudgeWarmupDay(3, 500, withUse, true, false, false, clean250)
 		assert.Equal(t, 4, got.Day)
 		assert.Equal(t, 625.0, got.Cap)
 		assert.Equal(t, SenderWarmupOutcomeGrew, got.Outcome)
 	})
 
 	t.Run("setting 0 grows at 30 sent", func(t *testing.T) {
-		got := JudgeWarmupDay(3, 500, off, true, false, SenderDayHealth{Sent: 30})
+		got := JudgeWarmupDay(3, 500, off, true, false, false, SenderDayHealth{Sent: 30})
 		assert.Equal(t, 4, got.Day)
 		assert.Equal(t, SenderWarmupOutcomeGrew, got.Outcome)
 	})
 
 	t.Run("the use rule also applies with gates off", func(t *testing.T) {
-		got := JudgeWarmupDay(3, 500, withUse, false, false, SenderDayHealth{Sent: 245, Bounced: 100})
+		got := JudgeWarmupDay(3, 500, withUse, false, false, false, SenderDayHealth{Sent: 245, Bounced: 100})
 		assert.Equal(t, 3, got.Day, "gates off grows whatever the day looked like, use excepted")
 		assert.Contains(t, got.Reason, "245 of 500 sent")
 
-		got = JudgeWarmupDay(3, 500, withUse, false, false, SenderDayHealth{Sent: 260, Bounced: 104})
+		got = JudgeWarmupDay(3, 500, withUse, false, false, false, SenderDayHealth{Sent: 260, Bounced: 104})
 		assert.Equal(t, 4, got.Day)
 		assert.Equal(t, SenderWarmupOutcomeGrew, got.Outcome)
 		assert.Contains(t, got.Reason, "gates off")
@@ -161,7 +161,7 @@ func TestWarmupUseRule(t *testing.T) {
 
 	t.Run("a day the stop fired is a bad day even diluted below the threshold, gates on or off", func(t *testing.T) {
 		for _, gates := range []bool{true, false} {
-			got := JudgeWarmupDay(3, 500, withUse, gates, true, SenderDayHealth{Sent: 1000, Bounced: 10})
+			got := JudgeWarmupDay(3, 500, withUse, gates, true, false, SenderDayHealth{Sent: 1000, Bounced: 10})
 			assert.Equal(t, 4, got.Day, "gates %v", gates)
 			assert.Equal(t, SenderWarmupOutcomeSteppedBack, got.Outcome, "gates %v", gates)
 			assert.Equal(t, 500.0, got.Cap, "gates %v: cut to the start limit", gates)
@@ -170,14 +170,14 @@ func TestWarmupUseRule(t *testing.T) {
 	})
 
 	t.Run("gates off grows regardless of the health", func(t *testing.T) {
-		got := JudgeWarmupDay(5, 1221, withUse, false, false, SenderDayHealth{Sent: 1000, Bounced: 400})
+		got := JudgeWarmupDay(5, 1221, withUse, false, false, false, SenderDayHealth{Sent: 1000, Bounced: 400})
 		assert.Equal(t, 6, got.Day)
 		assert.Equal(t, SenderWarmupOutcomeGrew, got.Outcome)
 	})
 
 	t.Run("an unreadable day holds, gates on or off", func(t *testing.T) {
 		for _, gates := range []bool{true, false} {
-			got := JudgeWarmupDay(5, 1221, withUse, gates, false, SenderDayHealth{Sent: 500, Unreadable: "no rows"})
+			got := JudgeWarmupDay(5, 1221, withUse, gates, false, false, SenderDayHealth{Sent: 500, Unreadable: "no rows"})
 			assert.Equal(t, 5, got.Day)
 			assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome)
 			assert.Contains(t, got.Reason, "health unreadable: no rows")
@@ -185,19 +185,40 @@ func TestWarmupUseRule(t *testing.T) {
 	})
 }
 
+// A day also counts as used when the sender was really held by its limit: the cap slides over
+// 24 hours, so a late-evening burst leaves the next morning little room, and that is not
+// "barely used". It takes the minimum volume behind it.
+func TestWarmupUseRuleCountsADayHeldByItsLimit(t *testing.T) {
+	scale := SenderWarmupScale{StartLimit: 500, Steps: DefaultWarmupSteps(), BadDayCutPct: 25, MinUsePct: 50}
+
+	got := JudgeWarmupDay(4, 625, scale, true, false, true, SenderDayHealth{Sent: 125})
+	assert.Equal(t, SenderWarmupOutcomeGrew, got.Outcome, "125 of 625 sent while the window was full is used")
+	assert.Equal(t, 5, got.Day)
+
+	got = JudgeWarmupDay(4, 625, scale, true, false, false, SenderDayHealth{Sent: 125})
+	assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome, "the same count with room to spare is not used")
+	got = JudgeWarmupDay(4, 625, scale, true, false, false, SenderDayHealth{Sent: 30})
+	assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome, "30 sent and nothing waiting is not used")
+	assert.Contains(t, got.Reason, "30 of 625 sent")
+
+	got = JudgeWarmupDay(4, 625, scale, true, false, true, SenderDayHealth{Sent: SenderWarmupMinSent - 1})
+	assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome, "under the minimum volume nothing is judged, held by the limit or not")
+	assert.Equal(t, 4, got.Day)
+}
+
 func TestJudgeWarmupDayHealthThresholds(t *testing.T) {
 	scale := SenderWarmupScale{StartLimit: 500, Steps: DefaultWarmupSteps(), BadDayCutPct: 25, MinUsePct: 50}
 
 	t.Run("a moderate miss holds", func(t *testing.T) {
 		// 15% deferred: over the clean 10%, under the bad 25%.
-		got := JudgeWarmupDay(5, 1221, scale, true, false, SenderDayHealth{Sent: 1000, Deferred: 150})
+		got := JudgeWarmupDay(5, 1221, scale, true, false, false, SenderDayHealth{Sent: 1000, Deferred: 150})
 		assert.Equal(t, 5, got.Day)
 		assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome)
 		assert.Contains(t, got.Reason, "15% deferrals")
 		// 3% bounced is the same: over 2%, under 5%.
-		assert.Equal(t, SenderWarmupOutcomeHeld, JudgeWarmupDay(5, 1221, scale, true, false, SenderDayHealth{Sent: 1000, Bounced: 30}).Outcome)
+		assert.Equal(t, SenderWarmupOutcomeHeld, JudgeWarmupDay(5, 1221, scale, true, false, false, SenderDayHealth{Sent: 1000, Bounced: 30}).Outcome)
 		// One block-code message is not clean.
-		got = JudgeWarmupDay(5, 1221, scale, true, false, SenderDayHealth{Sent: 1000, Blocked: 1})
+		got = JudgeWarmupDay(5, 1221, scale, true, false, false, SenderDayHealth{Sent: 1000, Blocked: 1})
 		assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome)
 		assert.Contains(t, got.Reason, "1 block-code message (clean needs zero)")
 	})
@@ -208,14 +229,14 @@ func TestJudgeWarmupDayHealthThresholds(t *testing.T) {
 			"complaints": {Sent: 1000, Complained: 4},
 			"blocks":     {Sent: 500, Blocked: 25}, // exactly 5%
 		} {
-			got := JudgeWarmupDay(5, 1221, scale, true, false, health)
+			got := JudgeWarmupDay(5, 1221, scale, true, false, false, health)
 			assert.Equal(t, SenderWarmupOutcomeSteppedBack, got.Outcome, name)
 			assert.Equal(t, 6, got.Day, name)
 			assert.Contains(t, got.Reason, "bad day", name)
 		}
 	})
 	t.Run("a count above the sends is a counting error, never judged", func(t *testing.T) {
-		got := JudgeWarmupDay(5, 1221, scale, false, false, SenderDayHealth{Sent: 5, Deferred: 12})
+		got := JudgeWarmupDay(5, 1221, scale, false, false, false, SenderDayHealth{Sent: 5, Deferred: 12})
 		assert.Equal(t, 5, got.Day)
 		assert.Equal(t, SenderWarmupOutcomeHeld, got.Outcome)
 		assert.Contains(t, got.Reason, "12 deferred messages against 5 sent")
@@ -223,7 +244,7 @@ func TestJudgeWarmupDayHealthThresholds(t *testing.T) {
 	t.Run("twenty sends are enough to judge", func(t *testing.T) {
 		noUse := scale
 		noUse.MinUsePct = 0
-		got := JudgeWarmupDay(5, 500, noUse, true, false, SenderDayHealth{Sent: 20})
+		got := JudgeWarmupDay(5, 500, noUse, true, false, false, SenderDayHealth{Sent: 20})
 		assert.Equal(t, 6, got.Day)
 	})
 }
@@ -272,15 +293,6 @@ func TestBounceStopReached(t *testing.T) {
 	assert.Equal(t, "5% of today's emails bounced", BounceStopReason(100, 5))
 }
 
-func TestBrisbaneDay(t *testing.T) {
-	// Brisbane is UTC+10, no daylight saving.
-	assert.Equal(t, "2026-12-12", BrisbaneDayString(time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC)), "14:00 UTC is midnight in Brisbane")
-	assert.Equal(t, "2026-12-11", BrisbaneDayString(time.Date(2026, 12, 11, 13, 59, 59, 0, time.UTC)))
-	assert.Equal(t, "2026-07-01", BrisbaneDayString(time.Date(2026, 6, 30, 14, 0, 0, 0, time.UTC)), "winter is the same offset")
-	start := BrisbaneDay(time.Date(2026, 12, 11, 20, 0, 0, 0, time.UTC))
-	assert.Equal(t, time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC), start.UTC())
-}
-
 func TestSenderDomainEffectiveDailyCap(t *testing.T) {
 	day := func(n int) *int { return &n }
 	limit := func(v float64) *float64 { return &v }
@@ -322,7 +334,7 @@ func TestSenderDomainEffectiveDailyCap(t *testing.T) {
 	t.Run("a limit below the start is cut no further, and reads as itself", func(t *testing.T) {
 		record := warming(3, 100)
 		assert.Equal(t, 100.0, record.WarmupLimit(), "what is stored is the limit; the floor is a cut's, not a read's")
-		got := JudgeWarmupDay(3, 100, record.WarmupScale(), true, false, SenderDayHealth{Sent: 100, Bounced: 10})
+		got := JudgeWarmupDay(3, 100, record.WarmupScale(), true, false, false, SenderDayHealth{Sent: 100, Bounced: 10})
 		assert.Equal(t, 500.0, got.Cap, "a bad day never cuts below the start limit")
 	})
 }

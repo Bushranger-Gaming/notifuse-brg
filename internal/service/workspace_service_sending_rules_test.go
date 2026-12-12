@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
@@ -182,6 +183,62 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		assert.Equal(t, "https://example.com", updated.Settings.WebsiteURL)
 		assert.True(t, updated.Settings.EmailTrackingEnabled)
 		assert.Equal(t, *updated.Settings.SendingRules, *answer)
+	})
+
+	t.Run("a new sending day reset counts from the next reset, and the server records it", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil)
+		var updated *domain.Workspace
+		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			updated = ws
+			return nil
+		})
+		sent := domain.DefaultSendingRules()
+		sent.SendingDayResetUTC = "06:30"
+		// What a client says about a change in progress is never believed.
+		sent.SendingDayResetChange = &domain.SendingDayResetChange{PreviousUTC: "09:00", EffectiveFrom: time.Unix(0, 0)}
+
+		before := time.Now().UTC()
+		answer, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, &sent)
+
+		require.NoError(t, err)
+		assert.Equal(t, "06:30", answer.SendingDayResetUTC)
+		change := updated.Settings.SendingRules.SendingDayResetChange
+		require.NotNil(t, change)
+		assert.Equal(t, "00:00", change.PreviousUTC)
+		assert.True(t, change.EffectiveFrom.After(before), "from the next reset, not from now")
+		assert.False(t, change.EffectiveFrom.After(before.Add(24*time.Hour+time.Minute)))
+		assert.Equal(t, 0, change.EffectiveFrom.Hour()+change.EffectiveFrom.Minute(), "the next reset of the old 00:00")
+	})
+
+	t.Run("a second change while the first is still taking over is refused", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		settling := domain.DefaultSendingRules()
+		settling.SendingDayResetUTC = "06:30"
+		settling.SendingDayResetChange = &domain.SendingDayResetChange{PreviousUTC: "00:00", EffectiveFrom: time.Now().UTC().Add(time.Hour)}
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).
+			Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &settling}}, nil)
+		again := domain.DefaultSendingRules()
+		again.SendingDayResetUTC = "12:00"
+
+		_, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, &again)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "sending_day_reset_utc")
+	})
+
+	t.Run("a reset that is not HH:MM is refused before the workspace is loaded", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		bad := domain.DefaultSendingRules()
+		bad.SendingDayResetUTC = "24:00"
+
+		_, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, &bad)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "sending_day_reset_utc")
 	})
 
 	t.Run("the saved copy shares nothing with what the caller sent", func(t *testing.T) {

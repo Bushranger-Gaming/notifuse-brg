@@ -1,7 +1,7 @@
 package repository
 
 // Real-PostgreSQL checks of the 5% stop: a domain whose hard bounces of the day reach its
-// threshold stops for the rest of the Brisbane day, is sending again from midnight, and can stop
+// threshold stops for the rest of the sending day, is sending again from 00:00 UTC, and can stop
 // again the next day; it never touches a hold someone else made and never moves the warm-up day.
 
 import (
@@ -51,8 +51,8 @@ func stopChanges(rig *warmupRig, change string) int {
 
 func TestWarmStopAtTheThreshold(t *testing.T) {
 	name := "mail.example.com"
-	today := brisbane(2026, 12, 12, 9, 0)
-	at := brisbane(2026, 12, 12, 10, 0)
+	today := utc(2026, 12, 12, 9, 0)
+	at := utc(2026, 12, 12, 10, 0)
 
 	t.Run("5 of 100 hard bounces today is the threshold: the domain stops, with the reason in plain words", func(t *testing.T) {
 		rig := newWarmupRig(t)
@@ -179,28 +179,28 @@ func TestWarmStopAtTheThreshold(t *testing.T) {
 	})
 }
 
-// "Should resume next day, till it hits 5% again": the stop ends at Brisbane midnight and the
+// "Should resume next day, till it hits 5% again": the stop ends at 00:00 UTC and the
 // domain can stop again the same day it resumed.
-func TestWarmStopResumesAtBrisbaneMidnightAndStopsAgain(t *testing.T) {
+func TestWarmStopResumesAtTheUTCResetAndStopsAgain(t *testing.T) {
 	name := "mail.example.com"
 	rig := newWarmupRig(t)
 	rig.plain(name, nil)
-	day1 := brisbane(2026, 12, 12, 9, 0)
+	day1 := utc(2026, 12, 12, 9, 0)
 	rig.sends(name, 100, 6, day1)
 
-	rig.run(brisbane(2026, 12, 12, 10, 0))
+	rig.run(utc(2026, 12, 12, 10, 0))
 	state, reason := rig.stateOf(name)
 	require.Equal(t, domain.SenderDomainStateHeldGate, state)
 	assert.Equal(t, "6% of today's emails bounced", reason)
 
-	// Still stopped a minute before Brisbane midnight (14:00 UTC), whatever the engine's passes.
-	rig.run(brisbane(2026, 12, 12, 23, 59))
+	// Still stopped a minute before 00:00 UTC, and at 14:00 UTC, whatever the engine's passes.
+	rig.run(utc(2026, 12, 12, 23, 59))
 	state, _ = rig.stateOf(name)
 	assert.Equal(t, domain.SenderDomainStateHeldGate, state, "the day is not over")
 	assert.Zero(t, stopChanges(rig, service.SenderWarmupEventResumed))
 
-	// Brisbane midnight: sending again.
-	rig.run(brisbane(2026, 12, 13, 0, 1))
+	// 00:00 UTC: sending again.
+	rig.run(utc(2026, 12, 13, 0, 1))
 	state, reason = rig.stateOf(name)
 	assert.Equal(t, domain.SenderDomainStateActive, state)
 	assert.Empty(t, reason, "a released domain carries no reason")
@@ -208,8 +208,8 @@ func TestWarmStopResumesAtBrisbaneMidnightAndStopsAgain(t *testing.T) {
 	assert.Nil(t, rig.record(name).BounceStopTodayRate, "a new day starts with no rate")
 
 	// And it can stop again, on its own day 2.
-	rig.sends(name, 200, 12, brisbane(2026, 12, 13, 9, 0))
-	rig.run(brisbane(2026, 12, 13, 10, 0))
+	rig.sends(name, 200, 12, utc(2026, 12, 13, 9, 0))
+	rig.run(utc(2026, 12, 13, 10, 0))
 	state, reason = rig.stateOf(name)
 	assert.Equal(t, domain.SenderDomainStateHeldGate, state)
 	assert.Equal(t, "6% of today's emails bounced", reason, "day 2's own reading: 12 of 200, none of day 1's")
@@ -219,7 +219,7 @@ func TestWarmStopResumesAtBrisbaneMidnightAndStopsAgain(t *testing.T) {
 	require.NoError(t, err)
 	var kinds []string
 	for _, entry := range entries {
-		kinds = append(kinds, domain.BrisbaneDayString(entry.Day)+" "+entry.Kind)
+		kinds = append(kinds, domain.DayKey(entry.Day)+" "+entry.Kind)
 	}
 	assert.Equal(t, []string{"2026-12-12 stop", "2026-12-13 resume", "2026-12-13 stop"}, kinds)
 }
@@ -229,24 +229,24 @@ func TestWarmLateBounceNeverStopsTheNewDay(t *testing.T) {
 	name := "mail.example.com"
 	rig := newWarmupRig(t)
 	rig.plain(name, nil)
-	rig.sends(name, 100, 6, brisbane(2026, 12, 12, 9, 0))
-	rig.run(brisbane(2026, 12, 12, 10, 0))
+	rig.sends(name, 100, 6, utc(2026, 12, 12, 9, 0))
+	rig.run(utc(2026, 12, 12, 10, 0))
 	state, _ := rig.stateOf(name)
 	require.Equal(t, domain.SenderDomainStateHeldGate, state)
 
-	rig.run(brisbane(2026, 12, 13, 0, 5))
+	rig.run(utc(2026, 12, 13, 0, 5))
 	state, _ = rig.stateOf(name)
 	require.Equal(t, domain.SenderDomainStateActive, state)
 
 	// The new day's own sends are healthy; thirty more of yesterday's messages bounce at 00:15.
-	rig.sends(name, 50, 0, brisbane(2026, 12, 13, 0, 10))
-	late := brisbane(2026, 12, 13, 0, 15)
+	rig.sends(name, 50, 0, utc(2026, 12, 13, 0, 10))
+	late := utc(2026, 12, 13, 0, 15)
 	_, err := rig.db.Exec(`UPDATE message_history SET bounced_at = $1
 		WHERE id IN (SELECT id FROM message_history WHERE bounced_at IS NULL AND sent_at < $2 ORDER BY sent_at LIMIT 30)`,
-		late, brisbane(2026, 12, 13, 0, 0))
+		late, utc(2026, 12, 13, 0, 0))
 	require.NoError(t, err)
 
-	rig.run(brisbane(2026, 12, 13, 0, 30))
+	rig.run(utc(2026, 12, 13, 0, 30))
 
 	state, _ = rig.stateOf(name)
 	assert.Equal(t, domain.SenderDomainStateActive, state, "36 of yesterday's 100 bounced, and none of today's 50")
@@ -256,8 +256,8 @@ func TestWarmLateBounceNeverStopsTheNewDay(t *testing.T) {
 // The stop is the gate's hold and nobody else's: it never changes another holder's hold, in either
 // direction.
 func TestWarmStopNeverTouchesAnotherHold(t *testing.T) {
-	today := brisbane(2026, 12, 12, 9, 0)
-	at := brisbane(2026, 12, 12, 10, 0)
+	today := utc(2026, 12, 12, 9, 0)
+	at := utc(2026, 12, 12, 10, 0)
 
 	rig := newWarmupRig(t)
 	manual, listed, gated := "manual.example.com", "listed.example.com", "gate.example.com"
@@ -286,7 +286,7 @@ func TestWarmStopNeverTouchesAnotherHold(t *testing.T) {
 	assert.Equal(t, domain.SenderDomainStateHeldGate, state)
 
 	// Midnight releases the stop and nothing else.
-	rig.run(brisbane(2026, 12, 13, 0, 5))
+	rig.run(utc(2026, 12, 13, 0, 5))
 	state, reason = rig.stateOf(manual)
 	assert.Equal(t, domain.SenderDomainStateHeldManual, state)
 	assert.Equal(t, "Bird refusing logins", reason)
@@ -304,8 +304,8 @@ func TestWarmResumeOfAListedDomainLandsInTheBlocklistHold(t *testing.T) {
 	name := "mail.example.com"
 	rig := newWarmupRig(t)
 	rig.plain(name, nil)
-	rig.sends(name, 100, 30, brisbane(2026, 12, 12, 9, 0))
-	rig.run(brisbane(2026, 12, 12, 10, 0))
+	rig.sends(name, 100, 30, utc(2026, 12, 12, 9, 0))
+	rig.run(utc(2026, 12, 12, 10, 0))
 	require.Equal(t, domain.SenderDomainStateHeldGate, rig.record(name).State)
 	// The listing lands while the stop is on (the gate's hold stands: a listing never lifts another holder's).
 	listed := domain.SenderDomainBlocklistListed
@@ -313,7 +313,7 @@ func TestWarmResumeOfAListedDomainLandsInTheBlocklistHold(t *testing.T) {
 	_, _, err := rig.domains.Patch(context.Background(), senderDomainPGWorkspace, &req, time.Now(), "check")
 	require.NoError(t, err)
 
-	rig.run(brisbane(2026, 12, 13, 0, 5))
+	rig.run(utc(2026, 12, 13, 0, 5))
 
 	state, reason := rig.stateOf(name)
 	assert.Equal(t, domain.SenderDomainStateHeldBlocklist, state)
@@ -328,12 +328,12 @@ func TestWarmStopDoesNotChangeTheWarmupDay(t *testing.T) {
 	// The ramp began today, so today's pass has no day to judge: only the stop acts.
 	rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
 		warmingFromMessageHistory(5)(req)
-		start := brisbane(2026, 12, 12, 0, 5)
+		start := utc(2026, 12, 12, 0, 5)
 		req.WarmupStartDate = &start
 	})
-	rig.sends(name, 100, 10, brisbane(2026, 12, 12, 9, 0))
+	rig.sends(name, 100, 10, utc(2026, 12, 12, 9, 0))
 
-	rig.run(brisbane(2026, 12, 12, 10, 0))
+	rig.run(utc(2026, 12, 12, 10, 0))
 
 	record := rig.record(name)
 	assert.Equal(t, domain.SenderDomainStateHeldGate, record.State)
@@ -346,20 +346,20 @@ func TestWarmStopDoesNotChangeTheWarmupDay(t *testing.T) {
 // threshold: the sends that arrived after the stop diluted it.
 func TestWarmStopDayIsABadDayHoweverDiluted(t *testing.T) {
 	name := "mail.example.com"
-	yesterday := brisbane(2026, 12, 11, 12, 0)
+	yesterday := utc(2026, 12, 11, 12, 0)
 
 	rig := newWarmupRig(t)
 	rig.setUp(name, warmingFromMessageHistory(5))
 	// 2 of the first 40 sent bounced: 5%, the stop fires mid-day.
 	rig.sends(name, 40, 2, yesterday)
-	rig.run(brisbane(2026, 12, 11, 13, 0))
+	rig.run(utc(2026, 12, 11, 13, 0))
 	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "the stop fired on the day")
 
 	// The rest of the day's mail was already out: 60 more sends, none bounced. The day ends at
 	// 2%, under the threshold.
 	rig.sends(name, 60, 0, yesterday.Add(2*time.Hour))
 
-	rig.run(brisbane(2026, 12, 12, 0, 20))
+	rig.run(utc(2026, 12, 12, 0, 20))
 
 	record := rig.record(name)
 	assert.Equal(t, 6, *record.WarmupDay, "the day moves on")
@@ -372,12 +372,12 @@ func TestWarmStopDayIsABadDayHoweverDiluted(t *testing.T) {
 // and not by switching the stop off or raising its threshold — those count from the next day.
 func TestWarmStopIsNotEndedByASettingsChange(t *testing.T) {
 	name := "mail.example.com"
-	today := brisbane(2026, 12, 12, 9, 0)
+	today := utc(2026, 12, 12, 9, 0)
 
 	rig := newWarmupRig(t)
 	rig.setUp(name, warmingFromMessageHistory(5))
 	rig.sends(name, 100, 6, today)
-	rig.run(brisbane(2026, 12, 12, 10, 0))
+	rig.run(utc(2026, 12, 12, 10, 0))
 	require.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
 
 	// The console switches the stop off and raises its threshold on the stopped domain.
@@ -389,11 +389,11 @@ func TestWarmStopIsNotEndedByASettingsChange(t *testing.T) {
 	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name), "the settings change nothing about the hold")
 
 	// The engine's passes leave it held: a release never goes out on the old day.
-	rig.run(brisbane(2026, 12, 12, 15, 0))
+	rig.run(utc(2026, 12, 12, 15, 0))
 	assert.Equal(t, domain.SenderDomainStateHeldGate, rig.stateOf0(name))
 
 	// The next day it is sending again, and the new settings hold.
-	rig.run(brisbane(2026, 12, 13, 0, 20))
+	rig.run(utc(2026, 12, 13, 0, 20))
 	assert.Equal(t, domain.SenderDomainStateActive, rig.stateOf0(name))
 }
 

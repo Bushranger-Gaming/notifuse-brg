@@ -12,8 +12,8 @@ import (
 
 // SenderWarmupEngineInterval is how often the engine's loop looks at every workspace. It is the
 // longest a domain whose bounces have reached the threshold keeps sending, and the longest after
-// Brisbane midnight a held domain waits to be sending again: the brief asks for at least every
-// 15 minutes.
+// the sending day turns a held domain waits to be sending again: the brief asks for at least
+// every 15 minutes.
 const SenderWarmupEngineInterval = 5 * time.Minute
 
 // The changes the engine says it made, in the one structured log line each makes (field
@@ -30,9 +30,10 @@ const (
 // day. One pass for a workspace does these, each safe to repeat and safe with several workers
 // (every write is a conditional update or the claim of a key):
 //
-//  1. At Brisbane midnight every domain still in held_gate goes back to active (the bounce stop
-//     of yesterday is over). It can stop again today.
-//  2. Once a Brisbane day, a domain whose warm-up is on is judged on the day before (the rules of
+//  1. When the sending day turns, every domain whose 5% stop of the day before goes back to
+//     active, in the same transaction that judges the day and sets the new limit. It can stop
+//     again today.
+//  2. Once a sending day, a domain whose warm-up is on is judged on the day before (the rules of
 //     crm_warmup.py's decide(): a clean day grows, a moderate miss holds, a bad day steps back
 //     one, day 1 cannot step back), reading its deferrals and block codes from the feedback source
 //     the domain declares and from no other.
@@ -125,32 +126,99 @@ func (e *SenderWarmupEngine) RunAll(ctx context.Context) {
 	}
 }
 
-// RunWorkspace runs one pass over one workspace at the moment given. The moment is a parameter, so
-// a test's simulated clock drives the Brisbane day.
+// RunWorkspace runs one pass over one workspace at the moment given. The moment is a
+// parameter, so a test's simulated clock drives the day. The day is the UTC sending day the
+// workspace's sending rules name (sending_day_reset_utc, "HH:MM", midnight UTC by default):
+// from one reset to the next, never the workspace's time zone. At the reset, in one
+// transaction per domain, the day that ended is judged, the new limit is set, and only then
+// the 5% stop is released: a release never goes out on the old limit, and a judging that
+// fails leaves the domain stopped and is tried again on the next pass.
 func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID string, now time.Time) error {
-	today := domain.BrisbaneDay(now)
-
-	// First, because a domain stopped yesterday must be sending again before today's bounces
-	// are looked at: the new day starts clean.
-	resumed, err := e.warmup.ResumeGateHolds(ctx, workspaceID, today, now)
+	workspace, err := e.workspaceRepo.GetByID(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	for _, one := range resumed {
-		if one.State == domain.SenderDomainStateActive {
-			e.emit(workspaceID, SenderWarmupEventResumed, one.Domain, "Sender domain sending again (new day)", nil)
-		}
-	}
+	schedule := workspace.Settings.EffectiveSendingRules().SendingDay()
+	day := sendingDayOf(schedule, now)
 
 	records, err := e.domains.List(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	judged := e.judgeDay(ctx, workspaceID, records, today, now)
-	if err := e.stopCheck(ctx, workspaceID, records, today, now); err != nil && judged == nil {
+	// A domain whose judging fails stays stopped (its release belongs to the judgement) and
+	// is tried again on the next pass; it holds nothing else back, so the 5% stop of every
+	// other domain keeps being watched.
+	failed, judgeErr := e.judgeDay(ctx, workspaceID, records, day, now)
+	releaseErr := e.releaseEndedStops(ctx, workspaceID, records, day, now, failed)
+
+	// The records as they are now: a domain released a moment ago is not stopped again on
+	// the new day's first reading of its own old bounces.
+	records, err = e.domains.List(ctx, workspaceID)
+	if err != nil {
 		return err
 	}
-	return judged
+	stopErr := e.stopCheck(ctx, workspaceID, records, day, now)
+	for _, one := range []error{judgeErr, releaseErr, stopErr} {
+		if one != nil {
+			return one
+		}
+	}
+	return nil
+}
+
+// sendingDay is the day a pass looks at: where it began, where it ends, and the day before it
+// (the one that is judged at the reset).
+type sendingDay struct {
+	schedule domain.SendingDaySchedule
+	start    time.Time
+	end      time.Time
+	previous time.Time
+}
+
+func sendingDayOf(schedule domain.SendingDaySchedule, now time.Time) sendingDay {
+	start := schedule.DayStart(now)
+	return sendingDay{schedule: schedule, start: start, end: schedule.NextDayStart(now), previous: schedule.PreviousDayStart(start)}
+}
+
+// releaseEndedStops ends the bounce stops whose day has ended, for the domains no judgement
+// was due for (the warm-up off, or the day already judged): the ones a judgement was due for
+// were released inside its transaction, and one whose judging failed stays stopped until that
+// succeeds — releasing it here would let it send on the old limit.
+func (e *SenderWarmupEngine) releaseEndedStops(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time, failed map[string]bool) error {
+	var firstErr error
+	for i := range records {
+		record := &records[i]
+		name := domain.NormalizeSenderDomain(record.Domain)
+		if record.State != domain.SenderDomainStateHeldGate || record.BounceStopAt == nil || !record.BounceStopAt.Before(day.start) || failed[name] {
+			continue
+		}
+		if record.WarmupEnabled && startedBefore(record, day) {
+			judged, err := e.warmup.Judged(ctx, workspaceID, record.Domain, day.start)
+			if err != nil {
+				firstErr = firstError(firstErr, err)
+				continue
+			}
+			if !judged {
+				continue // the judgement owns its release, and it has not succeeded yet
+			}
+		}
+		resumed, err := e.warmup.ReleaseStop(ctx, workspaceID, name, day.start, now)
+		if err != nil {
+			firstErr = firstError(firstErr, err)
+			continue
+		}
+		if resumed {
+			e.emit(workspaceID, SenderWarmupEventResumed, name, "Sender domain sending again (new day)", nil)
+		}
+	}
+	return firstErr
+}
+
+func firstError(first, next error) error {
+	if first != nil {
+		return first
+	}
+	return next
 }
 
 // emit writes the one structured log line of a change: the workspace and the domain, what
@@ -168,55 +236,79 @@ func (e *SenderWarmupEngine) emit(workspaceID, change, name, message string, fie
 	e.logger.WithFields(entry).Info(message)
 }
 
-// startedBefore reports whether the warm-up's start date is a Brisbane day before today: the day
+// startedBefore reports whether the warm-up's start date is a sending day before today: the day
 // it was switched on has nothing to be judged by, since it is the day the ramp began.
-func startedBefore(record *domain.SenderDomain, today time.Time) bool {
+func startedBefore(record *domain.SenderDomain, day sendingDay) bool {
 	if record.WarmupStartDate == nil {
 		return true
 	}
-	return domain.BrisbaneDay(*record.WarmupStartDate).Before(today)
+	return day.schedule.DayStart(*record.WarmupStartDate).Before(day.start)
 }
 
-// judgeDay judges, once for the Brisbane day, every domain whose warm-up is on, on the day before.
-func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, records []domain.SenderDomain, today, now time.Time) error {
+// judgeDay judges, once for the sending day, every domain whose warm-up is on, on the day
+// before. The day's use is read two ways: what was sent against the day's limit, and whether
+// the sliding 24-hour window ever reached the limit — the cap slides (v52), so an evening
+// that filled it can leave the next day far under the day's limit while it was really held.
+// judgeDay judges, once for the sending day, every domain whose warm-up is on, on the day
+// before. The day's use is read two ways: what was sent against the day's limit, and whether
+// the sliding 24-hour window ever reached the limit — the cap slides (v52), so an evening
+// that filled it can leave the next day far under the day's limit while it was really held.
+// It answers the domains whose judging failed (they stay as they are and are tried again on
+// the next pass) and the first error.
+func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time) (map[string]bool, error) {
+	failed := make(map[string]bool)
 	var due []domain.SenderDomain
+	var firstErr error
 	for i := range records {
 		record := records[i]
-		if !record.WarmupEnabled || !startedBefore(&record, today) {
+		if !record.WarmupEnabled || !startedBefore(&record, day) {
 			continue
 		}
-		judged, err := e.warmup.Judged(ctx, workspaceID, record.Domain, today)
+		judged, err := e.warmup.Judged(ctx, workspaceID, record.Domain, day.start)
 		if err != nil {
-			return err
+			failed[domain.NormalizeSenderDomain(record.Domain)] = true
+			firstErr = firstError(firstErr, err)
+			continue
 		}
 		if !judged {
 			due = append(due, record)
 		}
 	}
 	if len(due) == 0 {
-		return nil
+		return failed, firstErr
+	}
+	failAll := func(err error) (map[string]bool, error) {
+		for i := range due {
+			failed[domain.NormalizeSenderDomain(due[i].Domain)] = true
+		}
+		return failed, firstError(firstErr, err)
 	}
 
-	from := today.AddDate(0, 0, -1)
-	counts, err := e.warmup.DayCounts(ctx, workspaceID, from, today)
+	// The day that ended: from the start of the day before to the start of this one.
+	counts, err := e.warmup.DayCounts(ctx, workspaceID, day.previous, day.start)
 	if err != nil {
-		return err
+		return failAll(err)
+	}
+	peaks, err := e.warmup.DayWindowPeaks(ctx, workspaceID, day.previous, day.start)
+	if err != nil {
+		return failAll(err)
 	}
 	// A day the bounce stop fired on is a bad day of the warm-up, whatever the final rate
 	// came to (sends after the stop diluted it).
-	stops, err := e.warmup.StopsOnDay(ctx, workspaceID, from)
+	stops, err := e.warmup.StopsOnDay(ctx, workspaceID, day.previous)
 	if err != nil {
-		return err
+		return failAll(err)
 	}
 	for i := range due {
 		record := &due[i]
 		name := domain.NormalizeSenderDomain(record.Domain)
-		health := e.healthOf(ctx, workspaceID, record, counts, from, today)
+		health := e.healthOf(ctx, workspaceID, record, counts, day.previous, day.start)
 
 		before := record.WarmupDayNumber()
 		limit := record.WarmupLimit()
 		gatesOn := record.WarmupGatesEnabled == nil || *record.WarmupGatesEnabled
-		judgement := domain.JudgeWarmupDay(before, limit, record.WarmupScale(), gatesOn, stops[name], health)
+		heldByLimit := peaks[name] >= domain.WarmupRoundCap(limit)
+		judgement := domain.JudgeWarmupDay(before, limit, record.WarmupScale(), gatesOn, stops[name], heldByLimit, health)
 		if record.WarmupHold != nil && *record.WarmupHold && judgement.Outcome == domain.SenderWarmupOutcomeGrew {
 			// Someone asked for the limit to be held where it is (v52's warmup_hold): a day
 			// that would have grown stays. A bad day still cuts: that is the domain's safety.
@@ -231,16 +323,26 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 			previousStatus = *record.WarmupStatus
 		}
 		entry := domain.SenderDomainLogEntry{
-			Domain: name, Day: today, Kind: domain.SenderLogKindJudgement, Outcome: judgement.Outcome,
+			Domain: name, Day: day.start, Kind: domain.SenderLogKindJudgement, Outcome: judgement.Outcome,
 			Detail: judgement.Reason, DayBefore: before, DayAfter: judgement.Day,
 			CapBefore: limit, CapAfter: judgement.Cap,
 		}
-		won, err := e.warmup.ApplyJudgement(ctx, workspaceID, entry, judgement.Status, now)
+		// The daily cap itself stays v52's sliding 24 hours: what is set here is the warm-up's
+		// limit for the day that begins, the number that cap's bucket is seeded with. One
+		// transaction: the judgement is claimed, the new day and limit are written, and only
+		// then is the stop of the day that ended released. A failure rolls all of it back,
+		// and the domain stays stopped.
+		won, resumed, err := e.warmup.ApplyJudgement(ctx, workspaceID, entry, judgement.Status, day.start, now)
 		if err != nil {
-			return err
+			failed[name] = true
+			firstErr = firstError(firstErr, err)
+			continue
 		}
 		if !won {
 			continue
+		}
+		if resumed {
+			e.emit(workspaceID, SenderWarmupEventResumed, name, "Sender domain sending again (new day)", nil)
 		}
 		if judgement.Day == before && judgement.Status == previousStatus {
 			continue // nothing changed: the engine says nothing
@@ -257,7 +359,7 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 			e.emit(workspaceID, SenderWarmupEventGrew, name, fmt.Sprintf("Sender domain grew to day %d", judgement.Day), fields)
 		}
 	}
-	return nil
+	return failed, firstErr
 }
 
 // healthOf reads one domain's day: its sends and bounces from the day's counts, its deferrals and

@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/Notifuse/notifuse/internal/domain"
 )
 
 // SenderWarmupRepository is the storage of the warm-up engine: the readings of a day of a sender
-// domain's sends, the log of what happened on each Brisbane day, and the conditional writes that
+// domain's sends, the log of what happened on each sending day, and the conditional writes that
 // move a record's day, status and state. Each write is one transaction, and the claim of a day's
 // judgement is an insert on a primary key, so workers on several processes never decide a day twice.
 type SenderWarmupRepository struct {
@@ -30,10 +32,10 @@ const engineActor = "warmup-engine"
 // "4.7.28", as a POSIX regular expression with no backslash.
 const senderWarmupDeferralPattern = `(^|[^0-9])4[0-9][0-9]([^0-9]|$)|4[.][0-9]+[.][0-9]+`
 
-const brisbaneDaySQL = `((sent_at AT TIME ZONE 'UTC') + interval '10 hours')::date`
-
+// dayString is the log's day as YYYY-MM-DD: the log stores the day's date, and the day a
+// moment belongs to is read with the reset everywhere else.
 func dayString(day time.Time) string {
-	return domain.BrisbaneDayString(day)
+	return day.UTC().Format("2006-01-02")
 }
 
 // DayCounts counts the messages sent in [from, to) by the domain of their From address. A message
@@ -150,7 +152,7 @@ func (r *SenderWarmupRepository) Feedback(ctx context.Context, workspaceID, name
 	return feedback, nil
 }
 
-// Judged reports whether the domain's judgement of the Brisbane day has been made.
+// Judged reports whether the domain's judgement of the sending day has been made.
 func (r *SenderWarmupRepository) Judged(ctx context.Context, workspaceID, name string, day time.Time) (bool, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
@@ -216,32 +218,35 @@ func (r *SenderWarmupRepository) StopsOnDay(ctx context.Context, workspaceID str
 	return stops, rows.Err()
 }
 
-// ApplyJudgement makes one domain's judgement of a day: it claims (domain, day, judgement) in the
-// log, and only the transaction that wins the claim moves the record. A second worker's insert
-// waits on the first's row and, when the first commits, does nothing and reports false; when the
-// first rolls back (its record had moved under it), the second's insert is the claim. The record
-// is moved only if it is still on the day the judgement was made from, so a person's edit between
-// the reading and the write is never overwritten.
-func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, status string, now time.Time) (bool, error) {
+// ApplyJudgement makes one domain's judgement of a day, in one transaction with the release
+// of the bounce stop whose day ended: it claims (domain, day, judgement) in the log, and only
+// the transaction that wins the claim moves the record. A second worker's insert waits on the
+// first's row and, when the first commits, does nothing and reports false; when the first rolls
+// back (its record had moved under it), the second's insert is the claim. The record is moved
+// only if it is still on the day the judgement was made from, so a person's edit between the
+// reading and the write is never overwritten.
+func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, status string, dayStart, now time.Time) (bool, bool, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
-		return false, fmt.Errorf("failed to get workspace connection: %w", err)
+		return false, false, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("failed to begin the judgement: %w", err)
+		return false, false, fmt.Errorf("failed to begin the judgement: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	entry.Kind = domain.SenderLogKindJudgement
 	won, err := insertLog(ctx, tx, entry, now, false)
 	if err != nil || !won {
-		return false, err
+		return false, false, err
 	}
 	// The record is moved only if it is still on the day and the exact limit the judgement
 	// was made of, so a person's edit between the reading and the write is never overwritten.
 	// The exact limit is written unrounded: it survives the day and the restarts, and is
-	// rounded only where it is used or shown.
+	// rounded only where it is used or shown. The daily cap itself stays v52's sliding
+	// 24 hours: what is set here is the warm-up's limit for the day, the number that bucket
+	// is seeded with.
 	moved, err := tx.ExecContext(ctx, `
 		UPDATE sender_domains
 		SET warmup_day = $2, warmup_status = $3, warmup_cap = $4, last_reason = $5, updated_at = $6, updated_by = $7
@@ -250,17 +255,132 @@ func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID
 		domain.NormalizeSenderDomain(entry.Domain), entry.DayAfter, status, entry.CapAfter, entry.Detail, now, engineActor,
 		entry.DayBefore, entry.CapBefore)
 	if err != nil {
-		return false, fmt.Errorf("failed to move the warm-up day: %w", err)
+		return false, false, fmt.Errorf("failed to move the warm-up day: %w", err)
 	}
 	if n, err := moved.RowsAffected(); err != nil || n != 1 {
 		// The record is no longer what the judgement was made of: not judged, the claim goes
 		// with the rollback and the next pass looks again.
-		return false, err
+		return false, false, err
+	}
+	released, resumed, err := releaseEndedStop(ctx, tx, entry.Domain, dayStart, now)
+	if err != nil {
+		return false, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("failed to commit the judgement: %w", err)
+		return false, false, fmt.Errorf("failed to commit the judgement: %w", err)
 	}
-	return true, nil
+	return true, released && resumed == domain.SenderDomainStateActive, nil
+}
+
+// releaseEndedStop ends the bounce stop of a domain whose day has ended, inside a transaction:
+// only a held_gate a stop made (bounce_stop_at is the stop's own timestamp) and only one of a
+// day before dayStart. The order is the caller's: the record's new day and limit are already
+// written, so the release goes out on the new limit. A domain whose listing still stands lands
+// in held_blocklist, as a release of any hold on a listed domain does. It answers whether a
+// row changed and the state the domain landed in.
+func releaseEndedStop(ctx context.Context, tx sqlTx, name string, dayStart, now time.Time) (bool, string, error) {
+	rows, err := tx.QueryContext(ctx, `
+		UPDATE sender_domains
+		SET state = CASE WHEN blocklist_status = 'listed' THEN 'held_blocklist' ELSE 'active' END,
+			state_reason = CASE WHEN blocklist_status = 'listed' THEN 'listed on a domain blocklist' ELSE NULL END,
+			state_since = $2, state_by = $3, bounce_stop_today_rate = NULL, updated_at = $2, updated_by = $3
+		WHERE domain = $1 AND state = 'held_gate' AND bounce_stop_at IS NOT NULL AND bounce_stop_at < $2
+		RETURNING state`,
+		domain.NormalizeSenderDomain(name), dayStart, engineActor)
+	if err != nil {
+		return false, "", fmt.Errorf("failed to release the stopped sender domain: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var state string
+	changed := false
+	for rows.Next() {
+		if err := rows.Scan(&state); err != nil {
+			return false, "", fmt.Errorf("failed to read a released sender domain: %w", err)
+		}
+		changed = true
+	}
+	if err := rows.Err(); err != nil {
+		return false, "", err
+	}
+	if changed {
+		entry := domain.SenderDomainLogEntry{Domain: name, Day: dayStart, Kind: domain.SenderLogKindResume, Outcome: state,
+			Detail: "sending again (new day)"}
+		if state != domain.SenderDomainStateActive {
+			entry.Detail = "new day, still held: " + state
+		}
+		if _, err := insertLog(ctx, tx, entry, now, true); err != nil {
+			return false, "", err
+		}
+	}
+	return changed, state, nil
+}
+
+// ReleaseStop ends the bounce stop of one domain whose day has ended, on its own: for a domain
+// no judgement is due for. A stop of the current day never ends early, and a held_gate no stop
+// made is never touched.
+func (r *SenderWarmupRepository) ReleaseStop(ctx context.Context, workspaceID, name string, dayStart, now time.Time) (bool, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return false, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("failed to begin the release: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	changed, state, err := releaseEndedStop(ctx, tx, name, dayStart, now)
+	if err != nil {
+		return false, err
+	}
+	if !changed {
+		return false, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("failed to commit the release: %w", err)
+	}
+	return state == domain.SenderDomainStateActive, nil
+}
+
+// DayWindowPeaks answers, for each domain, the most messages any sliding 24 hours held at a
+// moment of [from, to): for every message sent in the window, how many messages the 24 hours
+// behind its sending held, and the most of those per domain. It is what tells a day the sender
+// was really held by its cap — the cap slides, so the day's own total can be far under the
+// limit while the window was full all morning.
+func (r *SenderWarmupRepository) DayWindowPeaks(ctx context.Context, workspaceID string, from, to time.Time) (map[string]int, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT sender_domain, MAX(in_window)
+		FROM (
+			SELECT sender_domain, sent_at,
+				COUNT(*) OVER (PARTITION BY sender_domain ORDER BY sent_at
+					RANGE BETWEEN interval '24 hours' PRECEDING AND CURRENT ROW) AS in_window
+			FROM (
+				SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, sent_at
+				FROM message_history
+				WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email'
+				OFFSET 0
+			) sends
+		) windows
+		WHERE sent_at >= $3
+		GROUP BY sender_domain
+	`, from.Add(-domain.SenderDomainCapWindow), to, from)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sender domains' window peaks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	peaks := make(map[string]int)
+	for rows.Next() {
+		var name string
+		var peak int
+		if err := rows.Scan(&name, &peak); err != nil {
+			return nil, fmt.Errorf("failed to read a sender domain's window peak: %w", err)
+		}
+		peaks[name] = peak
+	}
+	return peaks, rows.Err()
 }
 
 // ApplyStop holds an active domain in held_gate with the reason, and writes the day's stop in the
@@ -315,82 +435,36 @@ func (r *SenderWarmupRepository) RecordStopRate(ctx context.Context, workspaceID
 	return nil
 }
 
-// ResumeGateHolds sets every domain in held_gate whose hold began before the Brisbane day `today`
-// back to active, in one update (a second worker finds nothing left to change), and writes each
-// into the log. held_manual and held_blocklist are never touched. A domain whose listing still
-// stands lands in held_blocklist, as a release of a hold on a listed domain does everywhere else.
-func (r *SenderWarmupRepository) ResumeGateHolds(ctx context.Context, workspaceID string, today time.Time, now time.Time) ([]domain.SenderResume, error) {
-	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to begin the resume: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	rows, err := tx.QueryContext(ctx, `
-		UPDATE sender_domains
-		SET state = CASE WHEN blocklist_status = 'listed' THEN 'held_blocklist' ELSE 'active' END,
-			state_reason = CASE WHEN blocklist_status = 'listed' THEN 'listed on a domain blocklist' ELSE NULL END,
-			state_since = $2, state_by = $3, bounce_stop_today_rate = NULL, updated_at = $2, updated_by = $3
-		WHERE state = 'held_gate' AND (state_since IS NULL OR state_since < $1)
-		RETURNING domain, state`,
-		domain.BrisbaneDay(today), now, engineActor)
-	if err != nil {
-		return nil, fmt.Errorf("failed to resume the held domains: %w", err)
-	}
-	var resumed []domain.SenderResume
-	for rows.Next() {
-		var one domain.SenderResume
-		if err := rows.Scan(&one.Domain, &one.State); err != nil {
-			_ = rows.Close()
-			return nil, fmt.Errorf("failed to read a resumed domain: %w", err)
-		}
-		resumed = append(resumed, one)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return nil, err
-	}
-	_ = rows.Close()
-
-	for _, one := range resumed {
-		entry := domain.SenderDomainLogEntry{Domain: one.Domain, Day: today, Kind: domain.SenderLogKindResume, Outcome: one.State,
-			Detail: "sending again (new day)"}
-		if one.State != domain.SenderDomainStateActive {
-			entry.Detail = "new day, still held: " + one.State
-		}
-		if _, err := insertLog(ctx, tx, entry, now, true); err != nil {
-			return nil, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("failed to commit the resume: %w", err)
-	}
-	return resumed, nil
-}
-
-// History returns, for each domain, its sends and hard bounces per Brisbane send day in
-// [from, to), keyed by the day as YYYY-MM-DD, and the log entries of the days from `from` on.
-func (r *SenderWarmupRepository) History(ctx context.Context, workspaceID string, from, to time.Time) (map[string]map[string]domain.SenderDayCounts, []domain.SenderDomainLogEntry, error) {
+// History returns, for each domain, its sends and hard bounces per sending day, keyed by the
+// day as YYYY-MM-DD (the UTC date its start falls on), and the log entries of those days. The
+// days are the ones that begin at `starts` (oldest first, from the workspace's schedule: its
+// reset, and a reset change that is still settling) and the last of them ends at `to`.
+func (r *SenderWarmupRepository) History(ctx context.Context, workspaceID string, starts []time.Time, to time.Time) (map[string]map[string]domain.SenderDayCounts, []domain.SenderDomainLogEntry, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	if len(starts) == 0 {
+		return map[string]map[string]domain.SenderDayCounts{}, nil, nil
+	}
+	from := starts[0]
+	utcStarts := make([]time.Time, len(starts))
+	for i, start := range starts {
+		utcStarts[i] = start.UTC()
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT sender_domain, send_day, COUNT(*), COUNT(*) FILTER (WHERE bounced_at IS NOT NULL)
 		FROM (
 			SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain,
-				to_char(`+brisbaneDaySQL+`, 'YYYY-MM-DD') AS send_day, bounced_at
+				to_char((SELECT MAX(s) FROM unnest($3::timestamptz[]) AS s WHERE s <= sent_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS send_day,
+				bounced_at
 			FROM message_history
 			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email'
 			OFFSET 0
 		) sends
 		WHERE sender_domain <> ''
 		GROUP BY sender_domain, send_day
-	`, from, to)
+	`, from, to, pq.Array(utcStarts))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to read the sender domains' history: %w", err)
 	}
@@ -428,7 +502,7 @@ func (r *SenderWarmupRepository) History(ctx context.Context, workspaceID string
 			&entry.DayBefore, &entry.DayAfter, &entry.CapAfter, &entry.CreatedAt); err != nil {
 			return nil, nil, fmt.Errorf("failed to read a sender domain log entry: %w", err)
 		}
-		parsed, err := time.ParseInLocation("2006-01-02", day, domain.BrisbaneLocation)
+		parsed, err := time.ParseInLocation("2006-01-02", day, time.UTC)
 		if err != nil {
 			return nil, nil, err
 		}

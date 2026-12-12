@@ -2,7 +2,7 @@ package repository
 
 // Real-PostgreSQL checks of the sender warm-up engine: the daily judgement of a domain on the
 // day before, its feedback read from the source the domain declares, the once-a-day claim with
-// several workers at once, and the stop of a day and its resume at Brisbane midnight. They run
+// several workers at once, and the stop of a day and its resume at the UTC reset. They run
 // on the workspace schema database.InitializeWorkspaceDatabase builds, with a simulated clock:
 // the engine is handed the moment, never asked for one.
 
@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/Notifuse/notifuse/pkg/logger"
+	"github.com/golang/mock/gomock"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -88,6 +90,19 @@ type warmupRig struct {
 	repo    *SenderWarmupRepository
 	log     *recordingLogger
 	engine  *service.SenderWarmupEngine
+	// rules are the workspace's sending rules the engine reads (the sending day's reset);
+	// a test changes them the way the service does, through SendingRules.WithChange.
+	rules *domain.SendingRules
+}
+
+// setReset saves a new sending day reset at `now`, as workspaces.updateSendingRules does.
+func (r *warmupRig) setReset(reset string, now time.Time) {
+	r.t.Helper()
+	next := domain.DefaultSendingRules()
+	next.SendingDayResetUTC = reset
+	saved, err := r.rules.WithChange(next, now)
+	require.NoError(r.t, err)
+	r.rules = &saved
 }
 
 func newWarmupRig(t *testing.T) *warmupRig {
@@ -95,15 +110,22 @@ func newWarmupRig(t *testing.T) *warmupRig {
 	domains, db := newSenderDomainPG(t)
 	repo := NewSenderWarmupRepository(domains.workspaceRepo)
 	log := newRecordingLogger()
-	return &warmupRig{
-		t: t, db: db, domains: domains, repo: repo, log: log,
+	defaults := domain.DefaultSendingRules()
+	rig := &warmupRig{
+		t: t, db: db, domains: domains, repo: repo, log: log, rules: &defaults,
 		engine: service.NewSenderWarmupEngine(domains.workspaceRepo, domains, repo, log),
 	}
+	// The engine reads the workspace's sending rules for the day's reset.
+	domains.workspaceRepo.(*mocks.MockWorkspaceRepository).EXPECT().GetByID(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
+			return &domain.Workspace{ID: senderDomainPGWorkspace, Settings: domain.WorkspaceSettings{SendingRules: rig.rules}}, nil
+		}).AnyTimes()
+	return rig
 }
 
-// brisbane is a moment at a wall-clock time in Brisbane.
-func brisbane(year int, month time.Month, day, hour, minute int) time.Time {
-	return time.Date(year, month, day, hour, minute, 0, 0, domain.BrisbaneLocation)
+// utc is a moment at a wall-clock time in UTC.
+func utc(year int, month time.Month, day, hour, minute int) time.Time {
+	return time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
 }
 
 // setUp writes a domain's record through the same route the API takes.
@@ -210,7 +232,7 @@ func floatp(v float64) *float64 { return &v }
 // the exact limit clean days leave there, reading message_history.
 func warmingFromMessageHistory(day int) func(*domain.UpdateSenderDomainRequest) {
 	return func(req *domain.UpdateSenderDomainRequest) {
-		start := time.Date(2026, 12, 5, 0, 0, 0, 0, domain.BrisbaneLocation)
+		start := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 		req.WarmupDay = intp(day)
 		req.WarmupStartDate = &start
 		req.FeedbackSource = strp(domain.SenderFeedbackMessageHistory)
@@ -225,8 +247,8 @@ func warmingFromMessageHistory(day int) func(*domain.UpdateSenderDomainRequest) 
 // The curve and the judgement together, through real PostgreSQL: a clean day grows, a moderate
 // miss holds, a bad day steps back one, and day 1 cannot step back. Each says so once.
 func TestWarmJudgementMovesTheDay(t *testing.T) {
-	yesterday := brisbane(2026, 12, 11, 12, 0)
-	now := brisbane(2026, 12, 12, 0, 20)
+	yesterday := utc(2026, 12, 11, 12, 0)
+	now := utc(2026, 12, 12, 0, 20)
 
 	cases := []struct {
 		name        string
@@ -272,7 +294,7 @@ func TestWarmJudgementMovesTheDay(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, entries, 1)
 			assert.Equal(t, c.wantOutcome, entries[0].Outcome)
-			assert.Equal(t, "2026-12-12", domain.BrisbaneDayString(entries[0].Day))
+			assert.Equal(t, "2026-12-12", domain.DayKey(entries[0].Day))
 		})
 	}
 
@@ -294,7 +316,7 @@ func TestWarmJudgementMovesTheDay(t *testing.T) {
 	t.Run("the day the warm-up was switched on is not judged: it only began", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		rig.setUp("mail.example.com", func(req *domain.UpdateSenderDomainRequest) {
-			start := brisbane(2026, 12, 12, 0, 5)
+			start := utc(2026, 12, 12, 0, 5)
 			req.WarmupStartDate = &start
 			req.FeedbackSource = strp(domain.SenderFeedbackMessageHistory)
 		})
@@ -346,17 +368,17 @@ func TestWarmJudgementMovesTheDay(t *testing.T) {
 
 func (r *warmupRig) logEntries() ([]domain.SenderDomainLogEntry, error) {
 	_, entries, err := r.repo.History(context.Background(), senderDomainPGWorkspace,
-		brisbane(2026, 11, 1, 0, 0), brisbane(2027, 1, 1, 0, 0))
+		[]time.Time{utc(2026, 11, 1, 0, 0)}, utc(2027, 1, 1, 0, 0))
 	return entries, err
 }
 
-// One judgement a Brisbane day, whatever the number of workers: several engines at once on one
+// One judgement a sending day, whatever the number of workers: several engines at once on one
 // database move the day by exactly one, and the log holds one row.
 func TestWarmJudgementIsMadeOnceADayWithManyWorkers(t *testing.T) {
 	rig := newWarmupRig(t)
 	rig.setUp("mail.example.com", warmingFromMessageHistory(5))
-	rig.sends("mail.example.com", 700, 0, brisbane(2026, 12, 11, 12, 0))
-	now := brisbane(2026, 12, 12, 0, 20)
+	rig.sends("mail.example.com", 700, 0, utc(2026, 12, 11, 12, 0))
+	now := utc(2026, 12, 12, 0, 20)
 
 	const workers = 8
 	var wg sync.WaitGroup
@@ -381,15 +403,15 @@ func TestWarmJudgementIsMadeOnceADayWithManyWorkers(t *testing.T) {
 	assert.Equal(t, 6, *rig.record("mail.example.com").WarmupDay)
 
 	// The next day is judged once more, on its own yesterday.
-	rig.sends("mail.example.com", 800, 0, brisbane(2026, 12, 12, 12, 0))
-	rig.run(brisbane(2026, 12, 13, 0, 20))
+	rig.sends("mail.example.com", 800, 0, utc(2026, 12, 12, 12, 0))
+	rig.run(utc(2026, 12, 13, 0, 20))
 	assert.Equal(t, 7, *rig.record("mail.example.com").WarmupDay)
 }
 
 // The judgement reads deferrals and blocks from the domain's declared source only.
 func TestWarmFeedbackSourceIsTheDeclaredOne(t *testing.T) {
-	yesterday := brisbane(2026, 12, 11, 12, 0)
-	now := brisbane(2026, 12, 12, 0, 20)
+	yesterday := utc(2026, 12, 11, 12, 0)
+	now := utc(2026, 12, 12, 0, 20)
 	name := "mail.example.com"
 	from := "news@" + name
 
@@ -508,8 +530,8 @@ func TestWarmFeedbackSourceIsTheDeclaredOne(t *testing.T) {
 // The day is a domain's own messages: a message with no From address is no domain's, and never
 // anyone's clean mail.
 func TestWarmMessagesWithNoFromAreNoOnesCleanMail(t *testing.T) {
-	yesterday := brisbane(2026, 12, 11, 12, 0)
-	now := brisbane(2026, 12, 12, 0, 20)
+	yesterday := utc(2026, 12, 11, 12, 0)
+	now := utc(2026, 12, 12, 0, 20)
 	name := "mail.example.com"
 
 	t.Run("they do not lift a domain over the minimum volume", func(t *testing.T) {
@@ -559,17 +581,17 @@ func TestWarmBounceBelongsToTheDayTheMessageWasSent(t *testing.T) {
 	rig := newWarmupRig(t)
 	name := "mail.example.com"
 	rig.setUp(name, warmingFromMessageHistory(5))
-	yesterday := brisbane(2026, 12, 11, 23, 0)
+	yesterday := utc(2026, 12, 11, 23, 0)
 	for i := 0; i < 100; i++ {
 		m := message{from: "news@" + name, sentAt: yesterday.Add(time.Duration(i) * time.Second)}
 		if i < 10 {
-			late := brisbane(2026, 12, 12, 3, 0) // arrives after midnight
+			late := utc(2026, 12, 12, 3, 0) // arrives after midnight
 			m.bouncedAt = &late
 		}
 		rig.insert(m)
 	}
 
-	rig.run(brisbane(2026, 12, 12, 9, 0))
+	rig.run(utc(2026, 12, 12, 9, 0))
 
 	assert.Equal(t, 6, *rig.record(name).WarmupDay, "10% bounced is a bad day, and it is yesterday's")
 	assert.Equal(t, 916, rig.record(name).EffectiveDailyCap(), "the cut, not a step back")
@@ -579,8 +601,8 @@ func TestWarmBounceBelongsToTheDayTheMessageWasSent(t *testing.T) {
 // grows; the day's messages are counted by the domain of their From address against the limit
 // in force that day.
 func TestWarmUseRuleThroughTheEngine(t *testing.T) {
-	yesterday := brisbane(2026, 12, 11, 12, 0)
-	now := brisbane(2026, 12, 12, 0, 20)
+	yesterday := utc(2026, 12, 11, 12, 0)
+	now := utc(2026, 12, 12, 0, 20)
 	name := "mail.example.com"
 
 	t.Run("245 of 500 sent clean holds, 250 grows", func(t *testing.T) {
@@ -638,9 +660,9 @@ func TestWarmExactLimitSurvivesARestart(t *testing.T) {
 	name := "mail.example.com"
 	rig := newWarmupRig(t)
 	rig.setUp(name, warmingFromMessageHistory(1))
-	rig.sends(name, 400, 0, brisbane(2026, 12, 11, 12, 0))
+	rig.sends(name, 400, 0, utc(2026, 12, 11, 12, 0))
 
-	rig.run(brisbane(2026, 12, 12, 0, 20))
+	rig.run(utc(2026, 12, 12, 0, 20))
 
 	record := rig.record(name)
 	require.Equal(t, 2, *record.WarmupDay)
@@ -650,9 +672,9 @@ func TestWarmExactLimitSurvivesARestart(t *testing.T) {
 
 	// Day 3 grows from the exact limit of day 2; a new engine (a restart) reads it from the
 	// record and does not grow from the rounded number.
-	rig.sends(name, 400, 0, brisbane(2026, 12, 12, 12, 0))
+	rig.sends(name, 400, 0, utc(2026, 12, 12, 12, 0))
 	restarted := service.NewSenderWarmupEngine(rig.domains.workspaceRepo, rig.domains, rig.repo, rig.log)
-	require.NoError(t, restarted.RunWorkspace(context.Background(), senderDomainPGWorkspace, brisbane(2026, 12, 13, 0, 20)))
+	require.NoError(t, restarted.RunWorkspace(context.Background(), senderDomainPGWorkspace, utc(2026, 12, 13, 0, 20)))
 
 	record = rig.record(name)
 	require.Equal(t, 3, *record.WarmupDay)

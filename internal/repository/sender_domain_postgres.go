@@ -136,6 +136,7 @@ func (r *SenderDomainRepository) Get(ctx context.Context, workspaceID, domainNam
 // sqlTx is what Patch needs of a transaction.
 type sqlTx interface {
 	QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...interface{}) (*sql.Rows, error)
 	ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error)
 }
 

@@ -139,6 +139,36 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "hard_bounce_red_pct must be greater than hard_bounce_amber_pct")
 	})
 
+	t.Run("the sending day's reset is HH:MM in UTC: a good one reaches the service, a bad one is a 400", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
+			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
+				assert.Equal(t, "06:30", rules.SendingDayResetUTC)
+				return rules, nil
+			})
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"sending_day_reset_utc": "06:30"}}`))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"sending_day_reset_utc":"06:30"`)
+
+		for _, bad := range []string{"24:00", "6:30", "midnight", "06:30:00"} {
+			rec := httptest.NewRecorder()
+			handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"sending_day_reset_utc": "`+bad+`"}}`))
+			assert.Equal(t, http.StatusBadRequest, rec.Code, bad)
+			assert.Contains(t, rec.Body.String(), "sending_day_reset_utc", bad)
+		}
+
+		// Left out, it is the default: 00:00.
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
+			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
+				assert.Equal(t, "00:00", rules.SendingDayResetUTC)
+				return rules, nil
+			})
+		rec = httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {}}`))
+		assert.Equal(t, http.StatusOK, rec.Code)
+	})
+
 	t.Run("hands the service the whole document, defaults filled in for what was left out", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(

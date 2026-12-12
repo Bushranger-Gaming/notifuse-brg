@@ -18,7 +18,7 @@ type fakeWarmupHistory struct {
 	entries []domain.SenderDomainLogEntry
 }
 
-func (f *fakeWarmupHistory) History(_ context.Context, _ string, _, _ time.Time) (map[string]map[string]domain.SenderDayCounts, []domain.SenderDomainLogEntry, error) {
+func (f *fakeWarmupHistory) History(_ context.Context, _ string, _ []time.Time, _ time.Time) (map[string]map[string]domain.SenderDayCounts, []domain.SenderDomainLogEntry, error) {
 	return f.days, f.entries, nil
 }
 
@@ -125,15 +125,60 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		view := list(t, f)[0]
 
 		assert.Equal(t, domain.SenderLimitHeld, view.BindingLimit)
-		assert.Equal(t, "Not sending: held by the bounce stop (until Brisbane midnight) (5.3% of today's emails bounced)", view.BindingLimitText)
+		assert.Equal(t, "Not sending: held by the bounce stop (until the sending day turns) (5.3% of today's emails bounced)", view.BindingLimitText)
 		assert.Equal(t, 781, view.TodaysCap, "the stop does not change the day's limit")
 	})
 
+	t.Run("state_resumes_at: the next reset for the stop of the day, null for every other hold", func(t *testing.T) {
+		stoppedAt := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+		held := func(state string, stopAt, since *time.Time) *domain.SenderDomain {
+			reason := "5.3% of today's emails bounced"
+			record := warmingRecordOfDay("mail.example.com", 3)
+			record.State, record.StateReason, record.StateSince, record.BounceStopAt = state, &reason, since, stopAt
+			return record
+		}
+		resumes := func(t *testing.T, record *domain.SenderDomain, mutate func(*senderDomainFixture)) *time.Time {
+			t.Helper()
+			f := newSenderDomainFixture(t)
+			f.workspace = senderDomainWorkspace()
+			f.records = map[string]*domain.SenderDomain{"mail.example.com": record}
+			if mutate != nil {
+				mutate(f)
+			}
+			return list(t, f)[0].StateResumesAt
+		}
+
+		got := resumes(t, held(domain.SenderDomainStateHeldGate, &stoppedAt, &stoppedAt), nil)
+		require.NotNil(t, got)
+		assert.Equal(t, time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC), *got, "the next 00:00Z")
+
+		assert.Nil(t, resumes(t, held(domain.SenderDomainStateHeldManual, nil, &stoppedAt), nil))
+		assert.Nil(t, resumes(t, held(domain.SenderDomainStateHeldBlocklist, nil, &stoppedAt), nil))
+		assert.Nil(t, resumes(t, held(domain.SenderDomainStateActive, nil, nil), nil))
+		keyHold := time.Date(2026, 12, 11, 8, 30, 0, 0, time.UTC)
+		assert.Nil(t, resumes(t, held(domain.SenderDomainStateHeldGate, nil, &keyHold), nil), "a held_gate an API key wrote has no stop behind it")
+		assert.Nil(t, resumes(t, held(domain.SenderDomainStateHeldGate, &stoppedAt, &keyHold), nil), "an old stop's timestamp is not this hold's")
+
+		// The reset has passed (a stop of yesterday) and the judging has failed so far: null,
+		// never a time in the past.
+		yesterday := time.Date(2026, 12, 10, 20, 0, 0, 0, time.UTC)
+		assert.Nil(t, resumes(t, held(domain.SenderDomainStateHeldGate, &yesterday, &yesterday), nil))
+
+		// A reset of 06:30: the stop of 08:00 on the 11th belongs to the day that began at 06:30.
+		rules := domain.DefaultSendingRules()
+		rules.SendingDayResetUTC = "06:30"
+		got = resumes(t, held(domain.SenderDomainStateHeldGate, &stoppedAt, &stoppedAt), func(f *senderDomainFixture) {
+			f.workspace.Settings.SendingRules = &rules
+		})
+		require.NotNil(t, got)
+		assert.Equal(t, time.Date(2026, 12, 12, 6, 30, 0, 0, time.UTC), *got)
+	})
+
 	t.Run("the last 14 days: what was sent, the share that bounced, and what happened", func(t *testing.T) {
-		f := newSenderDomainFixture(t) // now is 11 Dec 2026, 09:00 UTC: 19:00 on 11 Dec in Brisbane
+		f := newSenderDomainFixture(t) // now is 11 Dec 2026, 09:00 UTC
 		f.workspace = senderDomainWorkspace()
 		f.records = map[string]*domain.SenderDomain{"mail.example.com": warmingRecordOfDay("mail.example.com", 6)}
-		brisbane := func(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, domain.BrisbaneLocation) }
+		at := func(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC) }
 		f.service.SetWarmupRepo(&fakeWarmupHistory{
 			days: map[string]map[string]domain.SenderDayCounts{"mail.example.com": {
 				"2026-12-11": {Sent: 1000, Bounced: 53},
@@ -141,10 +186,10 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 				"2026-12-09": {Sent: 400},
 			}},
 			entries: []domain.SenderDomainLogEntry{
-				{Domain: "mail.example.com", Day: brisbane(9), Kind: domain.SenderLogKindResume, Outcome: "active", Detail: "sending again (new day)"},
-				{Domain: "mail.example.com", Day: brisbane(10), Kind: domain.SenderLogKindJudgement, Outcome: domain.SenderWarmupOutcomeGrew, DayAfter: 5},
-				{Domain: "mail.example.com", Day: brisbane(11), Kind: domain.SenderLogKindJudgement, Outcome: domain.SenderWarmupOutcomeSteppedBack, DayAfter: 4},
-				{Domain: "mail.example.com", Day: brisbane(11), Kind: domain.SenderLogKindStop, Outcome: "stopped", Detail: "5.3% of today's emails bounced"},
+				{Domain: "mail.example.com", Day: at(9), Kind: domain.SenderLogKindResume, Outcome: "active", Detail: "sending again (new day)"},
+				{Domain: "mail.example.com", Day: at(10), Kind: domain.SenderLogKindJudgement, Outcome: domain.SenderWarmupOutcomeGrew, DayAfter: 5},
+				{Domain: "mail.example.com", Day: at(11), Kind: domain.SenderLogKindJudgement, Outcome: domain.SenderWarmupOutcomeSteppedBack, DayAfter: 4},
+				{Domain: "mail.example.com", Day: at(11), Kind: domain.SenderLogKindStop, Outcome: "stopped", Detail: "5.3% of today's emails bounced"},
 			},
 		})
 

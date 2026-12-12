@@ -208,8 +208,8 @@ type App struct {
 	integrationSlowdownService *service.IntegrationSlowdownService
 	// senderDomainService reads and writes the workspace's sender domain records
 	senderDomainService *service.SenderDomainService
-	// senderWarmupEngine judges the warming domains once a Brisbane day, stops a domain whose
-	// hard bounces of the day reach its threshold and sets it sending again at midnight
+	// senderWarmupEngine judges the warming domains once a sending day, stops a domain whose
+	// hard bounces of the day reach its threshold and sets it sending again when the day turns
 	senderWarmupEngine *service.SenderWarmupEngine
 
 	// Cache
@@ -1964,7 +1964,7 @@ func (a *App) Start() error {
 
 	// Start the sender warm-up engine with the task scheduler: it looks at every workspace every
 	// five minutes, so a domain whose bounces reach its threshold stops within minutes, and one
-	// stopped yesterday is sending again just after Brisbane midnight.
+	// stopped yesterday is sending again just after the sending day turns.
 	if a.config.TaskScheduler.Enabled && a.senderWarmupEngine != nil {
 		a.senderWarmupEngine.Start(a.GetShutdownContext())
 	}

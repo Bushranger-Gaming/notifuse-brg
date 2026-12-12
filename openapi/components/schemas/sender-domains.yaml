@@ -203,7 +203,7 @@ SenderDomainView:
           description: "The growth, in percent, the next day's step of the scale adds. Answered while the warm-up is on."
         hard_bounce_rate_today:
           type: number
-          description: "The share, in percent, of the messages sent on the current day that hard bounced. Absent on a day with no sends."
+          description: "The share, in percent, of the messages sent on the current sending day that hard bounced. Absent on a day with no sends."
         binding_limit:
           type: string
           enum: [held, cap_zero, domain_cap, warmup_cap, integration_throttle, provider_rate, none]
@@ -212,6 +212,12 @@ SenderDomainView:
           type: string
           description: "The same in plain words."
           example: "About 480 a day today, held by the domain's limit"
+        state_resumes_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: "When a domain held by the 5% stop sends again: the next reset of the sending day (`sending_day_reset_utc` of the workspace's sending rules), RFC 3339 in UTC. Null for every other hold, for a `held_gate` an API key wrote by other means, and for a stop whose day has ended while its judging has not succeeded yet (never a time in the past)."
+          example: "2026-12-13T00:00:00Z"
         history:
           type: array
           description: "The last 14 days, newest first."

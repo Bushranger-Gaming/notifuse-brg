@@ -112,7 +112,7 @@ type SenderDomain struct {
 	WarmupGatesEnabled *bool `json:"warmup_gates_enabled,omitempty"`
 	// WarmupHold says the controller asked for the cap to be held where it is.
 	WarmupHold *bool `json:"warmup_hold,omitempty"`
-	// WarmupStartDate is the Brisbane day the ramp started.
+	// WarmupStartDate is the sending day the ramp started.
 	WarmupStartDate *time.Time `json:"warmup_start_date,omitempty"`
 	// LastReason is why the last warm-up decision was what it was.
 	LastReason *string `json:"last_reason,omitempty"`
@@ -156,7 +156,7 @@ type SenderDomain struct {
 	// FeedbackSource is where the day's deferrals and block codes are read from: one of
 	// SenderFeedbackSources. Nil means none is declared, and a day cannot be judged.
 	FeedbackSource *string `json:"feedback_source,omitempty"`
-	// BounceStopEnabled, BounceStopThresholdPct: the domain stops for the rest of the Brisbane
+	// BounceStopEnabled, BounceStopThresholdPct: the domain stops for the rest of the sending
 	// day (state held_gate) when its hard bounces of the day reach the threshold with at least
 	// SenderWarmupMinSent messages sent. BounceStopTodayRate is the last rate the engine read
 	// for today; BounceStopAt is when the domain last stopped.
@@ -250,13 +250,18 @@ type SenderDomainView struct {
 	// answered while the warm-up is on.
 	NextGrowthPct *float64 `json:"next_growth_pct,omitempty"`
 	// HardBounceRateToday is the share, in percent, of the messages sent on the current
-	// Brisbane day that hard bounced; absent on a day with no sends.
+	// sending day that hard bounced; absent on a day with no sends.
 	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
 	// BindingLimit is the one limit that holds the domain's pace, as a code (SenderLimit*),
 	// and BindingLimitText the same in plain words.
 	BindingLimit     string `json:"binding_limit"`
 	BindingLimitText string `json:"binding_limit_text"`
-	// History is the last 14 Brisbane days, newest first: what the domain sent, the share
+	// StateResumesAt is when a domain the 5% stop holds sends again: the next sending-day
+	// reset, in UTC (RFC 3339). Null for every other hold, for a held_gate an API key wrote
+	// by other means, and for a stop whose day has ended while its judging has not
+	// succeeded yet — the moment has passed and would be a lie.
+	StateResumesAt *time.Time `json:"state_resumes_at"`
+	// History is the last 14 sending days, newest first: what the domain sent, the share
 	// that hard bounced, the limit that was in force that day, and what happened to it.
 	History []SenderHistoryDay `json:"history"`
 }

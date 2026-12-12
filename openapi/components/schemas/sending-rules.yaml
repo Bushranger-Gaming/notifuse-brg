@@ -153,6 +153,31 @@ SendingRules:
       $ref: '#/AutoSlowdownRule'
     default_integration_throttle:
       $ref: '#/DefaultIntegrationThrottle'
+    sending_day_reset_utc:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+      default: "00:00"
+      example: "06:30"
+      description: |
+        The moment the sending day turns, "HH:MM" in UTC. It is UTC, never the workspace's time zone. The 5% stop, the bounce count behind it,
+        a warming sender domain's day number, its daily judgement, the half-used rule, the 14 days of history and the "today" of
+        `senderDomains.list` all run on this one day, from one reset to the next; a stopped domain sends again at the reset, after the
+        day that ended has been judged and the new limit set. The daily cap itself stays a sliding 24 hours.
+        A change counts from the next reset of the one in force: the running day ends where it always would, so no day is judged twice,
+        none is skipped, and a running stop is not released early. A second change is refused until the first has taken over.
+    sending_day_reset_change:
+      type: object
+      readOnly: true
+      description: "The server's record of a change of the reset that is still taking over; whatever a client sends here is replaced on save. Absent once the change has settled."
+      properties:
+        previous_utc:
+          type: string
+          example: "00:00"
+          description: "The reset before the change."
+        effective_from:
+          type: string
+          format: date-time
+          description: "When the new reset takes over: the next reset of the previous one."
 
 GetSendingRulesResponse:
   type: object

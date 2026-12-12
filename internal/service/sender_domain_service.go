@@ -214,20 +214,23 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 	return views, nil
 }
 
-// senderHistoryDays is how many Brisbane days the page's small history holds.
+// senderHistoryDays is how many sending days the page's small history holds.
 const senderHistoryDays = 14
 
 // describe fills what the page reads beyond the stored record: today's limit and tomorrow's two
-// ways, the growth the next day's step adds, today's hard-bounce rate, the limit that holds the
-// pace and the last 14 days with the limit of each. A history that cannot be read leaves the days
-// empty, as the counts are: the pace and the state are still true.
+// ways, the growth the next day's step adds, today's hard-bounce rate, when a stopped domain
+// sends again, the limit that holds the pace and the last 14 days with the limit of each. All
+// of it reads the one sending day the workspace's rules name (sending_day_reset_utc). A
+// history that cannot be read leaves the days empty, as the counts are: the pace and the
+// state are still true.
 func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, workspace *domain.Workspace, views []domain.SenderDomainView, now time.Time) {
-	today := domain.BrisbaneDay(now)
+	schedule := workspace.Settings.EffectiveSendingRules().SendingDay()
+	today := schedule.DayStart(now)
+	starts := schedule.DayStarts(now, senderHistoryDays)
 	var days map[string]map[string]domain.SenderDayCounts
 	var entries []domain.SenderDomainLogEntry
 	if s.warmupRepo != nil {
-		from := today.AddDate(0, 0, -(senderHistoryDays - 1))
-		read, log, err := s.warmupRepo.History(ctx, workspaceID, from, today.AddDate(0, 0, 1))
+		read, log, err := s.warmupRepo.History(ctx, workspaceID, starts, schedule.NextDayStart(now))
 		if err != nil {
 			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).
 				Warn("Failed to read the sender domains' history: the page shows none")
@@ -262,25 +265,35 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used)
 
 		counts := days[view.Domain]
-		if one := counts[domain.BrisbaneDayString(today)]; one.Sent > 0 {
+		if one := counts[domain.DayKey(today)]; one.Sent > 0 {
 			rate := math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
 			view.HardBounceRateToday = &rate
 		}
-		view.History = senderHistory(today, &view.SenderDomain, counts, logsByDomain[view.Domain])
+		view.History = senderHistory(starts, &view.SenderDomain, counts, logsByDomain[view.Domain])
+		// When a stopped domain sends again: the next reset, for the stop the current day made
+		// (state_since is the stop's own moment, so a held_gate an API key wrote by other means
+		// has none). Null for a stop whose day has ended while its judging has not succeeded
+		// yet — the moment is in the past and would be a lie — and for every other hold.
+		if view.State == domain.SenderDomainStateHeldGate && view.BounceStopAt != nil &&
+			view.StateSince != nil && view.StateSince.Equal(*view.BounceStopAt) &&
+			!view.BounceStopAt.Before(today) {
+			resumes := schedule.NextDayStart(now)
+			view.StateResumesAt = &resumes
+		}
 	}
 }
 
-// senderHistory is the last 14 Brisbane days of one domain, newest first. What happened on a day
-// is what the log says of it: its stop, its resume at midnight, and the judgement made on the
+// senderHistory is the last 14 sending days of one domain, newest first. What happened on a day
+// is what the log says of it: its stop, its resume when the day turned, and the judgement made on the
 // morning after, which is the day's verdict. The limit of a day is the one the judgement of that
 // day's reset left in force (the log's cap_after); a day no judgement covers — before the
 // warm-up began, or a day the log lost — carries the limit that stood last, and a day before
 // the oldest judgement the history can read shows none.
-func senderHistory(today time.Time, record *domain.SenderDomain, counts map[string]domain.SenderDayCounts, entries []domain.SenderDomainLogEntry) []domain.SenderHistoryDay {
+func senderHistory(starts []time.Time, record *domain.SenderDomain, counts map[string]domain.SenderDayCounts, entries []domain.SenderDomainLogEntry) []domain.SenderHistoryDay {
 	type key struct{ day, kind string }
 	byKey := make(map[key]domain.SenderDomainLogEntry, len(entries))
 	for _, entry := range entries {
-		byKey[key{domain.BrisbaneDayString(entry.Day), entry.Kind}] = entry
+		byKey[key{domain.DayKey(entry.Day), entry.Kind}] = entry
 	}
 	// Walk oldest first, so each day's limit is known before the row that carries it is
 	// written; the rows are collected newest first below.
@@ -290,9 +303,8 @@ func senderHistory(today time.Time, record *domain.SenderDomain, counts map[stri
 		limit = record.DailyCap
 	}
 	rows := make([]domain.SenderHistoryDay, 0, senderHistoryDays)
-	for i := senderHistoryDays - 1; i >= 0; i-- {
-		day := today.AddDate(0, 0, -i)
-		name := domain.BrisbaneDayString(day)
+	for i := range starts {
+		name := domain.DayKey(starts[i])
 		one := counts[name]
 		row := domain.SenderHistoryDay{Date: name, Sent: one.Sent}
 		if entry, ok := byKey[key{name, domain.SenderLogKindJudgement}]; ok {
@@ -312,7 +324,11 @@ func senderHistory(today time.Time, record *domain.SenderDomain, counts map[stri
 		if entry, ok := byKey[key{name, domain.SenderLogKindStop}]; ok {
 			happened = append(happened, "stopped for the day: "+entry.Detail)
 		}
-		if entry, ok := byKey[key{domain.BrisbaneDayString(day.AddDate(0, 0, 1)), domain.SenderLogKindJudgement}]; ok {
+		nextDay := ""
+		if i+1 < len(starts) {
+			nextDay = domain.DayKey(starts[i+1])
+		}
+		if entry, ok := byKey[key{nextDay, domain.SenderLogKindJudgement}]; ok {
 			switch entry.Outcome {
 			case domain.SenderWarmupOutcomeGrew:
 				happened = append(happened, fmt.Sprintf("grew to day %d", entry.DayAfter))

@@ -33,7 +33,8 @@ const defaultSendingRulesJSON = `{
 			"group_limits": {"gmail": 15, "microsoft": 20, "yahoo": 10, "apple": 20, "other": 50}
 		}
 	},
-	"send_time_eligibility": {"enabled": false}
+	"send_time_eligibility": {"enabled": false},
+	"sending_day_reset_utc": "00:00"
 }`
 
 func TestDefaultSendingRules_AreTheAgreedNumbers(t *testing.T) {
