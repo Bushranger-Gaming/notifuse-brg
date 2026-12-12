@@ -574,6 +574,11 @@ async function main() {
       await page.waitForSelector('[data-testid=file-chosen]')
       await page.getByTestId('mode-warm').click()
       await page.getByTestId('start-import').click()
+      // A flow that may start (the segment one) asks for a confirmation first.
+      const confirmDialog = page.locator('.ant-modal-confirm')
+      if (await confirmDialog.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+        await confirmDialog.getByRole('button', { name: 'Start import' }).click()
+      }
       await page.waitForSelector('.ant-drawer-open', { timeout: 20000 })
       await page.waitForSelector('text=Upload Complete', { timeout: 60000 })
       await shot(page, '50-warm-import-drawer-done', width)
