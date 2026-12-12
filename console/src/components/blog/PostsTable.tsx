@@ -23,6 +23,7 @@ import { faExternalLinkAlt } from '@fortawesome/free-solid-svg-icons'
 import { PlusOutlined } from '@ant-design/icons'
 import { useWorkspacePermissions, useAuth } from '../../contexts/AuthContext'
 import dayjs from '../../lib/dayjs'
+import { calendarDaysUntil, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { PostDrawer } from './PostDrawer'
 import { DeletePostModal } from './DeletePostModal'
 import { PostStatusTag } from './PostStatusTag'
@@ -258,7 +259,7 @@ export function PostsTable() {
       render: (publishedAt: string | null) => {
         if (!publishedAt) return <span className="text-gray-400">—</span>
 
-        const timezone = workspace?.settings?.timezone || 'UTC'
+        const timezone = resolveWorkspaceTimezone(workspace?.settings?.timezone)
         const dateInTz = dayjs(publishedAt).tz(timezone)
         const formattedDate = dateInTz.format('MMM D, YYYY HH:mm')
         const now = dayjs()
@@ -266,7 +267,10 @@ export function PostsTable() {
         const isFuture = publishDate.isAfter(now)
 
         if (isFuture) {
-          const daysUntil = publishDate.diff(now, 'day')
+          // Calendar days on the workspace's clock, not a truncated 24-hour duration: a
+          // post at 00:30 tomorrow is "scheduled in 1 day" even one hour after midnight,
+          // where the truncated duration would still have said "today".
+          const daysUntil = calendarDaysUntil(publishedAt, timezone)
           const displayText = daysUntil === 0
             ? t`Scheduled today`
             : t`Scheduled in ${daysUntil} ${daysUntil === 1 ? 'day' : 'days'}`
@@ -290,7 +294,8 @@ export function PostsTable() {
       title: t`Updated`,
       dataIndex: 'updated_at',
       key: 'updated_at',
-      render: (date: string) => dayjs(date).format('MMM D, YYYY')
+      render: (date: string) =>
+        dayjs(date).tz(resolveWorkspaceTimezone(workspace?.settings?.timezone)).format('MMM D, YYYY')
     },
     {
       title: t`Actions`,

@@ -43,6 +43,19 @@ vi.mock('@lingui/react/macro', () => ({
 // any call. The real macro turns msg`…` into a message descriptor, naming each placeholder after
 // the label in `${{ name: value }}`; reproduce enough of one that i18n._() renders it.
 vi.mock('@lingui/core/macro', () => ({
+  // The core `t`, the non-React twin of the useLingui one mocked above: same tagged
+  // reconstruction, same i18n._ lookup. Used by plain functions with no hook of their own
+  // (utils/formatters.tsx, PublishModal's publicationPayload).
+  t: (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const messageId = strings.reduce((result, str, idx) => {
+      return result + str + (values[idx] !== undefined ? `{${idx}}` : '')
+    }, '')
+    const valuesObj = values.reduce<Record<string, unknown>>((acc, val, idx) => {
+      acc[idx] = val
+      return acc
+    }, {})
+    return i18n._(messageId, valuesObj)
+  },
   msg: (strings: TemplateStringsArray, ...placeholders: unknown[]) => {
     const names = placeholders.map((placeholder, idx) =>
       placeholder && typeof placeholder === 'object'

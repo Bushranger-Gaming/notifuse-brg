@@ -18199,3 +18199,33 @@ msgstr "L'URL du point d'accès de ce webhook appartient à Zapier et ne peut do
 #: src/components/file_manager/fileManager.tsx:784
 msgid "Zip"
 msgstr "Zip"
+
+#. placeholder {0}: values.timezone
+#: src/components/broadcasts/SendOrScheduleModal.tsx:143
+msgid "\"{scheduledTime}\" on {scheduledDate} does not exist in {0}: the clocks change then. Pick another time."
+msgstr "« {scheduledTime} » le {scheduledDate} n’existe pas en {0} : le changement d’heure tombe à ce moment-là. Choisissez une autre heure."
+
+#: src/components/blog/PublishModal.tsx:45
+msgid "\"{time}\" on {date} does not exist in {timezone}: the clocks change then. Pick another time."
+msgstr "« {time} » le {date} n’existe pas en {timezone} : le changement d’heure tombe à ce moment-là. Choisissez une autre heure."
+
+#. placeholder {0}: formatInTimezone(date, workspaceTimezone, 'LLLL')
+#. placeholder {0}: formatInTimezone(dateString, workspaceTimezone, 'lll')
+#: src/components/contacts/ContactDetailsDrawer.tsx:439
+#: src/components/contacts/ContactDetailsDrawer.tsx:1217
+msgid "{0} in {workspaceTimezone}"
+msgstr "{0} à {workspaceTimezone}"
+
+#. placeholder {0}: formatInTimezone(dateString, zone, 'lll')
+#: src/components/messages/MessageHistoryTable.tsx:156
+msgid "{0} in {zone}"
+msgstr "{0} à {zone}"
+
+#: src/utils/formatters.tsx:47
+msgid "{formatted} in {timezone}"
+msgstr "{formatted} à {timezone}"
+
+#: src/components/blog/PublishModal.tsx:180
+#: src/components/broadcasts/SendOrScheduleModal.tsx:247
+msgid "Time ({scheduleTimezone})"
+msgstr "Heure ({scheduleTimezone})"

@@ -5,6 +5,7 @@ import { useLingui } from '@lingui/react/macro'
 import { Workspace } from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { LANGUAGE_OPTIONS } from '../../lib/languages'
 import { LogoInput } from './LogoInput'
 import { SettingsSaveBar } from './SettingsSaveBar'
@@ -50,7 +51,9 @@ function toFormValues(workspace: Workspace | null): GeneralSettingsFormValues {
     name: workspace?.name || '',
     website_url: workspace?.settings.website_url || '',
     logo_url: workspace?.settings.logo_url || '',
-    timezone: workspace?.settings.timezone || 'UTC',
+    // The picker's default reads the workspace's zone, falling back to the browser's —
+    // never pinned to UTC for a workspace that has not chosen one yet
+    timezone: resolveWorkspaceTimezone(workspace?.settings.timezone),
     opens_tracking_enabled: tracking.opens_enabled,
     clicks_tracking_enabled: tracking.clicks_enabled,
     unknown_consent: tracking.unknown_consent,
@@ -198,7 +201,7 @@ export function GeneralSettings({ workspace, onWorkspaceUpdate, isOwner }: Gener
           </Descriptions.Item>
 
           <Descriptions.Item label={t`Timezone`}>
-            {workspace?.settings.timezone || 'UTC'}
+            {resolveWorkspaceTimezone(workspace?.settings.timezone)}
           </Descriptions.Item>
 
           <Descriptions.Item label={t`Email opens tracking`}>

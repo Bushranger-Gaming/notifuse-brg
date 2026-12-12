@@ -18199,3 +18199,33 @@ msgstr "このWebhookのエンドポイントURLはZapierが所有している�
 #: src/components/file_manager/fileManager.tsx:784
 msgid "Zip"
 msgstr "郵便番号"
+
+#. placeholder {0}: values.timezone
+#: src/components/broadcasts/SendOrScheduleModal.tsx:143
+msgid "\"{scheduledTime}\" on {scheduledDate} does not exist in {0}: the clocks change then. Pick another time."
+msgstr "{0} の {scheduledDate} 「{scheduledTime}」は存在しません: この時刻に時刻変更があります。別の時刻を選んでください。"
+
+#: src/components/blog/PublishModal.tsx:45
+msgid "\"{time}\" on {date} does not exist in {timezone}: the clocks change then. Pick another time."
+msgstr "{timezone} の {date} 「{time}」は存在しません: この時刻に時刻変更があります。別の時刻を選んでください。"
+
+#. placeholder {0}: formatInTimezone(date, workspaceTimezone, 'LLLL')
+#. placeholder {0}: formatInTimezone(dateString, workspaceTimezone, 'lll')
+#: src/components/contacts/ContactDetailsDrawer.tsx:439
+#: src/components/contacts/ContactDetailsDrawer.tsx:1217
+msgid "{0} in {workspaceTimezone}"
+msgstr "{workspaceTimezone} の {0}"
+
+#. placeholder {0}: formatInTimezone(dateString, zone, 'lll')
+#: src/components/messages/MessageHistoryTable.tsx:156
+msgid "{0} in {zone}"
+msgstr "{zone} の {0}"
+
+#: src/utils/formatters.tsx:47
+msgid "{formatted} in {timezone}"
+msgstr "{timezone} の {formatted}"
+
+#: src/components/blog/PublishModal.tsx:180
+#: src/components/broadcasts/SendOrScheduleModal.tsx:247
+msgid "Time ({scheduleTimezone})"
+msgstr "時間 ({scheduleTimezone})"

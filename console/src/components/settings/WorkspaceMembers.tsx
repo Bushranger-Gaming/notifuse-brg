@@ -19,6 +19,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTrashCan } from '@fortawesome/free-regular-svg-icons'
 import { faRefresh, faUserCog } from '@fortawesome/free-solid-svg-icons'
 import { useLingui } from '@lingui/react/macro'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { formatDateInTimezone } from '../../lib/workspaceTimezone'
 import { WorkspaceMember, UserPermissions, StoredPermissions } from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
 import {
@@ -56,6 +58,8 @@ export function WorkspaceMembers({
   isOwner
 }: WorkspaceMembersProps) {
   const { t } = useLingui()
+  // Dates read on the workspace's clock, never the browser's
+  const timezone = useWorkspaceTimezone(workspaceId)
   const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviting, setInviting] = useState(false)
@@ -180,7 +184,7 @@ export function WorkspaceMembers({
       title: t`Since`,
       dataIndex: 'created_at',
       key: 'created_at',
-      render: (date: string) => new Date(date).toLocaleDateString()
+      render: (date: string) => formatDateInTimezone(date, timezone)
     },
     // Only add the action column if the user is an owner
     ...(isOwner

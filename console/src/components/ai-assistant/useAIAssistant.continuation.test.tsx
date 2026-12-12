@@ -567,6 +567,7 @@ describe('useAIAssistant handler failure modes', () => {
         // Never resolves: a cold workspace whose queries simply do not come back.
         query: () => new Promise<AnalyticsResponse>(() => {}),
         applyUiState: async () => {},
+        setTimezone: () => {},
         // Nothing staged: this turn runs one tool, and the overlay only ever holds
         // what a sibling tool of the same round already asked the page for.
         pendingUiState: () => ({}),

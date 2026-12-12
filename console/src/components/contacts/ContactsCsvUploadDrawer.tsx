@@ -21,6 +21,7 @@ import {
   DownloadOutlined
 } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import type { UploadProps } from 'antd'
 import Papa from 'papaparse'
 import type { ParseResult } from 'papaparse'
@@ -487,7 +488,7 @@ export function ContactsCsvUploadDrawer({
           if (savedProgress && !savedProgressExists) {
             Modal.confirm({
               title: t`Resume Previous Upload`,
-              content: t`A previous upload for "${file.name}" was found (${new Date(savedProgress.timestamp).toLocaleString()}). Would you like to resume from where you left off?`,
+              content: t`A previous upload for "${file.name}" was found (${formatInTimezone(savedProgress.timestamp, undefined, 'LLLL')}). Would you like to resume from where you left off?`,
               okText: t`Resume`,
               cancelText: t`Start New`,
               onOk: () => {
