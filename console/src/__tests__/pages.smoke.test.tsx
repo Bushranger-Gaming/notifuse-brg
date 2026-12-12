@@ -272,14 +272,6 @@ vi.mock('../services/api/invitation', () => ({
   }
 }))
 
-// Mock CSV upload provider
-vi.mock('../components/contacts/ContactsCsvUploadProvider', () => ({
-  useContactsCsvUpload: () => ({
-    openDrawer: vi.fn()
-  }),
-  ContactsCsvUploadProvider: ({ children }: { children: ReactNode }) => children
-}))
-
 // Mock router module for route references
 vi.mock('../router', () => ({
   workspaceContactsRoute: { id: '/console/workspace/$workspaceId/contacts', to: '/console/workspace/$workspaceId/contacts' },

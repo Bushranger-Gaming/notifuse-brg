@@ -11,7 +11,6 @@ import { contactsApi } from '../../services/api/contacts'
 import { testEmailValidationConnection } from '../../services/api/emailValidation'
 import type { EmailValidationJobRef, ExistingContactsMode } from '../../services/api/emailValidation'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
-import { useContactsCsvUpload } from '../contacts/ContactsCsvUploadProvider'
 import { mapRowToContact } from '../contacts/csvRows'
 import { useContactFields } from '../contacts/useContactFields'
 import { isArchiveFile } from './archiveFile'
@@ -29,6 +28,9 @@ import { flowsForImport, startsLiveFlows, type ImportFlows } from './flows'
 import { flowValuesMissing } from './fixedValues'
 import { leaveOut } from './leaveOut'
 import { rememberMatches, rememberedMatches } from './rememberedMatches'
+import { UncheckedImport } from './unchecked/UncheckedImport'
+import { uncheckedFile } from './unchecked/uncheckedFile'
+import { useUncheckedImport } from './unchecked/useUncheckedImport'
 import { useWorkspaceFlows } from './useWorkspaceFlows'
 import {
   addressesOf,
@@ -51,7 +53,7 @@ function useJobTarget(workspaceId: string) {
 /**
  * The start page of an import: the file, the list, the column matches and how the addresses are
  * checked, with the validator's state and Start beside them. A cold import is staged in a job that
- * the server checks in the background; a warm one runs as the console always ran an import.
+ * the server checks in the background; a warm one runs in this page itself, which then shows how far it is.
  */
 export function NewImportPage() {
   const { t } = useLingui()
@@ -63,11 +65,11 @@ export function NewImportPage() {
   // The hook, not the static Modal: the confirmation then wears the console's theme.
   const { modal: appModal } = App.useApp()
   const confirm = typeof appModal.confirm === 'function' ? appModal.confirm : Modal.confirm
-  const { workspaces } = useAuth()
+  const { workspaces, user } = useAuth()
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId)
   const timezone = useWorkspaceTimezone(workspaceId)
   const fields = useContactFields(workspace)
-  const { openDrawerWithFile } = useContactsCsvUpload()
+  const unchecked = useUncheckedImport(workspaceId, timezone, confirm)
   const openJob = useJobTarget(workspaceId)
 
   const { data: lists } = useImportLists(workspaceId)
@@ -289,15 +291,13 @@ export function NewImportPage() {
       rememberMatches(workspaceId, file.headers, mappings, autoMapColumns(file, fields))
     }
     if (mode === 'warm') {
-      // Today's import, from the same page: the drawer reads nothing again and starts at once.
-      openDrawerWithFile(workspaceId, lists ?? [], {
-        fileName: file.name,
-        headers: file.headers,
-        rows: people.rows,
-        mappings,
-        listIds,
-        isPaste: file.source === 'paste'
-      })
+      // It runs in this page: the people that are left, and nobody else, are what it ever sees.
+      setStarting(true)
+      try {
+        await unchecked.begin(uncheckedFile(file, people.rows, mappings, listIds))
+      } finally {
+        setStarting(false)
+      }
       return
     }
     setStarting(true)
@@ -514,6 +514,22 @@ export function NewImportPage() {
           other: 'Start import (# addresses)'
         })}`
       : t`Start import`
+
+  if (unchecked.run) {
+    return (
+      <UncheckedImport
+        workspaceId={workspaceId}
+        timezone={timezone}
+        run={unchecked.run}
+        listNames={unchecked.run.file.listIds.flatMap((id) => listNames.get(id) ?? [])}
+        startedBy={user?.email}
+        onPause={unchecked.pause}
+        onResume={unchecked.resume}
+        onCancel={unchecked.cancel}
+        onClose={unchecked.close}
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col gap-6" data-testid="new-import-page">
