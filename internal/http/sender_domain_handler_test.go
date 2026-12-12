@@ -107,12 +107,12 @@ func TestSenderDomainHandlerUpdate(t *testing.T) {
 
 	t.Run("writes what the service answers", func(t *testing.T) {
 		svc.EXPECT().Update(gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, error) {
+			DoAndReturn(func(_ context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 				require.Equal(t, "ws-1", req.WorkspaceID)
 				require.Equal(t, "mail.example.com", req.Domain)
 				require.NotNil(t, req.DailyCap)
 				assert.Equal(t, 1200, *req.DailyCap)
-				return &domain.SenderDomain{Domain: req.Domain, DailyCap: 1200}, nil
+				return &domain.SenderDomain{Domain: req.Domain, DailyCap: 1200}, domain.SenderDomainReleaseCounts{}, nil
 			})
 		mux := senderDomainMux(t, svc)
 
@@ -128,6 +128,31 @@ func TestSenderDomainHandlerUpdate(t *testing.T) {
 		assert.Equal(t, "mail.example.com", record["domain"])
 	})
 
+	t.Run("a release's numbers are answered under release, and a preview reaches the service", func(t *testing.T) {
+		svc.EXPECT().Update(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
+				assert.True(t, req.Preview, "the preview flag is part of the request the service judges")
+				return &domain.SenderDomain{Domain: req.Domain, State: domain.SenderDomainStateHeldManual},
+					domain.SenderDomainReleaseCounts{ReleasedWaiting: 7, CancelledSelfExcluded: 3, CancelledDisabled: 2, AlreadyGoingOut: 1}, nil
+			})
+		mux := senderDomainMux(t, svc)
+
+		rr := senderDomainPost(t, mux, map[string]interface{}{
+			"workspace_id": "ws-1",
+			"domain":       "mail.example.com",
+			"state":        "active",
+			"state_reason": "the provider fixed it",
+			"preview":      true,
+		})
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		release, ok := decodeBody(t, rr)["release"].(map[string]interface{})
+		require.True(t, ok, "the answer carries the release's numbers")
+		assert.EqualValues(t, 7, release["released_waiting"])
+		assert.EqualValues(t, 3, release["cancelled_self_excluded"])
+		assert.EqualValues(t, 2, release["cancelled_disabled"])
+		assert.EqualValues(t, 1, release["already_going_out"])
+	})
+
 	t.Run("a body the request's own fields refuse is a 400", func(t *testing.T) {
 		mux := senderDomainMux(t, svc)
 		rr := senderDomainPost(t, mux, map[string]interface{}{
@@ -141,7 +166,7 @@ func TestSenderDomainHandlerUpdate(t *testing.T) {
 
 	t.Run("a validation the stored record decides is a 400, not a 500", func(t *testing.T) {
 		svc.EXPECT().Update(gomock.Any(), gomock.Any()).
-			Return(nil, domain.NewValidationError("daily_cap must be at most the warm-up target 9095 while the domain is warming up"))
+			Return(nil, domain.SenderDomainReleaseCounts{}, domain.NewValidationError("daily_cap must be at most the warm-up target 9095 while the domain is warming up"))
 		mux := senderDomainMux(t, svc)
 
 		rr := senderDomainPost(t, mux, map[string]interface{}{
@@ -157,7 +182,7 @@ func TestSenderDomainHandlerUpdate(t *testing.T) {
 
 	t.Run("a permission refusal is a 403", func(t *testing.T) {
 		svc.EXPECT().Update(gomock.Any(), gomock.Any()).
-			Return(nil, domain.NewPermissionError(
+			Return(nil, domain.SenderDomainReleaseCounts{}, domain.NewPermissionError(
 				domain.PermissionResourceBroadcasts, domain.PermissionTypeWrite, "no"))
 		mux := senderDomainMux(t, svc)
 
@@ -187,12 +212,12 @@ func TestSenderDomainUpdateWritesAnAuditRow(t *testing.T) {
 	defer ctrl.Finish()
 	svc := mocks.NewMockSenderDomainService(ctrl)
 	svc.EXPECT().Update(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(ctx context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, error) {
+		DoAndReturn(func(ctx context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 			// The service names the target on the record the middleware put in the context.
 			audit := domain.AuditFromContext(ctx)
 			require.NotNil(t, audit)
 			audit.SetTarget(domain.AuditTargetSenderDomain, req.Domain, "")
-			return &domain.SenderDomain{Domain: req.Domain, DailyCap: 1200}, nil
+			return &domain.SenderDomain{Domain: req.Domain, DailyCap: 1200}, domain.SenderDomainReleaseCounts{}, nil
 		})
 
 	log := pkgmocks.NewMockLogger(ctrl)

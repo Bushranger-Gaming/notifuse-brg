@@ -207,10 +207,10 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
 
     const held = await screen.findByTestId('sender-state-news@bird.example')
     await vi.waitFor(() =>
-      expect(within(held).getByTestId('sender-domain-state')).toHaveTextContent('Held')
+      expect(within(held).getByTestId('sender-domain-state')).toHaveTextContent('held: manual')
     )
     const live = screen.getByTestId('sender-state-promo@live.example')
-    expect(within(live).getByTestId('sender-domain-state')).toHaveTextContent('Active')
+    expect(within(live).getByTestId('sender-domain-state')).toHaveTextContent('active')
   })
 
   it('dates the hold on the workspace clock, not the browser one', async () => {
@@ -220,11 +220,8 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
     await userEvent.hover(await within(held).findByTestId('sender-domain-state'))
 
     // 10:30 UTC on the 11th is half past midnight on the 12th in the workspace's zone.
-    const onTheWorkspaceClock = new Date('2026-12-12T12:00:00Z').toLocaleDateString(undefined, {
-      timeZone: 'UTC'
-    })
     expect(await screen.findByTestId('sender-domain-state-detail')).toHaveTextContent(
-      onTheWorkspaceClock
+      'Since 12 Dec 00:30'
     )
   })
 
@@ -241,9 +238,9 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
     const row = await screen.findByTestId('sender-state-news@bird.example')
     await user.click(await within(row).findByRole('button', { name: 'Hold this domain' }))
     const modal = await screen.findByRole('dialog')
-    expect(within(modal).getByText(/Transactional mail is not held/)).toBeInTheDocument()
+    expect(within(modal).getByText(/Transactional emails still go out/)).toBeInTheDocument()
     await user.type(within(modal).getByTestId('hold-reason'), 'Bird refusing logins, 11 Dec')
-    await user.click(within(modal).getByRole('button', { name: 'Hold' }))
+    await user.click(within(modal).getByRole('button', { name: 'Hold domain' }))
 
     await vi.waitFor(() =>
       expect(senderDomainService.update).toHaveBeenCalledWith({
@@ -263,7 +260,7 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
     await user.click(await within(row).findByRole('button', { name: 'Hold this domain' }))
     const modal = await screen.findByRole('dialog')
 
-    expect(within(modal).getByRole('button', { name: 'Hold' })).toBeDisabled()
+    expect(within(modal).getByRole('button', { name: 'Hold domain' })).toBeDisabled()
     expect(senderDomainService.update).not.toHaveBeenCalled()
   })
 
@@ -302,12 +299,12 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
 
     const gate = await screen.findByTestId('sender-state-news@bird.example')
     await vi.waitFor(() =>
-      expect(within(gate).getByText('Released by the warm-up gate')).toBeInTheDocument()
+      expect(within(gate).getByText('Released by the bounce gate, not by hand')).toBeInTheDocument()
     )
     expect(within(gate).queryByRole('button')).not.toBeInTheDocument()
 
     const listing = screen.getByTestId('sender-state-promo@live.example')
-    expect(within(listing).getByText('Released when the domain is delisted')).toBeInTheDocument()
+    expect(within(listing).getByText(/off the blocklist/)).toBeInTheDocument()
     expect(within(listing).queryByRole('button')).not.toBeInTheDocument()
   })
 
@@ -315,7 +312,7 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
     await renderStateful([sender('s-one', 'news@unrecorded.example')], [])
 
     const row = await screen.findByTestId('sender-state-news@unrecorded.example')
-    expect(within(row).getByText('Sends as it always did')).toBeInTheDocument()
+    expect(within(row).getByText('Sending normally')).toBeInTheDocument()
     expect(within(row).queryByRole('button')).not.toBeInTheDocument()
   })
 
@@ -334,7 +331,7 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
 
     const held = await screen.findByTestId('sender-state-news@bird.example')
     await vi.waitFor(() =>
-      expect(within(held).getByTestId('sender-domain-state')).toHaveTextContent('Held')
+      expect(within(held).getByTestId('sender-domain-state')).toHaveTextContent('held: manual')
     )
     expect(within(held).queryByRole('button')).not.toBeInTheDocument()
   })

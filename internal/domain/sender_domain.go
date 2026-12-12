@@ -149,6 +149,46 @@ type SenderDomain struct {
 	UpdatedBy string `json:"updated_by"`
 }
 
+// SenderDomainReleaseCounts is what a release of held mail answers: what may now go, and
+// what the release cancelled before any of it went. Numbers only, never an address — in
+// the response, the audit row and the logs alike. All are zero for a write that is
+// not a release (nothing was held, or the record the request makes still holds the mail,
+// as a release that lands in held_blocklist does).
+type SenderDomainReleaseCounts struct {
+	// ReleasedWaiting is how many of the domain's queued emails may now go: its waiting
+	// rows (pending or failed) the cancel_on_release rule does not block.
+	ReleasedWaiting int64 `json:"released_waiting"`
+	// Cancelled is how many queued emails the release cancelled in all. A player who is both
+	// self-excluded and disabled is one email here and one in each of the two counts below,
+	// which therefore must not be added up.
+	Cancelled int64 `json:"cancelled"`
+	// CancelledSelfExcluded is how many queued emails the release cancelled on the rule's
+	// first check — the self-exclusion flag by default — across the whole queue, not only
+	// the released domain's rows.
+	CancelledSelfExcluded int64 `json:"cancelled_self_excluded"`
+	// CancelledDisabled is how many the rule's second check cancelled — the disabled-account
+	// flag by default. A row both checks block is counted here and above, as Ops' own
+	// cancel script counts it.
+	CancelledDisabled int64 `json:"cancelled_disabled"`
+	// AlreadyGoingOut is how many of the blocked contacts' queued emails were mid-send when
+	// the release came: processing rows are never touched, and the answer says so.
+	AlreadyGoingOut int64 `json:"already_going_out"`
+}
+
+// ReleasesHeldMail reports whether the change from before to after lets waiting mail go:
+// the domain was held by its state or stopped by a cap of 0, and the record the change
+// makes of it is active with a cap to send under. A record that did not exist (before is
+// nil) held no mail — a domain without one sends as it always did — and a change that
+// leaves the domain held, or its cap at 0, releases nothing however much else it changed.
+func ReleasesHeldMail(before, after *SenderDomain) bool {
+	if before == nil || after == nil {
+		return false
+	}
+	held := before.SenderDomainHeld() || before.DailyCap == 0
+	sending := after.State == SenderDomainStateActive && after.DailyCap > 0
+	return held && sending
+}
+
 // SenderDomainStats is a domain's sends of one window, read from message_history.
 type SenderDomainStats struct {
 	Sent      int `json:"sent"`
@@ -294,6 +334,12 @@ type UpdateSenderDomainRequest struct {
 	// service sets it from the caller it authenticated; it is never read from the request body.
 	// CheckStateWriter reads it under the row's lock.
 	ByAPIKey bool `json:"-"`
+
+	// Preview says the request is asking what a release would do, not doing it: the same
+	// numbers a release answers (SenderDomainReleaseCounts), with nothing written — not the
+	// record, not the cancelling, not an audit row. The console's release dialog reads it
+	// before it offers the button. A request that is not a release answers zeroes.
+	Preview bool `json:"preview,omitempty"`
 }
 
 // WritableOnlyByAPIKey reports whether the request touches a field the console may not
@@ -549,7 +595,8 @@ func (r *UpdateSenderDomainRequest) CheckStateWriter(existing *SenderDomain) err
 			"This domain is held by "+holder+". Only an API key can release or change that hold, not the console.",
 		)
 	}
-	if *r.State == SenderDomainStateActive && current != SenderDomainStateActive &&
+	// A preview releases nothing, and is asked before the person has typed a reason.
+	if !r.Preview && *r.State == SenderDomainStateActive && current != SenderDomainStateActive &&
 		(r.StateReason == nil || strings.TrimSpace(*r.StateReason) == "") {
 		return NewValidationError("state_reason is required to release a sender domain: the release is audited with its reason")
 	}
@@ -571,7 +618,14 @@ type SenderDomainRepository interface {
 	// is checked against the record it would make, under the lock. It answers the record as it
 	// was just before (nil when there was none) and as it is committed, which is what the audit
 	// log records.
-	Patch(ctx context.Context, workspaceID string, req *UpdateSenderDomainRequest, now time.Time, updatedBy string) (before, after *SenderDomain, err error)
+	//
+	// A write the change releases held mail (ReleasesHeldMail) first cancels, in the same
+	// transaction, the queued emails the cancel_on_release rule blocks — the whole queue, not
+	// only the domain's rows — and answers what that did under release. A cancelling that
+	// fails fails the whole write: the hold stays as it was. A preview request (req.Preview)
+	// runs everything up to the numbers, writes nothing, and answers the record the request
+	// would make.
+	Patch(ctx context.Context, workspaceID string, req *UpdateSenderDomainRequest, rules CancelOnReleaseRule, now time.Time, updatedBy string) (before, after *SenderDomain, release SenderDomainReleaseCounts, err error)
 	// DailyCaps returns the cap of every domain that has a record. A domain absent from
 	// the answer sends as it always did.
 	DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error)
@@ -603,6 +657,8 @@ type SenderDomainService interface {
 	List(ctx context.Context, workspaceID string) ([]SenderDomainView, error)
 	// Update writes the request's fields of one domain and answers the record now in
 	// force. The blocklist fields and vendor_info are refused unless the caller is an
-	// API key.
-	Update(ctx context.Context, req UpdateSenderDomainRequest) (*SenderDomain, error)
+	// API key. A write that releases held mail also cancels, inside it, the queued emails
+	// the workspace's cancel_on_release rule blocks, and answers what that did under
+	// release; a preview request answers the same numbers and writes nothing.
+	Update(ctx context.Context, req UpdateSenderDomainRequest) (*SenderDomain, SenderDomainReleaseCounts, error)
 }
