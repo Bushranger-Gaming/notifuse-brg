@@ -76,7 +76,7 @@ export function ModeCards({ mode, onChange, several = false, noList = false }: M
                 <Step index={1} title={t`Free rules`}>
                   {t`Syntax, disposable, role address, typo, no mail server. Invalid addresses stop here.`}
                 </Step>
-                <Step index={2} title={t`Mailbox probe`}>
+                <Step index={2} title={t`Mailbox check`}>
                   {t`Reacher asks the mail server, within the limits set in Email validation settings. Yahoo and Microsoft start with their checks off.`}
                 </Step>
                 <Step index={3} title={t`Inserted or rejected`}>

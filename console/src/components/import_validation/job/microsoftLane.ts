@@ -1,4 +1,7 @@
+import { useLingui } from '@lingui/react/macro'
 import type { EmailValidationLaneStop, EmailValidationLaneWindow } from '../../../services/api/emailValidationJob'
+import { formatCount } from '../../../lib/format'
+import { formatDayAndClock } from '../time'
 
 /** The group of Microsoft domains whose count stopped the checks. */
 export type LaneGroup = 'outlook' | 'other'
@@ -32,4 +35,35 @@ export function readLane(lane: EmailValidationLaneStop): LaneReading {
   }
   if (group && counted) return { group, silent: counted.silent, of: counted.of, max: counted.max }
   return { silent: lane.silent, of: lane.of }
+}
+
+/**
+ * The sentence of why the Microsoft checks stopped and since when: the group that stopped them, its count and its
+ * limit, and the day. One place for the import page, the check page and the status tab; the server's names are read
+ * by `readLane` and nowhere else.
+ */
+export function useLaneWhy() {
+  const { t } = useLingui()
+  return (lane: EmailValidationLaneStop, timezone: string): string => {
+    const since = lane.since ? formatDayAndClock(lane.since, timezone) : ''
+    const reading = readLane(lane)
+    const silent = formatCount(reading.silent)
+    const of = formatCount(reading.of)
+    const max = formatCount(reading.max)
+    const hasCounts = typeof reading.silent === 'number' && typeof reading.of === 'number' && reading.of > 0
+    let counted: string
+    if (hasCounts && reading.group === 'outlook' && typeof reading.max === 'number') {
+      counted = t`${silent} of the last ${of} checks at outlook.com got no answer (the limit is ${max}).`
+    } else if (hasCounts && reading.group === 'other' && typeof reading.max === 'number') {
+      counted = t`${silent} of the last ${of} checks at the other Microsoft domains got no answer (the limit is ${max}).`
+    } else if (hasCounts) {
+      counted = t`${silent} of the last ${of} Microsoft checks got no answer.`
+    } else {
+      counted = t`Too many Microsoft checks got no answer.`
+    }
+    const stoppedOn = since
+      ? t`The Microsoft checks stopped themselves on ${since} (${timezone}).`
+      : t`The Microsoft checks stopped themselves.`
+    return `${counted} ${stoppedOn}`
+  }
 }

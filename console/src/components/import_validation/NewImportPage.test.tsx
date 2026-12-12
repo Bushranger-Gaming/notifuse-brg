@@ -148,7 +148,7 @@ describe('NewImportPage: the page', () => {
     const { container } = renderPage()
 
     expect(screen.getByText('Free rules')).toBeInTheDocument()
-    expect(screen.getByText('Mailbox probe')).toBeInTheDocument()
+    expect(screen.getByText('Mailbox check')).toBeInTheDocument()
     expect(screen.getByText('Inserted or rejected')).toBeInTheDocument()
     expect(screen.getByText('Already delivered')).toBeInTheDocument()
     // True for every provider: an unknown answer is asked once more, then the person is rejected or, at some providers, added
@@ -257,6 +257,40 @@ describe('NewImportPage: reading a file', () => {
   })
 })
 
+describe('NewImportPage: addresses an import already holds, said in the singular for one', () => {
+  it('says "The address is already in an import" for a file of one address that is held', async () => {
+    answerStage(split({ total_rows: 1, new_rows: 0, already_in_job: 1 }))
+    renderPage()
+    await chooseFile()
+
+    const notice = await screen.findByTestId('notice-already-in-job')
+    expect(notice).toHaveTextContent('The address is already in an import')
+    expect(notice.textContent).not.toMatch(/1 of 1/)
+    expect(screen.getByTestId('start-import').textContent).toBe('Start import')
+  })
+
+  it('says "1 of 5 addresses is" and "the 1 that is already in an import is left out" when one of five is held', async () => {
+    answerStage(split({ total_rows: 5, new_rows: 4, already_in_job: 1 }))
+    renderPage()
+    await chooseFile()
+
+    const notice = await screen.findByTestId('notice-already-in-job')
+    expect(notice).toHaveTextContent('1 of 5 addresses is already in an import')
+    expect(notice.textContent).not.toMatch(/are already/)
+    expect(screen.getByRole('radio', { name: /Import only the 4 new addresses/ })).toBeChecked()
+    expect(screen.getByText('The 1 that is already in an import is left out.')).toBeInTheDocument()
+  })
+
+  it('keeps the plural for several that are held', async () => {
+    answerStage(split({ total_rows: 5, new_rows: 2, already_in_job: 3 }))
+    renderPage()
+    await chooseFile()
+
+    expect(await screen.findByTestId('notice-already-in-job')).toHaveTextContent('3 of 5 addresses are already in an import')
+    expect(screen.getByText('The 3 that are already in an import are left out.')).toBeInTheDocument()
+  })
+})
+
 describe('NewImportPage: addresses an import already holds', () => {
   it('says how many are already in an import, and leaves them out unless asked', async () => {
     answerStage(split({ total_rows: 5, new_rows: 1, already_in_job: 4 }))
@@ -265,7 +299,7 @@ describe('NewImportPage: addresses an import already holds', () => {
 
     const notice = await screen.findByTestId('notice-already-in-job')
     expect(notice).toHaveTextContent('4 of 5 addresses are already in an import')
-    expect(screen.getByRole('radio', { name: /Import only the 1 new addresses/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /Import only the 1 new address(?!es)/ })).toBeChecked()
     expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (1 address)')
     expect(screen.getByTestId('people-count')).toHaveTextContent('1 person is new.')
     expect(stage).toHaveBeenCalledTimes(1)
@@ -296,7 +330,7 @@ describe('NewImportPage: addresses an import already holds', () => {
     expect(stage).toHaveBeenCalledTimes(2)
 
     // The choice put back, and made again: both answers are still there, nothing is asked a third time.
-    await user.click(screen.getByRole('radio', { name: /Import only the 1 new addresses/ }))
+    await user.click(screen.getByRole('radio', { name: /Import only the 1 new address(?!es)/ }))
     expect(screen.getByTestId('people-count')).toHaveTextContent('1 person is new.')
     expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (1 address)')
     await user.click(screen.getByRole('radio', { name: /Import all anyway/ }))
@@ -344,7 +378,7 @@ describe('NewImportPage: addresses an import already holds', () => {
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Import all anyway could not be counted.')
 
     // The first choice still works.
-    await user.click(screen.getByRole('radio', { name: /Import only the 1 new addresses/ }))
+    await user.click(screen.getByRole('radio', { name: /Import only the 1 new address(?!es)/ }))
     expect(screen.queryByTestId('dry-run-all-error')).not.toBeInTheDocument()
     expect(screen.getByTestId('start-import')).toBeEnabled()
   })
@@ -370,6 +404,8 @@ describe('NewImportPage: addresses an import already holds', () => {
     // Every address is already held: nothing to start until the person says otherwise.
     await waitFor(() => expect(screen.getByTestId('start-hint')).toHaveTextContent('Nobody is left to import.'))
     expect(screen.getByTestId('start-import')).toBeDisabled()
+    // With nobody left the button is just Start import, not "Start import (0 addresses)".
+    expect(screen.getByTestId('start-import').textContent).toBe('Start import')
     expect(screen.getByTestId('start-hint')).toHaveTextContent(
       'Nobody is left to import. 3 addresses are already in an import. Choose Import all anyway to send them through again.'
     )

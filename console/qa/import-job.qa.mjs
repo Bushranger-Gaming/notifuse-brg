@@ -250,12 +250,52 @@ if (FONT_DIR && fs.existsSync(FONT_DIR)) {
   interCss = [face(400, 'inter-latin-400-normal.woff2'), face(500, 'inter-latin-500-normal.woff2'), face(600, 'inter-latin-600-normal.woff2')].join('')
 }
 
+/**
+ * On a narrow screen (a phone) the page must not scroll sideways: the document is no wider than the window, and no
+ * element of the content reaches past the window unless a box that scrolls on its own (a table, a group of options)
+ * holds it and stays inside the window itself. Said for every screenshot of a narrow width, so a filter or a table that
+ * widens the page is caught where it happens. Elements that are not part of the content (fixed layers, the hidden
+ * text for screen readers) are left out.
+ */
+async function noSidewaysScroll(page, name, width) {
+  const found = await page.evaluate(() => {
+    const view = document.documentElement.clientWidth
+    const doc = document.documentElement.scrollWidth
+    const scrolls = (el) => ['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(el).overflowX)
+    const held = (el) => {
+      for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        if (scrolls(p) && p.getBoundingClientRect().right <= view + 1) return true
+      }
+      return false
+    }
+    const loose = (el) => {
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const style = getComputedStyle(p)
+        if (style.position === 'fixed' || style.visibility === 'hidden' || style.display === 'none') return true
+        if (p.className && typeof p.className === 'string' && /\bsr-only\b/.test(p.className)) return true
+      }
+      return false
+    }
+    const out = []
+    for (const el of document.body.querySelectorAll('*')) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || r.right <= view + 1) continue
+      if (loose(el) || held(el)) continue
+      out.push(`${el.tagName.toLowerCase()}${el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''} right=${Math.round(r.right)}`)
+      if (out.length >= 4) break
+    }
+    return { view, doc, out }
+  })
+  check(`[${width}] ${name}: the page does not scroll sideways`, found.doc <= found.view && found.out.length === 0, JSON.stringify(found))
+}
+
 async function shot(page, name, width, options = {}) {
   await sleep(options.settle ?? 600)
   if (interCss) {
     await page.addStyleTag({ content: interCss })
     await page.evaluate(() => document.fonts.ready)
   }
+  if (width <= 480) await noSidewaysScroll(page, name, width)
   const file = `${name}-${width}.png`
   const full = path.join(OUT, file)
   await page.screenshot({ path: full, fullPage: true })

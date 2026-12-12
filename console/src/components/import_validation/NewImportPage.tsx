@@ -32,7 +32,8 @@ import {
   type FileProblem,
   type ImportFile
 } from './importFile'
-import { classifyValidatorProblem, rowsAhead, validatorState } from './jobDisplay'
+import { rowsAhead, validatorState } from './jobDisplay'
+import { usePlainProblem } from './validatorProblem'
 
 /** The page of an earlier import. */
 function useJobTarget(workspaceId: string) {
@@ -194,16 +195,7 @@ export function NewImportPage() {
   const listNames = new Map((lists ?? []).map((list) => [list.id, list.name]))
 
   // The server's words about a failed test, said in plain words; what it said stays with the server.
-  const plainProblem = (raw: string | undefined): string => {
-    switch (classifyValidatorProblem(raw)) {
-      case 'unreachable':
-        return t`The validator's address can't be reached`
-      case 'refused':
-        return t`The validator refused the access token`
-      default:
-        return raw || t`The validator did not answer`
-    }
-  }
+  const plainProblem = usePlainProblem()
 
   const testConnection = async () => {
     setTesting(true)
@@ -218,7 +210,7 @@ export function NewImportPage() {
       if (result.reachable) {
         message.success(t`The validator answered.`)
       } else {
-        message.error(plainProblem(result.error))
+        message.error(plainProblem(result.error, true))
       }
       await queryClient.invalidateQueries({ queryKey: importQueryKeys.status(workspaceId) })
     } catch (failure) {
@@ -418,7 +410,7 @@ export function NewImportPage() {
     }
   }
   const startLabel =
-    mode === 'cold' && split && split.already_in_job > 0 && toStage !== null
+    mode === 'cold' && split && split.already_in_job > 0 && toStage !== null && toStage > 0
       ? t`${plural(toStage, {
           one: 'Start import (# address)',
           other: 'Start import (# addresses)'

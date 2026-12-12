@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
 import { Button } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
-import { ExternalLink } from 'lucide-react'
 import type {
   EmailValidationStageResult,
   EmailValidationStatusBlock,
@@ -12,7 +10,10 @@ import type {
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { Notice } from './Notice'
 import { StatusDot } from './ValidatorStatusChip'
-import { classifyValidatorProblem, type ValidatorState } from './jobDisplay'
+import type { ValidatorState } from './jobDisplay'
+import { ProblemDetails } from './ProblemDetails'
+import { SettingsLink } from './SettingsLink'
+import { usePlainProblem } from './validatorProblem'
 import type { ImportMode } from './ModeCards'
 import { formatClock, formatStarted, isSameDay } from './time'
 
@@ -41,21 +42,6 @@ interface BeforeYouStartProps {
   startHint: ReactNode
   startError: string | null
   onStart: () => void
-}
-
-function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
-  return (
-    <Link
-      to="/console/workspace/$workspaceId/settings/$section"
-      params={{ workspaceId, section: 'integrations' }}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-xs leading-[18px] !font-normal !text-[#7763f1]"
-    >
-      {children}
-      <ExternalLink aria-hidden size={12} strokeWidth={2} />
-    </Link>
-  )
 }
 
 /**
@@ -96,16 +82,7 @@ export function BeforeYouStart({
       : formatStarted(lastTest.at, timezone)
   }
 
-  const plainProblem = (raw: string | undefined): string => {
-    switch (classifyValidatorProblem(raw)) {
-      case 'unreachable':
-        return t`The validator's address can't be reached`
-      case 'refused':
-        return t`The validator refused the access token`
-      default:
-        return t`The validator did not answer`
-    }
-  }
+  const plainProblem = usePlainProblem()
 
   let title: string
   let detail: string | null = null
@@ -179,14 +156,7 @@ export function BeforeYouStart({
             {detail ? (
               <span className="text-xs leading-[18px] text-[#5f6775]">{detail}</span>
             ) : null}
-            {rawProblem ? (
-              <details className="text-xs leading-[18px] text-[#5f6775]" data-testid="validator-details">
-                <summary className="cursor-pointer text-[#7763f1]">{t`Details`}</summary>
-                <code className="mt-1 block break-words rounded bg-[#f3f4f6] px-2 py-1 text-[11px] leading-4 text-[#4b5563]">
-                  {rawProblem}
-                </code>
-              </details>
-            ) : null}
+            <ProblemDetails raw={rawProblem} testId="validator-details" />
             <SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>
           </div>
 

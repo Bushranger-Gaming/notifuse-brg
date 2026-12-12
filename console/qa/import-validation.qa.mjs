@@ -189,8 +189,48 @@ const jobs = async () => (await api('GET', `/api/emailValidation.jobs?workspace_
 // ---------------------------------------------------------------------------------------------
 // The console, in a browser.
 // ---------------------------------------------------------------------------------------------
+/**
+ * On a narrow screen (a phone) the page must not scroll sideways: the document is no wider than the window, and no
+ * element of the content reaches past the window unless a box that scrolls on its own (a table, a group of options)
+ * holds it and stays inside the window itself. Said for every screenshot of a narrow width, so a filter or a table that
+ * widens the page is caught where it happens. Elements that are not part of the content (fixed layers, the hidden
+ * text for screen readers) are left out.
+ */
+async function noSidewaysScroll(page, name, width) {
+  const found = await page.evaluate(() => {
+    const view = document.documentElement.clientWidth
+    const doc = document.documentElement.scrollWidth
+    const scrolls = (el) => ['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(el).overflowX)
+    const held = (el) => {
+      for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        if (scrolls(p) && p.getBoundingClientRect().right <= view + 1) return true
+      }
+      return false
+    }
+    const loose = (el) => {
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const style = getComputedStyle(p)
+        if (style.position === 'fixed' || style.visibility === 'hidden' || style.display === 'none') return true
+        if (p.className && typeof p.className === 'string' && /\bsr-only\b/.test(p.className)) return true
+      }
+      return false
+    }
+    const out = []
+    for (const el of document.body.querySelectorAll('*')) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || r.right <= view + 1) continue
+      if (loose(el) || held(el)) continue
+      out.push(`${el.tagName.toLowerCase()}${el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''} right=${Math.round(r.right)}`)
+      if (out.length >= 4) break
+    }
+    return { view, doc, out }
+  })
+  check(`[${width}] ${name}: the page does not scroll sideways`, found.doc <= found.view && found.out.length === 0, JSON.stringify(found))
+}
+
 async function shot(page, name, width, options = {}) {
   await sleep(options.settle ?? 500)
+  if (width <= 480) await noSidewaysScroll(page, name, width)
   const file = `${name}-${width}.png`
   const full = path.join(OUT, file)
   await page.screenshot({ path: full, fullPage: true })
@@ -252,7 +292,7 @@ async function main() {
       await page.goto(`${BASE}/console/workspace/${WS}`, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('.ant-menu, [data-testid=nav-menu-button]', { timeout: 30000 })
       await sleep(1500)
-      const chunkOf = (list) => list.filter((r) => /\/assets\/.*(ImportValidationLayout|ImportsTab|NewImportPage|ComingNext)/.test(r.url))
+      const chunkOf = (list) => list.filter((r) => /\/assets\/.*(ImportValidationLayout|ImportsTab|NewImportPage|CheckListTab|ValidationStatusTab)/.test(r.url))
       check(
         `[${width}] the console loads none of the area before it is opened`,
         chunkOf(requests).length === 0,
@@ -290,12 +330,12 @@ async function main() {
       )
 
       await page.getByTestId('tab-check').click()
-      await page.waitForSelector('[data-testid=check-coming-next]')
-      check(`[${width}] Check a list says plainly it is coming next, and the chip stays`, (await page.getByTestId('validator-chip').count()) === 1)
-      await shot(page, '02-check-a-list-coming-next', width)
+      await page.waitForSelector('[data-testid=check-list-tab]')
+      check(`[${width}] Check a list opens under the same header, and the chip stays`, (await page.getByTestId('validator-chip').count()) === 1)
+      await shot(page, '02-check-a-list', width)
       await page.getByTestId('tab-status').click()
-      await page.waitForSelector('[data-testid=status-coming-next]')
-      await shot(page, '03-validation-status-coming-next', width)
+      await page.waitForSelector('[data-testid=validation-status-tab]')
+      await shot(page, '03-validation-status', width)
       await page.getByTestId('tab-imports').click()
       await page.waitForSelector('[data-testid=imports-tab]')
 

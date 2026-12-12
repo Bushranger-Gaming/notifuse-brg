@@ -519,12 +519,16 @@ const workspaceImportsRoute = createRoute({
   ),
 });
 
+// A check chosen from the list or just started is `?job=<id>`: a job id, never an address.
 const workspaceImportCheckRoute = createRoute({
   getParentRoute: () => workspaceImportAreaRoute,
   path: "/contacts/import/check",
+  validateSearch: (search: Record<string, unknown>): { job?: string } => ({
+    job: typeof search.job === "string" && search.job !== "" ? search.job : undefined,
+  }),
   component: lazyRouteComponent(
-    () => import("./components/import_validation/ComingNext"),
-    "CheckListComingNext",
+    () => import("./components/import_validation/CheckListTab"),
+    "CheckListTab",
   ),
 });
 
@@ -532,8 +536,8 @@ const workspaceImportStatusRoute = createRoute({
   getParentRoute: () => workspaceImportAreaRoute,
   path: "/contacts/import/status",
   component: lazyRouteComponent(
-    () => import("./components/import_validation/ComingNext"),
-    "ValidationStatusComingNext",
+    () => import("./components/import_validation/ValidationStatusTab"),
+    "ValidationStatusTab",
   ),
 });
 

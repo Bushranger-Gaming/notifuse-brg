@@ -122,8 +122,14 @@ export interface RejectLine {
   bar: number
 }
 
-/** The rejects of a job by reason, the largest first. */
-export function rejectLines(job: Pick<EmailValidationJob, 'counts' | 'rejects'>): RejectLine[] {
+/**
+ * The rejects of a job by reason, the largest first. All it reads of the job is its rejected counter and its
+ * rejects, so the totals of the status tab pass as a job here.
+ */
+export function rejectLines(job: {
+  counts: Pick<EmailValidationJob['counts'], 'rejected'>
+  rejects?: EmailValidationJob['rejects']
+}): RejectLine[] {
   const entries = Object.entries(job.rejects ?? {})
     .filter(([, count]) => count > 0)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
