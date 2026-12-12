@@ -130,6 +130,12 @@ const openDrawer = async (view: SenderDomainView, options: { canManage?: boolean
   return { user, ...page }
 }
 
+const retype = async (user: ReturnType<typeof userEvent.setup>, label: string, value: string) => {
+  const field = await screen.findByLabelText(label)
+  await user.clear(field)
+  await user.type(field, value)
+}
+
 /** A closed dialog may stay in the page, hidden, until its animation ends: closed is gone or not visible. */
 const expectClosed = (text: string) => {
   for (const element of screen.queryAllByText(text)) expect(element).not.toBeVisible()
@@ -585,12 +591,6 @@ describe('the last 14 days', () => {
 describe('saving what changed', () => {
   const save = (user: ReturnType<typeof userEvent.setup>) =>
     user.click(screen.getByRole('button', { name: 'Save' }))
-  const retype = async (user: ReturnType<typeof userEvent.setup>, label: string, value: string) => {
-    const field = await screen.findByLabelText(label)
-    await user.clear(field)
-    await user.type(field, value)
-  }
-
   it('writes nothing when nothing was changed', async () => {
     const { user } = await openDrawer(makeView())
     await screen.findByTestId('warmup-card')

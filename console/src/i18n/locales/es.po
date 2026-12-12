@@ -1170,6 +1170,12 @@ msgstr "Aún no recibimos resultados de entrega de este dominio, así que su lí
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
 msgstr "Sin ella, este dominio sigue enviando aunque el {threshold}% o más de sus correos reboten. Gmail y Microsoft pueden entonces bloquear el dominio, y todos los flujos que envían desde él."
 
+#. placeholder {0}: view.todays_cap.toLocaleString()
+#. placeholder {1}: note.reason
+#: src/components/settings/WarmupPanel.tsx:422
+msgid "Stayed at {0}: {1}"
+msgstr "Se quedó en {0}: {1}"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

@@ -1170,6 +1170,12 @@ msgstr "Encara no rebem resultats d'entrega d'aquest domini, així que el límit
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
 msgstr "Sense això, aquest domini continua enviant fins i tot quan el {threshold}% o més dels seus correus reboten. Gmail i Microsoft poden bloquejar el domini, i tots els fluxos que hi envien."
 
+#. placeholder {0}: view.todays_cap.toLocaleString()
+#. placeholder {1}: note.reason
+#: src/components/settings/WarmupPanel.tsx:422
+msgid "Stayed at {0}: {1}"
+msgstr "S'ha quedat en {0}: {1}"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
