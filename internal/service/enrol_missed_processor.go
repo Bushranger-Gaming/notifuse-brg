@@ -24,8 +24,9 @@ const (
 	// up to now: after a long pause or an outage the run goes on at its pace, not in a burst.
 	enrolMissedMaxCredit = 2 * time.Minute
 	// enrolMissedPausedRecheck is how long a paused run waits before looking at its control
-	// again. A resume wakes it at once; this is only the fallback.
-	enrolMissedPausedRecheck = 24 * time.Hour
+	// request again. Resuming makes the run due at once; this is the fallback for a resume that
+	// arrived in the moment the paused execution was handing its task back.
+	enrolMissedPausedRecheck = 10 * time.Minute
 	// enrolMissedNotLiveWait is how long a run waits for a flow that is not live.
 	enrolMissedNotLiveWait = time.Minute
 	// enrolMissedErrorWait is how long a run waits after an enrolment failed for a reason that
@@ -139,19 +140,8 @@ func (p *EnrolMissedProcessor) Process(ctx context.Context, task *domain.Task, t
 	}
 
 	for step := 0; step < enrolMissedMaxPerSlice; step++ {
-		// The control request is read from the stored task: a pause or a stop written while this
-		// execution runs is in the row, not in the copy this execution was handed.
-		gone, control := p.readControl(ctx, task)
-		if gone {
-			return p.finish(task, state, "Stopped"), nil
-		}
-		state.Control = control
-		switch state.Control {
-		case domain.EnrolMissedControlStop:
-			return p.finish(task, state, "Stopped"), nil
-		case domain.EnrolMissedControlPause:
-			p.deferTo(task, state, p.now().Add(enrolMissedPausedRecheck), "Paused")
-			return false, nil
+		if held, done := p.heldByControl(ctx, task, state); held {
+			return done, nil
 		}
 
 		if automation.Status != domain.AutomationStatusLive {
@@ -174,9 +164,15 @@ func (p *EnrolMissedProcessor) Process(ctx context.Context, task *domain.Task, t
 
 		entered, failed := false, 0
 		for _, email := range batch {
-			// Each failure can have waited for a lock, so the time left is looked at again.
-			if failed > 0 && timeoutAt.Sub(p.now()) < enrolMissedMargin {
-				break
+			// Each failure can have waited for a lock, so the time left and the control request
+			// are looked at again: a stop that came meanwhile holds for the next person too.
+			if failed > 0 {
+				if timeoutAt.Sub(p.now()) < enrolMissedMargin {
+					break
+				}
+				if held, done := p.heldByControl(ctx, task, state); held {
+					return done, nil
+				}
 			}
 			ok, err := p.repo.Enrol(ctx, task.WorkspaceID, spec, email)
 			if err != nil {
@@ -218,20 +214,11 @@ func (p *EnrolMissedProcessor) Process(ctx context.Context, task *domain.Task, t
 		p.saveProgress(ctx, task, state)
 	}
 
-	// The state is handed back to the task system, which writes it over the row. Read the control
-	// request once more so that a pause or a stop that arrived during the last enrolment is not
-	// written over.
-	gone, control := p.readControl(ctx, task)
-	if gone {
-		return p.finish(task, state, "Stopped"), nil
-	}
-	state.Control = control
-	switch state.Control {
-	case domain.EnrolMissedControlStop:
-		return p.finish(task, state, "Stopped"), nil
-	case domain.EnrolMissedControlPause:
-		p.deferTo(task, state, p.now().Add(enrolMissedPausedRecheck), "Paused")
-		return false, nil
+	// A pause or a stop that arrived during the last enrolment is acted on now. One that arrives
+	// after this is kept by the write that hands the state back (it never writes the control) and
+	// is the first thing the next execution reads.
+	if held, done := p.heldByControl(ctx, task, state); held {
+		return done, nil
 	}
 
 	if state.NextDueAt.After(p.now()) {
@@ -242,21 +229,46 @@ func (p *EnrolMissedProcessor) Process(ctx context.Context, task *domain.Task, t
 	return false, nil
 }
 
+// heldByControl acts on the run's control request: held is true when nobody may be enrolled now,
+// and done when the run is over. The request is read from the stored task: one written while this
+// execution runs is in the row, not in the copy this execution was handed. If it cannot be read
+// nobody is enrolled either: a stop that cannot be seen may be there.
+func (p *EnrolMissedProcessor) heldByControl(ctx context.Context, task *domain.Task, state *domain.EnrolMissedState) (held, done bool) {
+	gone, control, err := p.readControl(ctx, task)
+	if err != nil {
+		p.logger.WithField("workspace_id", task.WorkspaceID).WithField("task_id", task.ID).
+			WithField("error", err.Error()).Warn("Enrol missed: the run's control request could not be read; nobody is enrolled until it can")
+		p.deferTo(task, state, p.now().Add(enrolMissedErrorWait), "Retrying after an error")
+		return true, false
+	}
+	if gone {
+		return true, p.finish(task, state, "Stopped")
+	}
+	state.Control = control
+	switch control {
+	case domain.EnrolMissedControlStop:
+		return true, p.finish(task, state, "Stopped")
+	case domain.EnrolMissedControlPause:
+		p.deferTo(task, state, p.now().Add(enrolMissedPausedRecheck), "Paused")
+		return true, false
+	}
+	return false, false
+}
+
 // readControl reads the run's stored control request. gone is true when the task has been
 // deleted, which is how a run is stopped from the task list.
-func (p *EnrolMissedProcessor) readControl(ctx context.Context, task *domain.Task) (gone bool, control string) {
+func (p *EnrolMissedProcessor) readControl(ctx context.Context, task *domain.Task) (gone bool, control string, err error) {
 	stored, err := p.taskRepo.Get(ctx, task.WorkspaceID, task.ID)
 	if err != nil {
 		if isNotFoundError(err) {
-			return true, ""
+			return true, "", nil
 		}
-		// Cannot tell: carry on with what this execution knows.
-		return false, task.State.EnrolMissed.Control
+		return false, "", err
 	}
 	if stored.State == nil || stored.State.EnrolMissed == nil {
-		return false, ""
+		return false, "", nil
 	}
-	return false, stored.State.EnrolMissed.Control
+	return false, stored.State.EnrolMissed.Control, nil
 }
 
 func (p *EnrolMissedProcessor) finish(task *domain.Task, state *domain.EnrolMissedState, message string) bool {

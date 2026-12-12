@@ -363,7 +363,7 @@ func TestEnrolMissedRunControl(t *testing.T) {
 	assert.False(t, done)
 	assert.Equal(t, 1, h.journeys(id), "a paused run enrols nobody")
 	require.NotNil(t, task.NextRunAfter)
-	assert.True(t, task.NextRunAfter.After(clock.Now().Add(time.Hour)), "and is not asked for again soon")
+	assert.True(t, task.NextRunAfter.After(clock.Now().Add(9*time.Minute)), "and is not asked for again soon")
 	assert.Equal(t, domain.EnrolMissedControlPause, task.State.EnrolMissed.Control, "the request is kept when the state is written back")
 
 	run.tasks.setControl(domain.EnrolMissedControlRun)

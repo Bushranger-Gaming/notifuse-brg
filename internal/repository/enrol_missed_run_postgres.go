@@ -82,8 +82,8 @@ func (r *EnrolMissedRunRepository) Latest(ctx context.Context, workspaceID, auto
 
 // SetControl implements domain.EnrolMissedRunRepository. It writes one key of the stored state
 // with jsonb_set instead of saving the whole state, so it cannot undo the counters an execution
-// saved a moment ago. The execution, for its part, reads the key back before every enrolment and
-// again before it hands the state back to the task system.
+// saved a moment ago. The execution, for its part, reads the key before every enrolment and never
+// writes it: its own writes keep the stored one (taskStateValue).
 func (r *EnrolMissedRunRepository) SetControl(ctx context.Context, workspaceID, taskID, control string) (bool, error) {
 	// UTC is mandatory: tasks.next_run_after is TIMESTAMP WITHOUT TIME ZONE.
 	now := time.Now().UTC()

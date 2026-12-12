@@ -352,6 +352,7 @@ type fakeTaskStore struct {
 	mu      sync.Mutex
 	control string
 	gone    bool
+	getErr  error
 	saves   int
 }
 
@@ -360,6 +361,9 @@ func (f *fakeTaskStore) Get(context.Context, string, string) (*domain.Task, erro
 	defer f.mu.Unlock()
 	if f.gone {
 		return nil, errors.New("task not found")
+	}
+	if f.getErr != nil {
+		return nil, f.getErr
 	}
 	return &domain.Task{State: &domain.TaskState{EnrolMissed: &domain.EnrolMissedState{Control: f.control}}}, nil
 }
@@ -450,7 +454,21 @@ func TestEnrolMissedProcessor(t *testing.T) {
 		assert.Equal(t, float64(100), task.Progress)
 	})
 
-	t.Run("pause defers a day, stop finishes, a deleted task stops", func(t *testing.T) {
+	t.Run("a control request that cannot be read enrols nobody, and the run tries again", func(t *testing.T) {
+		now := start
+		enrol := &fakeEnrolRepo{pending: people(5)}
+		store := &fakeTaskStore{getErr: errors.New("connection refused")}
+		proc := newProcessorTest(t, listTriggerAutomation(domain.AutomationStatusLive), enrol, store, &now)
+		task := newRunTask(250)
+
+		done, err := proc.Process(ctx, task, now.Add(time.Hour))
+		require.NoError(t, err)
+		assert.False(t, done)
+		assert.Empty(t, enrol.enrolled, "a stop may be there, unseen")
+		require.NotNil(t, task.NextRunAfter)
+	})
+
+	t.Run("pause defers, stop finishes, a deleted task stops", func(t *testing.T) {
 		now := start
 		enrol := &fakeEnrolRepo{pending: people(5)}
 		store := &fakeTaskStore{control: domain.EnrolMissedControlPause}
@@ -462,7 +480,7 @@ func TestEnrolMissedProcessor(t *testing.T) {
 		assert.False(t, done)
 		assert.Empty(t, enrol.enrolled)
 		require.NotNil(t, task.NextRunAfter)
-		assert.True(t, task.NextRunAfter.After(now.Add(time.Hour)))
+		assert.True(t, task.NextRunAfter.After(now.Add(9 * time.Minute)))
 		assert.Equal(t, domain.EnrolMissedControlPause, task.State.EnrolMissed.Control)
 
 		store.control = domain.EnrolMissedControlStop
