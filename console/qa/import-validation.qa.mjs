@@ -949,10 +949,15 @@ async function main() {
       const ready = async (page) => page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled, null, { timeout: 60000 })
       // A column set to "Not imported" by hand: typed into the select and chosen with Enter (a click on the option is lost when the page redraws).
       const notImported = async (page, header) => {
-        await page.getByTestId(`match-row-${header}`).getByRole('combobox').click()
-        await page.keyboard.type('Not imported')
-        await page.keyboard.press('Enter')
-        await page.waitForFunction((h) => document.querySelector(`[data-testid="match-row-${h}"] .ant-select-content`)?.textContent === 'Not imported', header)
+        const done = (h) => document.querySelector(`[data-testid="match-row-${h}"] .ant-select-content`)?.textContent === 'Not imported'
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await page.getByTestId(`match-row-${header}`).getByRole('combobox').click()
+          await page.keyboard.type('Not imported')
+          await page.keyboard.press('Enter')
+          if (await page.waitForFunction(done, header, { timeout: 4000 }).then(() => true, () => false)) return
+          await page.keyboard.press('Escape')
+        }
+        throw new Error(`could not set ${header} to Not imported`)
       }
       const selected = (page, header) => page.getByTestId(`match-row-${header}`).locator('.ant-select-content').innerText()
 
