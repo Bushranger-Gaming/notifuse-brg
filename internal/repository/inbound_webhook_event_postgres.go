@@ -253,34 +253,13 @@ func (r *inboundWebhookEventRepository) ListEvents(ctx context.Context, workspac
 
 	// Handle cursor-based pagination
 	if params.Cursor != "" {
-		// Decode the base64 cursor
-		decodedCursor, err := base64.StdEncoding.DecodeString(params.Cursor)
+		cursorTime, cursorID, err := domain.DecodeTimeCursor(params.Cursor)
 		if err != nil {
 			// codecov:ignore:start
 			tracing.MarkSpanError(ctx, err)
 			// codecov:ignore:end
-			return nil, fmt.Errorf("invalid cursor encoding: %w", err)
+			return nil, err
 		}
-
-		// Parse the compound cursor (timestamp~id)
-		cursorStr := string(decodedCursor)
-		cursorParts := strings.Split(cursorStr, "~")
-		if len(cursorParts) != 2 {
-			// codecov:ignore:start
-			tracing.MarkSpanError(ctx, fmt.Errorf("invalid cursor format"))
-			// codecov:ignore:end
-			return nil, fmt.Errorf("invalid cursor format: expected timestamp~id")
-		}
-
-		cursorTime, err := time.Parse(time.RFC3339Nano, cursorParts[0])
-		if err != nil {
-			// codecov:ignore:start
-			tracing.MarkSpanError(ctx, err)
-			// codecov:ignore:end
-			return nil, fmt.Errorf("invalid cursor timestamp format: %w", err)
-		}
-
-		cursorID := cursorParts[1]
 
 		// Query for events before the cursor (newer events first)
 		// Either timestamp is less than cursor time

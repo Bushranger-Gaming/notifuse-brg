@@ -67,7 +67,8 @@ func TestGapGetContactAutomationByEmailErrors(t *testing.T) {
 		mock.ExpectQuery("FROM contact_automations").WithArgs("auto-1", "ghost@example.com").
 			WillReturnRows(sqlmock.NewRows(gapCACols))
 		_, err := repo.GetContactAutomationByEmail(ctx, "ws-1", "auto-1", "ghost@example.com")
-		require.EqualError(t, err, "contact automation not found for email: ghost@example.com")
+		require.ErrorIs(t, err, domain.ErrContactNotInAutomation)
+		assert.NotContains(t, err.Error(), "ghost@example.com", "the address never reaches a log")
 	})
 	t.Run("generic error and unmarshal error are distinctly wrapped", func(t *testing.T) {
 		_, mock, repo := setupAutomationMock(t)

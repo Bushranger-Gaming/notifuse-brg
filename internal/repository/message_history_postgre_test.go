@@ -1596,7 +1596,7 @@ func TestMessageHistoryRepository_ListMessages(t *testing.T) {
 
 		messages, nextCursor, err := repo.ListMessages(ctx, workspaceID, testSecretKey, params)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "invalid cursor encoding")
+		require.ErrorIs(t, err, domain.ErrInvalidCursor)
 		require.Nil(t, messages)
 		require.Equal(t, "", nextCursor)
 	})
@@ -1616,7 +1616,7 @@ func TestMessageHistoryRepository_ListMessages(t *testing.T) {
 
 		messages, nextCursor, err := repo.ListMessages(ctx, workspaceID, testSecretKey, params)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "invalid cursor format")
+		require.ErrorIs(t, err, domain.ErrInvalidCursor)
 		require.Nil(t, messages)
 		require.Equal(t, "", nextCursor)
 	})
@@ -1636,7 +1636,7 @@ func TestMessageHistoryRepository_ListMessages(t *testing.T) {
 
 		messages, nextCursor, err := repo.ListMessages(ctx, workspaceID, testSecretKey, params)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "invalid cursor timestamp format")
+		require.ErrorIs(t, err, domain.ErrInvalidCursor)
 		require.Nil(t, messages)
 		require.Equal(t, "", nextCursor)
 	})
