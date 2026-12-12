@@ -135,7 +135,7 @@ func TestContactService_BatchImport_RejectsInvalidAddressesAndImportsTheRest(t *
 
 	contacts := []*domain.Contact{
 		{Email: "known@example.com"},   // row 1: a delivery on record
-		{Email: "Sam@Gmail.comm"},       // row 2: typo of gmail.com
+		{Email: "Sam@Gmial.com"},       // row 2: typo of gmail.com
 		{Email: "new@example.com"},     // row 3: nobody knows the mailbox
 		{Email: "x@mailinator.com"},    // row 4: disposable
 		{Email: "not an address"},      // row 5: syntax (the handler keeps the raw address of such a row)
