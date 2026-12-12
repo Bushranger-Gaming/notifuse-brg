@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,7 +36,7 @@ func (e *addressCheckEnv) evApp() testutil.AppInterface { return e.suite.ServerM
 
 func (e *addressCheckEnv) createValidationIntegration(endpoint string, enabled bool, extra map[string]interface{}) string {
 	e.t.Helper()
-	settings := map[string]interface{}{"endpoint_url": endpoint, "enabled": enabled, "pace_per_minute": 60}
+	settings := map[string]interface{}{"endpoint_url": endpoint, "enabled": enabled, "pace_per_minute": 60, "groups": wideOpenGroups()}
 	for k, v := range extra {
 		settings[k] = v
 	}
@@ -46,11 +47,20 @@ func (e *addressCheckEnv) createValidationIntegration(endpoint string, enabled b
 	return body["integration_id"].(string)
 }
 
+// wideOpenGroups opens the groups' own pace wide, so what the tests wait for is the work and not the
+// two-a-minute default (the port-25 lane's ceiling of four starts a minute is not a setting).
+func wideOpenGroups() map[string]interface{} {
+	return map[string]interface{}{
+		"gmail": map[string]interface{}{"pace_per_minute": 60}, "apple": map[string]interface{}{"pace_per_minute": 60},
+		"other": map[string]interface{}{"pace_per_minute": 60},
+	}
+}
+
 func (e *addressCheckEnv) setValidationEnabled(integrationID, endpoint string, enabled bool) {
 	e.t.Helper()
 	status, body := e.call("/api/workspaces.updateIntegration", map[string]interface{}{
 		"integration_id": integrationID, "name": "Email validation",
-		"email_validation_settings": map[string]interface{}{"endpoint_url": endpoint, "enabled": enabled, "pace_per_minute": 60},
+		"email_validation_settings": map[string]interface{}{"endpoint_url": endpoint, "enabled": enabled, "pace_per_minute": 60, "groups": wideOpenGroups()},
 	})
 	require.Equal(e.t, http.StatusOK, status, "%v", body)
 }
@@ -68,6 +78,26 @@ func (e *addressCheckEnv) driveWorker(jobID string, timeout time.Duration) map[s
 		}
 		if time.Now().After(deadline) {
 			e.t.Fatalf("the job did not finish in %v: %v", timeout, job)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// driveUntilSettled runs the worker until nothing of the job is left to decide now: every address is
+// decided or waits for a retry, which the test bed cannot hurry (the clock is the wall's).
+func (e *addressCheckEnv) driveUntilSettled(jobID string, timeout time.Duration) map[string]interface{} {
+	e.t.Helper()
+	worker := e.evApp().NewEmailValidationWorker()
+	deadline := time.Now().Add(timeout)
+	for {
+		worker.RunOnce(context.Background())
+		job := e.jobStatus(jobID)["job"].(map[string]interface{})
+		counts := job["counts"].(map[string]interface{})
+		if counts["staged"].(float64) == 0 {
+			return job
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("the job did not settle in %v: %v", timeout, job)
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -145,24 +175,30 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 		{"email": known, "first_name": "Known"}, {"email": reserved1}, {"email": reserved2}, {"email": disposable},
 		{"email": broken}, {"email": blocked}, {"email": strings.ToUpper(known)},
 	}
-	// The preview: the split before anything starts.
+	// The preview: the split before anything starts. By default an address that is a contact already
+	// is left alone and one on the suppression list is refused, each counted on its own.
 	status, preview := e.importRows(map[string]interface{}{"email_check": "verified", "dry_run": true, "subscribe_to_lists": []string{e.list.ID}}, rows...)
 	require.Equal(t, http.StatusOK, status, "%v", preview)
 	pv := preview["verified"].(map[string]interface{})
 	assert.Equal(t, true, pv["dry_run"])
-	assert.Equal(t, float64(6), pv["new_rows"], "known, the two reserved, the disposable, the broken one and the blocked one; the upper-case repeat of known is a repeat")
-	assert.Equal(t, float64(1), pv["duplicates_in_file"])
+	assert.Equal(t, float64(3), pv["new_rows"], "the two reserved and the disposable one are to be checked")
+	assert.Equal(t, float64(1), pv["already_in_crm"], "known is a contact already: not checked, not changed")
+	assert.Equal(t, float64(1), pv["suppressed"], "the blocked one is refused before any check")
+	assert.Equal(t, float64(1), pv["unusable"], "the broken one")
+	assert.Equal(t, float64(1), pv["duplicates_in_file"], "the upper-case repeat of known")
 	assert.Equal(t, float64(0), pv["already_in_job"])
 	assert.Empty(t, pv["job_id"], "a dry run stages nothing")
 
-	// The upload returns at once with the job; nothing is inserted yet.
-	status, body := e.importRows(map[string]interface{}{"email_check": "verified", "verified_name": "QA cold upload", "subscribe_to_lists": []string{e.list.ID}}, rows...)
+	// The upload returns at once with the job; nothing is inserted yet. existing_contacts "update"
+	// sends known through the checks like any other address (its delivery on record passes it).
+	status, body := e.importRows(map[string]interface{}{"email_check": "verified", "verified_name": "QA cold upload", "existing_contacts": "update", "subscribe_to_lists": []string{e.list.ID}}, rows...)
 	require.Equal(t, http.StatusOK, status, "%v", body)
 	assert.Empty(t, body["operations"], "nothing is inserted at upload time")
 	staged := body["verified"].(map[string]interface{})
 	jobID := staged["job_id"].(string)
 	require.NotEmpty(t, jobID)
-	assert.Equal(t, float64(6), staged["new_rows"])
+	assert.Equal(t, float64(4), staged["new_rows"], "known, the two reserved and the disposable one")
+	assert.Equal(t, float64(1), staged["suppressed"])
 	assert.Equal(t, before, contactCount(t, e), "the upload inserted nothing")
 	assert.False(t, e.contactExists(reserved1))
 
@@ -172,31 +208,35 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, "%v", again)
 	av := again["verified"].(map[string]interface{})
 	assert.Equal(t, float64(0), av["new_rows"])
-	assert.Equal(t, float64(6), av["already_in_job"])
+	assert.Equal(t, float64(6), av["already_in_job"], "every address the first job holds, the refused ones too")
 	assert.Equal(t, jobID, av["same_file_job"].(map[string]interface{})["id"])
 	assert.Empty(t, av["job_id"])
 	// Unless the caller says to import anyway.
-	status, dry := e.importRows(map[string]interface{}{"email_check": "verified", "dry_run": true, "import_all_anyway": true}, reordered...)
+	status, dry := e.importRows(map[string]interface{}{"email_check": "verified", "dry_run": true, "import_all_anyway": true, "existing_contacts": "update"}, reordered...)
 	require.Equal(t, http.StatusOK, status, "%v", dry)
-	assert.Equal(t, float64(6), dry["verified"].(map[string]interface{})["new_rows"])
+	assert.Equal(t, float64(4), dry["verified"].(map[string]interface{})["new_rows"])
 
 	// The job's status while it waits: the counters, an ETA, and the validator's state.
 	first := e.jobStatus(jobID)
 	assert.Equal(t, "running", first["job"].(map[string]interface{})["state"])
 	assert.Equal(t, true, first["validator"].(map[string]interface{})["on"])
 
-	job := e.driveWorker(jobID, 90*time.Second)
-	assert.Equal(t, "finished", job["state"])
+	// The two reserved addresses are asked and the stock probe answers "invalid" from DNS without
+	// asking a mailbox ("Skipped"); the test bed has no DNS of its own to confirm that no mail
+	// server exists, so they may not be rejected on it: they wait for another try, never inserted.
+	job := e.driveUntilSettled(jobID, 90*time.Second)
+	assert.Equal(t, "running", job["state"], "two addresses wait for their next try")
 	counts := job["counts"].(map[string]interface{})
 	assert.Equal(t, float64(1), counts["passed"], "only the address with a delivery on record passes")
 	assert.Equal(t, float64(1), counts["skipped_delivered"])
-	assert.Equal(t, float64(5), counts["rejected"])
+	assert.Equal(t, float64(3), counts["rejected"], "the disposable one, the broken one and the blocked one")
+	assert.Equal(t, float64(2), counts["unknown_retrying"])
+	assert.Equal(t, float64(1), counts["suppressed"])
 	assert.Equal(t, float64(1), counts["inserted"])
 	rejects := job["rejects"].(map[string]interface{})
-	assert.Equal(t, float64(2), rejects["invalid"], "the probe said the two reserved addresses have no mail server")
 	assert.Equal(t, float64(1), rejects["disposable"])
-	assert.Equal(t, float64(1), rejects["suppressed_bounced"])
-	assert.NotEmpty(t, rejects["invalid_contact"])
+	assert.Equal(t, float64(1), rejects["suppressed"])
+	assert.Equal(t, float64(1), rejects["syntax"], "the broken one")
 
 	// Only the passing row was inserted, subscribed, with its check result; the rejected ones are absent.
 	check := e.storedCheck(known)
@@ -209,6 +249,9 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 		assert.False(t, e.contactExists(absent), "a rejected row is never inserted")
 	}
 	assert.Equal(t, before+0, contactCount(t, e), "known already existed: it was updated, nothing else was added")
+	for _, waiting := range []string{reserved1, reserved2} {
+		assert.False(t, e.contactExists(waiting), "an address that could not be checked is never inserted")
+	}
 
 	// The report says what became of each row, with its reason.
 	header, csv := e.report(jobID)
@@ -218,10 +261,10 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	assert.Equal(t, "email,outcome,reason,checked_at,reason_code,result,suggestion,stage", lines[0])
 	assert.Len(t, lines, 7)
 	assert.Contains(t, csv, known+",passed,")
-	assert.Contains(t, csv, reserved1+",rejected,The domain has no mail server,")
+	assert.Contains(t, csv, reserved1+",pending,")
 	assert.Contains(t, csv, disposable+",rejected,The domain mailinator.com is a disposable email service,")
-	assert.Contains(t, csv, blocked+",rejected,")
-	assert.Contains(t, csv, ",invalid,,probe")
+	assert.Contains(t, csv, blocked+",rejected,This address hard-bounced before and stays suppressed,")
+	assert.Contains(t, csv, ",suppressed,")
 
 	// Job history, the job's rows, the totals.
 	code, raw := e.get("/api/emailValidation.jobs", map[string]string{"workspace_id": e.ws.ID})
@@ -232,9 +275,14 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	var totals map[string]interface{}
 	require.NoError(t, json.Unmarshal(raw, &totals))
 	assert.Equal(t, float64(1), totals["skipped_delivered"])
-	assert.Equal(t, float64(5), totals["rejected"])
+	assert.Equal(t, float64(3), totals["rejected"])
 
-	// A finished job has no live feed.
+	// A running job's feed shows its latest decisions; a job that ended has none.
+	code, raw = e.get("/api/emailValidation.feed", map[string]string{"workspace_id": e.ws.ID, "job_id": jobID})
+	require.Equal(t, http.StatusOK, code)
+	assert.Contains(t, string(raw), known)
+	cancelStatus, cancelled := e.call("/api/emailValidation.cancelJob", map[string]interface{}{"job_id": jobID})
+	require.Equal(t, http.StatusOK, cancelStatus, "%v", cancelled)
 	code, raw = e.get("/api/emailValidation.feed", map[string]string{"workspace_id": e.ws.ID, "job_id": jobID})
 	require.Equal(t, http.StatusOK, code)
 	assert.JSONEq(t, `{"feed":[]}`, string(raw))
@@ -277,12 +325,15 @@ func TestCheckAList_StockReacherInsertsNothing(t *testing.T) {
 	jobID := body["job_id"].(string)
 	assert.Equal(t, float64(3), body["new_rows"])
 
-	job := e.driveWorker(jobID, 60*time.Second)
-	assert.Equal(t, "finished", job["state"])
+	// The two reserved addresses are answered "invalid" from DNS without a mailbox asked; the test
+	// bed has no DNS to confirm that no mail server exists, so they wait for another try.
+	job := e.driveUntilSettled(jobID, 60*time.Second)
+	assert.Equal(t, "running", job["state"], "two addresses wait for their next try")
 	assert.Equal(t, "check", job["kind"])
 	counts := job["counts"].(map[string]interface{})
 	assert.Equal(t, float64(1), counts["skipped_delivered"])
-	assert.Equal(t, float64(2), counts["rejected"])
+	assert.Equal(t, float64(0), counts["rejected"])
+	assert.Equal(t, float64(2), counts["unknown_retrying"])
 
 	assert.Equal(t, before, contactCount(t, e), "a check inserts nothing")
 	assert.False(t, e.contactExists(pasted))
@@ -301,11 +352,11 @@ func TestCheckAList_StockReacherInsertsNothing(t *testing.T) {
 	for _, row := range rows.Rows {
 		outcomes[row["email"].(string)] = row["outcome"].(string)
 	}
-	assert.Equal(t, map[string]string{pasted: "rejected", fromCSV: "rejected", known: "passed"}, outcomes)
+	assert.Equal(t, map[string]string{pasted: "pending", fromCSV: "pending", known: "passed"}, outcomes)
 	assert.Greater(t, rows.Next, float64(0))
 
 	_, csv := e.report(jobID)
-	assert.Contains(t, csv, pasted+",rejected,The domain has no mail server,")
+	assert.Contains(t, csv, pasted+",pending,")
 
 	// Checking the same list again is allowed: a check does not hold an address.
 	status, again := e.call("/api/emailValidation.check", map[string]interface{}{"emails": []string{pasted}})
@@ -329,7 +380,7 @@ func TestVerifiedUpload_WaitsWhileTheIntegrationIsOff(t *testing.T) {
 	require.NoError(t, err)
 	fresh := e.addr("fresh", "example.test")
 
-	status, body := e.importRows(map[string]interface{}{"email_check": "verified", "subscribe_to_lists": []string{e.list.ID}},
+	status, body := e.importRows(map[string]interface{}{"email_check": "verified", "existing_contacts": "update", "subscribe_to_lists": []string{e.list.ID}},
 		map[string]interface{}{"email": known}, map[string]interface{}{"email": fresh})
 	require.Equal(t, http.StatusOK, status, "%v", body)
 	jobID := body["verified"].(map[string]interface{})["job_id"].(string)
@@ -349,8 +400,8 @@ func TestVerifiedUpload_WaitsWhileTheIntegrationIsOff(t *testing.T) {
 	assert.False(t, e.contactExists(fresh))
 
 	e.setValidationEnabled(integrationID, reacherURL, true)
-	done := e.driveWorker(jobID, 60*time.Second)
-	assert.Equal(t, "finished", done["state"])
+	done := e.driveUntilSettled(jobID, 60*time.Second)
+	assert.Equal(t, "running", done["state"], "the fresh address waits for its next try: no DNS in the test bed to confirm its domain has no mail server")
 	_, subscribed = e.listStatus(known)
 	assert.True(t, subscribed)
 	assert.False(t, e.contactExists(fresh))
@@ -397,8 +448,17 @@ func TestVerifiedUpload_ProbePassesAreInsertedWithTheProbeResult(t *testing.T) {
 	riskyShape["is_reachable"] = "risky"
 	riskyShape["smtp"].(map[string]interface{})["is_catch_all"] = true
 	riskyReply, _ := json.Marshal(riskyShape)
-	invalidReply, err := os.ReadFile("../../pkg/reacher/testdata/invalid-skipped.json")
+	// A mailbox that WAS asked and refused (the recorded reply names the method it used).
+	var invalidShape map[string]interface{}
+	invalidSkipped, err := os.ReadFile("../../pkg/reacher/testdata/invalid-skipped.json")
 	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(invalidSkipped, &invalidShape))
+	invalidShape["mx"].(map[string]interface{})["accepts_mail"] = true
+	invalidShape["debug"].(map[string]interface{})["smtp"].(map[string]interface{})["verif_method"].(map[string]interface{})["type"] = "Smtp"
+	invalidShape["smtp"].(map[string]interface{})["can_connect_smtp"] = true
+	invalidReply, _ := json.Marshal(invalidShape)
+	// The block list sees a clean probe box; the control inbox is a fixture address answered safe.
+	e.evApp().GetEmailValidationService().SetDNSBLResolver(cleanBlockLists{})
 
 	var asked []string
 	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -408,7 +468,7 @@ func TestVerifiedUpload_ProbePassesAreInsertedWithTheProbeResult(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		asked = append(asked, req.To)
 		switch {
-		case strings.HasPrefix(req.To, "qa+safe"):
+		case strings.HasPrefix(req.To, "qa+safe"), strings.HasPrefix(req.To, "emilyypondd@"):
 			_, _ = w.Write(safeReply)
 		case strings.HasPrefix(req.To, "qa+risky"):
 			_, _ = w.Write(riskyReply)
@@ -419,7 +479,8 @@ func TestVerifiedUpload_ProbePassesAreInsertedWithTheProbeResult(t *testing.T) {
 	defer probe.Close()
 	e.createValidationIntegration(probe.URL, true, nil)
 
-	safe, risky, invalid := "qa+safe-"+e.tag+"@example.test", "qa+risky-"+e.tag+"@example.test", "qa+invalid-"+e.tag+"@example.test"
+	// Gmail addresses (the group where a safe answer proves the mailbox), asked of the fixture and never of Gmail.
+	safe, risky, invalid := "qa+safe-"+e.tag+"@gmail.com", "qa+risky-"+e.tag+"@gmail.com", "qa+invalid-"+e.tag+"@gmail.com"
 	status, body := e.importRows(map[string]interface{}{"email_check": "verified", "subscribe_to_lists": []string{e.list.ID}},
 		map[string]interface{}{"email": safe, "first_name": "Safe"}, map[string]interface{}{"email": risky}, map[string]interface{}{"email": invalid})
 	require.Equal(t, http.StatusOK, status, "%v", body)
@@ -430,7 +491,7 @@ func TestVerifiedUpload_ProbePassesAreInsertedWithTheProbeResult(t *testing.T) {
 	assert.Equal(t, float64(1), counts["passed_safe"])
 	assert.Equal(t, float64(1), counts["passed_risky"])
 	assert.Equal(t, float64(1), counts["rejected"])
-	assert.Len(t, asked, 3)
+	assert.Len(t, asked, 4, "the three addresses and the control inbox, asked once before the invalid answer was acted on")
 
 	s := e.storedCheck(safe)
 	assert.Equal(t, "valid", s.Status)
@@ -456,6 +517,17 @@ func TestVerifiedUpload_ProbePassesAreInsertedWithTheProbeResult(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, status2, "%v", body2)
 	status2, body2 = e.importRows(map[string]interface{}{"dry_run": true}, map[string]interface{}{"email": safe})
 	assert.Equal(t, http.StatusBadRequest, status2, "the verified options are refused without the mode: %v", body2)
+}
+
+// cleanBlockLists answers the block lists the way a clean probe box sees them: the canary entry is
+// listed, the probe's own address is not.
+type cleanBlockLists struct{}
+
+func (cleanBlockLists) LookupHost(_ context.Context, host string) ([]string, error) {
+	if strings.HasPrefix(host, "2.0.0.127.") {
+		return []string{"127.0.0.2"}, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 }
 
 // Pause, resume and cancel through the API; cancel keeps what was inserted.
@@ -513,4 +585,87 @@ func TestEmailValidationRoutes_Permissions(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, code)
 	status, _ = e.call("/api/emailValidation.testConnection", map[string]interface{}{"endpoint_url": "http://127.0.0.1:1"})
 	assert.Equal(t, http.StatusForbidden, status, "only the owner tests a connection")
+}
+
+// The API contract of round 4 on the real server: an address that is already a contact is left alone
+// by default and counted on its own, a suppressed one is refused before any check, a person who passes
+// is on EVERY list of the job, the options are validated, and a part names its place in the file.
+func TestVerifiedUpload_KnownPeopleSuppressedAddressesAndSeveralLists(t *testing.T) {
+	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("no address of this test may reach a probe")
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer probe.Close()
+	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface { return app.NewApp(cfg) })
+	e.createValidationIntegration(probe.URL, true, nil)
+	second, err := e.factory.CreateList(e.ws.ID)
+	require.NoError(t, err)
+	lists := []string{e.list.ID, second.ID}
+
+	template, err := e.factory.CreateTemplate(e.ws.ID)
+	require.NoError(t, err)
+	delivered := func(address string) {
+		_, cerr := e.factory.CreateContact(e.ws.ID, testutil.WithContactEmail(address))
+		require.NoError(t, cerr)
+		_, cerr = e.factory.CreateMessageHistory(e.ws.ID, testutil.WithMessageContact(address), testutil.WithMessageTemplate(template.ID), testutil.WithMessageDelivered(true))
+		require.NoError(t, cerr)
+	}
+	known := e.addr("known", "example.test")
+	delivered(known)
+	newcomer := e.addr("newcomer", "example.test")
+	delivered(newcomer)
+	_, err = e.db.Exec(`DELETE FROM contacts WHERE email = $1`, newcomer)
+	require.NoError(t, err)
+	blocked := e.addr("blocked", "example.test")
+	status, _ := e.call("/api/contactLists.suppress", map[string]interface{}{"emails": []string{blocked}, "status": "bounced"})
+	require.Equal(t, http.StatusOK, status)
+
+	rows := []map[string]interface{}{{"email": known, "first_name": "Changed"}, {"email": newcomer, "first_name": "New"}, {"email": blocked}}
+
+	status, bad := e.importRows(map[string]interface{}{"email_check": "verified", "existing_contacts": "merge", "subscribe_to_lists": lists}, rows...)
+	assert.Equal(t, http.StatusBadRequest, status, "%v", bad)
+	status, bad = e.importRows(map[string]interface{}{"existing_contacts": "skip"}, rows...)
+	assert.Equal(t, http.StatusBadRequest, status, "the option is for the verified mode only: %v", bad)
+
+	status, dry := e.importRows(map[string]interface{}{"email_check": "verified", "dry_run": true, "subscribe_to_lists": lists}, rows...)
+	require.Equal(t, http.StatusOK, status, "%v", dry)
+	split := dry["verified"].(map[string]interface{})
+	assert.Equal(t, float64(1), split["new_rows"])
+	assert.Equal(t, float64(1), split["already_in_crm"])
+	assert.Equal(t, float64(1), split["suppressed"])
+
+	// The file is sent in two parts, the second first, each naming the lines before it.
+	status, part2 := e.importRows(map[string]interface{}{"email_check": "verified", "verified_name": "parts", "row_offset": 2, "subscribe_to_lists": lists}, rows[2])
+	require.Equal(t, http.StatusOK, status, "%v", part2)
+	jobID := part2["verified"].(map[string]interface{})["job_id"].(string)
+	status, part1 := e.importRows(map[string]interface{}{"email_check": "verified", "verified_job_id": jobID, "row_offset": 0, "subscribe_to_lists": lists}, rows[0], rows[1])
+	require.Equal(t, http.StatusOK, status, "%v", part1)
+	var lineOfKnown int
+	require.NoError(t, e.db.QueryRow(`SELECT row_number FROM email_validation_rows WHERE job_id = $1 AND email = $2`, jobID, known).Scan(&lineOfKnown))
+	assert.Equal(t, 1, lineOfKnown)
+
+	job := e.driveWorker(jobID, 60*time.Second)
+	assert.Equal(t, "finished", job["state"])
+	assert.Equal(t, []interface{}{lists[0], lists[1]}, job["list_ids"])
+	assert.Equal(t, "skip", job["existing_contacts"])
+	counts := job["counts"].(map[string]interface{})
+	assert.Equal(t, float64(1), counts["already_in_crm"])
+	assert.Equal(t, float64(1), counts["suppressed"])
+	assert.Equal(t, float64(1), counts["inserted"])
+	assert.Equal(t, float64(1), counts["skipped_delivered"])
+
+	var firstName string
+	require.NoError(t, e.db.QueryRow(`SELECT COALESCE(first_name, '') FROM contacts WHERE email = $1`, known).Scan(&firstName))
+	assert.NotEqual(t, "Changed", firstName, "a contact that was there is not changed")
+	for _, list := range lists {
+		var n int
+		require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM contact_lists WHERE email = $1 AND list_id = $2 AND status = 'active'`, newcomer, list).Scan(&n))
+		assert.Equal(t, 1, n, "the newcomer is on every list of the job")
+		require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM contact_lists WHERE email = $1 AND list_id = $2`, known, list).Scan(&n))
+		assert.Equal(t, 0, n, "the contact that was there is on none of them")
+	}
+	assert.False(t, e.contactExists(blocked))
+	_, csv := e.report(jobID)
+	assert.Contains(t, csv, known+",skipped,")
+	assert.Contains(t, csv, ",already_contact,")
 }

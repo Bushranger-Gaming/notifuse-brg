@@ -788,3 +788,33 @@ func evInFileOrder(numbers []int) bool {
 	}
 	return true
 }
+
+// A file sent in parts whose first part has nothing to check (every address a contact already, or
+// refused) must not close the job on the parts that follow: the job it created is finished, takes
+// the next part and goes back to running; a cancelled job takes nothing.
+func TestEmailValidationRepo_ALaterPartReopensAJobThatHadNothingToCheck(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	rows := evRows("known", 3, false)
+	for i := range rows {
+		rows[i].SkippedCode, rows[i].SkippedReason = domain.EmailValidationReasonAlreadyContact, "already a contact"
+	}
+	job := &domain.EmailValidationJob{Kind: domain.EmailValidationJobUpload, Name: "parts", ListIDs: []string{"newsletter"}}
+	_, err := repo.CreateJob(ctx, evWorkspace, job, rows)
+	require.NoError(t, err)
+	stored := assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, domain.EmailValidationJobFinished, stored.State, "nothing to check")
+	assert.Equal(t, 3, stored.AlreadyInCRM)
+
+	added, err := repo.AppendRows(ctx, evWorkspace, job.ID, evRows("next", 2, true), 3)
+	require.NoError(t, err)
+	assert.Equal(t, 2, added)
+	stored = assertCountersMatchRows(t, repo, job.ID)
+	assert.Equal(t, domain.EmailValidationJobRunning, stored.State, "the next part has addresses to check")
+	assert.Nil(t, stored.FinishedAt)
+	assert.Equal(t, 5, stored.Total)
+
+	require.NoError(t, repo.CancelJob(ctx, evWorkspace, job.ID, time.Now().UTC()))
+	_, err = repo.AppendRows(ctx, evWorkspace, job.ID, evRows("late", 1, true), -1)
+	assert.ErrorIs(t, err, domain.ErrEmailValidationJobState)
+}

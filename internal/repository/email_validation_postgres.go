@@ -396,7 +396,10 @@ func (r *emailValidationRepository) appendRows(ctx context.Context, workspaceID,
 	if err != nil {
 		return 0, err
 	}
-	if kind != domain.EmailValidationJobUpload || (state != domain.EmailValidationJobRunning && state != domain.EmailValidationJobPaused) {
+	// A job that finished because the part it was created with had nothing left to check (every
+	// address already a contact, refused or unusable) is still the job of the file whose other
+	// parts are on their way: it takes them and goes back to running.
+	if kind != domain.EmailValidationJobUpload || (state != domain.EmailValidationJobRunning && state != domain.EmailValidationJobPaused && state != domain.EmailValidationJobFinished) {
 		return 0, domain.ErrEmailValidationJobState
 	}
 	// A part sent without a row offset continues after the last line the job holds (the job row
@@ -418,6 +421,11 @@ func (r *emailValidationRepository) appendRows(ctx context.Context, workspaceID,
 	}
 	if err := applyStagedCounts(ctx, tx, jobID, kind, stagingDay(rows), counts); err != nil {
 		return 0, err
+	}
+	if state == domain.EmailValidationJobFinished && counts.staged > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE email_validation_jobs SET state = 'running', finished_at = NULL WHERE id = $1 AND state = 'finished'`, jobID); err != nil {
+			return 0, fmt.Errorf("failed to reopen the job: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err

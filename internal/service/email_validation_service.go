@@ -527,7 +527,9 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 
 	var toStage []domain.EmailValidationNewRow
 	for _, row := range rows {
-		if _, held := existing[row.Email]; held && row.RejectedCode == "" {
+		if _, held := existing[row.Email]; held {
+			// An address (a refused one included) that an earlier upload holds is not staged again:
+			// a file sent twice leaves no second job.
 			result.AlreadyInJob++
 			continue
 		}
@@ -732,6 +734,9 @@ func (s *EmailValidationService) jobView(job *domain.EmailValidationJob, timing 
 	view := domain.EmailValidationJobView{
 		ID: job.ID, Kind: job.Kind, Name: job.Name, ContentHash: job.ContentHash, ListIDs: listIDs, State: job.State,
 		CreatedBy: job.CreatedBy, CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Counts: job.Counts(), Rejects: rejects,
+	}
+	if job.Kind == domain.EmailValidationJobUpload {
+		view.ExistingContacts = job.ExistingContacts
 	}
 	if timing != nil {
 		view.WaitingReason = timing.waiting
@@ -1360,7 +1365,8 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 func (s *EmailValidationService) reachability(ctx context.Context, workspaceID string, settings *domain.EmailValidationSettings) reachEntry {
 	key := reachKey(workspaceID, settings)
 	s.cacheMu.Lock()
-	if entry, ok := s.reachCache[key]; ok && s.now().Sub(entry.at) < emailValidationStatusTTL {
+	// An entry a probe call made carries no version: ask once for it (the cheap /version call).
+	if entry, ok := s.reachCache[key]; ok && s.now().Sub(entry.at) < emailValidationStatusTTL && (!entry.ok || entry.version != "") {
 		s.cacheMu.Unlock()
 		return entry
 	}
@@ -1384,7 +1390,9 @@ func (s *EmailValidationService) reachability(ctx context.Context, workspaceID s
 func (s *EmailValidationService) noteReachability(workspaceID string, settings *domain.EmailValidationSettings, ok bool, errText string) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
-	s.reachCache[reachKey(workspaceID, settings)] = reachEntry{at: s.now(), ok: ok, errText: errText}
+	key := reachKey(workspaceID, settings)
+	// What the probe's own version was the last time it was asked is kept: a probe call does not say it.
+	s.reachCache[key] = reachEntry{at: s.now(), ok: ok, errText: errText, version: s.reachCache[key].version}
 }
 
 // blocklists asks each block list about the probe's IP, with a canary: 127.0.0.2 is on every
