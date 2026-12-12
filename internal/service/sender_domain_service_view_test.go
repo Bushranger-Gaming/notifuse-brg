@@ -47,7 +47,6 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 		f.holdWorkspace()
 		f.holdRecords()
-	f.holdWorkspace()
 		views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
 		require.NoError(t, err)
 		return views
@@ -235,6 +234,7 @@ func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
 	f.workspace = senderDomainWorkspace()
 	f.records = map[string]*domain.SenderDomain{}
 	f.holdRecords()
+	f.holdWorkspace()
 	f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 
 	enabled, cut, minUse, threshold := true, 30.0, 40.0, 8.0
