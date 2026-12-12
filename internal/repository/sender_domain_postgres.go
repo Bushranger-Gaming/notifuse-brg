@@ -251,6 +251,10 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 		if !named["warmup_start_date"] {
 			set("warmup_start_date", candidate.WarmupStartDate)
 		}
+		// A warmup_hold left from before is cleared by switching on (AppliedTo).
+		if !named["warmup_hold"] {
+			set("warmup_hold", candidate.WarmupHold)
+		}
 	}
 	if len(req.VendorInfo) > 0 {
 		set("vendor_info", []byte(req.VendorInfo))

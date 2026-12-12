@@ -226,6 +226,25 @@ func (r *SenderDomain) WarmupLimit() float64 {
 	return r.WarmupStartLimit()
 }
 
+// SenderWarmupStart says where a warm-up that was just switched on begins.
+type SenderWarmupStart struct {
+	Day   int    `json:"day"`
+	Limit int    `json:"limit"`
+	Text  string `json:"text"`
+}
+
+// WarmupStartedBy answers where the warm-up begins when the change from before to r switched it
+// ON, and nil when it did not: day 1 with the start limit, or the day and limit the request
+// took over. before is nil for a domain that had no record.
+func (r *SenderDomain) WarmupStartedBy(before *SenderDomain) *SenderWarmupStart {
+	if !r.WarmupEnabled || (before != nil && before.WarmupEnabled) {
+		return nil
+	}
+	start := &SenderWarmupStart{Day: r.WarmupDayNumber(), Limit: WarmupRoundCap(r.WarmupLimit())}
+	start.Text = fmt.Sprintf("The warm-up starts at day %d with a limit of %d a day", start.Day, start.Limit)
+	return start
+}
+
 // EffectiveDailyCap is the cap the domain's sends are held to: while the warm-up is on the
 // warm-up owns it — today's exact limit, rounded to the whole email, with daily_cap
 // ignored — and when it is off the cap is daily_cap. It is the one number the eligibility

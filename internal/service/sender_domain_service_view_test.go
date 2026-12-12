@@ -295,6 +295,29 @@ func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
 	assert.Equal(t, source, *record.FeedbackSource)
 	assert.Equal(t, 400, record.EffectiveDailyCap())
 
+	t.Run("the answer to switching it on says from which day and limit it starts", func(t *testing.T) {
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.records["off.example.com"] = &domain.SenderDomain{Domain: "off.example.com", DailyCap: 480, State: domain.SenderDomainStateActive}
+		on := true
+		record, _, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
+			WorkspaceID: senderDomainWorkspaceID, Domain: "off.example.com", WarmupEnabled: &on,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, record.WarmupStarts)
+		assert.Equal(t, 1, record.WarmupStarts.Day)
+		assert.Equal(t, 500, record.WarmupStarts.Limit)
+		assert.Equal(t, "The warm-up starts at day 1 with a limit of 500 a day", record.WarmupStarts.Text)
+
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		again, _, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
+			WorkspaceID: senderDomainWorkspaceID, Domain: "off.example.com", WarmupEnabled: &on,
+		})
+		require.NoError(t, err)
+		assert.Nil(t, again.WarmupStarts, "already on: nothing started")
+	})
+
 	t.Run("a value out of range is refused as a validation error", func(t *testing.T) {
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 		zero := 0

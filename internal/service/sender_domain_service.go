@@ -429,6 +429,10 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 		return nil, domain.SenderDomainReleaseCounts{}, err
 	}
 
+	// A request that switched the warm-up on says from which day and limit it starts.
+	if after != nil {
+		after.WarmupStarts = after.WarmupStartedBy(before)
+	}
 	if req.Preview {
 		// A preview changes nothing, and an audit row is a change the log keeps: there is
 		// nothing to record but the asking.

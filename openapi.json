@@ -14581,6 +14581,23 @@
             "type": "string",
             "format": "date-time"
           },
+          "warmup_starts": {
+            "type": "object",
+            "description": "In the answer of senderDomains.update only, and only for a request that switched the warm-up ON: from which day and with which limit it starts (day 1 and the start limit, or the day and limit a takeover named). Switching it on also clears a `warmup_hold` left from before. Never stored.",
+            "properties": {
+              "day": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "integer",
+                "description": "The limit of that day, rounded to the whole email."
+              },
+              "text": {
+                "type": "string",
+                "example": "The warm-up starts at day 1 with a limit of 500 a day"
+              }
+            }
+          },
           "last_reason": {
             "type": "string",
             "maxLength": 500,

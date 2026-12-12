@@ -116,6 +116,10 @@ type SenderDomain struct {
 	WarmupHold *bool `json:"warmup_hold,omitempty"`
 	// WarmupStartDate is the sending day the ramp started.
 	WarmupStartDate *time.Time `json:"warmup_start_date,omitempty"`
+	// WarmupStarts is in the answer of senderDomains.update only, and only for the request
+	// that switched the warm-up ON: from which day and with which limit it starts. It is
+	// never stored.
+	WarmupStarts *SenderWarmupStart `json:"warmup_starts,omitempty"`
 	// LastReason is why the last warm-up decision was what it was.
 	LastReason *string `json:"last_reason,omitempty"`
 	// BlocklistStatus, BlocklistSince and BlocklistCheckedAt are the domain checkers'
@@ -602,6 +606,10 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 			// are taken over at the switch, by an API key or a person. The day it is
 			// switched on is never judged: it only began.
 			record.WarmupCap = nil
+			// A hold left from before is cleared by switching on: the ramp begins free. A
+			// warmup_hold the same request names is applied below.
+			hold := false
+			record.WarmupHold = &hold
 			if r.WarmupDay != nil && r.WarmupCap != nil {
 				limit := *r.WarmupCap
 				record.WarmupCap = &limit
