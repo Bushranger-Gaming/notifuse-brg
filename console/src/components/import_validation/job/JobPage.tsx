@@ -223,6 +223,27 @@ function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string 
         }
       />
 
+      {job.kind === 'check' ? (
+        <Notice
+          tone="info"
+          title={t`This is a check, not an import`}
+          data-testid="notice-is-a-check"
+          actions={
+            <Link
+              to="/console/workspace/$workspaceId/contacts/import/check"
+              params={{ workspaceId }}
+              search={{ job: job.id }}
+              className="text-sm leading-[22px] !font-normal !text-[#7763f1]"
+              data-testid="open-that-check"
+            >
+              {t`Open that check`}
+            </Link>
+          }
+        >
+          {t`Checks have their own page, with their results and report. This page is for imports.`}
+        </Notice>
+      ) : null}
+
       {readFailed}
       {active ? (
         <JobNotices workspaceId={workspaceId} job={job} validator={query.data.validator} timezone={timezone} />

@@ -1,8 +1,8 @@
-import { Link } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
 import { ExternalLink } from 'lucide-react'
 import { useLastTestTime, useValidatorStatus } from './hooks'
 import { validatorState, type ValidatorState } from './jobDisplay'
+import { SettingsLink } from './SettingsLink'
 
 const DOT: Record<ValidatorState | 'error', string> = {
   loading: 'bg-[#d9d9d9]',
@@ -54,18 +54,15 @@ export function ValidatorStatusChip({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <Link
-      to="/console/workspace/$workspaceId/settings/$section"
-      params={{ workspaceId, section: 'integrations' }}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-testid="validator-chip"
-      aria-label={t`${label}. Open the Email validation settings in a new tab`}
+    <SettingsLink
+      workspaceId={workspaceId}
+      testId="validator-chip"
+      ariaLabel={t`${label}. Open the Email validation settings in a new tab`}
       className="inline-flex items-center gap-1.5 rounded-md border border-solid border-[#e5e7eb] bg-white px-2.5 py-1 text-xs leading-[18px] !font-normal !text-[#1e1e1e] no-underline hover:!text-[#1e1e1e]"
+      icon={<ExternalLink aria-hidden size={12} strokeWidth={2} className="shrink-0 text-[#7763f1]" />}
     >
       <StatusDot state={dot} />
       <span>{label}</span>
-      <ExternalLink aria-hidden size={12} strokeWidth={2} className="shrink-0 text-[#7763f1]" />
-    </Link>
+    </SettingsLink>
   )
 }
