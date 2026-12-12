@@ -443,29 +443,61 @@ const (
 	SenderLimitNone      = "none"
 )
 
-// SenderWarmupRepository is the storage the warm-up engine works on: the judgement's reading of
-// a day, the stop's reading of today, the per-day log, and the writes that move a record's day, status and
-// state. Every write is conditional, so several workers on one database never decide a day twice.
+// SenderDayCounts are the messages one domain sent on one Brisbane day, counted from
+// message_history by the domain of their From address: how many, and how many of those hard
+// bounced or drew a complaint, whenever the bounce or the complaint arrived (a message is
+// counted on the day it was SENT, so a bounce that arrives after midnight is yesterday's).
+type SenderDayCounts struct {
+	Sent       int
+	Bounced    int
+	Complained int
+}
+
+// SenderDayFeedback is a domain's deferrals and block codes of a day as its declared feedback
+// source counts them, in distinct messages. Rows is the source's rows of the day of any kind
+// (delivered ones included): none on a day with sends means the source is not being fed.
+type SenderDayFeedback struct {
+	Deferred int
+	Blocked  int
+	Rows     int
+}
+
+// SenderWarmupRepository is the storage the warm-up engine works on: the readings of a day, the
+// log of what happened on each day, and the writes that move a record's day, status and state.
+// Every write is conditional, so several workers on one database never decide a day twice.
 type SenderWarmupRepository interface {
-	// WarmupCandidates returns every record, for the engine to look at.
-	WarmupCandidates(ctx context.Context, workspaceID string) ([]SenderDomain, error)
-	// ReadDay reads one domain's messages sent in [from, to) as the declared feedback source
-	// counts them. An error is an unreadable day.
-	ReadDay(ctx context.Context, workspaceID, domain, feedbackSource string, from, to time.Time) (SenderDayHealth, error)
-	// ApplyJudgement makes the judgement of one domain for the Brisbane day `today`, once: it
-	// claims (domain, today, judgement) in the log and, only if it won the claim, writes the
-	// record's day, status and reason. It reports false when another worker already made it.
+	// DayCounts counts the messages sent in [from, to) by the domain of their From address,
+	// for every domain at once. The messages with no From address at all are counted under
+	// the key "": they are no domain's sends, and never anyone's clean mail.
+	DayCounts(ctx context.Context, workspaceID string, from, to time.Time) (map[string]SenderDayCounts, error)
+	// Feedback reads one domain's deferrals and block codes for [from, to) from the declared
+	// source only. An error is an unreadable day.
+	Feedback(ctx context.Context, workspaceID, domain, source string, from, to time.Time) (SenderDayFeedback, error)
+	// ApplyJudgement makes the judgement of one domain for the Brisbane day entry.Day, once: it
+	// claims (domain, day, judgement) in the log, and only the worker that wins the claim writes
+	// the record's day, status and reason, if the record is still on entry.DayBefore. It reports
+	// whether this call made the judgement.
 	ApplyJudgement(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, status string, now time.Time) (bool, error)
-	// ApplyStop holds an active domain in held_gate with the reason, once for the day, and
-	// reports whether this call made the hold.
-	ApplyStop(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, rate float64, now time.Time) (bool, error)
-	// RecordStopRate stores today's hard-bounce rate on the record.
-	RecordStopRate(ctx context.Context, workspaceID, domain string, rate float64) error
-	// ResumeGateHolds sets every domain still in held_gate whose hold began before `today`
-	// back to active, and returns their names. held_manual and held_blocklist are never
-	// touched.
-	ResumeGateHolds(ctx context.Context, workspaceID string, today time.Time, now time.Time) ([]string, error)
+	// Judged reports whether the domain's judgement of the day has been made.
+	Judged(ctx context.Context, workspaceID, domain string, day time.Time) (bool, error)
+	// ApplyStop holds an active domain in held_gate with the reason, and reports whether this
+	// call made the hold (a domain held by anyone is left as it is).
+	ApplyStop(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, reason string, ratePct float64, now time.Time) (bool, error)
+	// RecordStopRate stores today's hard-bounce rate (a percentage) on the record.
+	RecordStopRate(ctx context.Context, workspaceID, domain string, ratePct float64) error
+	// ResumeGateHolds sets every domain in held_gate whose hold began before the Brisbane day
+	// `today` back to active, and returns what became of each: held_manual and held_blocklist
+	// are never touched, and a domain that is still listed lands in held_blocklist.
+	ResumeGateHolds(ctx context.Context, workspaceID string, today time.Time, now time.Time) ([]SenderResume, error)
 	// History returns, for each domain, its sends and hard bounces per Brisbane send day from
-	// `from` on, and the log rows from `from` on.
-	History(ctx context.Context, workspaceID string, from time.Time) (map[string][]SenderHistoryDay, map[string][]SenderDomainLogEntry, error)
+	// `from` up to `to`, and the log entries of those days.
+	History(ctx context.Context, workspaceID string, from, to time.Time) (map[string]map[string]SenderDayCounts, []SenderDomainLogEntry, error)
+}
+
+// SenderResume is the outcome of one domain's release from a day's stop.
+type SenderResume struct {
+	Domain string
+	// State is the state the domain landed in: active, or held_blocklist when its listing
+	// still stands.
+	State string
 }
