@@ -16234,7 +16234,7 @@
           },
           "reason_code": {
             "type": "string",
-            "description": "Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), invalid_contact, syntax"
+            "description": "Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid), invalid_contact, syntax"
           },
           "reason": {
             "type": "string"

@@ -429,7 +429,7 @@ components:
       state: {type: string}
       outcome: {type: string, enum: [passed, 'added, not checked', rejected, 'already in CRM', suppressed, cancelled, pending], description: 'already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected'}
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
-      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), invalid_contact, syntax'}
+      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid), invalid_contact, syntax'}
       reason: {type: string}
       detail: {type: string, description: The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)}
       suggestion: {type: string}

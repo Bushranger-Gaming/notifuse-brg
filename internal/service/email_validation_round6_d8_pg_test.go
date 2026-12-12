@@ -275,7 +275,8 @@ func runD8(t *testing.T, seed int64) {
 		file = append(file, email)
 		counts["safe"]++
 	}
-	for i := 0; len(file) < fileRows; i++ {
+	const tailRows = 60
+	for i := 0; len(file) < fileRows-tailRows; i++ {
 		kind := d8Pick(rng, kinds)
 		group := d8Pick(rng, groups)
 		if kind == "dup" {
@@ -298,6 +299,15 @@ func runD8(t *testing.T, seed int64) {
 		if kind == "rate" {
 			rateWait[email] = 1 + rng.Intn(5)
 		}
+	}
+	// The tail of the file: sixty people of one group (Gmail) whose mailboxes do not exist, the last
+	// ones asked. The first of them fill the group's window, then the brake holds and, the window
+	// never moving again, the rest are asked and doubted until six doubts end each as in_doubt.
+	for i := 0; i < tailRows; i++ {
+		email := fmt.Sprintf("invalidtail%03d@%s", i, d8Domains[domain.EmailValidationGroupGmail])
+		rows = append(rows, d8Row{email: email, kind: "tail", group: domain.EmailValidationGroupGmail})
+		file = append(file, email)
+		counts["tail"]++
 	}
 	t.Logf("the mix: %v", counts)
 
@@ -345,7 +355,7 @@ func runD8(t *testing.T, seed int64) {
 	passes := 0
 
 	restarts := 0
-	for ; passes < 6000 && !finished(); passes++ {
+	for ; passes < 12000 && !finished(); passes++ {
 		total := si.total()
 		if gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12"); err == nil && gate.WebStopped {
 			// Four checks without an answer among the last 30 stopped the Microsoft lane (the file has
@@ -450,6 +460,10 @@ func runD8(t *testing.T, seed int64) {
 			} else {
 				assert.Equal(t, domain.EmailValidationRowPassed, state, "%s in %s is added as not checked", r.kind, r.group)
 			}
+		case "tail":
+			// Rejected, as invalid while the group's window allowed it, as in_doubt after six doubts.
+			assert.Equal(t, domain.EmailValidationRowRejected, state, "tail")
+			assert.Contains(t, []string{domain.EmailValidationReasonInvalid, domain.EmailValidationReasonInDoubt}, code)
 		case "known":
 			assert.Equal(t, domain.EmailValidationRowSkipped, state)
 			assert.Equal(t, domain.EmailValidationReasonAlreadyContact, code)
@@ -475,6 +489,14 @@ func runD8(t *testing.T, seed int64) {
 	assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email LIKE 'safewave%' AND state <> 'passed'`, jobID),
 		"the people of that group who are really fine were not rejected meanwhile")
 	assert.Equal(t, 12, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email LIKE 'safewave%' AND state = 'passed' AND result = 'safe'`, jobID))
+
+	// The tail: some answers were acted on, the brake then held, and the rest ended as in_doubt,
+	// never as invalid and never added as not checked; they are in the job's reject reasons.
+	tailInDoubt := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email LIKE 'invalidtail%' AND reason_code = 'in_doubt'`, jobID)
+	assert.Greater(t, tailInDoubt, 0, "the tail of a group that is all invalid ended as in_doubt")
+	assert.Greater(t, b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND email LIKE 'invalidtail%' AND reason_code = 'invalid'`, jobID), 0)
+	assert.Equal(t, tailInDoubt, job.RejectReasons[domain.EmailValidationReasonInDoubt])
+	assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM contacts WHERE email LIKE 'invalidtail%'`))
 
 	// ---- contacts and lists ------------------------------------------------------------------------
 	inserted := b.count(`SELECT COUNT(*) FROM email_validation_rows WHERE job_id = $1 AND state = 'passed'`, jobID)
@@ -538,7 +560,7 @@ func runD8(t *testing.T, seed int64) {
 		switch r.kind {
 		case "safe", "risky", "slow", "rate":
 			want = 1
-		case "invalid":
+		case "invalid", "tail":
 			want = 1 + doubts
 		case "unknown", "noanswer", "skipped", "fault":
 			want = 2

@@ -167,6 +167,14 @@ const (
 	EmailValidationStageProbe = "probe"
 )
 
+// EmailValidationDoubtLimit is how many times an "invalid" answer may be doubted for the group's
+// brake before the row ends as in_doubt: its waits are 15 minutes doubling to 6 hours, so the
+// seventh asking, about 14 hours after the first, is the one that ends it.
+const EmailValidationDoubtLimit = 6
+
+// EmailValidationInDoubtReason is what an in_doubt row says in words.
+const EmailValidationInDoubtReason = "The checker said this mailbox doesn't exist, but too many of its answers did, so we couldn't confirm it"
+
 // Reason codes of the probe stage (the rules stage's are pkg/addresscheck's).
 const (
 	// EmailValidationReasonInvalid: the probe says the mailbox does not exist.
@@ -195,6 +203,11 @@ const (
 	// (a value no column can hold) when the batch was written again row by row. The reason says
 	// the code of the refusal, never a value of the contact.
 	EmailValidationReasonInsertFailed = "insert_failed"
+	// EmailValidationReasonInDoubt: the checker said the mailbox does not exist, but too many of
+	// its answers for the provider group did (the trust brake held), and six doubts in a row, about
+	// 14 hours, never settled it. Rejected, never `invalid` and never added as not checked; such a
+	// row does not hold its address, so the person can be uploaded again.
+	EmailValidationReasonInDoubt = "in_doubt"
 	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
 	EmailValidationReasonInvalidContact = "invalid_contact"
 )

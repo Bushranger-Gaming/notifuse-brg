@@ -722,7 +722,14 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 				}
 			}
 			return domain.EmailValidationDecision{LastError: "could not be checked: " + why}, nil
-		case doubtInDoubt:
+		case doubtInDoubt, doubtBrake:
+			if verdict == doubtBrake && row.Doubts >= domain.EmailValidationDoubtLimit {
+				// Six doubts about 14 hours long never settled it (the brake's window does not move
+				// when the last people of a group are all really invalid): the row ends, rejected as
+				// in_doubt - never as invalid, never added as not checked.
+				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInDoubt, domain.EmailValidationInDoubtReason
+				return d, nil
+			}
 			// "Invalid" is acted on only when the whole guard holds: the row keeps its state and
 			// its tries and is asked again later, never rejected on it.
 			retryAt := at.Add(emailValidationDoubtWait(row.Doubts))
@@ -882,8 +889,11 @@ type doubtVerdict int
 const (
 	// doubtNone: the whole guard holds, the invalid may be acted on.
 	doubtNone doubtVerdict = iota
-	// doubtInDoubt: the block list can't tell, or the group's brake holds: the answer is not acted on.
+	// doubtInDoubt: the block list can't tell: the answer is not acted on.
 	doubtInDoubt
+	// doubtBrake: the group's brake holds (too many of its last answers were invalid): the answer
+	// is not acted on, and after the sixth doubt the row ends as in_doubt.
+	doubtBrake
 	// doubtListed: zen.spamhaus.org lists the probe's IP.
 	doubtListed
 	// doubtControlNotAsked: the control inbox could not be asked just now (no slot).
@@ -921,7 +931,7 @@ func (w *EmailValidationWorker) doubt(ctx context.Context, workspaceID string, v
 		return doubtNone, "", err
 	}
 	if invalid >= emailValidationBrakeMin && float64(invalid) >= emailValidationBrakeShare*float64(answers) {
-		return doubtInDoubt, fmt.Sprintf("too many invalid answers for %s addresses (%d of the last %d)", emailValidationGroupWord(group), invalid, answers), nil
+		return doubtBrake, fmt.Sprintf("too many invalid answers for %s addresses (%d of the last %d)", emailValidationGroupWord(group), invalid, answers), nil
 	}
 	return doubtNone, "", nil
 }

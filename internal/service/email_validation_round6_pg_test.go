@@ -484,3 +484,41 @@ func TestEmailValidationD14_ASwitchedOffControlInboxStillGetsItsCheck(t *testing
 	assert.Empty(t, ask.lane, "by port 25, never the browser lane")
 	assert.Equal(t, "Smtp", ask.hotmail)
 }
+
+// D15: when the last people of a group are all really invalid the brake's window never changes
+// again, and they were asked every 6 hours for ever. After 6 doubts (about 14 hours) the row ends:
+// rejected as in_doubt, never invalid and never added as not checked.
+func TestEmailValidationD15_ADoubtedInvalidEndsAfterSixDoubts(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	emails := make([]string, 60)
+	for i := range emails {
+		emails[i] = fmt.Sprintf("invalid%02d@gmail.com", i)
+	}
+	res := b.upload("tail of invalid", emails...)
+	b.run(1500, time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	job := b.job(res.JobID)
+	require.Equal(t, domain.EmailValidationJobFinished, job.State, "the job ends: %+v", job.Counts())
+	invalid, inDoubt := 0, 0
+	for _, e := range emails {
+		state, _, doubts, _, code := b.rowRaw(res.JobID, e)
+		assert.Equal(t, domain.EmailValidationRowRejected, state)
+		switch code {
+		case domain.EmailValidationReasonInvalid:
+			invalid++
+			assert.Zero(t, doubts, "an invalid acted on was never doubted")
+		case domain.EmailValidationReasonInDoubt:
+			inDoubt++
+			assert.Equal(t, domain.EmailValidationDoubtLimit, doubts)
+			assert.Equal(t, domain.EmailValidationInDoubtReason, b.rowState(res.JobID, e).Reason)
+			assert.Equal(t, 1+domain.EmailValidationDoubtLimit, b.probe.askedFor(e), "asked once, doubted six times, ended at the seventh asking")
+		default:
+			t.Errorf("a row ended as %q", code)
+		}
+	}
+	assert.Equal(t, 5, invalid, "the first five fill the window, and each was acted on")
+	assert.Equal(t, 55, inDoubt, "the rest could not be confirmed")
+	assert.Equal(t, 55, job.RejectReasons[domain.EmailValidationReasonInDoubt])
+	assert.Equal(t, 5, job.RejectReasons[domain.EmailValidationReasonInvalid])
+	assert.Equal(t, 60, job.Counts().Rejected)
+	assert.Empty(t, b.importer.emails(), "nobody is added, as not checked or otherwise")
+}
