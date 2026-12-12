@@ -181,11 +181,20 @@ export function jobEstimate(job: Pick<EmailValidationJob, 'state' | 'waiting_rea
   return estimate
 }
 
-export type FeedTone = 'safe' | 'risky' | 'delivered' | 'rejected' | 'retry' | 'notChecked' | 'other'
+export type FeedTone = 'safe' | 'risky' | 'delivered' | 'leftAlone' | 'rejected' | 'retry' | 'notChecked' | 'other'
 
-/** How a feed entry reads: passed safe or risky, skipped, rejected, retrying, added unchecked. */
+/** The reasons of a row the server skipped because the person is not to be added: left alone, not checked. */
+const LEFT_ALONE_REASONS: ReadonlySet<string> = new Set(['already_contact', 'suppressed'])
+
+/**
+ * How a feed entry reads: passed safe or risky, skipped (already delivered), left alone, rejected,
+ * retrying, added unchecked. "Skipped" has meant one thing: passed without a probe because an earlier
+ * email to the address was delivered. A skipped row with a left-alone reason is another thing, so it
+ * is told apart by its reason and never reads as delivered.
+ */
 export function feedTone(row: Pick<EmailValidationRow, 'state' | 'outcome' | 'result' | 'reason_code'>): FeedTone {
   if (row.state === 'retry') return 'retry'
+  if (row.state === 'skipped') return LEFT_ALONE_REASONS.has(row.reason_code ?? '') ? 'leftAlone' : 'delivered'
   const outcome: string = row.outcome
   if (outcome === 'not_checked' || row.result === 'not_checked' || row.reason_code === 'not_checked') {
     return 'notChecked'

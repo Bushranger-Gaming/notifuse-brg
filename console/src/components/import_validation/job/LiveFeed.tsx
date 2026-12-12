@@ -16,6 +16,7 @@ const DOT: Record<FeedTone, string> = {
   safe: 'bg-[#52c41a]',
   risky: 'bg-[#52c41a]',
   delivered: 'bg-[#bfbfbf]',
+  leftAlone: 'bg-[#b37feb]',
   rejected: 'bg-[#ff4d4f]',
   retry: 'bg-[#fa8c16]',
   notChecked: 'bg-[#69b1ff]',
@@ -32,6 +33,8 @@ function useResultLabel() {
         return t`Passed · risky`
       case 'delivered':
         return t`Skipped`
+      case 'leftAlone':
+        return t`Left alone`
       case 'rejected':
         return t`Rejected`
       case 'retry':

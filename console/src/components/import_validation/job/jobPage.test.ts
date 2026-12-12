@@ -43,6 +43,15 @@ describe('jobFigures', () => {
     expect(jobFigures(runningJob()).notChecked).toBe(0)
   })
 
+  it('counts skipped (already delivered) from the server\'s skipped counter alone, apart from the people left alone', () => {
+    const figures = jobFigures(finishedJob({ counts: counts({ total: 100, passed_safe: 30, skipped_delivered: 10, inserted: 40, rejected: 5, already_in_crm: 41, suppressed: 14 }) }))
+    expect(figures.skipped).toBe(10)
+    expect(figures).toMatchObject({ alreadyInCrm: 41, suppressed: 14, added: 40 })
+    // total = inserted + rejected + already in the CRM + suppressed: nobody twice.
+    expect(figures.added + figures.rejected + figures.alreadyInCrm + figures.suppressed).toBe(figures.total)
+    expect(jobFigures(finishedJob({ counts: counts({ total: 100, already_in_crm: 41, suppressed: 14 }) })).skipped).toBe(0)
+  })
+
   it('reads people already in the CRM and suppressed people as figures of their own, 0 when the server sends none', () => {
     const both = jobFigures(finishedJob({ counts: counts({ total: 100, passed_safe: 40, inserted: 40, rejected: 5, already_in_crm: 41, suppressed: 14 }) }))
     expect(both).toMatchObject({ alreadyInCrm: 41, suppressed: 14, passed: 40, added: 40, rejected: 5 })
@@ -190,6 +199,20 @@ describe('the live feed', () => {
     expect(feedTone(feedRow({ state: 'retry', outcome: 'pending', result: undefined }))).toBe('retry')
     expect(feedTone(feedRow({ outcome: 'passed', result: 'not_checked', reason_code: 'not_checked' }))).toBe('notChecked')
     expect(feedTone(feedRow({ state: 'waiting', outcome: 'pending', result: undefined }))).toBe('other')
+  })
+
+  it('tells a skipped row left alone from a skipped row that was already delivered, by its reason', () => {
+    const skipped = { state: 'skipped', outcome: 'skipped' as const, result: undefined }
+    // The two reasons the server gives people it leaves alone read as left alone, never as delivered.
+    expect(feedTone({ ...skipped, reason_code: 'already_contact' })).toBe('leftAlone')
+    expect(feedTone({ ...skipped, reason_code: 'suppressed' })).toBe('leftAlone')
+    // A skipped row with no such reason is an already delivered one, as before.
+    expect(feedTone({ ...skipped, reason_code: undefined })).toBe('delivered')
+    expect(feedTone({ ...skipped, reason_code: '' })).toBe('delivered')
+    expect(feedTone({ ...skipped, outcome: 'pending', reason_code: 'something_else' })).toBe('delivered')
+    // The old shape of a delivered row stays delivered, and a rejected row with those reasons stays rejected.
+    expect(feedTone(feedRow({ result: 'delivered' }))).toBe('delivered')
+    expect(feedTone(feedRow({ state: 'rejected', outcome: 'rejected', result: undefined, reason_code: 'suppressed' }))).toBe('rejected')
   })
 
   it('filters in the page: all, rejected, retrying', () => {
