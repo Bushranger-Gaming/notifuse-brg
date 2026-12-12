@@ -1,0 +1,208 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Notifuse/notifuse/internal/domain"
+)
+
+// fakeWarmupHistory answers the page's history reads with what the test gives it.
+type fakeWarmupHistory struct {
+	domain.SenderWarmupRepository
+	days    map[string]map[string]domain.SenderDayCounts
+	entries []domain.SenderDomainLogEntry
+}
+
+func (f *fakeWarmupHistory) History(_ context.Context, _ string, _, _ time.Time) (map[string]map[string]domain.SenderDayCounts, []domain.SenderDomainLogEntry, error) {
+	return f.days, f.entries, nil
+}
+
+func warmingRecordOfDay(name string, day int) *domain.SenderDomain {
+	status := domain.SenderWarmupStatusWarming
+	return &domain.SenderDomain{
+		Domain: name, DailyCap: 480, State: domain.SenderDomainStateActive,
+		WarmupEnabled: true, WarmupDay: &day, WarmupStatus: &status,
+		WarmupStartCap: 500, WarmupGrowthPct: 25, WarmupDays: 14,
+		BounceStopEnabled: true, BounceStopThresholdPct: 5,
+	}
+}
+
+func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
+	list := func(t *testing.T, f *senderDomainFixture) []domain.SenderDomainView {
+		t.Helper()
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.holdRecords()
+		views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+		require.NoError(t, err)
+		return views
+	}
+
+	t.Run("a warming domain says its day, today's cap and tomorrow's if today is clean", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		f.records = map[string]*domain.SenderDomain{"mail.example.com": warmingRecordOfDay("mail.example.com", 6)}
+
+		view := list(t, f)[0]
+
+		assert.Equal(t, 1526, view.TodaysCap)
+		assert.Equal(t, 1908, view.TomorrowsCapIfClean)
+		require.NotNil(t, view.WarmupProgress)
+		assert.Equal(t, domain.SenderWarmupProgress{Day: 6, Of: 14}, *view.WarmupProgress)
+		assert.Equal(t, domain.SenderLimitWarmupCap, view.BindingLimit)
+		assert.Equal(t, "About 1,526 a day today, held by the warm-up's limit (day 6 of 14)", view.BindingLimitText)
+		assert.True(t, view.WarmupEnabled)
+	})
+
+	t.Run("a domain with the warm-up off is held by its own limit, in plain words", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		f.records = map[string]*domain.SenderDomain{
+			"mail.example.com": {Domain: "mail.example.com", DailyCap: 480, State: domain.SenderDomainStateActive},
+		}
+
+		view := list(t, f)[0]
+
+		assert.Equal(t, 480, view.TodaysCap)
+		assert.Equal(t, 480, view.TomorrowsCapIfClean)
+		assert.Nil(t, view.WarmupProgress)
+		assert.Equal(t, domain.SenderLimitDomainCap, view.BindingLimit)
+		assert.Equal(t, "About 480 a day today, held by the domain's limit", view.BindingLimitText)
+	})
+
+	t.Run("the integration's throttle binds a domain whose cap is higher, and a warming domain is not held by it", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		f.workspace.Integrations[0].EmailProvider.Throttle = &domain.ThrottleSettings{Enabled: true, MaxPerWindow: 5, WindowSeconds: 900}
+		f.records = map[string]*domain.SenderDomain{
+			"mail.example.com": {Domain: "mail.example.com", DailyCap: 5000, State: domain.SenderDomainStateActive},
+			"shop.example.org": warmingRecordOfDay("shop.example.org", 6),
+		}
+
+		views := list(t, f)
+
+		assert.Equal(t, domain.SenderLimitIntegration, views[0].BindingLimit)
+		assert.Equal(t, "About 480 a day today, held by the integration's throttle", views[0].BindingLimitText)
+		assert.Equal(t, domain.SenderLimitWarmupCap, views[1].BindingLimit, "the warm-up owns the pace of its domain")
+	})
+
+	t.Run("the provider's rate per minute always binds", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		f.workspace.Integrations[0].EmailProvider.RateLimitPerMinute = 1
+		f.records = map[string]*domain.SenderDomain{"shop.example.org": warmingRecordOfDay("shop.example.org", 14)}
+
+		view := list(t, f)[1]
+
+		assert.Equal(t, domain.SenderLimitProvider, view.BindingLimit)
+		assert.Equal(t, "About 1,440 a day today, held by the provider's rate limit", view.BindingLimitText)
+	})
+
+	t.Run("a held domain is not sending, and says who holds it", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		reason := "5.3% of today's emails bounced"
+		record := warmingRecordOfDay("mail.example.com", 3)
+		record.State, record.StateReason = domain.SenderDomainStateHeldGate, &reason
+		f.records = map[string]*domain.SenderDomain{"mail.example.com": record}
+
+		view := list(t, f)[0]
+
+		assert.Equal(t, domain.SenderLimitHeld, view.BindingLimit)
+		assert.Equal(t, "Not sending: held by the bounce stop (until Brisbane midnight) (5.3% of today's emails bounced)", view.BindingLimitText)
+		assert.Equal(t, 782, view.TodaysCap, "the stop does not change the ramp's cap")
+	})
+
+	t.Run("the last 14 days: what was sent, the share that bounced, and what happened", func(t *testing.T) {
+		f := newSenderDomainFixture(t) // now is 11 Dec 2026, 09:00 UTC: 19:00 on 11 Dec in Brisbane
+		f.workspace = senderDomainWorkspace()
+		f.records = map[string]*domain.SenderDomain{"mail.example.com": warmingRecordOfDay("mail.example.com", 6)}
+		brisbane := func(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, domain.BrisbaneLocation) }
+		f.service.SetWarmupRepo(&fakeWarmupHistory{
+			days: map[string]map[string]domain.SenderDayCounts{"mail.example.com": {
+				"2026-12-11": {Sent: 1000, Bounced: 53},
+				"2026-12-10": {Sent: 500, Bounced: 5},
+				"2026-12-09": {Sent: 400},
+			}},
+			entries: []domain.SenderDomainLogEntry{
+				{Domain: "mail.example.com", Day: brisbane(9), Kind: domain.SenderLogKindResume, Outcome: "active", Detail: "sending again (new day)"},
+				{Domain: "mail.example.com", Day: brisbane(10), Kind: domain.SenderLogKindJudgement, Outcome: domain.SenderWarmupOutcomeGrew, DayAfter: 5},
+				{Domain: "mail.example.com", Day: brisbane(11), Kind: domain.SenderLogKindJudgement, Outcome: domain.SenderWarmupOutcomeSteppedBack, DayAfter: 4},
+				{Domain: "mail.example.com", Day: brisbane(11), Kind: domain.SenderLogKindStop, Outcome: "stopped", Detail: "5.3% of today's emails bounced"},
+			},
+		})
+
+		view := list(t, f)[0]
+
+		require.Len(t, view.History, 14)
+		assert.Equal(t, "2026-12-11", view.History[0].Date, "newest first, today first")
+		assert.Equal(t, "2026-11-28", view.History[13].Date)
+		assert.Equal(t, 1000, view.History[0].Sent)
+		assert.Equal(t, 5.3, view.History[0].BouncedPct)
+		assert.Equal(t, "stopped for the day: 5.3% of today's emails bounced", view.History[0].Happened)
+		assert.Equal(t, 500, view.History[1].Sent)
+		assert.Equal(t, 1.0, view.History[1].BouncedPct)
+		assert.Equal(t, "stepped back to day 4", view.History[1].Happened, "the verdict of 10 Dec is the judgement of the morning of 11 Dec")
+		assert.Equal(t, "sending again (new day); grew to day 5", view.History[2].Happened)
+		assert.Equal(t, "", view.History[5].Happened)
+
+		require.NotNil(t, view.HardBounceRateToday)
+		assert.Equal(t, 5.3, *view.HardBounceRateToday)
+	})
+
+	t.Run("without the warm-up's storage the history is 14 empty days", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = senderDomainWorkspace()
+		f.records = map[string]*domain.SenderDomain{}
+
+		view := list(t, f)[0]
+
+		assert.Len(t, view.History, 14)
+		assert.Nil(t, view.HardBounceRateToday)
+		assert.False(t, view.HasRecord)
+		assert.Equal(t, 500, view.WarmupStartCap, "the page shows what switching the warm-up on would do")
+		assert.Equal(t, 14, view.WarmupDays)
+		assert.True(t, view.BounceStopEnabled)
+	})
+}
+
+func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
+	f := newSenderDomainFixture(t)
+	f.workspace = senderDomainWorkspace()
+	f.records = map[string]*domain.SenderDomain{}
+	f.holdRecords()
+	f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+
+	enabled, growth, days, threshold := true, 30.0, 10, 8.0
+	start := 400
+	source := domain.SenderFeedbackUnioneEvents
+	record, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
+		WorkspaceID: senderDomainWorkspaceID, Domain: "mail.example.com",
+		WarmupEnabled: &enabled, WarmupStartCap: &start, WarmupGrowthPct: &growth, WarmupDays: &days,
+		FeedbackSource: &source, BounceStopThresholdPct: &threshold,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, record.WarmupEnabled)
+	assert.Equal(t, 400, record.WarmupStartCap)
+	assert.Equal(t, 30.0, record.WarmupGrowthPct)
+	assert.Equal(t, 10, record.WarmupDays)
+	assert.Equal(t, 8.0, record.BounceStopThresholdPct)
+	assert.Equal(t, source, *record.FeedbackSource)
+	assert.Equal(t, 400, record.EffectiveDailyCap())
+
+	t.Run("a value out of range is refused as a validation error", func(t *testing.T) {
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		zero := 0
+		_, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
+			WorkspaceID: senderDomainWorkspaceID, Domain: "mail.example.com", WarmupStartCap: &zero,
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "warmup_start_cap must be at least 1")
+	})
+}

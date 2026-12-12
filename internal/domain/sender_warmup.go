@@ -433,15 +433,112 @@ type SenderHistoryDay struct {
 	Happened   string  `json:"happened"`
 }
 
-// Limit codes: the one limit a domain's pace is held by, as a word for machines.
+// Binding limit codes: the one limit a domain's pace is held by, as a word for machines.
 const (
-	SenderLimitHeld      = "held"
-	SenderLimitCapZero   = "cap_zero"
-	SenderLimitDomainCap = "domain_cap"
-	SenderLimitWarmup    = "warmup_cap"
-	SenderLimitIntegr    = "integration"
-	SenderLimitNone      = "none"
+	SenderLimitHeld        = "held"
+	SenderLimitCapZero     = "cap_zero"
+	SenderLimitDomainCap   = "domain_cap"
+	SenderLimitWarmupCap   = "warmup_cap"
+	SenderLimitIntegration = "integration_throttle"
+	SenderLimitProvider    = "provider_rate"
+	SenderLimitNone        = "none"
 )
+
+// SenderWarmupProgress is "day N of M" of a domain's ramp.
+type SenderWarmupProgress struct {
+	Day int `json:"day"`
+	Of  int `json:"of"`
+}
+
+// thousands writes n with a comma between thousands: 9,095.
+func thousands(n int) string {
+	text := fmt.Sprintf("%d", n)
+	if n < 1000 {
+		return text
+	}
+	var out []byte
+	for i, digit := range []byte(text) {
+		if i > 0 && (len(text)-i)%3 == 0 {
+			out = append(out, ',')
+		}
+		out = append(out, digit)
+	}
+	return string(out)
+}
+
+// senderHolderWords names, for the page, who holds a held domain.
+var senderHolderWords = map[string]string{
+	SenderDomainStateHeldGate:      "the bounce stop (until Brisbane midnight)",
+	SenderDomainStateHeldBlocklist: "a blocklist listing",
+	SenderDomainStateHeldManual:    "a person",
+}
+
+// SenderPace answers which limit holds the domain's pace, as a code and in plain words: held
+// (nothing sends), a cap of zero, the domain's own cap (the warm-up's while it is on, daily_cap
+// when it is off), or what the integrations it sends from allow in a day at most (their throttle,
+// which a warming domain is not held by, and their provider's rate per minute). A domain with no
+// record has no cap of its own. It is an estimate of a day's volume, the number the page shows.
+func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider) (code, words string) {
+	if hasRecord && record.SenderDomainHeld() {
+		who := senderHolderWords[record.State]
+		if who == "" {
+			who = record.State
+		}
+		words = "Not sending: held by " + who
+		if record.StateReason != nil && *record.StateReason != "" {
+			words += " (" + *record.StateReason + ")"
+		}
+		return SenderLimitHeld, words
+	}
+	warming := hasRecord && record.WarmupEnabled
+	cap := 0 // 0 is no cap of the domain's own
+	if hasRecord {
+		cap = record.EffectiveDailyCap()
+		if cap <= 0 {
+			return SenderLimitCapZero, "Not sending: the domain's limit is 0 a day"
+		}
+	}
+
+	// What the integrations allow in a day: the sum over the ones the domain sends from, each
+	// the stricter of its throttle and its provider's rate; any one with no limit lifts the sum.
+	integrations, integrationCode, unlimited := 0, "", len(providers) == 0
+	lowest := 0
+	for i := range providers {
+		provider := &providers[i]
+		perProvider, source := 0, ""
+		if provider.RateLimitPerMinute > 0 {
+			perProvider, source = provider.RateLimitPerMinute*24*60, SenderLimitProvider
+		}
+		throttle := provider.Throttle
+		if !warming && throttle != nil && throttle.Enabled && throttle.Validate() == nil && throttle.WindowSeconds > 0 {
+			if day := throttle.MaxPerWindow * (24 * 60 * 60 / throttle.WindowSeconds); perProvider == 0 || day < perProvider {
+				perProvider, source = day, SenderLimitIntegration
+			}
+		}
+		if perProvider == 0 {
+			unlimited = true
+			continue
+		}
+		integrations += perProvider
+		if lowest == 0 || perProvider < lowest {
+			lowest, integrationCode = perProvider, source
+		}
+	}
+	integrationBinds := !unlimited && integrations > 0 && (cap == 0 || integrations < cap)
+
+	switch {
+	case integrationBinds && integrationCode == SenderLimitProvider:
+		return SenderLimitProvider, fmt.Sprintf("About %s a day today, held by the provider's rate limit", thousands(integrations))
+	case integrationBinds:
+		return SenderLimitIntegration, fmt.Sprintf("About %s a day today, held by the integration's throttle", thousands(integrations))
+	case cap == 0:
+		return SenderLimitNone, "No daily limit on this domain: it sends at the integration's pace"
+	case warming:
+		return SenderLimitWarmupCap, fmt.Sprintf("About %s a day today, held by the warm-up's limit (day %d of %d)",
+			thousands(cap), record.WarmupDayNumber(), record.warmupDays())
+	}
+	return SenderLimitDomainCap, fmt.Sprintf("About %s a day today, held by the domain's limit", thousands(cap))
+}
 
 // SenderDayCounts are the messages one domain sent on one Brisbane day, counted from
 // message_history by the domain of their From address: how many, and how many of those hard

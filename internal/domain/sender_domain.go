@@ -230,6 +230,23 @@ type SenderDomainView struct {
 	Pools []SenderDomainPool `json:"pools"`
 	// Last24h is the domain's sends of the day behind now.
 	Last24h SenderDomainStats `json:"last_24h"`
+	// TodaysCap is the cap the domain is held to today (EffectiveDailyCap), and
+	// TomorrowsCapIfClean the one it would have tomorrow if today is judged clean: the same
+	// number while the warm-up is off or at the end of its ramp.
+	TodaysCap           int `json:"todays_cap"`
+	TomorrowsCapIfClean int `json:"tomorrows_cap_if_clean"`
+	// WarmupProgress is "day N of M" while the warm-up is on.
+	WarmupProgress *SenderWarmupProgress `json:"warmup_progress,omitempty"`
+	// HardBounceRateToday is the share, in percent, of the messages sent on the current
+	// Brisbane day that hard bounced; absent on a day with no sends.
+	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
+	// BindingLimit is the one limit that holds the domain's pace, as a code (SenderLimit*),
+	// and BindingLimitText the same in plain words.
+	BindingLimit     string `json:"binding_limit"`
+	BindingLimitText string `json:"binding_limit_text"`
+	// History is the last 14 Brisbane days, newest first: what the domain sent, the share
+	// that hard bounced, and what happened to it that day.
+	History []SenderHistoryDay `json:"history"`
 }
 
 // senderDomainSpace is the whitespace trimmed off an address and off a domain: the ASCII

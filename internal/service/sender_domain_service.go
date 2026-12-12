@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -19,8 +20,15 @@ type SenderDomainService struct {
 	authService   domain.AuthService
 	workspaceRepo domain.WorkspaceRepository
 	repo          domain.SenderDomainRepository
+	warmupRepo    domain.SenderWarmupRepository
 	logger        logger.Logger
 	now           func() time.Time
+}
+
+// SetWarmupRepo gives the service the warm-up engine's storage, which the page reads its small
+// history and today's bounce rate from. Without it the page shows neither.
+func (s *SenderDomainService) SetWarmupRepo(repo domain.SenderWarmupRepository) {
+	s.warmupRepo = repo
 }
 
 // NewSenderDomainService creates a SenderDomainService.
@@ -151,6 +159,13 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 				SenderDomain: domain.SenderDomain{
 					Domain:   name,
 					DailyCap: domain.SenderDomainSeedDailyCap,
+					// The warm-up is off and its settings are the defaults a first write is
+					// given, so the page shows what switching it on would do.
+					WarmupStartCap:         domain.SenderWarmupDefaultStartCap,
+					WarmupGrowthPct:        domain.SenderWarmupDefaultGrowthPct,
+					WarmupDays:             domain.SenderWarmupDefaultDays,
+					BounceStopEnabled:      true,
+					BounceStopThresholdPct: domain.SenderBounceStopDefaultPct,
 					// No record means no state was ever written: active, like the
 					// column's default and every record of a pre-state era.
 					State: domain.SenderDomainStateActive,
@@ -193,7 +208,105 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 			Last24h:      stats[record.Domain],
 		})
 	}
+	s.describe(ctx, workspaceID, workspace, views, now)
 	return views, nil
+}
+
+// senderHistoryDays is how many Brisbane days the page's small history holds.
+const senderHistoryDays = 14
+
+// describe fills what the page reads beyond the stored record: the day of the ramp, today's cap and
+// tomorrow's if today is clean, today's hard-bounce rate, the limit that holds the pace and the
+// last 14 days. A history that cannot be read leaves the days empty, as the counts are: the pace and
+// the state are still true.
+func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, workspace *domain.Workspace, views []domain.SenderDomainView, now time.Time) {
+	today := domain.BrisbaneDay(now)
+	var days map[string]map[string]domain.SenderDayCounts
+	var entries []domain.SenderDomainLogEntry
+	if s.warmupRepo != nil {
+		from := today.AddDate(0, 0, -(senderHistoryDays - 1))
+		read, log, err := s.warmupRepo.History(ctx, workspaceID, from, today.AddDate(0, 0, 1))
+		if err != nil {
+			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).
+				Warn("Failed to read the sender domains' history: the page shows none")
+		} else {
+			days, entries = read, log
+		}
+	}
+	logsByDomain := make(map[string][]domain.SenderDomainLogEntry)
+	for _, entry := range entries {
+		logsByDomain[entry.Domain] = append(logsByDomain[entry.Domain], entry)
+	}
+	providers := make(map[string]domain.EmailProvider)
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		providers[integration.ID] = integration.EmailProvider
+	}
+
+	for i := range views {
+		view := &views[i]
+		view.TodaysCap = view.EffectiveDailyCap()
+		view.TomorrowsCapIfClean = view.TomorrowCap()
+		if view.WarmupEnabled {
+			view.WarmupProgress = &domain.SenderWarmupProgress{Day: view.WarmupDayNumber(), Of: view.WarmupDays}
+		}
+		var used []domain.EmailProvider
+		for _, use := range view.Integrations {
+			if provider, ok := providers[use.IntegrationID]; ok {
+				used = append(used, provider)
+			}
+		}
+		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used)
+
+		counts := days[view.Domain]
+		if one := counts[domain.BrisbaneDayString(today)]; one.Sent > 0 {
+			rate := math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
+			view.HardBounceRateToday = &rate
+		}
+		view.History = senderHistory(today, counts, logsByDomain[view.Domain])
+	}
+}
+
+// senderHistory is the last 14 Brisbane days of one domain, newest first. What happened on a day
+// is what the log says of it: its stop, its resume at midnight, and the judgement made on the
+// morning after, which is the day's verdict.
+func senderHistory(today time.Time, counts map[string]domain.SenderDayCounts, entries []domain.SenderDomainLogEntry) []domain.SenderHistoryDay {
+	type key struct{ day, kind string }
+	byKey := make(map[key]domain.SenderDomainLogEntry, len(entries))
+	for _, entry := range entries {
+		byKey[key{domain.BrisbaneDayString(entry.Day), entry.Kind}] = entry
+	}
+	history := make([]domain.SenderHistoryDay, 0, senderHistoryDays)
+	for i := 0; i < senderHistoryDays; i++ {
+		day := today.AddDate(0, 0, -i)
+		name := domain.BrisbaneDayString(day)
+		one := counts[name]
+		row := domain.SenderHistoryDay{Date: name, Sent: one.Sent}
+		if one.Sent > 0 {
+			row.BouncedPct = math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
+		}
+		var happened []string
+		if entry, ok := byKey[key{name, domain.SenderLogKindResume}]; ok {
+			happened = append(happened, entry.Detail)
+		}
+		if entry, ok := byKey[key{name, domain.SenderLogKindStop}]; ok {
+			happened = append(happened, "stopped for the day: "+entry.Detail)
+		}
+		if entry, ok := byKey[key{domain.BrisbaneDayString(day.AddDate(0, 0, 1)), domain.SenderLogKindJudgement}]; ok {
+			switch entry.Outcome {
+			case domain.SenderWarmupOutcomeGrew:
+				happened = append(happened, fmt.Sprintf("grew to day %d", entry.DayAfter))
+			case domain.SenderWarmupOutcomeHeld:
+				happened = append(happened, fmt.Sprintf("held at day %d", entry.DayAfter))
+			case domain.SenderWarmupOutcomeSteppedBack:
+				happened = append(happened, fmt.Sprintf("stepped back to day %d", entry.DayAfter))
+			default:
+				happened = append(happened, fmt.Sprintf("stayed at day %d", entry.DayAfter))
+			}
+		}
+		row.Happened = strings.Join(happened, "; ")
+		history = append(history, row)
+	}
+	return history
 }
 
 func viewOf(views []domain.SenderDomainView, domainName string) *domain.SenderDomainView {

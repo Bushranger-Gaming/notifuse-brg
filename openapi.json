@@ -14632,6 +14632,60 @@
             "type": "string",
             "description": "The user or API key that wrote the state."
           },
+          "warmup_enabled": {
+            "type": "boolean",
+            "description": "Whether the warm-up owns the domain's cap. While it is on, the cap is today's point of the warm-up's curve and `daily_cap` is ignored; when it is off, the cap is `daily_cap`. Switching it on starts the ramp today, on day 1."
+          },
+          "warmup_start_cap": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The cap of day 1 of the ramp.",
+            "example": 500
+          },
+          "warmup_growth_pct": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How much the cap grows a day, in percent. The cap of the day that is `d` days after the start date is `ceil(warmup_start_cap * (1 + warmup_growth_pct/100)^d)`: 500, 625, 782, 977, ... 9095 on the 14th day at the defaults.",
+            "example": 25
+          },
+          "warmup_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "How many days the ramp lasts. The cap of its last day is held for as long as the warm-up stays on.",
+            "example": 14
+          },
+          "feedback_source": {
+            "type": "string",
+            "enum": [
+              "unione_events",
+              "provider_events",
+              "message_history"
+            ],
+            "description": "Where the day's deferrals and block codes are read from when the warm-up judges it: the domain's declared source and no other. A domain with none declared cannot be judged, and its day holds. A declared event source that holds no row on a day with sends holds the day too."
+          },
+          "bounce_stop_enabled": {
+            "type": "boolean",
+            "description": "Whether the domain stops for the rest of the Brisbane day when its hard bounces of the day reach `bounce_stop_threshold_pct`.",
+            "example": true
+          },
+          "bounce_stop_threshold_pct": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "The share of the day's messages, in percent, whose hard bounce stops the domain, once at least 20 have been sent. A message is counted on the day it was sent. The stop is the state `held_gate`, with the reason in plain words (\"5.3% of today's emails bounced\"); at Brisbane midnight the domain is sending again, and can stop again.",
+            "example": 5
+          },
+          "bounce_stop_today_rate": {
+            "type": "number",
+            "description": "The last hard-bounce rate of the current Brisbane day the engine read, in percent. Written by the engine."
+          },
+          "bounce_stop_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the domain last stopped for the day. Written by the engine."
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
@@ -14731,10 +14785,84 @@
               },
               "last_24h": {
                 "$ref": "#/components/schemas/SenderDomainStats"
+              },
+              "todays_cap": {
+                "type": "integer",
+                "description": "The cap the domain is held to today: the warm-up's point of the curve while the warm-up is on, `daily_cap` otherwise."
+              },
+              "tomorrows_cap_if_clean": {
+                "type": "integer",
+                "description": "The cap tomorrow would have if today is judged clean: one point on, held at the end of the ramp. The same as today's while the warm-up is off."
+              },
+              "warmup_progress": {
+                "$ref": "#/components/schemas/SenderWarmupProgress"
+              },
+              "hard_bounce_rate_today": {
+                "type": "number",
+                "description": "The share, in percent, of the messages sent on the current Brisbane day that hard bounced. Absent on a day with no sends."
+              },
+              "binding_limit": {
+                "type": "string",
+                "enum": [
+                  "held",
+                  "cap_zero",
+                  "domain_cap",
+                  "warmup_cap",
+                  "integration_throttle",
+                  "provider_rate",
+                  "none"
+                ],
+                "description": "The one limit that holds the domain's pace, as a code."
+              },
+              "binding_limit_text": {
+                "type": "string",
+                "description": "The same in plain words.",
+                "example": "About 480 a day today, held by the domain's limit"
+              },
+              "history": {
+                "type": "array",
+                "description": "The last 14 Brisbane days, newest first.",
+                "items": {
+                  "$ref": "#/components/schemas/SenderHistoryDay"
+                }
               }
             }
           }
         ]
+      },
+      "SenderWarmupProgress": {
+        "type": "object",
+        "description": "Day N of M of the warm-up's ramp.",
+        "properties": {
+          "day": {
+            "type": "integer"
+          },
+          "of": {
+            "type": "integer"
+          }
+        }
+      },
+      "SenderHistoryDay": {
+        "type": "object",
+        "description": "One Brisbane day of a domain: what it sent, the share of those messages that hard bounced, and what happened to it.",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The Brisbane day, YYYY-MM-DD."
+          },
+          "sent": {
+            "type": "integer"
+          },
+          "bounced_pct": {
+            "type": "number",
+            "description": "The share of the day's messages that hard bounced, in percent."
+          },
+          "happened": {
+            "type": "string",
+            "description": "What happened to the domain: its stop, its resume at midnight, and the warm-up's verdict on the day, made the next morning.",
+            "example": "grew to day 6"
+          }
+        }
       },
       "ListSenderDomainsResponse": {
         "type": "object",
@@ -14833,6 +14961,40 @@
             "type": "string",
             "maxLength": 500,
             "description": "Required with a `state` of `held_manual`, and to release a held domain with `active`."
+          },
+          "warmup_enabled": {
+            "type": "boolean",
+            "description": "Switches the warm-up on (the ramp starts today, on day 1) or off (the cap is `daily_cap` again)."
+          },
+          "warmup_start_cap": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "warmup_growth_pct": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "warmup_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "feedback_source": {
+            "type": "string",
+            "enum": [
+              "unione_events",
+              "provider_events",
+              "message_history"
+            ]
+          },
+          "bounce_stop_enabled": {
+            "type": "boolean"
+          },
+          "bounce_stop_threshold_pct": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50
           }
         }
       },
