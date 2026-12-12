@@ -107,7 +107,7 @@ for (const viewport of WIDTHS) {
       expect(await main.innerText()).not.toContain('—')
 
       // A text the build's catalogue lacks shows as its id, so the help is read to its end.
-      await expect(main).toContainText('Bounce % turns red above 5%, once a domain has sent 100')
+      await expect(main).toContainText('Bounce % turns red at 5% or more, once a domain has sent 100')
 
       // The page never scrolls sideways; only the table inside it may.
       const page_ = await page.evaluate(() => ({

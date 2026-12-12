@@ -103,6 +103,9 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
   const timezone = useWorkspaceTimezone(workspaceId)
   const update = useUpdateSenderDomain(workspaceId)
   const [open, setOpen] = useState(false)
+  // What the click asked for. Read from the click and not from the row, which another person may
+  // change while the question is open: a release must never turn into a hold.
+  const [releasing, setReleasing] = useState(false)
   const [reason, setReason] = useState('')
   const [refusal, setRefusal] = useState('')
   const [counted, setCounted] = useState(false)
@@ -131,7 +134,7 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
     return null
   }
 
-  const releasing = view.state === HELD_MANUAL
+  const held = view.state === HELD_MANUAL
   // A listed domain stays held, so there is nothing to count.
   const counts = releasing && view.blocklist_status !== 'listed'
 
@@ -161,10 +164,13 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
     <>
       <Button
         size="small"
-        data-testid={releasing ? 'release-sender' : 'hold-sender'}
-        onClick={() => setOpen(true)}
+        data-testid={held ? 'release-sender' : 'hold-sender'}
+        onClick={() => {
+          setReleasing(held)
+          setOpen(true)
+        }}
       >
-        {releasing ? t`Release` : t`Hold this domain`}
+        {held ? t`Release` : t`Hold this domain`}
       </Button>
       <Modal
         title={

@@ -2,7 +2,7 @@ import { inTimezone, nowInTimezone } from '../../lib/workspaceTimezone'
 import type { SenderDomainView } from '../../services/api/senderDomains'
 import type { WorkspaceMember } from '../../services/api/workspace'
 
-/** The share of bounced sends, in percent, above which a domain is flagged: the bounce gate's. */
+/** The share of bounced sends, in percent, from which a domain is flagged: the bounce gate's. */
 export const BOUNCE_GATE_PERCENT = 5
 
 /** The gate judges nothing on fewer sends than this: three bounces of twenty say little. */
@@ -18,12 +18,12 @@ export function bouncePercent(view: SenderDomainView): number | undefined {
   return sent > 0 ? (bounced / sent) * 100 : undefined
 }
 
-export function isAboveBounceGate(view: SenderDomainView): boolean {
+export function isAtBounceGate(view: SenderDomainView): boolean {
   const percent = bouncePercent(view)
   return (
     percent !== undefined &&
     view.last_24h.sent >= BOUNCE_GATE_MIN_SENDS &&
-    percent > BOUNCE_GATE_PERCENT
+    percent >= BOUNCE_GATE_PERCENT
   )
 }
 
