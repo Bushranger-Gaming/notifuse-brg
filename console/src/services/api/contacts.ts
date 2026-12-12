@@ -1,5 +1,4 @@
 import { api } from './client'
-import type { EmailValidationStageResult, ExistingContactsMode } from './emailValidation'
 
 export interface ListContactsRequest {
   workspace_id: string
@@ -170,9 +169,6 @@ export interface BatchImportContactsResponse {
   // Rows left out because of their address, in request order. Absent from a server that
   // predates the address check.
   rejected?: RejectedContact[]
-  // Present for email_check 'verified': the job the rows were staged in (nothing is inserted until
-  // an address passes, so operations and rejected are empty then).
-  verified?: EmailValidationStageResult
   error?: string
 }
 
@@ -249,26 +245,11 @@ export const contactsApi = {
     workspace_id: string
     contacts: Partial<Contact>[]
     subscribe_to_lists?: string[]
-    // 'verified' stages the rows for the background worker (see EmailValidationStageResult).
-    email_check?: 'mark_only' | 'verified'
-    // The options below are for email_check 'verified' only.
-    verified_name?: string
-    verified_job_id?: string
-    import_all_anyway?: boolean
-    dry_run?: boolean
-    content_hash?: string
-    // How many lines of the file come before this part (parts may arrive in any order).
-    row_offset?: number
-    // An address that is already a contact: 'skip' (default) leaves it alone, 'update' checks it
-    // and upserts it into the lists.
-    existing_contacts?: ExistingContactsMode
   }): Promise<BatchImportContactsResponse> => {
-    const { workspace_id, contacts, subscribe_to_lists, ...verifiedOptions } = params
     return api.post('/api/contacts.import', {
-      workspace_id,
-      contacts,
-      subscribe_to_lists,
-      ...verifiedOptions
+      workspace_id: params.workspace_id,
+      contacts: params.contacts,
+      subscribe_to_lists: params.subscribe_to_lists
     })
   },
 
