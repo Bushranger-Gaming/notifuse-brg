@@ -831,7 +831,7 @@ func (r *UpdateSenderDomainRequest) CheckBounceStopReason(before, after *SenderD
 	}
 	if r.BounceStopReason == nil || utf8.RuneCountInString(strings.TrimSpace(*r.BounceStopReason)) < MinBounceStopReason {
 		return NewValidationError(fmt.Sprintf(
-			"bounce_stop_reason is required (at least %d characters) to stop the 5%% stop applying to a domain it applied to: the change is audited with its reason",
+			"bounce_stop_reason is required (at least %d characters) to stop the 5%% stop applying to a domain it applied to: the reason is kept on its record",
 			MinBounceStopReason))
 	}
 	return nil
