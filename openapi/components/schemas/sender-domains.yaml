@@ -106,13 +106,13 @@ SenderDomain:
       description: "Where the day's deferrals and block codes are read from when the warm-up judges it: the domain's declared source and no other. A domain with none declared cannot be judged, and its day holds. A declared event source that holds no row on a day with sends holds the day too."
     bounce_stop_enabled:
       type: boolean
-      description: "Whether the domain stops for the rest of the day when its hard bounces of the day reach `bounce_stop_threshold_pct`."
+      description: "Whether the domain stops for the rest of the day when its hard bounces of the day are `bounce_stop_threshold_pct` or more (5% or more by default) of its sends, once at least 100 were sent."
       example: true
     bounce_stop_threshold_pct:
       type: number
       minimum: 1
       maximum: 50
-      description: "The share of the day's messages, in percent, whose hard bounce stops the domain, once at least 20 have been sent. A message is counted on the day it was sent. The stop is the state `held_gate`, with the reason in plain words (\"5.3% of today's emails bounced\"); when the day turns the domain is sending again, and can stop again. A stop cannot be ended early: not by releasing it, and not by switching the stop off or raising its threshold — those count from the next day."
+      description: "The share of the day's messages, in percent, at which hard bounces stop the domain: at 5% (the default) or more, once at least 100 have been sent that day. A message is counted on the day it was sent. The stop is the state `held_gate`, with the reason in plain words (\"5.3% of today's emails bounced\"); when the day turns the domain is sending again, and can stop again. A stop cannot be ended early: not by releasing it, and not by switching the stop off or raising its threshold — those count from the next day."
       example: 5
     bounce_stop_today_rate:
       type: number

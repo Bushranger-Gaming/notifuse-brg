@@ -160,8 +160,8 @@ type SenderDomain struct {
 	// SenderFeedbackSources. Nil means none is declared, and a day cannot be judged.
 	FeedbackSource *string `json:"feedback_source,omitempty"`
 	// BounceStopEnabled, BounceStopThresholdPct: the domain stops for the rest of the sending
-	// day (state held_gate) when its hard bounces of the day reach the threshold with at least
-	// SenderWarmupMinSent messages sent. BounceStopTodayRate is the last rate the engine read
+	// day (state held_gate) when its hard bounces of the day are the threshold or more (5% or
+	// more by default) of the messages sent, with at least SenderBounceStopMinSent sent. BounceStopTodayRate is the last rate the engine read
 	// for today; BounceStopAt is when the domain last stopped.
 	BounceStopEnabled      bool       `json:"bounce_stop_enabled"`
 	BounceStopThresholdPct float64    `json:"bounce_stop_threshold_pct"`
