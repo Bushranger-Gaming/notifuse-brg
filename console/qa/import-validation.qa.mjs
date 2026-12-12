@@ -262,8 +262,13 @@ async function newPage(browser, width) {
 }
 
 async function chooseListQa(page, ...labels) {
-  await page.getByTestId('list-select').locator('input').first().click()
-  for (const label of labels) await page.locator('.ant-select-item-option-content', { hasText: label }).first().click()
+  const input = page.getByTestId('list-select').locator('input').first()
+  await input.click()
+  for (const label of labels) {
+    // Looked up by its name: among many lists an option can lie below a small window.
+    await input.fill(label)
+    await page.locator('.ant-select-item-option-content', { hasText: label }).first().click()
+  }
   await page.keyboard.press('Escape')
 }
 
