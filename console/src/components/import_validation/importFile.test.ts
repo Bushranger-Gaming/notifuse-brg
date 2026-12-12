@@ -8,6 +8,7 @@ import {
   firstValues,
   formatFileSize,
   hasHeaderRow,
+  isEmailColumnWord,
   parseCsvFile,
   parsePastedAddresses
 } from './importFile'
@@ -85,8 +86,37 @@ describe('parsePastedAddresses', () => {
     expect(file?.rows).toEqual([['a@example.test'], ['b@example.test']])
   })
 
+  it('takes a first line that names an email column as the header, whichever way it is written', () => {
+    for (const header of ['email', 'Email', 'E-mail', 'e-mail address', 'Email Address', 'email_address', ' EMAIL ']) {
+      const file = parsePastedAddresses(`${header}\na@example.test\nb@example.test`, 'Pasted')
+      expect(file?.rows, header).toEqual([['a@example.test'], ['b@example.test']])
+      expect(file?.headers).toEqual(['email'])
+    }
+  })
+
+  it('keeps a first line that is not such a word as an address, a mistyped one included, for the server to reject with a reason', () => {
+    const file = parsePastedAddresses('qa.typo.example.test\nb@example.test', 'Pasted')
+    expect(file?.rows).toEqual([['qa.typo.example.test'], ['b@example.test']])
+    expect(file?.headers).toEqual(['email'])
+    // One word that is no email column word is a row too, not a header.
+    expect(parsePastedAddresses('contacts\na@example.test', 'Pasted')?.rows).toEqual([['contacts'], ['a@example.test']])
+  })
+
+  it('has nothing for a header with no addresses under it', () => {
+    expect(parsePastedAddresses('email', 'Pasted')).toBeNull()
+  })
+
   it('has nothing for empty text', () => {
     expect(parsePastedAddresses('  \n ', 'Pasted')).toBeNull()
+  })
+})
+
+describe('isEmailColumnWord', () => {
+  it('knows the words for an email column and nothing that looks like an address', () => {
+    expect(isEmailColumnWord('Email')).toBe(true)
+    expect(isEmailColumnWord('e-mail')).toBe(true)
+    expect(isEmailColumnWord('qa.typo.example.test')).toBe(false)
+    expect(isEmailColumnWord('first_name')).toBe(false)
   })
 })
 
