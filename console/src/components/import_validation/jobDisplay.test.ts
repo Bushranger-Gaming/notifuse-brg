@@ -3,6 +3,7 @@ import {
   anyNotChecked,
   canStartCold,
   classifyValidatorProblem,
+  doneCount,
   isActive,
   jobDurationMs,
   jobProgressPercent,
@@ -79,9 +80,36 @@ describe('isActive', () => {
   })
 })
 
+describe('doneCount', () => {
+  it('is everybody except those still waiting, retrying or cancelled: the people left alone are done', () => {
+    // 2,000 staged: 780 checked, 1,000 already in the CRM, 200 suppressed, 20 still waiting.
+    expect(doneCount(counts({ total: 2000, staged: 20, checked: 780, already_in_crm: 1000, suppressed: 200 }))).toBe(1980)
+    expect(doneCount(counts({ total: 5000, staged: 3123, unknown_retrying: 31, checked: 1846 }))).toBe(1846)
+  })
+
+  it('does not count the people a cancelled job never decided', () => {
+    expect(doneCount(counts({ total: 800, checked: 490, cancelled: 310 }))).toBe(490)
+  })
+
+  it('is never below 0', () => {
+    expect(doneCount(counts({ total: 10, staged: 30 }))).toBe(0)
+  })
+})
+
 describe('jobProgressPercent', () => {
-  it('is the addresses decided over the addresses staged, rounded', () => {
-    expect(jobProgressPercent(job({ state: 'running', counts: counts({ total: 5000, checked: 1846 }) }))).toBe(37)
+  it('is the people done over the people staged, rounded', () => {
+    expect(jobProgressPercent(job({ state: 'running', counts: counts({ total: 5000, staged: 3123, unknown_retrying: 31, checked: 1846 }) }))).toBe(37)
+  })
+
+  it('counts the people already in the CRM and the suppressed ones as done, which the server leaves out of checked', () => {
+    // 1,980 of 2,000 are done, 780 of them checked: the old reading was 39%.
+    expect(
+      jobProgressPercent(job({ state: 'running', counts: counts({ total: 2000, staged: 20, checked: 780, already_in_crm: 1000, suppressed: 200 }) }))
+    ).toBe(99)
+  })
+
+  it('does not count what a cancelled job never decided', () => {
+    expect(jobProgressPercent(job({ state: 'cancelled', counts: counts({ total: 800, checked: 490, cancelled: 310 }) }))).toBe(61)
   })
 
   it('never reads 100 while the job still runs, and always 100 once it finished', () => {
@@ -93,6 +121,7 @@ describe('jobProgressPercent', () => {
     expect(jobProgressPercent(job({ state: 'running', counts: counts() }))).toBe(0)
   })
 })
+
 
 describe('jobTotals', () => {
   it('keeps the addresses that skipped the probe apart from the ones that passed it', () => {

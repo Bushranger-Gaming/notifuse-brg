@@ -7,7 +7,7 @@ export function CheckListComingNext() {
   return (
     <div data-testid="check-coming-next" className="max-w-[720px]">
       <Notice tone="info" title={t`Check a list is coming next`}>
-        {t`You will be able to run a list through the validator without importing it. Until then nothing is lost: an import still checks every address before it goes into a list.`}
+        {t`You will be able to run a list through the validator without importing it. Until then nothing is lost: an import still checks addresses before they go into a list, except at a provider whose checks are off.`}
       </Notice>
     </div>
   )

@@ -178,13 +178,13 @@ describe('a finished import', () => {
   it('says in its note that a check adds nobody to a list, and a real import that it adds them', async () => {
     const view = renderPage(withJob(finishedJob({ kind: 'check', counts: { ...finishedJob().counts, not_checked: 5 } })))
     const note = await screen.findByTestId('not-checked-note')
-    expect(note).toHaveTextContent('These people use a mail provider whose mailboxes cannot be checked. They are marked "not checked", and they are not counted as passed.')
+    expect(note).toHaveTextContent("Not checked: 5 people were not checked. Their provider can't be checked, its checks were off, or it gave no answer twice. They don't count as passed.")
     expect(note).not.toHaveTextContent(/added/i)
     view.unmount()
 
     calls.getJob.mockReset()
     renderPage(withJob(finishedJob({ counts: { ...finishedJob().counts, not_checked: 5, inserted: 2255 } })))
-    expect(await screen.findByTestId('not-checked-note')).toHaveTextContent('They are added to the list and marked "not checked"')
+    expect(await screen.findByTestId('not-checked-note')).toHaveTextContent('Not checked: 5 people were added without a check.')
   })
 
   it('never shows more than 100 percent of an import added', async () => {
@@ -298,7 +298,7 @@ describe('when the page cannot show the import', () => {
     expect(notice).toHaveTextContent('Failed to fetch')
     // The moment of the last read that worked: 05:46:00 on 12 Dec in Brisbane.
     expect(notice).toHaveTextContent('Showing the numbers from 05:46:00.')
-    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 checked')
+    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 done')
 
     calls.getJob.mockResolvedValue(poll())
     await user.click(within(notice).getByRole('button', { name: 'Try again' }))

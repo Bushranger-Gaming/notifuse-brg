@@ -78,10 +78,10 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
       : 0
 
   const total = formatCount(figures.total)
-  const checkedText = formatCount(figures.checked)
+  const doneText = formatCount(figures.done)
   const addedText = formatCount(check ? figures.passed + figures.skipped : figures.added)
   let heading: string
-  if (active) heading = t`${checkedText} of ${total} checked`
+  if (active) heading = t`${doneText} of ${total} done`
   else if (check) heading = t`${addedText} of ${total} passed`
   else if (job.state === 'cancelled') heading = t`${addedText} of ${total} added before it was cancelled`
   else if (listsText !== '') heading = t`${addedText} of ${total} added to ${listsText}`
@@ -126,7 +126,7 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
         label={t`Not checked`}
         value={figures.notChecked}
         dot="notChecked"
-        note={active ? undefined : t`Added without a mailbox check`}
+        note={active ? undefined : check ? t`No mailbox check was made` : t`Added without a mailbox check`}
       />
     )
   }
@@ -189,24 +189,44 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
       )
     }
   }
-  // One plain sentence for each figure that is above zero and not obvious from its name.
+  // One plain sentence for each figure that is above zero and not obvious from its name, starting with its label. What puts
+  // somebody in "not checked": their provider cannot be asked, its checks were switched off, or it gave no answer twice (and the
+  // provider's setting is to add such people, which is what Microsoft does unless told otherwise).
   const notes: Array<[string, string]> = []
   if (figures.notChecked > 0) {
+    const count = figures.notChecked
     notes.push([
       'not-checked',
       // A check adds nobody to any list: its sentence says so by not saying "added".
       check
-        ? t`These people use a mail provider whose mailboxes cannot be checked. They are marked "not checked", and they are not counted as passed.`
-        : t`These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked "not checked", and they are not counted as passed.`
+        ? t`Not checked: ${plural(count, {
+            one: '# person was not checked.',
+            other: '# people were not checked.'
+          })} Their provider can't be checked, its checks were off, or it gave no answer twice. They don't count as passed.`
+        : t`Not checked: ${plural(count, {
+            one: '# person was added without a check.',
+            other: '# people were added without a check.'
+          })} Their provider can't be checked, its checks were off, or it gave no answer twice. They don't count as passed.`
     ])
   }
   if (figures.alreadyInCrm > 0) {
-    notes.push(['already-in-crm', t`These people were already contacts. They were left alone: not checked, not changed and not added.`])
+    const count = figures.alreadyInCrm
+    notes.push([
+      'already-in-crm',
+      t`Already in CRM: ${plural(count, {
+        one: '# person was already a contact.',
+        other: '# people were already contacts.'
+      })} They were left alone: not checked, not changed and not added.`
+    ])
   }
   if (figures.suppressed > 0) {
+    const count = figures.suppressed
     notes.push([
       'suppressed',
-      t`These people must not be mailed again: they unsubscribed, complained or bounced. They were refused before any check.`
+      t`Suppressed: ${plural(count, {
+        one: '# person must not be mailed again.',
+        other: '# people must not be mailed again.'
+      })} They unsubscribed, complained or bounced, and were refused before any check.`
     ])
   }
   const columns = COLUMNS[Math.min(7, Math.max(4, stats.length))]
@@ -219,8 +239,8 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
       const at = formatDayAndClock(estimate.finishAt, timezone)
       lines.push(
         otherProvidersOnly
-          ? t`Expected to finish by ${at} (${timezone}) for the other providers, at the latest.`
-          : t`Expected to finish by ${at} (${timezone}), at the latest.`
+          ? t`Expected to finish by ${at} (${timezone}) for the other providers.`
+          : t`Expected to finish by ${at} (${timezone}).`
       )
     }
     // The notice of a daily cap and the notice of a wait for a retry say when themselves.
@@ -283,7 +303,7 @@ export function JobSummary({ job, figures, timezone, listsText, otherProvidersOn
         {active ? (
           // Said politely, and only when the whole percentage moves: not at every read.
           <span className="sr-only" role="status" aria-live="polite" data-testid="progress-announce">
-            {t`${percent} percent checked`}
+            {t`${percent} percent done`}
           </span>
         ) : null}
       </div>

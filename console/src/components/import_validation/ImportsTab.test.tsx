@@ -113,6 +113,21 @@ describe('ImportsTab', () => {
     expect(screen.getByText('52')).toBeInTheDocument()
   })
 
+  it('counts the people already in the CRM and the suppressed ones in the progress of a running import', async () => {
+    renderTab([
+      job({
+        id: 'crm',
+        name: 'mostly-contacts.csv',
+        state: 'running',
+        finished_at: undefined,
+        counts: counts({ total: 2000, staged: 20, checked: 780, already_in_crm: 1000, suppressed: 200 })
+      })
+    ])
+
+    // 1,980 of 2,000 are done; the server's checked (780) leaves the people it left alone out.
+    expect(await screen.findByRole('progressbar', { name: 'Progress of mostly-contacts.csv' })).toHaveAttribute('aria-valuenow', '99')
+  })
+
   it('shows the progress of a running import, how long it has run, and a partial report', async () => {
     renderTab([RUNNING, FINISHED])
 

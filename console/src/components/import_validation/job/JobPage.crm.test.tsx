@@ -69,10 +69,10 @@ describe('people already in the CRM and people who must not be mailed, on a fini
     expect(stat('suppressed')).toHaveTextContent('14')
     expect(stat('suppressed')).toHaveTextContent('Not to be mailed')
     expect(screen.getByTestId('already-in-crm-note')).toHaveTextContent(
-      'These people were already contacts. They were left alone: not checked, not changed and not added.'
+      'Already in CRM: 41 people were already contacts. They were left alone: not checked, not changed and not added.'
     )
     expect(screen.getByTestId('suppressed-note')).toHaveTextContent(
-      'These people must not be mailed again: they unsubscribed, complained or bounced. They were refused before any check.'
+      'Suppressed: 14 people must not be mailed again. They unsubscribed, complained or bounced, and were refused before any check.'
     )
     // Not passed, not added: those two numbers are what the probe passed and what went into the list.
     expect(stat('passed')).toHaveTextContent('40')
@@ -166,16 +166,18 @@ describe('people approved but not added yet, on a running import', () => {
     expect(stat('passed')).not.toHaveTextContent('inserted')
     expect(stat('passed')).toHaveTextContent('250')
     expect(stat('passed')).toHaveTextContent('10 not added yet')
-    expect(stat('checked')).toHaveTextContent('430')
+    // The server's checked (430) holds the 40 added without a check: they have their own figure beside it.
+    expect(stat('checked')).toHaveTextContent('390')
+    expect(stat('not-checked')).toHaveTextContent('40')
   })
 
-  it('adds up on the page: total = checked + already in the CRM + suppressed + cancelled + still waiting', async () => {
+  it('adds up on the page: total = checked + not checked + already in the CRM + suppressed + still waiting', async () => {
     renderPage(poll({ counts: RUNNING_ALL }))
 
     const number = async (id: string) => Number((await screen.findByTestId(`stat-${id}`)).querySelector('span:nth-of-type(2)')?.textContent?.replace(/,/g, ''))
     const waiting = Number(/(\d+) addresses are still waiting/.exec((await screen.findByTestId('job-estimate')).textContent ?? '')?.[1])
     expect(waiting).toBe(310)
-    const sum = (await number('checked')) + (await number('already-in-crm')) + (await number('suppressed')) + waiting
+    const sum = (await number('checked')) + (await number('not-checked')) + (await number('already-in-crm')) + (await number('suppressed')) + waiting
     expect(await number('staged')).toBe(sum)
   })
 
@@ -297,5 +299,42 @@ describe('the same on a running import', () => {
     expect(rows[0]).not.toHaveTextContent('raw words')
     expect(rows[1]).toHaveTextContent('Not to be mailed (unsubscribed, complained or bounced)')
     expect(rows[1]).toHaveTextContent('Rejected')
+  })
+})
+
+describe('progress counts the people left alone', () => {
+  // 2,000 staged: 780 checked, 1,000 already in the CRM, 200 suppressed, 20 still waiting.
+  const NEARLY_DONE = counts({
+    total: 2000,
+    staged: 20,
+    checked: 780,
+    passed: 600,
+    passed_safe: 500,
+    passed_risky: 80,
+    skipped_delivered: 20,
+    rejected: 180,
+    already_in_crm: 1000,
+    suppressed: 200,
+    inserted: 600
+  })
+
+  it('says the same number in the heading, the percent, the bar and the announcement', async () => {
+    renderPage(poll({ counts: NEARLY_DONE }))
+
+    expect(await screen.findByTestId('summary-heading')).toHaveTextContent('1,980 of 2,000 done')
+    expect(screen.getByTestId('summary-percent')).toHaveTextContent('99%')
+    expect(screen.getByTestId('progress-bar')).toHaveAttribute('aria-valuenow', '99')
+    expect(screen.getByTestId('progress-announce')).toHaveTextContent('99 percent done')
+    // Checked is what the rules and the probe decided; the people left alone have their own figures beside it.
+    expect(stat('checked')).toHaveTextContent('780')
+    expect(stat('already-in-crm')).toHaveTextContent('1,000')
+    expect(stat('suppressed')).toHaveTextContent('200')
+  })
+
+  it('does not read 100% while the import still runs, even when everybody is done', async () => {
+    renderPage(poll({ counts: { ...NEARLY_DONE, staged: 0, rejected: 200, checked: 800 } }))
+
+    expect(await screen.findByTestId('summary-heading')).toHaveTextContent('2,000 of 2,000 done')
+    expect(screen.getByTestId('summary-percent')).toHaveTextContent('99%')
   })
 })

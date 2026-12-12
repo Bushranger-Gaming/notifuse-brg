@@ -53,16 +53,29 @@ export function isActive(job: Pick<EmailValidationJob, 'state'>): boolean {
 }
 
 /**
- * How far along a job is, as a whole percentage: the addresses decided over the addresses staged.
+ * The people of a job that are done: everybody except those still waiting for a check, those waiting for the retry and
+ * those a cancelled job never decided. That is the people checked (passed, not checked or rejected) and the people
+ * already in the CRM or suppressed, whom the server counts in the job's total and leaves out of `checked`. Progress is
+ * counted in this, so a job whose people were mostly in the CRM reads as done when it is, and the heading, the percent
+ * and the bar all say the same number. Never below 0.
+ */
+export function doneCount(
+  counts: Pick<EmailValidationJobCounts, 'total' | 'staged' | 'unknown_retrying' | 'cancelled'>
+): number {
+  return Math.max(0, (counts.total ?? 0) - (counts.staged ?? 0) - (counts.unknown_retrying ?? 0) - (counts.cancelled ?? 0))
+}
+
+/**
+ * How far along a job is, as a whole percentage: the people done over the people staged.
  * A job that moves never shows 100: its last addresses are still being written to the list.
  */
 export function jobProgressPercent(
   job: Pick<EmailValidationJob, 'state' | 'counts'>
 ): number {
   if (job.state === 'finished') return 100
-  const { total, checked } = job.counts
+  const { total } = job.counts
   if (!total || total <= 0) return 0
-  const percent = Math.round((Math.max(0, checked) / total) * 100)
+  const percent = Math.round((doneCount(job.counts) / total) * 100)
   return job.state === 'running' ? Math.min(percent, 99) : Math.min(percent, 100)
 }
 

@@ -38,7 +38,7 @@ export function ImportValidationLayout() {
             {t`Import and validation`}
           </h1>
           <p className="!m-0 max-w-[640px] text-sm leading-[22px] text-[#5f6775]">
-            {t`Add contacts from a file. Cold imports check every address before it goes into a list.`}
+            {t`Add contacts from a file. Cold imports check addresses before they go into a list, except at a provider whose checks are off.`}
           </p>
         </div>
         <div className="flex flex-col items-start gap-3 md:flex-row md:items-center">

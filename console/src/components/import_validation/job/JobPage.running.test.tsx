@@ -64,7 +64,7 @@ describe('a running import', () => {
     expect(screen.getByTestId('job-subtitle')).toHaveTextContent(
       'Cold (verified) · into Kanga cold – Dec · started Fri 11 Dec, 22:02 by adrian'
     )
-    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 checked')
+    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 done')
     expect(screen.getByTestId('summary-percent')).toHaveTextContent('37%')
     expect(screen.getByRole('progressbar', { name: 'Progress of cold-batch-dec.csv' })).toHaveAttribute('aria-valuenow', '37')
     expect(within(stat('staged')).getByText('5,000')).toBeInTheDocument()
@@ -77,7 +77,7 @@ describe('a running import', () => {
     expect(screen.queryByTestId('stat-not-checked')).not.toBeInTheDocument()
     // 22:00 UTC on 12 Dec is Sun 13 Dec 08:00 in Brisbane.
     const estimate = screen.getByTestId('job-estimate')
-    expect(estimate).toHaveTextContent('Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane), at the latest.')
+    expect(estimate).toHaveTextContent('Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane).')
     // The test stand-in of the plural macro does not group digits; the real one does (the QA run checks it).
     expect(estimate).toHaveTextContent('3154 addresses are still waiting for their check.')
   })
@@ -147,7 +147,7 @@ describe('a running import', () => {
 
     expect(await screen.findByTestId('stat-not-checked')).toHaveTextContent('120')
     expect(screen.getByTestId('not-checked-note')).toHaveTextContent(
-      'These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked "not checked", and they are not counted as passed.'
+      "Not checked: 120 people were added without a check. Their provider can't be checked, its checks were off, or it gave no answer twice. They don't count as passed."
     )
     // Never inside passed: the passed number does not move.
     expect(within(stat('passed')).getByText('1,402')).toBeInTheDocument()
@@ -166,7 +166,7 @@ describe('a running import', () => {
     const announce = await screen.findByTestId('progress-announce')
     expect(announce).toHaveAttribute('role', 'status')
     expect(announce).toHaveAttribute('aria-live', 'polite')
-    expect(announce).toHaveTextContent('37 percent checked')
+    expect(announce).toHaveTextContent('37 percent done')
   })
 })
 
@@ -290,7 +290,7 @@ describe('the live feed', () => {
     renderPage(poll(), new Error('The server did not answer'))
 
     expect(await screen.findByText('The live feed could not be read')).toBeInTheDocument()
-    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 checked')
+    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 done')
     calls.getFeed.mockResolvedValue(feedRows())
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByTestId('feed-table')).toBeInTheDocument()
@@ -400,7 +400,7 @@ describe('why an import waits', () => {
     expect(notice).toHaveTextContent('The cap is set in Email validation settings.')
     expect(screen.getByTestId('job-state')).toHaveTextContent('Waiting for the daily cap')
     // The server's finish estimate still stands; the next check is said once, in the notice.
-    expect(screen.getByTestId('job-estimate')).toHaveTextContent('Expected to finish by Sun 13 Dec, 12:00 (Australia/Brisbane), at the latest.')
+    expect(screen.getByTestId('job-estimate')).toHaveTextContent('Expected to finish by Sun 13 Dec, 12:00 (Australia/Brisbane).')
     expect(screen.getByTestId('job-estimate')).not.toHaveTextContent('The next check can start')
   })
 
@@ -441,7 +441,7 @@ describe('why an import waits', () => {
     expect(notice).toHaveTextContent('The server reports this import as waiting.')
     expect(screen.getByTestId('job-state')).toHaveTextContent('Waiting')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 checked')
+    expect(screen.getByTestId('summary-heading')).toHaveTextContent('1,846 of 5,000 done')
     expect(await screen.findByTestId('feed-table')).toBeInTheDocument()
   })
 

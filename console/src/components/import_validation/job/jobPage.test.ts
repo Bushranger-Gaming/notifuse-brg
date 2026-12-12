@@ -244,6 +244,26 @@ describe('the live feed', () => {
   })
 })
 
+describe('the figure done and the figure checked', () => {
+  it('counts done as the people neither waiting, retrying nor cancelled, the people left alone included', () => {
+    const figures = jobFigures({
+      counts: counts({ total: 2000, staged: 20, checked: 780, already_in_crm: 1000, suppressed: 200 }),
+      rejects: {}
+    })
+    expect(figures.done).toBe(1980)
+    expect(jobFigures(runningJob()).done).toBe(1846)
+    expect(jobFigures({ counts: counts({ total: 800, checked: 490, cancelled: 310 }), rejects: {} }).done).toBe(490)
+    expect(jobFigures({ counts: counts({ total: 5, staged: 9 }), rejects: {} }).done).toBe(0)
+  })
+
+  it('leaves the people added without a check out of checked: they have their own figure', () => {
+    const figures = jobFigures({ counts: counts({ total: 950, checked: 430, not_checked: 40, staged: 300, unknown_retrying: 10, already_in_crm: 150, suppressed: 60 }), rejects: {} })
+    expect(figures.checked).toBe(390)
+    expect(figures.notChecked).toBe(40)
+    expect(figures.done).toBe(640)
+  })
+})
+
 describe('the Microsoft stop', () => {
   const eta = (microsoft?: number) => ({
     rows_ahead: 0,

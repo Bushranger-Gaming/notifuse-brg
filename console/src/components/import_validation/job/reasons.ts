@@ -63,7 +63,8 @@ export function useFeedReason() {
   const label = useReasonLabel()
   return (row: EmailValidationRow): string => {
     const tone = feedTone(row)
-    const known = label(row.reason_code)
+    // A check adds nobody to any list: its row is "not checked" (an upload's is "added, not checked").
+    const known = row.reason_code === 'not_checked' && row.outcome === 'not checked' ? t`No mailbox check was made` : label(row.reason_code)
     const suggestion = row.suggestion ?? ''
     let text: string
     switch (tone) {

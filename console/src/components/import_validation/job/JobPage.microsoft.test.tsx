@@ -109,13 +109,34 @@ describe('the Microsoft checks stopped, while the other providers go on', () => 
     expect(notice).not.toHaveTextContent('4 of the last 22 checks got no answer')
   })
 
+  it('says the other providers go on only while they do: not when the job waits for another reason', async () => {
+    const { unmount } = renderPage(stopped())
+    expect(await screen.findByTestId('notice-microsoft-stopped')).toHaveTextContent('The other providers go on.')
+    unmount()
+
+    for (const reason of ['daily_cap', 'queued', 'validator_off', 'validator_unreachable', 'waiting_for_retry']) {
+      calls.getJob.mockReset()
+      const view = renderPage(stopped({ waiting_reason: reason }))
+      const notice = await screen.findByTestId('notice-microsoft-stopped')
+      expect(notice).toHaveTextContent('4 of the last 22 Microsoft checks got no answer.')
+      expect(notice).toHaveTextContent('840 people of this import are waiting for Microsoft.')
+      expect(notice, reason).not.toHaveTextContent('The other providers go on.')
+      view.unmount()
+    }
+
+    // A paused job checks nobody either.
+    calls.getJob.mockReset()
+    renderPage(stopped({ state: 'paused', waiting_reason: 'paused' }))
+    expect(await screen.findByTestId('notice-microsoft-stopped')).not.toHaveTextContent('The other providers go on.')
+  })
+
   it('keeps the job running, and its finish time says it is for the other providers', async () => {
     renderPage(stopped())
 
     await screen.findByTestId('notice-microsoft-stopped')
     expect(screen.getByTestId('job-state')).toHaveTextContent('Running')
     expect(screen.getByTestId('job-estimate')).toHaveTextContent(
-      'Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane) for the other providers, at the latest.'
+      'Expected to finish by Sun 13 Dec, 08:00 (Australia/Brisbane) for the other providers.'
     )
   })
 
@@ -277,6 +298,46 @@ describe('a check says "check", not "import"', () => {
     calls.getJob.mockReset()
     renderPage(poll({ kind: 'check', waiting_reason: 'control_inbox_failed' }, { hold: 'control_inbox_failed' }))
     expect(await screen.findByTestId('notice-control-inbox-failed')).not.toHaveTextContent('import')
+  })
+
+  it('words a paused check, a validator that is off and one that does not answer for a check, and keeps the test button', async () => {
+    const cases: Array<[string, Record<string, unknown>, Record<string, unknown>, string, string, string]> = [
+      ['notice-paused', { state: 'paused', waiting_reason: 'paused' }, {}, 'Nothing is checked until you resume. The results so far stay.', 'Nothing is checked until you resume. The people already added stay in the list.', ''],
+      ['notice-validator-off', { waiting_reason: 'validator_off' }, {}, 'The check goes on by itself when it is.', 'The import goes on by itself when it is.', ''],
+      [
+        'notice-validator-unreachable',
+        { waiting_reason: 'validator_unreachable' },
+        { reachable: false },
+        'The check goes on by itself as soon as the validator answers. The results so far stay.',
+        'The import goes on by itself as soon as the validator answers. The people already added stay in the list.',
+        'test-connection'
+      ],
+      [
+        'notice-validator-unreachable',
+        { waiting_reason: 'validator_unreachable' },
+        { blocked: 'the probe answered by a verification method that was not chosen; run Test connection to clear this' },
+        'Nothing is asked until a test of the connection passes. The results so far stay.',
+        'Nothing is asked until a test of the connection passes. The people already added stay in the list.',
+        'test-connection'
+      ]
+    ]
+    for (const [testId, job, validatorOverrides, forCheck, forImport, button] of cases) {
+      calls.getJob.mockReset()
+      let view = renderPage(poll({ kind: 'check', ...job }, validatorOverrides))
+      let notice = await screen.findByTestId(testId)
+      expect(notice).toHaveTextContent(forCheck)
+      expect(notice).not.toHaveTextContent(forImport)
+      expect(notice).not.toHaveTextContent('added')
+      if (button) expect(within(notice).getByTestId(button)).toBeInTheDocument()
+      view.unmount()
+
+      calls.getJob.mockReset()
+      view = renderPage(poll({ kind: 'upload', ...job }, validatorOverrides))
+      notice = await screen.findByTestId(testId)
+      expect(notice).toHaveTextContent(forImport)
+      if (button) expect(within(notice).getByTestId(button)).toBeInTheDocument()
+      view.unmount()
+    }
   })
 
   it('words the providers that are not trusted the same for both', async () => {
@@ -736,5 +797,18 @@ describe('the words of a row that nobody was asked about', () => {
     const table = await screen.findByTestId('feed-table')
     expect(within(table).getByText('Not checked')).toBeInTheDocument()
     expect(within(table).queryByText('Added, not checked')).not.toBeInTheDocument()
+  })
+
+  it('gives the reason in the words of the kind: a check adds nobody, an upload adds them', async () => {
+    const { unmount } = renderPage(poll({ kind: 'check' }), [addedRow(33, 'not checked')])
+    const check = await screen.findByTestId('feed-table')
+    expect(within(check).getByText('No mailbox check was made')).toBeInTheDocument()
+    expect(within(check).queryByText('Added without a mailbox check')).not.toBeInTheDocument()
+    unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ kind: 'upload' }), [addedRow(34, 'added, not checked')])
+    const upload = await screen.findByTestId('feed-table')
+    expect(within(upload).getByText('Added without a mailbox check')).toBeInTheDocument()
   })
 })
