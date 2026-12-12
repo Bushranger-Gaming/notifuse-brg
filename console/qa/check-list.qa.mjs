@@ -272,8 +272,48 @@ function seedFinishedChecks() {
 // ---------------------------------------------------------------------------------------------
 // The console, in a browser.
 // ---------------------------------------------------------------------------------------------
+/**
+ * On a narrow screen (a phone) the page must not scroll sideways: the document is no wider than the window, and no
+ * element of the content reaches past the window unless a box that scrolls on its own (a table, a group of options)
+ * holds it and stays inside the window itself. Said for every screenshot of a narrow width, so a filter or a table that
+ * widens the page is caught where it happens. Elements that are not part of the content (fixed layers, the hidden
+ * text for screen readers) are left out.
+ */
+async function noSidewaysScroll(page, name, width) {
+  const found = await page.evaluate(() => {
+    const view = document.documentElement.clientWidth
+    const doc = document.documentElement.scrollWidth
+    const scrolls = (el) => ['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(el).overflowX)
+    const held = (el) => {
+      for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        if (scrolls(p) && p.getBoundingClientRect().right <= view + 1) return true
+      }
+      return false
+    }
+    const loose = (el) => {
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const style = getComputedStyle(p)
+        if (style.position === 'fixed' || style.visibility === 'hidden' || style.display === 'none') return true
+        if (p.className && typeof p.className === 'string' && /\bsr-only\b/.test(p.className)) return true
+      }
+      return false
+    }
+    const out = []
+    for (const el of document.body.querySelectorAll('*')) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || r.right <= view + 1) continue
+      if (loose(el) || held(el)) continue
+      out.push(`${el.tagName.toLowerCase()}${el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : ''} right=${Math.round(r.right)}`)
+      if (out.length >= 4) break
+    }
+    return { view, doc, out }
+  })
+  check(`[${width}] ${name}: the page does not scroll sideways`, found.doc <= found.view && found.out.length === 0, JSON.stringify(found))
+}
+
 async function shot(page, name, width, options = {}) {
   await sleep(options.settle ?? 500)
+  if (width <= 480) await noSidewaysScroll(page, name, width)
   const file = `${name}-${width}.png`
   const full = path.join(OUT, file)
   await page.screenshot({ path: full, fullPage: true })
@@ -620,6 +660,19 @@ async function main() {
         await page.locator('.ant-segmented-item-label', { hasText: 'Left alone' }).click()
         await page.waitForFunction(() => document.querySelectorAll('[data-testid=check-result-row], [data-testid=check-row-card]').length === 2, null, { timeout: 15000 })
         check(`[${width}] the Left alone group asks the server for the skipped rows: 2 of them`, (await page.locator('[data-testid=check-result-row], [data-testid=check-row-card]').allInnerTexts()).every((t) => /Left alone/.test(t)))
+        await context.close()
+      }
+      // The smallest phone: the results and their filter fit the card, and the last option is still reached by scrolling the group.
+      {
+        const { context, page } = await newPage(browser, 360)
+        await open(page, checkUrl(started.job_id), '[data-testid=check-view]')
+        await page.waitForSelector('[data-testid=rows-cards]', { timeout: 20000 })
+        await shot(page, '21-check-left-alone', 360, { settle: 800 })
+        const box = await page.getByTestId('results-filter-box').evaluate((el) => ({ scrolls: el.scrollWidth > el.clientWidth, inside: el.getBoundingClientRect().right <= document.documentElement.clientWidth + 1 }))
+        check('[360] the filter is wider than the card and scrolls in its own box, which stays inside the page', box.scrolls && box.inside, JSON.stringify(box))
+        await page.locator('.ant-segmented-item-label', { hasText: 'Left alone' }).click()
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid=check-row-card]').length === 2, null, { timeout: 15000 })
+        check('[360] the last option is reached and works: the Left alone group shows its 2', (await page.locator('[data-testid=check-row-card]').count()) === 2)
         await context.close()
       }
     }

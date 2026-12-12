@@ -322,6 +322,21 @@ describe('CheckView: the results', () => {
     expect(Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)).toEqual(['All', 'Passed and not checked', 'Rejected'])
   })
 
+  it('keeps the filter in a box of its own that scrolls, so its longest words never widen the page, and every option is still an option', async () => {
+    renderView(jobPoll({ counts: counts({ total: 12, checked: 10, passed_safe: 4, not_checked: 4, rejected: 2, suppressed: 2 }) }, checkJob({ rejects: { syntax: 2 } })), suppressedRows())
+
+    await screen.findByTestId('rows-table')
+    const box = screen.getByTestId('results-filter-box')
+    // On a narrow screen the group is wider than the card: it scrolls inside this box, which never grows past its card.
+    expect(box).toHaveClass('overflow-x-auto', 'max-w-full', 'min-w-0')
+    const options = within(box).getAllByRole('radio')
+    expect(options).toHaveLength(4)
+    // By keyboard: the arrow keys walk the options, so the one that is out of sight is reachable and is brought into view.
+    options[0].focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['passed', 'approved'] }))
+  })
+
   it('offers only the groups that have something: no Waiting or Cancelled for a clean finish', async () => {
     renderView(jobPoll())
 

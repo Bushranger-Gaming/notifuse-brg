@@ -468,13 +468,17 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
           className="order-2 min-w-0 min-[1600px]:order-1 min-[1600px]:flex-1"
         >
           <div className="flex flex-wrap items-center gap-3">
-            <Segmented<RowFilter>
-              aria-label={t`Show`}
-              value={shownFilter}
-              onChange={setFilter}
-              options={filterOptions}
-              disabled={!rowsEnabled}
-            />
+            {/* The options are as long as their words are, in any language: on a narrow screen the group scrolls inside its own box
+                (by touch, and by the arrow keys, which move the focus and bring the option into view) instead of widening the page. */}
+            <div className="min-w-0 max-w-full overflow-x-auto" data-testid="results-filter-box">
+              <Segmented<RowFilter>
+                aria-label={t`Show`}
+                value={shownFilter}
+                onChange={setFilter}
+                options={filterOptions}
+                disabled={!rowsEnabled}
+              />
+            </div>
             {active && asked ? (
               <Button
                 size="small"
