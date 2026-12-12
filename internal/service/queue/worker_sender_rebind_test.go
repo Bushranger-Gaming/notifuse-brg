@@ -104,7 +104,7 @@ func TestEmailQueueWorker_RowWhoseSenderMovedGoesToItsOwner(t *testing.T) {
 			}).AnyTimes()
 
 		// Round one: the old lane claims the row and finds the sender gone
-		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil, nil)
 
 		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.rebound }, rowID), "moved once")
 		assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, rowID), "not refused")
@@ -123,7 +123,7 @@ func TestEmailQueueWorker_RowWhoseSenderMovedGoesToItsOwner(t *testing.T) {
 		assert.False(t, l.w.circuitBreaker.IsOpen("old"))
 
 		// Round two: the owner's lane sends it
-		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil, nil)
 
 		mu.Lock()
 		defer mu.Unlock()
@@ -144,8 +144,8 @@ func TestEmailQueueWorker_RowWhoseSenderMovedGoesToItsOwner(t *testing.T) {
 		rowID := row.ID
 		l := newThrottleLane(t, batchOf(10), 0, row)
 
-		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil)
-		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil, nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil, nil)
 
 		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.rebound }, rowID))
 		assert.Equal(t, []string{"a@example.com"}, l.sent())
@@ -157,8 +157,8 @@ func TestEmailQueueWorker_RowWhoseSenderMovedGoesToItsOwner(t *testing.T) {
 		row.SourceType = domain.EmailQueueSourceAutomation
 		l := newThrottleLane(t, batchOf(10), 0, row)
 
-		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil)
-		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil, nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil, nil)
 
 		assert.Equal(t, []string{"a@example.com"}, l.sent())
 	})
@@ -172,7 +172,7 @@ func TestEmailQueueWorker_RowWhoseSenderMovedGoesToItsOwner(t *testing.T) {
 		openCircuit(t, l.w, "old")
 		time.Sleep(60 * time.Millisecond) // past the cooldown: the lane's next round is a probe
 
-		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil, nil)
 
 		assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.rebound }, row.ID))
 		ticket, allowed := l.w.circuitBreaker.Allow("old")
@@ -209,7 +209,7 @@ func TestEmailQueueWorker_RowWithNoOwnerOfItsSenderIsStillRefused(t *testing.T) 
 			rowID := row.ID
 			l := newThrottleLane(t, batchOf(10), 0, row)
 
-			l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil)
+			l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil, nil)
 
 			assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.rebound }, rowID), "not moved")
 			assert.Equal(t, 1, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, rowID), "refused for good")
@@ -540,7 +540,7 @@ func TestEmailQueueWorker_OrphanRowsFindTheOwnerOfTheirSender(t *testing.T) {
 		assert.Equal(t, "new", l.queue.rows[0].IntegrationID)
 		assert.Zero(t, l.queue.rows[0].Attempts, "the claim's attempt is given back")
 
-		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil)
+		l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil, nil)
 		assert.Equal(t, []string{"orphan@example.com"}, l.sent())
 	})
 
@@ -569,14 +569,14 @@ func TestEmailQueueWorker_ARowWhoseSenderIdChangedWithTheSplitIsStillSent(t *tes
 	row.Payload.ResolvedSenderID = "sender-before-the-split"
 	l := newThrottleLane(t, batchOf(10), 0, row)
 
-	l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil)
+	l.w.processLane(workspace, workspace.GetIntegrationByID("old"), nil, nil)
 
 	require.Len(t, l.queue.rows, 1)
 	assert.Equal(t, "new", l.queue.rows[0].IntegrationID)
 	assert.Equal(t, "sender-moved", l.queue.rows[0].Payload.SenderID, "the sender the row names is one the owner has")
 	assert.Equal(t, "sender-moved", l.queue.rows[0].Payload.ResolvedSenderID)
 
-	l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil)
+	l.w.processLane(workspace, workspace.GetIntegrationByID("new"), nil, nil)
 
 	assert.Equal(t, []string{"a@example.com"}, l.sent(), "sent, not refused for a sender the integration does not have")
 	assert.Zero(t, l.queue.perRow(func(q *fakeQueue) map[string]int { return q.given }, "old-row-a@example.com"))

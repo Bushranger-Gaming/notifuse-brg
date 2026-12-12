@@ -21,6 +21,7 @@ import {
   DownloadOutlined
 } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import type { UploadProps } from 'antd'
 import Papa from 'papaparse'
 import type { ParseResult } from 'papaparse'
@@ -29,7 +30,7 @@ import { contactsApi } from '../../services/api/contacts'
 import { List } from '../../services/api/types'
 import { useAuth } from '../../contexts/AuthContext'
 import { useContactFields } from './useContactFields'
-import { mapRowToContact } from './csvRows'
+import { contentFingerprint, mapRowToContact, progressIsForThisImport } from './csvRows'
 import { downloadFailedEmails, toFailedEmailRows } from './failedEmails'
 import type { FailedEmailRow } from './failedEmails'
 import {
@@ -67,6 +68,8 @@ export interface PreloadedCsv {
   /** Contact field -> CSV column header. */
   mappings: Record<string, string>
   listIds: string[]
+  /** Addresses pasted on the page, not a file: an earlier paste is never offered for a new one. */
+  isPaste?: boolean
 }
 
 export interface ContactsCsvUploadDrawerProps {
@@ -102,6 +105,9 @@ interface SavedProgress {
   failureCount?: number
   rejectedCount?: number
   countsComplete?: boolean
+  // A fingerprint (a hash) of the columns and rows, never the rows. It tells a later session that a
+  // file of the same name is the same file. A progress saved before it existed has none.
+  fingerprint?: string
 }
 
 // The control of one run of the upload loop. The loop runs for many renders, so what stops it
@@ -119,6 +125,12 @@ interface ProgressSnapshot {
   failureCount: number
   rejectedCount: number
   gap: ResumeGap | null
+}
+
+// The lists and the matches of the page that opened the drawer on a file it read.
+interface PageChoices {
+  mappings: Record<string, string>
+  listIds: string[]
 }
 
 export function ContactsCsvUploadDrawer({
@@ -203,6 +215,15 @@ export function ContactsCsvUploadDrawer({
     }
   }, [selectedList])
 
+  // The fingerprint of the file in hand, worked out once per file: a save runs after every batch.
+  const fingerprintCache = useRef<{ csv: CsvData; value: string } | null>(null)
+  const fingerprintOf = (csv: CsvData): string => {
+    if (fingerprintCache.current?.csv !== csv) {
+      fingerprintCache.current = { csv, value: contentFingerprint(csv.headers, csv.rows) }
+    }
+    return fingerprintCache.current.value
+  }
+
   // Save progress to localStorage. The upload loop passes its own snapshot: the state this
   // function closes over is that of the render the upload started in. The counts travel with the
   // row they were reached at, so a resume never counts a batch twice.
@@ -236,6 +257,7 @@ export function ContactsCsvUploadDrawer({
         mappings,
         selectedListIds,
         timestamp: Date.now(),
+        fingerprint: fingerprintOf(csvData),
         ...savedCounts(
           { imported: now.successCount, failed: now.failureCount, rejected: now.rejectedCount },
           now.gap
@@ -289,7 +311,13 @@ export function ContactsCsvUploadDrawer({
   }
 
   // Handle restore progress with direct CSV data parameter
-  const handleRestoreProgress = (savedProgress: SavedProgress, directCsvData?: CsvData) => {
+  // `own` is the lists and matches of the page that opened the drawer on a file: they stay what the
+  // page said, whatever the earlier session had.
+  const handleRestoreProgress = (
+    savedProgress: SavedProgress,
+    directCsvData?: CsvData,
+    own?: PageChoices
+  ) => {
     // console.log('handleRestoreProgress csvData state', csvData)
     // console.log('handleRestoreProgress parsedCsvDataRef', parsedCsvDataRef.current)
     // console.log('handleRestoreProgress directCsvData', directCsvData)
@@ -312,8 +340,9 @@ export function ContactsCsvUploadDrawer({
 
     // Validate mappings against current CSV headers
     const validMappings: Record<string, string> = {}
-    if (savedProgress.mappings) {
-      Object.entries(savedProgress.mappings).forEach(([field, column]) => {
+    const mappingsToUse = own ? own.mappings : savedProgress.mappings
+    if (mappingsToUse) {
+      Object.entries(mappingsToUse).forEach(([field, column]) => {
         // Ensure the column exists in the current CSV file
         if (column && typeof column === 'string' && dataToUse.headers.includes(column)) {
           validMappings[field] = column
@@ -337,7 +366,7 @@ export function ContactsCsvUploadDrawer({
 
     // Update state with validated mappings
     setMappings(validMappings)
-    setSelectedListIds(savedProgress.selectedListIds || [])
+    setSelectedListIds(own ? own.listIds : savedProgress.selectedListIds || [])
 
     // Validate current row is within bounds
     const startRow =
@@ -392,22 +421,24 @@ export function ContactsCsvUploadDrawer({
   }
 
   // Asks whether to carry on from the progress an earlier session saved for this file. With
-  // `thenStart` the chosen way is also started, for a file the page that opened the drawer read.
+  // `own` (the choices of a page that opened the drawer on a file it read) the chosen way is also
+  // started, with those choices.
   const offerSavedProgress = (
     savedProgress: SavedProgress,
     file: { name: string },
     csvDataObj: CsvData,
     initialMappings: Record<string, string>,
-    thenStart = false
+    own?: PageChoices
   ) => {
+    const thenStart = own !== undefined
     Modal.confirm({
       title: t`Resume Previous Upload`,
-      content: t`A previous upload for "${file.name}" was found (${new Date(savedProgress.timestamp).toLocaleString()}). Would you like to resume from where you left off?`,
+      content: t`A previous upload for "${file.name}" was found (${formatInTimezone(savedProgress.timestamp, undefined, 'LLLL')}). Would you like to resume from where you left off?`,
       okText: t`Resume`,
       cancelText: t`Start New`,
       onOk: () => {
         if (savedProgress) {
-          handleRestoreProgress(savedProgress, csvDataObj)
+          handleRestoreProgress(savedProgress, csvDataObj, own)
         }
         if (thenStart) setStartRequested(true)
       },
@@ -936,10 +967,23 @@ export function ContactsCsvUploadDrawer({
   // start at once, as the page's Start import asked.
   useEffect(() => {
     if (!preloaded || !preloadedCsv) return
-    const saved = checkForSavedProgress(preloaded.fileName)
-    if (saved) {
-      offerSavedProgress(saved, { name: preloaded.fileName }, preloadedCsv, preloaded.mappings, true)
+    // Progress is offered only when it is for this very import: the same content, lists and matches.
+    // A name says nothing (every pasted list is called the same), and a paste is never resumed.
+    const saved = preloaded.isPaste ? null : checkForSavedProgress(preloaded.fileName)
+    const own: PageChoices = { mappings: preloaded.mappings, listIds: preloaded.listIds }
+    const sameImport =
+      saved !== null &&
+      progressIsForThisImport(saved, {
+        fingerprint: fingerprintOf(preloadedCsv),
+        totalRows: preloaded.rows.length,
+        listIds: preloaded.listIds,
+        mappings: preloaded.mappings
+      })
+    if (saved && sameImport) {
+      offerSavedProgress(saved, { name: preloaded.fileName }, preloadedCsv, preloaded.mappings, own)
     } else {
+      // Another import's progress is not this one's: set aside, and the import starts at row 1.
+      clearSavedProgress(preloaded.fileName)
       setStartRequested(true)
     }
     // Once, when the drawer opens on the file.

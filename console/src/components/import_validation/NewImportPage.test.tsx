@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { message } from 'antd'
+import { message, Modal } from 'antd'
 import { NewImportPage } from './NewImportPage'
-import { counts, job, status } from './fixtures'
+import { counts, flow, job, status } from './fixtures'
 import type { EmailValidationStageResult, EmailValidationStatusBlock } from '../../services/api/emailValidation'
 
 const stage = vi.fn()
@@ -13,6 +13,7 @@ const testConnection = vi.fn()
 const listJobs = vi.fn()
 const navigate = vi.fn()
 const openDrawerWithFile = vi.fn()
+const listFlows = vi.fn()
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ workspaceId: 'ws1' }),
@@ -39,6 +40,9 @@ vi.mock('../../services/api/emailValidation', () => ({
 }))
 vi.mock('../../services/api/contacts', () => ({
   contactsApi: { stageVerifiedImport: (...args: unknown[]) => stage(...args) }
+}))
+vi.mock('../../services/api/automation', () => ({
+  automationApi: { list: (...args: unknown[]) => listFlows(...args) }
 }))
 vi.mock('../../services/api/list', () => ({
   listsApi: {
@@ -115,6 +119,8 @@ beforeEach(() => {
   vi.mocked(message.success).mockClear()
   vi.mocked(message.error).mockClear()
   listJobs.mockResolvedValue([])
+  listFlows.mockReset()
+  listFlows.mockResolvedValue({ automations: [], total: 0, categories: [], uses_text: false })
   answerStage()
 })
 afterEach(() => {
@@ -178,7 +184,8 @@ describe('NewImportPage: reading a file', () => {
         { email: 'qa+cold0002@example.test' },
         { email: 'qa+cold0003@example.test' }
       ],
-      dry_run: true
+      dry_run: true,
+      existing_contacts: 'skip'
     })
     expect(await screen.findByTestId('this-import')).toHaveTextContent('3 addresses will be checked')
   })
@@ -347,7 +354,7 @@ describe('NewImportPage: a validator that cannot take the import', () => {
 
     const blocked = await screen.findByTestId('notice-start-blocked')
     expect(blocked).toHaveTextContent('Cold (verified) cannot start: the validator is switched off')
-    expect(blocked).toHaveTextContent('or choose Warm / known to add the addresses without checks')
+    expect(blocked).toHaveTextContent('Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks')
     expect(screen.getByTestId('validator-block')).toHaveTextContent('Reacher is switched off')
     expect(screen.getByTestId('start-import')).toBeDisabled()
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Start unlocks as soon as the validator is on and a test succeeds.')
@@ -359,11 +366,42 @@ describe('NewImportPage: a validator that cannot take the import', () => {
     renderPage(status({ reachable: false, last_test: { at: '2026-12-11T04:11:00Z', ok: false, error: 'Unreachable' } }))
     await chooseFile()
 
-    expect(await screen.findByTestId('notice-start-blocked')).toHaveTextContent('Cold (verified) cannot start: Reacher did not answer the last test')
+    const unreachableNotice = await screen.findByTestId('notice-start-blocked')
+    expect(unreachableNotice).toHaveTextContent('Cold (verified) cannot start: Reacher did not answer the last test')
+    // Switching on is not the advice for a test that failed: look at the address.
+    expect(unreachableNotice).toHaveTextContent('Check its address in Email validation settings, or choose Warm / known to add the addresses without checks.')
+    expect(unreachableNotice).not.toHaveTextContent('Switch it on')
     expect(screen.getByTestId('validator-block')).toHaveTextContent('Reacher is not answering')
-    expect(screen.getByTestId('validator-block')).toHaveTextContent('Last test: Unreachable')
+    // Said in plain words; the server's own words are behind Details.
+    expect(screen.getByTestId('validator-block')).toHaveTextContent("Last test: The validator's address can't be reached")
+    expect(screen.getByTestId('validator-details')).toHaveTextContent('Unreachable')
     expect(screen.getByTestId('start-import')).toBeDisabled()
     expect(screen.getByTestId('start-hint')).toHaveTextContent('Start unlocks as soon as a test connection succeeds.')
+  })
+
+  it('says a refused token and a raw resolver error in plain words, and keeps the raw text behind Details', async () => {
+    const raw = 'the probe could not be reached: dial tcp: lookup validator.invalid on 127.0.0.11:53: no such host'
+    renderPage(status({ reachable: false, reachable_error: raw, last_test: undefined }))
+    await chooseFile()
+
+    const block = await screen.findByTestId('validator-block')
+    await waitFor(() => expect(block).toHaveTextContent("The validator's address can't be reached"))
+    // The raw text is in the page, behind a closed Details control, and not in the visible sentence.
+    const details = screen.getByTestId('validator-details')
+    expect(details.tagName).toBe('DETAILS')
+    expect(details).not.toHaveAttribute('open')
+    expect(details).toHaveTextContent('dial tcp')
+    const visible = block.cloneNode(true) as HTMLElement
+    visible.querySelector('details')?.remove()
+    expect(visible.textContent).not.toMatch(/dial tcp|no such host/)
+  })
+
+  it('says a refused access token in plain words', async () => {
+    renderPage(status({ reachable: undefined, last_test: { at: '2026-12-11T04:11:00Z', ok: false, error: 'Access token rejected' } }))
+    await chooseFile()
+
+    expect(await screen.findByTestId('validator-block')).toHaveTextContent('Last test: The validator refused the access token')
+    expect(screen.getByTestId('validator-details')).toHaveTextContent('Access token rejected')
   })
 
   it('tests the stored integration and reads the status again, so Start can unlock', async () => {
@@ -389,14 +427,16 @@ describe('NewImportPage: a validator that cannot take the import', () => {
 
     await user.click(await screen.findByTestId('test-connection'))
 
-    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Access token rejected'))
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('The validator refused the access token'))
   })
 
   it('says there is no validator set up when the workspace has no integration', async () => {
     renderPage(status({ configured: false, on: false, reachable: undefined, last_test: undefined }))
     await chooseFile()
 
-    expect(await screen.findByTestId('notice-start-blocked')).toHaveTextContent('Cold (verified) cannot start: no email validation is set up')
+    const notSetUp = await screen.findByTestId('notice-start-blocked')
+    expect(notSetUp).toHaveTextContent('Cold (verified) cannot start: no email validation is set up')
+    expect(notSetUp).toHaveTextContent('Set it up in Email validation settings, or choose Warm / known')
     expect(screen.getByTestId('start-import')).toBeDisabled()
   })
 
@@ -424,7 +464,7 @@ describe('NewImportPage: Warm / known', () => {
 
     expect(screen.queryByTestId('notice-start-blocked')).not.toBeInTheDocument()
     expect(screen.getByTestId('warm-note')).toHaveTextContent('with no checks')
-    expect(screen.getByTestId('start-import')).toBeEnabled()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
 
     await user.click(screen.getByTestId('start-import'))
 
@@ -438,5 +478,640 @@ describe('NewImportPage: Warm / known', () => {
     // Nothing is staged: warm adds the rows itself, as it always did. (The dry run made while
     // Cold was chosen stages nothing either.)
     expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(0)
+  })
+})
+
+async function chooseLists(user: ReturnType<typeof userEvent.setup>, ...labels: string[]) {
+  await user.click(within(screen.getByTestId('list-select')).getByRole('combobox'))
+  for (const label of labels) {
+    await user.click(await screen.findByText(label, { selector: '.ant-select-item-option-content' }))
+  }
+  await user.keyboard('{Escape}')
+}
+
+const FLOWS = [
+  flow('Cold campaign', 'live', { event_kind: 'list.subscribed', list_id: 'list-cold' }),
+  flow('Cross-sell', 'paused', { event_kind: 'list.subscribed', list_id: 'list-players' }),
+  flow('Welcome draft', 'draft', { event_kind: 'list.subscribed', list_id: 'list-cold' }),
+  flow('Segment flow', 'live', { event_kind: 'segment.joined', segment_id: 's1' }),
+  flow('Elsewhere', 'live', { event_kind: 'list.subscribed', list_id: 'list-elsewhere' })
+]
+
+describe('NewImportPage: the flows an import starts', () => {
+  it('names the live flow of a chosen list, the paused flow of another, a draft and a flow that may start', async () => {
+    listFlows.mockResolvedValue({ automations: FLOWS, total: FLOWS.length, categories: [], uses_text: false })
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec', 'Kanga players')
+
+    const live = await screen.findByTestId('flows-live')
+    expect(live).toHaveTextContent('A live flow starts from this import')
+    expect(live).toHaveTextContent('Cold campaign')
+    expect(live).toHaveTextContent('Live')
+    expect(live).toHaveTextContent('when someone joins Kanga cold – Dec')
+    expect(live).toHaveTextContent("People join as they're checked, so people will get emails because of this import.")
+    expect(live).toHaveTextContent('A flow can have its own conditions, so not everyone added will get it.')
+    expect(live).not.toHaveTextContent('Cross-sell')
+    // A paused flow is named apart, and says what it means for the people added now.
+    expect(screen.getByTestId('flows-paused')).toHaveTextContent("Cross-sell is paused: people added now won't get it.")
+    expect(screen.getByTestId('flows-drafts')).toHaveTextContent('Welcome draft is a draft: it starts nobody.')
+    // A flow on a segment may start; one on a list that was not chosen is not mentioned at all.
+    expect(screen.getByTestId('flows-may')).toHaveTextContent("May also start: Segment flow. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly.")
+    expect(screen.getByTestId('flows-preview')).not.toHaveTextContent('Elsewhere')
+    expect(screen.queryByTestId('flows-none')).not.toBeInTheDocument()
+  })
+
+  it('finds a flow on only one of several chosen lists', async () => {
+    listFlows.mockResolvedValue({ automations: FLOWS, total: FLOWS.length, categories: [], uses_text: false })
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga players')
+
+    // Only the paused flow of the players list; the live flow of the cold list is not this import's.
+    expect(await screen.findByTestId('flows-paused')).toHaveTextContent('Cross-sell is paused')
+    expect(screen.queryByTestId('flows-live')).not.toBeInTheDocument()
+  })
+
+  it('says no flow starts when nothing is triggered by these lists, never leaves it blank', async () => {
+    listFlows.mockResolvedValue({ automations: [FLOWS[4]], total: 1, categories: [], uses_text: false })
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+
+    expect(await screen.findByTestId('flows-none')).toHaveTextContent('No flow starts from these lists.')
+    expect(screen.queryByTestId('flows-failed')).not.toBeInTheDocument()
+  })
+
+  it('starts a flow triggered by a contact being created even before a list is chosen', async () => {
+    listFlows.mockResolvedValue({
+      automations: [flow('Welcome everyone', 'live', { event_kind: 'contact.created' })],
+      total: 1,
+      categories: [],
+      uses_text: false
+    })
+    renderPage()
+    await chooseFile()
+
+    const live = await screen.findByTestId('flows-live')
+    expect(live).toHaveTextContent('Welcome everyone')
+    expect(live).toHaveTextContent('when a contact is created')
+  })
+
+  it('says the flows could not be loaded, never "no flow starts", and asks to confirm before Start unlocks', async () => {
+    listFlows.mockRejectedValue(new Error('Insufficient permissions: read access to automations required'))
+    renderPage()
+    const user = await chooseFile()
+
+    const failed = await screen.findByTestId('flows-failed')
+    expect(failed).toHaveTextContent('The flows could not be loaded')
+    expect(failed).toHaveTextContent('Flows may start from this import and this page cannot tell which. Check Automations before you start.')
+    expect(screen.queryByTestId('flows-none')).not.toBeInTheDocument()
+    expect(screen.queryByText('No flow starts from these lists.')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-hint')).toHaveTextContent('Confirm above that you want to start without seeing the flows.'))
+    expect(screen.getByTestId('start-import')).toBeDisabled()
+
+    await user.click(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+  })
+
+  it('asks the server for the flows again when told to try again', async () => {
+    listFlows.mockRejectedValueOnce(new Error('boom'))
+    renderPage()
+    await chooseFile()
+    const user = userEvent.setup()
+    await user.click(await within(await screen.findByTestId('flows-failed')).findByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(listFlows).toHaveBeenCalledTimes(2))
+    expect(await screen.findByTestId('flows-none')).toBeInTheDocument()
+  })
+
+  it('names the live flows again in a confirmation before the import starts, and starts only after it', async () => {
+    listFlows.mockResolvedValue({ automations: FLOWS, total: FLOWS.length, categories: [], uses_text: false })
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByTestId('confirm-live')).toHaveTextContent('These live flows start for the people this import adds: Cold campaign. People will get emails because of it.')
+    expect(within(dialog).getByTestId('confirm-may')).toHaveTextContent('May also start: Segment flow.')
+    // Nothing has been staged yet: only the dry run.
+    expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(0)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Start import' }))
+    await waitFor(() => expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(1))
+    expect(stage.mock.calls.find(([request]) => !request.dry_run)?.[0].subscribe_to_lists).toEqual(['list-cold'])
+  })
+
+  it('does not stop to confirm when no live flow starts', async () => {
+    listFlows.mockResolvedValue({ automations: [FLOWS[1]], total: 1, categories: [], uses_text: false })
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga players')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(1))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('says "this list" for one list and "these lists" once several are chosen, everywhere the page speaks of it', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+
+    expect(screen.getByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).toBeInTheDocument()
+    expect(screen.getByTestId('existing-contacts')).toHaveTextContent('not added to the list.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the list.')
+
+    await chooseLists(user, 'Kanga players')
+
+    expect(screen.getByText('Contacts that pass are added to these lists. Rejected addresses are not added anywhere.')).toBeInTheDocument()
+    expect(screen.getByTestId('existing-contacts')).toHaveTextContent('not added to the lists.')
+    expect(screen.getByTestId('existing-contacts')).toHaveTextContent('added to the lists.')
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the lists.')
+    expect(screen.queryByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).not.toBeInTheDocument()
+  })
+
+  it('subscribes the people who pass to every chosen list in one request', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec', 'Kanga players')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(1))
+    expect(stage.mock.calls.find(([request]) => !request.dry_run)?.[0].subscribe_to_lists).toEqual(['list-cold', 'list-players'])
+  })
+
+  it('says a warm import starts the flows as the file is read, and asks to confirm too', async () => {
+    listFlows.mockResolvedValue({ automations: FLOWS, total: FLOWS.length, categories: [], uses_text: false })
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+
+    expect(await screen.findByTestId('flows-live')).toHaveTextContent('People join as the file is read')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    const dialog = await screen.findByRole('dialog')
+    expect(openDrawerWithFile).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: 'Start import' }))
+    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    expect(openDrawerWithFile.mock.calls[0][2].listIds).toEqual(['list-cold'])
+  })
+})
+
+const NO_FLOWS = { automations: [], total: 0, categories: [], uses_text: false }
+const WITH_LIVE = { automations: FLOWS, total: FLOWS.length, categories: [], uses_text: false }
+const realStarts = () => stage.mock.calls.filter(([request]) => !request.dry_run)
+
+describe('NewImportPage: the last word reads the flows again', () => {
+  it('names a flow switched on after the page was loaded, in a confirmation, before anything is staged', async () => {
+    // The first answer has no live flow; by the time Start is pressed somebody has switched one on.
+    listFlows.mockResolvedValueOnce(NO_FLOWS).mockResolvedValue(WITH_LIVE)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+    expect(await screen.findByTestId('flows-none')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByTestId('confirm-live')).toHaveTextContent('Cold campaign')
+    expect(listFlows).toHaveBeenCalledTimes(2)
+    expect(realStarts()).toHaveLength(0)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Start import' }))
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+  })
+
+  it('starts without a confirmation when the fresh answer has no live flow any more', async () => {
+    listFlows.mockResolvedValueOnce(WITH_LIVE).mockResolvedValue(NO_FLOWS)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+    expect(await screen.findByTestId('flows-live')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shows the button as loading while the flows are read again', async () => {
+    let answer: (value: unknown) => void = () => {}
+    listFlows.mockResolvedValueOnce(NO_FLOWS).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    renderPage()
+    const user = await chooseFile()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(screen.getByTestId('start-import').className).toMatch(/ant-btn-loading/))
+    expect(realStarts()).toHaveLength(0)
+    answer(NO_FLOWS)
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+  })
+
+  it('treats a fresh read that fails as flows that could not be loaded: no start, the tick box, and only then a start', async () => {
+    listFlows.mockResolvedValueOnce(NO_FLOWS).mockRejectedValue(new Error('Insufficient permissions: read access to automations required'))
+    renderPage()
+    const user = await chooseFile()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+
+    // Never "no flow starts": the page says it could not read them and waits for the tick box.
+    const failed = await screen.findByTestId('flows-failed')
+    expect(failed).toHaveTextContent('The flows could not be loaded')
+    expect(screen.queryByTestId('flows-none')).not.toBeInTheDocument()
+    expect(realStarts()).toHaveLength(0)
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeDisabled())
+
+    await user.click(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+  })
+})
+
+describe('NewImportPage: what the drawer is told about the file', () => {
+  it('says a pasted list is a paste, so an earlier paste of the same name is never offered for it', async () => {
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByText('Paste addresses'))
+    await user.type(screen.getByTestId('paste-addresses'), 'qa+a@example.test{enter}qa+b@example.test')
+    await waitFor(() => expect(screen.getByTestId('paste-count')).toHaveTextContent('2 addresses read'), { timeout: 3000 })
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    expect(openDrawerWithFile.mock.calls[0][2]).toMatchObject({ fileName: 'Pasted addresses', isPaste: true })
+  })
+
+  it('says an uploaded file is not a paste', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    expect(openDrawerWithFile.mock.calls[0][2]).toMatchObject({ fileName: 'cold-batch-dec.csv', isPaste: false })
+  })
+})
+
+describe('NewImportPage: the tick box for flows that could not be read', () => {
+  it('is spent once the flows have been read: a later failure asks for it again, and starts nothing', async () => {
+    listFlows
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce(NO_FLOWS)
+      .mockRejectedValue(new Error('boom again'))
+    renderPage()
+    const user = await chooseFile()
+    const failed = await screen.findByTestId('flows-failed')
+    await user.click(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ }))
+    expect(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ })).toBeChecked()
+
+    // A later read works: the box is gone with the failure...
+    await user.click(within(failed).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('flows-none')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    // ...and the next read fails: Start asks for the tick again, it does not use the old one.
+    await user.click(screen.getByTestId('start-import'))
+    await screen.findByTestId('flows-failed')
+    expect(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ })).not.toBeChecked()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeDisabled())
+    expect(screen.getByTestId('start-hint')).toHaveTextContent('Confirm above that you want to start without seeing the flows.')
+    expect(realStarts()).toHaveLength(0)
+  })
+
+  it('is spent by the start it allowed', async () => {
+    listFlows.mockRejectedValue(new Error('boom'))
+    renderPage()
+    const user = await chooseFile()
+    await screen.findByTestId('flows-failed')
+    await user.click(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    // Warm stays on the page (the drawer opens over it), so the box can be seen.
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: /start the import without seeing the flows/ })).not.toBeChecked())
+  })
+})
+
+describe('NewImportPage: leaving the page', () => {
+  it('closes the confirmation when the page is left, so its Start import can not stage the file afterwards', async () => {
+    listFlows.mockResolvedValue(WITH_LIVE)
+    const view = renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    const dialog = await screen.findByRole('dialog')
+    const ok = within(dialog).getByRole('button', { name: 'Start import' })
+
+    // The browser's Back button: the page goes, the question must go with it.
+    view.unmount()
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 5000 })
+    ok.click()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(realStarts()).toHaveLength(0)
+  })
+
+  it('makes the confirmation do nothing when it is answered after the page is gone', async () => {
+    // Even a question that stays on screen (a slow close, a copy) starts nothing once the page has gone.
+    let config: { onOk?: () => unknown } | undefined
+    const destroy = vi.fn()
+    const spy = vi.spyOn(Modal, 'confirm').mockImplementation(((given: { onOk?: () => unknown }) => {
+      config = given
+      return { destroy, update: vi.fn() }
+    }) as never)
+    try {
+      listFlows.mockResolvedValue(WITH_LIVE)
+      const view = renderPage()
+      const user = await chooseFile()
+      await chooseLists(user, 'Kanga cold – Dec')
+      await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+      await user.click(screen.getByTestId('start-import'))
+      await waitFor(() => expect(config).toBeDefined())
+
+      view.unmount()
+      expect(destroy).toHaveBeenCalledTimes(1)
+      await config?.onOk?.()
+
+      expect(realStarts()).toHaveLength(0)
+      expect(openDrawerWithFile).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('asks nothing and starts nothing when the page is left while the flows are being read', async () => {
+    let answer: (value: unknown) => void = () => {}
+    listFlows.mockResolvedValueOnce(NO_FLOWS).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const view = renderPage()
+    await chooseFile()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await userEvent.setup().click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(listFlows).toHaveBeenCalledTimes(2))
+
+    view.unmount()
+    answer(WITH_LIVE)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(realStarts()).toHaveLength(0)
+  })
+
+  it('does not take the person to the history when the import was started and the page has gone', async () => {
+    let finish: (value: unknown) => void = () => {}
+    stage.mockImplementation((request: { dry_run?: boolean; name?: string }) =>
+      request.dry_run ? Promise.resolve(split()) : new Promise((resolve) => (finish = resolve))
+    )
+    const view = renderPage()
+    await chooseFile()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await userEvent.setup().click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+
+    view.unmount()
+    finish({ ...split(), dry_run: false, job_id: 'job-new', job: job({ id: 'job-new', name: 'cold-batch-dec.csv' }) })
+    await waitFor(() => expect(message.success).toHaveBeenCalledWith('Import started: cold-batch-dec.csv'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(navigate).not.toHaveBeenCalled()
+  })
+})
+
+describe('NewImportPage: no list chosen', () => {
+  it('says the people are added to the CRM only, wherever the page spoke of the list', async () => {
+    renderPage()
+    const user = await chooseFile()
+
+    expect(screen.getByText('Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere.')).toBeInTheDocument()
+    expect(screen.queryByText(/added to this list/)).not.toBeInTheDocument()
+    const existing = screen.getByTestId('existing-contacts')
+    expect(existing).toHaveTextContent('They are left alone: not checked and not changed. Only new people are checked.')
+    expect(existing).toHaveTextContent('They go through the same steps as new people: checked and updated from the file.')
+    expect(existing).not.toHaveTextContent(/the lists?\./)
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('Every address is checked before it is added to the CRM.')
+
+    // A list is chosen: the texts are about it again.
+    await chooseLists(user, 'Kanga cold – Dec')
+    expect(screen.getByText('Contacts that pass are added to this list. Rejected addresses are not added anywhere.')).toBeInTheDocument()
+    expect(screen.getByTestId('mode-cold')).toHaveTextContent('before it goes into the list.')
+  })
+})
+
+describe('NewImportPage: a double click starts one import', () => {
+  it('sends one staging request when Start is clicked twice in the same tick', async () => {
+    renderPage()
+    await chooseFile()
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    const button = screen.getByTestId('start-import')
+
+    act(() => {
+      button.click()
+      button.click()
+    })
+
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+    // Nothing else is sent after the first has finished either.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(realStarts()).toHaveLength(1)
+  })
+
+  it('opens the warm import once when Start is clicked twice in the same tick', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    const button = screen.getByTestId('start-import')
+
+    act(() => {
+      button.click()
+      button.click()
+    })
+
+    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(openDrawerWithFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows one confirmation for two clicks, and stages once for two clicks on its Start import', async () => {
+    listFlows.mockResolvedValue(WITH_LIVE)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    const button = screen.getByTestId('start-import')
+
+    act(() => {
+      button.click()
+      button.click()
+    })
+
+    await screen.findByRole('dialog')
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    const ok = within(screen.getByRole('dialog')).getByRole('button', { name: 'Start import' })
+    act(() => {
+      ok.click()
+      ok.click()
+    })
+
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(realStarts()).toHaveLength(1)
+  })
+
+  it('lets Start be pressed again after the confirmation was cancelled', async () => {
+    listFlows.mockResolvedValue(WITH_LIVE)
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+
+    await user.click(screen.getByTestId('start-import'))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByTestId('start-import'))
+
+    const second = await screen.findByRole('dialog')
+    await user.click(within(second).getByRole('button', { name: 'Start import' }))
+    await waitFor(() => expect(realStarts()).toHaveLength(1))
+  })
+})
+
+describe('NewImportPage: pasted addresses', () => {
+  it('keeps a mistyped first address in the list, and sends it to the dry run', async () => {
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByText('Paste addresses'))
+    await user.type(screen.getByTestId('paste-addresses'), 'qa.typo.example.test{enter}qa+b@example.test')
+
+    await waitFor(() => expect(screen.getByTestId('paste-count')).toHaveTextContent('2 addresses read'), { timeout: 3000 })
+    await waitFor(() =>
+      expect(stage).toHaveBeenCalledWith(
+        expect.objectContaining({ dry_run: true, contacts: [{ email: 'qa.typo.example.test' }, { email: 'qa+b@example.test' }] })
+      )
+    )
+  })
+
+  it('still takes a first line that names the email column as a header', async () => {
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByText('Paste addresses'))
+    await user.type(screen.getByTestId('paste-addresses'), 'E-mail{enter}qa+a@example.test{enter}qa+b@example.test')
+
+    await waitFor(() => expect(screen.getByTestId('paste-count')).toHaveTextContent('2 addresses read'), { timeout: 3000 })
+  })
+})
+
+describe('NewImportPage: people already in the CRM', () => {
+  it('leaves them alone by default, says what each choice does, and sends the choice with the dry run', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await chooseLists(user, 'Kanga cold – Dec')
+
+    const choice = await screen.findByTestId('existing-contacts')
+    expect(within(choice).getByRole('radio', { name: /Skip them \(recommended\)/ })).toBeChecked()
+    expect(choice).toHaveTextContent('They are left alone: not checked, not changed and not added to the list. Only new people are checked.')
+    expect(choice).toHaveTextContent('They go through the same steps as new people: checked, updated from the file and added to the list.')
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(1))
+    expect(stage.mock.calls[0][0]).toMatchObject({ dry_run: true, existing_contacts: 'skip' })
+  })
+
+  it('asks the server for the split again when the choice changes, and starts with the chosen one', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(1))
+
+    await user.click(screen.getByRole('radio', { name: /Update them/ }))
+
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(2))
+    expect(stage.mock.calls[1][0]).toMatchObject({ dry_run: true, existing_contacts: 'update' })
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(stage.mock.calls.filter(([request]) => !request.dry_run)).toHaveLength(1))
+    expect(stage.mock.calls.find(([request]) => !request.dry_run)?.[0].existing_contacts).toBe('update')
+  })
+
+  it('shows the people already in the CRM and the suppressed ones in the split, when the server counts them', async () => {
+    answerStage(split({ already_in_crm: 7, suppressed: 2 }))
+    renderPage()
+    await chooseFile()
+
+    const panel = await screen.findByTestId('this-import')
+    await waitFor(() => expect(panel).toHaveTextContent('7 people are already in the CRM and are skipped.'))
+    expect(panel).toHaveTextContent('2 people are suppressed and are refused before any check.')
+  })
+
+  it('words the count as updated when they are updated, and says nothing when the server counts none', async () => {
+    answerStage(split({ already_in_crm: 1 }))
+    renderPage()
+    const user = await chooseFile()
+    await user.click(await screen.findByRole('radio', { name: /Update them/ }))
+
+    await waitFor(() => expect(screen.getByTestId('split-in-crm')).toHaveTextContent('1 person is already in the CRM and is updated.'))
+    expect(screen.queryByTestId('split-suppressed')).not.toBeInTheDocument()
+  })
+
+  it('offers no choice for a warm import, which keeps its behaviour', async () => {
+    renderPage()
+    const user = await chooseFile()
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+
+    expect(screen.queryByTestId('existing-contacts')).not.toBeInTheDocument()
+  })
+})
+
+describe('NewImportPage: flows on a contact being updated', () => {
+  const UPDATED = {
+    automations: [flow('On update', 'live', { event_kind: 'contact.updated' })],
+    total: 1,
+    categories: [],
+    uses_text: false
+  }
+
+  it('says a flow on a contact being updated may start when the server does not count the people already in the CRM', async () => {
+    listFlows.mockResolvedValue(UPDATED)
+    renderPage()
+    await chooseFile()
+
+    // The default server answer has no already_in_crm: it updates existing people whatever was chosen.
+    expect(await screen.findByTestId('flows-may')).toHaveTextContent('May also start: On update.')
+  })
+
+  it('says nothing about it once the server counts them and they are skipped', async () => {
+    listFlows.mockResolvedValue(UPDATED)
+    answerStage(split({ already_in_crm: 3 }))
+    renderPage()
+    await chooseFile()
+
+    await waitFor(() => expect(screen.queryByTestId('flows-may')).not.toBeInTheDocument())
+    expect(await screen.findByTestId('flows-none')).toBeInTheDocument()
+  })
+
+  it('says it again when they are to be updated', async () => {
+    listFlows.mockResolvedValue(UPDATED)
+    answerStage(split({ already_in_crm: 3 }))
+    renderPage()
+    const user = await chooseFile()
+    await user.click(await screen.findByRole('radio', { name: /Update them/ }))
+
+    expect(await screen.findByTestId('flows-may')).toHaveTextContent('May also start: On update.')
   })
 })

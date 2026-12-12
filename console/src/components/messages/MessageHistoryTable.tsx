@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { Broadcast } from '../../services/api/broadcast'
 import type { List } from '../../services/api/list'
 import { MessageColumnsSelector } from './MessageColumnsSelector'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 const STORAGE_KEY = 'message_columns_visibility_v2'
 
@@ -112,6 +113,8 @@ interface MessageHistoryTableProps {
   bordered?: boolean
   size?: 'small' | 'middle' | 'large'
   workspace: Workspace
+  /** The zone dates are shown in: the workspace's own timezone unless the page picked another. */
+  timezone?: string
   broadcastMap?: Map<string, Broadcast>
   listMap?: Map<string, List>
   integrations?: Integration[]
@@ -136,6 +139,7 @@ export function MessageHistoryTable({
   bordered = false,
   size = 'small',
   workspace,
+  timezone,
   broadcastMap = new Map(),
   listMap = new Map(),
   integrations = [],
@@ -145,10 +149,11 @@ export function MessageHistoryTable({
 }: MessageHistoryTableProps) {
   const { t } = useLingui()
 
-  // Format date using dayjs
+  // Format date on the wall clock of the zone the page shows, and say which zone that is
+  const zone = timezone || resolveWorkspaceTimezone(workspace.settings.timezone)
   const formatDate = (dateString: string | undefined): string => {
     if (!dateString) return '-'
-    return `${dayjs(dateString).format('lll')} in ${workspace.settings.timezone}`
+    return t`${formatInTimezone(dateString, zone, 'lll')} in ${zone}`
   }
 
   // Sender address (lowercased) -> owning integration's name. A sender can move between

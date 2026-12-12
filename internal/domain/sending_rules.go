@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 )
@@ -34,42 +33,91 @@ type SendingRules struct {
 	// DefaultIntegrationThrottle is what a new email integration starts with, and what
 	// "apply to all email integrations" writes to the existing ones.
 	DefaultIntegrationThrottle DefaultIntegrationThrottle `json:"default_integration_throttle"`
-	// SendTimeEligibility re-checks the contact's current custom fields at the moment a
-	// queued email is sent, and blocks the send when they fail. Off by default.
-	SendTimeEligibility SendTimeEligibilityRule `json:"send_time_eligibility"`
+	// CancelOnRelease cancels the queued emails of the contacts its checks block, inside
+	// the transaction of every release of held mail, before any of the held mail goes.
+	CancelOnRelease CancelOnReleaseRule `json:"cancel_on_release"`
 }
 
-// SendTimeEligibilityRule is the send-time half of responsible-gambling eligibility: the
-// flags the external sync keeps on each contact (self-excluded, account disabled,
-// marketing allowed) are filtered on when mail is queued, but queued mail can wait hours
-// behind rate limits, so a player who self-excludes after queueing would still be mailed.
-// When this rule set is on, the queue worker reads the contact's current row right before
-// the provider send and refuses the email when a check fails — never retried, never
-// counted against the provider.
-type SendTimeEligibilityRule struct {
-	// Enabled switches the whole block on. The default is off: a workspace that never set
-	// it keeps the behaviour it always had.
-	Enabled bool `json:"enabled"`
-	// Sources is which queued mail is checked. Only broadcast and automation mail may be;
-	// transactional and notification mail is never held back by marketing eligibility.
-	Sources []EmailQueueSourceType `json:"sources,omitempty"`
-	// Rules are the checks, in order; the first one that fails names the field in the
-	// reason the send is settled with.
-	Rules []SendTimeEligibilityCheck `json:"rules,omitempty"`
+// CancelOnReleaseRule is what a release of held mail cancels first: a player who
+// self-excluded, or whose account was disabled, after their email was queued would
+// otherwise be mailed the moment the hold comes off, because the flow's filter only ran
+// when the email was queued and the per-send check is gone (#50). Each release — a held
+// domain released to active, a cap raised from 0 — cancels the queue rows its two checks
+// block, once, before it lets anything go. The checks are read case-insensitively on the
+// contact's current custom fields, and a field that is empty or unset matches no block. The default is the CRM's own two flags,
+// custom_string_3 (self-excluded) and custom_string_5 (disabled), blocking on "true".
+type CancelOnReleaseRule struct {
+	// Checks holds exactly two checks, in the order the release's answer names them: the
+	// first is the self-exclusion the answer counts under cancelled_self_excluded, the
+	// second the disabled account it counts under cancelled_disabled. The rule cannot be
+	// emptied out: an empty or one-check rule is refused, so a workspace that never saved
+	// its rules runs on the default and a document that tried to switch the cancelling off
+	// by leaving it empty does not validate.
+	Checks []CancelOnReleaseCheck `json:"rules,omitempty"`
 }
 
-// SendTimeEligibilityCheck is one field and what its current value must or must not be.
-// Exactly one of the two predicates is set; the values are compared case-insensitively on
-// trimmed strings, and a number, datetime or JSON field compares by its string form as
-// Contact.CustomFieldText writes it ("1", "1.5", "1000000", RFC 3339 UTC, compact JSON).
-// A field that is unset reads as "", so it never trips a block_if_equals and always fails
-// a require_equals — fail closed.
-type SendTimeEligibilityCheck struct {
-	Field string `json:"field"`
-	// BlockIfEquals blocks the send when the field's current value is one of these.
+// DefaultCancelOnReleaseRule is the two checks a workspace runs on until its owners change
+// them: the CRM's self-exclusion and disabled-account flags, blocking on "true" (in any
+// case). A fresh value on every call.
+func DefaultCancelOnReleaseRule() CancelOnReleaseRule {
+	return CancelOnReleaseRule{Checks: []CancelOnReleaseCheck{
+		{Field: "custom_string_3", BlockIfEquals: []string{"true"}},
+		{Field: "custom_string_5", BlockIfEquals: []string{"true"}},
+	}}
+}
+
+// Clone returns a copy that shares nothing with the original.
+func (r CancelOnReleaseRule) Clone() CancelOnReleaseRule {
+	cloned := CancelOnReleaseRule{Checks: cloneCancelChecks(r.Checks)}
+	if cloned.Checks == nil {
+		cloned.Checks = DefaultCancelOnReleaseRule().Checks
+	}
+	return cloned
+}
+
+// UnmarshalJSON decodes a document over the defaults the way SendingRules does, with one
+// difference the slice of checks needs: a rules array in the document replaces the default
+// one whole. Decoded element by element, a check that named only its field would keep the
+// default check's values — a document swapping the self-exclusion field would silently keep
+// blocking on "true" under whatever field it named — so the defaults are dropped before the
+// document's checks are read, and every check stands on what it says. A check the document
+// half-names is then one validation refuses, not one that blocks the wrong contacts.
+func (r *CancelOnReleaseRule) UnmarshalJSON(data []byte) error {
+	type wire CancelOnReleaseRule // sheds this method, so the decode does not recurse
+	var probe struct {
+		Rules json.RawMessage `json:"rules"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return err
+	}
+	decoded := wire(DefaultCancelOnReleaseRule())
+	if len(probe.Rules) > 0 {
+		decoded.Checks = nil
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = CancelOnReleaseRule(decoded)
+	return nil
+}
+
+// CancelOnReleaseCheck is one custom field of the contact and the values of it that block:
+// BlockIfEquals compares case-insensitively, and a field that is unset matches nothing.
+type CancelOnReleaseCheck struct {
+	Field         string   `json:"field"`
 	BlockIfEquals []string `json:"block_if_equals,omitempty"`
-	// RequireEquals blocks the send unless the field's current value is one of these.
-	RequireEquals []string `json:"require_equals,omitempty"`
+}
+
+// cloneCancelChecks copies the checks and their values; nil stays nil.
+func cloneCancelChecks(checks []CancelOnReleaseCheck) []CancelOnReleaseCheck {
+	if checks == nil {
+		return nil
+	}
+	cloned := make([]CancelOnReleaseCheck, len(checks))
+	for i, check := range checks {
+		cloned[i] = CancelOnReleaseCheck{Field: check.Field, BlockIfEquals: append([]string(nil), check.BlockIfEquals...)}
+	}
+	return cloned
 }
 
 // DeliverabilityThresholds are the rates, in percent of the emails sent, at which the
@@ -167,35 +215,15 @@ func DefaultSendingRules() SendingRules {
 				},
 			},
 		},
+		CancelOnRelease: DefaultCancelOnReleaseRule(),
 	}
 }
 
 // Clone returns a copy that shares nothing with the original.
 func (r SendingRules) Clone() SendingRules {
 	r.DefaultIntegrationThrottle.Throttle = cloneThrottle(r.DefaultIntegrationThrottle.Throttle)
-	r.SendTimeEligibility.Sources = cloneSendTimeSources(r.SendTimeEligibility.Sources)
-	r.SendTimeEligibility.Rules = cloneSendTimeChecks(r.SendTimeEligibility.Rules)
+	r.CancelOnRelease = r.CancelOnRelease.Clone()
 	return r
-}
-
-func cloneSendTimeSources(sources []EmailQueueSourceType) []EmailQueueSourceType {
-	if sources == nil {
-		return nil
-	}
-	return append([]EmailQueueSourceType(nil), sources...)
-}
-
-func cloneSendTimeChecks(checks []SendTimeEligibilityCheck) []SendTimeEligibilityCheck {
-	if checks == nil {
-		return nil
-	}
-	cloned := make([]SendTimeEligibilityCheck, len(checks))
-	for i, check := range checks {
-		cloned[i] = check
-		cloned[i].BlockIfEquals = append([]string(nil), check.BlockIfEquals...)
-		cloned[i].RequireEquals = append([]string(nil), check.RequireEquals...)
-	}
-	return cloned
 }
 
 func cloneThrottle(t ThrottleSettings) ThrottleSettings {
@@ -291,93 +319,35 @@ func (r *SendingRules) Validate() error {
 	if err := r.DefaultIntegrationThrottle.validate(); err != nil {
 		return fmt.Errorf("default_integration_throttle: %w", err)
 	}
-	if err := r.SendTimeEligibility.validate(); err != nil {
-		return fmt.Errorf("send_time_eligibility: %w", err)
+	if err := r.CancelOnRelease.validate(); err != nil {
+		return fmt.Errorf("cancel_on_release: %w", err)
 	}
 	return nil
 }
 
-// validate checks the block whether or not it is switched on, like every rule here: a rule
-// that is kept has to be one that can be switched on.
-func (e SendTimeEligibilityRule) validate() error {
-	for i, source := range e.Sources {
-		// Transactional and notification mail is never held back by marketing eligibility,
-		// so a source naming one is refused rather than quietly ignored.
-		if source != EmailQueueSourceBroadcast && source != EmailQueueSourceAutomation {
-			return fmt.Errorf("sources[%d]: only broadcast and automation mail may be checked, not %q", i, source)
-		}
+// validate holds the rule to its two checks: the cancelling has no off switch, so a rule that
+// is empty, half-written or checks one field twice is refused whenever the rules are saved.
+func (r CancelOnReleaseRule) validate() error {
+	if len(r.Checks) != 2 {
+		return fmt.Errorf("exactly two rules are required: the self-exclusion check first, the disabled-account check second")
 	}
-	seen := make(map[string]bool, len(e.Rules))
-	for i, check := range e.Rules {
+	if r.Checks[0].Field == r.Checks[1].Field {
+		return fmt.Errorf("rules[1].field: %q is checked twice", r.Checks[1].Field)
+	}
+	for i, check := range r.Checks {
 		if !IsCustomFieldColumn(check.Field) {
 			return fmt.Errorf("rules[%d].field: %q is not a custom field of the contact model", i, check.Field)
 		}
-		if seen[check.Field] {
-			return fmt.Errorf("rules[%d].field: %q is checked twice; the first check already answers it", i, check.Field)
+		if len(check.BlockIfEquals) == 0 {
+			return fmt.Errorf("rules[%d]: block_if_equals is required", i)
 		}
-		seen[check.Field] = true
-		blocks, requires := len(check.BlockIfEquals) > 0, len(check.RequireEquals) > 0
-		if blocks == requires {
-			return fmt.Errorf("rules[%d]: exactly one of block_if_equals and require_equals is required", i)
-		}
-		values := check.BlockIfEquals
-		if requires {
-			values = check.RequireEquals
-		}
-		for j, value := range values {
+		for j, value := range check.BlockIfEquals {
 			if strings.TrimSpace(value) == "" {
 				return fmt.Errorf("rules[%d]: a value that is only whitespace matches nothing; entry %d", i, j)
 			}
 		}
 	}
-	if e.Enabled {
-		if len(e.Rules) == 0 {
-			return fmt.Errorf("at least one rule is required while the block is enabled")
-		}
-		if len(e.Sources) == 0 {
-			return fmt.Errorf("at least one source is required while the block is enabled")
-		}
-	}
 	return nil
-}
-
-// AppliesTo reports whether this rule set is on and names source as mail it checks. Mail
-// of a source that is not named is sent as it always was.
-func (e SendTimeEligibilityRule) AppliesTo(source EmailQueueSourceType) bool {
-	if !e.Enabled {
-		return false
-	}
-	return slices.Contains(e.Sources, source)
-}
-
-// BlockedField returns the field of the first check the contact's current values fail, and
-// whether one did. An empty rule set, or one that does not apply to source, blocks nothing.
-func (e SendTimeEligibilityRule) BlockedField(source EmailQueueSourceType, contact *Contact) (string, bool) {
-	if !e.AppliesTo(source) || contact == nil {
-		return "", false
-	}
-	for _, check := range e.Rules {
-		actual := contact.CustomFieldText(check.Field)
-		if len(check.BlockIfEquals) > 0 {
-			if sendTimeValueListed(actual, check.BlockIfEquals) {
-				return check.Field, true
-			}
-		} else if !sendTimeValueListed(actual, check.RequireEquals) {
-			return check.Field, true
-		}
-	}
-	return "", false
-}
-
-// sendTimeValueListed compares the contact's current value with the rule's values,
-// case-insensitively and on trimmed strings: "TRUE", " true " and "true" are one value.
-func sendTimeValueListed(actual string, listed []string) bool {
-	for _, value := range listed {
-		if strings.EqualFold(strings.TrimSpace(actual), strings.TrimSpace(value)) {
-			return true
-		}
-	}
-	return false
 }
 
 func (t DeliverabilityThresholds) validate() error {

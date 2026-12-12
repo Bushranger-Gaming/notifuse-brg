@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { EmailValidationStageResult } from './emailValidation'
+import type { EmailValidationStageResult, ExistingContactsMode } from './emailValidation'
 
 export interface ListContactsRequest {
   workspace_id: string
@@ -266,6 +266,8 @@ export const contactsApi = {
     name?: string
     dry_run?: boolean
     import_all_anyway?: boolean
+    /** What to do with people already in the CRM; a server that does not know the field ignores it. */
+    existing_contacts?: ExistingContactsMode
   }): Promise<EmailValidationStageResult> => {
     const answer = await api.post<BatchImportContactsResponse>('/api/contacts.import', {
       workspace_id: params.workspace_id,
@@ -274,7 +276,8 @@ export const contactsApi = {
       email_check: 'verified',
       verified_name: params.name,
       dry_run: params.dry_run || undefined,
-      import_all_anyway: params.import_all_anyway || undefined
+      import_all_anyway: params.import_all_anyway || undefined,
+      existing_contacts: params.existing_contacts
     })
     if (!answer.verified) {
       throw new Error('The server did not answer with a verified import')

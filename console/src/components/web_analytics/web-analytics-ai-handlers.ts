@@ -79,7 +79,7 @@ export interface WebAnalyticsAiLabels {
    * beside them: that one is a list of tokens ("period previous_7_days"), and the
    * operator's line names the period the way the date picker does.
    */
-  periodSet: (change: Partial<WebAnalyticsSearch>) => string
+  periodSet: (change: Partial<WebAnalyticsSearch> & { timezone?: string }) => string
   filtersApplied: (count: number) => string
   filtersCleared: () => string
   reportOpened: (dimensions: string) => string
@@ -151,6 +151,12 @@ export interface WebAnalyticsAiDeps extends ToolDateContext {
     tab?: WebAnalyticsTab
     search?: Partial<WebAnalyticsSearch>
   }) => Promise<void>
+  /**
+   * Switches the dashboard's timezone for this visit. The zone is a session choice kept
+   * in memory per workspace (lib/workspaceTimezone.ts) and never a URL param, so a tool
+   * writing it goes through this instead of the search above.
+   */
+  setTimezone: (timezone: string) => void
   /** User-facing bubble text, built with `t` in the component (this file has no hook). */
   labels: WebAnalyticsAiLabels
 }
@@ -588,6 +594,8 @@ export function buildWebAnalyticsToolHandlers(deps: WebAnalyticsAiDeps): Map<str
       // Model-facing, and the operator's bubble is built from the same list: every
       // field actually changed, so a partial call cannot read as a full one.
       const parts: string[] = []
+      // The zone the round picked, if any: it rides the label, not the navigation
+      let pickedTimezone: string | undefined
 
       if (args.period !== undefined) {
         const raw = String(args.period)
@@ -643,8 +651,11 @@ export function buildWebAnalyticsToolHandlers(deps: WebAnalyticsAiDeps): Map<str
         if (areTimezonesLoaded() && !isValidTimezone(timezone)) {
           fail(`unknown timezone "${timezone}"; use an IANA name such as "Europe/Paris"`)
         }
-        search.timezone = timezone
+        // The dashboard's zone is a session choice (context.tsx), never a URL param, so
+        // this write goes straight to the store instead of riding the navigation below.
+        deps.setTimezone(timezone)
         parts.push(`timezone ${timezone}`)
+        pickedTimezone = timezone
       }
 
       if (parts.length === 0) {
@@ -653,12 +664,15 @@ export function buildWebAnalyticsToolHandlers(deps: WebAnalyticsAiDeps): Map<str
 
       // ONE call, carrying up to four search params. The coalescer would merge two, but
       // a handler that navigates twice is a handler that can lose its own first write.
-      await deps.applyUiState({ search })
+      // A timezone-only call writes the session store and has nothing for the URL.
+      if (Object.keys(search).length > 0) {
+        await deps.applyUiState({ search })
+      }
 
       const summary = parts.join(', ')
       // `search`, not `summary`: the operator's line is built from the values the
       // dashboard was actually set to, so it can name them the way the pickers do.
-      insert(deps.labels.periodSet(search), WEB_TOOL_NAMES.SET_PERIOD)
+      insert(deps.labels.periodSet({ ...search, timezone: pickedTimezone }), WEB_TOOL_NAMES.SET_PERIOD)
       return { content: `dashboard updated: ${summary}`, silent: true }
     } catch (error) {
       return { content: error instanceof Error ? error.message : String(error), isError: true }

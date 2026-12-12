@@ -1,3 +1,4 @@
+import type { Automation, AutomationStatus } from '../../services/api/automation'
 import type {
   EmailValidationJob,
   EmailValidationJobCounts,
@@ -61,6 +62,28 @@ export function status(overrides: Partial<EmailValidationStatusBlock> = {}): Ema
     daily_cap: 0,
     timezone: 'Australia/Brisbane',
     last_test: { at: '2026-12-11T04:02:00Z', ok: true, status: 'safe' },
+    ...overrides
+  }
+}
+
+/** An automation as the server serves it, with only what its trigger and its status say. */
+export function flow(
+  name: string,
+  status: AutomationStatus,
+  trigger: { event_kind: string; list_id?: string; segment_id?: string },
+  overrides: Partial<Automation> = {}
+): Automation {
+  return {
+    id: `flow-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    workspace_id: 'ws1',
+    name,
+    status,
+    list_id: '',
+    trigger: { frequency: 'once', ...trigger },
+    root_node_id: 'root',
+    nodes: [],
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
     ...overrides
   }
 }

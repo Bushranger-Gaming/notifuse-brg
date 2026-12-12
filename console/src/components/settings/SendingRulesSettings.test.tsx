@@ -44,14 +44,6 @@ const savedRules = (): SendingRules => ({
       spread_randomly: false,
       group_limits: { gmail: 12, yahoo: 8 }
     }
-  },
-  send_time_eligibility: {
-    enabled: true,
-    sources: ['broadcast', 'automation'],
-    rules: [
-      { field: 'custom_string_3', block_if_equals: ['true'] },
-      { field: 'custom_string_4', require_equals: ['true'] }
-    ]
   }
 })
 
@@ -134,7 +126,6 @@ describe('SendingRulesSettings — what is shown', () => {
       'card-bounce-handling',
       'card-alerts',
       'card-auto-slowdown',
-      'card-send-time-eligibility',
       'card-default-integration'
     ]) {
       expect(screen.getByTestId(id)).toBeInTheDocument()
@@ -143,7 +134,6 @@ describe('SendingRulesSettings — what is shown', () => {
     expect(screen.getByText('Bounce handling')).toBeInTheDocument()
     expect(screen.getByText('Alerts')).toBeInTheDocument()
     expect(screen.getByText('Automatic slowdown')).toBeInTheDocument()
-    expect(screen.getByText('Send-time eligibility')).toBeInTheDocument()
     expect(screen.getByText('Default for new integrations')).toBeInTheDocument()
 
     expect(field('Complaint rate: amber from')).toHaveValue('0.2')
@@ -179,26 +169,6 @@ describe('SendingRulesSettings — what is shown', () => {
     expect(workspaceService.getSendingRules).toHaveBeenCalledWith('ws1')
   })
 
-  it('shows the send-time eligibility checks as read-only text, with their switch', async () => {
-    await renderPage()
-
-    expect(toggle('Re-check eligibility when a queued email is sent')).toBeChecked()
-    // The card reads the form store, which answers a tick after the form loads.
-    await waitFor(() =>
-      expect(screen.getByText('Blocked when custom_string_3 is true')).toBeInTheDocument()
-    )
-    expect(screen.getByText('Sent only when custom_string_4 is true')).toBeInTheDocument()
-    expect(screen.getByText('Applies to broadcasts, automations')).toBeInTheDocument()
-  })
-
-  it('says when no eligibility checks are configured', async () => {
-    const rules = savedRules()
-    rules.send_time_eligibility = { enabled: false }
-    await renderPage({ rules })
-
-    expect(screen.getByText(/No checks are configured/)).toBeInTheDocument()
-    expect(toggle('Re-check eligibility when a queued email is sent')).not.toBeChecked()
-  })
 })
 
 describe('SendingRulesSettings — saving', () => {
@@ -259,21 +229,6 @@ describe('SendingRulesSettings — saving', () => {
     expect(throttle.max_per_window).toBe(DEFAULT_SENDING_RULES.default_integration_throttle.throttle.max_per_window)
   })
 
-  it('switches the send-time eligibility off and saves its checks unchanged', async () => {
-    const { user } = await renderPage()
-
-    await user.click(toggle('Re-check eligibility when a queued email is sent'))
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-
-    const eligibility = (await savedDocument()).send_time_eligibility
-    expect(eligibility.enabled).toBe(false)
-    // The checks are the API's, not the form's: the toggle is all the page writes.
-    expect(eligibility.sources).toEqual(['broadcast', 'automation'])
-    expect(eligibility.rules).toEqual([
-      { field: 'custom_string_3', block_if_equals: ['true'] },
-      { field: 'custom_string_4', require_equals: ['true'] }
-    ])
-  })
 
   it('shows the server\'s refusal and keeps the edits', async () => {
     vi.mocked(workspaceService.updateSendingRules).mockRejectedValue(
@@ -655,7 +610,6 @@ describe('SendingRulesSettings — layout', () => {
     'Daily bounce rate alert',
     'Sign-up alert',
     'Slow a provider down automatically',
-    'Re-check eligibility when a queued email is sent',
     'Enable throttling',
     'Per destination',
     'Spread randomly'
@@ -667,7 +621,7 @@ describe('SendingRulesSettings — layout', () => {
     const form = screen.getByTestId('card-deliverability').closest('form') as HTMLElement
     expect(form).toHaveClass('sending-rules', 'flex', 'flex-col', 'gap-4')
     const cards = Array.from(form.children).filter((child) => child.classList.contains('ant-card'))
-    expect(cards).toHaveLength(6)
+    expect(cards).toHaveLength(5)
   })
 
   it('puts every switch on the label row, with its help text under the pair', async () => {

@@ -49,15 +49,18 @@ export const ChartVisualization: React.FC<ChartVisualizationProps> = ({
   measureTitles = {}
 }) => {
   const { t } = useLingui()
-  // Helper function to format dates from ISO format to readable format
+  // Helper function to format dates from ISO format to readable format. A day bucket arrives
+  // as the midnight of its day in the query's timezone, written as UTC, so it is read in UTC:
+  // reading it in the browser's zone would name the day before for a browser west of UTC.
   const formatDate = (dateString: string) => {
     if (!dateString) return dateString
     try {
       const date = new Date(dateString)
       return date.toLocaleDateString('en-US', {
+        timeZone: 'UTC',
         month: 'short',
         day: 'numeric',
-        year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined
+        year: date.getUTCFullYear() !== new Date().getUTCFullYear() ? 'numeric' : undefined
       })
     } catch {
       return dateString

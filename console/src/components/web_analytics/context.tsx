@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useAuth } from '../../contexts/AuthContext'
 import { Workspace } from '../../services/api/workspace'
 import { WebAnalyticsSettings } from '../../services/api/web_analytics'
-import { getBrowserTimezone } from '../../lib/timezoneNormalizer'
+import { useSessionTimezone } from '../../hooks/useWorkspaceTimezone'
 import {
   computeComparisonRange,
   computeDateRange,
@@ -32,7 +32,6 @@ export { WEB_ANALYTICS_TABS, type WebAnalyticsTab } from './lib/types'
 /** URL state shared by every tab; see the route's validateSearch. */
 export interface WebAnalyticsSearch {
   period?: DatePreset
-  timezone?: string
   comparison?: ComparisonMode
   customStart?: string
   customEnd?: string
@@ -144,8 +143,9 @@ export function WebAnalyticsProvider(props: { workspaceId: string; children: Rea
 
   const period = search.period && DATE_PRESETS.includes(search.period) ? search.period : DEFAULT_PERIOD
   const comparison: ComparisonMode = search.comparison ?? DEFAULT_COMPARISON
-  const timezone =
-    search.timezone || workspace?.settings?.timezone || getBrowserTimezone() || 'UTC'
+  // The workspace's own zone, unless a pick was made during this visit (memory only, like
+  // every other page's: the URL never names a timezone)
+  const { timezone, setTimezone } = useSessionTimezone(workspaceId)
 
   // Restore the last period the operator used, but never override a link they
   // followed: an explicit period in the URL always wins.
@@ -279,7 +279,7 @@ export function WebAnalyticsProvider(props: { workspaceId: string; children: Rea
       localStorage.setItem(COMPARISON_STORAGE_KEY, next)
       patchSearch({ comparison: next })
     },
-    setTimezone: (next) => patchSearch({ timezone: next }),
+    setTimezone,
     setFilters,
     toggleFilter,
     setMetricFilters: (next) =>

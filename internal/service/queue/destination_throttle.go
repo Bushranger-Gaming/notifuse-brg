@@ -607,6 +607,30 @@ func (t *DestinationThrottle) BlockedDomains(domainScope string, policy *destina
 	return blocked
 }
 
+// DomainSentToday counts the sends a sender domain's day holds as made: the places in its
+// bucket that reached the provider within the cap window. It is the number the queue
+// worker asks the one eligibility question of (domain.CheckSenderEligibility) — how many
+// the domain sent today — read from the same bucket that enforces the cap, so no second
+// count of the domain's sends is ever made. A place that is only reserved is not a send:
+// the row that holds the place is the one being asked about, and it has not gone.
+func (t *DestinationThrottle) DomainSentToday(domainScope, name string) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	bucket, ok := t.buckets[destBucketID{domainScope, senderDomainBucketPrefix + name}]
+	if !ok {
+		return 0
+	}
+	cutoff := t.now().Add(-retainedDomainHistory)
+	sent := 0
+	for _, slot := range bucket.slots {
+		if slot.sent && slot.at.After(cutoff) {
+			sent++
+		}
+	}
+	return sent
+}
+
 // RefusedBy tells which limit a send that Reserve refused ran into: the group's chain (the
 // integration's total and the group's own) with no place left by the deadline, or the
 // sender domain's day. Both can be, and neither is when the send would be taken. The lane

@@ -93,7 +93,35 @@ export function parseCsvFile(file: File): Promise<ImportFile | FileProblem> {
   })
 }
 
-/** Reads pasted addresses: one per line, or the first cell of each line. */
+/**
+ * The words that name an email column, in a pasted list or a file: what autoMapColumns takes for
+ * the email field (its key or label) and the common ways of writing it.
+ */
+const EMAIL_COLUMN_WORDS: ReadonlySet<string> = new Set([
+  'email',
+  'emails',
+  'e-mail',
+  'e-mails',
+  'email address',
+  'email addresses',
+  'e-mail address',
+  'e-mail addresses',
+  'email_address',
+  'emailaddress',
+  'mail'
+])
+
+/** True when the text is a word that names an email column rather than something a person typed as an address. */
+export function isEmailColumnWord(text: string): boolean {
+  return EMAIL_COLUMN_WORDS.has(text.trim().toLowerCase())
+}
+
+/**
+ * Reads pasted addresses: one per line, or the first cell of each line. The first line is a header
+ * only when it is a word that names an email column ("email", "E-mail address"); anything else is an
+ * address, a mistyped one included, so it stays in the list and the server rejects it with a reason
+ * instead of the line vanishing without a word.
+ */
 export function parsePastedAddresses(text: string, name: string): ImportFile | null {
   const rows = text
     .split(/\r?\n/)
@@ -101,12 +129,9 @@ export function parsePastedAddresses(text: string, name: string): ImportFile | n
     .filter((cell) => cell !== '')
     .map((cell) => [cell])
   if (rows.length === 0) return null
-  // A pasted list is addresses: if its first line is not one, it is a header the person copied.
-  const built = buildImportFile(
-    rows[0][0].includes('@') ? [['email'], ...rows] : rows,
-    { name, source: 'paste', sizeBytes: new Blob([text]).size }
-  )
-  return built
+  const addresses = isEmailColumnWord(rows[0][0]) ? rows.slice(1) : rows
+  if (addresses.length === 0) return null
+  return buildImportFile([['email'], ...addresses], { name, source: 'paste', sizeBytes: new Blob([text]).size })
 }
 
 /** The file size the way a file chooser shows it. */

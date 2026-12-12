@@ -6,12 +6,13 @@ import { plural } from '@lingui/core/macro'
 import { ExternalLink } from 'lucide-react'
 import type {
   EmailValidationStageResult,
-  EmailValidationStatusBlock
+  EmailValidationStatusBlock,
+  ExistingContactsMode
 } from '../../services/api/emailValidation'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { Notice } from './Notice'
 import { StatusDot } from './ValidatorStatusChip'
-import type { ValidatorState } from './jobDisplay'
+import { classifyValidatorProblem, type ValidatorState } from './jobDisplay'
 import type { ImportMode } from './ModeCards'
 import { formatClock, formatStarted, isSameDay } from './time'
 
@@ -23,6 +24,8 @@ interface BeforeYouStartProps {
   validator: ValidatorState
   /** The stage answer for the file, once the dry run has come back. */
   split: EmailValidationStageResult | undefined
+  /** What the import does with people already in the CRM, to word their count. */
+  existing: ExistingContactsMode
   /** The addresses the import would stage: the new ones, or all of them when asked. */
   toStage: number | null
   /** The addresses of earlier imports the server checks first. */
@@ -65,6 +68,7 @@ export function BeforeYouStart({
   statusFailed,
   validator,
   split,
+  existing,
   toStage,
   rowsAhead,
   testing,
@@ -89,8 +93,21 @@ export function BeforeYouStart({
       : formatStarted(lastTest.at, timezone)
   }
 
+  const plainProblem = (raw: string | undefined): string => {
+    switch (classifyValidatorProblem(raw)) {
+      case 'unreachable':
+        return t`The validator's address can't be reached`
+      case 'refused':
+        return t`The validator refused the access token`
+      default:
+        return t`The validator did not answer`
+    }
+  }
+
   let title: string
   let detail: string | null = null
+  // The server's own words about a failure: kept behind a Details control, never on the page.
+  let rawProblem: string | null = null
   if (statusFailed) {
     title = t`The validator's status could not be read`
   } else if (validator === 'loading') {
@@ -109,25 +126,32 @@ export function BeforeYouStart({
   } else {
     title = t`Reacher is not answering`
     if (lastTest && !lastTest.ok) {
-      const reason = lastTest.error || t`failed`
+      const reason = plainProblem(lastTest.error)
       detail = t`Last test: ${reason} · ${when}`
+      rawProblem = lastTest.error || null
     } else if (status?.reachable_error) {
-      detail = status.reachable_error
+      detail = plainProblem(status.reachable_error)
+      rawProblem = status.reachable_error
     }
   }
 
   const blocked = cold && validator !== 'ok' && validator !== 'loading' && !statusFailed
   let blockedTitle = ''
+  // What to do depends on why it is blocked: switch it on, set it up, or look at its address.
+  let blockedAdvice = ''
   let unlocks = ''
   if (blocked) {
     if (validator === 'off') {
       blockedTitle = t`Cold (verified) cannot start: the validator is switched off`
+      blockedAdvice = t`Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks.`
       unlocks = t`Start unlocks as soon as the validator is on and a test succeeds.`
     } else if (validator === 'not_configured') {
       blockedTitle = t`Cold (verified) cannot start: no email validation is set up`
+      blockedAdvice = t`Set it up in Email validation settings, or choose Warm / known to add the addresses without checks.`
       unlocks = t`Start unlocks as soon as the validator is set up and a test succeeds.`
     } else {
       blockedTitle = t`Cold (verified) cannot start: Reacher did not answer the last test`
+      blockedAdvice = t`Check its address in Email validation settings, or choose Warm / known to add the addresses without checks.`
       unlocks = t`Start unlocks as soon as a test connection succeeds.`
     }
   }
@@ -152,6 +176,14 @@ export function BeforeYouStart({
             {detail ? (
               <span className="text-xs leading-[18px] text-[#5f6775]">{detail}</span>
             ) : null}
+            {rawProblem ? (
+              <details className="text-xs leading-[18px] text-[#5f6775]" data-testid="validator-details">
+                <summary className="cursor-pointer text-[#7763f1]">{t`Details`}</summary>
+                <code className="mt-1 block break-words rounded bg-[#f3f4f6] px-2 py-1 text-[11px] leading-4 text-[#4b5563]">
+                  {rawProblem}
+                </code>
+              </details>
+            ) : null}
             <SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>
           </div>
 
@@ -171,6 +203,27 @@ export function BeforeYouStart({
                     {t`${plural(rowsAhead, {
                       one: '# address of an earlier import is checked first.',
                       other: '# addresses of earlier imports are checked first.'
+                    })}`}
+                  </span>
+                ) : null}
+                {(split.already_in_crm ?? 0) > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-in-crm">
+                    {existing === 'skip'
+                      ? t`${plural(split.already_in_crm ?? 0, {
+                          one: '# person is already in the CRM and is skipped.',
+                          other: '# people are already in the CRM and are skipped.'
+                        })}`
+                      : t`${plural(split.already_in_crm ?? 0, {
+                          one: '# person is already in the CRM and is updated.',
+                          other: '# people are already in the CRM and are updated.'
+                        })}`}
+                  </span>
+                ) : null}
+                {(split.suppressed ?? 0) > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-suppressed">
+                    {t`${plural(split.suppressed ?? 0, {
+                      one: '# person is suppressed and is refused before any check.',
+                      other: '# people are suppressed and are refused before any check.'
                     })}`}
                   </span>
                 ) : null}
@@ -197,7 +250,7 @@ export function BeforeYouStart({
       {blocked ? (
         <>
           <Notice tone="error" title={blockedTitle} data-testid="notice-start-blocked">
-            {t`Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks.`}
+            {blockedAdvice}
           </Notice>
           {canTest ? (
             <Button block loading={testing} onClick={onTestConnection} data-testid="test-connection">

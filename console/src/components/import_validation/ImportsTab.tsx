@@ -16,7 +16,8 @@ import { NO_DATA, formatCount } from '../../lib/format'
 import { Notice } from './Notice'
 import { useImportJobs, useImportLists } from './hooks'
 import {
-  anyNotChecked,
+  optionalFigures,
+  type OptionalFigure,
   isActive,
   jobDurationMs,
   nextCheckAt,
@@ -157,17 +158,20 @@ function StatusCell({ job, timezone }: StatusCellProps) {
 
 interface ReportButtonProps {
   job: EmailValidationJob
+  /** The table's small button (24px, 12px text); the cards keep the full-size one. */
+  compact?: boolean
   onDownload: (job: EmailValidationJob) => Promise<void>
   busy: boolean
 }
 
-function ReportButton({ job, onDownload, busy }: ReportButtonProps) {
+function ReportButton({ job, onDownload, busy, compact }: ReportButtonProps) {
   const { t } = useLingui()
   const partial = isActive(job)
   const name = job.name
   return (
     <Button
-      size="small"
+      size={compact ? 'small' : 'middle'}
+      className={compact ? '!h-6 !px-[7px] !text-xs' : undefined}
       loading={busy}
       onClick={() => void onDownload(job)}
       aria-label={
@@ -196,6 +200,9 @@ const HEAD = 'h-9 px-2 text-left align-middle text-xs font-semibold leading-[18p
 const GROUP = 'h-6 px-2 text-left align-middle text-xs font-semibold leading-[18px] text-[#5f6775]'
 const HEAD_RULE = 'border-0 border-b border-solid border-[#e5e7eb]'
 const NUMBER = 'text-right tabular-nums'
+// The mode is the same on every row until warm imports have a record, so it gives way first: below
+// 1536px the numbers people come for (staged, passed, rejected, skipped) have the room.
+const MODE_COLUMN = 'hidden 2xl:table-cell'
 // Pinned cells are opaque, or the columns that scroll under them show through.
 const PIN_LEFT = 'sticky left-0 z-[2] bg-[#f9f9f9]'
 const PIN_RIGHT = 'sticky right-0 z-[2] bg-[#f9f9f9]'
@@ -217,7 +224,12 @@ function ImportsTable({
 }) {
   const { t } = useLingui()
   const durationText = useDurationText()
-  const showNotChecked = anyNotChecked(jobs)
+  const optional = optionalFigures(jobs)
+  const optionalLabel: Record<OptionalFigure, string> = {
+    notChecked: t`Not checked`,
+    alreadyInCrm: t`Already in CRM`,
+    suppressed: t`Suppressed`
+  }
   const box = useRef<HTMLDivElement>(null)
   // The edge of a pinned column shows a shadow only while something scrolls under it.
   const [scroll, setScroll] = useState({ left: false, right: false })
@@ -230,7 +242,7 @@ function ImportsTable({
   }
   useLayoutEffect(measure)
 
-  const totalColumns = showNotChecked ? 5 : 4
+  const totalColumns = 4 + optional.length
   const leftShadow = scroll.left ? 'shadow-[6px_0_6px_-6px_rgba(0,0,0,0.12)]' : ''
   const rightShadow = scroll.right ? 'shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.12)]' : ''
 
@@ -247,29 +259,34 @@ function ImportsTable({
       <table className="w-full min-w-max border-separate border-spacing-0 text-xs">
         <thead>
           <tr>
-            <th className={`${GROUP} w-[210px] ${PIN_LEFT} ${leftShadow}`}>
+            <th className={`${GROUP} w-[180px] ${PIN_LEFT} ${leftShadow}`}>
               {t`Import`}
             </th>
-            <th colSpan={5} />
-            <th colSpan={totalColumns} className={`${GROUP} !text-right`}>
+            <th colSpan={4} />
+            <th className={MODE_COLUMN} />
+            <th colSpan={totalColumns} className={GROUP}>
               {t`Totals`}
             </th>
             <th />
-            <th className={`${PIN_RIGHT} ${rightShadow} w-[150px]`} />
+            <th className={`${PIN_RIGHT} ${rightShadow} w-[128px]`} />
           </tr>
           <tr>
             <th className={`${HEAD} ${PIN_LEFT} ${leftShadow} ${HEAD_RULE}`}>{t`File`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[220px]`}>{t`Status`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[110px]`}>{t`Started`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[76px]`}>{t`By`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[150px]`}>{t`List`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[120px]`}>{t`Mode`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[72px]`}>{t`Staged`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[72px]`}>{t`Passed`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[76px]`}>{t`Rejected`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[76px]`}>{t`Skipped`}</th>
-            {showNotChecked ? <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[96px]`}>{t`Not checked`}</th> : null}
-            <th className={`${HEAD} ${HEAD_RULE} w-[112px]`}>{t`Duration`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[176px]`}>{t`Status`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[94px]`}>{t`Started`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[64px]`}>{t`By`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[124px]`}>{t`List`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${MODE_COLUMN} w-[110px]`}>{t`Mode`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Staged`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Passed`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[64px]`}>{t`Rejected`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Skipped`}</th>
+            {optional.map((figure) => (
+              <th key={figure} className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[96px]`}>
+                {optionalLabel[figure]}
+              </th>
+            ))}
+            <th className={`${HEAD} ${HEAD_RULE} w-[124px]`}>{t`Duration`}</th>
             <th className={`${PIN_RIGHT} ${rightShadow} ${HEAD_RULE}`}>
               <span className="sr-only">{t`Report (CSV)`}</span>
             </th>
@@ -288,7 +305,7 @@ function ImportsTable({
                   <JobLink
                     job={job}
                     workspaceId={context.workspaceId}
-                    className="block max-w-[194px] truncate !font-semibold !text-[#1e1e1e] hover:!text-[#7763f1]"
+                    className="block max-w-[164px] truncate !font-semibold !text-[#1e1e1e] hover:!text-[#7763f1]"
                   />
                 </td>
                 <td className={`${CELL} ${row}`}>
@@ -298,30 +315,30 @@ function ImportsTable({
                   {formatStarted(job.created_at, context.timezone, new Date(context.now))}
                 </td>
                 <td className={`${CELL} ${row}`}>
-                  <span className="block max-w-[60px] truncate" title={job.created_by}>
+                  <span className="block max-w-[48px] truncate" title={job.created_by}>
                     {startedByName(job.created_by) || NO_DATA}
                   </span>
                 </td>
                 <td className={`${CELL} ${row}`}>
-                  <span className="block max-w-[134px] truncate" title={list}>
+                  <span className="block max-w-[108px] truncate" title={list}>
                     {list}
                   </span>
                 </td>
-                <td className={`${CELL} ${row} whitespace-nowrap`}>{t`Cold (verified)`}</td>
+                <td className={`${CELL} ${row} ${MODE_COLUMN} whitespace-nowrap`}>{t`Cold (verified)`}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.staged)}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.passed)}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.rejected)}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.skipped)}</td>
-                {showNotChecked ? (
-                  <td className={`${CELL} ${row} ${NUMBER}`}>
-                    {totals.notChecked > 0 ? formatCount(totals.notChecked) : NO_DATA}
+                {optional.map((figure) => (
+                  <td key={figure} className={`${CELL} ${row} ${NUMBER}`}>
+                    {totals[figure] > 0 ? formatCount(totals[figure]) : NO_DATA}
                   </td>
-                ) : null}
+                ))}
                 <td className={`${CELL} ${row} whitespace-nowrap`}>
                   {ms === null ? NO_DATA : isActive(job) ? t`${elapsed} so far` : elapsed}
                 </td>
                 <td className={`${CELL} ${row} ${PIN_RIGHT} ${rightShadow} text-right`}>
-                  <ReportButton job={job} onDownload={onDownload} busy={downloading === job.id} />
+                  <ReportButton compact job={job} onDownload={onDownload} busy={downloading === job.id} />
                 </td>
               </tr>
             )
@@ -416,6 +433,12 @@ function ImportsCards({
               <Stat label={t`Skipped`} value={formatCount(totals.skipped)} />
               {totals.notChecked > 0 ? (
                 <Stat label={t`Not checked`} value={formatCount(totals.notChecked)} />
+              ) : null}
+              {totals.alreadyInCrm > 0 ? (
+                <Stat label={t`Already in CRM`} value={formatCount(totals.alreadyInCrm)} />
+              ) : null}
+              {totals.suppressed > 0 ? (
+                <Stat label={t`Suppressed`} value={formatCount(totals.suppressed)} />
               ) : null}
             </div>
             <span className="text-xs leading-[18px] text-[#5f6775]">{meta.join(' · ')}</span>
