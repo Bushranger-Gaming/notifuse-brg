@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -19,8 +21,15 @@ type SenderDomainService struct {
 	authService   domain.AuthService
 	workspaceRepo domain.WorkspaceRepository
 	repo          domain.SenderDomainRepository
+	warmupRepo    domain.SenderWarmupRepository
 	logger        logger.Logger
 	now           func() time.Time
+}
+
+// SetWarmupRepo gives the service the warm-up engine's storage, which the page reads its small
+// history and today's bounce rate from. Without it the page shows neither.
+func (s *SenderDomainService) SetWarmupRepo(repo domain.SenderWarmupRepository) {
+	s.warmupRepo = repo
 }
 
 // NewSenderDomainService creates a SenderDomainService.
@@ -151,6 +160,14 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 				SenderDomain: domain.SenderDomain{
 					Domain:   name,
 					DailyCap: domain.SenderDomainSeedDailyCap,
+					// The warm-up is off and its settings are the defaults a first write is
+					// given, so the page shows what switching it on would do.
+					WarmupStartCap:         domain.SenderWarmupDefaultStartCap,
+					WarmupSteps:            domain.DefaultWarmupSteps(),
+					WarmupBadDayCutPct:     domain.SenderWarmupDefaultBadDayCutPct,
+					WarmupMinUsePct:        domain.SenderWarmupDefaultMinUsePct,
+					BounceStopEnabled:      nil, // no record: it follows the workspace
+					BounceStopThresholdPct: domain.SenderBounceStopDefaultPct,
 					// No record means no state was ever written: active, like the
 					// column's default and every record of a pre-state era.
 					State: domain.SenderDomainStateActive,
@@ -193,7 +210,210 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 			Last24h:      stats[record.Domain],
 		})
 	}
+	s.describe(ctx, workspaceID, workspace, views, now)
 	return views, nil
+}
+
+// senderHistoryDays is how many sending days the page's small history holds.
+const senderHistoryDays = 14
+
+// describe fills what the page reads beyond the stored record: today's limit and tomorrow's two
+// ways, the growth the next day's step adds, today's hard-bounce rate, when a stopped domain
+// sends again, the limit that holds the pace and the last 14 days with the limit of each. All
+// of it reads the one sending day the workspace's rules name (sending_day_reset_utc). A
+// history that cannot be read leaves the days empty, as the counts are: the pace and the
+// state are still true.
+func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, workspace *domain.Workspace, views []domain.SenderDomainView, now time.Time) {
+	schedule := workspace.Settings.EffectiveSendingRules().SendingDay()
+	today := schedule.DayStart(now)
+	starts := schedule.DayStarts(now, senderHistoryDays)
+	var days map[string]map[string]domain.SenderDayCounts
+	var entries []domain.SenderDomainLogEntry
+	rules := workspace.Settings.EffectiveSendingRules()
+	// What the 5% stop leaves out, as the engine does it: the skipped platforms and the
+	// integrations that report nothing to us.
+	skipped := rules.SkippedIntegrations(workspace)
+	var results map[string]domain.SenderIntegrationResults
+	if s.warmupRepo != nil {
+		read, log, err := s.warmupRepo.History(ctx, workspaceID, starts, schedule.NextDayStart(now))
+		if err == nil {
+			results, err = s.warmupRepo.IntegrationResults(ctx, workspaceID, now.Add(-domain.SenderResultsLookback), now)
+		}
+		if err != nil {
+			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).
+				Warn("Failed to read the sender domains' history: the page shows none")
+		} else {
+			days, entries = read, log
+		}
+	}
+	// What arrived of the providers' results: the warm-up judges a domain's days by it.
+	var feedback map[string]domain.SenderFeedbackSeen
+	if s.warmupRepo != nil {
+		seen, err := s.warmupRepo.FeedbackSeen(ctx, workspaceID, now.Add(-domain.SenderResultsLookback), now)
+		if err != nil {
+			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).
+				Warn("Failed to read what delivery events arrived for the sender domains: the page shows none")
+		} else {
+			feedback = seen
+		}
+	}
+	logsByDomain := make(map[string][]domain.SenderDomainLogEntry)
+	for _, entry := range entries {
+		logsByDomain[entry.Domain] = append(logsByDomain[entry.Domain], entry)
+	}
+	silent := domain.SilentIntegrations(results)
+	providers := make(map[string]domain.EmailProvider)
+	integrationNames := make(map[string]string)
+	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
+		providers[integration.ID] = integration.EmailProvider
+		integrationNames[integration.ID] = integration.Name
+	}
+
+	for i := range views {
+		view := &views[i]
+		// A domain with no record follows the workspace (its seed word is null).
+		view.BounceStopApplies = rules.BounceStopApplies(&view.SenderDomain)
+		// A domain whose own word is null and every integration it sends from sends through a
+		// platform the stop leaves out has no mail the stop counts: it does not apply, and the
+		// platform is named. A domain whose own word is true is counted with all its mail, so
+		// this never touches it.
+		if view.BounceStopEnabled == nil {
+			view.BounceStopSkippedPlatform = skippedPlatformOf(rules, providers, view)
+			if view.BounceStopSkippedPlatform != "" {
+				view.BounceStopApplies = false
+			}
+		}
+		view.TodaysCap = view.EffectiveDailyCap()
+		view.TomorrowsCapIfClean = domain.WarmupRoundCap(view.TomorrowCapIfClean())
+		view.TomorrowsCapIfBad = domain.WarmupRoundCap(view.TomorrowCapIfBad())
+		if view.WarmupEnabled {
+			growth := view.SenderDomain.NextGrowthPct()
+			view.NextGrowthPct = &growth
+		}
+		if feedback != nil {
+			seen := feedback[view.Domain]
+			view.Feedback = &seen
+			view.FeedbackMissing = seen.Missing() && view.FeedbackSourceName() == domain.SenderFeedbackDeliveryEvents
+		}
+		var used []domain.EmailProvider
+		for _, use := range view.Integrations {
+			if provider, ok := providers[use.IntegrationID]; ok {
+				used = append(used, provider)
+			}
+		}
+		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used)
+
+		counts := days[view.Domain]
+		one := counts[domain.DayKey(today)]
+		if days != nil {
+			// The three numbers of today come from the one reading of the history.
+			sent, bounced := one.Sent, one.Bounced
+			view.SentToday, view.HardBouncedToday = &sent, &bounced
+			// What the stop itself counts today.
+			stopSent, stopBounced := one.StopCounts(domain.BounceStopLeavesOut(view.BounceStopEnabled, skipped, silent))
+			view.BounceStopToday = &domain.SenderBounceStopToday{
+				Sent: stopSent, HardBounced: stopBounced, LeftOut: one.Sent - stopSent, NoResults: []string{},
+			}
+			// The integrations that send for this domain and report nothing: the stop is blind
+			// when there is no other one.
+			heard := false
+			for _, use := range view.Integrations {
+				switch {
+				case silent[use.IntegrationID]:
+					view.BounceStopToday.NoResults = append(view.BounceStopToday.NoResults, integrationNames[use.IntegrationID])
+				case results[use.IntegrationID].Sent > 0:
+					heard = true
+				}
+			}
+			view.BounceStopBlind = view.BounceStopApplies && !heard && len(view.BounceStopToday.NoResults) > 0
+		}
+		if view.BounceStopToday != nil && view.BounceStopToday.Sent > 0 {
+			rate := math.Round(domain.BounceStopRate(view.BounceStopToday.Sent, view.BounceStopToday.HardBounced)*1000) / 10
+			view.BounceStopToday.RatePct = &rate
+			// The rate the page shows as today's is the stop's own.
+			view.HardBounceRateToday = &rate
+		}
+		view.History = senderHistory(starts, &view.SenderDomain, counts, logsByDomain[view.Domain])
+		// When a stopped domain sends again: the next reset, for the stop the current day made
+		// (state_since is the stop's own moment, so a held_gate an API key wrote by other means
+		// has none). Null for a stop whose day has ended while its judging has not succeeded
+		// yet — the moment is in the past and would be a lie — and for every other hold.
+		if view.State == domain.SenderDomainStateHeldGate && view.BounceStopAt != nil &&
+			view.StateSince != nil && view.StateSince.Equal(*view.BounceStopAt) &&
+			!view.BounceStopAt.Before(today) {
+			resumes := schedule.NextDayStart(now)
+			view.StateResumesAt = &resumes
+		}
+	}
+}
+
+// senderHistory is the last 14 sending days of one domain, newest first. What happened on a day
+// is what the log says of it: its stop, its resume when the day turned, and the judgement made on the
+// morning after, which is the day's verdict. The limit of a day is the one the judgement of that
+// day's reset left in force (the log's cap_after); a day no judgement covers — before the
+// warm-up began, or a day the log lost — carries the limit that stood last, and a day before
+// the oldest judgement the history can read shows none.
+func senderHistory(starts []time.Time, record *domain.SenderDomain, counts map[string]domain.SenderDayCounts, entries []domain.SenderDomainLogEntry) []domain.SenderHistoryDay {
+	type key struct{ day, kind string }
+	byKey := make(map[key]domain.SenderDomainLogEntry, len(entries))
+	for _, entry := range entries {
+		byKey[key{domain.DayKey(entry.Day), entry.Kind}] = entry
+	}
+	// Walk oldest first, so each day's limit is known before the row that carries it is
+	// written; the rows are collected newest first below.
+	known := !record.WarmupEnabled
+	var limit int
+	if known {
+		limit = record.DailyCap
+	}
+	rows := make([]domain.SenderHistoryDay, 0, senderHistoryDays)
+	for i := range starts {
+		name := domain.DayKey(starts[i])
+		one := counts[name]
+		row := domain.SenderHistoryDay{Date: name, Sent: one.Sent}
+		if entry, ok := byKey[key{name, domain.SenderLogKindJudgement}]; ok {
+			limit = domain.WarmupRoundCap(entry.CapAfter)
+			known = true
+		}
+		if known {
+			row.Limit = limit
+		}
+		if one.Sent > 0 {
+			row.BouncedPct = math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
+		}
+		var happened []string
+		if entry, ok := byKey[key{name, domain.SenderLogKindResume}]; ok {
+			happened = append(happened, entry.Detail)
+		}
+		if entry, ok := byKey[key{name, domain.SenderLogKindStop}]; ok {
+			happened = append(happened, "stopped for the day: "+entry.Detail)
+			row.Stopped = true
+		}
+		nextDay := ""
+		if i+1 < len(starts) {
+			nextDay = domain.DayKey(starts[i+1])
+		}
+		if entry, ok := byKey[key{nextDay, domain.SenderLogKindJudgement}]; ok {
+			switch entry.Outcome {
+			case domain.SenderWarmupOutcomeGrew:
+				happened = append(happened, fmt.Sprintf("grew to day %d", entry.DayAfter))
+				row.Outcome = entry.Outcome
+			case domain.SenderWarmupOutcomeHeld:
+				happened = append(happened, fmt.Sprintf("held at day %d", entry.DayAfter))
+				row.Outcome = entry.Outcome
+			case domain.SenderWarmupOutcomeSteppedBack:
+				happened = append(happened, fmt.Sprintf("stepped back to day %d", entry.DayAfter))
+				row.Outcome = entry.Outcome
+			}
+		}
+		row.Happened = strings.Join(happened, "; ")
+		rows = append(rows, row)
+	}
+	history := make([]domain.SenderHistoryDay, 0, senderHistoryDays)
+	for i := len(rows) - 1; i >= 0; i-- {
+		history = append(history, rows[i])
+	}
+	return history
 }
 
 func viewOf(views []domain.SenderDomainView, domainName string) *domain.SenderDomainView {
@@ -203,6 +423,32 @@ func viewOf(views []domain.SenderDomainView, domainName string) *domain.SenderDo
 		}
 	}
 	return nil
+}
+
+// skippedPlatformOf answers the platform that leaves a domain's mail out of the 5% stop, when
+// every email integration the domain sends from sends through one the rules skip: the stop then
+// has no mail of this domain to count. "" for every other domain — one with no integration, one
+// with an integration that names no platform, one that sends from a platform the stop counts.
+func skippedPlatformOf(rules domain.SendingRules, providers map[string]domain.EmailProvider, view *domain.SenderDomainView) string {
+	skipped := ""
+	any := false
+	for _, use := range view.Integrations {
+		provider, ok := providers[use.IntegrationID]
+		if !ok || provider.Platform == nil || *provider.Platform == "" {
+			return ""
+		}
+		if !rules.SkipsPlatform(*provider.Platform) {
+			return ""
+		}
+		if skipped == "" {
+			skipped = *provider.Platform
+		}
+		any = true
+	}
+	if !any {
+		return ""
+	}
+	return skipped
 }
 
 // Update writes the fields the request names of one domain's record and answers the record
@@ -254,6 +500,9 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 	// Whether the caller is a controller's API key is the service's word, never the body's: the
 	// repository judges who may write the state on the record it holds under the lock.
 	req.ByAPIKey = byAPIKey
+	// Where the 5% stop applies is the workspace's choice, and a switch-off of it for a domain it
+	// applied to needs a reason: the repository judges that on the record under the row's lock.
+	req.BounceStopScopeAll = workspace.Settings.EffectiveSendingRules().StopsAllDomains()
 	before, after, release, err := s.repo.Patch(ctx, req.WorkspaceID, &req, rules, s.now(), user.ID)
 	if err != nil {
 		// A refusal the caller can read (a validation, a permission) is not a fault of the server.
@@ -266,6 +515,10 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 		return nil, domain.SenderDomainReleaseCounts{}, err
 	}
 
+	// A request that switched the warm-up on says from which day and limit it starts.
+	if after != nil {
+		after.WarmupStarts = after.WarmupStartedBy(before)
+	}
 	if req.Preview {
 		// A preview changes nothing, and an audit row is a change the log keeps: there is
 		// nothing to record but the asking.
@@ -286,7 +539,7 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 			"already_going_out":       release.AlreadyGoingOut,
 		}).Info("Released a held sender domain: cancelled the queued emails of blocked contacts first")
 	}
-	s.audit(ctx, before, after, req.State, req.StateReason, releaseMeta)
+	s.audit(ctx, before, after, req.State, req.StateReason, req.BounceStopReason, releaseMeta)
 	return after, release, nil
 }
 
@@ -295,7 +548,7 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 // hold's reason while the hold stands, and drops it with the release, so the release's own
 // reason is only in the audit row. A release also carries the numbers of the cancelling it
 // did first, so the log answers what a release let go and what it stopped.
-func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain, state, reason *string, release *domain.SenderDomainReleaseCounts) {
+func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain, state, reason, stopReason *string, release *domain.SenderDomainReleaseCounts) {
 	record := domain.AuditFromContext(ctx)
 	if record == nil {
 		return
@@ -305,9 +558,22 @@ func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.S
 	if state != nil && reason != nil && strings.TrimSpace(*reason) != "" {
 		record.AddMetadata("state_change_reason", strings.TrimSpace(*reason))
 	}
+	if stopReason != nil && strings.TrimSpace(*stopReason) != "" {
+		// Why the 5% stop was switched off (or on): in the row's metadata as well as on the record.
+		record.AddMetadata("bounce_stop_reason", strings.TrimSpace(*stopReason))
+	}
 	if release != nil {
 		record.AddMetadata("release", release)
 	}
+}
+
+// stepsText is the record's growth scale as one word the audit diff can read.
+func stepsText(record *domain.SenderDomain) string {
+	encoded, err := json.Marshal(record.WarmupSteps)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }
 
 // senderDomainAuditMap is the record as the audit log reads it: every field, so an old and
@@ -321,22 +587,34 @@ func senderDomainAuditMap(record *domain.SenderDomain) map[string]interface{} {
 		vendorInfo = string(record.VendorInfo)
 	}
 	return map[string]interface{}{
-		"record":               true,
-		"daily_cap":            record.DailyCap,
-		"warmup_day":           record.WarmupDay,
-		"warmup_status":        record.WarmupStatus,
-		"warmup_gates_enabled": record.WarmupGatesEnabled,
-		"warmup_hold":          record.WarmupHold,
-		"warmup_start_date":    record.WarmupStartDate,
-		"last_reason":          record.LastReason,
-		"blocklist_status":     record.BlocklistStatus,
-		"blocklist_since":      record.BlocklistSince,
-		"blocklist_checked_at": record.BlocklistCheckedAt,
-		"vendor_info":          vendorInfo,
-		"state":                record.State,
-		"state_reason":         record.StateReason,
-		"state_since":          record.StateSince,
-		"state_by":             record.StateBy,
-		"updated_by":           record.UpdatedBy,
+		"record":                    true,
+		"daily_cap":                 record.DailyCap,
+		"warmup_day":                record.WarmupDay,
+		"warmup_status":             record.WarmupStatus,
+		"warmup_gates_enabled":      record.WarmupGatesEnabled,
+		"warmup_hold":               record.WarmupHold,
+		"warmup_start_date":         record.WarmupStartDate,
+		"last_reason":               record.LastReason,
+		"blocklist_status":          record.BlocklistStatus,
+		"blocklist_since":           record.BlocklistSince,
+		"blocklist_checked_at":      record.BlocklistCheckedAt,
+		"vendor_info":               vendorInfo,
+		"state":                     record.State,
+		"state_reason":              record.StateReason,
+		"state_since":               record.StateSince,
+		"state_by":                  record.StateBy,
+		"warmup_enabled":            record.WarmupEnabled,
+		"warmup_start_cap":          record.WarmupStartCap,
+		"warmup_steps":              stepsText(record),
+		"warmup_bad_day_cut_pct":    record.WarmupBadDayCutPct,
+		"warmup_min_use_pct":        record.WarmupMinUsePct,
+		"warmup_cap":                record.WarmupCap,
+		"feedback_source":           record.FeedbackSource,
+		"bounce_stop_enabled":       record.BounceStopEnabled,
+		"bounce_stop_reason":        record.BounceStopReason,
+		"bounce_stop_changed_by":    record.BounceStopChangedBy,
+		"bounce_stop_changed_at":    record.BounceStopChangedAt,
+		"bounce_stop_threshold_pct": record.BounceStopThresholdPct,
+		"updated_by":                record.UpdatedBy,
 	}
 }

@@ -440,3 +440,12 @@ func TestInboundWebhookEventListResult(t *testing.T) {
 	assert.Equal(t, "next-cursor", result.NextCursor)
 	assert.True(t, result.HasMore)
 }
+
+func TestInboundWebhookEventListParams_TakesEveryStoredDeliveryType(t *testing.T) {
+	for _, kind := range []EmailEventType{EmailEventDelivered, EmailEventBounce, EmailEventComplaint, EmailEventDeferred} {
+		params := InboundWebhookEventListParams{WorkspaceID: "ws1", EventType: kind}
+		assert.NoError(t, params.Validate(), kind)
+	}
+	params := InboundWebhookEventListParams{WorkspaceID: "ws1", EventType: "put off"}
+	assert.Error(t, params.Validate())
+}

@@ -59,6 +59,12 @@ type ChannelOptions struct {
 	CC             []string `json:"cc,omitempty"`
 	BCC            []string `json:"bcc,omitempty"`
 	ReplyTo        string   `json:"reply_to,omitempty"`
+	// IntegrationID is the email integration the row's message left through — the one that sent
+	// THIS attempt, so a resend names the integration of the resend, not of the first try. Every
+	// writer of an email's history row sets it; a row without one (written before the field
+	// existed, or by a sender outside the integrations) counts with the rest wherever the row is
+	// read. Nothing sends from it: it is a record, not an address to route by.
+	IntegrationID string `json:"integration_id,omitempty"`
 
 	// Future: SMS options would go here
 	// Future: Push notification options would go here
@@ -190,9 +196,9 @@ type MessageWindowLookup struct {
 // own template, and messages are grouped by template_id. Two steps that share a
 // template merge into one row.
 type AutomationStepStats struct {
-	TemplateID      string                 `json:"template_id"`
-	TemplateName    string                 `json:"template_name,omitempty"`    // from the templates table; empty when it no longer exists
-	TemplateSubject string                 `json:"template_subject,omitempty"` // subject of the version the messages were sent with; when message_history recorded no version (automation queue sends), the newest non-deleted version's
+	TemplateID      string                  `json:"template_id"`
+	TemplateName    string                  `json:"template_name,omitempty"`    // from the templates table; empty when it no longer exists
+	TemplateSubject string                  `json:"template_subject,omitempty"` // subject of the version the messages were sent with; when message_history recorded no version (automation queue sends), the newest non-deleted version's
 	Stats           MessageHistoryStatusSum `json:"stats"`
 }
 

@@ -748,11 +748,13 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 		now := time.Now().UTC()
 		listID := broadcast.Audience.List
 		// The From the send used: resolved through the integration that owns the sender, as the
-		// send itself was, which may be another integration than the marketing one
-		fromAddress := ""
+		// send itself was, which may be another integration than the marketing one. The
+		// integration recorded is that one too — the integration the email left through.
+		fromAddress, sentThrough := "", integrationID
 		if emailContent := templates[templateID].ResolveEmailContent(contactLanguage, workspaceDefaultLanguage); emailContent != nil {
 			if route, routeErr := senderRouter.ResolveSenderRoute(emailProvider, integrationID, broadcast.SenderIDForTemplate(templateID), emailContent.SenderID); routeErr == nil {
 				fromAddress = route.Sender.Email
+				sentThrough = route.IntegrationID
 			}
 		}
 		message := &domain.MessageHistory{
@@ -766,7 +768,7 @@ func (s *messageSender) SendBatch(ctx context.Context, workspaceID string, integ
 			MessageData: domain.MessageData{
 				Data: recipientData,
 			},
-			ChannelOptions: &domain.ChannelOptions{FromAddress: fromAddress},
+			ChannelOptions: &domain.ChannelOptions{FromAddress: fromAddress, IntegrationID: sentThrough},
 			SentAt:         now,
 			CreatedAt:      now,
 			UpdatedAt:      now,

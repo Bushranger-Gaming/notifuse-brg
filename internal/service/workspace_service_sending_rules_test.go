@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
@@ -182,6 +184,97 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		assert.Equal(t, "https://example.com", updated.Settings.WebsiteURL)
 		assert.True(t, updated.Settings.EmailTrackingEnabled)
 		assert.Equal(t, *updated.Settings.SendingRules, *answer)
+	})
+
+	t.Run("a rule the request does not name stays as it is stored", func(t *testing.T) {
+		// The console's page knows six of the rules; the others must survive its save.
+		stored := domain.DefaultSendingRules()
+		stored.BounceStopScope = domain.BounceStopScopeListed
+		stored.BounceStopSkipPlatforms = []string{domain.MailPlatformPostal}
+		stored.SendingDayResetUTC = "06:30"
+		stored.CancelOnRelease.Checks[0].Field = "custom_string_9"
+		stored.BounceAlert.RatePct = 4
+		save := func(t *testing.T, body string) *domain.SendingRules {
+			t.Helper()
+			f := newWorkspaceAuditFixture(t)
+			rulesAuthenticateAs(f, rulesOwner)
+			kept := stored.Clone()
+			f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &kept}}, nil)
+			f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+			var req domain.UpdateSendingRulesRequest
+			require.NoError(t, json.Unmarshal([]byte(`{"workspace_id": "w", "sending_rules": `+body+`}`), &req))
+			got, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, req.SendingRules)
+			require.NoError(t, err)
+			return got
+		}
+
+		want := stored.Clone()
+		want.SoftBounceRule.Count = 7
+		assert.Equal(t, want, *save(t, `{"soft_bounce_rule": {"enabled": true, "count": 7, "window_days": 30}}`))
+
+		assert.Equal(t, 5.0, save(t, `{"Bounce_Alert": {"enabled": true, "rate_pct": 5, "min_sent": 200}}`).BounceAlert.RatePct, "named in another case, as the decoder reads it")
+
+		got := save(t, `{"bounce_stop_scope": "all", "bounce_stop_skip_platforms": []}`)
+		assert.Equal(t, domain.BounceStopScopeAll, got.BounceStopScope, "a default that is named is saved")
+		assert.Empty(t, got.BounceStopSkipPlatforms)
+		assert.Equal(t, "06:30", got.SendingDayResetUTC)
+		assert.Equal(t, 4.0, got.BounceAlert.RatePct)
+	})
+
+	t.Run("a new sending day reset counts from the next reset, and the server records it", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID}, nil)
+		var updated *domain.Workspace
+		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			updated = ws
+			return nil
+		})
+		sent := domain.DefaultSendingRules()
+		sent.SendingDayResetUTC = "06:30"
+		// What a client says about a change in progress is never believed.
+		sent.SendingDayResetChange = &domain.SendingDayResetChange{PreviousUTC: "09:00", EffectiveFrom: time.Unix(0, 0)}
+
+		before := time.Now().UTC()
+		answer, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, &sent)
+
+		require.NoError(t, err)
+		assert.Equal(t, "06:30", answer.SendingDayResetUTC)
+		change := updated.Settings.SendingRules.SendingDayResetChange
+		require.NotNil(t, change)
+		assert.Equal(t, "22:00", change.PreviousUTC)
+		assert.True(t, change.EffectiveFrom.After(before), "from the next reset, not from now")
+		assert.False(t, change.EffectiveFrom.After(before.Add(24*time.Hour+time.Minute)))
+		assert.Equal(t, "22:00", change.EffectiveFrom.Format("15:04"), "the next reset of the old 22:00")
+	})
+
+	t.Run("a second change while the first is still taking over is refused", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		settling := domain.DefaultSendingRules()
+		settling.SendingDayResetUTC = "06:30"
+		settling.SendingDayResetChange = &domain.SendingDayResetChange{PreviousUTC: "00:00", EffectiveFrom: time.Now().UTC().Add(time.Hour)}
+		f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).
+			Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &settling}}, nil)
+		again := domain.DefaultSendingRules()
+		again.SendingDayResetUTC = "12:00"
+
+		_, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, &again)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "sending_day_reset_utc")
+	})
+
+	t.Run("a reset that is not HH:MM is refused before the workspace is loaded", func(t *testing.T) {
+		f := newWorkspaceAuditFixture(t)
+		rulesAuthenticateAs(f, rulesOwner)
+		bad := domain.DefaultSendingRules()
+		bad.SendingDayResetUTC = "24:00"
+
+		_, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, &bad)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "sending_day_reset_utc")
 	})
 
 	t.Run("the saved copy shares nothing with what the caller sent", func(t *testing.T) {

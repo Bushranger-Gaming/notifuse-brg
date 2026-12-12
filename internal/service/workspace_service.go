@@ -1430,7 +1430,14 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	}
 
 	before := existingWorkspace.Settings.EffectiveSendingRules()
-	saved := rules.Clone()
+	// What the update did not name stays as it is stored.
+	rules.PreserveOmitted(before)
+	// A change of the sending day's reset counts from the next reset of the one in force:
+	// the server records it, whatever the document carries (see SendingRules.WithChange).
+	saved, err := before.WithChange(rules.Clone(), time.Now().UTC())
+	if err != nil {
+		return nil, domain.NewValidationError(err.Error())
+	}
 	existingWorkspace.Settings.SendingRules = &saved
 	if err := s.repo.Update(ctx, existingWorkspace); err != nil {
 		s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to update sending rules")
@@ -2724,6 +2731,13 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 			break
 		}
 		updatedIntegration.EmailProvider = req.Provider
+		// The mail platform is not the console's form's to name: a save that leaves it out (nil,
+		// the word a form that does not know the field sends) keeps the stored one, and "" is how
+		// a caller that knows it clears it. The platform word itself is validated with the
+		// provider below.
+		if updatedIntegration.EmailProvider.Platform == nil {
+			updatedIntegration.EmailProvider.Platform = existingIntegration.EmailProvider.Platform
+		}
 		preserveEmailProviderSecrets(&updatedIntegration, existingIntegration)
 		// Derived state belongs to the server, not the client. Without this, any caller whose
 		// payload omits these fields — which is every API client that isn't our console —

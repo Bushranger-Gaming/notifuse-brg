@@ -60,6 +60,23 @@ export interface SenderDomainPool {
   name: string
 }
 
+/**
+ * What the 5% stop counts of the current sending day: its own sends and hard bounces (the
+ * skipped platforms' mail left out, unless the domain's own word is true, which counts all its
+ * mail), the rate it reads, and how many emails it leaves out. Absent when the day could not be
+ * read; sent_today and hard_bounced_today stay all mail whatever this says.
+ */
+export interface BounceStopToday {
+  sent: number
+  hard_bounced: number
+  /** That pair as a percentage; absent on a day the stop counts no sends of. */
+  rate_pct?: number
+  /** How many of the day's emails the stop leaves out. */
+  left_out: number
+  /** The names of the domain's integrations that report nothing to us; empty when all do. */
+  no_results: string[]
+}
+
 export interface SenderDomainView {
   domain: string
   daily_cap: number
@@ -91,6 +108,19 @@ export interface SenderDomainView {
   /** The broadcasts still to send and the automations whose sender pool uses the domain. */
   pools: SenderDomainPool[]
   last_24h: SenderDomainStats
+  /**
+   * Whether the 5% stop applies to this domain: by its own word, or the workspace's
+   * bounce_stop_scope when the word is absent. False also for a domain every integration of
+   * which sends through a platform the workspace's bounce_stop_skip_platforms leaves out —
+   * bounce_stop_skipped_platform names it then.
+   */
+  bounce_stop_applies?: boolean
+  /** The platform that leaves this domain's mail out of the 5% stop; absent for every other domain. */
+  bounce_stop_skipped_platform?: string
+  /** The stop applies but sees nothing: no integration that sends for the domain reports results to us. */
+  bounce_stop_blind?: boolean
+  /** What the 5% stop counts of the current sending day; absent when the day could not be read. */
+  bounce_stop_today?: BounceStopToday
 }
 
 export interface ListSenderDomainsResponse {

@@ -263,10 +263,10 @@ func TestSenderDomainRoutes(t *testing.T) {
 		at := func(t time.Time) *time.Time { return &t }
 		text := func(s string) *string { return &s }
 
-		// news@mail.example.com: five in the day, of which one delivered, one deferred on a 4xx
+		// news@mail.example.com: five tried in the day, two went out: one delivered, one deferred on a 4xx
 		// answer, one bounced (a bounce is not also a deferral, whatever its text says), one
 		// refused on a 5xx answer and one that failed on a network error whose text holds
-		// an address starting with 4 — those last two only sent.
+		// an address starting with 4 — neither of those two, nor the deferred one, went out.
 		send("news@mail.example.com", time.Hour, func(m *domain.MessageHistory) { m.DeliveredAt = at(now) })
 		send("News@MAIL.example.com", time.Hour, func(m *domain.MessageHistory) {
 			m.FailedAt, m.StatusInfo = at(now), text("451 4.7.1 Greylisted, try again later")
@@ -314,8 +314,8 @@ func TestSenderDomainRoutes(t *testing.T) {
 		mail, shop := views[0], views[1]
 		require.Equal(t, "mail.example.com", mail.Domain)
 
-		assert.Equal(t, domain.SenderDomainStats{Sent: 5, Delivered: 1, Deferred: 1, Bounced: 1}, mail.Last24h,
-			"the From domain is read case-insensitively; a bounce and a network error are no deferral; the old send is out")
+		assert.Equal(t, domain.SenderDomainStats{Sent: 2, Delivered: 1, Deferred: 1, Bounced: 1}, mail.Last24h,
+			"the From domain is read case-insensitively; only what went out is sent (the delivered and the bounced one, not the three that failed); a bounce and a network error are no deferral; the old send is out")
 		assert.Equal(t, domain.SenderDomainStats{Sent: 1, Delivered: 1}, shop.Last24h)
 
 		wantPools := []domain.SenderDomainPool{

@@ -178,10 +178,11 @@ func TestSenderDomainSendTimesSinceCountsTheQueuesMessagesOnly(t *testing.T) {
 	assert.True(t, sortedAscending(times["mail.example.com"]), "oldest first")
 	require.Len(t, times["other.example.org"], 1)
 
-	// The page, by contrast, counts every email of the domain: it is what the domain sent.
+	// The page, by contrast, counts every email of the domain that went out, whatever sent it: the
+	// one that failed is not among them.
 	stats, err := repo.StatsSince(ctx, senderDomainPGWorkspace, since)
 	require.NoError(t, err)
-	assert.Equal(t, 5, stats["mail.example.com"].Sent)
+	assert.Equal(t, 4, stats["mail.example.com"].Sent)
 }
 
 func sortedAscending(times []time.Time) bool {

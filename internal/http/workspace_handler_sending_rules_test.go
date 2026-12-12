@@ -139,12 +139,63 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "hard_bounce_red_pct must be greater than hard_bounce_amber_pct")
 	})
 
-	t.Run("hands the service the whole document, defaults filled in for what was left out", func(t *testing.T) {
+	t.Run("where the 5% stop applies is listed or all: a good one reaches the service, a bad one is a 400", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
+			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
+				assert.Equal(t, "all", rules.BounceStopScope)
+				return rules, nil
+			})
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"bounce_stop_scope": "all"}}`))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"bounce_stop_scope":"all"`)
+
+		for _, bad := range []string{"everyone", "ALL", ""} {
+			rec := httptest.NewRecorder()
+			handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"bounce_stop_scope": "`+bad+`"}}`))
+			assert.Equal(t, http.StatusBadRequest, rec.Code, bad)
+			assert.Contains(t, rec.Body.String(), "bounce_stop_scope", bad)
+		}
+	})
+
+	t.Run("the sending day's reset is HH:MM in UTC: a good one reaches the service, a bad one is a 400", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
+			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
+				assert.Equal(t, "06:30", rules.SendingDayResetUTC)
+				return rules, nil
+			})
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"sending_day_reset_utc": "06:30"}}`))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"sending_day_reset_utc":"06:30"`)
+
+		for _, bad := range []string{"24:00", "6:30", "midnight", "06:30:00"} {
+			rec := httptest.NewRecorder()
+			handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"sending_day_reset_utc": "`+bad+`"}}`))
+			assert.Equal(t, http.StatusBadRequest, rec.Code, bad)
+			assert.Contains(t, rec.Body.String(), "sending_day_reset_utc", bad)
+		}
+
+		// Left out, it is the default: 22:00.
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
+			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
+				assert.Equal(t, "22:00", rules.SendingDayResetUTC)
+				return rules, nil
+			})
+		rec = httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {}}`))
+		assert.Equal(t, http.StatusOK, rec.Code)
+	})
+
+	t.Run("hands the service the document, and what it left out is kept as stored", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
 			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
 				expected := domain.DefaultSendingRules()
 				expected.SoftBounceRule.Count = 7
+				rules.PreserveOmitted(domain.DefaultSendingRules()) // the service fills in what is stored
 				assert.Equal(t, expected, *rules)
 				return rules, nil
 			})
@@ -160,6 +211,16 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		assert.Equal(t, "success", body.Status)
 		assert.Equal(t, 7, body.SendingRules.SoftBounceRule.Count)
+	})
+
+	t.Run("a change of the reset while the last one is taking over is a 400 that says so", func(t *testing.T) {
+		handler, workspaceSvc, _, _, _ := setupTest(t)
+		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).
+			Return(nil, domain.NewValidationError("sending_day_reset_utc: the last change of the reset is still taking over"))
+		rec := httptest.NewRecorder()
+		handler.handleUpdateSendingRules(rec, post(`{"workspace_id": "ws1", "sending_rules": {"sending_day_reset_utc": "12:00"}}`))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "still taking over")
 	})
 
 	t.Run("a non-owner is a 403 and a failure a 500", func(t *testing.T) {
