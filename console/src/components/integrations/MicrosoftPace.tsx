@@ -10,8 +10,10 @@ export interface MicrosoftPaceProps {
   isOwner: boolean
   /** The pace between two checks in minutes (halves allowed); null for none. */
   minutes: number | null
+  /** The pace that is saved; null for none. */
+  stored: number | null
   onChange: (minutes: number | null) => void
-  /** The field was left: a pace that was typed is rounded to the half minute. */
+  /** The field was left: a pace that was typed is rounded to the half minute, an emptied one goes back to the saved pace. */
   onBlur: () => void
   /** The checks a minute that apply while there is no pace of its own. */
   fallbackPerMinute: number
@@ -26,12 +28,14 @@ const shown = (value: string | number | undefined): string =>
 /**
  * Under Check: how slowly Microsoft is asked, in plain words, and what an owner can change. "1 check every [3] minutes"
  * is a small number field for an owner and a sentence for everybody else; with no pace of its own the sentence says what
- * applies instead. With a pace of its own and people waiting, a line says how long they take at this pace.
+ * applies instead. With a pace of its own and people waiting, a line says how long they take at this pace. A pace faster
+ * than the saved one says what happened the last time Microsoft was asked faster (12 Dec 2026).
  */
-export function MicrosoftPace({ isOwner, minutes, onChange, onBlur, fallbackPerMinute, people }: MicrosoftPaceProps) {
+export function MicrosoftPace({ isOwner, minutes, stored, onChange, onBlur, fallbackPerMinute, people }: MicrosoftPaceProps) {
   const { t } = useLingui()
   const duration = useDurationText()
   const own = minutes !== null && minutes > 0
+  const faster = own && stored !== null && minutes < stored
   const takes = paceTakesShown(minutes, people)
   const taken = takes && people && minutes !== null ? duration(people * minutes * 60_000) : ''
   return (
@@ -60,7 +64,7 @@ export function MicrosoftPace({ isOwner, minutes, onChange, onBlur, fallbackPerM
           {t`${plural(minutes, { one: '1 check every minute', other: '1 check every # minutes' })}`}
         </p>
       ) : null}
-      {own ? null : (
+      {own || stored !== null ? null : (
         <p className={LINE} data-testid="microsoft-no-pace">
           {t`${plural(fallbackPerMinute, {
             one: 'No own pace: up to # check a minute.',
@@ -68,6 +72,11 @@ export function MicrosoftPace({ isOwner, minutes, onChange, onBlur, fallbackPerM
           })}`}
         </p>
       )}
+      {faster ? (
+        <p className={`${LINE} !text-[#ad6800]`} role="status" data-testid="microsoft-pace-faster">
+          {t`Microsoft stopped answering at a faster pace on 12 December.`}
+        </p>
+      ) : null}
       {takes && people ? (
         <p className={LINE} data-testid="microsoft-pace-takes">
           {t`${plural(people, {

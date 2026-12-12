@@ -58,8 +58,8 @@ export const newlyOff = (stored: Choices, choices: Choices): Provider[] =>
 /**
  * What a save puts in `groups`: only the providers whose choice changed, and only method and paused. The server keeps
  * everything a save does not name. Pause leaves the method alone, and Check leaves a stored checking method alone.
- * The pace between Microsoft's checks (in minutes, null for none) is sent only while Check is chosen and only when it
- * was changed; with Pause or Off it is not shown, so it is kept. Nothing changed: no `groups` at all.
+ * The pace between Microsoft's checks (in minutes) is sent only while Check is chosen and only when it was changed to a
+ * number: an emptied field never takes a saved pace away; with Pause or Off it is not shown, so it is kept. Nothing changed: no `groups` at all.
  */
 export function groupsToSave(
   stored: Groups,
@@ -75,11 +75,11 @@ export function groupsToSave(
     else if (choice === 'off') changed[provider] = { method: 'off', paused: false }
     else changed[provider] = isCheckingMethod(group?.method) ? { paused: false } : { method: 'browser', paused: false }
   }
-  if (choices.microsoft === 'check' && paceMinutes !== undefined && paceMinutes !== storedPaceMinutes(stored?.microsoft)) {
-    const seconds = paceMinutes === null ? 0 : Math.round(paceMinutes * 60)
+  if (choices.microsoft === 'check' && paceMinutes && paceMinutes !== storedPaceMinutes(stored?.microsoft)) {
+    const seconds = Math.round(paceMinutes * 60)
     changed.microsoft = {
       ...changed.microsoft,
-      seconds_between_checks: seconds === 0 ? 0 : Math.min(MAX_PACE_MINUTES * 60, Math.max(MIN_PACE_MINUTES * 60, seconds))
+      seconds_between_checks: Math.min(MAX_PACE_MINUTES * 60, Math.max(MIN_PACE_MINUTES * 60, seconds))
     }
   }
   return Object.keys(changed).length > 0 ? changed : undefined

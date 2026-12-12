@@ -23,7 +23,7 @@ interface ProviderChoicesProps {
   onChoose: (provider: Provider, choice: Choice) => void
   onRetry: () => void
   /** Microsoft's pace between two checks, shown while its choice is Check. */
-  pace: Pick<MicrosoftPaceProps, 'minutes' | 'onChange' | 'onBlur' | 'fallbackPerMinute'>
+  pace: Pick<MicrosoftPaceProps, 'minutes' | 'stored' | 'onChange' | 'onBlur' | 'fallbackPerMinute'>
 }
 
 interface ProviderRowProps extends Omit<ProviderChoicesProps, 'stored' | 'choices'> {

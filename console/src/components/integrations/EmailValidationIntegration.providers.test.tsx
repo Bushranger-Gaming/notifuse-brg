@@ -929,10 +929,11 @@ describe('Providers: the pace of Microsoft', () => {
     expect(screen.getByTestId('microsoft-pace-takes')).toHaveTextContent('about 7 d 12 h')
     expect(screen.queryByText(/waiting for their check/)).not.toBeInTheDocument()
 
-    // Emptied: no pace of its own, the time is not said and the line of the design is back.
+    // While it is empty the time is not said, the line of the design is back, and nothing claims another pace.
     await user.clear(field())
     expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
     expect(screen.getByText('5400 people are waiting for their check.')).toBeInTheDocument()
+    expect(screen.queryByTestId('microsoft-no-pace')).not.toBeInTheDocument()
   })
 
   it('is under Microsoft only, and only while Check is chosen', async () => {
@@ -994,12 +995,43 @@ describe('Providers: the pace of Microsoft', () => {
     await run('100', 3600)
   })
 
-  it('goes back to none as 0 when the field is emptied', async () => {
+  it('goes back to the saved number when the emptied field is left, and a save sends nothing about it', async () => {
     const { user, save } = await open({ integration: withPace(180) })
     await user.clear(field())
+    expect(field()).toHaveValue('')
+    await user.tab()
+    expect(field()).toHaveValue('3')
     await user.click(saveButton())
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
-    expect(savedGroups(save)).toEqual({ microsoft: { seconds_between_checks: 0 } })
+    expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('groups')
+  })
+
+  it('keeps the saved pace when the form is sent with Enter from the empty field', async () => {
+    const { user, save } = await open({ integration: withPace(180) })
+    await user.clear(field())
+    await user.keyboard('{Enter}')
+    if (save.mock.calls.length === 0) await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('groups')
+  })
+
+  it('says what happened at a faster pace, only while the typed pace is faster than the saved one', async () => {
+    const FASTER = 'Microsoft stopped answering at a faster pace on 12 December.'
+    const { user } = await open({ integration: withPace(180) })
+    expect(screen.queryByText(FASTER)).not.toBeInTheDocument()
+    for (const [typed, said] of [['2', true], ['2.5', true], ['3', false], ['5', false]] as const) {
+      await user.clear(field())
+      expect(screen.queryByText(FASTER)).not.toBeInTheDocument()
+      await user.type(field(), typed)
+      await user.tab()
+      expect(Boolean(screen.queryByText(FASTER)), typed).toBe(said)
+    }
+    cleanup()
+
+    // No saved pace: nothing to be faster than.
+    const none = await open({ integration: withPace(undefined) })
+    await none.user.type(field(), '2')
+    expect(screen.queryByText(FASTER)).not.toBeInTheDocument()
   })
 
   it('is not sent with Pause: what was typed is dropped from the save and the stored pace is kept', async () => {

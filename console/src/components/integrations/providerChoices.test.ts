@@ -129,9 +129,10 @@ describe('the pace between two Microsoft checks', () => {
     expect(groupsToSave({ microsoft: { method: 'browser', seconds_between_checks: 100 } }, check, 100 / 60)).toBeUndefined()
   })
 
-  it('goes back to none as 0, and is kept inside 60 to 3600 seconds', () => {
+  it('is never taken away by an empty field, and is kept inside 60 to 3600 seconds', () => {
     const stored = { microsoft: { method: 'browser' as const, seconds_between_checks: 180 } }
-    expect(groupsToSave(stored, check, null)).toEqual({ microsoft: { seconds_between_checks: 0 } })
+    expect(groupsToSave(stored, check, null)).toBeUndefined()
+    expect(groupsToSave(stored, check, 0)).toBeUndefined()
     expect(groupsToSave(stored, check, 0.2)).toEqual({ microsoft: { seconds_between_checks: 60 } })
     expect(groupsToSave(stored, check, 500)).toEqual({ microsoft: { seconds_between_checks: 3600 } })
   })

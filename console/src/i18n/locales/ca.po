@@ -21448,3 +21448,7 @@ msgstr "Tria Pausar si han d'esperar. Llavors no s'afegeix ningú."
 #: src/components/integrations/ProviderOffQuestion.tsx:54
 msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
 msgstr "Si han d'esperar, posa en pausa {names}. Llavors tothom espera i no s'afegeix ningú."
+
+#: src/components/integrations/MicrosoftPace.tsx:75
+msgid "Microsoft stopped answering at a faster pace on 12 December."
+msgstr "Microsoft va deixar de respondre a un ritme més ràpid el 12 de desembre."

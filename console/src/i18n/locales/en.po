@@ -21448,3 +21448,7 @@ msgstr "Choose Pause if they should wait instead. Then nobody is added."
 #: src/components/integrations/ProviderOffQuestion.tsx:54
 msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
 msgstr "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+
+#: src/components/integrations/MicrosoftPace.tsx:75
+msgid "Microsoft stopped answering at a faster pace on 12 December."
+msgstr "Microsoft stopped answering at a faster pace on 12 December."

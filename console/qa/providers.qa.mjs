@@ -887,16 +887,18 @@ async function main() {
       start: { ms: 'check' }, act: async (page) => { await typePace(page, '100'); await saveButton(page).click() },
       body: { microsoft: { seconds_between_checks: 3600 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
     })
-    await transition(browser, 'Pace emptied: 0, and the group pace per minute applies again', {
+    await transition(browser, 'Pace emptied: the saved number comes back, and the save sends nothing about it', {
       start: { ms: 'check' },
       act: async (page) => {
+        await typePace(page, '2')
+        check('a faster pace than the saved one says what happened on 12 December', (await textOf(page.getByTestId('microsoft-pace-faster'))) === 'Microsoft stopped answering at a faster pace on 12 December.')
+        await shot(page, 'pace-faster', 1440)
         await paceField(page).fill('')
         await paceField(page).blur()
-        check('an empty pace says no time, and the design\'s line of the waiting people is back', (await page.getByTestId('microsoft-pace-takes').count()) === 0 && (await textOf(page.getByTestId('provider-microsoft'))).includes(`${comma(WAITING.microsoft)} people are waiting for their check.`))
-        check('an empty pace says what applies now: up to 3 checks a minute (the group\'s own pace per minute)', (await textOf(page.getByTestId('microsoft-no-pace'))).includes('No own pace: up to 3 checks a minute.'), await textOf(page.getByTestId('microsoft-no-pace')))
+        check('the emptied field shows the saved 3 minutes again, without the line', (await paceField(page).inputValue()) === '3' && (await page.getByTestId('microsoft-pace-faster').count()) === 0, await paceField(page).inputValue())
         await saveButton(page).click()
       },
-      body: { microsoft: { seconds_between_checks: 0 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
+      body: undefined, stored: { ms: 'check', yahoo: 'off' }, paths: []
     })
     await transition(browser, 'Pace typed, then Pause: the pace is not sent and the stored one is kept', {
       start: { ms: 'check' }, act: async (page) => { await typePace(page, '5'); await choose(page, 'Microsoft', 'Pause'); check('the pace is not shown under Pause', (await paceField(page).count()) === 0); await saveButton(page).click() },

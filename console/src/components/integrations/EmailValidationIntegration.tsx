@@ -256,11 +256,12 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     if (choice === 'off' && storedChoices[provider] !== 'off') void read()
   }
 
-  // A pace that was typed is rounded to the half minute when the field is left, and kept inside the bounds.
+  // A pace that was typed is rounded to the half minute when the field is left, and kept inside the bounds. An emptied
+  // field goes back to the saved pace: nobody makes Microsoft faster by deleting a number.
   const settlePace = () =>
     setPaceMinutes((current) =>
       current === null || current === storedPaceMinutes(storedMicrosoft)
-        ? current
+        ? storedPaceMinutes(storedMicrosoft)
         : Math.min(MAX_PACE_MINUTES, Math.max(MIN_PACE_MINUTES, Math.round(current * 2) / 2))
     )
 
@@ -503,6 +504,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         onRetry={() => void read()}
         pace={{
           minutes: paceMinutes,
+          stored: storedPaceMinutes(storedMicrosoft),
           onChange: setPaceMinutes,
           onBlur: settlePace,
           fallbackPerMinute: fallbackPerMinute(storedMicrosoft)

@@ -21448,3 +21448,7 @@ msgstr "代わりに待機させたい場合は、「一時停止」を選んで
 #: src/components/integrations/ProviderOffQuestion.tsx:54
 msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
 msgstr "代わりに待機させたい場合は、{names}を一時停止にしてください。全員が待機し、誰も追加されません。"
+
+#: src/components/integrations/MicrosoftPace.tsx:75
+msgid "Microsoft stopped answering at a faster pace on 12 December."
+msgstr "12月12日、より速いペースでMicrosoftが応答しなくなりました。"
