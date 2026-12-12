@@ -245,7 +245,6 @@ export const downloadEmailValidationReport = (
   api.downloadFile(
     `/api/emailValidation.jobReport?${new URLSearchParams({ workspace_id: workspaceId, job_id: jobId })}`
   )
-}
 
 /**
  * What a connection test found, read the one way every reader of the answer reads it: the
