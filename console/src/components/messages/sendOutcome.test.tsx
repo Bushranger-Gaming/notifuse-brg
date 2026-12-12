@@ -40,6 +40,14 @@ describe('what a technical reason says', () => {
     ['from address a@b.example is not a sender of integration x: refusing to send', 'sender_unknown'],
     ['SES error: MessageRejected: Email address is not verified.', 'sender_unknown'],
     ['failed to send email: RCPT TO rejected for x@example.test with code 550: 5.1.1 User unknown', 'address_refused', '550'],
+    [
+      'API returned non-OK status code 403: {"errors":[{"message":"The from address does not match a verified Sender Identity. Mail from domain \\"example.com\\" is not verified."}]}',
+      'sender_unknown',
+      '403'
+    ],
+    // A number in the address is no code of the provider.
+    ['failed to send email: RCPT TO rejected for room.401@hotel.example with code 550: 5.1.1 user unknown', 'address_refused', '550'],
+    ['failed to send email: RCPT TO rejected for 421@hotel.example with code 550: 5.1.1 user unknown', 'address_refused', '550'],
     ['failed to send email: RCPT TO timed out after 30s', 'no_answer'],
     ['dial tcp 10.0.0.5:587: connect: connection refused', 'no_answer'],
     ['the server never confirmed the message: DATA timed out after 30s', 'unconfirmed'],
@@ -58,6 +66,7 @@ describe('what a technical reason says', () => {
     ['user_unknown', 'no_mailbox'],
     ['552 5.2.2 mailbox full', 'full'],
     ['550 5.7.1 Our system has detected that this message is likely unsolicited mail', 'blocked'],
+    ['hardbounce unione 550 5.1.1 user unknown', 'no_mailbox'],
     ['delivery failed', 'other']
   ])('a bounce: %s', (raw, kind) => {
     expect(readBounce(raw).kind).toBe(kind)

@@ -51,12 +51,15 @@ export type ReasonKind =
 /** What a mail server's answer about a bounced email says. */
 export type BounceKind = 'no_mailbox' | 'full' | 'blocked' | 'other'
 
+/** The text to read, without addresses: a number in one ("room.401@…") is no code of the provider. */
+const readable = (raw: string): string => raw.toLowerCase().replace(/[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g, '[address]')
+
 /** The three-digit code of an answer: after "code" or "HTTP", or standing on its own. */
 const codeOf = (text: string): string | undefined =>
   /\b(?:code:?|http)\s*([1-5]\d\d)\b/.exec(text)?.[1] ?? /(?:^|[\s:(])([45]\d\d)(?=[\s:,)-]|$)/.exec(text)?.[1]
 
 export function readBounce(raw: string): { kind: BounceKind; code?: string } {
-  const text = raw.toLowerCase()
+  const text = readable(raw)
   const code = codeOf(text)
   if (/5\.2\.2|quota|(mailbox|inbox) (is )?full|full mailbox/.test(text)) return { kind: 'full', code }
   if (/5\.1\.[01]\b|user.?unknown|unknown user|no such|does ?n.t exist|does not exist|mailbox (unavailable|not found)|invalid recipient/.test(text)) {
@@ -72,7 +75,7 @@ export function readBounce(raw: string): { kind: BounceKind; code?: string } {
  * a sender, and a quota often comes with a "slow down" code.
  */
 export function readReason(raw: string): { kind: ReasonKind; code?: string } {
-  const text = raw.toLowerCase()
+  const text = readable(raw)
   if (text.startsWith(SKIPPED_PREFIX)) {
     if (text.includes('suppressed (bounced)')) return { kind: 'blocked_bounced' }
     if (text.includes('suppressed (complained)')) return { kind: 'blocked_complained' }
@@ -85,7 +88,7 @@ export function readReason(raw: string): { kind: ReasonKind; code?: string } {
   if (/quota|credits?\b|daily limit|sending limit/.test(text)) return found('quota')
   if (/too many|rate (limit|exceeded)|throttl|\b42[19]\b/.test(text)) return found('slow_down')
   if (
-    /unauthorized_domain|not a sender of|sender not found|integration not found|domain (is )?not (verified|authorized|found)|address is not verified|sender address rejected/.test(
+    /unauthorized_domain|not a sender of|sender not found|integration not found|domain (is )?not (verified|authorized|found)|is not verified|verified sender identity|sender address rejected/.test(
       text
     )
   ) {
