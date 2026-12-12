@@ -418,8 +418,13 @@ func TestEmailValidationLists_AFailedListWriteLeavesNothingAndTheRowApproved(t *
 	b := newEvBed(t, "UTC", defaultEvSettings())
 	b.realContacts()
 	badList := strings.Repeat("x", 40) // longer than a list id can be: the write of the memberships fails
-	res := b.stage(service.VerifiedStageInput{Name: "broken", ListIDs: []string{"list1", badList},
-		Contacts: evContacts("", "delivered-a@example.test", "delivered-b@example.test", "delivered-c@example.test")})
+	// Twelve rows: a batch of ten or more in which every row is refused is the batch's fault (the list
+	// is wrong), so it stays approved; a smaller one ends row by row (D13).
+	broken := []string{"delivered-a@example.test", "delivered-b@example.test", "delivered-c@example.test"}
+	for i := 0; i < 9; i++ {
+		broken = append(broken, fmt.Sprintf("delivered-x%d@example.test", i))
+	}
+	res := b.stage(service.VerifiedStageInput{Name: "broken", ListIDs: []string{"list1", badList}, Contacts: evContacts("", broken...)})
 
 	b.run(6, 10*time.Second, nil)
 	assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM contacts`), "no contact is left without its lists")
@@ -427,7 +432,7 @@ func TestEmailValidationLists_AFailedListWriteLeavesNothingAndTheRowApproved(t *
 	assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM contact_timeline`), "no event of any kind")
 	job := b.job(res.JobID)
 	assert.Equal(t, domain.EmailValidationJobRunning, job.State)
-	assert.Equal(t, 3, job.Approved, "every row waits approved")
+	assert.Equal(t, 12, job.Approved, "every row waits approved")
 	assert.Equal(t, 0, job.Counts().Inserted)
 	assertJobIdentity(t, b, res.JobID)
 	assert.NotContains(t, b.log.text(), "delivered-a@example.test", "no address in a log")
@@ -435,7 +440,7 @@ func TestEmailValidationLists_AFailedListWriteLeavesNothingAndTheRowApproved(t *
 
 	b.exec(`UPDATE email_validation_jobs SET list_ids = ARRAY['list1', 'list2'] WHERE id = $1`, res.JobID)
 	done := b.finish(res.JobID)
-	assert.Equal(t, 3, done.Counts().Inserted)
+	assert.Equal(t, 12, done.Counts().Inserted)
 	assert.Equal(t, 2, b.memberships("delivered-a@example.test"))
 }
 
