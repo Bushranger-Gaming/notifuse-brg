@@ -403,6 +403,11 @@ type EmailValidationStageRequest struct {
 	// ContentHash is the hash of the whole file when it is sent in several requests; absent,
 	// the hash of this request's rows is used.
 	ContentHash string `json:"content_hash,omitempty"`
+	// RowOffset is how many lines of the file come before this part (a file sent in several
+	// requests, in any order): the rows are worked in the file's order, so a part that names
+	// its offset keeps its place. Absent, a part of a running job continues after the lines
+	// the job already holds, and the first part starts at line 1.
+	RowOffset *int `json:"row_offset,omitempty"`
 }
 
 // EmailValidationJobRef names a job in an answer.
@@ -638,8 +643,10 @@ type EmailValidationRepository interface {
 	FindUploadByHash(ctx context.Context, workspaceID, hash string) (*EmailValidationJob, error)
 	// CreateJob writes the job and its first rows in one transaction.
 	CreateJob(ctx context.Context, workspaceID string, job *EmailValidationJob, rows []EmailValidationNewRow) (int, error)
-	// AppendRows adds rows to a running upload; it returns how many were new.
-	AppendRows(ctx context.Context, workspaceID, jobID string, rows []EmailValidationNewRow) (int, error)
+	// AppendRows adds rows to a running upload; it returns how many were new. rowOffset is the
+	// number of lines the part starts after (row_number = rowOffset + the row's own number); a
+	// negative offset continues after the last line the job holds.
+	AppendRows(ctx context.Context, workspaceID, jobID string, rows []EmailValidationNewRow, rowOffset int) (int, error)
 
 	GetJob(ctx context.Context, workspaceID, jobID string) (*EmailValidationJob, error)
 	ListJobs(ctx context.Context, workspaceID, kind string, limit int) ([]*EmailValidationJob, error)

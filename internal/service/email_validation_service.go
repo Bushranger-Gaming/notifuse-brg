@@ -456,6 +456,10 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 		result.ContentHash = contentHash(emails)
 	}
 
+	if in.RowOffset != nil && *in.RowOffset < 0 {
+		return nil, domain.NewValidationError("row_offset cannot be negative")
+	}
+
 	// What an earlier upload already holds, and whether this is a file already uploaded.
 	existing := map[string]struct{}{}
 	if kind == domain.EmailValidationJobUpload && !in.ImportAllAnyway {
@@ -493,7 +497,11 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 	var written int
 	var job *domain.EmailValidationJob
 	if in.JobID != "" {
-		written, err = s.repo.AppendRows(ctx, workspaceID, in.JobID, toStage)
+		offset := -1 // continue after the lines the job holds
+		if in.RowOffset != nil {
+			offset = *in.RowOffset
+		}
+		written, err = s.repo.AppendRows(ctx, workspaceID, in.JobID, toStage, offset)
 		if err == nil {
 			job, err = s.repo.GetJob(ctx, workspaceID, in.JobID)
 		}
@@ -507,6 +515,11 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			name = fmt.Sprintf("%s %s", label, now.In(vc.loc).Format("2006-01-02 15:04"))
 		}
 		job = &domain.EmailValidationJob{Kind: kind, Name: name, ContentHash: result.ContentHash, ListIDs: in.ListIDs, CreatedBy: in.CreatedBy}
+		if in.RowOffset != nil && *in.RowOffset > 0 {
+			for i := range toStage {
+				toStage[i].RowNumber += *in.RowOffset
+			}
+		}
 		written, err = s.repo.CreateJob(ctx, workspaceID, job, toStage)
 		if err == nil {
 			job, err = s.repo.GetJob(ctx, workspaceID, job.ID)

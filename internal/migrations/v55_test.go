@@ -62,23 +62,28 @@ func TestV55Migration_IsIdempotentAndTouchesNothingThatExists(t *testing.T) {
 	statements := v55WorkspaceStatements()
 	joined := strings.Join(statements, "\n")
 	for _, statement := range statements {
-		assert.Regexp(t, `IF NOT EXISTS|ON CONFLICT`, statement, "every statement must be safe to run twice: %s", statement)
+		assert.Regexp(t, `IF NOT EXISTS|IF EXISTS|ON CONFLICT`, statement, "every statement must be safe to run twice: %s", statement)
 	}
 	for _, table := range []string{"email_validation_jobs", "email_validation_rows", "email_validation_state", "email_validation_daily"} {
 		assert.Contains(t, joined, "CREATE TABLE IF NOT EXISTS "+table)
 	}
 	// The polled queries rest on these partial indexes: the claims of each kind of work, the live
 	// feed and the duplicate check.
-	for _, index := range []string{"idx_email_validation_rows_staged", "idx_email_validation_rows_probe", "idx_email_validation_rows_approved", "idx_email_validation_rows_decided", "idx_email_validation_rows_email"} {
+	for _, index := range []string{"idx_email_validation_rows_staged_order", "idx_email_validation_rows_probe_order", "idx_email_validation_rows_approved_order", "idx_email_validation_rows_job_order", "idx_email_validation_rows_decided", "idx_email_validation_rows_email"} {
 		assert.Contains(t, joined, "CREATE INDEX IF NOT EXISTS "+index)
 	}
 	// No table that existed before v55 is touched, and no trigger function is regenerated: an
 	// ALTER may only add a column of the pipeline's OWN tables (v55 never shipped, so its
 	// columns are part of v55 itself, added this way so an earlier state of this branch and a
 	// fresh install end identical).
+	// The one thing v55 drops is its own earlier id-ordered indexes (replaced by file-order ones).
 	assert.NotContains(t, joined, "CREATE TRIGGER")
 	assert.NotContains(t, joined, "CREATE OR REPLACE FUNCTION")
-	assert.NotContains(t, joined, "DROP ")
+	for _, statement := range statements {
+		if strings.Contains(statement, "DROP ") {
+			assert.Regexp(t, `^DROP INDEX IF EXISTS idx_email_validation_rows_(staged|probe|approved)$`, statement, "only an earlier index of the pipeline's own rows may be dropped")
+		}
+	}
 	for _, statement := range statements {
 		if strings.HasPrefix(statement, "ALTER TABLE ") {
 			assert.Regexp(t, `^ALTER TABLE email_validation_(rows|jobs|state) ADD COLUMN IF NOT EXISTS`, statement,

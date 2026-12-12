@@ -564,11 +564,11 @@ func TestEmailValidationRepo_StagingFindsAddressesAlreadyInAnUpload(t *testing.T
 	assert.Nil(t, none)
 
 	// Appending a row the job holds again is a no-op, and the counters follow.
-	added, err := repo.AppendRows(ctx, evWorkspace, hashed.ID, append(evRows("x", 1, true), evRows("y", 2, true)...))
+	added, err := repo.AppendRows(ctx, evWorkspace, hashed.ID, append(evRows("x", 1, true), evRows("y", 2, true)...), -1)
 	require.NoError(t, err)
 	assert.Equal(t, 2, added)
 	assertCountersMatchRows(t, repo, hashed.ID)
-	_, err = repo.AppendRows(ctx, evWorkspace, "00000000-0000-0000-0000-000000000000", evRows("z", 1, true))
+	_, err = repo.AppendRows(ctx, evWorkspace, "00000000-0000-0000-0000-000000000000", evRows("z", 1, true), -1)
 	assert.ErrorIs(t, err, domain.ErrEmailValidationJobNotFound)
 }
 
@@ -623,7 +623,9 @@ func TestEmailValidationRepo_PolledQueriesStayCheapAt50kRows(t *testing.T) {
 		{"rows ahead of a job", `SELECT COALESCE(SUM(n_staged + n_waiting + n_retry), 0) FROM email_validation_jobs WHERE state = 'running' AND created_at < $1 AND id <> $2`, []interface{}{now.Add(time.Hour), running.ID}, []string{"on email_validation_rows"}},
 		{"pace gate", `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until FROM email_validation_state WHERE id = 1`, nil, []string{"on email_validation_rows"}},
 		{"live feed (last 50)", `SELECT ` + emailValidationRowColumns + ` FROM email_validation_rows WHERE job_id = $1 AND checked_at IS NOT NULL ORDER BY checked_at DESC, id DESC LIMIT 50`, []interface{}{running.ID}, []string{"Seq Scan", "Sort Method: external"}},
-		{"next row to probe / decide", `SELECT r.id FROM email_validation_rows r WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.id LIMIT 200 FOR UPDATE OF r SKIP LOCKED`, []interface{}{running.ID}, []string{"Seq Scan"}},
+		{"next rows for the rules stage (file order)", `SELECT r.id FROM email_validation_rows r WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.row_number, r.id LIMIT 200 FOR UPDATE OF r SKIP LOCKED`, []interface{}{running.ID}, []string{"Seq Scan", "Sort Method"}},
+		{"next row to probe (file order)", `SELECT r.id FROM email_validation_rows r WHERE r.job_id = $1 AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $2)) AND r.lane = 'port25' ORDER BY r.row_number, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, []interface{}{running.ID, now}, []string{"Seq Scan", "Sort Method"}},
+		{"next approved rows to insert (file order)", `SELECT r.id FROM email_validation_rows r WHERE r.job_id = $1 AND r.state = 'approved' ORDER BY r.row_number, r.id LIMIT 500 FOR UPDATE OF r SKIP LOCKED`, []interface{}{running.ID}, []string{"Seq Scan", "Sort Method"}},
 		{"duplicate check at staging (5000 addresses)", emailValidationExistingSQL, []interface{}{pq.Array(evEmails("big", 5000))}, []string{"Seq Scan on email_validation_rows", "Bitmap Index Scan on idx_email_validation_rows_job"}},
 	}
 	for _, q := range queries {
@@ -650,4 +652,135 @@ func evEmails(prefix string, n int) []string {
 		out[i] = fmt.Sprintf("%s%d@example.test", prefix, i)
 	}
 	return out
+}
+
+// evPart is one part of a file: n rows whose own numbers start at 1, named by part.
+func evPart(part string, n int) []domain.EmailValidationNewRow { return evRows(part, n, true) }
+
+// Everything is worked in the order of the FILE, whatever order the rows reached the database in:
+// the parts of one upload arrive out of order (the last part first), each naming the lines before
+// it, and the rules stage, the probe pick and the report all follow the file's own line numbers,
+// not the ids the rows happened to get. A part sent without an offset continues after the lines
+// the job holds. A retry that is not due does not hold up the rows behind it; an older job goes
+// before a newer one.
+func TestEmailValidationRepo_RowsAreWorkedInFileOrderWhateverOrderTheyArrivedIn(t *testing.T) {
+	repo, db := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	day := now.Format("2006-01-02")
+
+	// Part 3 (lines 201-300) first, creating the job; then part 1 (lines 1-100); then part 2
+	// (lines 101-200); then a part with no offset (lines 301-310).
+	job := &domain.EmailValidationJob{Kind: domain.EmailValidationJobUpload, Name: "ordered", ListIDs: []string{"newsletter"}}
+	third := evPart("c", 100)
+	for i := range third {
+		third[i].RowNumber += 200
+	}
+	_, err := repo.CreateJob(ctx, evWorkspace, job, third)
+	require.NoError(t, err)
+	_, err = repo.AppendRows(ctx, evWorkspace, job.ID, evPart("a", 100), 0)
+	require.NoError(t, err)
+	_, err = repo.AppendRows(ctx, evWorkspace, job.ID, evPart("b", 100), 100)
+	require.NoError(t, err)
+	_, err = repo.AppendRows(ctx, evWorkspace, job.ID, evPart("d", 10), -1)
+	require.NoError(t, err)
+
+	// The ids run the wrong way round for line 1 (part 1 was staged after part 3).
+	var idOfLine1, idOfLine201 int64
+	require.NoError(t, db.QueryRow(`SELECT id FROM email_validation_rows WHERE job_id = $1 AND row_number = 1`, job.ID).Scan(&idOfLine1))
+	require.NoError(t, db.QueryRow(`SELECT id FROM email_validation_rows WHERE job_id = $1 AND row_number = 201`, job.ID).Scan(&idOfLine201))
+	require.Greater(t, idOfLine1, idOfLine201, "the test only means something when the ids are out of file order")
+	var last int
+	require.NoError(t, db.QueryRow(`SELECT MAX(row_number) FROM email_validation_rows WHERE job_id = $1`, job.ID).Scan(&last))
+	assert.Equal(t, 310, last, "a part with no offset continues after the last line")
+
+	// The rules stage takes the lines in file order, batch after batch; every third line is sent on
+	// to the probe, the rest are decided at once.
+	var seen []int
+	for {
+		n, err := repo.ProcessStaged(ctx, evWorkspace, 70, func(c []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+			out := make([]domain.EmailValidationDecision, len(c))
+			for i, row := range c {
+				seen = append(seen, row.RowNumber)
+				state := domain.EmailValidationRowWaiting
+				if row.RowNumber%3 != 0 {
+					state = domain.EmailValidationRowRejected
+				}
+				out[i] = domain.EmailValidationDecision{RowID: row.ID, State: state, ReasonCode: "role", Stage: "rules", Lane: domain.EmailValidationLanePort25, CheckedAt: now, Day: day}
+			}
+			return out, nil
+		})
+		require.NoError(t, err)
+		if n == 0 {
+			break
+		}
+	}
+	require.Len(t, seen, 310)
+	assert.True(t, evInFileOrder(seen), "the rules stage went through the lines in file order: %v", seen[:20])
+
+	// The probe takes the waiting rows in file order too; line 3 comes back as a retry that is not
+	// due yet and the rows behind it are not held up, and when it is due it takes its own turn.
+	var probed []int
+	probe := func(at time.Time) (bool, error) {
+		return repo.ProcessNextProbe(ctx, evWorkspace, at, domain.EmailValidationLanePort25, nil, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+			probed = append(probed, c.RowNumber)
+			if c.RowNumber == 3 && c.Attempts == 0 {
+				later := at.Add(30 * time.Minute)
+				return domain.EmailValidationDecision{State: domain.EmailValidationRowRetry, Attempts: 1, RetryAt: &later, CheckedAt: at}, nil
+			}
+			return domain.EmailValidationDecision{State: domain.EmailValidationRowPassed, Result: domain.EmailValidationResultSafe, Stage: "probe", Attempts: c.Attempts + 1, CheckedAt: at, Day: day}, nil
+		})
+	}
+	for i := 0; i < 10; i++ {
+		had, err := probe(now)
+		require.NoError(t, err)
+		require.True(t, had)
+	}
+	assert.Equal(t, []int{3, 6, 9, 12, 15, 18, 21, 24, 27, 30}, probed, "line 3 went to its retry, the rest went on in file order")
+	due := now.Add(31 * time.Minute)
+	had, err := probe(due)
+	require.NoError(t, err)
+	require.True(t, had)
+	assert.Equal(t, 3, probed[len(probed)-1], "the retry takes its own turn when it is due, before the later lines")
+
+	// The report reads in file order.
+	var reported []int
+	require.NoError(t, repo.StreamRows(ctx, evWorkspace, job.ID, func(v domain.EmailValidationRowView) error {
+		reported = append(reported, v.Row)
+		return nil
+	}))
+	assert.True(t, evInFileOrder(reported), "the report is in file order")
+	assertCountersMatchRows(t, repo, job.ID)
+
+	// Two open uploads: the older one is served first, whatever its lines.
+	older := evCreate(t, repo, domain.EmailValidationJobUpload, "older", evRows("o", 3, true))
+	time.Sleep(10 * time.Millisecond)
+	newer := evCreate(t, repo, domain.EmailValidationJobUpload, "newer", evRows("n", 3, true))
+	_, err = db.Exec(`UPDATE email_validation_jobs SET state = 'paused' WHERE id = $1`, job.ID)
+	require.NoError(t, err)
+	var jobsInOrder []string
+	for {
+		n, err := repo.ProcessStaged(ctx, evWorkspace, 2, func(c []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+			out := make([]domain.EmailValidationDecision, len(c))
+			for i, row := range c {
+				jobsInOrder = append(jobsInOrder, row.JobID)
+				out[i] = domain.EmailValidationDecision{RowID: row.ID, State: domain.EmailValidationRowRejected, ReasonCode: "role", Stage: "rules", CheckedAt: now, Day: day}
+			}
+			return out, nil
+		})
+		require.NoError(t, err)
+		if n == 0 {
+			break
+		}
+	}
+	assert.Equal(t, []string{older.ID, older.ID, older.ID, newer.ID, newer.ID, newer.ID}, jobsInOrder)
+}
+
+func evInFileOrder(numbers []int) bool {
+	for i := 1; i < len(numbers); i++ {
+		if numbers[i] < numbers[i-1] {
+			return false
+		}
+	}
+	return true
 }

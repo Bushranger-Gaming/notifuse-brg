@@ -68,13 +68,20 @@ func EmailValidationTableDefinitions() []string {
 	checked_at TIMESTAMPTZ,
 	UNIQUE (job_id, email)
 )`,
-		// The worker's claims, one small index per kind of work, each in job order: rows for the rules
-		// stage, rows waiting for a probe (or its retry), rows approved and waiting to be inserted.
-		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_staged ON email_validation_rows (job_id, id) WHERE state = 'staged'`,
-		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_probe ON email_validation_rows (job_id, id) WHERE state IN ('waiting', 'retry')`,
-		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_approved ON email_validation_rows (job_id, id) WHERE state = 'approved'`,
-		// A job's rows in order (the rows page and the report).
+		// The worker's claims, one small index per kind of work, each in FILE order (row_number, the
+		// line of the uploaded file; id breaks a tie): rows for the rules stage, rows waiting for a
+		// probe (or its retry), rows approved and waiting to be inserted. The earlier id-ordered
+		// versions of these indexes never shipped, but a database that ran an earlier state of this
+		// branch drops them here.
+		`DROP INDEX IF EXISTS idx_email_validation_rows_staged`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_probe`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_approved`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_staged_order ON email_validation_rows (job_id, row_number, id) WHERE state = 'staged'`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_probe_order ON email_validation_rows (job_id, row_number, id) WHERE state IN ('waiting', 'retry')`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_approved_order ON email_validation_rows (job_id, row_number, id) WHERE state = 'approved'`,
+		// A job's rows in file order (the rows page and the report).
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job ON email_validation_rows (job_id, id)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job_order ON email_validation_rows (job_id, row_number, id)`,
 		// The live feed: the latest decisions of a job.
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_decided ON email_validation_rows (job_id, checked_at DESC) WHERE checked_at IS NOT NULL`,
 		// The duplicate check at staging: is this address already in a job.

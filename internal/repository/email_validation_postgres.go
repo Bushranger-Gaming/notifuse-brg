@@ -253,7 +253,7 @@ func (r *emailValidationRepository) CreateJob(ctx context.Context, workspaceID s
 	return counts.staged + counts.rejected, nil
 }
 
-func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID, jobID string, rows []domain.EmailValidationNewRow) (int, error) {
+func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID, jobID string, rows []domain.EmailValidationNewRow, rowOffset int) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -275,7 +275,20 @@ func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID,
 	if kind != domain.EmailValidationJobUpload || (state != domain.EmailValidationJobRunning && state != domain.EmailValidationJobPaused) {
 		return 0, domain.ErrEmailValidationJobState
 	}
-	counts, err := insertEmailValidationRows(ctx, tx, jobID, rows)
+	// A part sent without a row offset continues after the last line the job holds (the job row
+	// is locked, so two parts cannot take the same numbers); a part that names its offset keeps
+	// its place in the file, whatever order the parts arrive in.
+	if rowOffset < 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(row_number), 0) FROM email_validation_rows WHERE job_id = $1`, jobID).Scan(&rowOffset); err != nil {
+			return 0, fmt.Errorf("failed to read the job's last line: %w", err)
+		}
+	}
+	shifted := make([]domain.EmailValidationNewRow, len(rows))
+	copy(shifted, rows)
+	for i := range shifted {
+		shifted[i].RowNumber += rowOffset
+	}
+	counts, err := insertEmailValidationRows(ctx, tx, jobID, shifted)
 	if err != nil {
 		return 0, err
 	}
@@ -459,7 +472,7 @@ func (r *emailValidationRepository) StreamRows(ctx context.Context, workspaceID,
 	if err != nil {
 		return err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT `+emailValidationRowColumns+` FROM email_validation_rows WHERE job_id = $1 ORDER BY id`, jobID)
+	rows, err := db.QueryContext(ctx, `SELECT `+emailValidationRowColumns+` FROM email_validation_rows WHERE job_id = $1 ORDER BY row_number, id`, jobID)
 	if err != nil {
 		return fmt.Errorf("failed to read the rows: %w", err)
 	}
@@ -866,7 +879,7 @@ func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspace
 		}
 		rows, err := tx.QueryContext(ctx, `
 			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit-len(claimed))
+			WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.row_number, r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit-len(claimed))
 		if err != nil {
 			return 0, fmt.Errorf("failed to claim staged rows: %w", err)
 		}
@@ -920,7 +933,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	for _, jobID := range jobIDs {
 		rows, err := tx.QueryContext(ctx, `
 			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE r.job_id = $1 AND r.state = 'approved' ORDER BY r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit)
+			WHERE r.job_id = $1 AND r.state = 'approved' ORDER BY r.row_number, r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit)
 		if err != nil {
 			return 0, fmt.Errorf("failed to claim approved rows: %w", err)
 		}
@@ -1028,7 +1041,7 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 		row := tx.QueryRowContext(ctx, `
 			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
 			WHERE r.job_id = $1 AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $2)) AND r.lane = $3`+groupClause+`
-			ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, jobID, now, lane)
+			ORDER BY r.row_number, r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, jobID, now, lane)
 		c, err := scanClaimed(row)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue

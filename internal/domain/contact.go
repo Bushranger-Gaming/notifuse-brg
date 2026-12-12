@@ -764,6 +764,8 @@ type BatchImportContactsRequest struct {
 	ImportAllAnyway bool   `json:"import_all_anyway,omitempty"`
 	DryRun          bool   `json:"dry_run,omitempty"`
 	ContentHash     string `json:"content_hash,omitempty"`
+	// RowOffset is how many lines of the file come before this part (see EmailValidationStageRequest).
+	RowOffset *int `json:"row_offset,omitempty"`
 }
 
 func (r *BatchImportContactsRequest) Validate() (contacts []*Contact, workspaceID string, err error) {
@@ -838,6 +840,7 @@ type VerifiedImportOptions struct {
 	ImportAllAnyway bool
 	DryRun          bool
 	ContentHash     string
+	RowOffset       *int
 }
 
 type BatchImportContactsResponse struct {

@@ -66,18 +66,18 @@ func (mr *MockEmailValidationRepositoryMockRecorder) AcquireProbeSlot(arg0, arg1
 }
 
 // AppendRows mocks base method.
-func (m *MockEmailValidationRepository) AppendRows(arg0 context.Context, arg1, arg2 string, arg3 []domain.EmailValidationNewRow) (int, error) {
+func (m *MockEmailValidationRepository) AppendRows(arg0 context.Context, arg1, arg2 string, arg3 []domain.EmailValidationNewRow, arg4 int) (int, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AppendRows", arg0, arg1, arg2, arg3)
+	ret := m.ctrl.Call(m, "AppendRows", arg0, arg1, arg2, arg3, arg4)
 	ret0, _ := ret[0].(int)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // AppendRows indicates an expected call of AppendRows.
-func (mr *MockEmailValidationRepositoryMockRecorder) AppendRows(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
+func (mr *MockEmailValidationRepositoryMockRecorder) AppendRows(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AppendRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).AppendRows), arg0, arg1, arg2, arg3)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AppendRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).AppendRows), arg0, arg1, arg2, arg3, arg4)
 }
 
 // CancelJob mocks base method.

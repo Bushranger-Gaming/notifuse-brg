@@ -21,6 +21,7 @@ type VerifiedStageInput struct {
 	DryRun          bool
 	JobID           string
 	ContentHash     string
+	RowOffset       *int
 	CreatedBy       string
 }
 
@@ -65,7 +66,7 @@ func (s *ContactService) StageVerifiedImport(ctx context.Context, workspaceID st
 	}
 	result, err := s.verifiedStager.StageAuthorized(ctx, workspaceID, VerifiedStageInput{
 		Kind: domain.EmailValidationJobUpload, Name: opts.Name, ListIDs: listIDs, Contacts: contacts,
-		ImportAllAnyway: opts.ImportAllAnyway, DryRun: opts.DryRun, JobID: opts.JobID, ContentHash: opts.ContentHash, CreatedBy: createdBy,
+		ImportAllAnyway: opts.ImportAllAnyway, DryRun: opts.DryRun, JobID: opts.JobID, ContentHash: opts.ContentHash, RowOffset: opts.RowOffset, CreatedBy: createdBy,
 	})
 	if err != nil {
 		return nil, err
