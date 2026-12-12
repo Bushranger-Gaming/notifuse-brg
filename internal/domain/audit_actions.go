@@ -153,6 +153,10 @@ var AuditedActions = map[string]AuditActionSpec{
 	// verdicts and vendor info are written through this route by API keys only.
 	"senderDomains.update": {Category: AuditCategoryIntegrations, TargetType: AuditTargetSenderDomain, TargetKey: "domain"},
 
+	// the night pause of one level: a flow, a broadcast or a sender domain. The route's
+	// kind and id say which, and the answer's source says whose setting held.
+	"nightPause.set": {Category: AuditCategoryWorkspaces, TargetType: AuditTargetWorkspace, TargetKey: "id"},
+
 	// outbound webhook subscriptions
 	"webhookSubscriptions.create":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, ResponseKey: "subscription.id"},
 	"webhookSubscriptions.update":           {Category: AuditCategoryWebhooks, TargetType: AuditTargetWebhook, TargetKey: "id"},
@@ -350,6 +354,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"segments.get":                     {},
 	"segments.list":                    {},
 	"senderDomains.list":               {},
+	"nightPause.list":                  {},
 	"ses.listConfigurationSets":        {},
 	"ses.listTenants":                  {},
 	"ses.verifyTenant":                 {},

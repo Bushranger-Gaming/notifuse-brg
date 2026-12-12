@@ -125,6 +125,16 @@ Broadcast:
         tracking consent (stored as absent). `no_tracking` sends every email without the
         open pixel and the click-tracking redirect, keeping the UTM parameters; it cannot be
         combined with an A/B test whose winner is sent automatically.
+    night_pause:
+      allOf:
+        - $ref: './night-pause.yaml#/NightPauseSetting'
+      description: >-
+        This broadcast's own night pause setting, `follow` when it has none and follows the
+        sender's and the workspace's levels. Answered by broadcasts.get and broadcasts.list;
+        never stored on the broadcast itself.
+    night_pause_in_force:
+      type: object
+      description: "The pause that holds this broadcast's emails, from its own setting or the workspace's: mode, from, to, source (`campaign` or `workspace`), `paused_now` and `resumes_at` (set only while it holds). The sender's level is not answered here: a broadcast sends from whatever domain each variation's sender is on."
 
 BroadcastTestSettings:
   type: object
@@ -409,13 +419,23 @@ CreateBroadcastRequest:
       type: string
       enum: [inherit, no_tracking]
       description: See `Broadcast.tracking_mode`.
+    night_pause:
+      allOf:
+        - $ref: './night-pause.yaml#/NightPauseSetting'
+      description: >-
+        The broadcast's own night pause, written in the same transaction as the broadcast
+        itself. A new broadcast has no id for `nightPause.set` yet, so this is how its
+        setting is born. Left out or `follow` writes no setting, so the broadcast follows
+        the sender's and the workspace's levels; `hours` writes the window (`from` may be
+        later than `to`: the pause then runs over midnight; `from` equal to `to` is
+        refused); `never` writes never. A bad night_pause writes no broadcast.
 
 UpdateBroadcastRequest:
   type: object
   description: >-
     Partial update of a broadcast. workspace_id, id and name are always applied; audience
     is merged one key at a time, and schedule, test_settings, utm_parameters, metadata,
-    data_feed and tracking_mode keep their stored value when the key is left out of the body. Send the key to
+    data_feed, tracking_mode and night_pause keep their stored value when the key is left out of the body. Send the key to
     change it — including an explicitly empty object to clear it.
   required:
     - workspace_id
@@ -489,6 +509,16 @@ UpdateBroadcastRequest:
       description: >-
         Omit to keep the stored mode. Can be changed only while the broadcast is a draft
         or scheduled. See `Broadcast.tracking_mode`.
+    night_pause:
+      allOf:
+        - $ref: './night-pause.yaml#/NightPauseSetting'
+      description: >-
+        The broadcast's own night pause, written in the same transaction as the rest of the
+        update. Omit to keep the stored setting; `follow` removes it, so the broadcast
+        follows the sender's and the workspace's levels; `hours` writes the window (`from`
+        may be later than `to`: the pause then runs over midnight; `from` equal to `to` is
+        refused); `never` writes never. A failed broadcast write leaves no night_pause row,
+        and a bad night_pause writes no broadcast.
 
 ScheduleBroadcastRequest:
   type: object

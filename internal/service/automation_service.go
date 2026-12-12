@@ -29,6 +29,9 @@ type AutomationService struct {
 	// enrolRepo and enrolRuns answer automations.enrolMissed; nil until SetEnrolMissed.
 	enrolRepo domain.EnrolMissedRepository
 	enrolRuns domain.EnrolMissedRunRepository
+	// nightPauseRepo answers the flow's own night pause beside the flow (automations.get
+	// and automations.list); nil until SetNightPauseRepo, and then the fields are absent.
+	nightPauseRepo domain.NightPauseRepository
 }
 
 // NewAutomationService creates a new AutomationService
@@ -115,6 +118,9 @@ func (s *AutomationService) Get(ctx context.Context, workspaceID, automationID s
 	if err != nil {
 		return nil, fmt.Errorf("failed to get automation: %w", err)
 	}
+	if err := s.describeNightPause(ctx, workspaceID, automation); err != nil {
+		return nil, err
+	}
 
 	return automation, nil
 }
@@ -138,8 +144,74 @@ func (s *AutomationService) List(ctx context.Context, workspaceID string, filter
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list automations: %w", err)
 	}
+	// The pause of every flow of the page from the one read of the settings.
+	if len(automations) > 0 {
+		rows, rules, err := s.nightPauseRows(ctx, workspaceID)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, automation := range automations {
+			s.applyNightPause(automation, rows, rules)
+		}
+	}
 
 	return automations, count, nil
+}
+
+// SetNightPauseRepo injects the repository the flow answers read their night pause through.
+// Optional; when unset the fields are simply absent from the answers.
+func (s *AutomationService) SetNightPauseRepo(repo domain.NightPauseRepository) {
+	s.nightPauseRepo = repo
+}
+
+// nightPauseRows reads the workspace's own settings and its sending rules' night pause, or
+// nothing when the repo is not wired.
+func (s *AutomationService) nightPauseRows(ctx context.Context, workspaceID string) (map[domain.NightPauseKey]domain.NightPauseRow, domain.NightPauseRule, error) {
+	if s.nightPauseRepo == nil {
+		return nil, domain.NightPauseRule{}, nil
+	}
+	rows, err := s.nightPauseRepo.List(ctx, workspaceID)
+	if err != nil {
+		return nil, domain.NightPauseRule{}, fmt.Errorf("failed to read the night pause settings: %w", err)
+	}
+	workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+	if err != nil {
+		return nil, domain.NightPauseRule{}, err
+	}
+	own := make(map[domain.NightPauseKey]domain.NightPauseRow, len(rows))
+	for _, row := range rows {
+		own[row.Key()] = row
+	}
+	return own, workspace.Settings.EffectiveSendingRules().NightPause, nil
+}
+
+// applyNightPause writes the pause fields of one flow's answer: its own setting ("follow"
+// when it has none), and what is in force for it now (its own setting, else the
+// workspace's — the sender's level is not read here, see the fields' own words).
+func (s *AutomationService) applyNightPause(automation *domain.Automation, rows map[domain.NightPauseKey]domain.NightPauseRow, rule domain.NightPauseRule) {
+	if rows == nil {
+		return
+	}
+	setting := domain.NightPauseSetting{Mode: domain.NightPauseModeFollow}
+	if row, ok := rows[domain.NightPauseKey{Kind: domain.NightPauseKindAutomation, Ref: automation.ID}]; ok {
+		setting = row.SettingOf()
+	}
+	automation.NightPause = &setting
+	state := domain.NightPauseInForce(time.Now(), rule, rows, domain.NightPauseKindAutomation, automation.ID, "")
+	automation.NightPauseInForce = &state
+}
+
+// describeNightPause is applyNightPause for one flow, reading what it needs.
+func (s *AutomationService) describeNightPause(ctx context.Context, workspaceID string, automation *domain.Automation) error {
+	if automation == nil {
+		return nil
+	}
+	rows, rule, err := s.nightPauseRows(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	s.applyNightPause(automation, rows, rule)
+	return nil
 }
 
 // ListCategories answers the distinct categories of the workspace's non-deleted

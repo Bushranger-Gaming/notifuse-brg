@@ -52,19 +52,19 @@ func (mr *MockEmailQueueRepositoryMockRecorder) AdvanceSenderPoolPosition(arg0, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdvanceSenderPoolPosition", reflect.TypeOf((*MockEmailQueueRepository)(nil).AdvanceSenderPoolPosition), arg0, arg1, arg2, arg3)
 }
 
-// CountBySourceAndStatus mocks base method.
-func (m *MockEmailQueueRepository) CountBySourceAndStatus(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string, arg4 domain.EmailQueueStatus) (int64, error) {
+// CampaignsWithQueuedRows mocks base method.
+func (m *MockEmailQueueRepository) CampaignsWithQueuedRows(arg0 context.Context, arg1 string, arg2 []domain.CampaignRef) (map[domain.CampaignRef]bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CountBySourceAndStatus", arg0, arg1, arg2, arg3, arg4)
-	ret0, _ := ret[0].(int64)
+	ret := m.ctrl.Call(m, "CampaignsWithQueuedRows", arg0, arg1, arg2)
+	ret0, _ := ret[0].(map[domain.CampaignRef]bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CountBySourceAndStatus indicates an expected call of CountBySourceAndStatus.
-func (mr *MockEmailQueueRepositoryMockRecorder) CountBySourceAndStatus(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+// CampaignsWithQueuedRows indicates an expected call of CampaignsWithQueuedRows.
+func (mr *MockEmailQueueRepositoryMockRecorder) CampaignsWithQueuedRows(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountBySourceAndStatus", reflect.TypeOf((*MockEmailQueueRepository)(nil).CountBySourceAndStatus), arg0, arg1, arg2, arg3, arg4)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CampaignsWithQueuedRows", reflect.TypeOf((*MockEmailQueueRepository)(nil).CampaignsWithQueuedRows), arg0, arg1, arg2)
 }
 
 // CancelExcluded mocks base method.
@@ -80,6 +80,21 @@ func (m *MockEmailQueueRepository) CancelExcluded(arg0 context.Context, arg1 str
 func (mr *MockEmailQueueRepositoryMockRecorder) CancelExcluded(arg0, arg1, arg2 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CancelExcluded", reflect.TypeOf((*MockEmailQueueRepository)(nil).CancelExcluded), arg0, arg1, arg2)
+}
+
+// CountBySourceAndStatus mocks base method.
+func (m *MockEmailQueueRepository) CountBySourceAndStatus(arg0 context.Context, arg1 string, arg2 domain.EmailQueueSourceType, arg3 string, arg4 domain.EmailQueueStatus) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountBySourceAndStatus", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountBySourceAndStatus indicates an expected call of CountBySourceAndStatus.
+func (mr *MockEmailQueueRepositoryMockRecorder) CountBySourceAndStatus(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountBySourceAndStatus", reflect.TypeOf((*MockEmailQueueRepository)(nil).CountBySourceAndStatus), arg0, arg1, arg2, arg3, arg4)
 }
 
 // CountExcludedForIntegration mocks base method.
@@ -286,6 +301,21 @@ func (m *MockEmailQueueRepository) FetchPendingForIntegrationExcludingSenderDoma
 func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationExcludingSenderDomains(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegrationExcludingSenderDomains", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegrationExcludingSenderDomains), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
+// FetchPendingForIntegrationWithNightPause mocks base method.
+func (m *MockEmailQueueRepository) FetchPendingForIntegrationWithNightPause(arg0 context.Context, arg1, arg2 string, arg3 int, arg4 []domain.DestinationGroup, arg5 []string, arg6 *domain.NightPauseFetchFilter) ([]*domain.EmailQueueEntry, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FetchPendingForIntegrationWithNightPause", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+	ret0, _ := ret[0].([]*domain.EmailQueueEntry)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FetchPendingForIntegrationWithNightPause indicates an expected call of FetchPendingForIntegrationWithNightPause.
+func (mr *MockEmailQueueRepositoryMockRecorder) FetchPendingForIntegrationWithNightPause(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchPendingForIntegrationWithNightPause", reflect.TypeOf((*MockEmailQueueRepository)(nil).FetchPendingForIntegrationWithNightPause), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 }
 
 // FetchPendingOrphans mocks base method.

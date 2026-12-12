@@ -56,6 +56,11 @@ type SendingRules struct {
 	// CancelOnRelease cancels the queued emails of the contacts its checks block, inside
 	// the transaction of every release of held mail, before any of the held mail goes.
 	CancelOnRelease CancelOnReleaseRule `json:"cancel_on_release"`
+	// NightPause is the pause that holds the workspace's marketing mail at night: the
+	// mode ("hours" or "never"), the hours and the time zone they are read in. A sender
+	// domain, a flow or a broadcast can carry a setting of its own that wins over it
+	// (night_pauses); this rule is the level every one of them falls back to.
+	NightPause NightPauseRule `json:"night_pause"`
 
 	// omittedKeys are the rules an update's body did not name (UpdateSendingRulesRequest), so the
 	// save can keep the stored ones. Nil for rules assembled in Go: they are applied whole.
@@ -264,6 +269,7 @@ func DefaultSendingRules() SendingRules {
 		},
 		SendingDayResetUTC: SendingDayResetDefaultUTC,
 		BounceStopScope:    BounceStopScopeAll,
+		NightPause:         DefaultNightPauseRule(),
 		// Never nil: the API answers a list.
 		BounceStopSkipPlatforms: []string{},
 		CancelOnRelease:         DefaultCancelOnReleaseRule(),
@@ -384,6 +390,9 @@ func (r *SendingRules) Validate() error {
 	}
 	if r.BounceStopScope != BounceStopScopeListed && r.BounceStopScope != BounceStopScopeAll {
 		return fmt.Errorf("bounce_stop_scope must be %q or %q", BounceStopScopeListed, BounceStopScopeAll)
+	}
+	if err := r.NightPause.Validate(); err != nil {
+		return fmt.Errorf("night_pause: %w", err)
 	}
 	seen := make(map[string]bool, len(r.BounceStopSkipPlatforms))
 	for _, platform := range r.BounceStopSkipPlatforms {
