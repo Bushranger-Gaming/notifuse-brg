@@ -1,6 +1,19 @@
 import { useId } from 'react'
+import { Button } from 'antd'
 import { useLingui } from '@lingui/react/macro'
+import { formatCount } from '../../lib/format'
 import type { ExistingContactsMode } from '../../services/api/emailValidation'
+import { Notice } from './Notice'
+
+/** People of the file who are already in the CRM and are skipped, while lists are chosen, from the dry run. */
+export interface SkippedPeople {
+  /** How many are already in the CRM. */
+  count: number
+  /** The people who could be imported: the file's usable, different addresses. */
+  total: number
+  /** The chosen list's name; not used for several lists. */
+  listName: string
+}
 
 interface ExistingContactsChoiceProps {
   value: ExistingContactsMode
@@ -9,10 +22,12 @@ interface ExistingContactsChoiceProps {
   several?: boolean
   /** No list is chosen: the people are added to the CRM only, and the texts leave the list out. */
   noList?: boolean
+  /** Set for a cold import that skips people already in the CRM while a list is chosen: they would not get into it. */
+  skipped?: SkippedPeople | null
 }
 
 /** What a cold import does with people who are already in the CRM: leave them alone (the default) or update them. */
-export function ExistingContactsChoice({ value, onChange, several = false, noList = false }: ExistingContactsChoiceProps) {
+export function ExistingContactsChoice({ value, onChange, several = false, noList = false, skipped = null }: ExistingContactsChoiceProps) {
   const { t } = useLingui()
   const name = useId()
   const option = (mode: ExistingContactsMode, title: string, text: string) => (
@@ -55,6 +70,50 @@ export function ExistingContactsChoice({ value, onChange, several = false, noLis
               : t`They go through the same steps as new people, are updated from the file and added to the list.`
         )}
       </div>
+      {skipped ? <SkippedNotice skipped={skipped} several={several} onUpdate={() => onChange('update')} /> : null}
     </section>
+  )
+}
+
+/**
+ * Where the choice is made: people of the file are already in the CRM and are skipped, so they will not get into the
+ * chosen list. A yellow notice when they are at least half of the people who could be imported, a quiet line otherwise.
+ */
+function SkippedNotice({ skipped, several, onUpdate }: { skipped: SkippedPeople; several: boolean; onUpdate: () => void }) {
+  const { t } = useLingui()
+  const count = formatCount(skipped.count)
+  const total = formatCount(skipped.total)
+  const listName = skipped.listName
+  const one = skipped.count === 1
+  const title = one ? t`${count} of ${total} people is already in the CRM.` : t`${count} of ${total} people are already in the CRM.`
+  let body: string
+  if (several) {
+    body = one
+      ? t`That person is skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists.`
+      : t`They are skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists.`
+  } else {
+    body = one
+      ? t`That person is skipped and won't get into ${listName}. Choose Update them to check them and add them to the list.`
+      : t`They are skipped and won't get into ${listName}. Choose Update them to check them and add them to the list.`
+  }
+  const update = (
+    <Button size="small" onClick={onUpdate} data-testid="existing-skipped-update">
+      {t`Update them`}
+    </Button>
+  )
+  if (skipped.count * 2 >= skipped.total) {
+    return (
+      <Notice tone="warn" title={title} actions={update} data-testid="existing-skipped">
+        {body}
+      </Notice>
+    )
+  }
+  return (
+    <p className="!m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-[18px] text-[#5f6775]" data-testid="existing-skipped-quiet">
+      <span>
+        {title} {body}
+      </span>
+      {update}
+    </p>
   )
 }

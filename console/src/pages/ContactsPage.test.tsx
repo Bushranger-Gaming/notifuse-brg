@@ -1,12 +1,15 @@
 import '../__tests__/resizeObserverMock'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactNode } from 'react'
 import { App, ConfigProvider } from 'antd'
 import { I18nProvider } from '@lingui/react'
 import { i18n } from '@lingui/core'
 import { createFullPermissions } from '../services/api/permissions'
+
+const navigate = vi.hoisted(() => vi.fn())
 
 const state = vi.hoisted(() => {
   const makeContact = (email: string) => ({
@@ -39,7 +42,7 @@ vi.mock('@tanstack/react-router', async () => {
   const actual = await vi.importActual('@tanstack/react-router')
   return {
     ...actual,
-    useNavigate: () => vi.fn(),
+    useNavigate: () => navigate,
     useParams: () => ({ workspaceId: 'test-workspace' }),
     useSearch: () => ({})
   }
@@ -65,10 +68,6 @@ vi.mock('../contexts/AuthContext', () => ({
     permissions: createFullPermissions(),
     loading: false
   })
-}))
-
-vi.mock('../components/contacts/ContactsCsvUploadProvider', () => ({
-  useContactsCsvUpload: () => ({ openDrawer: vi.fn() })
 }))
 
 // Drawers/modals that are not part of the tested flow — keep the table,
@@ -145,6 +144,26 @@ async function deleteViaRowMenu(email: string) {
   const dialog = await screen.findByRole('dialog')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 }
+
+describe('ContactsPage import', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.contacts = [state.makeContact('alice@example.com')]
+  })
+
+  it('leads the Import entry of the CSV menu to the start page of an import, not to the old drawer', async () => {
+    render(<ContactsPage />, { wrapper: createWrapper() })
+    await screen.findByText('alice@example.com')
+
+    await userEvent.setup().hover(screen.getByRole('button', { name: 'CSV' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Import/ }))
+
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/console/workspace/$workspaceId/contacts/import/new',
+      params: { workspaceId: 'test-workspace' }
+    })
+  })
+})
 
 describe('ContactsPage row delete and bulk selection', () => {
   beforeEach(() => {
