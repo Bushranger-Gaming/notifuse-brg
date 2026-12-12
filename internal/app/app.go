@@ -71,6 +71,9 @@ type AppInterface interface {
 	GetTransactionalNotificationService() domain.TransactionalNotificationService
 	GetEmailQueueWorker() *queue.EmailQueueWorker
 	GetEmailValidationService() *service.EmailValidationService
+	// NewEmailValidationWorker builds another worker over the same database and services: the
+	// integration tests run two to prove the gate lets one probe through at a time.
+	NewEmailValidationWorker() *service.EmailValidationWorker
 	GetEmailService() domain.EmailServiceInterface
 	GetAutomationScheduler() *service.AutomationScheduler
 	GetTaskScheduler() *service.TaskScheduler
@@ -138,6 +141,8 @@ type App struct {
 	webhookSubscriptionRepo       domain.WebhookSubscriptionRepository
 	webhookDeliveryRepo           domain.WebhookDeliveryRepository
 	automationRepo                domain.AutomationRepository
+	enrolMissedRepo               domain.EnrolMissedRepository
+	enrolMissedRunRepo            domain.EnrolMissedRunRepository
 	emailQueueRepo                domain.EmailQueueRepository
 	webAnalyticsRepo              domain.WebAnalyticsRepository
 	annotationRepo                domain.AnnotationRepository
@@ -210,6 +215,9 @@ type App struct {
 	senderDomainService *service.SenderDomainService
 	// emailValidationService is the email validation API and its mailbox probe client
 	emailValidationService *service.EmailValidationService
+	// emailValidationRepo and emailValidationWorker run the verified (cold) uploads and "check a list"
+	emailValidationRepo   domain.EmailValidationRepository
+	emailValidationWorker *service.EmailValidationWorker
 
 	// Cache
 	blogCache         cache.Cache // Dedicated cache for blog rendering
@@ -635,6 +643,8 @@ func (a *App) InitRepositories() error {
 	queryBuilder := service.NewQueryBuilder()
 	triggerGenerator := service.NewAutomationTriggerGenerator(queryBuilder)
 	a.automationRepo = repository.NewAutomationRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRepo = repository.NewEnrolMissedRepository(a.workspaceRepo, triggerGenerator)
+	a.enrolMissedRunRepo = repository.NewEnrolMissedRunRepository(a.taskRepo)
 
 	// Initialize email queue repository
 	a.emailQueueRepo = repository.NewEmailQueueRepository(a.workspaceRepo)
@@ -920,7 +930,12 @@ func (a *App) InitServices() error {
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
 	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
-	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.logger)
+	a.emailValidationRepo = repository.NewEmailValidationRepository(a.workspaceRepo)
+	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.emailValidationRepo, a.listRepo, a.logger)
+	// The verified (cold) mode of contacts.import stages through it; its worker checks the rows
+	// (the rules, then the mailbox probe) and inserts the ones that pass through the contact service.
+	a.contactService.SetVerifiedStager(a.emailValidationService)
+	a.emailValidationWorker = service.NewEmailValidationWorker(a.emailValidationService, a.addressCheckService, a.contactService, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
 	// Initialize email service
@@ -1172,6 +1187,9 @@ func (a *App) InitServices() error {
 		a.blogService,
 		a.licenseService,
 	)
+	// The integration switch answers how many of an integration's emails are waiting
+	// in the queue.
+	a.workspaceService.SetEmailQueueCounter(a.emailQueueRepo)
 
 	// Initialize and register segment build processor
 	segmentBuildProcessor := service.NewSegmentBuildProcessor(
@@ -1227,6 +1245,15 @@ func (a *App) InitServices() error {
 		a.logger,
 	))
 
+	// Enrolment of the members who joined a flow's list while it was paused
+	// (automations.enrolMissed).
+	a.taskService.RegisterProcessor(service.NewEnrolMissedProcessor(
+		a.enrolMissedRepo,
+		a.automationRepo,
+		a.taskRepo,
+		a.logger,
+	))
+
 	// Initialize webhook subscription service (before demo service so it can create subscriptions)
 	a.webhookSubscriptionService = service.NewWebhookSubscriptionService(
 		a.webhookSubscriptionRepo,
@@ -1250,6 +1277,7 @@ func (a *App) InitServices() error {
 	// automation executor sends through (see below).
 	a.novuBridge = newNovuBridge(a.config, service.NovuBridgeTimeout)
 	a.automationService.SetNovuBridge(a.novuBridge)
+	a.automationService.SetEnrolMissed(a.enrolMissedRepo, a.enrolMissedRunRepo)
 	if !a.novuBridge.Configured() && (a.config.NovuBridge.URL != "" || a.config.NovuBridge.Secret != "") {
 		a.logger.Warn("BRG_NOVU_BRIDGE_URL and BRG_NOVU_BRIDGE_SECRET must both be set: automation novu_message nodes cannot send until they are")
 	}
@@ -1933,6 +1961,12 @@ func (a *App) Start() error {
 		go a.auditLogPurgeWorker.Start(a.GetShutdownContext())
 	}
 
+	// The verified upload worker: staged rows are checked and inserted in the background, at the
+	// pace of the email validation integration. With no such integration it finds nothing to do.
+	if a.emailValidationWorker != nil && !a.config.IsDemo() {
+		go a.emailValidationWorker.Start(a.GetShutdownContext())
+	}
+
 	// Start internal task scheduler if enabled (with 30 second delay)
 	if a.config.TaskScheduler.Enabled && a.taskScheduler != nil {
 		go func() {
@@ -2535,6 +2569,11 @@ func (a *App) GetTaskRepository() domain.TaskRepository {
 // its worker and point its connection test at a local probe).
 func (a *App) GetEmailValidationService() *service.EmailValidationService {
 	return a.emailValidationService
+}
+
+// NewEmailValidationWorker builds another verified upload worker over the same services.
+func (a *App) NewEmailValidationWorker() *service.EmailValidationWorker {
+	return service.NewEmailValidationWorker(a.emailValidationService, a.addressCheckService, a.contactService, a.logger)
 }
 
 func (a *App) GetEmailQueueWorker() *queue.EmailQueueWorker {

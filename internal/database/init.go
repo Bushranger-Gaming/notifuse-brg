@@ -919,6 +919,9 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 		// and the email_queue index of the flow delay's lookup (shared DDL with the v51
 		// migration). Must run after contacts and email_queue above.
 		{failure: "failed to create email check tables", statements: schema.EmailCheckTableDefinitions()},
+		// The verified (cold) upload pipeline: jobs, staged rows, the pace gate and the day roll-up
+		// (shared DDL with the v55 migration).
+		{failure: "failed to create email validation tables", statements: schema.EmailValidationTableDefinitions()},
 		{failure: "failed to create web analytics partition", statements: partitions},
 		{failure: "failed to create workspace triggers", statements: triggerQueries},
 	}

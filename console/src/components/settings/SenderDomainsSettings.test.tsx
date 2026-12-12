@@ -63,7 +63,7 @@ const renderPage = ({ canManage = true }: { canManage?: boolean } = {}) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   })
-  return render(
+  const utils = render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <App>
@@ -72,6 +72,7 @@ const renderPage = ({ canManage = true }: { canManage?: boolean } = {}) => {
       </I18nProvider>
     </QueryClientProvider>
   )
+  return { ...utils, queryClient }
 }
 
 beforeEach(() => {
@@ -503,12 +504,13 @@ describe('SenderDomainsSettings: what the rows add up to', () => {
     last_24h: { sent, delivered: sent - bounced, deferred: 0, bounced }
   })
 
-  it('counts the held domains and the ones above the bounce gate, 5% itself and a handful of sends not being above', async () => {
+  it('counts the held domains and the ones at the bounce gate: 5% itself is, a handful of sends is not', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({
       sender_domains: [
         makeView({ domain: 'a.example.com', state: 'held_gate', ...sends(764, 47) }),
         makeView({ domain: 'b.example.com', ...sends(100, 5) }),
         makeView({ domain: 'c.example.com', ...sends(0, 0) }),
+        makeView({ domain: 'e.example.com', ...sends(1000, 49) }),
         // Too few sends for the gate to judge.
         makeView({ domain: 'd.example.com', ...sends(99, 33) })
       ]
@@ -516,9 +518,10 @@ describe('SenderDomainsSettings: what the rows add up to', () => {
     renderPage()
 
     const summary = await screen.findByTestId('sender-domains-summary')
-    expect(summary).toHaveTextContent('4 domains·1 held·1 above the 5% bounce gate')
+    expect(summary).toHaveTextContent('5 domains·1 held·2 at the 5% bounce gate')
     expect(screen.getByText('6.2%').closest('.ant-tag')).not.toBeNull()
-    expect(screen.getByText('5.0%').closest('.ant-tag')).toBeNull()
+    expect(screen.getByText('5.0%').closest('.ant-tag')).not.toBeNull()
+    expect(screen.getByText('4.9%').closest('.ant-tag')).toBeNull()
     expect(screen.getByText('33.3%').closest('.ant-tag')).toBeNull()
   })
 
@@ -620,5 +623,105 @@ describe('SenderDomainsSettings: what the rows add up to', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit new.example.com' }))
     await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
     expect(await screen.findByText(/gives it one: 480 emails a day/)).toBeInTheDocument()
+  })
+})
+
+describe('SenderDomainsSettings: what a release will do, said before it', () => {
+  const counts = {
+    released_waiting: 1203,
+    cancelled: 2,
+    cancelled_self_excluded: 2,
+    cancelled_disabled: 1,
+    already_going_out: 0
+  }
+  const openRelease = async (view: SenderDomainView) => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [view] })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Release' }))
+    return user
+  }
+
+  it('asks the server without writing, and shows both numbers by the total', async () => {
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(), release: counts })
+    await openRelease(makeView({ state: 'held_manual', state_reason: 'x' }))
+
+    const numbers = await screen.findByTestId('release-numbers')
+    expect(numbers).toHaveTextContent('1203 waiting emails go out, within the daily limits.')
+    expect(numbers).toHaveTextContent('2 emails are cancelled')
+    expect(vi.mocked(senderDomainService.update).mock.calls).toEqual([
+      [{ workspace_id: 'ws1', domain: 'mail.example.com', state: 'active', preview: true }]
+    ])
+  })
+
+  it('still lets the release go when the numbers cannot be read, and says so', async () => {
+    vi.mocked(senderDomainService.update).mockRejectedValueOnce(new Error('timeout'))
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(), release: counts })
+    const user = await openRelease(makeView({ state: 'held_manual', state_reason: 'x' }))
+
+    expect(await screen.findByText(/could not be counted/)).toBeInTheDocument()
+    await user.type(screen.getByTestId('hold-reason'), 'logins work')
+    const modal = screen.getByTestId('hold-reason').closest('.ant-modal') as HTMLElement
+    await user.click(within(modal).getByRole('button', { name: 'Release' }))
+    await waitFor(() =>
+      expect(senderDomainService.update).toHaveBeenLastCalledWith({
+        workspace_id: 'ws1',
+        domain: 'mail.example.com',
+        state: 'active',
+        state_reason: 'logins work'
+      })
+    )
+  })
+
+  it('stays a release when somebody else released the domain meanwhile, and asks again after a cancel', async () => {
+    const heldView = makeView({ state: 'held_manual', state_reason: 'x' })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(), release: counts })
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [heldView] })
+    const user = userEvent.setup()
+    const { queryClient } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Release' }))
+    await screen.findByTestId('release-numbers')
+
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    await queryClient.invalidateQueries()
+    await waitFor(() =>
+      expect(screen.getByTestId('sender-domain-hold-block')).toHaveTextContent('active')
+    )
+    expect(screen.getByText('Release this domain?')).toBeInTheDocument()
+    expect(screen.queryByText('Hold this domain?')).not.toBeInTheDocument()
+  })
+
+  it('cannot be confirmed before the numbers are there', async () => {
+    let answer: (value: never) => void = () => undefined
+    vi.mocked(senderDomainService.update).mockReturnValue(
+      new Promise<never>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openRelease(makeView({ state: 'held_manual', state_reason: 'x' }))
+    await user.type(await screen.findByTestId('hold-reason'), 'logins work')
+    const modal = screen.getByTestId('hold-reason').closest('.ant-modal') as HTMLElement
+    expect(within(modal).getByRole('button', { name: 'Release' })).toBeDisabled()
+    answer({ sender_domain: makeView(), release: counts } as never)
+    await waitFor(() => expect(within(modal).getByRole('button', { name: 'Release' })).toBeEnabled())
+  })
+
+  it('counts nothing for a hold, nor for a listed domain, which stays held', async () => {
+    await openRelease(makeView({ state: 'held_manual', state_reason: 'x', blocklist_status: 'listed' }))
+    expect(await screen.findByText(/stays held until it is off the list/)).toBeInTheDocument()
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+  })
+
+  it('says that raising a cap from 0 lets the waiting mail go', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView({ daily_cap: 0 })] })
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    const cap = await screen.findByLabelText('Cap per day')
+    await user.clear(cap)
+    await user.type(cap, '500')
+    expect(await screen.findByTestId('cap-change')).toHaveTextContent(/Waiting emails start going out/)
   })
 })

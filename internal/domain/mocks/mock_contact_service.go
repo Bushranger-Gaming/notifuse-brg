@@ -128,6 +128,21 @@ func (mr *MockContactServiceMockRecorder) GetContacts(arg0, arg1 interface{}) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetContacts", reflect.TypeOf((*MockContactService)(nil).GetContacts), arg0, arg1)
 }
 
+// StageVerifiedImport mocks base method.
+func (m *MockContactService) StageVerifiedImport(arg0 context.Context, arg1 string, arg2 []*domain.Contact, arg3 []string, arg4 domain.VerifiedImportOptions) (*domain.EmailValidationStageResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StageVerifiedImport", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(*domain.EmailValidationStageResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StageVerifiedImport indicates an expected call of StageVerifiedImport.
+func (mr *MockContactServiceMockRecorder) StageVerifiedImport(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StageVerifiedImport", reflect.TypeOf((*MockContactService)(nil).StageVerifiedImport), arg0, arg1, arg2, arg3, arg4)
+}
+
 // UpsertContact mocks base method.
 func (m *MockContactService) UpsertContact(arg0 context.Context, arg1 string, arg2 *domain.Contact) domain.UpsertContactOperation {
 	m.ctrl.T.Helper()

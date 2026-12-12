@@ -5,6 +5,7 @@ import { Integration, Workspace } from '../../services/api/types'
 import type { EmailValidationSettings } from '../../services/api/workspace'
 import {
   testEmailValidationConnection,
+  validationTestVerdict,
   type TestEmailValidationRequest,
   type TestEmailValidationResult
 } from '../../services/api/emailValidation'
@@ -57,6 +58,24 @@ type TestState =
 const filled = (value: string | undefined): string | undefined => {
   const trimmed = (value ?? '').trim()
   return trimmed === '' ? undefined : trimmed
+}
+
+/**
+ * Whether two endpoint URLs differ in scheme, host or port - the part that decides where the
+ * access token would be sent (the server checks the same thing). A path difference alone is not
+ * a change. An unusable URL is never treated as changed: the endpoint's own rule refuses it.
+ */
+const endpointAddressChanged = (oldURL: string | undefined, newURL: string | undefined): boolean => {
+  if (!filled(oldURL) || !filled(newURL)) return false
+  let oldEndpoint: URL
+  let newEndpoint: URL
+  try {
+    oldEndpoint = new URL(oldURL!.trim())
+    newEndpoint = new URL(newURL!.trim())
+  } catch {
+    return false
+  }
+  return oldEndpoint.protocol !== newEndpoint.protocol || oldEndpoint.host !== newEndpoint.host
 }
 
 export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProps> = ({
@@ -113,9 +132,19 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   }, [integration, form])
 
   const storedClientId = integration?.email_validation_settings?.access_client_id?.trim() ?? ''
+  const storedEndpoint = integration?.email_validation_settings?.endpoint_url ?? ''
   const secretHint = integration?.credential_hints?.[SECRET_HINT_KEY]
   // A client id is only ever stored together with its secret, so either one says there is one.
   const hasStoredSecret = Boolean(integration) && (Boolean(secretHint) || storedClientId !== '')
+
+  // The stored secret belongs to the stored endpoint address: when the typed endpoint's scheme,
+  // host or port differs, the secret must be typed again before anything is saved or sent.
+  const secretRequiredByAddressChange = (
+    endpoint: string | undefined,
+    secret: string | undefined
+  ): boolean =>
+    hasStoredSecret && filled(endpoint) !== undefined && !filled(secret) &&
+    endpointAddressChanged(storedEndpoint, endpoint)
 
   const handleSave = async (values: FormValues) => {
     if (!isOwner) {
@@ -224,7 +253,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
 
     const { result } = test
     const address = result.test_address
-    if (result.reachable) {
+    // The answer is read through the one verdict every reader of a test shares.
+    const verdict = validationTestVerdict(result)
+    if (verdict.kind === 'ok') {
       const status = statusWord(result.status)
       const version = result.reacher_version
       return (
@@ -260,6 +291,11 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         // An answer about the endpoint and token that were typed says nothing about new ones.
         if (CONNECTION_FIELDS.some((field) => field in changed)) {
           setTest((current) => (current.kind === 'running' ? current : { kind: 'idle' }))
+        }
+        // Whether the secret is required depends on the endpoint's address: rejudge it whenever
+        // that changes, so the "enter the access secret again" rule shows without a submit.
+        if ('endpoint_url' in changed) {
+          void form.validateFields(['access_client_secret']).catch(() => undefined)
         }
       }}
     >
@@ -314,8 +350,14 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         rules={[
           {
             validator: (_rule, value?: string) => {
+              if (filled(value)) return Promise.resolve()
+              // A changed endpoint address never receives the stored token: the secret has to be
+              // typed again before anything is saved or sent.
+              if (secretRequiredByAddressChange(form.getFieldValue('endpoint_url'), value)) {
+                return Promise.reject(new Error(t`The address changed: enter the access secret again`))
+              }
               const id = filled(form.getFieldValue('access_client_id'))
-              if (!id || filled(value)) return Promise.resolve()
+              if (!id) return Promise.resolve()
               // Blank keeps the stored secret, which belongs to the stored client id only: a
               // different id with no secret typed would go out with the old token's secret.
               if (hasStoredSecret && id === storedClientId) return Promise.resolve()
@@ -326,7 +368,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       >
         <Input.Password
           autoComplete="new-password"
-          placeholder={secretHint ? `••••••••${secretHint}` : undefined}
+          // Which secret is in place is the owner's to know.
+          placeholder={isOwner && secretHint ? `••••••••${secretHint}` : undefined}
         />
       </Form.Item>
 

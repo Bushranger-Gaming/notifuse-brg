@@ -79,6 +79,9 @@ const (
 	AuditTargetLicence      = "licence"
 	AuditTargetSettings     = "settings"
 	AuditTargetAuditLog     = "audit_log"
+
+	// AuditTargetEmailValidationJob is an upload or a check of the email validation pipeline.
+	AuditTargetEmailValidationJob = "email_validation_job"
 )
 
 // AuditActionSpec describes an audited POST route. TargetKey names the key of
@@ -134,8 +137,10 @@ var AuditedActions = map[string]AuditActionSpec{
 	"workspaces.createIntegration": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration},
 	"workspaces.updateIntegration": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 	"workspaces.deleteIntegration": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
-	"ses.enableTenantIsolation":    {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
-	"webhooks.register":            {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+	// the on/off switch of one email integration, audited with the reason its writer gave
+	"workspaces.setIntegrationEnabled": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+	"ses.enableTenantIsolation":        {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+	"webhooks.register":                {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 
 	// applying the default throttle of the sending rules rewrites the pace of every email integration
 	"workspaces.applyDefaultThrottle": {Category: AuditCategoryIntegrations, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},
@@ -176,11 +181,12 @@ var AuditedActions = map[string]AuditActionSpec{
 	"broadcasts.sendToIndividual": {Category: AuditCategoryBroadcasts, TargetType: AuditTargetBroadcast, TargetKey: "id"},
 
 	// automations
-	"automations.create":   {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id", ResponseKey: "automation.id"},
-	"automations.update":   {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id"},
-	"automations.delete":   {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
-	"automations.activate": {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
-	"automations.pause":    {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.create":      {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id", ResponseKey: "automation.id"},
+	"automations.update":      {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation.id"},
+	"automations.delete":      {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.activate":    {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.pause":       {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
+	"automations.enrolMissed": {Category: AuditCategoryAutomations, TargetType: AuditTargetAutomation, TargetKey: "automation_id"},
 
 	// lists and segments
 	"lists.create":     {Category: AuditCategoryLists, TargetType: AuditTargetList, TargetKey: "id", ResponseKey: "list.id"},
@@ -223,6 +229,15 @@ var AuditedActions = map[string]AuditActionSpec{
 
 	// the audit log itself
 	"auditLogs.export": {Category: AuditCategoryAudit, TargetType: AuditTargetAuditLog},
+
+	// the email validation pipeline: a list staged for checking, and the control of a job
+	"emailValidation.check":     {Category: AuditCategoryContacts},
+	"emailValidation.pauseJob":  {Category: AuditCategoryContacts, TargetType: AuditTargetEmailValidationJob, TargetKey: "job_id"},
+	"emailValidation.resumeJob": {Category: AuditCategoryContacts, TargetType: AuditTargetEmailValidationJob, TargetKey: "job_id"},
+	"emailValidation.cancelJob": {Category: AuditCategoryContacts, TargetType: AuditTargetEmailValidationJob, TargetKey: "job_id"},
+
+	// starting the Microsoft lane again after it stopped itself (an owner's act, with a reason)
+	"emailValidation.restartMicrosoftLane": {Category: AuditCategoryContacts},
 }
 
 // AuditLoggedRead is a GET route recorded under a different action name, and
@@ -359,8 +374,15 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"workspaces.pendingInvitations":    {},
 	"workspaces.verifyInvitationToken": {},
 
-	// the email validation integration's connection test
+	// the email validation integration's connection test, and its reads
 	"emailValidation.testConnection": {},
+	"emailValidation.status":         {},
+	"emailValidation.jobs":           {},
+	"emailValidation.job":            {},
+	"emailValidation.jobRows":        {},
+	"emailValidation.feed":           {},
+	"emailValidation.jobReport":      {},
+	"emailValidation.totals":         {},
 }
 
 // AuditSystemActions are written by the server itself, outside any request.
