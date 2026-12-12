@@ -402,17 +402,21 @@ async function main() {
       allErrors.push(...seen.errors)
     }
 
-    // --- start a real check with the keyboard, at the first width, and follow it -----------------
-    {
-      const width = WIDTHS[0]
+    // --- start a real check through the page at every width, with the keyboard at the first, and follow it
+    for (const width of WIDTHS) {
+      const first = width === WIDTHS[0]
       const { context, page, seen } = await newPage(browser, width)
       await open(page, checkUrl(), '[data-testid=new-check]')
       await page.getByRole('textbox', { name: 'Addresses' }).fill(PASTED.join('\n'))
       await page.waitForFunction(() => document.querySelector('[data-testid=check-new-count]')?.textContent?.includes('9 addresses'), null, { timeout: 20000 })
-      await page.getByLabel('Name (optional)').fill('qa-live-check.csv')
-      await page.getByTestId('start-check').focus()
-      check(`[${width}] Start can be reached with the keyboard`, (await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'start-check')
-      await page.keyboard.press('Enter')
+      await page.getByLabel('Name (optional)').fill(`qa-live-check-${width}.csv`)
+      if (first) {
+        await page.getByTestId('start-check').focus()
+        check(`[${width}] Start can be reached with the keyboard`, (await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'start-check')
+        await page.keyboard.press('Enter')
+      } else {
+        await page.getByTestId('start-check').click()
+      }
       await page.waitForSelector('[data-testid=check-view]', { timeout: 30000 })
       check(`[${width}] the address after Start holds a job id and no address of a person`, /\/contacts\/import\/check\?job=[0-9a-f-]{36}$/.test(page.url()) && !/@|example\.test/.test(decodeURIComponent(page.url())), page.url().replace(BASE, ''))
       await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'check-name-heading', null, { timeout: 5000 }).catch(() => undefined)
@@ -431,37 +435,39 @@ async function main() {
       check(`[${width}] the real server decided the free rules: 2 rejected, the rest waiting`, polled.counts.rejected === 2 && polled.counts.total === 9 && polled.counts.staged === 7, JSON.stringify(polled.counts))
       check(`[${width}] the page says why it waits, from the server's waiting reason`, polled.waiting_reason === 'validator_unreachable' && (await textOf(page, 'check-waiting')).includes('The validator is not answering'))
       check(`[${width}] a validator that is not answering has no finish to estimate`, (await page.getByTestId('check-estimate').count()) === 0 && (await page.getByTestId('check-next').count()) === 0)
-      await page.waitForFunction(() => /\b2\b/.test(document.querySelector('[data-testid=figure-rejected]')?.textContent || ''), null, { timeout: 20000 })
+      await page.waitForFunction(() => /\b2\b/.test(document.querySelector('[data-testid=figure-rejected]')?.innerText || ''), null, { timeout: 20000 })
       await shot(page, '06-check-started-waiting', width, { settle: 800 })
       const counts = await textOf(page, 'check-counts')
       check(`[${width}] the counts are the server's: 9 addresses, 2 rejected, 7 still to check`, (await textOf(page, 'figure-total')).includes('9') && (await textOf(page, 'figure-rejected')).includes('2') && (await textOf(page, 'figure-waiting')).includes('7'), counts.slice(0, 160))
       check(`[${width}] while it runs the addresses are not read until asked`, (await page.getByTestId('results-on-request').count()) === 1 && seen.requests.filter((r) => r.url.includes('/emailValidation.jobRows')).length === 0)
 
-      // Polling: one small call about every 5 s while it runs; none when the tab is hidden.
+      // Polling: one small call about every 5 s while it runs; none when the tab is hidden (timed at the first width).
       const jobReads = () => seen.requests.filter((r) => r.url.includes('/api/emailValidation.job?')).length
-      const before = jobReads()
-      const before12 = Date.now()
-      await sleep(12500)
-      const during = jobReads() - before
-      check(`[${width}] a running check is read again every ~5 s, in one request`, during >= 2 && during <= 4, `${during} reads in 12.5 s`)
-      check(`[${width}] nothing else is polled in that time: no history, no rows, no feed`, seen.requests.filter((r) => /emailValidation\.(jobs|jobRows|feed)\?/.test(r.url) && r.at > before12).length === 0)
-      await page.evaluate(() => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
-        document.dispatchEvent(new Event('visibilitychange'))
-      })
-      await sleep(1000)
-      const hiddenFrom = jobReads()
-      await sleep(11000)
-      check(`[${width}] a hidden tab is not read`, jobReads() === hiddenFrom, `${jobReads() - hiddenFrom} reads while hidden`)
-      await page.evaluate(() => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
-        document.dispatchEvent(new Event('visibilitychange'))
-      })
+      if (first) {
+        const before = jobReads()
+        const before12 = Date.now()
+        await sleep(12500)
+        const during = jobReads() - before
+        check(`[${width}] a running check is read again every ~5 s, in one request`, during >= 2 && during <= 4, `${during} reads in 12.5 s`)
+        check(`[${width}] nothing else is polled in that time: no history, no rows, no feed`, seen.requests.filter((r) => /emailValidation\.(jobs|jobRows|feed)\?/.test(r.url) && r.at > before12).length === 0)
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+        await sleep(1000)
+        const hiddenFrom = jobReads()
+        await sleep(11000)
+        check(`[${width}] a hidden tab is not read`, jobReads() === hiddenFrom, `${jobReads() - hiddenFrom} reads while hidden`)
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+      }
 
       // The results so far, asked for.
       await page.getByTestId('show-results').click()
-      await page.waitForSelector('[data-testid=rows-table]', { timeout: 20000 })
-      const rowsText = await page.getByTestId('rows-table').innerText()
+      await page.waitForSelector('[data-testid=rows-table], [data-testid=rows-cards]', { timeout: 20000 })
+      const rowsText = await page.locator('[data-testid=rows-table], [data-testid=rows-cards]').innerText()
       check(`[${width}] the results so far show the 2 rejects in the server's words and the 7 waiting`, /not valid/.test(rowsText) && (rowsText.match(/Waiting/g) || []).length >= 7, rowsText.replace(/\s+/g, ' ').slice(0, 200))
       await shot(page, '07-check-results-so-far', width, { settle: 800 })
 
@@ -475,9 +481,11 @@ async function main() {
       const cancelled = await jobOf(jobId)
       check(`[${width}] the real server cancelled it: the undecided 7 are never checked, the 2 rejects stay`, cancelled.state === 'cancelled' && cancelled.counts.cancelled === 7 && cancelled.counts.rejected === 2, JSON.stringify(cancelled.counts))
       await shot(page, '09-check-cancelled', width, { settle: 800 })
-      const afterCancel = jobReads()
-      await sleep(11000)
-      check(`[${width}] a cancelled check is not read on a timer`, jobReads() === afterCancel, `${jobReads() - afterCancel} reads`)
+      if (first) {
+        const afterCancel = jobReads()
+        await sleep(11000)
+        check(`[${width}] a cancelled check is not read on a timer`, jobReads() === afterCancel, `${jobReads() - afterCancel} reads`)
+      }
       check(`[${width}] the cancelled check offers its report and no Pause or Cancel`, (await page.getByTestId('check-report').count()) === 1 && (await page.getByTestId('cancel-check').count()) === 0)
       await context.close()
       allErrors.push(...seen.errors)
@@ -485,18 +493,20 @@ async function main() {
     }
 
     // --- pause and resume, from the page ------------------------------------------------------------
-    {
-      const width = WIDTHS[0]
-      const started = await api('POST', '/api/emailValidation.check', { workspace_id: WS, name: 'qa-pause-check.csv', csv: live(6, 'pause').join('\n') })
+    for (const width of WIDTHS) {
+      const first = width === WIDTHS[0]
+      const started = await api('POST', '/api/emailValidation.check', { workspace_id: WS, name: `qa-pause-check-${width}.csv`, csv: live(6, 'pause').join('\n') })
       await act('pause', started.job_id)
       const { context, page, seen } = await newPage(browser, width)
       await open(page, checkUrl(started.job_id), '[data-testid=check-view]')
       await page.waitForFunction(() => /Paused/.test(document.querySelector('[data-testid=check-state]')?.textContent || ''), null, { timeout: 20000 })
       check(`[${width}] a paused check says it is paused and offers Resume`, (await textOf(page, 'check-waiting')).includes('This check is paused'))
       await shot(page, '10-check-paused', width, { settle: 800 })
-      const reads = seen.requests.filter((r) => r.url.includes('/api/emailValidation.job?')).length
-      await sleep(7000)
-      check(`[${width}] a paused check is not read on a timer`, seen.requests.filter((r) => r.url.includes('/api/emailValidation.job?')).length === reads)
+      if (first) {
+        const reads = seen.requests.filter((r) => r.url.includes('/api/emailValidation.job?')).length
+        await sleep(7000)
+        check(`[${width}] a paused check is not read on a timer`, seen.requests.filter((r) => r.url.includes('/api/emailValidation.job?')).length === reads)
+      }
       await page.getByTestId('check-waiting').getByRole('button', { name: 'Resume' }).click()
       await page.waitForFunction(() => !/Paused/.test(document.querySelector('[data-testid=check-state]')?.textContent || ''), null, { timeout: 20000 })
       check(`[${width}] Resume resumes it on the real server`, (await jobOf(started.job_id)).state === 'running')
@@ -507,9 +517,8 @@ async function main() {
 
     // --- a check that waits because the validator is off ---------------------------------------------
     await setValidator('off')
-    {
-      const width = WIDTHS[0]
-      const started = await api('POST', '/api/emailValidation.check', { workspace_id: WS, name: 'qa-off-check.csv', csv: live(4, 'off').join('\n') })
+    for (const width of WIDTHS) {
+      const started = await api('POST', '/api/emailValidation.check', { workspace_id: WS, name: `qa-off-check-${width}.csv`, csv: live(4, 'off').join('\n') })
       await sleep(4000)
       const { context, page, seen } = await newPage(browser, width)
       await open(page, checkUrl(started.job_id), '[data-testid=check-view]')
@@ -594,6 +603,10 @@ async function main() {
         const zoneClock = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(firstApiRow.checked_at))
         const firstRowText = await page.locator('[data-testid=check-result-row], [data-testid=check-row-card]').first().innerText()
         check(`[${width}] the time of a row is on the workspace clock, not the browser's`, firstRowText.includes(zoneDay(firstApiRow.checked_at) === zoneDay(new Date().toISOString()) ? zoneClock : zoneClock.slice(0, 5)), `${firstApiRow.checked_at} -> ${zoneClock}; row: ${firstRowText.replace(/\s+/g, ' ').slice(0, 80)}`)
+        if (width >= 768) {
+          const tableText = await page.getByTestId('rows-table').innerText()
+          check(`[${width}] the results table has Time, Address, Stage, Result and Reason`, ['Time', 'Address', 'Stage', 'Result', 'Reason'].every((h) => tableText.includes(h)) && tableText.includes('Mailbox probe') && tableText.includes('Free rules') && tableText.includes('Delivery history'))
+        }
         const suggestion = await page.getByTestId('row-suggestion').first().innerText().catch(() => '')
         check(`[${width}] a typo shows the corrected address`, suggestion.includes('gmail.example.test'), suggestion)
         const tags = await page.locator('[data-testid=check-result-row], [data-testid=check-row-card]').allInnerTexts()

@@ -436,15 +436,16 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
         {summary}
       </Card>
 
-      <div className="flex flex-col gap-5 xl:flex-row xl:items-start">
+      {/* Side by side only where the table keeps room for its reasons; below that the rejects come first, full width. */}
+      <div className="flex flex-col gap-5 min-[1600px]:flex-row min-[1600px]:items-start">
         {rejects.length > 0 ? (
           <Card
             title={t`Rejects by reason`}
             description={t`${rejectedText} of ${totalText} rejected`}
             testId="check-rejects"
-            className="order-1 xl:order-2 xl:w-[340px] xl:shrink-0"
+            className="order-1 min-[1600px]:order-2 min-[1600px]:w-[340px] min-[1600px]:shrink-0"
           >
-            <ul className="!m-0 flex list-none flex-col gap-3 p-0">
+            <ul className="!m-0 grid list-none grid-cols-1 gap-x-8 gap-y-3 p-0 md:grid-cols-2 min-[1600px]:grid-cols-1">
               {rejects.map((line) => (
                 <li key={line.code} className="flex flex-col gap-1" data-testid="reject-line">
                   <div className="flex items-baseline justify-between gap-3 text-xs leading-[18px]">
@@ -474,7 +475,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
           title={t`Results`}
           description={t`The addresses of this check and what became of each. They are here and in the report only.`}
           testId="check-results"
-          className="order-2 min-w-0 xl:order-1 xl:flex-1"
+          className="order-2 min-w-0 min-[1600px]:order-1 min-[1600px]:flex-1"
         >
           <div className="flex flex-wrap items-center gap-3">
             <Segmented<RowFilter>
