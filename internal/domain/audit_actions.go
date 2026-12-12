@@ -356,6 +356,7 @@ var AuditExcludedRoutes = map[string]struct{}{
 	"webhookSubscriptions.list":        {},
 	"workspaces.get":                   {},
 	"workspaces.getSendingRules":       {},
+	"workspaces.integrationHealth":     {},
 	"workspaces.list":                  {},
 	"workspaces.members":               {},
 	"workspaces.pendingInvitations":    {},
