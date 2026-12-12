@@ -746,6 +746,38 @@ msgstr "Webhooks incomplets"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "El proveïdor no n'informa. Torna a registrar per demanar-ho."
 
+#: src/components/senders/SenderControl.tsx:119
+msgid "All providers"
+msgstr "Tots els proveïdors"
+
+#: src/components/senders/SenderControl.tsx:231
+msgid "Microsoft means Outlook, Hotmail, Live and MSN addresses."
+msgstr "Microsoft vol dir adreces d'Outlook, Hotmail, Live i MSN."
+
+#: src/components/senders/SenderControl.tsx:241
+msgid "No sender here is set for Microsoft addresses, so all of them will send to those people."
+msgstr "Cap remitent d'aquí està assignat a adreces de Microsoft, així que tots enviaran a aquestes persones."
+
+#: src/components/senders/SenderControl.tsx:127
+msgid "Not {names}"
+msgstr "Excepte {names}"
+
+#: src/components/senders/SenderControl.tsx:121
+msgid "Not Microsoft"
+msgstr "Excepte Microsoft"
+
+#: src/components/senders/SenderControl.tsx:127
+msgid "Only {names}"
+msgstr "Només {names}"
+
+#: src/components/senders/SenderControl.tsx:120
+msgid "Only Microsoft"
+msgstr "Només Microsoft"
+
+#: src/components/senders/SenderControl.tsx:141
+msgid "Providers {label} sends to"
+msgstr "Proveïdors als quals envia {label}"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

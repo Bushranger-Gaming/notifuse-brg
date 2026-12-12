@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef } from 'react'
 import { Button, InputNumber, Radio, Select } from 'antd'
 import { DeleteOutlined } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
-import type { SenderPool, SenderPoolMode } from '../../services/api/senderPool'
+import type { SenderPool, SenderPoolMember, SenderPoolMode } from '../../services/api/senderPool'
 import type { SenderSelectOption } from '../../utils/marketingSenders'
 import {
   SENDER_POOL_MAX_SENDERS,
@@ -11,15 +11,20 @@ import {
   addPoolSender,
   flattenSenderOptions,
   formatWeight,
+  leavesOutMicrosoft,
   parseWeight,
+  poolProvidersOf,
   removePoolSender,
   senderPoolIssues,
   senderPoolTotal,
+  setPoolProviders,
   setPoolWeight,
   splitPoolEvenly,
-  withoutSenderOptions
+  withoutSenderOptions,
+  type PoolProviders
 } from '../../utils/senderPool'
 import { useSenderPoolIssueMessage } from '../../hooks/useSenderPool'
+import { useDestinationGroupLabel } from '../settings/destinationThrottleHooks'
 
 // What the control edits: the one sender an email goes out from, or a pool of senders that
 // share it. At most one of them is set; a pool takes precedence over a sender on the server,
@@ -36,6 +41,9 @@ interface SenderControlProps {
   oneSenderOptions: SenderSelectOption[]
   // The senders a pool can draw from
   poolSenderOptions: SenderSelectOption[]
+  // Whether each sender of a pool can be kept to, or away from, Microsoft addresses. For a
+  // flow's email step only: the server refuses the choice on a broadcast.
+  byProvider?: boolean
 }
 
 type SenderChoice = 'one' | 'pool'
@@ -48,10 +56,12 @@ export const SenderControl: React.FC<SenderControlProps> = ({
   value,
   onChange,
   oneSenderOptions,
-  poolSenderOptions
+  poolSenderOptions,
+  byProvider = false
 }) => {
   const { t } = useLingui()
   const describeIssue = useSenderPoolIssueMessage()
+  const groupLabel = useDestinationGroupLabel()
   // The radios of one control are one group of their own: an email can list several
   // variations, each with a control, and radios sharing a name would share a choice
   const groupName = useId()
@@ -105,6 +115,44 @@ export const SenderControl: React.FC<SenderControlProps> = ({
     sticky: t`Sticky per player - each player always gets the same sender; best for reputation`
   }
 
+  const providerLabel: Record<PoolProviders, string> = {
+    all: t`All providers`,
+    'only-microsoft': t`Only Microsoft`,
+    'not-microsoft': t`Not Microsoft`
+  }
+  // Lists only the API writes: named as they are, so nobody takes them for "All providers".
+  const customLabel = (member: SenderPoolMember): string => {
+    const only = member.only_groups ?? []
+    const names = (only.length > 0 ? only : (member.except_groups ?? [])).map(groupLabel).join(', ')
+    return only.length > 0 ? t`Only ${names}` : t`Not ${names}`
+  }
+
+  const renderProviders = (current: SenderPool, member: SenderPoolMember, label: string) => {
+    const providers = poolProvidersOf(member)
+    const choices = (Object.keys(providerLabel) as PoolProviders[]).map((key) => ({
+      value: key as PoolProviders | 'custom',
+      label: providerLabel[key]
+    }))
+    return (
+      <Select
+        size="small"
+        className="mt-1"
+        style={{ width: 170 }}
+        aria-label={t`Providers ${label} sends to`}
+        value={providers}
+        options={
+          providers === 'custom'
+            ? [...choices, { value: 'custom' as const, label: customLabel(member) }]
+            : choices
+        }
+        onChange={(next: PoolProviders | 'custom') => {
+          if (next === 'custom') return
+          onChange({ sender_pool: setPoolProviders(current, member.sender_id, next) })
+        }}
+      />
+    )
+  }
+
   const renderPool = (current: SenderPool) => {
     const chosen = new Set(current.senders.map((member) => member.sender_id))
     const addable = withoutSenderOptions(poolSenderOptions, chosen)
@@ -140,40 +188,58 @@ export const SenderControl: React.FC<SenderControlProps> = ({
             {current.senders.map((member) => {
               const label = senderLabel(member.sender_id)
               return (
-                <li key={member.sender_id} className="flex items-center gap-2">
-                  <span className="flex-1 min-w-0 truncate text-sm" title={label}>
-                    {label}
-                  </span>
-                  <InputNumber
-                    size="small"
-                    min={1}
-                    max={100}
-                    precision={0}
-                    value={member.weight}
-                    aria-label={t`Weight of ${label}`}
-                    onChange={(weight) =>
-                      onChange({
-                        sender_pool: setPoolWeight(current, member.sender_id, weight ?? 0)
-                      })
-                    }
-                    formatter={formatWeight}
-                    parser={parseWeight}
-                    style={{ width: 76 }}
-                  />
-                  <Button
-                    type="text"
-                    size="small"
-                    danger
-                    icon={<DeleteOutlined />}
-                    aria-label={t`Remove ${label} from the pool`}
-                    onClick={() =>
-                      onChange({ sender_pool: removePoolSender(current, member.sender_id) })
-                    }
-                  />
+                <li key={member.sender_id}>
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 min-w-0 truncate text-sm" title={label}>
+                      {label}
+                    </span>
+                    <InputNumber
+                      size="small"
+                      min={1}
+                      max={100}
+                      precision={0}
+                      value={member.weight}
+                      aria-label={t`Weight of ${label}`}
+                      onChange={(weight) =>
+                        onChange({
+                          sender_pool: setPoolWeight(current, member.sender_id, weight ?? 0)
+                        })
+                      }
+                      formatter={formatWeight}
+                      parser={parseWeight}
+                      style={{ width: 76 }}
+                    />
+                    <Button
+                      type="text"
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined />}
+                      aria-label={t`Remove ${label} from the pool`}
+                      onClick={() =>
+                        onChange({ sender_pool: removePoolSender(current, member.sender_id) })
+                      }
+                    />
+                  </div>
+                  {byProvider && renderProviders(current, member, label)}
                 </li>
               )
             })}
           </ul>
+        )}
+        {byProvider && hasSenders && (
+          <div className="text-xs text-gray-500">
+            {t`Microsoft means Outlook, Hotmail, Live and MSN addresses.`}
+          </div>
+        )}
+        {byProvider && leavesOutMicrosoft(current) && (
+          <div
+            role="status"
+            data-testid="pool-no-microsoft"
+            className="flex items-start gap-2 rounded border border-[#ffe58f] bg-[#fffbe6] px-2 py-1.5 text-xs text-[#ad4e00]"
+          >
+            <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#faad14]" />
+            {t`No sender here is set for Microsoft addresses, so all of them will send to those people.`}
+          </div>
         )}
 
         {current.senders.length < SENDER_POOL_MAX_SENDERS && (

@@ -746,6 +746,38 @@ msgstr "Webhooks incompletos"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "O provedor não informa isto. Registre novamente para solicitar."
 
+#: src/components/senders/SenderControl.tsx:119
+msgid "All providers"
+msgstr "Todos os provedores"
+
+#: src/components/senders/SenderControl.tsx:231
+msgid "Microsoft means Outlook, Hotmail, Live and MSN addresses."
+msgstr "Microsoft são os endereços Outlook, Hotmail, Live e MSN."
+
+#: src/components/senders/SenderControl.tsx:241
+msgid "No sender here is set for Microsoft addresses, so all of them will send to those people."
+msgstr "Nenhum remetente aqui está definido para endereços Microsoft, então todos enviarão para essas pessoas."
+
+#: src/components/senders/SenderControl.tsx:127
+msgid "Not {names}"
+msgstr "Exceto {names}"
+
+#: src/components/senders/SenderControl.tsx:121
+msgid "Not Microsoft"
+msgstr "Exceto Microsoft"
+
+#: src/components/senders/SenderControl.tsx:127
+msgid "Only {names}"
+msgstr "Somente {names}"
+
+#: src/components/senders/SenderControl.tsx:120
+msgid "Only Microsoft"
+msgstr "Somente Microsoft"
+
+#: src/components/senders/SenderControl.tsx:141
+msgid "Providers {label} sends to"
+msgstr "Provedores para os quais {label} envia"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

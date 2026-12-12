@@ -273,6 +273,7 @@ export const EmailConfigForm: React.FC<EmailConfigFormProps> = ({
               onChange={handleSenderChange}
               oneSenderOptions={senderOptions}
               poolSenderOptions={poolSenderOptions}
+              byProvider
             />
           </Form.Item>
         </>
