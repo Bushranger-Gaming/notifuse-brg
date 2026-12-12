@@ -2225,3 +2225,68 @@ describe('NewImportPage: one confirmation, with the words each import needs', ()
     expect(screen.queryByTestId('confirm-archive')).not.toBeInTheDocument()
   })
 })
+
+describe('NewImportPage: the people who must not be imported are left out by person, not by row', () => {
+  const dup = 'qa+dup@example.test'
+
+  it('leaves out every row of a person who is left out on one of them, in the dry run and in the start, and counts people', async () => {
+    // The same address on the Royal Reels row (self-excluded) and on the Pokies row (not): one person, left out.
+    const rows = archiveRows(4, (index) =>
+      index === 0 ? { EmailNormalized: dup, Email: dup, IsSelfExcluded: 'true', PrimaryBrand: 'Royal Reels' } : index === 1 ? { EmailNormalized: dup, Email: dup, PrimaryBrand: 'Pokies' } : {}
+    )
+    renderPage()
+    const user = await chooseFileInList(archiveCsv(rows), 'archive.csv')
+
+    expect(await screen.findByTestId('left-out')).toHaveTextContent('1 of 3 people is left out before anything is sent.')
+    expect(screen.getByTestId('left-out-self_excluded')).toHaveTextContent('1 person marked as self-excluded in the archive is left out')
+    await waitFor(() => expect(dryRuns()).toHaveLength(1))
+    expect(dryRuns()[0].contacts).toEqual([{ email: 'qa+arc0003@example.test' }, { email: 'qa+arc0004@example.test' }])
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await waitFor(() => expect(started()).toHaveLength(1))
+    expect((started()[0].contacts as { email: string }[]).map((contact) => contact.email)).toEqual(['qa+arc0003@example.test', 'qa+arc0004@example.test'])
+    expect(JSON.stringify(started()[0])).not.toContain(dup)
+  })
+
+  it('does the same for a warm import', async () => {
+    const rows = archiveRows(3, (index) => (index < 2 ? { EmailNormalized: dup, Email: dup, ...(index === 1 ? { Marketable: 'false' } : {}) } : {}))
+    renderPage(status({ on: false }))
+    const user = await chooseFile(archiveCsv(rows), 'archive.csv')
+    await user.click(screen.getByRole('radio', { name: /Warm \/ known/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+    await confirmDialog(user)
+    await waitFor(() => expect(openDrawerWithFile).toHaveBeenCalledTimes(1))
+    const [, , handed] = openDrawerWithFile.mock.calls[0]
+    expect(handed.rows).toHaveLength(1)
+    expect(handed.rows[0][ARCHIVE_HEADERS.indexOf('EmailNormalized')]).toBe('qa+arc0003@example.test')
+  })
+
+  it('goes by the column the person matches to Email by hand', async () => {
+    renderPage()
+    const user = await chooseFileInList(
+      [
+        'Contact,Alt,IsSelfExcluded',
+        'qa+one@example.test,qa+shared@example.test,true',
+        'qa+two@example.test,QA+Shared@example.test,false',
+        'qa+three@example.test,qa+three-alt@example.test,false'
+      ].join('\n')
+    )
+    // Matched to Contact by itself: the second row is its own person and goes in.
+    expect(await screen.findByTestId('left-out')).toHaveTextContent('1 of 3 people is left out before anything is sent.')
+    await waitFor(() => expect(dryRuns().at(-1)?.contacts).toEqual([{ email: 'qa+two@example.test' }, { email: 'qa+three@example.test' }]))
+
+    const pick = async (header: string, label: string) => {
+      await user.click(within(screen.getByTestId(`match-row-${header}`)).getByRole('combobox'))
+      // The dropdown just opened is the last one in the document.
+      const options = await screen.findAllByText(label, { selector: '.ant-select-item-option-content' })
+      await user.click(options[options.length - 1])
+    }
+    await pick('Contact', 'Not imported')
+    await pick('Alt', 'Email')
+
+    // Now the two rows with the same Alt are one person, and both are left out.
+    expect(await screen.findByTestId('left-out')).toHaveTextContent('1 of 2 people is left out before anything is sent.')
+    await waitFor(() => expect(dryRuns().at(-1)?.contacts).toEqual([{ email: 'qa+three-alt@example.test' }]))
+  })
+})

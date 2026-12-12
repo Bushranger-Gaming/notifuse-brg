@@ -1101,6 +1101,34 @@ async function main() {
         await context.close()
       }
 
+      // By person, not by row: the same address on two rows (Royal Reels self-excluded, Pokies not) is one person, left out on both
+      // rows, and the address does not reach the server (the dry run and the start are read from the requests the browser sends).
+      {
+        const { context, page } = await newPage(browser, 1440)
+        const bodies = []
+        page.on('request', (r) => {
+          if (r.url().includes('/api/contacts.import')) bodies.push(JSON.parse(String(r.postData() || '{}')))
+        })
+        await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+        const dupRows = people(3, 'yahoo.com', 'dup', (i) =>
+          i === 0 ? { IsSelfExcluded: 'true', PrimaryBrand: 'Royal Reels' } : i === 1 ? { EmailNormalized: 'qa+dup0001@yahoo.com', Email: 'Qa+Dup0001@yahoo.com', PrimaryBrand: 'Pokies' } : {}
+        )
+        await page.setInputFiles('input[type=file]', archiveFile(dupRows, 'archive-same-person.csv'))
+        await page.waitForSelector('[data-testid=left-out]', { timeout: 30000 })
+        await page.waitForSelector('[data-testid=this-import]', { timeout: 30000 })
+        const said = await page.getByTestId('left-out').innerText()
+        check('a person on two rows, left out on one, is counted once: "1 of 2 people" (people, not rows)', said.includes('1 of 2 people is left out before anything is sent.'), said.replace(/\s+/g, ' ').slice(0, 120))
+        const dry = bodies.filter((b) => b.dry_run)
+        check('the dry run carries only the other person: the address of the two rows does not reach the server', dry.length >= 1 && dry.every((b) => b.contacts.length === 1 && b.contacts[0].email === 'qa+dup0003@yahoo.com'), JSON.stringify(dry.map((b) => b.contacts)))
+        await ready(page)
+        await pressStart(page)
+        await page.waitForURL(/\/contacts\/import\/jobs\//, { timeout: 60000 })
+        const staged = bodies.filter((b) => !b.dry_run)
+        check('the start carries only the other person either', staged.length === 1 && staged[0].contacts.length === 1 && staged[0].contacts[0].email === 'qa+dup0003@yahoo.com', JSON.stringify(staged.map((b) => b.contacts?.map((c) => c.email))))
+        check('no request of this page names the address of the two rows', !/dup0001/i.test(JSON.stringify(bodies)))
+        await context.close()
+      }
+
       // The CRM names, with Kanga's labels: the file as Metabase now writes it, and the same one with the technical names.
       for (const [label, header] of [['CRM names', ['Email', 'First Name', 'Last Name', 'Phone', 'Country', 'State', 'Postcode', 'Self-excluded', 'Marketing allowed', 'Account disabled', 'Archive brand', 'Archive deposits (A$)', 'Archive deposit count', 'Tags']], ['technical names', ['email', 'first_name', 'last_name', 'phone', 'country', 'state', 'postcode', 'custom_string_3', 'custom_string_4', 'custom_string_5', 'custom_string_6', 'custom_number_6', 'custom_number_7', 'custom_json_1']]]) {
         for (const width of [1440, 390]) {

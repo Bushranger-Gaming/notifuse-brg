@@ -5,17 +5,15 @@ import { Notice } from './Notice'
 import { LEFT_OUT_REASONS, type LeaveOutResult, type LeftOutReason } from './leaveOut'
 
 interface LeftOutNoticeProps {
-  /** What the safeguard left out of the file. */
+  /** What the safeguard left out of the file, and how many people the file holds. */
   result: LeaveOutResult
-  /** All the people of the file. */
-  everybody: number
 }
 
 /**
  * Under the file: how many people are left out before anything is sent, and why, by number. Never
  * a name or an address, and no way to let them in.
  */
-export function LeftOutNotice({ result, everybody }: LeftOutNoticeProps) {
+export function LeftOutNotice({ result }: LeftOutNoticeProps) {
   const { t } = useLingui()
   if (result.total === 0) return null
 
@@ -35,6 +33,7 @@ export function LeftOutNotice({ result, everybody }: LeftOutNoticeProps) {
       t`${plural(count, { one: '# person marked as not marketable in the archive is left out', other: '# people marked as not marketable in the archive are left out' })}`
   }
   const left = formatCount(result.total)
+  const everybody = result.everybody
   const all = formatCount(everybody)
   const title =
     everybody === 1

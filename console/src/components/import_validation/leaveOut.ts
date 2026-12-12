@@ -55,13 +55,18 @@ export function isSafeguardColumn(header: string): boolean {
 }
 
 export interface LeaveOutResult {
-  /** The people that are left, in their order. The same array when nobody is left out. */
+  /** The people that are left, in their order (each with all their rows). The same array when nobody is left out. */
   rows: string[][]
-  /** How many people each reason left out; a person is counted once, at the first reason that applies. */
+  /** How many people each reason left out; a person is counted once, at the first reason that applies to any of their rows. */
   counts: Record<LeftOutReason, number>
   /** All the people left out. */
   total: number
+  /** All the people of the file, counted the same way (counted for real only when somebody can be left out; else the rows). */
+  everybody: number
 }
+
+/** The address of a row as it is compared: trimmed, in lower case. */
+const normalAddress = (cell: string | undefined) => (cell ?? '').trim().toLowerCase()
 
 /**
  * The people a file must not import: who is not marketable, has excluded themselves, is under 18,
@@ -69,24 +74,60 @@ export interface LeaveOutResult {
  * of the file that say so. "Anything but" is the rule: for a flag anything but false (an empty cell
  * included) leaves a person out, for Marketable anything but true, for the age a number under 18 or
  * a value that is no number. A column with nothing in it for every person is ignored: the file does
- * not say. Pure: it reads the file and answers numbers and the people that are left, never who was
- * left out.
+ * not say.
+ *
+ * It goes by person, not by row: rows with the same address (trimmed, in lower case) are one person,
+ * in the column the person matched to Email and in the columns named EmailNormalized and Email, so
+ * a person left out on one of their rows is left out on all of them, and is counted once, at the first
+ * reason in the order among their rows. A row without an address is a person of its own. Pure: it
+ * reads the file and answers numbers and the people that are left, never who was left out.
  */
-export function leaveOut(headers: readonly string[], rows: string[][]): LeaveOutResult {
+export function leaveOut(headers: readonly string[], rows: string[][], emailHeaders: readonly string[] = []): LeaveOutResult {
   const counts = Object.fromEntries(LEFT_OUT_REASONS.map((reason) => [reason, 0])) as Record<LeftOutReason, number>
-  const checks: { index: number; reason: LeftOutReason; leavesOut: (cell: string) => boolean }[] = []
+  const checks: { index: number; order: number; leavesOut: (cell: string) => boolean }[] = []
+  const addressColumns: number[] = []
   headers.forEach((header, index) => {
-    const column = COLUMNS.get(normalizeHeader(header))
-    if (column && rows.some((row) => (row[index] ?? '').trim() !== '')) checks.push({ index, ...column })
+    const name = normalizeHeader(header)
+    if (emailHeaders.includes(header) || name === 'emailnormalized' || name === 'email') addressColumns.push(index)
+    const column = COLUMNS.get(name)
+    if (column && rows.some((row) => (row[index] ?? '').trim() !== '')) {
+      checks.push({ index, order: LEFT_OUT_REASONS.indexOf(column.reason), leavesOut: column.leavesOut })
+    }
   })
-  if (checks.length === 0) return { rows, counts, total: 0 }
-  checks.sort((a, b) => LEFT_OUT_REASONS.indexOf(a.reason) - LEFT_OUT_REASONS.indexOf(b.reason))
+  if (checks.length === 0) return { rows, counts, total: 0, everybody: rows.length }
 
-  const kept: string[][] = []
-  for (const row of rows) {
-    const found = checks.find((check) => check.leavesOut(row[check.index] ?? ''))
-    if (found) counts[found.reason]++
-    else kept.push(row)
+  // The people: rows that share an address are one.
+  const person = Array.from(rows, (_, row) => row)
+  const root = (row: number) => {
+    while (person[row] !== row) row = person[row] = person[person[row]]
+    return row
   }
-  return { rows: kept.length === rows.length ? rows : kept, counts, total: rows.length - kept.length }
+  const owner = new Map<string, number>()
+  rows.forEach((row, at) => {
+    for (const column of addressColumns) {
+      const address = normalAddress(row[column])
+      if (address === '') continue
+      const first = owner.get(address)
+      if (first === undefined) owner.set(address, at)
+      else person[root(at)] = root(first)
+    }
+  })
+
+  // Each row's own first reason (in the order of the reasons), and for a person the first among their rows.
+  const reasonOf = new Map<number, number>()
+  rows.forEach((row, at) => {
+    let own = Infinity
+    for (const check of checks) if (check.order < own && check.leavesOut(row[check.index] ?? '')) own = check.order
+    if (own === Infinity) return
+    const who = root(at)
+    reasonOf.set(who, Math.min(reasonOf.get(who) ?? own, own))
+  })
+  for (const order of reasonOf.values()) counts[LEFT_OUT_REASONS[order]]++
+  const kept = rows.filter((_, at) => !reasonOf.has(root(at)))
+  return {
+    rows: kept.length === rows.length ? rows : kept,
+    counts,
+    total: reasonOf.size,
+    everybody: new Set(rows.map((_, at) => root(at))).size
+  }
 }

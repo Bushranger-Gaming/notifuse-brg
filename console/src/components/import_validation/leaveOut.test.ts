@@ -225,8 +225,117 @@ describe('leaveOut: the archive export, with its real column names', () => {
   it('names no one: the answer is numbers and the people that are left, nothing about who was left out', () => {
     const rows = archiveRows(3, (index) => (index === 0 ? { Marketable: 'false' } : {}))
     const result = leaveOut(ARCHIVE_HEADERS, rows)
-    expect(Object.keys(result).sort()).toEqual(['counts', 'rows', 'total'])
+    expect(Object.keys(result).sort()).toEqual(['counts', 'everybody', 'rows', 'total'])
     const reasons: LeftOutReason[] = Object.keys(result.counts) as LeftOutReason[]
     expect(reasons.every((reason) => typeof result.counts[reason] === 'number')).toBe(true)
+  })
+})
+
+describe('leaveOut: a person is one person, however many rows they are in', () => {
+  const HEADERS = ['Email', 'Brand', 'IsSelfExcluded', 'Marketable', 'IsTestingUser']
+  const row = (email: string, brand: string, excluded: string, marketable = 'true', testing = 'false') => [email, brand, excluded, marketable, testing]
+  const royal = row('qa+a@example.test', 'Royal Reels', 'true')
+  const pokies = row('qa+a@example.test', 'Pokies', 'false')
+  const other = row('qa+b@example.test', 'Pokies', 'false')
+
+  it('leaves out the other row of a person who is left out on one of their rows, in both orders', () => {
+    for (const rows of [[royal, pokies, other], [pokies, royal, other], [other, pokies, royal], [other, royal, pokies]]) {
+      const result = leaveOut(HEADERS, rows)
+      expect(result.rows, rows.map((r) => r[1] + r[2]).join()).toEqual([other])
+      expect(result.counts.self_excluded).toBe(1)
+      expect(result.total).toBe(1)
+      expect(result.everybody).toBe(2)
+    }
+  })
+
+  it('counts X and Y as people: a person in two rows is one in both numbers', () => {
+    const result = leaveOut(HEADERS, [royal, pokies, other, row('qa+c@example.test', 'Pokies', 'false')])
+    expect(result.total).toBe(1)
+    expect(result.everybody).toBe(3)
+    expect(Object.values(result.counts).reduce((sum, n) => sum + n, 0)).toBe(result.total)
+  })
+
+  it('compares the address trimmed and in lower case, and does not mix up two addresses', () => {
+    const result = leaveOut(HEADERS, [royal, row('  QA+A@Example.TEST ', 'Pokies', 'false'), row('qa+ab@example.test', 'Pokies', 'false')])
+    expect(result.rows).toEqual([row('qa+ab@example.test', 'Pokies', 'false')])
+    expect(result.everybody).toBe(2)
+    expect(leaveOut(HEADERS, [pokies, row('Qa+A@example.test', 'Royal Reels', 'true')]).rows).toEqual([])
+  })
+
+  it('counts a person once, at the first reason in the order among their rows, whichever row comes first', () => {
+    const notMarketable = row('qa+a@example.test', 'Royal Reels', 'false', 'false')
+    const testing = row('qa+a@example.test', 'Pokies', 'false', 'true', 'true')
+    for (const rows of [[notMarketable, testing], [testing, notMarketable]]) {
+      const result = leaveOut(HEADERS, rows)
+      expect(result.rows).toEqual([])
+      expect(result.counts).toEqual({ self_excluded: 0, under_18: 0, disabled: 0, fraud: 0, test_or_demo: 1, not_marketable: 0 })
+      expect(result.total).toBe(1)
+      expect(result.everybody).toBe(1)
+    }
+    // Self-excluded on one row, not marketable on the other: self-excluded comes first.
+    expect(leaveOut(HEADERS, [notMarketable, royal]).counts.self_excluded).toBe(1)
+    expect(leaveOut(HEADERS, [notMarketable, royal]).counts.not_marketable).toBe(0)
+  })
+
+  it('goes by the column the person matched to Email, changed by hand to any column', () => {
+    const headers = ['Contact', 'Alt', 'IsSelfExcluded']
+    const rows = [
+      ['qa+one@example.test', 'qa+shared@example.test', 'true'],
+      ['qa+two@example.test', 'QA+Shared@example.test', 'false'],
+      ['qa+three@example.test', 'qa+three-alt@example.test', 'false']
+    ]
+    // Matched to Contact: the two rows are two people.
+    expect(leaveOut(headers, rows, ['Contact']).rows).toEqual(rows.slice(1))
+    // Changed by hand to Alt: they are one person, and both are left out.
+    const byHand = leaveOut(headers, rows, ['Alt'])
+    expect(byHand.rows).toEqual([rows[2]])
+    expect(byHand.total).toBe(1)
+    expect(byHand.everybody).toBe(2)
+  })
+
+  it('goes by the columns named EmailNormalized and Email too, whichever column is matched, and through a chain of rows', () => {
+    const headers = ['EmailNormalized', 'Email', 'Contact', 'IsSelfExcluded']
+    const rows = [
+      ['a1@example.test', 'E1@example.test', 'c1@example.test', 'true'],
+      ['a2@example.test', 'e1@example.test', 'c2@example.test', 'false'], // the Email of the first
+      ['A2@example.test', 'e3@example.test', 'c3@example.test', 'false'], // the EmailNormalized of the second
+      ['a4@example.test', 'e4@example.test', 'c4@example.test', 'false']
+    ]
+    for (const matched of [[], ['Contact'], ['Email'], ['EmailNormalized']]) {
+      const result = leaveOut(headers, rows, matched)
+      expect(result.rows, matched.join()).toEqual([rows[3]])
+      expect(result.total).toBe(1)
+      expect(result.everybody).toBe(2)
+    }
+  })
+
+  it('goes by its own row for a row without an address', () => {
+    const rows = [row('', 'Royal Reels', 'true'), row('  ', 'Pokies', 'false'), row('', 'Pokies', 'false')]
+    const result = leaveOut(HEADERS, rows)
+    expect(result.rows).toEqual([rows[1], rows[2]])
+    expect(result.total).toBe(1)
+    expect(result.everybody).toBe(3)
+  })
+
+  it('has everybody as the rows when no column can leave anybody out', () => {
+    const rows = [['qa+a@example.test'], ['qa+a@example.test'], ['qa+b@example.test']]
+    const result = leaveOut(['Email'], rows)
+    expect(result.total).toBe(0)
+    expect(result.rows).toBe(rows)
+  })
+
+  it('reads a file of 24,500 rows, every person twice, in about a second', () => {
+    const rows = archiveRows(24500, (index) => {
+      const person = Math.floor(index / 2)
+      const address = `qa+arc${String(person).padStart(5, '0')}@example.test`
+      // Every seventh person is self-excluded on one of their two rows only.
+      return { EmailNormalized: address, Email: address, ...(person % 7 === 0 && index % 2 === 0 ? { IsSelfExcluded: 'true' } : {}) }
+    })
+    const started = performance.now()
+    const result = leaveOut(ARCHIVE_HEADERS, rows, ['EmailNormalized'])
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(result.everybody).toBe(12250)
+    expect(result.total).toBe(1750)
+    expect(result.rows).toHaveLength(24500 - 3500)
   })
 })

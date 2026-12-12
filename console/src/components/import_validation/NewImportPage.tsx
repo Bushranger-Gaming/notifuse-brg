@@ -130,7 +130,8 @@ export function NewImportPage() {
   }, [])
 
   // The people the file is left with: who must not be mailed is left out before anything goes to the server.
-  const left = useMemo(() => (file ? leaveOut(file.headers, file.rows) : null), [file])
+  // It goes by person: rows with the same address, in the column matched to Email too, are one person.
+  const left = useMemo(() => (file ? leaveOut(file.headers, file.rows, mappings.email ? [mappings.email] : []) : null), [file, mappings.email])
   const people = useMemo(
     () => (file && left ? (left.rows === file.rows ? file : { ...file, rows: left.rows }) : null),
     [file, left]
@@ -546,7 +547,7 @@ export function NewImportPage() {
             onPasteChange={setPasteText}
           />
 
-          {file && !problem && left ? <LeftOutNotice result={left} everybody={file.rows.length} /> : null}
+          {file && !problem && left ? <LeftOutNotice result={left} /> : null}
 
           {split && file && !problem && (split.same_file_job || split.already_in_job > 0) ? (
             <DuplicateNotices
