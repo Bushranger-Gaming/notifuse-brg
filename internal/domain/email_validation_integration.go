@@ -63,6 +63,18 @@ const (
 	EmailValidationUnknownNotChecked = "not_checked"
 )
 
+// What a page the checker does not know leads to (a setting per group): the probe's own headless
+// trouble (its browser crashed, or the provider showed it a page it has no rule for) once the
+// checker is proven good. Timeouts, no_connect and real unknowns are not touched by it.
+const (
+	// EmailValidationUnknownPageNoAnswer (the default, also for settings saved before the field
+	// existed): the one retry, then the group's unknown policy, as "no answer".
+	EmailValidationUnknownPageNoAnswer = "no_answer"
+	// EmailValidationUnknownPageNotChecked: the one retry, then the address is added as not
+	// checked, whatever the group's unknown policy says.
+	EmailValidationUnknownPageNotChecked = "not_checked"
+)
+
 // The lanes a probe runs in. Everything over port 25 shares one lane and runs one at a time;
 // Microsoft's browser checks have their own lane beside it (request header X-Probe-Lane: web).
 const (
@@ -86,6 +98,10 @@ type EmailValidationGroupSettings struct {
 	// UnknownPolicy is what a real "unknown" of a group the checker can judge leads to after its
 	// one retry: rejected, or added as not checked.
 	UnknownPolicy string `json:"unknown_policy,omitempty"`
+	// UnknownPagePolicy is what the probe's headless trouble (its browser crashed or met a page it
+	// does not know) leads to after its one retry, once the checker is proven good: no_answer (the
+	// default) or not_checked. It does not change what the Microsoft lane's stop counts.
+	UnknownPagePolicy string `json:"unknown_page_policy,omitempty"`
 }
 
 // groupsEditable are the groups whose method is a real choice; every other group is always smtp.
@@ -162,6 +178,7 @@ func (s *EmailValidationSettings) GroupSettings(group string) *EmailValidationGr
 	} else {
 		out.UnknownPolicy = EmailValidationUnknownRejectAfterRetry
 	}
+	out.UnknownPagePolicy = EmailValidationUnknownPageNoAnswer
 	stored := s.Groups[group]
 	out.SafeProvesMailbox = &safeProves
 	if stored == nil {
@@ -182,6 +199,10 @@ func (s *EmailValidationSettings) GroupSettings(group string) *EmailValidationGr
 	switch stored.UnknownPolicy {
 	case EmailValidationUnknownRejectAfterRetry, EmailValidationUnknownNotChecked:
 		out.UnknownPolicy = stored.UnknownPolicy
+	}
+	switch stored.UnknownPagePolicy {
+	case EmailValidationUnknownPageNoAnswer, EmailValidationUnknownPageNotChecked:
+		out.UnknownPagePolicy = stored.UnknownPagePolicy
 	}
 	out.SafeProvesMailbox = &safeProves
 	return out
@@ -226,6 +247,36 @@ func (s *EmailValidationSettings) UnknownPolicyOf(group string) string {
 		return EmailValidationUnknownRejectAfterRetry
 	}
 	return s.GroupSettings(group).UnknownPolicy
+}
+
+// UnknownPagePolicyOf is what the probe's headless trouble in the group leads to after its one retry.
+func (s *EmailValidationSettings) UnknownPagePolicyOf(group string) string {
+	if s == nil {
+		return EmailValidationUnknownPageNoAnswer
+	}
+	return s.GroupSettings(group).UnknownPagePolicy
+}
+
+// KeepUnknownPagePolicyFrom carries the stored unknown page policy over to a saved group that names
+// none: a save from a screen that does not know the field (it has no screen yet) must not put the
+// group back to the default. A policy the save names, the default included, is what is saved.
+func (s *EmailValidationSettings) KeepUnknownPagePolicyFrom(stored *EmailValidationSettings) {
+	if s == nil || stored == nil {
+		return
+	}
+	for group, old := range stored.Groups {
+		if old == nil || old.UnknownPagePolicy == "" {
+			continue
+		}
+		if s.Groups == nil {
+			s.Groups = map[string]*EmailValidationGroupSettings{}
+		}
+		if now := s.Groups[group]; now == nil {
+			s.Groups[group] = &EmailValidationGroupSettings{UnknownPagePolicy: old.UnknownPagePolicy}
+		} else if now.UnknownPagePolicy == "" {
+			now.UnknownPagePolicy = old.UnknownPagePolicy
+		}
+	}
 }
 
 // ControlAddressOf is the known-good inbox in force: the setting, else the test address.
@@ -413,6 +464,12 @@ func (s *EmailValidationSettings) validateShape() error {
 		default:
 			return fmt.Errorf("the unknown policy of provider group %s must be %s or %s", group,
 				EmailValidationUnknownRejectAfterRetry, EmailValidationUnknownNotChecked)
+		}
+		switch stored.UnknownPagePolicy {
+		case "", EmailValidationUnknownPageNoAnswer, EmailValidationUnknownPageNotChecked:
+		default:
+			return fmt.Errorf("the unknown page policy of provider group %s must be %s or %s", group,
+				EmailValidationUnknownPageNoAnswer, EmailValidationUnknownPageNotChecked)
 		}
 	}
 	return nil

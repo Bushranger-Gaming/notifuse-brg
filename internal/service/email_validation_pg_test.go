@@ -293,6 +293,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		case strings.HasPrefix(local, "fault"):
 			// The checker fails on this one address every time and answers every other.
 			w.WriteHeader(http.StatusInternalServerError)
+		case strings.HasPrefix(local, "mspage"):
+			// The provider showed the probe's browser a page it has no rule for: the browser crashed
+			// (the recorded shape of a HeadlessError: unknown, can_connect_smtp false).
+			w.Write(evReply(t, "unknown", func(v map[string]any) {
+				v["debug"].(map[string]any)["smtp"].(map[string]any)["verif_method"].(map[string]any)["type"] = "Headless"
+				v["debug"].(map[string]any)["smtp"].(map[string]any)["error"] = map[string]any{"type": "HeadlessError"}
+				v["smtp"].(map[string]any)["can_connect_smtp"] = false
+			}))
 		case strings.HasPrefix(local, "msbrowser"):
 			// The answer of the web lane: found by the headless browser.
 			w.Write(evReply(t, "safe", func(v map[string]any) {

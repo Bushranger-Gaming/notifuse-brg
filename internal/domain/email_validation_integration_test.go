@@ -202,3 +202,28 @@ func TestCreateAndUpdateIntegrationRequests_EmailValidation(t *testing.T) {
 	update.EmailValidationSettings.PacePerMinute = 500
 	assert.Error(t, update.Validate("key"))
 }
+
+// D18: the unknown page policy of a provider group is no_answer unless saved otherwise, also for
+// settings saved before the field existed, and only the two values are accepted.
+func TestEmailValidationSettings_UnknownPagePolicy(t *testing.T) {
+	old := validEmailValidationSettings()
+	require.NoError(t, json.Unmarshal([]byte(`{"endpoint_url":"https://v.example.test","groups":{"microsoft":{"method":"browser","unknown_policy":"not_checked"}}}`), old))
+	for _, group := range EmailValidationGroupsInOrder {
+		assert.Equal(t, EmailValidationUnknownPageNoAnswer, old.UnknownPagePolicyOf(group), "default for %s on settings saved before it existed", group)
+	}
+	assert.Equal(t, EmailValidationUnknownPageNoAnswer, (*EmailValidationSettings)(nil).UnknownPagePolicyOf(EmailValidationGroupMicrosoft))
+
+	set := validEmailValidationSettings()
+	set.Groups = map[string]*EmailValidationGroupSettings{EmailValidationGroupMicrosoft: {UnknownPagePolicy: EmailValidationUnknownPageNotChecked}}
+	require.NoError(t, set.ValidateForUpdate())
+	assert.Equal(t, EmailValidationUnknownPageNotChecked, set.UnknownPagePolicyOf(EmailValidationGroupMicrosoft))
+	assert.Equal(t, EmailValidationUnknownPageNoAnswer, set.UnknownPagePolicyOf(EmailValidationGroupGmail), "per group")
+	raw, err := json.Marshal(set)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"unknown_page_policy":"not_checked"`)
+
+	set.Groups[EmailValidationGroupMicrosoft].UnknownPagePolicy = "reject"
+	assert.Error(t, set.ValidateForUpdate(), "a value that is not no_answer or not_checked is refused")
+	set.Groups[EmailValidationGroupMicrosoft].UnknownPagePolicy = ""
+	assert.NoError(t, set.ValidateForUpdate(), "left out is the default")
+}

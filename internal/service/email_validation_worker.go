@@ -632,7 +632,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			// This address's own check did not answer in time (the call's deadline, or 524/504
 			// cut it): not proof the checker is down. The check counted: it reached a mail server.
 			release(false)
-			return w.noAnswer(ctx, workspaceID, vc, lane, group, row, "the check of this address timed out")
+			return w.noAnswer(ctx, workspaceID, vc, lane, group, row, "the check of this address timed out", false)
 		}
 		if errors.As(probeErr, &statusErr) && statusErr.Code >= 500 {
 			// A 5xx (other than 524 and 504, which are timeouts above) proves nothing yet: one
@@ -668,7 +668,9 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 			text = "the probe could not reach the mail server"
 		}
 		release(false)
-		return w.noAnswer(ctx, workspaceID, vc, lane, group, row, text)
+		// Only the headless trouble (its browser crashed or met a page it does not know) is what the
+		// group's unknown page policy covers; no_connect is not.
+		return w.noAnswer(ctx, workspaceID, vc, lane, group, row, text, res.ProberTrouble == reacher.ProberTroubleHeadless)
 	}
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
@@ -794,8 +796,12 @@ func (w *EmailValidationWorker) noAnswerDecision(settings *domain.EmailValidatio
 // good first, with the control inbox (fresh, or asked now). Only then is it the row's try; if the
 // control inbox does not answer safe the checker is not trusted just now, no try is used and
 // nothing ends; if it could not be asked for just now, the same, and the check is owed.
-
-func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string) (domain.EmailValidationDecision, error) {
+//
+// unknownPage says the trouble was the probe's headless one (its browser crashed or the provider
+// showed it a page it does not know): the group's unknown page policy then decides the second
+// time - no_answer (the default) goes on to the group's unknown policy, not_checked adds the
+// address as not checked.
+func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string, vc *validationContext, lane, group string, row domain.EmailValidationClaimedRow, what string, unknownPage bool) (domain.EmailValidationDecision, error) {
 	switch w.control(ctx, workspaceID, vc) {
 	case controlNotAsked:
 		if err := w.repo.SetCanaryWanted(ctx, workspaceID, true); err != nil {
@@ -808,6 +814,15 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 	w.noteNoAnswer(ctx, workspaceID, vc)
 	w.noteLaneCheck(ctx, workspaceID, lane, false)
 	at := w.now()
+	if unknownPage && row.Attempts > 0 && vc.settings.UnknownPagePolicyOf(group) == domain.EmailValidationUnknownPageNotChecked {
+		d := domain.EmailValidationDecision{
+			Stage: domain.EmailValidationStageProbe, CheckedAt: at, Day: vc.day(at), ProviderGroup: group, Lane: lane, Doubts: row.Doubts,
+			Attempts: row.Attempts + 1,
+		}
+		d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
+		d.Reason = "The provider showed the checker a page it doesn't know"
+		return d, nil
+	}
 	return w.noAnswerDecision(vc.settings, row, group, lane, at, vc.day(at), "The checker gave no answer about this address"), nil
 }
 

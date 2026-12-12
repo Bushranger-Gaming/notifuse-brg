@@ -404,6 +404,26 @@
       '409': {description: The lane is not stopped}
 
 components:
+  GroupSettings:
+    type: object
+    description: >-
+      What the email validation integration (type `email_validation`) holds for one provider group, under `email_validation_settings.groups.<gmail|apple|microsoft|yahoo|other>`.
+      A group left out, or a field left out, runs with its default.
+    properties:
+      method: {type: string, enum: [off, smtp, browser], description: 'How the group is asked. Only microsoft and yahoo may be off or browser (microsoft and yahoo ship off)'}
+      pace_per_minute: {type: integer, minimum: 0, maximum: 60, description: 'The most checks of this group started in a minute; 0 or absent means the default (2)'}
+      safe_proves_mailbox: {type: boolean, description: 'Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft)'}
+      unknown_policy: {type: string, enum: [reject_after_retry, not_checked], description: 'What a real unknown of the group leads to after its one retry'}
+      unknown_page_policy:
+        type: string
+        enum: [no_answer, not_checked]
+        default: no_answer
+        description: >-
+          What the probe's headless trouble (its browser crashed, or the provider showed it a page it doesn't know) leads to after its one retry, once the
+          checker is proven good. `no_answer` (the default, also for settings saved before the field existed): the group's unknown policy ends it, with reason
+          code `no_answer`. `not_checked`: the address is added as not checked (reason code `not_checked`, "The provider showed the checker a page it doesn't
+          know"). Timeouts, no_connect and real unknowns are not touched by it, and it does not change what the Microsoft lane's stop counts. A save that
+          leaves it out keeps the stored value.
   Brakes:
     type: array
     description: >-

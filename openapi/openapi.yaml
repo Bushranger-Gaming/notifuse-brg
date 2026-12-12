@@ -507,3 +507,5 @@ components:
       $ref: './components/schemas/sending-rules.yaml#/ApplyDefaultThrottleRequest'
     ApplyDefaultThrottleResponse:
       $ref: './components/schemas/sending-rules.yaml#/ApplyDefaultThrottleResponse'
+    EmailValidationGroupSettings:
+      $ref: './paths/email-validation.yaml#/components/GroupSettings'

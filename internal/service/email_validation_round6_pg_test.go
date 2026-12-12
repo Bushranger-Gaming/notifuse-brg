@@ -609,3 +609,45 @@ func TestEmailValidationD17_AnInDoubtPersonCanBeUploadedAgain(t *testing.T) {
 	assert.Contains(t, existing, "invalid5@example.test")
 	assert.Contains(t, existing, "invalid6@example.test", "the new row holds it now")
 }
+
+// D18: an unknown page is a setting per provider group. no_answer (the default) = one retry, then
+// the group's unknown policy as "no answer"; not_checked = one retry, then added as not checked with
+// the provider's page named. It covers only the probe's headless trouble: a timeout still follows the
+// unknown policy.
+func TestEmailValidationD18_TheUnknownPagePolicyDecidesHowAPageTheCheckerDoesNotKnowEnds(t *testing.T) {
+	run := func(t *testing.T, policy string) (page, timeout domain.EmailValidationRowView) {
+		settings := evBrowserSettings()
+		// The group's unknown policy rejects after the retry: what each value does shows.
+		settings.Groups[domain.EmailValidationGroupMicrosoft].UnknownPolicy = domain.EmailValidationUnknownRejectAfterRetry
+		settings.Groups[domain.EmailValidationGroupMicrosoft].UnknownPagePolicy = policy
+		b := newEvBed(t, "UTC", settings)
+		res := b.upload("page", "mspage1@hotmail.com", "msnoanswer1@hotmail.com", "msbrowser1@hotmail.com")
+		b.run(80, 5*time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+		require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v", b.job(res.JobID).Counts())
+		assert.Equal(t, 2, b.probe.askedFor("mspage1@hotmail.com"), "the try and the one retry")
+		assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, "msbrowser1@hotmail.com").State)
+		return b.rowState(res.JobID, "mspage1@hotmail.com"), b.rowState(res.JobID, "msnoanswer1@hotmail.com")
+	}
+
+	t.Run("no_answer: the group's unknown policy ends it, as no answer", func(t *testing.T) {
+		page, timeout := run(t, domain.EmailValidationUnknownPageNoAnswer)
+		assert.Equal(t, domain.EmailValidationRowRejected, page.State)
+		assert.Equal(t, domain.EmailValidationReasonNoAnswer, page.ReasonCode)
+		assert.Equal(t, domain.EmailValidationRowRejected, timeout.State)
+		assert.Equal(t, domain.EmailValidationReasonNoAnswer, timeout.ReasonCode)
+	})
+	t.Run("not_checked: added as not checked, with the page named; a timeout still follows the unknown policy", func(t *testing.T) {
+		page, timeout := run(t, domain.EmailValidationUnknownPageNotChecked)
+		assert.Equal(t, domain.EmailValidationRowPassed, page.State)
+		assert.Equal(t, domain.EmailValidationResultNotChecked, page.Result)
+		assert.Equal(t, domain.EmailValidationReasonNotChecked, page.ReasonCode)
+		assert.Equal(t, "The provider showed the checker a page it doesn't know", page.Reason)
+		assert.Equal(t, domain.EmailValidationRowRejected, timeout.State, "a timeout is not touched by the setting")
+		assert.Equal(t, domain.EmailValidationReasonNoAnswer, timeout.ReasonCode)
+	})
+	t.Run("settings saved before the field behave as no_answer", func(t *testing.T) {
+		page, _ := run(t, "")
+		assert.Equal(t, domain.EmailValidationRowRejected, page.State)
+		assert.Equal(t, domain.EmailValidationReasonNoAnswer, page.ReasonCode)
+	})
+}

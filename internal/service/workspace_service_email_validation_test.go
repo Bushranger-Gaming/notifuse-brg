@@ -159,3 +159,53 @@ func TestWorkspaceService_UpdateEmailValidationIntegration(t *testing.T) {
 		}))
 	})
 }
+
+// D18: the unknown page policy of a group is kept by every other save of the integration, and a save
+// that names it (the default included) is what is saved.
+func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsTheUnknownPagePolicy(t *testing.T) {
+	existing := func() *domain.Workspace {
+		return &domain.Workspace{ID: "ws1", Integrations: []domain.Integration{{
+			ID: "ev1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation,
+			EmailValidationSettings: &domain.EmailValidationSettings{
+				EndpointURL: "https://old.test", AccessClientID: "id.access", EncryptedAccessClientSecret: "encrypted-existing", Enabled: true,
+				Groups: map[string]*domain.EmailValidationGroupSettings{
+					domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodBrowser, UnknownPagePolicy: domain.EmailValidationUnknownPageNotChecked},
+				},
+			},
+		}}}
+	}
+	save := func(t *testing.T, groups map[string]*domain.EmailValidationGroupSettings, check func(*domain.EmailValidationSettings)) {
+		svc, repo, auth := newWorkspaceServiceForEmailValidation(t)
+		asOwner(auth)
+		repo.EXPECT().GetByID(gomock.Any(), "ws1").Return(existing(), nil)
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
+			check(ws.Integrations[0].EmailValidationSettings)
+			return nil
+		})
+		require.NoError(t, svc.UpdateIntegration(context.Background(), domain.UpdateIntegrationRequest{
+			WorkspaceID: "ws1", IntegrationID: "ev1", Name: "Email validation",
+			EmailValidationSettings: &domain.EmailValidationSettings{EndpointURL: "https://old.test", AccessClientID: "id.access", PacePerMinute: 6, Groups: groups},
+		}))
+	}
+	t.Run("a save without the groups keeps it", func(t *testing.T) {
+		save(t, nil, func(got *domain.EmailValidationSettings) {
+			assert.Equal(t, domain.EmailValidationUnknownPageNotChecked, got.UnknownPagePolicyOf(domain.EmailValidationGroupMicrosoft))
+		})
+	})
+	t.Run("a save of the group that leaves it out keeps it, and what else the save says is kept", func(t *testing.T) {
+		save(t, map[string]*domain.EmailValidationGroupSettings{
+			domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodSMTP, PacePerMinute: 3},
+		}, func(got *domain.EmailValidationSettings) {
+			assert.Equal(t, domain.EmailValidationUnknownPageNotChecked, got.UnknownPagePolicyOf(domain.EmailValidationGroupMicrosoft))
+			assert.Equal(t, domain.EmailValidationMethodSMTP, got.MethodOf(domain.EmailValidationGroupMicrosoft))
+			assert.Equal(t, 3, got.GroupPaceOf(domain.EmailValidationGroupMicrosoft))
+		})
+	})
+	t.Run("a save that names it changes it", func(t *testing.T) {
+		save(t, map[string]*domain.EmailValidationGroupSettings{
+			domain.EmailValidationGroupMicrosoft: {UnknownPagePolicy: domain.EmailValidationUnknownPageNoAnswer},
+		}, func(got *domain.EmailValidationSettings) {
+			assert.Equal(t, domain.EmailValidationUnknownPageNoAnswer, got.UnknownPagePolicyOf(domain.EmailValidationGroupMicrosoft))
+		})
+	})
+}
