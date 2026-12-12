@@ -1198,7 +1198,7 @@ async function main() {
         // 2. A cold import of the same people into a list that skips them: a job that added nobody, and its page says so.
         const answer = await api('POST', '/api/contacts.import', {
           workspace_id: WS, email_check: 'verified', verified_name: `skipped-${prefix}.csv`, subscribe_to_lists: ['qadeposits'], existing_contacts: 'skip',
-          contacts: [...addresses.map((email) => ({ email })), { email: 'not-an-address-1' }, { email: 'not-an-address-2' }]
+          contacts: [...addresses.map((email) => ({ email })), { email: `not-an-address-${prefix}-1` }, { email: `not-an-address-${prefix}-2` }]
         })
         const skippedId = answer.verified?.job_id || answer.job_id
         const skippedJob = await settle(skippedId)
