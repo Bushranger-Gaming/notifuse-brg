@@ -209,10 +209,11 @@ func (b *evBed) rowRaw(jobID, email string) (state string, attempts, doubts int,
 	return state, attempts, doubts, retryAt, reason.String
 }
 
+// evAllGroupsSettings asks every group that can be asked. Yahoo cannot be asked at all any more
+// (over SMTP it says "exists" to made-up addresses, and a stored smtp of the old settings reads as
+// off): its people are added as not checked.
 func evAllGroupsSettings() domain.EmailValidationSettings {
-	settings := evBrowserSettings()
-	settings.Groups[domain.EmailValidationGroupYahoo] = &domain.EmailValidationGroupSettings{Method: domain.EmailValidationMethodSMTP, PacePerMinute: 2}
-	return settings
+	return evBrowserSettings()
 }
 
 // D1: ONE address that never gets an answer, first in the file, with people of every provider
@@ -791,7 +792,7 @@ func TestEmailValidationD22a_ACheckSaysNotCheckedAndAnUploadSaysAddedNotChecked(
 	feed, err := b.repo.Feed(b.ctx, evWS, check.JobID, 50)
 	require.NoError(t, err)
 	assert.Equal(t, "not checked", outcomeOf(feed, "someone@yahoo.com"))
-	rows, err := b.svc.JobRows(b.ctx, evWS, check.JobID, 0, 100, nil)
+	rows, err := b.svc.JobRows(b.ctx, evWS, check.JobID, 0, 100, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "not checked", outcomeOf(rows, "someone@yahoo.com"))
 	assert.Equal(t, "passed", outcomeOf(rows, "safe1@gmail.com"))
@@ -801,7 +802,7 @@ func TestEmailValidationD22a_ACheckSaysNotCheckedAndAnUploadSaysAddedNotChecked(
 	assert.Contains(t, report.String(), `someone@yahoo.com,not checked,`)
 	assert.NotContains(t, report.String(), "added, not checked")
 
-	uploadRows, err := b.svc.JobRows(b.ctx, evWS, upload.JobID, 0, 100, nil)
+	uploadRows, err := b.svc.JobRows(b.ctx, evWS, upload.JobID, 0, 100, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "added, not checked", outcomeOf(uploadRows, "someone@yahoo.com"))
 }
@@ -875,7 +876,7 @@ func TestEmailValidationD22f_ReasonsStartWithACapital(t *testing.T) {
 	}
 	res := b.stage(service.VerifiedStageInput{Name: "reasons", ListIDs: []string{"newsletter"}, Contacts: contacts})
 	b.run(60, time.Hour, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
-	rows, err := b.repo.ListRows(b.ctx, evWS, res.JobID, 0, 100, nil)
+	rows, err := b.repo.ListRows(b.ctx, evWS, res.JobID, 0, 100, nil, nil)
 	require.NoError(t, err)
 	seen := 0
 	for _, row := range rows {

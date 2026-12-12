@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import type { SenderPool } from '../services/api/senderPool'
+import type { SenderPool, SenderPoolMember } from '../services/api/senderPool'
 import type { SenderSelectOption } from './marketingSenders'
 import {
   addPoolSender,
@@ -7,10 +7,13 @@ import {
   evenWeights,
   flattenSenderOptions,
   formatWeight,
+  leavesOutMicrosoft,
   parseWeight,
+  poolProvidersOf,
   removePoolSender,
   senderPoolIssues,
   senderPoolTotal,
+  setPoolProviders,
   setPoolWeight,
   splitPoolEvenly,
   withoutSenderOptions
@@ -205,6 +208,63 @@ describe('sender options', () => {
 
   it('keeps a flat list flat', () => {
     expect(withoutSenderOptions(flat, new Set(['a']))).toEqual([{ value: 'b', label: 'B' }])
+  })
+})
+
+describe('who a sender of a pool sends to', () => {
+  const member = (over: Partial<SenderPoolMember> = {}): SenderPoolMember => ({
+    sender_id: 'a',
+    weight: 50,
+    ...over
+  })
+  const poolOf = (a: Partial<SenderPoolMember>, b: Partial<SenderPoolMember> = {}): SenderPool => ({
+    mode: 'sequential',
+    senders: [member(a), member({ sender_id: 'b', ...b })]
+  })
+
+  it('reads the lists the server stores as the one choice they stand for', () => {
+    expect(poolProvidersOf(member())).toBe('all')
+    expect(poolProvidersOf(member({ only_groups: [], except_groups: [] }))).toBe('all')
+    expect(poolProvidersOf(member({ only_groups: ['microsoft'] }))).toBe('only-microsoft')
+    expect(poolProvidersOf(member({ except_groups: ['microsoft'] }))).toBe('not-microsoft')
+    expect(poolProvidersOf(member({ only_groups: ['gmail', 'microsoft'] }))).toBe('custom')
+    expect(poolProvidersOf(member({ except_groups: ['yahoo'] }))).toBe('custom')
+  })
+
+  it('never leaves both lists on a sender, and none for all providers', () => {
+    const start = poolOf({ only_groups: ['microsoft'] }, { except_groups: ['yahoo'] })
+    const not = setPoolProviders(start, 'a', 'not-microsoft')
+    expect(not.senders[0]).toEqual({ sender_id: 'a', weight: 50, except_groups: ['microsoft'] })
+    expect(not.senders[1]).toEqual(start.senders[1])
+    expect(setPoolProviders(not, 'a', 'all').senders[0]).toEqual({ sender_id: 'a', weight: 50 })
+    expect(setPoolProviders(not, 'a', 'only-microsoft').senders[0]).toEqual({
+      sender_id: 'a',
+      weight: 50,
+      only_groups: ['microsoft']
+    })
+  })
+
+  it('keeps the choice through a new weight, an even split and another sender', () => {
+    const start = poolOf({ only_groups: ['microsoft'] })
+    for (const next of [
+      setPoolWeight(start, 'a', 30),
+      splitPoolEvenly(start),
+      addPoolSender(start, 'c'),
+      removePoolSender(start, 'b')
+    ]) {
+      expect(next.senders[0].only_groups).toEqual(['microsoft'])
+    }
+  })
+
+  it('finds a pool that leaves Microsoft addresses to no sender', () => {
+    expect(leavesOutMicrosoft(poolOf({}))).toBe(false)
+    expect(leavesOutMicrosoft(poolOf({ except_groups: ['microsoft'] }))).toBe(false)
+    expect(leavesOutMicrosoft(poolOf({ only_groups: ['microsoft'] }, { except_groups: ['microsoft'] }))).toBe(false)
+    expect(
+      leavesOutMicrosoft(poolOf({ except_groups: ['microsoft'] }, { except_groups: ['microsoft'] }))
+    ).toBe(true)
+    expect(leavesOutMicrosoft(poolOf({ only_groups: ['gmail'] }, { except_groups: ['microsoft'] }))).toBe(true)
+    expect(leavesOutMicrosoft({ mode: 'sequential', senders: [] })).toBe(false)
   })
 })
 

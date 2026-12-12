@@ -29,7 +29,7 @@ type EmailValidationService interface {
 	// GetJob is the small status of one job, cheap enough to poll every few seconds.
 	GetJob(ctx context.Context, workspaceID, jobID string) (*EmailValidationJobStatus, error)
 	// JobRows pages the rows of a job.
-	JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]EmailValidationRowView, error)
+	JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]EmailValidationRowView, error)
 	// Feed is the last 50 validations of a job that is still running.
 	Feed(ctx context.Context, workspaceID, jobID string) ([]EmailValidationFeedEntry, error)
 	PauseJob(ctx context.Context, workspaceID, jobID string) error
@@ -248,6 +248,11 @@ const (
 	// addresses is decided, and a workspace owner starts the lane again.
 	EmailValidationWaitingMicrosoftStopped = "microsoft_stopped"
 
+	// EmailValidationWaitingProviderPaused: everything still to check belongs to provider groups
+	// whose checks are stopped (the group's paused setting): its people wait, decided by nothing,
+	// and unpausing goes on where it stopped.
+	EmailValidationWaitingProviderPaused = "provider_paused"
+
 	// EmailValidationWaitingRetry: every address still to check waits for its time (a retry, or
 	// an answer the trust guard doubted); the job's next start says when.
 	EmailValidationWaitingRetry = "waiting_for_retry"
@@ -365,7 +370,8 @@ func (j *EmailValidationJob) Counts() EmailValidationCounts {
 // in force: each provider group drains at its own pace, everything over port 25 shares that
 // lane's ceiling, and the daily cap and the jobs ahead (first in, first out) push it back.
 type EmailValidationETA struct {
-	// RowsAhead is the addresses of earlier jobs that will be probed first.
+	// RowsAhead is the addresses of earlier jobs that will be probed first: those of the providers
+	// this job still needs. Another provider's people hold nobody here.
 	RowsAhead int `json:"rows_ahead"`
 	// SecondsPerProbe is the gap the port-25 lane's ceiling imposes between two starts.
 	SecondsPerProbe int `json:"seconds_per_probe"`
@@ -381,6 +387,10 @@ type EmailValidationETA struct {
 	// NoCheck is the job's undecided addresses that need no mailbox check (their provider's method
 	// is off: they are added as not checked), left out of every number here.
 	NoCheck int `json:"no_check"`
+	// PausedByGroup is the job's undecided addresses per provider group whose checks are stopped
+	// (the group's paused setting): they wait, decided by nothing, so they are left out of every
+	// time here and FinishAt stays absent while any of them waits.
+	PausedByGroup map[string]int `json:"paused_by_group"`
 	// Groups is the ETA of each provider group on its own, since each has its own pace.
 	Groups map[string]EmailValidationGroupETA `json:"groups"`
 	// NextStartAt is when the job's next probe can start; empty when nothing is waiting for one
@@ -388,7 +398,7 @@ type EmailValidationETA struct {
 	NextStartAt *time.Time `json:"next_start_at,omitempty"`
 	// FinishAt is when the last probe of the job is expected to start.
 	FinishAt *time.Time `json:"finish_at,omitempty"`
-	// CapResetsAt is the next workspace-timezone midnight, when the daily count starts again.
+	// CapResetsAt is the next 00:00 UTC, when the daily count starts again.
 	CapResetsAt *time.Time `json:"cap_resets_at,omitempty"`
 }
 
@@ -676,6 +686,15 @@ type EmailValidationStatus struct {
 	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
 	// Brakes is one entry per provider group whose trust brake holds right now; empty when none.
 	Brakes []EmailValidationBrake `json:"brakes"`
+	// PausedGroups are the provider groups whose checks are stopped (the groups' paused setting):
+	// their people wait, decided by nothing, whatever the group's method says.
+	PausedGroups []string `json:"paused_groups"`
+	// WaitingByGroup is the people of every running AND paused upload not decided yet (staged,
+	// waiting, retry), per provider group, whatever the group's method or pause: the number the
+	// console's warning shows. Uploads only - a check adds nobody. A staged person's group is read
+	// from the domain name until the rules stage has looked up the mail server, so the number can
+	// still move a little while the rules run.
+	WaitingByGroup map[string]int `json:"waiting_by_group"`
 	// Timezone is the workspace's, the one the daily count resets in.
 	Timezone string `json:"timezone"`
 }
@@ -835,7 +854,7 @@ type EmailValidationNewRow struct {
 	// ProviderGroup is the group the address's domain NAME tells (the MX answer refines it later).
 	ProviderGroup string
 	CheckedAt     time.Time
-	// Day is the workspace-timezone day (YYYY-MM-DD) the rows staged as decided are rolled up under.
+	// Day is the UTC day (YYYY-MM-DD) the rows staged as decided are rolled up under.
 	Day string
 }
 
@@ -911,7 +930,7 @@ type EmailValidationDecision struct {
 	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
 	ClearResult bool
 	CheckedAt   time.Time
-	// Day is the workspace-timezone day the decision is rolled up under (YYYY-MM-DD).
+	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
 	Day string
 }
 
@@ -981,7 +1000,7 @@ type EmailValidationSlotRequest struct {
 	// Lease is how long the probe in flight holds its lane: its timeout plus a margin. A worker
 	// that dies mid-probe frees the lane when the lease runs out.
 	Lease time.Duration
-	// Day is the workspace-timezone day; the count restarts when it changes.
+	// Day is the UTC day; the count restarts when it changes.
 	Day string
 	// DailyCap is the most probes started in a day; zero means only the paces limit.
 	DailyCap int
@@ -1026,7 +1045,9 @@ type EmailValidationRepository interface {
 	PendingAhead(ctx context.Context, workspaceID string, job *EmailValidationJob) (map[string]int, error)
 	// RunningToDo is the undecided rows of every running job.
 	RunningToDo(ctx context.Context, workspaceID string) (int, error)
-	ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]EmailValidationRowView, error)
+	// results narrows the rows further by result (safe, risky, delivered, not_checked); both empty
+	// lists mean every row.
+	ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]EmailValidationRowView, error)
 	Feed(ctx context.Context, workspaceID, jobID string, limit int) ([]EmailValidationRowView, error)
 	StreamRows(ctx context.Context, workspaceID, jobID string, fn func(EmailValidationRowView) error) error
 	Totals(ctx context.Context, workspaceID, fromDay string) ([]EmailValidationDailyTotal, error)
@@ -1044,6 +1065,17 @@ type EmailValidationRepository interface {
 	// ProcessSwitchedOff does the same with the rows of running jobs that wait for a check (or for
 	// its retry) of a provider group whose method is off now: nobody will ever ask about them.
 	ProcessSwitchedOff(ctx context.Context, workspaceID string, groups []string, limit int, decide func([]EmailValidationClaimedRow) ([]EmailValidationDecision, error)) (int, error)
+
+	// HasSwitchedOffWork reports whether a running job holds waiting or retry rows of one of the
+	// groups: read from the jobs' own counters, never from their rows. It is what lets a job that
+	// was resumed trigger the matching of its waiting rows at the next pass instead of the
+	// reroute's own interval.
+	HasSwitchedOffWork(ctx context.Context, workspaceID string, groups []string) (bool, error)
+
+	// UploadsWaitingByGroup is the undecided people (staged, waiting, retry) of every running AND
+	// paused upload, per provider group: one sum over the jobs' pending_groups, no rows read.
+	// Uploads only - a check adds nobody.
+	UploadsWaitingByGroup(ctx context.Context, workspaceID string) (map[string]int, error)
 
 	// MoveToLane moves up to limit rows of a provider group that wait for a check in another lane
 	// to lane, and answers how many it moved. Everything else about a row stays as it is.

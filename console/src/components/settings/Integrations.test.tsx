@@ -47,6 +47,11 @@ vi.mock('../../services/api/webhook_registration', () => ({
 }))
 vi.mock('../../services/api/workspace', () => ({
   workspaceService: {
+    // A server without the route, as it was before: the tests of the route name an answer.
+    integrationHealth: vi.fn(async () => {
+      const { ApiError } = await import('../../services/api/errors')
+      throw new ApiError('Not found', 404)
+    }),
     get: vi.fn(),
     connectZapier: vi.fn(),
     createIntegration: vi.fn(),

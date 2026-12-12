@@ -255,3 +255,63 @@ func TestEmailValidationSettings_WebStopLimits(t *testing.T) {
 		assert.NoError(t, set.ValidateForUpdate())
 	}
 }
+
+// The pause setting of a provider group: absent means false everywhere, a save that leaves it out
+// keeps the stored value, and false sent is a value that is kept as sent.
+func TestEmailValidationSettings_GroupPaused(t *testing.T) {
+	yes := true
+	set := validEmailValidationSettings()
+	for _, group := range EmailValidationGroupsInOrder {
+		assert.False(t, set.PausedOf(group), "absent means false for %s", group)
+	}
+	assert.False(t, (*EmailValidationSettings)(nil).PausedOf(EmailValidationGroupGmail))
+
+	set.Groups = map[string]*EmailValidationGroupSettings{
+		EmailValidationGroupGmail: {Paused: &yes},
+		EmailValidationGroupYahoo: {Paused: &yes, Method: EmailValidationMethodOff},
+	}
+	require.NoError(t, set.ValidateForUpdate(), "every group may be paused, also with the method on")
+	assert.True(t, set.PausedOf(EmailValidationGroupGmail))
+	assert.True(t, set.PausedOf(EmailValidationGroupYahoo))
+	raw, err := json.Marshal(set)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"paused":true`)
+
+	// A save that does not name the field keeps it; false sent is kept as sent.
+	stored := set
+	keep := validEmailValidationSettings()
+	keep.Groups = map[string]*EmailValidationGroupSettings{EmailValidationGroupGmail: {PacePerMinute: 3}}
+	keep.KeepUnnamedFrom(stored)
+	require.NotNil(t, keep.Groups[EmailValidationGroupGmail].Paused)
+	assert.True(t, *keep.Groups[EmailValidationGroupGmail].Paused, "a save without the field keeps it")
+	require.NotNil(t, keep.Groups[EmailValidationGroupYahoo].Paused, "a group the save leaves out entirely is kept as it is")
+	assert.True(t, *keep.Groups[EmailValidationGroupYahoo].Paused)
+
+	no := false
+	unpause := validEmailValidationSettings()
+	unpause.Groups = map[string]*EmailValidationGroupSettings{EmailValidationGroupGmail: {Paused: &no}}
+	unpause.KeepUnnamedFrom(stored)
+	require.NotNil(t, unpause.Groups[EmailValidationGroupGmail].Paused)
+	assert.False(t, *unpause.Groups[EmailValidationGroupGmail].Paused, "false is a value and is kept as sent")
+}
+
+// Yahoo cannot be checked, for good: a save that names smtp or browser for it is refused with the
+// reason, whatever else it names; off (the default) and paused are the only choices left. A stored
+// smtp or browser of v55 reads as off everywhere.
+func TestEmailValidationSettings_YahooCannotBeAsked(t *testing.T) {
+	yes := true
+	for _, method := range []string{EmailValidationMethodSMTP, EmailValidationMethodBrowser} {
+		set := validEmailValidationSettings()
+		set.Groups = map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: method}}
+		err := set.ValidateForUpdate()
+		require.Error(t, err, "yahoo by %s", method)
+		assert.Equal(t, EmailValidationYahooNotCheckableMessage, err.Error())
+	}
+	off := validEmailValidationSettings()
+	off.Groups = map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: EmailValidationMethodOff, Paused: &yes}}
+	assert.NoError(t, off.ValidateForUpdate())
+
+	old := validEmailValidationSettings()
+	require.NoError(t, json.Unmarshal([]byte(`{"endpoint_url":"https://v.example.test","groups":{"yahoo":{"method":"smtp"}}}`), old))
+	assert.Equal(t, EmailValidationMethodOff, old.MethodOf(EmailValidationGroupYahoo), "a stored smtp of v55 reads as off everywhere")
+}

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
 import { SenderControl, type SenderSelection } from './SenderControl'
+import type { SenderPoolMember } from '../../services/api/senderPool'
 import type { SenderSelectOption } from '../../utils/marketingSenders'
 
 const HELLO = 'Hello <hello@example.com>'
@@ -30,9 +31,11 @@ const oneSenderOptions: SenderSelectOption[] = [
 // The control is controlled: this keeps its value the way a form does, and reports each change
 const Harness = ({
   initial,
-  onChange
+  onChange,
+  byProvider
 }: {
   initial: SenderSelection
+  byProvider?: boolean
   onChange: (value: SenderSelection) => void
 }) => {
   const [value, setValue] = useState<SenderSelection>(initial)
@@ -45,15 +48,16 @@ const Harness = ({
       }}
       oneSenderOptions={oneSenderOptions}
       poolSenderOptions={poolSenderOptions}
+      byProvider={byProvider}
     />
   )
 }
 
-const renderControl = (initial: SenderSelection = {}) => {
+const renderControl = (initial: SenderSelection = {}, byProvider?: boolean) => {
   const onChange = vi.fn()
   render(
     <I18nProvider i18n={i18n}>
-      <Harness initial={initial} onChange={onChange} />
+      <Harness initial={initial} onChange={onChange} byProvider={byProvider} />
     </I18nProvider>
   )
   return onChange
@@ -462,5 +466,69 @@ describe('SenderControl pool mode', () => {
     expect(lastValue(onChange).sender_pool?.mode).toBe('sticky')
     expect(lastValue(onChange).sender_pool?.senders).toHaveLength(2)
     expect(screen.getByText(modeHelp.sticky, { selector: 'div.text-xs' })).toBeInTheDocument()
+  })
+})
+
+describe('who each sender of a pool sends to', () => {
+  const twoSenders = (
+    hello: Partial<SenderPoolMember> = {},
+    news: Partial<SenderPoolMember> = {}
+  ): SenderSelection => ({
+    sender_pool: {
+      mode: 'sequential',
+      senders: [
+        { sender_id: 'sender-hello', weight: 50, ...hello },
+        { sender_id: 'sender-news', weight: 50, ...news }
+      ]
+    }
+  })
+  const select = (label: string) =>
+    screen.getByRole('combobox', { name: `Providers ${label} sends to` }).closest('.ant-select')
+
+  it('offers the choice only where the server takes it', () => {
+    renderControl(twoSenders())
+    expect(screen.queryByRole('combobox', { name: /^Providers/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Microsoft/)).not.toBeInTheDocument()
+  })
+
+  it('starts at all providers and stores one list for the sender picked, not the others', async () => {
+    const onChange = renderControl(twoSenders(), true)
+    expect(select(HELLO)).toHaveTextContent('All providers')
+    expect(screen.getByText('Microsoft means Outlook, Hotmail, Live and MSN addresses.')).toBeInTheDocument()
+
+    await pick(`Providers ${HELLO} sends to`, 'Only Microsoft')
+
+    expect(lastValue(onChange)).toEqual(twoSenders({ only_groups: ['microsoft'] }))
+    expect(select(HELLO)).toHaveTextContent('Only Microsoft')
+    expect(screen.queryByTestId('pool-no-microsoft')).not.toBeInTheDocument()
+  })
+
+  it('warns, and still lets the pool be saved, when no sender is left for Microsoft addresses', async () => {
+    const onChange = renderControl(twoSenders({ except_groups: ['microsoft'] }), true)
+    expect(screen.queryByTestId('pool-no-microsoft')).not.toBeInTheDocument()
+
+    await pick(`Providers ${NEWS} sends to`, 'Not Microsoft')
+
+    expect(screen.getByTestId('pool-no-microsoft')).toHaveTextContent(
+      'No sender here is set for Microsoft addresses, so all of them will send to those people.'
+    )
+    expect(lastValue(onChange)).toEqual(
+      twoSenders({ except_groups: ['microsoft'] }, { except_groups: ['microsoft'] })
+    )
+  })
+
+  it('names a choice made through the API as it is, and keeps it when a weight changes', async () => {
+    const onChange = renderControl(twoSenders({ only_groups: ['gmail', 'yahoo'] }), true)
+    expect(select(HELLO)).toHaveTextContent('Only Gmail, Yahoo')
+
+    const weight = screen.getByRole('spinbutton', { name: `Weight of ${HELLO}` })
+    await userEvent.clear(weight)
+    await userEvent.type(weight, '40')
+
+    expect(lastValue(onChange).sender_pool?.senders[0]).toEqual({
+      sender_id: 'sender-hello',
+      weight: 40,
+      only_groups: ['gmail', 'yahoo']
+    })
   })
 })

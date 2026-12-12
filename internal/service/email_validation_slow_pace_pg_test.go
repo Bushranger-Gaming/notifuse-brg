@@ -117,3 +117,52 @@ func TestEmailValidationSlowPace_TheOthersInTheLaneGoOn(t *testing.T) {
 	assert.Equal(t, 1, b.probe.askedFor("safe2@gmail.com"), "asked after its hour")
 	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
 }
+
+// An earlier upload that has only slow Microsoft people left holds no later one: its other people are asked
+// right away, and the later upload neither says it is queued nor counts the Microsoft people as ahead of
+// it. Where it really waits behind the same provider it says so.
+func TestEmailValidationSlowPace_ALaterUploadIsNotHeldByAnEarlierOnesSlowProvider(t *testing.T) {
+	b := newEvBed(t, "UTC", evSlowMicrosoft(180))
+	var microsoft []string
+	for i := 0; i < 200; i++ {
+		microsoft = append(microsoft, fmt.Sprintf("msbrowser%03d@hotmail.com", i))
+	}
+	b.upload("only Microsoft", microsoft...)
+	b.run(2, 10*time.Second, nil)
+	second := b.upload("Gmail", "safe1@gmail.com", "safe2@gmail.com", "safe3@gmail.com", "safe4@gmail.com", "safe5@gmail.com", "safe6@gmail.com")
+	third := b.upload("Microsoft too", "msbrowserlast@hotmail.com")
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+
+	gmail, err := b.svc.GetJob(b.ctx, evWS, second.JobID)
+	require.NoError(t, err)
+	assert.Empty(t, gmail.Job.WaitingReason, "it is not queued: its people are being asked")
+	assert.Equal(t, 0, gmail.Job.ETA.RowsAhead)
+	assert.WithinDuration(t, b.clock.Now(), *gmail.Job.ETA.FinishAt, 5*time.Minute)
+
+	behind, err := b.svc.GetJob(b.ctx, evWS, third.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EmailValidationWaitingQueued, behind.Job.WaitingReason)
+	assert.Equal(t, 199, behind.Job.ETA.RowsAhead)
+	assert.WithinDuration(t, b.clock.Now().Add(200*3*time.Minute), *behind.Job.ETA.FinishAt, 5*time.Minute, "ten hours, at one every three minutes")
+
+	b.run(40, 10*time.Second, func() bool { return b.job(second.JobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(second.JobID).State, "done within minutes, in the middle of the first one")
+	assert.Equal(t, 0, b.probe.askedFor("msbrowserlast@hotmail.com"), "the same provider keeps its order")
+}
+
+// A daily cap spreads a long upload over days: the finish time counts a cap's worth a day, not all of the
+// rest on the day after.
+func TestEmailValidationETA_ADailyCapSpreadsTheFinishOverDays(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.DailyCap = 10
+	b := newEvBed(t, "UTC", settings) // 01:00 UTC
+	var emails []string
+	for i := 0; i < 35; i++ {
+		emails = append(emails, fmt.Sprintf("safe%02d@gmail.com", i))
+	}
+	res := b.upload("capped", emails...)
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	day := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	assert.WithinDuration(t, day, *status.Job.ETA.FinishAt, 10*time.Minute, "10 today, 10 on the 13th, 10 on the 14th, the last 5 on the 15th")
+}

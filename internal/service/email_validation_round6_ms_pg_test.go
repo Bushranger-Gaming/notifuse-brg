@@ -199,6 +199,10 @@ func workerStopsTheLaneAndAnOwnerStartsItAgain(t *testing.T, w evWindow) {
 	}
 	waiting := "msbrowser5@hotmail.com"
 	emails = append(emails, waiting, "safe1@gmail.com")
+	// The control inbox has just answered. Both lanes start at once: without it the first check's proof
+	// and the Gmail address want the port-25 lane in the same moment, and when Gmail wins the first
+	// Microsoft address keeps its place and is asked once more, which is right but not this test's subject.
+	require.NoError(t, b.repo.RecordCanary(b.ctx, evWS, b.clock.Now(), true))
 	res := b.upload("microsoft", emails...)
 	stopped := func() bool {
 		gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")

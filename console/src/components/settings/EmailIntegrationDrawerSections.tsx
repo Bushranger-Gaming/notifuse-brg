@@ -5,10 +5,13 @@ import { useLingui } from '@lingui/react/macro'
 import type { DestinationGroup, EmailProvider, Integration, Workspace } from '../../services/api/types'
 import { INBOUND_REPLY_PROVIDER_KINDS } from '../../services/api/automation'
 import { useRegisterWebhook, useWebhookStatus } from '../../hooks/useWebhookStatus'
+import { useIntegrationHealth } from '../../hooks/useIntegrationHealth'
 import { useSenderDomains } from '../../hooks/useSenderDomains'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { TRANSACTIONAL_ONLY_EMAIL_PROVIDERS } from '../../utils/marketingSenders'
 import { OkDot, SenderDomainStateTag, SenderHoldButton } from './SenderDomainStateControls'
 import { integrationDomains, webhookHealth } from './emailIntegrationRows'
+import { SendingFacts } from './SendingHealth'
 import { MUTED, NotRead } from './settingsTable'
 import { DestinationSlowdownsList } from './DestinationSlowdowns'
 import { useActiveSlowdowns } from './destinationThrottleHooks'
@@ -36,7 +39,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 /**
  * What the email integration's card used to show, under the drawer's form: the slowdowns
- * still in force, the state of each sender's domain, whether the provider reports bounces
+ * still in force, what it sent and what failed, the state of each sender's domain, whether the provider reports bounces
  * (and the register button when it does not), what the integration is used for, and the
  * provider's own details. Nothing here is written by the form: the state is the domain's,
  * the webhooks the provider's, the purposes the workspace's.
@@ -53,6 +56,8 @@ export function EmailIntegrationDrawerSections({
   const provider = integration.email_provider as EmailProvider
   const activeSlowdowns = useActiveSlowdowns(provider.destination_slowdowns)
   const off = integration.enabled === false
+  const sends = useIntegrationHealth(workspace.id)(integration.id)
+  const timezone = resolveWorkspaceTimezone(workspace.settings.timezone)
 
   // What the integration is for, and the two buttons that change it.
   const purposes: ('marketing' | 'transactional')[] = []
@@ -82,6 +87,12 @@ export function EmailIntegrationDrawerSections({
             canClear={isOwner}
             onClear={(group) => onClearSlowdown(integration.id, group)}
           />
+        </Section>
+      )}
+
+      {sends.state !== 'unsupported' && (
+        <Section title={t`Sending`}>
+          <SendingFacts kind={provider.kind} sends={sends} timezone={timezone} />
         </Section>
       )}
 
