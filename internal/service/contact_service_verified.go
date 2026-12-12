@@ -99,6 +99,8 @@ type VerifiedImportOutcome struct {
 	AlreadyContact map[string]struct{}
 	// Suppressed holds the addresses on the suppression list: not written.
 	Suppressed map[string]struct{}
+	// KeptStricter holds the written addresses that kept a stricter protection than their row had.
+	KeptStricter map[string]struct{}
 }
 
 // ImportVerified inserts contacts that passed the verified pipeline on the caller's transaction:
@@ -108,7 +110,13 @@ type VerifiedImportOutcome struct {
 // every import, with no signed-in user: the user asked for it when they staged the rows. In skip
 // mode an address that is a contact by now is left exactly as it is.
 func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspaceID string, rows []VerifiedRow, listIDs []string, skipExisting bool, at time.Time) (*VerifiedImportOutcome, error) {
-	outcome := &VerifiedImportOutcome{Failed: map[string]string{}, AlreadyContact: map[string]struct{}{}, Suppressed: map[string]struct{}{}}
+	outcome := &VerifiedImportOutcome{Failed: map[string]string{}, AlreadyContact: map[string]struct{}{}, Suppressed: map[string]struct{}{}, KeptStricter: map[string]struct{}{}}
+	// Always, whoever made the upload: it runs later, with nobody signed in. Read now and not at the
+	// staging, for the upload can run for days.
+	protection, err := s.contactProtection(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
 	contacts := make([]*domain.Contact, 0, len(rows))
 	checks := make([]domain.EmailCheckWrite, 0, len(rows))
 	for _, row := range rows {
@@ -117,6 +125,7 @@ func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspa
 			continue
 		}
 		contact.DefaultTrackingConsentSource(domain.TrackingConsentSourceImport)
+		protection.Settle(contact)
 		if err := contact.Validate(); err != nil {
 			outcome.Failed[contact.Email] = fmt.Sprintf("the contact could not be written: %v", err)
 			continue
@@ -138,13 +147,16 @@ func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspa
 		checks = append(checks, emailCheckWrite(result, at))
 	}
 	written, err := s.repo.WriteVerifiedContacts(ctx, tx, domain.VerifiedContactsWrite{
-		Contacts: contacts, Checks: checks, ListIDs: listIDs, SkipExisting: skipExisting,
+		Contacts: contacts, Checks: checks, ListIDs: listIDs, SkipExisting: skipExisting, Protection: protection,
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, email := range written.AlreadyContact {
 		outcome.AlreadyContact[email] = struct{}{}
+	}
+	for _, email := range written.KeptStricter {
+		outcome.KeptStricter[email] = struct{}{}
 	}
 	for _, email := range written.Suppressed {
 		outcome.Suppressed[email] = struct{}{}

@@ -66,12 +66,15 @@ func (r *contactRepository) WriteVerifiedContacts(ctx context.Context, tx *sql.T
 				chunkChecks = append(chunkChecks, check)
 			}
 		}
-		results, err := bulkUpsertContactsTx(ctx, tx, chunk, chunkChecks, write.SkipExisting)
+		results, err := bulkUpsertContactsTx(ctx, tx, chunk, chunkChecks, write.SkipExisting, write.Protection)
 		if err != nil {
 			return nil, err
 		}
 		for _, result := range results {
 			written[result.Email] = struct{}{}
+			if result.KeptStricter {
+				outcome.KeptStricter = append(outcome.KeptStricter, result.Email)
+			}
 		}
 	}
 

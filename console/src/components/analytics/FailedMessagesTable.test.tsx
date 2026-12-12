@@ -56,7 +56,7 @@ describe('FailedMessagesTable', () => {
     for (const empty of ['External ID', 'Metadata', 'Broadcast', 'List', 'Integration', 'Sender']) {
       expect(headers, empty).not.toContain(empty)
     }
-    expect(headers).toEqual(expect.arrayContaining(['Contact Email', 'Template', 'Events', 'Error', 'Created At']))
+    expect(headers).toEqual(expect.arrayContaining(['Contact Email', 'Template', 'Events', 'Reason', 'Created At']))
   })
 
   it('shows a column again as soon as one message has something in it', async () => {
@@ -71,13 +71,14 @@ describe('FailedMessagesTable', () => {
     expect(headers).not.toContain('Metadata')
   })
 
-  it('keeps each row to one line, with the error cut to a fixed width and the whole text on hover', async () => {
+  it('keeps each row to one line, with the reason cut to a fixed width and the technical text left to the hover', async () => {
     renderCard()
     await screen.findByText('a@example.invalid')
 
     expect(document.querySelector('.ant-table-wrapper')).toHaveClass('message-history-table')
-    const error = screen.getByText('provider said no, message a')
-    expect(error).toHaveClass('truncate', 'max-w-[240px]')
+    const [reason] = screen.getAllByText('The provider refused the email')
+    expect(reason).toHaveClass('truncate', 'max-w-[240px]')
+    expect(screen.queryByText('provider said no, message a')).not.toBeInTheDocument()
   })
 
   it('asks for the five most recent failed sends only', async () => {

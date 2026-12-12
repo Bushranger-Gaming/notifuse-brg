@@ -1132,3 +1132,43 @@ func TestAuthService_AuthenticateUserForWorkspace_PlatformAdmin(t *testing.T) {
 		require.Equal(t, "member", uw.Role)
 	})
 }
+
+func TestAuthService_VerifyUserSession_ACancelledRequestIsNoServerError(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	late, stop := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer stop()
+
+	for name, tc := range map[string]struct {
+		ctx   context.Context
+		level string
+	}{
+		"the browser went away":   {cancelled, "info"},
+		"a deadline that ran out": {late, "error"},
+		"a fault of the database": {context.Background(), "error"},
+	} {
+		for _, at := range []string{"session", "user"} {
+			t.Run(name+", at the "+at, func(t *testing.T) {
+				ctrl := gomock.NewController(t)
+				repo := mocks.NewMockAuthRepository(ctrl)
+				log := pkgmocks.NewMockLogger(ctrl)
+				log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+				if tc.level == "info" {
+					log.EXPECT().Info("Failed to query " + at)
+				} else {
+					log.EXPECT().Error("Failed to query " + at)
+				}
+				fault := errors.New("the query did not finish")
+				if at == "session" {
+					repo.EXPECT().GetSessionByID(gomock.Any(), "s1", "u1").Return(nil, fault)
+				} else {
+					later := time.Now().Add(time.Hour)
+					repo.EXPECT().GetSessionByID(gomock.Any(), "s1", "u1").Return(&later, nil)
+					repo.EXPECT().GetUserByID(gomock.Any(), "u1").Return(nil, fault)
+				}
+				_, err := (&AuthService{repo: repo, logger: log}).VerifyUserSession(tc.ctx, "u1", "s1")
+				require.ErrorIs(t, err, fault)
+			})
+		}
+	}
+}

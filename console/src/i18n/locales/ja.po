@@ -791,6 +791,100 @@ msgstr "Microsoft のみ"
 msgid "Providers {label} sends to"
 msgstr "{label} の送信先プロバイダー"
 
+#: src/components/messages/MessageHistoryTab.tsx:145
+#: src/components/messages/MessageHistoryTable.tsx:381
+msgid "Not delivered to the provider"
+msgstr "プロバイダーに渡されていません"
+
+#: src/components/messages/MessageHistoryTab.tsx:132
+#: src/components/messages/MessageHistoryTable.tsx:373
+msgid "Not sent"
+msgstr "未送信"
+
+#: src/components/messages/sendOutcome.ts:101
+msgid "On the block list"
+msgstr "ブロックリストに登録済み"
+
+#: src/components/messages/sendOutcome.ts:97
+msgid "On the block list (bounced before)"
+msgstr "ブロックリストに登録済み(以前バウンス)"
+
+#: src/components/messages/sendOutcome.ts:99
+msgid "On the block list (marked an email as spam)"
+msgstr "ブロックリストに登録済み(メールを迷惑メールに指定)"
+
+#: src/components/messages/sendOutcome.ts:107
+msgid "Our limit at the provider is used up"
+msgstr "プロバイダーでの上限に達しました"
+
+#: src/components/messages/sendOutcome.ts:103
+msgid "Stopped by a check before sending"
+msgstr "送信前のチェックで停止しました"
+
+#: src/components/messages/sendOutcome.ts:121
+msgid "The email could not be built from its template"
+msgstr "テンプレートからメールを作成できませんでした"
+
+#: src/components/messages/sendOutcome.ts:109
+msgid "The provider asked us to send more slowly"
+msgstr "プロバイダーから送信を遅くするよう求められました"
+
+#: src/components/messages/sendOutcome.ts:117
+msgid "The provider didn't answer"
+msgstr "プロバイダーから応答がありませんでした"
+
+#: src/components/messages/MessageHistoryTab.tsx:143
+msgid "The provider didn't take it"
+msgstr "プロバイダーが受け付けませんでした"
+
+#: src/components/messages/sendOutcome.ts:111
+msgid "The provider doesn't accept this sender"
+msgstr "プロバイダーがこの送信者を受け付けません"
+
+#: src/components/messages/sendOutcome.ts:92
+msgid "The provider gave no reason"
+msgstr "プロバイダーから理由の説明がありませんでした"
+
+#: src/components/messages/sendOutcome.ts:119
+msgid "The provider had a problem"
+msgstr "プロバイダー側で問題が発生しました"
+
+#: src/components/messages/sendOutcome.ts:105
+msgid "The provider never confirmed it, so it may have arrived"
+msgstr "プロバイダーから確認がないため、届いている可能性があります"
+
+#: src/components/messages/sendOutcome.ts:113
+msgid "The provider refused our login"
+msgstr "プロバイダーがログインを拒否しました"
+
+#: src/components/messages/sendOutcome.ts:123
+msgid "The provider refused the email"
+msgstr "プロバイダーがメールを拒否しました"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The provider refused this address"
+msgstr "プロバイダーがこのアドレスを拒否しました"
+
+#: src/components/messages/MessageHistoryTab.tsx:131
+msgid "We stopped it before sending"
+msgstr "送信前に当方で停止しました"
+
+#: src/components/messages/sendOutcome.ts:119
+msgid "The mail server blocked the email"
+msgstr "メールサーバーがメールをブロックしました"
+
+#: src/components/messages/sendOutcome.ts:120
+msgid "The mail server returned the email"
+msgstr "メールサーバーがメールを返送しました"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The mailbox doesn't exist"
+msgstr "メールボックスが存在しません"
+
+#: src/components/messages/sendOutcome.ts:110
+msgid "The person marked it as spam"
+msgstr "受信者が迷惑メールに指定しました"
+
 #: src/components/settings/WarmupPanel.tsx:300
 msgid ": grow"
 msgstr ": 1日あたり"
@@ -19523,10 +19617,6 @@ msgstr "{days}日{hours}時間"
 msgid "{elapsed} so far"
 msgstr "これまで{elapsed}"
 
-#: src/components/import_validation/MatchColumns.tsx:135
-msgid "{foldedCount, plural, one {# more column is not imported} other {# more columns are not imported}}"
-msgstr "{foldedCount, plural, one {他の#列はインポートされません} other {他の#列はインポートされません}}"
-
 #: src/components/import_validation/ImportsTab.tsx:80
 msgid "{hours} h {paddedMinutes} m"
 msgstr "{hours}時間{paddedMinutes}分"
@@ -19737,10 +19827,6 @@ msgstr "無料のルール"
 msgid "Goes to"
 msgstr "割り当て先"
 
-#: src/components/import_validation/MatchColumns.tsx:81
-msgid "Goes to for the column {header}"
-msgstr "列「{header}」の割り当て先"
-
 #: src/components/import_validation/ImportFileStep.tsx:109
 msgid "header row found"
 msgstr "ヘッダー行あり"
@@ -19942,14 +20028,6 @@ msgstr "必須"
 #: src/components/import_validation/BeforeYouStart.tsx:150
 msgid "Set it up in Email validation settings, or choose Warm / known to add the addresses without checks."
 msgstr "メール検証の設定で設定するか、「ウォーム／既知」を選んで検証なしでアドレスを追加してください。"
-
-#: src/components/import_validation/MatchColumns.tsx:142
-msgid "Show all columns"
-msgstr "すべての列を表示"
-
-#: src/components/import_validation/MatchColumns.tsx:152
-msgid "Show fewer columns"
-msgstr "表示する列を減らす"
 
 #: src/components/import_validation/ExistingContactsChoice.tsx:39
 msgid "Skip them (recommended)"
@@ -21922,3 +22000,163 @@ msgstr "代わりに待機させたい場合は、{names}を一時停止にし�
 #: src/components/integrations/MicrosoftPace.tsx:75
 msgid "Microsoft stopped answering at a faster pace on 12 December."
 msgstr "12月12日、より速いペースでMicrosoftが応答しなくなりました。"
+
+#: src/components/import_validation/BeforeYouStart.tsx:203
+msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
+msgstr "{rowsAhead, plural, one {以前のインポートの#件のアドレスが先に検証されます。} other {以前のインポートの#件のアドレスが先に検証されます。}}"
+
+#: src/components/import_validation/CheckView.tsx:250
+msgid "Passed and not checked"
+msgstr "合格と未確認"
+
+#: src/components/import_validation/LeftOutNotice.tsx:25
+msgid "{count, plural, one {# person marked as self-excluded in the archive is left out} other {# people marked as self-excluded in the archive are left out}}"
+msgstr "{count, plural, one {アーカイブで自己排除とされた#人は除外されます} other {アーカイブで自己排除とされた#人は除外されます}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:27
+msgid "{count, plural, one {# person recorded with an age under 18 in the archive is left out} other {# people recorded with an age under 18 in the archive are left out}}"
+msgstr "{count, plural, one {アーカイブで年齢が18歳未満と記録された#人は除外されます} other {アーカイブで年齢が18歳未満と記録された#人は除外されます}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:29
+msgid "{count, plural, one {# person marked as disabled in the archive is left out} other {# people marked as disabled in the archive are left out}}"
+msgstr "{count, plural, one {アーカイブで無効とされた#人は除外されます} other {アーカイブで無効とされた#人は除外されます}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:31
+msgid "{count, plural, one {# person flagged for fraud in the archive is left out} other {# people flagged for fraud in the archive are left out}}"
+msgstr "{count, plural, one {アーカイブで不正の疑いありとされた#人は除外されます} other {アーカイブで不正の疑いありとされた#人は除外されます}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:33
+msgid "{count, plural, one {# person marked as a test or demo account in the archive is left out} other {# people marked as a test or demo account in the archive are left out}}"
+msgstr "{count, plural, one {アーカイブでテストまたはデモアカウントとされた#人は除外されます} other {アーカイブでテストまたはデモアカウントとされた#人は除外されます}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:35
+msgid "{count, plural, one {# person marked as not marketable in the archive is left out} other {# people marked as not marketable in the archive are left out}}"
+msgstr "{count, plural, one {アーカイブでマーケティング不可とされた#人は除外されます} other {アーカイブでマーケティング不可とされた#人は除外されます}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:43
+msgid "{left} of {all} people is left out before anything is sent."
+msgstr "{all}人中{left}人は、何かを送信する前に除外されます。"
+
+#: src/components/import_validation/LeftOutNotice.tsx:44
+msgid "{left} of {all} people are left out before anything is sent."
+msgstr "{all}人中{left}人は、何かを送信する前に除外されます。"
+
+#: src/components/import_validation/LeftOutNotice.tsx:41
+msgid "The only person in this file is left out before anything is sent."
+msgstr "このファイルの唯一の人物は、何かを送信する前に除外されます。"
+
+#: src/components/import_validation/NewImportPage.tsx:424
+msgid "Everybody in this file is left out, so nobody is left to import."
+msgstr "このファイルの全員が除外されたため、インポートする人が残っていません。"
+
+#: src/components/import_validation/MatchColumns.tsx:154
+msgid "{foldedCount, plural, one {# column is not imported} other {# columns are not imported}}"
+msgstr "{foldedCount, plural, one {#列はインポートされません} other {#列はインポートされません}}"
+
+#: src/components/import_validation/MatchColumns.tsx:165
+msgid "Show them"
+msgstr "表示"
+
+#: src/components/import_validation/MatchColumns.tsx:165
+msgid "Hide them"
+msgstr "非表示"
+
+#: src/components/import_validation/MatchColumns.tsx:138
+msgid "Matched as last time."
+msgstr "前回と同じ対応付けです。"
+
+#: src/components/import_validation/MatchColumns.tsx:140
+msgid "Match again"
+msgstr "もう一度対応付け"
+
+#: src/components/import_validation/FixedValues.tsx:26
+msgid "Set for everybody in this file: {list}."
+msgstr "このファイルの全員に設定: {list}。"
+
+#: src/components/import_validation/FixedValues.tsx:29
+msgid "The emails of a flow only go to people with these values."
+msgstr "オートメーションのメールは、これらの値を持つ人にのみ送信されます。"
+
+#: src/components/import_validation/FixedValues.tsx:29
+msgid "No flow will email these people: the values a flow needs are not set."
+msgstr "これらの人にはどのオートメーションもメールを送りません。オートメーションに必要な値が設定されていません。"
+
+#: src/components/import_validation/FixedValues.tsx:33
+msgid "People already in the CRM keep the protection they have."
+msgstr "すでにCRMにいる人の保護設定はそのまま維持されます。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:88
+msgid "{count} of {total} people is already in the CRM."
+msgstr "{total}人中{count}人はすでにCRMにいます。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:88
+msgid "{count} of {total} people are already in the CRM."
+msgstr "{total}人中{count}人はすでにCRMにいます。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:93
+msgid "They are skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists."
+msgstr "スキップされ、選択したリストには入りません。確認してリストに追加するには「更新する」を選んでください。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:92
+msgid "That person is skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists."
+msgstr "その人はスキップされ、選択したリストには入りません。確認してリストに追加するには「更新する」を選んでください。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:97
+msgid "They are skipped and won't get into {listName}. Choose Update them to check them and add them to the list."
+msgstr "スキップされ、{listName}には入りません。確認してリストに追加するには「更新する」を選んでください。"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:96
+msgid "That person is skipped and won't get into {listName}. Choose Update them to check them and add them to the list."
+msgstr "その人はスキップされ、{listName}には入りません。確認してリストに追加するには「更新する」を選んでください。"
+
+#: src/components/import_validation/NewImportPage.tsx:376
+msgid "These people are added without checking their mailboxes."
+msgstr "これらの人は、メールボックスを確認せずに追加されます。"
+
+#: src/components/import_validation/NewImportPage.tsx:371
+msgid "This list comes from the archive. Check the addresses first: choose Cold (verified)."
+msgstr "このリストはアーカイブのものです。先にアドレスを確認してください。コールド（検証済み）を選んでください。"
+
+#: src/components/import_validation/NewImportPage.tsx:381
+msgid "No list is chosen. Flows that start from a list won't email these people."
+msgstr "リストが選択されていません。リストから開始されるオートメーションは、これらの人にメールを送りません。"
+
+#: src/components/import_validation/NewImportPage.tsx:396
+msgid "Choose Cold (verified)"
+msgstr "コールド（検証済み）を選ぶ"
+
+#: src/components/import_validation/NewImportPage.tsx:397
+msgid "Add without checking"
+msgstr "確認せずに追加"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:37
+msgid "Nobody was added."
+msgstr "誰も追加されませんでした。"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:19
+msgid "{0, plural, one {# person was already in the CRM and was skipped} other {# people were already in the CRM and were skipped}}"
+msgstr "{0, plural, one {すでにCRMにいた#人はスキップされました} other {すでにCRMにいた#人はスキップされました}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:20
+msgid "{0, plural, one {# must not be mailed} other {# must not be mailed}}"
+msgstr "{0, plural, one {メールを送ってはいけない人が#人} other {メールを送ってはいけない人が#人}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:21
+msgid "{0, plural, one {# address was rejected} other {# addresses were rejected}}"
+msgstr "{0, plural, one {拒否されたアドレスが#件} other {拒否されたアドレスが#件}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:32
+msgid "To check them and add them to the list, import the file again and choose Update them."
+msgstr "確認してリストに追加するには、ファイルをもう一度インポートし、「更新する」を選んでください。"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:31
+msgid "To check them and add them to the lists, import the file again and choose Update them."
+msgstr "確認してリストに追加するには、ファイルをもう一度インポートし、「更新する」を選んでください。"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:34
+msgid "To check them, import the file again and choose Update them."
+msgstr "確認するには、ファイルをもう一度インポートし、「更新する」を選んでください。"
+
+#: src/components/import_validation/MatchColumns.tsx:86
+msgid "Goes to for the column {name}"
+msgstr "列「{name}」の割り当て先"

@@ -41,7 +41,6 @@ import { useAuth, useWorkspacePermissions } from '../contexts/AuthContext'
 import numbro from 'numbro'
 import { PlusOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons'
 import { ExportContactsModal } from '../components/contacts/ExportContactsModal'
-import { useContactsCsvUpload } from '../components/contacts/ContactsCsvUploadProvider'
 import { getCustomFieldLabel } from '../hooks/useCustomFieldLabel'
 import { useLingui } from '@lingui/react/macro'
 import {
@@ -126,7 +125,6 @@ export function ContactsPage() {
   const queryClient = useQueryClient()
   const { workspaces } = useAuth()
   const { permissions } = useWorkspacePermissions(workspaceId)
-  const { openDrawer: openImportDrawer } = useContactsCsvUpload()
 
   // Get the current workspace timezone
   const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId)
@@ -1292,7 +1290,8 @@ export function ContactsPage() {
                   label: t`Import`,
                   icon: <UploadOutlined />,
                   disabled: !permissions?.contacts?.write,
-                  onClick: () => openImportDrawer(workspaceId, listsData?.lists || [], true)
+                  onClick: () =>
+                    navigate({ to: '/console/workspace/$workspaceId/contacts/import/new', params: { workspaceId } })
                 },
                 {
                   key: 'export',
