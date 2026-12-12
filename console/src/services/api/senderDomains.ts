@@ -31,6 +31,8 @@ export interface SenderDomain {
   state_since?: string
   /** The user or API key that wrote the state. */
   state_by?: string
+  /** When a hold ends by itself; absent when nothing but a release ends it. */
+  state_resumes_at?: string
   updated_at: string
   /** The user or API key that wrote the record last. */
   updated_by: string
@@ -79,6 +81,8 @@ export interface SenderDomainView {
   state_since?: string
   /** The user or API key that wrote the state. */
   state_by?: string
+  /** When a hold ends by itself; absent when nothing but a release ends it. */
+  state_resumes_at?: string
   updated_at: string
   updated_by: string
   /** False when no sender_domains row holds the domain: it sends as it always did. */
