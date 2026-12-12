@@ -14,6 +14,7 @@ import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { useContactsCsvUpload } from '../contacts/ContactsCsvUploadProvider'
 import { mapRowToContact } from '../contacts/csvRows'
 import { useContactFields } from '../contacts/useContactFields'
+import { isArchiveFile } from './archiveFile'
 import { BeforeYouStart } from './BeforeYouStart'
 import { DuplicateNotices } from './DuplicateNotices'
 import { ImportFileStep, type FileSource } from './ImportFileStep'
@@ -236,6 +237,17 @@ export function NewImportPage() {
   const several = listIds.length > 1
   const noList = listIds.length === 0
   const listNames = new Map((lists ?? []).map((list) => [list.id, list.name]))
+  // People of the file who are already in the CRM are skipped: with a list chosen they would not get into it, and
+  // the page says so where the choice is made. The numbers are the dry run's own.
+  const inCrm = split?.already_in_crm ?? 0
+  const skippedPeople =
+    mode === 'cold' && existing === 'skip' && !noList && file && !problem && split && inCrm > 0
+      ? {
+          count: inCrm,
+          total: Math.max(inCrm, split.total_rows - split.unusable - split.duplicates_in_file),
+          listName: listNames.get(listIds[0]) ?? ''
+        }
+      : null
 
   // The server's words about a failed test, said in plain words; what it said stays with the server.
   const plainProblem = usePlainProblem()
@@ -326,44 +338,74 @@ export function NewImportPage() {
     return flowsForImport(answer.data, listIds, { updatesExisting })
   }
 
-  // The last word before people can get emails because of this import: the live flows it starts,
-  // named again, from a fresh read of the automations. Said only when there are some; flows that
-  // cannot be read are handled by the tick box above.
-  const confirmThenStart = (fresh: ImportFlows) => {
-    const starts = fresh.starts.map((flow) => flow.name).join(', ')
-    const names = fresh.mayStart.map((flow) => flow.name).join(', ')
+  // The last word before an import that needs one: a warm import adds people without a check on their mailboxes, a
+  // list from the archive should be checked first, an import into no list starts no flow that starts from a list, and
+  // the live flows it starts are named again, from a fresh read of the automations (none when they could not be read).
+  // One confirmation for all of it, never two in a row.
+  const confirmThenStart = (fresh: ImportFlows | null) => {
+    const starts = (fresh?.starts ?? []).map((flow) => flow.name).join(', ')
+    const names = (fresh?.mayStart ?? []).map((flow) => flow.name).join(', ')
+    const archive = mode === 'warm' && file !== null && isArchiveFile(file)
     let pressed = false
+    const begin = async () => {
+      if (pressed || !alive.current) return
+      pressed = true
+      try {
+        await performStart()
+        // A start made without seeing the flows used up the tick.
+        if (!fresh && alive.current) setBlindConfirmed(false)
+      } finally {
+        busy.current = false
+      }
+    }
     confirmation.current = confirm({
       title: t`Start this import?`,
       width: 520,
+      // A list from the archive: the way on is to go back and check it; adding it unchecked is the other button,
+      // pressed on purpose (the Escape key and a click outside the box do not press it).
+      ...(archive ? { keyboard: false, maskClosable: false } : {}),
       content: (
         <div className="flex flex-col gap-2">
-          {fresh.starts.length > 0 ? (
+          {archive ? (
+            <p className="!m-0 text-sm font-medium" data-testid="confirm-archive">
+              {t`This list comes from the archive. Check the addresses first: choose Cold (verified).`}
+            </p>
+          ) : null}
+          {mode === 'warm' ? (
+            <p className="!m-0 text-sm font-medium" data-testid="confirm-unchecked">
+              {t`These people are added without checking their mailboxes.`}
+            </p>
+          ) : null}
+          {noList ? (
+            <p className="!m-0 text-sm" data-testid="confirm-no-list">
+              {t`No list is chosen. Flows that start from a list won't email these people.`}
+            </p>
+          ) : null}
+          {fresh && fresh.starts.length > 0 ? (
             <p className="!m-0 text-sm font-medium" data-testid="confirm-live">
               {t`These live flows start for the people this import adds: ${starts}. People will get emails because of it.`}
             </p>
           ) : null}
-          {fresh.mayStart.length > 0 ? (
+          {fresh && fresh.mayStart.length > 0 ? (
             <p className="!m-0 text-sm" data-testid="confirm-may">
               {t`May also start: ${names}. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly.`}
             </p>
           ) : null}
         </div>
       ),
-      okText: t`Start import`,
-      cancelText: t`Cancel`,
-      onOk: async () => {
-        if (pressed || !alive.current) return
-        pressed = true
-        try {
-          await performStart()
-        } finally {
-          busy.current = false
-        }
-      },
-      onCancel: () => {
-        busy.current = false
-      }
+      okText: archive ? t`Choose Cold (verified)` : t`Start import`,
+      cancelText: archive ? t`Add without checking` : t`Cancel`,
+      onOk: archive
+        ? () => {
+            setMode('cold')
+            busy.current = false
+          }
+        : begin,
+      onCancel: archive
+        ? begin
+        : () => {
+            busy.current = false
+          }
     })
   }
 
@@ -380,7 +422,7 @@ export function NewImportPage() {
         // The flows cannot be read now: the page says so above and asks for the tick box.
         return
       }
-      if (fresh && startsLiveFlows(fresh)) {
+      if (mode === 'warm' || noList || (fresh && startsLiveFlows(fresh))) {
         handedOver = true
         confirmThenStart(fresh)
         return
@@ -569,7 +611,9 @@ export function NewImportPage() {
             onConfirmedBlindChange={setBlindConfirmed}
           />
 
-          {mode === 'cold' ? <ExistingContactsChoice value={existing} onChange={setExisting} several={several} noList={noList} /> : null}
+          {mode === 'cold' ? (
+            <ExistingContactsChoice value={existing} onChange={setExisting} several={several} noList={noList} skipped={skippedPeople} />
+          ) : null}
 
           {file && !problem ? (
             <section className="flex flex-col gap-3" aria-labelledby="import-match-heading">

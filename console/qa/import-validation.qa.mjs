@@ -901,7 +901,7 @@ async function main() {
       // The container's own stock Reacher answers, so a cold import can start. Yahoo's checks are off, so a made-up yahoo.com
       // address is added without a check, and real insertion is proven on the test server.
       const stored = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace.integrations.find((i) => i.type === 'email_validation')
-      const settings = { endpoint_url: REACHER, enabled: true, pace_per_minute: 600, daily_cap: 100000, unknown_retry_minutes: 30, groups: { yahoo: { method: 'off' }, microsoft: { method: 'off' } } }
+      const settings = { endpoint_url: REACHER, enabled: true, pace_per_minute: 60, daily_cap: 100000, unknown_retry_minutes: 30, groups: { yahoo: { method: 'off' }, microsoft: { method: 'off' } } }
       const body = { workspace_id: WS, name: 'Email validation', email_validation_settings: settings }
       if (stored) await api('POST', '/api/workspaces.updateIntegration', { ...body, integration_id: stored.id })
       else await api('POST', '/api/workspaces.createIntegration', { ...body, type: 'email_validation' })
