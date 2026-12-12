@@ -19,14 +19,15 @@ export function renderPage(
   else if (answer) calls.getJob.mockResolvedValue(answer)
   if (feed instanceof Error) calls.getFeed.mockRejectedValue(feed)
   else calls.getFeed.mockResolvedValue(feed)
-  const tree = (
+  const tree = () => (
     <QueryClientProvider client={client}>
       <JobPage />
     </QueryClientProvider>
   )
-  const view = render(tree)
-  // Renders the same tree again, as the router does when only the id in the address changes.
-  return { ...view, again: () => view.rerender(tree) }
+  const view = render(tree())
+  // Renders the page again from a fresh element, as the router does when only the id in the address changes
+  // (the same element object would be skipped by React).
+  return { ...view, again: () => view.rerender(tree()) }
 }
 
 export const withJob = (job: EmailValidationJob, validator = {}) => poll(job, validator)
