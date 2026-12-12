@@ -24,7 +24,7 @@ function languageCode(text: string): string | null {
 /**
  * One CSV row as a contact, through the column matches the person made (contact field -> CSV
  * column header). A column that is not in the file, or a row too short to have it, leaves the
- * field out; an empty cell is a null. The import drawer and the cold import send the same
+ * field out; an empty cell is a null. An import without checks and the cold import send the same
  * contacts for the same file.
  */
 export function mapRowToContact(

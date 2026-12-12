@@ -73,7 +73,7 @@ export function buildImportFile(
   }
 }
 
-/** Reads a CSV file in the browser, as the import drawer does. */
+/** Reads a CSV file in the browser. */
 export function parseCsvFile(file: File): Promise<ImportFile | FileProblem> {
   const kind = fileKind(file.name, file.type)
   if (kind === 'excel') return Promise.resolve({ kind: 'excel', name: file.name })

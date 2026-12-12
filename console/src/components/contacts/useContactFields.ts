@@ -11,7 +11,7 @@ export interface ContactFieldOption {
 
 /**
  * The contact fields a CSV column can be matched to, with the workspace's own labels for the
- * custom ones. The import drawer and the Import and validation page match columns the same way.
+ * custom ones. The Import and validation page matches the columns of a file to them.
  */
 export function useContactFields(workspace: Workspace | null | undefined): ContactFieldOption[] {
   const { t } = useLingui()

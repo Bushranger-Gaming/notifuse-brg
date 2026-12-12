@@ -13,6 +13,8 @@ export interface ImportErrorDetail {
   line: number
   email: string
   error: string
+  // What kind of failure it was (see FAILED_REASON in the import page); absent for one kept without it.
+  code?: string
 }
 
 // Where the failed-emails file and the error list start, when they cannot cover the whole file.
@@ -51,11 +53,13 @@ export const NO_COUNTS: ImportCounts = { imported: 0, rejected: 0, failed: 0 }
 //
 // A start at the first row begins empty. A resume at the row the held point reached carries the
 // point on, gap included. A resume anywhere else (nothing held about the earlier rows) begins
-// empty and says that the counts and the file start at the resume.
+// empty and says that the counts and the file start at the resume. fileRow is the row of the
+// uploaded file that startRow is, for a file some rows were left out of.
 export function carryOver(
   startRow: number,
   fileName: string,
-  held: ProcessedPoint | null
+  held: ProcessedPoint | null,
+  fileRow: number = startRow + 2
 ): CarriedOver {
   if (startRow <= 0) {
     return { counts: { ...NO_COUNTS }, rejectedRows: [], errors: [], gap: null }
@@ -72,7 +76,7 @@ export function carryOver(
     counts: { ...NO_COUNTS },
     rejectedRows: [],
     errors: [],
-    gap: { fromFileRow: startRow + 2, unlistedRejected: 0, countsMissing: true }
+    gap: { fromFileRow: fileRow, unlistedRejected: 0, countsMissing: true }
   }
 }
 
@@ -91,7 +95,8 @@ export interface SavedCounts {
 export function pointFromSavedProgress(
   saved: SavedCounts,
   fileName: string,
-  startRow: number
+  startRow: number,
+  fileRow: number = startRow + 2
 ): ProcessedPoint {
   const hasCounts =
     typeof saved.successCount === 'number' &&
@@ -111,7 +116,7 @@ export function pointFromSavedProgress(
     rejectedRows: [],
     errors: [],
     gap: {
-      fromFileRow: startRow + 2,
+      fromFileRow: fileRow,
       unlistedRejected: counts.rejected,
       countsMissing: !hasCounts || saved.countsComplete !== true
     }
