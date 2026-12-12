@@ -68,9 +68,9 @@ func newEndpointFixture(t *testing.T, stored *domain.EmailValidationSettings) (
 		ID:   workspaceID,
 		Name: "Test",
 		Integrations: domain.Integrations{{
-			ID:                       integrationID,
-			Name:                     "Email validation",
-			Type:                     domain.IntegrationTypeEmailValidation,
+			ID:                      integrationID,
+			Name:                    "Email validation",
+			Type:                    domain.IntegrationTypeEmailValidation,
 			EmailValidationSettings: stored,
 		}},
 	}, nil)

@@ -46,15 +46,15 @@ type Contact struct {
 	JobTitle     *NullableString `json:"job_title,omitempty" valid:"optional"`
 
 	// Custom fields
-	CustomString1 *NullableString `json:"custom_string_1,omitempty" valid:"optional"`
-	CustomString2 *NullableString `json:"custom_string_2,omitempty" valid:"optional"`
-	CustomString3 *NullableString `json:"custom_string_3,omitempty" valid:"optional"`
-	CustomString4 *NullableString `json:"custom_string_4,omitempty" valid:"optional"`
-	CustomString5 *NullableString `json:"custom_string_5,omitempty" valid:"optional"`
-	CustomString6 *NullableString `json:"custom_string_6,omitempty" valid:"optional"`
-	CustomString7 *NullableString `json:"custom_string_7,omitempty" valid:"optional"`
-	CustomString8 *NullableString `json:"custom_string_8,omitempty" valid:"optional"`
-	CustomString9 *NullableString `json:"custom_string_9,omitempty" valid:"optional"`
+	CustomString1  *NullableString `json:"custom_string_1,omitempty" valid:"optional"`
+	CustomString2  *NullableString `json:"custom_string_2,omitempty" valid:"optional"`
+	CustomString3  *NullableString `json:"custom_string_3,omitempty" valid:"optional"`
+	CustomString4  *NullableString `json:"custom_string_4,omitempty" valid:"optional"`
+	CustomString5  *NullableString `json:"custom_string_5,omitempty" valid:"optional"`
+	CustomString6  *NullableString `json:"custom_string_6,omitempty" valid:"optional"`
+	CustomString7  *NullableString `json:"custom_string_7,omitempty" valid:"optional"`
+	CustomString8  *NullableString `json:"custom_string_8,omitempty" valid:"optional"`
+	CustomString9  *NullableString `json:"custom_string_9,omitempty" valid:"optional"`
 	CustomString10 *NullableString `json:"custom_string_10,omitempty" valid:"optional"`
 	CustomString11 *NullableString `json:"custom_string_11,omitempty" valid:"optional"`
 	CustomString12 *NullableString `json:"custom_string_12,omitempty" valid:"optional"`
@@ -62,15 +62,15 @@ type Contact struct {
 	CustomString14 *NullableString `json:"custom_string_14,omitempty" valid:"optional"`
 	CustomString15 *NullableString `json:"custom_string_15,omitempty" valid:"optional"`
 
-	CustomNumber1 *NullableFloat64 `json:"custom_number_1,omitempty" valid:"optional"`
-	CustomNumber2 *NullableFloat64 `json:"custom_number_2,omitempty" valid:"optional"`
-	CustomNumber3 *NullableFloat64 `json:"custom_number_3,omitempty" valid:"optional"`
-	CustomNumber4 *NullableFloat64 `json:"custom_number_4,omitempty" valid:"optional"`
-	CustomNumber5 *NullableFloat64 `json:"custom_number_5,omitempty" valid:"optional"`
-	CustomNumber6 *NullableFloat64 `json:"custom_number_6,omitempty" valid:"optional"`
-	CustomNumber7 *NullableFloat64 `json:"custom_number_7,omitempty" valid:"optional"`
-	CustomNumber8 *NullableFloat64 `json:"custom_number_8,omitempty" valid:"optional"`
-	CustomNumber9 *NullableFloat64 `json:"custom_number_9,omitempty" valid:"optional"`
+	CustomNumber1  *NullableFloat64 `json:"custom_number_1,omitempty" valid:"optional"`
+	CustomNumber2  *NullableFloat64 `json:"custom_number_2,omitempty" valid:"optional"`
+	CustomNumber3  *NullableFloat64 `json:"custom_number_3,omitempty" valid:"optional"`
+	CustomNumber4  *NullableFloat64 `json:"custom_number_4,omitempty" valid:"optional"`
+	CustomNumber5  *NullableFloat64 `json:"custom_number_5,omitempty" valid:"optional"`
+	CustomNumber6  *NullableFloat64 `json:"custom_number_6,omitempty" valid:"optional"`
+	CustomNumber7  *NullableFloat64 `json:"custom_number_7,omitempty" valid:"optional"`
+	CustomNumber8  *NullableFloat64 `json:"custom_number_8,omitempty" valid:"optional"`
+	CustomNumber9  *NullableFloat64 `json:"custom_number_9,omitempty" valid:"optional"`
 	CustomNumber10 *NullableFloat64 `json:"custom_number_10,omitempty" valid:"optional"`
 	CustomNumber11 *NullableFloat64 `json:"custom_number_11,omitempty" valid:"optional"`
 	CustomNumber12 *NullableFloat64 `json:"custom_number_12,omitempty" valid:"optional"`
@@ -78,15 +78,15 @@ type Contact struct {
 	CustomNumber14 *NullableFloat64 `json:"custom_number_14,omitempty" valid:"optional"`
 	CustomNumber15 *NullableFloat64 `json:"custom_number_15,omitempty" valid:"optional"`
 
-	CustomDatetime1 *NullableTime `json:"custom_datetime_1,omitempty" valid:"optional"`
-	CustomDatetime2 *NullableTime `json:"custom_datetime_2,omitempty" valid:"optional"`
-	CustomDatetime3 *NullableTime `json:"custom_datetime_3,omitempty" valid:"optional"`
-	CustomDatetime4 *NullableTime `json:"custom_datetime_4,omitempty" valid:"optional"`
-	CustomDatetime5 *NullableTime `json:"custom_datetime_5,omitempty" valid:"optional"`
-	CustomDatetime6 *NullableTime `json:"custom_datetime_6,omitempty" valid:"optional"`
-	CustomDatetime7 *NullableTime `json:"custom_datetime_7,omitempty" valid:"optional"`
-	CustomDatetime8 *NullableTime `json:"custom_datetime_8,omitempty" valid:"optional"`
-	CustomDatetime9 *NullableTime `json:"custom_datetime_9,omitempty" valid:"optional"`
+	CustomDatetime1  *NullableTime `json:"custom_datetime_1,omitempty" valid:"optional"`
+	CustomDatetime2  *NullableTime `json:"custom_datetime_2,omitempty" valid:"optional"`
+	CustomDatetime3  *NullableTime `json:"custom_datetime_3,omitempty" valid:"optional"`
+	CustomDatetime4  *NullableTime `json:"custom_datetime_4,omitempty" valid:"optional"`
+	CustomDatetime5  *NullableTime `json:"custom_datetime_5,omitempty" valid:"optional"`
+	CustomDatetime6  *NullableTime `json:"custom_datetime_6,omitempty" valid:"optional"`
+	CustomDatetime7  *NullableTime `json:"custom_datetime_7,omitempty" valid:"optional"`
+	CustomDatetime8  *NullableTime `json:"custom_datetime_8,omitempty" valid:"optional"`
+	CustomDatetime9  *NullableTime `json:"custom_datetime_9,omitempty" valid:"optional"`
 	CustomDatetime10 *NullableTime `json:"custom_datetime_10,omitempty" valid:"optional"`
 	CustomDatetime11 *NullableTime `json:"custom_datetime_11,omitempty" valid:"optional"`
 	CustomDatetime12 *NullableTime `json:"custom_datetime_12,omitempty" valid:"optional"`

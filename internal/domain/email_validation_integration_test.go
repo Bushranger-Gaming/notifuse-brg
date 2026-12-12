@@ -20,9 +20,9 @@ func validEmailValidationSettings() *EmailValidationSettings {
 
 func TestEmailValidationEndpointChanged(t *testing.T) {
 	cases := []struct {
-		name               string
-		oldURL, newURL     string
-		changed            bool
+		name           string
+		oldURL, newURL string
+		changed        bool
 	}{
 		{"same address", "https://validator-api.example.test", "https://validator-api.example.test", false},
 		{"a path difference is not a change", "https://validator-api.example.test", "https://validator-api.example.test/probe", false},

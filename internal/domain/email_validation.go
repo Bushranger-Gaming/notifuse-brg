@@ -273,18 +273,18 @@ type EmailValidationJob struct {
 	UpdatedAt   time.Time
 	FinishedAt  *time.Time
 
-	Total         int
-	Staged        int
-	Waiting       int
-	Retry         int
-	Approved      int
-	PassedSafe    int
-	PassedRisky   int
-	Skipped       int
-	NotChecked    int
-	Rejected      int
-	Cancelled     int
-	AlreadyInCRM  int
+	Total        int
+	Staged       int
+	Waiting      int
+	Retry        int
+	Approved     int
+	PassedSafe   int
+	PassedRisky  int
+	Skipped      int
+	NotChecked   int
+	Rejected     int
+	Cancelled    int
+	AlreadyInCRM int
 	// Suppressed is the addresses on the suppression list (row state skipped, reason suppressed).
 	Suppressed    int
 	RejectReasons map[string]int
@@ -654,18 +654,18 @@ type EmailValidationStatus struct {
 	DNSBL   []DNSBLVerdict `json:"dnsbl"`
 	// ProbesToday is the probes started in the workspace's day; DailyCapacity what the pace and
 	// the daily cap allow in a day.
-	ProbesToday   int                      `json:"probes_today"`
-	DailyCapacity int                      `json:"daily_capacity"`
-	PacePerMinute int                      `json:"pace_per_minute"`
+	ProbesToday   int `json:"probes_today"`
+	DailyCapacity int `json:"daily_capacity"`
+	PacePerMinute int `json:"pace_per_minute"`
 	// DailyCap is the integration's cap of probes a day; null when it has none (as in a job's
 	// validator summary).
-	DailyCap      *int                     `json:"daily_cap"`
-	CapResetsAt   *time.Time               `json:"cap_resets_at,omitempty"`
-	LastError     string                   `json:"last_error,omitempty"`
+	DailyCap    *int       `json:"daily_cap"`
+	CapResetsAt *time.Time `json:"cap_resets_at,omitempty"`
+	LastError   string     `json:"last_error,omitempty"`
 	// Blocked says the worker stopped asking on purpose and why (an answer came back by a
 	// method that was not chosen): only a person's successful Test connection clears it.
-	Blocked     string     `json:"blocked,omitempty"`
-	LastErrorAt *time.Time `json:"last_error_at,omitempty"`
+	Blocked       string                   `json:"blocked,omitempty"`
+	LastErrorAt   *time.Time               `json:"last_error_at,omitempty"`
 	LastSuccessAt *time.Time               `json:"last_success_at,omitempty"`
 	LastTest      *EmailValidationLastTest `json:"last_test,omitempty"`
 	// MicrosoftLane is the brake of the Microsoft (web) lane; absent while it never stopped.

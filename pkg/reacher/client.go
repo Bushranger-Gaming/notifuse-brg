@@ -293,7 +293,7 @@ func (c *Client) Ping(ctx context.Context) (string, error) {
 // own default (a browser for consumer Microsoft and Yahoo) can never silently apply. A group
 // that is not asked at all (method off) still names "Smtp": such an address is never sent.
 const (
-	MethodSmtp    = "Smtp"
+	MethodSmtp     = "Smtp"
 	MethodHeadless = "Headless"
 	// HeaderProbeLane names the lane a check runs in: the web lane (Microsoft's browser checks)
 	// is served beside the port-25 lane, and the checker tells them apart by this header. No
@@ -306,7 +306,9 @@ func SMTPMethods() CheckMethods { return CheckMethods{HotmailB2C: MethodSmtp, Ya
 
 // BrowserMethodsForMicrosoft is the one browser request there is: consumer Microsoft by the
 // headless browser, Yahoo (not asked, but named for certainty) by SMTP.
-func BrowserMethodsForMicrosoft() CheckMethods { return CheckMethods{HotmailB2C: MethodHeadless, Yahoo: MethodSmtp} }
+func BrowserMethodsForMicrosoft() CheckMethods {
+	return CheckMethods{HotmailB2C: MethodHeadless, Yahoo: MethodSmtp}
+}
 
 // yahooName matches the domain names of the Yahoo family (the same names as the yahoo group of the
 // verified upload's provider groups: yahoo, yahoo7, ymail, rocketmail, aol, aim and their country

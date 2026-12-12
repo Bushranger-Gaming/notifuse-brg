@@ -230,7 +230,6 @@ func TestEmailValidationRepo_CountersStayTheRowsOwnNumbers(t *testing.T) {
 	assert.Equal(t, 0, total["skipped/"], "the delivered row was the one whose contact could not be written: its pass was taken back")
 }
 
-
 // Cancel keeps what was decided and inserted; what was not decided becomes cancelled and is never
 // claimed again; an approved row still gets inserted.
 func TestEmailValidationRepo_CancelKeepsDecidedRowsAndStopsTheRest(t *testing.T) {
@@ -272,7 +271,9 @@ func TestEmailValidationRepo_CancelKeepsDecidedRowsAndStopsTheRest(t *testing.T)
 	assert.Zero(t, n)
 
 	// The approved row is inserted after the cancel: cancel keeps inserted rows, it does not undo a pass.
-	n, err = repo.ProcessApproved(ctx, evWorkspace, 10, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) { return nil, nil })
+	n, err = repo.ProcessApproved(ctx, evWorkspace, 10, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
+		return nil, nil
+	})
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
 	assertCountersMatchRows(t, repo, job.ID)
