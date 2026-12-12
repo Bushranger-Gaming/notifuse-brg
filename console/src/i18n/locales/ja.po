@@ -38,10 +38,6 @@ msgstr "- キャンセル済み"
 msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# ドメイン} other {# ドメイン}}"
 
-#: src/components/settings/SenderDomainsSettings.tsx:536
-msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
-msgstr "{aboveGateCount} 件が {BOUNCE_GATE_PERCENT}% のバウンス基準を超えています"
-
 #: src/components/settings/SenderDomainsSettings.tsx:529
 msgid "{heldCount} held"
 msgstr "{heldCount} 件が保留中"
@@ -58,10 +54,6 @@ msgstr "各送信の前に、チェックは次の順序で実行されます: �
 #: src/components/settings/SenderDomainsSettings.tsx:403
 msgid "Bounce %"
 msgstr "バウンス率 %"
-
-#: src/components/settings/SenderDomainsSettings.tsx:577
-msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
-msgstr "バウンス率 % は、ドメインが {BOUNCE_GATE_MIN_SENDS} 通を送信した後、{BOUNCE_GATE_PERCENT}% を超えると赤くなります。「上限未設定」は、そのドメイン独自の1日上限がなく送信されることを意味します。"
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 msgid "by {by} · {day}"
@@ -280,6 +272,22 @@ msgstr "現在 1日 0 通。保存後: 1日 {after} 通。待機中のメール�
 #: src/components/settings/ReleaseNumbers.tsx:47
 msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
 msgstr "待機中のメールを数えられませんでした。プレイヤーが自己排除した場合やアカウントが無効の場合のメールは、先にキャンセルされます。"
+
+#: src/components/settings/SenderDomainsSettings.tsx:575
+msgid "{atGateCount} at the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{atGateCount} 件が {BOUNCE_GATE_PERCENT}% のバウンス基準に達しています"
+
+#: src/components/settings/SenderDomainsSettings.tsx:616
+msgid "Bounce % turns red at {BOUNCE_GATE_PERCENT}% or more, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "バウンス率 % は、ドメインが {BOUNCE_GATE_MIN_SENDS} 通を送信した後、{BOUNCE_GATE_PERCENT}% 以上になると赤くなります。「上限未設定」は、そのドメイン独自の1日上限がなく送信されることを意味します。"
+
+#: src/components/settings/SenderDomainsSettings.tsx:536
+msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{aboveGateCount} 件が {BOUNCE_GATE_PERCENT}% のバウンス基準を超えています"
+
+#: src/components/settings/SenderDomainsSettings.tsx:577
+msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "バウンス率 % は、ドメインが {BOUNCE_GATE_MIN_SENDS} 通を送信した後、{BOUNCE_GATE_PERCENT}% を超えると赤くなります。「上限未設定」は、そのドメイン独自の1日上限がなく送信されることを意味します。"
 
 #. placeholder {0}: view.domain
 #: src/components/settings/SenderDomainStateControls.tsx:172

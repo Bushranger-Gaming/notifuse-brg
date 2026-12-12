@@ -38,10 +38,6 @@ msgstr "- cancelado"
 msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# dominio} other {# dominios}}"
 
-#: src/components/settings/SenderDomainsSettings.tsx:536
-msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
-msgstr "{aboveGateCount} por encima del umbral de rebote de {BOUNCE_GATE_PERCENT}%"
-
 #: src/components/settings/SenderDomainsSettings.tsx:529
 msgid "{heldCount} held"
 msgstr "{heldCount} retenido(s)"
@@ -58,10 +54,6 @@ msgstr "Antes de cada envío, las comprobaciones se ejecutan en este orden: supr
 #: src/components/settings/SenderDomainsSettings.tsx:403
 msgid "Bounce %"
 msgstr "Rebote %"
-
-#: src/components/settings/SenderDomainsSettings.tsx:577
-msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
-msgstr "Rebote % se pone en rojo por encima de {BOUNCE_GATE_PERCENT}%, una vez que un dominio ha enviado {BOUNCE_GATE_MIN_SENDS} correos. \"Sin límite definido\" significa que el dominio envía sin límite diario propio."
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 msgid "by {by} · {day}"
@@ -280,6 +272,22 @@ msgstr "Ahora 0 correos al día. Tras guardar: {after}. Los correos en espera em
 #: src/components/settings/ReleaseNumbers.tsx:47
 msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
 msgstr "No se pudieron contar los correos en espera. Los correos de jugadores que se autoexcluyeron o cuya cuenta está deshabilitada se siguen cancelando primero."
+
+#: src/components/settings/SenderDomainsSettings.tsx:575
+msgid "{atGateCount} at the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{atGateCount} en el umbral de rebote de {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:616
+msgid "Bounce % turns red at {BOUNCE_GATE_PERCENT}% or more, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Rebote % se pone en rojo a partir de {BOUNCE_GATE_PERCENT}%, una vez que un dominio ha enviado {BOUNCE_GATE_MIN_SENDS} correos. \"Sin límite definido\" significa que el dominio envía sin límite diario propio."
+
+#: src/components/settings/SenderDomainsSettings.tsx:536
+msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{aboveGateCount} por encima del umbral de rebote de {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:577
+msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Rebote % se pone en rojo por encima de {BOUNCE_GATE_PERCENT}%, una vez que un dominio ha enviado {BOUNCE_GATE_MIN_SENDS} correos. \"Sin límite definido\" significa que el dominio envía sin límite diario propio."
 
 #. placeholder {0}: view.domain
 #: src/components/settings/SenderDomainStateControls.tsx:172
