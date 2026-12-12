@@ -646,11 +646,15 @@ describe('an import without checks: the progress an earlier session saved', () =
   })
 
   it('asks before anything is sent, and the Escape key does not answer; Start New starts from the first row', async () => {
+    const confirm = vi.spyOn(Modal, 'confirm')
     seed(people())
     const user = await startImport()
     await waitFor(() => expect(resumeQuestion()).toBeDefined())
-    await user.keyboard('{Escape}')
+    // jsdom does not pass the key on to the box, so its setting is read; the browser test presses the key.
+    expect(confirm.mock.calls.at(-1)?.[0]).toMatchObject({ title: 'Resume Previous Upload', keyboard: false, maskClosable: false })
+    confirm.mockRestore()
     await settle()
+    expect(resumeQuestion()).toBeDefined()
     expect(batchImport).not.toHaveBeenCalled()
     expect(saved()?.currentRow).toBe(100)
     await answerQuestion(user, 'Start New')
