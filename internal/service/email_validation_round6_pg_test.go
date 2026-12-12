@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -83,4 +84,44 @@ func TestEmailValidationD3_ASafeControlAnswerResetsTheStreak(t *testing.T) {
 	require.NotNil(t, gate.CanaryOK)
 	assert.True(t, *gate.CanaryOK)
 	assert.Less(t, gate.NoAnswerStreak, 5, "the control inbox said safe: the streak is over")
+}
+
+// D4: a 429 sleeps nowhere. The lane's lease is held until the wait the checker named is over, the
+// day's count is given back, the row keeps its place, and a second worker starts no second check
+// in the lane before then: the SAME address is the next one asked.
+func TestEmailValidationD4_ARateLimitHoldsTheLaneAndSleepsNowhere(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.DailyCap = 10
+	b := newEvBed(t, "UTC", settings)
+	second := service.NewEmailValidationWorker(b.svc, b.checker, b.importer, b.log)
+	second.SetClock(b.clock.Now)
+
+	res := b.upload("rate limited", "ratelong1@example.test", "safe2@example.test")
+	started := time.Now()
+	b.worker.ProcessWorkspace(b.ctx, b.ws) // rules stage, then the first probe: answered 429
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	require.Less(t, time.Since(started), 2*time.Second, "no sleep: the 429's three seconds are not waited in the pass")
+	require.Equal(t, 1, b.probe.count(), "asked once, answered 429")
+	gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")
+	require.NoError(t, err)
+	assert.Equal(t, 0, gate.ProbesToday, "the day's count is given back")
+	require.NotNil(t, gate.InFlightUntil)
+	assert.WithinDuration(t, b.clock.Now().Add(3*time.Second), *gate.InFlightUntil, time.Second, "the lane is held until the wait is over")
+	row := b.rowState(res.JobID, "ratelong1@example.test")
+	assert.Equal(t, domain.EmailValidationRowWaiting, row.State)
+	assert.Equal(t, 0, row.Attempts, "no try used")
+
+	// Inside the wait neither worker starts a check in the lane.
+	b.clock.Advance(1 * time.Second)
+	second.ProcessWorkspace(b.ctx, b.ws)
+	b.worker.ProcessWorkspace(b.ctx, b.ws)
+	assert.Equal(t, 1, b.probe.count(), "no second check in the lane before the wait is over")
+
+	// After it the same address is the next one asked (the second worker takes it, the row of
+	// the file that comes later waits behind it).
+	b.clock.Advance(3 * time.Second)
+	second.ProcessWorkspace(b.ctx, b.ws)
+	require.Equal(t, 2, b.probe.count())
+	assert.Equal(t, 2, b.probe.askedFor("ratelong1@example.test"), "the same address, not the next of the file")
+	assert.Equal(t, 0, b.probe.askedFor("safe2@example.test"))
 }

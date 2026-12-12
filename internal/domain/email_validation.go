@@ -819,6 +819,10 @@ type EmailValidationRepository interface {
 	// ReleaseProbeSlot frees the lane the token holds. refund takes the probe back off the day's
 	// count (a call that never reached a mail server).
 	ReleaseProbeSlot(ctx context.Context, workspaceID, token string, refund bool) error
+	// HoldProbeSlot keeps the lane the token holds taken until the given time, and gives the
+	// call back (when refund) to the day's count: the checker's own gate said "not now" (HTTP 429),
+	// so no second check may start in the lane before the wait is over. Nothing sleeps for it.
+	HoldProbeSlot(ctx context.Context, workspaceID, token string, until time.Time, refund bool) error
 	// AbortProbeSlot returns a slot that found no row to probe, leaving the pace and the count as they were.
 	AbortProbeSlot(ctx context.Context, workspaceID, token string, previous EmailValidationGate) error
 	GateState(ctx context.Context, workspaceID, day string) (EmailValidationGate, error)

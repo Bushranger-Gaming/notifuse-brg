@@ -436,6 +436,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) RecountJob(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecountJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecountJob), arg0, arg1, arg2)
 }
 
+// HoldProbeSlot mocks base method.
+func (m *MockEmailValidationRepository) HoldProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HoldProbeSlot", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// HoldProbeSlot indicates an expected call of HoldProbeSlot.
+func (mr *MockEmailValidationRepositoryMockRecorder) HoldProbeSlot(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HoldProbeSlot", reflect.TypeOf((*MockEmailValidationRepository)(nil).HoldProbeSlot), arg0, arg1, arg2, arg3, arg4)
+}
+
 // ReleaseProbeSlot mocks base method.
 func (m *MockEmailValidationRepository) ReleaseProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 bool) error {
 	m.ctrl.T.Helper()

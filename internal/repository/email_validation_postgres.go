@@ -1510,6 +1510,27 @@ func (r *emailValidationRepository) ReleaseProbeSlot(ctx context.Context, worksp
 	return err
 }
 
+// HoldProbeSlot moves the end of the lease the token holds to until, in the same statement that
+// gives the call back to the day's count (when refund): the lane stays taken for the wait the
+// checker named, the claiming transaction of the row is never kept open for it.
+func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspaceID, token string, until time.Time, refund bool) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	refundBy := 0
+	if refund {
+		refundBy = 1
+	}
+	_, err = db.ExecContext(ctx, `
+		UPDATE email_validation_state SET
+			in_flight_until = CASE WHEN in_flight_token = $1 THEN $2::timestamptz ELSE in_flight_until END,
+			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN $2::timestamptz ELSE web_in_flight_until END,
+			probes_today = GREATEST(probes_today - (CASE WHEN in_flight_token = $1 OR web_in_flight_token = $1 THEN $3 ELSE 0 END), 0)
+		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, until.UTC(), refundBy)
+	return err
+}
+
 func (r *emailValidationRepository) AbortProbeSlot(ctx context.Context, workspaceID, token string, previous domain.EmailValidationGate) error {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {

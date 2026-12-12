@@ -310,6 +310,15 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 				break
 			}
 			_, _ = w.Write(safe)
+		case strings.HasPrefix(local, "ratelong"):
+			// The checker's gate is full for three seconds, once.
+			if p.askedFor(body.To) <= 1 {
+				w.Header().Set("Retry-After", "3")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":"rate limited"}`))
+				break
+			}
+			_, _ = w.Write(safe)
 		case strings.HasPrefix(local, "rate"):
 			n := p.askedFor(body.To)
 			if n <= 2 {
@@ -1400,15 +1409,12 @@ func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testin
 // names, never a verdict, never a failure, never a use of the retry.
 func TestEmailValidationWorker_RateLimitedWaitsAndAsksAgain(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
-	var waits []time.Duration
-	b.worker.SetSleep(func(d time.Duration) { waits = append(waits, d) })
 	res := b.upload("rate", "rate1@example.test")
 	b.run(10, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
 	row := b.rowState(res.JobID, "rate1@example.test")
 	assert.Equal(t, domain.EmailValidationRowPassed, row.State)
 	assert.Equal(t, 3, b.probe.askedFor("rate1@example.test"), "asked again twice, then answered")
-	assert.Equal(t, []time.Duration{time.Second, time.Second}, waits, "the wait it named, twice")
 	assert.Equal(t, 1, row.Attempts, "the rate-limited tries did not use up the retry")
 }
 

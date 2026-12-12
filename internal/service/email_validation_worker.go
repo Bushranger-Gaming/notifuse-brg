@@ -39,10 +39,8 @@ const (
 	emailValidationLeaseMargin = 15 * time.Second
 	// emailValidationBrowserTimeout bounds a browser check (the round-3 ruling: 60 s).
 	emailValidationBrowserTimeout = 60 * time.Second
-	// emailValidationRateLimitWait is how long a 429 is waited when it names no time; at most
-	// emailValidationRateLimitTries times, then the address is left for a later pass.
-	emailValidationRateLimitWait  = 30 * time.Second
-	emailValidationRateLimitTries = 10
+	// emailValidationRateLimitWait is how long the lane is held after a 429 that names no time.
+	emailValidationRateLimitWait = 30 * time.Second
 	// The trust guard's numbers, ONE definition with Build B's temporary day-1 job (brg-crm
 	// scripts/server/crm_smtp_probe.py at PR #81 head b57f1ba): the control inbox must have
 	// answered safe within CANARY_FRESH (line 80), and among a group's last BRAKE_WINDOW
@@ -81,8 +79,6 @@ type EmailValidationWorker struct {
 	interval time.Duration
 	// probeTimeout bounds one probe call over port 25.
 	probeTimeout time.Duration
-	// sleep waits out a 429 (wall time); replaced in tests.
-	sleep func(time.Duration)
 
 	mu         sync.Mutex
 	purgedDays map[string]string
@@ -99,7 +95,6 @@ func NewEmailValidationWorker(service *EmailValidationService, checker rulesChec
 		now:          service.now,
 		interval:     2 * time.Second,
 		probeTimeout: reacher.DefaultTimeout,
-		sleep:        time.Sleep,
 		purgedDays:   map[string]string{},
 	}
 }
@@ -115,9 +110,6 @@ func (w *EmailValidationWorker) SetInterval(d time.Duration) { w.interval = d }
 
 // SetProbeTimeout bounds one probe call over port 25 (tests).
 func (w *EmailValidationWorker) SetProbeTimeout(d time.Duration) { w.probeTimeout = d }
-
-// SetSleep replaces the waiter of a 429's backoff (tests).
-func (w *EmailValidationWorker) SetSleep(sleep func(time.Duration)) { w.sleep = sleep }
 
 // workspaceListTTL is how long the loop keeps the list of workspaces that have an email validation
 // integration: listing them decrypts every workspace's secrets, which a pass every two seconds
@@ -515,7 +507,13 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 		// asked again when the window opens.
 		return domain.EmailValidationDecision{}, err
 	}
-	release := func(refund bool) { _ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, refund) }
+	// held is set when the lane's lease is kept on purpose (a 429): releasing it is then wrong.
+	held := false
+	release := func(refund bool) {
+		if !held {
+			_ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, refund)
+		}
+	}
 	defer release(false)
 
 	client := w.service.reacherClient(settings)
@@ -523,25 +521,23 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	methods := reacherMethodsFor(settings, group)
 
 	// The checker's own gate being full (429) is never a verdict, never a failure and never a
-	// use of the retry: the SAME address is asked again after a wait, at most so many times,
-	// and then left for a later pass with nothing recorded for it.
-	var res reacher.Result
-	var probeErr error
-	for attempt := 0; ; attempt++ {
-		res, probeErr = client.Check(ctx, row.Email, methods)
-		if probeErr == nil {
-			break
+	// use of the retry. Nothing sleeps here (the claiming transaction and the row lock would stay
+	// open for it, and the lane's lease would run out under it): the lane stays taken until the
+	// wait the checker named is over (30 seconds when it names none), the day's count is given
+	// back, the row keeps its place with nothing changed, and the pass ends. The same address is
+	// the next one asked, once the lane is free.
+	res, probeErr := client.Check(ctx, row.Email, methods)
+	var statusErr *reacher.StatusError
+	if errors.As(probeErr, &statusErr) && statusErr.RateLimited() {
+		wait := emailValidationRateLimitWait
+		if statusErr.RetryAfter > 0 {
+			wait = statusErr.RetryAfter
 		}
-		var statusErr *reacher.StatusError
-		if errors.As(probeErr, &statusErr) && statusErr.RateLimited() && attempt < emailValidationRateLimitTries {
-			wait := emailValidationRateLimitWait
-			if statusErr.RetryAfter > 0 {
-				wait = statusErr.RetryAfter
-			}
-			w.sleep(wait)
-			continue
+		if err := w.repo.HoldProbeSlot(ctx, workspaceID, token, w.now().Add(wait), true); err != nil {
+			return domain.EmailValidationDecision{}, err
 		}
-		break
+		held = true
+		return domain.EmailValidationDecision{LastError: "the checker's own limit was reached; asked again after its wait"}, nil
 	}
 
 	if probeErr != nil {
@@ -753,10 +749,28 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	if err != nil || !slot.Acquired {
 		return controlNotAsked
 	}
-	defer func() { _ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false) }()
+	held := false
+	defer func() {
+		if !held {
+			_ = w.repo.ReleaseProbeSlot(ctx, workspaceID, token, false)
+		}
+	}()
 	client := w.service.reacherClient(settings)
 	client.Timeout = timeout
 	res, err := client.Check(ctx, address, reacherMethodsFor(settings, group))
+	var statusErr *reacher.StatusError
+	if errors.As(err, &statusErr) && statusErr.RateLimited() {
+		// The checker's own gate is full: the inbox was not asked about, so there is no answer
+		// to record. The lane is held for the wait it named, like any check.
+		wait := emailValidationRateLimitWait
+		if statusErr.RetryAfter > 0 {
+			wait = statusErr.RetryAfter
+		}
+		if holdErr := w.repo.HoldProbeSlot(ctx, workspaceID, token, w.now().Add(wait), false); holdErr == nil {
+			held = true
+		}
+		return controlNotAsked
+	}
 	ok := err == nil && res.Outcome == reacher.OutcomeSafe && res.ProberTrouble == ""
 	if recordErr := w.repo.RecordCanary(ctx, workspaceID, w.now(), ok); recordErr != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the control inbox's answer")
