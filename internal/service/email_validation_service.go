@@ -523,7 +523,9 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			return nil, err
 		}
 	}
-	if kind == domain.EmailValidationJobUpload {
+	if kind == domain.EmailValidationJobUpload && (in.JobID == "" || in.ContentHash != "") {
+		// A later part of a file that names no hash of the whole file is not a file: its own rows say
+		// nothing about a file uploaded before.
 		same, err := s.repo.FindUploadByHash(ctx, workspaceID, result.ContentHash)
 		if err != nil {
 			return nil, err

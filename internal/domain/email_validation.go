@@ -1034,6 +1034,14 @@ type EmailValidationRepository interface {
 	// ProcessStaged claims up to limit staged rows of running jobs (first job first), hands them to
 	// decide, and applies what it returns, in one transaction. Rows another worker holds are skipped.
 	ProcessStaged(ctx context.Context, workspaceID string, limit int, decide func([]EmailValidationClaimedRow) ([]EmailValidationDecision, error)) (int, error)
+
+	// ProcessSwitchedOff does the same with the rows of running jobs that wait for a check (or for
+	// its retry) of a provider group whose method is off now: nobody will ever ask about them.
+	ProcessSwitchedOff(ctx context.Context, workspaceID string, groups []string, limit int, decide func([]EmailValidationClaimedRow) ([]EmailValidationDecision, error)) (int, error)
+
+	// MoveToLane moves up to limit rows of a provider group that wait for a check in another lane
+	// to lane, and answers how many it moved. Everything else about a row stays as it is.
+	MoveToLane(ctx context.Context, workspaceID, group, lane string, limit int) (int, error)
 	// ProcessApproved claims up to limit approved rows of one upload job (file order) and hands them
 	// to insert INSIDE the claiming transaction: insert writes the contacts and ALL the job's list
 	// memberships on that transaction, and returns what became of the rows that did not simply

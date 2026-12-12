@@ -626,12 +626,13 @@ func scanEmailValidationRow(s rowScanner) (domain.EmailValidationRowView, error)
 
 // jobKind is the kind of a job (upload or check), empty when there is no such job: the outcome word
 // of a row depends on it (a check adds nobody, so "not checked" is not "added, not checked").
-func jobKind(ctx context.Context, db *sql.DB, jobID string) string {
+func jobKind(ctx context.Context, db *sql.DB, jobID string) (string, error) {
 	var kind string
-	if err := db.QueryRowContext(ctx, `SELECT kind FROM email_validation_jobs WHERE id = $1`, jobID).Scan(&kind); err != nil {
-		return ""
+	err := db.QueryRowContext(ctx, `SELECT kind FROM email_validation_jobs WHERE id = $1`, jobID).Scan(&kind)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("failed to read the kind of a job: %w", err)
 	}
-	return kind
+	return kind, nil
 }
 
 // outcomeFor words a scanned row of a job of that kind.
@@ -651,7 +652,10 @@ func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, j
 	if len(states) > 0 {
 		stateFilter = pq.Array(states)
 	}
-	kind := jobKind(ctx, db, jobID)
+	kind, err := jobKind(ctx, db, jobID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
 		WHERE job_id = $1 AND id > $2 AND ($3::text[] IS NULL OR state = ANY($3))
@@ -677,7 +681,10 @@ func (r *emailValidationRepository) Feed(ctx context.Context, workspaceID, jobID
 	if err != nil {
 		return nil, err
 	}
-	kind := jobKind(ctx, db, jobID)
+	kind, err := jobKind(ctx, db, jobID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
 		WHERE job_id = $1 AND checked_at IS NOT NULL
@@ -703,7 +710,10 @@ func (r *emailValidationRepository) StreamRows(ctx context.Context, workspaceID,
 	if err != nil {
 		return err
 	}
-	kind := jobKind(ctx, db, jobID)
+	kind, err := jobKind(ctx, db, jobID)
+	if err != nil {
+		return err
+	}
 	rows, err := db.QueryContext(ctx, `SELECT `+emailValidationRowColumns+` FROM email_validation_rows WHERE job_id = $1 ORDER BY row_number, id`, jobID)
 	if err != nil {
 		return fmt.Errorf("failed to read the rows: %w", err)
@@ -1162,6 +1172,38 @@ func claimedMap(rows []domain.EmailValidationClaimedRow) map[int64]domain.EmailV
 }
 
 func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspaceID string, limit int, decide func([]domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error)) (int, error) {
+	return r.processUndecided(ctx, workspaceID, `state = 'running' AND n_staged > 0`, `r.state = 'staged'`, limit, decide)
+}
+
+func (r *emailValidationRepository) ProcessSwitchedOff(ctx context.Context, workspaceID string, groups []string, limit int, decide func([]domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error)) (int, error) {
+	if len(groups) == 0 {
+		return 0, nil
+	}
+	return r.processUndecided(ctx, workspaceID, `state = 'running' AND n_waiting + n_retry > 0`,
+		`r.state IN ('waiting', 'retry') AND COALESCE(r.provider_group, 'other') IN (`+quotedGroups(groups)+`)`, limit, decide)
+}
+
+// MoveToLane needs no counter: a row keeps its state, its tries and the time it is asked again.
+func (r *emailValidationRepository) MoveToLane(ctx context.Context, workspaceID, group, lane string, limit int) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	res, err := db.ExecContext(ctx, `
+		UPDATE email_validation_rows SET lane = $2 WHERE id IN (
+			SELECT r.id FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
+			WHERE j.state = 'running' AND j.n_waiting + j.n_retry > 0 AND r.state IN ('waiting', 'retry')
+			  AND r.provider_group = $1 AND r.lane <> $2 LIMIT $3 FOR UPDATE OF r SKIP LOCKED)`, group, lane, limit)
+	if err != nil {
+		return 0, fmt.Errorf("failed to move waiting rows to another lane: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// processUndecided claims undecided rows of the jobs and rows the two conditions name, in file
+// order, and applies what decide makes of them, in one transaction.
+func (r *emailValidationRepository) processUndecided(ctx context.Context, workspaceID, jobCondition, rowCondition string, limit int, decide func([]domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error)) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -1172,7 +1214,7 @@ func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspace
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	jobIDs, err := runningJobIDs(ctx, tx, `state = 'running' AND n_staged > 0`)
+	jobIDs, err := runningJobIDs(ctx, tx, jobCondition)
 	if err != nil {
 		return 0, err
 	}
@@ -1183,9 +1225,9 @@ func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspace
 		}
 		rows, err := tx.QueryContext(ctx, `
 			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE r.job_id = $1 AND r.state = 'staged' ORDER BY r.row_number, r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit-len(claimed))
+			WHERE r.job_id = $1 AND `+rowCondition+` ORDER BY r.row_number, r.id LIMIT $2 FOR UPDATE OF r SKIP LOCKED`, jobID, limit-len(claimed))
 		if err != nil {
-			return 0, fmt.Errorf("failed to claim staged rows: %w", err)
+			return 0, fmt.Errorf("failed to claim undecided rows: %w", err)
 		}
 		for rows.Next() {
 			c, err := scanClaimed(rows)
@@ -1408,11 +1450,16 @@ func emailValidationGroupClause(skipGroups []string) string {
 	if len(skipGroups) == 0 {
 		return ""
 	}
-	quoted := make([]string, 0, len(skipGroups))
-	for _, group := range skipGroups {
+	return " AND COALESCE(r.provider_group, 'other') NOT IN (" + quotedGroups(skipGroups) + ")"
+}
+
+// quotedGroups is a list of provider groups as SQL text constants.
+func quotedGroups(groups []string) string {
+	quoted := make([]string, 0, len(groups))
+	for _, group := range groups {
 		quoted = append(quoted, "'"+strings.ReplaceAll(group, "'", "''")+"'")
 	}
-	return " AND COALESCE(r.provider_group, 'other') NOT IN (" + strings.Join(quoted, ",") + ")"
+	return strings.Join(quoted, ",")
 }
 
 func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string, probe func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
@@ -1663,7 +1710,7 @@ func (r *emailValidationRepository) ReleaseProbeSlot(ctx context.Context, worksp
 			in_flight_token = CASE WHEN in_flight_token = $1 THEN NULL ELSE in_flight_token END,
 			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_until END,
 			web_in_flight_token = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_token END,
-			probes_today = probes_today - (CASE WHEN in_flight_token = $1 OR web_in_flight_token = $1 THEN $2 ELSE 0 END)
+			probes_today = GREATEST(probes_today - (CASE WHEN in_flight_token = $1 OR web_in_flight_token = $1 THEN $2 ELSE 0 END), 0)
 		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, refundBy)
 	return err
 }
@@ -2161,5 +2208,3 @@ func (r *emailValidationRepository) Purge(ctx context.Context, workspaceID strin
 	}
 	return int(n), nil
 }
-
-var _ = strings.TrimSpace

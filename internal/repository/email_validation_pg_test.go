@@ -529,6 +529,21 @@ func TestEmailValidationRepo_TheDailyCapIsSharedAndResetsWithTheDay(t *testing.T
 	require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, "refund", true))
 	gate, _ = repo.GateState(ctx, evWorkspace, "2026-12-13")
 	assert.Equal(t, 1, gate.ProbesToday)
+
+	// A check begun before midnight and given back after the new day's count began at 0 takes
+	// nothing off it.
+	late, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(38 * time.Hour), Lane: domain.EmailValidationLaneWeb,
+		Group: domain.EmailValidationGroupMicrosoft, GroupPace: 60, Lease: 10 * time.Minute, Day: "2026-12-13", Token: "late"})
+	require.NoError(t, err)
+	require.True(t, late.Acquired)
+	next, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(38*time.Hour + time.Minute), Lane: domain.EmailValidationLanePort25,
+		Group: domain.EmailValidationGroupOther, GroupPace: 60, Lease: time.Minute, Day: "2026-12-14", Token: "control", DontCount: true})
+	require.NoError(t, err)
+	require.True(t, next.Acquired)
+	require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, "late", true))
+	gate, err = repo.GateState(ctx, evWorkspace, "2026-12-14")
+	require.NoError(t, err)
+	assert.Equal(t, 0, gate.ProbesToday)
 }
 
 func TestEmailValidationRepo_StagingFindsAddressesAlreadyInAnUpload(t *testing.T) {

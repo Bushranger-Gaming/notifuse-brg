@@ -201,6 +201,11 @@ func (s *EmailValidationSettings) GroupSettings(group string) *EmailValidationGr
 	if stored.PacePerMinute > 0 {
 		out.PacePerMinute = stored.PacePerMinute
 	}
+	if out.Method != EmailValidationMethodOff && out.PacePerMinute <= 0 {
+		// Yahoo ships off with a pace of 0: switched on without a pace of its own it runs at the
+		// default, or its addresses would wait for ever for a check that is never allowed.
+		out.PacePerMinute = EmailValidationDefaultGroupPacePerMinute
+	}
 	if stored.SafeProvesMailbox != nil {
 		safeProves = *stored.SafeProvesMailbox
 	}

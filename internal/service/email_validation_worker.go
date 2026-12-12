@@ -55,6 +55,11 @@ const (
 	// emailValidationControlMinPace is the least the control check is given a minute, whatever its
 	// provider group's own pace.
 	emailValidationControlMinPace = 1
+	// emailValidationRerouteEvery is how often the waiting rows are matched with the settings when
+	// nothing changed: another worker may have decided a row by settings it had read a moment before.
+	emailValidationRerouteEvery = 10 * time.Minute
+	// emailValidationMoveBatch is how many waiting rows one statement moves to another lane.
+	emailValidationMoveBatch = 5000
 	// A doubted "invalid" is asked again after 15 minutes, doubling to at most 6 hours.
 	emailValidationDoubtFirst = 15 * time.Minute
 	emailValidationDoubtMax   = 6 * time.Hour
@@ -88,6 +93,15 @@ type EmailValidationWorker struct {
 
 	mu         sync.Mutex
 	purgedDays map[string]string
+	// routed is, per workspace, the provider methods the waiting rows were last matched with.
+	routed map[string]routedAs
+}
+
+// routedAs is how a workspace's provider groups were asked when its waiting rows were last matched
+// with the settings, and when that was.
+type routedAs struct {
+	methods string
+	at      time.Time
 }
 
 // NewEmailValidationWorker creates the worker.
@@ -102,6 +116,7 @@ func NewEmailValidationWorker(service *EmailValidationService, checker rulesChec
 		interval:     2 * time.Second,
 		probeTimeout: reacher.DefaultTimeout,
 		purgedDays:   map[string]string{},
+		routed:       map[string]routedAs{},
 	}
 }
 
@@ -191,6 +206,9 @@ func (w *EmailValidationWorker) ProcessWorkspace(ctx context.Context, workspace 
 		if n == 0 {
 			break
 		}
+	}
+	if err := w.rerouteWaiting(ctx, workspace.ID, vc); err != nil {
+		logged.WithField("error", err.Error()).Error("Email validation could not match the waiting rows with the settings")
 	}
 	for round := 0; round < emailValidationRoundsPerPass; round++ {
 		n, err := w.insertStage(ctx, workspace.ID, vc)
@@ -296,6 +314,65 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 		return decisions, nil
 	})
 	return n, err
+}
+
+// rerouteWaiting follows a change of the settings while people of a job wait for their check. The
+// rules stage stamps a row with the lane its provider is asked in, so when a provider is switched
+// to another method afterwards nobody would ever ask about its waiting rows and the job would never
+// end. Rows of a provider that is off now are decided as the rules stage decides them (added as not
+// checked, nobody is rejected for it); rows whose provider is asked in another lane now move there
+// and keep their tries. It runs at the first pass, when the methods changed and every ten minutes,
+// and goes on at the next pass until nothing is left.
+func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID string, vc *validationContext) error {
+	settings, now := vc.settings, w.now()
+	var off []string
+	methods := ""
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		method := settings.MethodOf(group)
+		methods += group + "=" + method + " "
+		if method == domain.EmailValidationMethodOff {
+			off = append(off, group)
+		}
+	}
+	w.mu.Lock()
+	last := w.routed[workspaceID]
+	w.mu.Unlock()
+	if last.methods == methods && now.Sub(last.at) < emailValidationRerouteEvery {
+		return nil
+	}
+	done := false
+	for round := 0; round < emailValidationRoundsPerPass && !done; round++ {
+		n, err := w.repo.ProcessSwitchedOff(ctx, workspaceID, off, emailValidationRuleBatch, func(rows []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+			at := w.now()
+			decisions := make([]domain.EmailValidationDecision, len(rows))
+			for i, row := range rows {
+				decisions[i] = domain.EmailValidationDecision{
+					RowID: row.ID, Stage: domain.EmailValidationStageRules, State: passState(row.JobKind),
+					Result: domain.EmailValidationResultNotChecked, ReasonCode: domain.EmailValidationReasonNotChecked,
+					Reason: notCheckedReason(row.ProviderGroup), Attempts: row.Attempts, Doubts: row.Doubts, CheckedAt: at, Day: vc.day(at),
+				}
+			}
+			return decisions, nil
+		})
+		if err != nil {
+			return err
+		}
+		done = n == 0
+	}
+	// Only Microsoft has more than one lane.
+	if group := domain.EmailValidationGroupMicrosoft; settings.MethodOf(group) != domain.EmailValidationMethodOff {
+		n, err := w.repo.MoveToLane(ctx, workspaceID, group, settings.LaneOf(group), emailValidationMoveBatch)
+		if err != nil {
+			return err
+		}
+		done = done && n < emailValidationMoveBatch
+	}
+	if done {
+		w.mu.Lock()
+		w.routed[workspaceID] = routedAs{methods: methods, at: now}
+		w.mu.Unlock()
+	}
+	return nil
 }
 
 // notCheckedReason says, in words, why an address was added without a check.

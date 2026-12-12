@@ -121,3 +121,16 @@ func TestEmailValidationGroupSettings_Validation(t *testing.T) {
 	}).Validate("k"))
 	_ = browser
 }
+
+// Yahoo ships off with a pace of 0. Switched on without a pace of its own it runs at the default: a
+// pace of 0 with a method on would leave its addresses waiting for ever.
+func TestEmailValidationGroupSettings_AGroupSwitchedOnAlwaysHasAPace(t *testing.T) {
+	for _, group := range []string{EmailValidationGroupYahoo, EmailValidationGroupMicrosoft} {
+		for _, method := range []string{EmailValidationMethodSMTP, EmailValidationMethodBrowser} {
+			s := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{group: {Method: method}}}
+			assert.Equal(t, EmailValidationDefaultGroupPacePerMinute, s.GroupPaceOf(group), "%s by %s", group, method)
+		}
+	}
+	off := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: EmailValidationMethodOff}}}
+	assert.Equal(t, 0, off.GroupPaceOf(EmailValidationGroupYahoo))
+}

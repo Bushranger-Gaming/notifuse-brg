@@ -247,6 +247,21 @@ func (mr *MockEmailValidationRepositoryMockRecorder) ListRows(arg0, arg1, arg2, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).ListRows), arg0, arg1, arg2, arg3, arg4, arg5)
 }
 
+// MoveToLane mocks base method.
+func (m *MockEmailValidationRepository) MoveToLane(arg0 context.Context, arg1, arg2, arg3 string, arg4 int) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MoveToLane", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MoveToLane indicates an expected call of MoveToLane.
+func (mr *MockEmailValidationRepositoryMockRecorder) MoveToLane(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MoveToLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).MoveToLane), arg0, arg1, arg2, arg3, arg4)
+}
+
 // NoteAnswered mocks base method.
 func (m *MockEmailValidationRepository) NoteAnswered(arg0 context.Context, arg1 string, arg2 time.Time) error {
 	m.ctrl.T.Helper()
@@ -348,6 +363,21 @@ func (m *MockEmailValidationRepository) ProcessStaged(arg0 context.Context, arg1
 func (mr *MockEmailValidationRepositoryMockRecorder) ProcessStaged(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProcessStaged", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProcessStaged), arg0, arg1, arg2, arg3)
+}
+
+// ProcessSwitchedOff mocks base method.
+func (m *MockEmailValidationRepository) ProcessSwitchedOff(arg0 context.Context, arg1 string, arg2 []string, arg3 int, arg4 func([]domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error)) (int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ProcessSwitchedOff", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(int)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ProcessSwitchedOff indicates an expected call of ProcessSwitchedOff.
+func (mr *MockEmailValidationRepositoryMockRecorder) ProcessSwitchedOff(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProcessSwitchedOff", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProcessSwitchedOff), arg0, arg1, arg2, arg3, arg4)
 }
 
 // Purge mocks base method.
