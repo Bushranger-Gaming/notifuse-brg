@@ -458,3 +458,29 @@ func TestEmailValidationD13_AllRefusedKeepsTheBatchApprovedOnlyFromTenRows(t *te
 		})
 	}
 }
+
+// D14: a control inbox whose provider is switched off or has a pace of 0 (Yahoo ships off, pace 0)
+// must still be asked: it gets at least one check a minute and is asked by SMTP over port 25,
+// whatever its group's own settings say. Before, it never got a slot, the owed check stayed owed
+// and no lane asked anyone: "other" and Microsoft people waited for ever.
+func TestEmailValidationD14_ASwitchedOffControlInboxStillGetsItsCheck(t *testing.T) {
+	settings := evBrowserSettings()
+	settings.ControlAddress = "control1@yahoo.com"
+	require.Zero(t, settings.GroupPaceOf(domain.EmailValidationGroupYahoo), "Yahoo's own pace is 0")
+	require.Equal(t, domain.EmailValidationMethodOff, settings.MethodOf(domain.EmailValidationGroupYahoo))
+	b := newEvBed(t, "UTC", settings)
+	res := b.upload("control off", "invalid1@example.test", "safe1@example.test", "msnoanswer1@hotmail.com", "msbrowser1@hotmail.com")
+	b.run(120, time.Minute, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	job := b.job(res.JobID)
+	require.Equal(t, domain.EmailValidationJobFinished, job.State, "the job ends: %+v", job.Counts())
+	assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid1@example.test").State)
+	assert.Equal(t, domain.EmailValidationReasonInvalid, b.rowState(res.JobID, "invalid1@example.test").ReasonCode)
+	assert.Equal(t, domain.EmailValidationRowPassed, b.rowState(res.JobID, "msbrowser1@hotmail.com").State)
+	noAnswer := b.rowState(res.JobID, "msnoanswer1@hotmail.com")
+	assert.Equal(t, domain.EmailValidationRowPassed, noAnswer.State, "Microsoft's policy adds it as not checked after its retry")
+	assert.Equal(t, domain.EmailValidationReasonNotChecked, noAnswer.ReasonCode)
+	ask, asked := b.probe.ask("control1@yahoo.com")
+	require.True(t, asked, "the control inbox was asked")
+	assert.Empty(t, ask.lane, "by port 25, never the browser lane")
+	assert.Equal(t, "Smtp", ask.hotmail)
+}

@@ -52,6 +52,9 @@ const (
 	emailValidationBrakeMin    = 5
 	emailValidationBrakeShare  = 0.4
 	emailValidationStreak      = 5
+	// emailValidationControlMinPace is the least the control check is given a minute, whatever its
+	// provider group's own pace.
+	emailValidationControlMinPace = 1
 	// A doubted "invalid" is asked again after 15 minutes, doubling to at most 6 hours.
 	emailValidationDoubtFirst = 15 * time.Minute
 	emailValidationDoubtMax   = 6 * time.Hour
@@ -952,20 +955,25 @@ func (w *EmailValidationWorker) control(ctx context.Context, workspaceID string,
 }
 
 // askCanary asks the probe about the control inbox (the workspace's known-good address), paced
-// like any check but not counted against the day.
+// like any check but not counted against the day. The control check adds nobody, so what its
+// provider's own settings say does not apply to it: it always gets at least one check a minute
+// (a group switched off, or with a pace of 0, would otherwise never give it a slot and no lane
+// would ask anyone, for ever), and it is always asked by the method of its group's DEFAULT
+// (SMTP over port 25), never the browser or "off" the group is set to.
 func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID string, vc *validationContext) controlAnswer {
 	settings := vc.settings
 	address := settings.ControlAddressOf()
 	group := domain.EmailValidationGroupOf(address, nil)
-	canaryLane := settings.LaneOf(group)
+	canaryLane := domain.EmailValidationLanePort25
 	timeout := w.probeTimeout
-	if canaryLane == domain.EmailValidationLaneWeb {
-		timeout = emailValidationBrowserTimeout
+	pace := settings.GroupPaceOf(group)
+	if pace < emailValidationControlMinPace {
+		pace = emailValidationControlMinPace
 	}
 	now := w.now()
 	token := w.service.newToken()
 	slot, err := w.repo.AcquireProbeSlot(ctx, workspaceID, domain.EmailValidationSlotRequest{
-		Now: now, Lane: canaryLane, Group: group, GroupPace: settings.GroupPaceOf(group),
+		Now: now, Lane: canaryLane, Group: group, GroupPace: pace,
 		Lease: timeout + emailValidationLeaseMargin, Day: vc.day(now), Token: token, DontCount: true,
 	})
 	if err != nil || !slot.Acquired {
@@ -979,7 +987,7 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 	}()
 	client := w.service.reacherClient(settings)
 	client.Timeout = timeout
-	res, err := client.Check(ctx, address, reacherMethodsFor(settings, group))
+	res, err := client.Check(ctx, address, reacher.SMTPMethods())
 	var statusErr *reacher.StatusError
 	if errors.As(err, &statusErr) && statusErr.RateLimited() {
 		// The checker's own gate is full: the inbox was not asked about, so there is no answer
