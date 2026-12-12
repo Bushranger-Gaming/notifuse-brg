@@ -10,13 +10,17 @@ import { contactsApi, Contact, ListContactsRequest } from '../../services/api/co
 import { listsApi } from '../../services/api/list'
 import { Workspace } from '../../services/api/types'
 import dayjs from '../../lib/dayjs'
+import { formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 interface NewContactsTableProps {
   workspace: Workspace
+  // The zone the dashboard shows; the workspace's own when the card is used without one
+  timezone?: string
 }
 
-export const NewContactsTable: React.FC<NewContactsTableProps> = ({ workspace }) => {
+export const NewContactsTable: React.FC<NewContactsTableProps> = ({ workspace, timezone }) => {
   const { t } = useLingui()
+  const zone = timezone || resolveWorkspaceTimezone(workspace.settings.timezone)
   const navigate = useNavigate()
   const [contacts, setContacts] = useState<Contact[]>([])
   const [loading, setLoading] = useState(false)
@@ -119,9 +123,9 @@ export const NewContactsTable: React.FC<NewContactsTableProps> = ({ workspace })
               const listData = listsData?.lists?.find((l) => l.id === list.list_id)
               const listName = listData?.name || list.list_id
 
-              // Format creation date if available using workspace timezone
+              // Format creation date if available using the dashboard's timezone
               const creationDate = list.created_at
-                ? dayjs(list.created_at).tz(workspace.settings.timezone).format('LL - HH:mm')
+                ? formatInTimezone(list.created_at, zone, 'LL - HH:mm')
                 : t`Unknown date`
 
               const tooltipTitle = (
@@ -131,7 +135,7 @@ export const NewContactsTable: React.FC<NewContactsTableProps> = ({ workspace })
                   </div>
                   <div>{t`Subscribed on`}: {creationDate}</div>
                   <div>
-                    <small>{t`Timezone`}: {workspace.settings.timezone}</small>
+                    <small>{t`Timezone`}: {zone}</small>
                   </div>
                 </>
               )
@@ -187,7 +191,7 @@ export const NewContactsTable: React.FC<NewContactsTableProps> = ({ workspace })
       render: (date: string) => (
         <span
           className="text-xs text-gray-500"
-          title={dayjs(date).tz(workspace.settings.timezone).format('lll')}
+          title={formatInTimezone(date, zone, 'lll')}
         >
           {dayjs(date).fromNow()}
         </span>

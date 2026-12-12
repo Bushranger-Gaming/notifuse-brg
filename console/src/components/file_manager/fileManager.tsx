@@ -20,6 +20,9 @@ import {
   CloseCircleOutlined
 } from '@ant-design/icons'
 import type { FileManagerProps, StorageObject } from './interfaces'
+import { useParams } from '@tanstack/react-router'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { useLingui } from '@lingui/react/macro'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
@@ -100,6 +103,10 @@ const styles = {
 
 export const FileManager = (props: FileManagerProps) => {
   const { t } = useLingui()
+  // Every caller lives on a workspace route, and "Last modified" reads on that workspace's
+  // clock, never the browser's.
+  const { workspaceId } = useParams({ from: '/console/workspace/$workspaceId' })
+  const timezone = useWorkspaceTimezone(workspaceId)
   const { message } = App.useApp()
   const [internalPath, setInternalPath] = useState(props.currentPath || '')
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
@@ -883,8 +890,8 @@ export const FileManager = (props: FileManagerProps) => {
                 key: 'lastModified',
                 render: (item: StorageObject) => {
                   return (
-                    <Tooltip title={dayjs(item.last_modified).format('llll')}>
-                      <div>{dayjs(item.last_modified).format('ll')}</div>
+                    <Tooltip title={formatInTimezone(item.last_modified, timezone, 'llll')}>
+                      <div>{formatInTimezone(item.last_modified, timezone, 'll')}</div>
                     </Tooltip>
                   )
                 }

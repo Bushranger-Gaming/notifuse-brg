@@ -456,7 +456,6 @@ const workspaceWebAnalyticsRoute = createRoute({
         period && DATE_PRESETS.includes(period as DatePreset)
           ? (period as DatePreset)
           : undefined,
-      timezone: text(search.timezone),
       comparison:
         comparison === "previous_period" ||
         comparison === "previous_year" ||

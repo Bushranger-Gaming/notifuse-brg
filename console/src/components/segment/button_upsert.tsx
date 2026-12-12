@@ -37,6 +37,7 @@ import {
   TreeNode
 } from '../../services/api/segment'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { TableSchemas } from './table_schemas'
 import { treeHasRelativeDates } from './relative_dates'
 import { isTreeQueryable } from './tree_completeness'
@@ -295,7 +296,7 @@ const DrawerSegment = (props: {
   const initialValues = Object.assign(
     {
       color: 'blue',
-      timezone: workspace?.settings.timezone || 'UTC',
+      timezone: resolveWorkspaceTimezone(workspace?.settings.timezone),
       tree: {
         kind: 'branch',
         branch: {
@@ -593,7 +594,8 @@ const DrawerSegment = (props: {
                 {() => {
                   const values = form.getFieldsValue()
                   const hasRelativeDates = treeHasRelativeDates(effectiveTree)
-                  const timezone = values.timezone || workspace?.settings.timezone || 'UTC'
+                  const timezone =
+                    values.timezone || resolveWorkspaceTimezone(workspace?.settings.timezone)
 
                   if (hasRelativeDates) {
                     return (

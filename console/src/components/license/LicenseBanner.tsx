@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useLingui } from '@lingui/react/macro'
 import { useAuth } from '../../contexts/AuthContext'
 import { useLicense } from '../../hooks/useLicense'
+import { formatDateInTimezone } from '../../lib/workspaceTimezone'
 import { LICENSE_PRICING_URL } from '../../types/license'
 import { LICENSE_BANNER_HEIGHT_VAR } from './bannerOffset'
 
@@ -93,7 +94,9 @@ export function LicenseBanner() {
     })
   }
 
-  const expiryLabel = expiresAt ? expiresAt.toLocaleDateString() : ''
+  // A licence is console-wide, so there is no workspace zone here and the date reads in
+  // the console's default (the browser's zone) through the one formatting helper.
+  const expiryLabel = expiresAt ? formatDateInTimezone(expiresAt, undefined) : ''
 
   const actions = (
     <Space size="small" wrap style={{ marginTop: '8px' }}>

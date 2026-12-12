@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { App, Button, Input, Modal, Tag, Tooltip } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
-import dayjs from '../../lib/dayjs'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { useLingui } from '@lingui/react/macro'
 import { ApiError } from '../../services/api/errors'
 import type { Contact, EmailCheckStatus } from '../../services/api/contacts'
@@ -33,6 +33,8 @@ export function EmailCheckStatusTag({ status }: { status?: string }) {
 interface EmailCheckPanelProps {
   workspaceId: string
   contact?: Contact
+  /** The zone the check time is shown in: the workspace's own timezone, else the browser's. */
+  timezone?: string
   disabled?: boolean
   /** Called after a suppression was lifted, to read the contact and its timeline again. */
   onLifted?: () => void
@@ -42,7 +44,13 @@ interface EmailCheckPanelProps {
  * The address check row of the contact details: the result of the last check (status, reason,
  * where it came from, when), and a button to lift the address's suppression after asking why.
  */
-export function EmailCheckPanel({ workspaceId, contact, disabled, onLifted }: EmailCheckPanelProps) {
+export function EmailCheckPanel({
+  workspaceId,
+  contact,
+  timezone,
+  disabled,
+  onLifted
+}: EmailCheckPanelProps) {
   const { t } = useLingui()
   const { message } = App.useApp()
   const reasonLabel = useEmailCheckReasonLabel()
@@ -53,7 +61,7 @@ export function EmailCheckPanel({ workspaceId, contact, disabled, onLifted }: Em
 
   if (!contact) return null
 
-  const checkedAt = contact.email_check_at ? dayjs(contact.email_check_at).format('LLL') : ''
+  const checkedAt = contact.email_check_at ? formatInTimezone(contact.email_check_at, timezone, 'LLL') : ''
   const canLift = mayHaveSuppression(contact)
 
   const close = () => {

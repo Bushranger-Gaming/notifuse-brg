@@ -220,11 +220,6 @@ type EmailQueueWorker struct {
 	// contact_automation_id. Injected via SetAutomationRepo (kept out of the
 	// constructor to avoid churning every caller).
 	automationRepo domain.AutomationRepository
-	// contactRepo is optional; when set, the worker re-checks the send-time eligibility
-	// rules against the contact's current row right before the provider send. Injected
-	// via SetContactRepo the same way. Without it a workspace that switched the rules on
-	// fails closed: its rows are released for retry rather than sent unchecked.
-	contactRepo domain.ContactRepository
 	// senderDomainRepo is optional; when set, the worker holds every sender domain of the
 	// workspace to the daily cap of its sender_domains record, on the destination
 	// throttle. Injected via SetSenderDomainRepo the same way. Without it, or when its
@@ -975,13 +970,6 @@ func (w *EmailQueueWorker) SetAutomationRepo(repo domain.AutomationRepository) {
 	w.automationRepo = repo
 }
 
-// SetContactRepo injects the contact repository used by the send-time eligibility check.
-// Optional; when unset, a workspace that switched the rules on fails closed: its rows are
-// not sent, and released for retry until the repository is wired.
-func (w *EmailQueueWorker) SetContactRepo(repo domain.ContactRepository) {
-	w.contactRepo = repo
-}
-
 // SetHistoryResender injects what the worker uses to mark a message that failed before as
 // being sent again. With it, the message's history row is written just before the provider is
 // called (failure cleared, dated at this send), and a row whose history cannot be written is put
@@ -1184,18 +1172,6 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 			Provider:  string(integration.EmailProvider.Kind),
 			Retryable: false,
 		})
-		return nil
-	}
-
-	// Send-time eligibility (responsible gambling): the flags the workspace's owners named
-	// in the sending rules are read from the contact's CURRENT row here, at the last
-	// moment before the send, because the row was filtered against them only when it was
-	// queued and can have waited hours behind rate limits since — a player who
-	// self-excludes after queueing must not be mailed anyway. This is deliberately the
-	// latest check before the provider call, after everything that can move or refuse the
-	// row without reading the contact: moving it earlier would re-open the window the
-	// check exists to close. It fails closed: a contact that cannot be read is not sent.
-	if !w.checkSendTimeEligibility(workspace, integration, entry) {
 		return nil
 	}
 
@@ -1440,58 +1416,6 @@ func (w *EmailQueueWorker) moveToSenderOwner(workspace *domain.Workspace, boundI
 	return true
 }
 
-// checkSendTimeEligibility runs the workspace's send-time eligibility rules (sending_rules
-// .send_time_eligibility) against the contact's current row, right before the provider send.
-// It reports whether the email may go out; a row it refuses has already been settled or
-// released, and the caller returns without sending.
-//
-// Only rows of a source the rule set names are checked, and only when the rule set is on —
-// a workspace that never set it sends exactly as before. The check fails closed: a contact
-// that cannot be read is not sent, but a read that merely failed is retried (the claim is
-// released with its attempt returned), because the database being down for a minute must
-// not spend the row's attempts. A contact that is gone is settled as skipped, like a rule
-// that blocks.
-func (w *EmailQueueWorker) checkSendTimeEligibility(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry) bool {
-	rules := workspace.Settings.EffectiveSendingRules().SendTimeEligibility
-	if !rules.AppliesTo(entry.SourceType) {
-		return true
-	}
-
-	if w.contactRepo == nil {
-		// The rules are on and nothing can run them. Fail closed, loudly: the row goes back
-		// for retry rather than out unchecked.
-		w.logger.WithFields(map[string]interface{}{
-			"entry_id":     entry.ID,
-			"workspace_id": workspace.ID,
-		}).Error("Send-time eligibility is on but the contact repository is not wired; not sending")
-		w.releaseClaim(workspace.ID, integration.ID, entry,
-			"claim released: the send-time eligibility check cannot run: no contact repository")
-		return false
-	}
-
-	contact, err := w.contactRepo.GetContactByEmail(w.sendCtx, workspace.ID, entry.ContactEmail)
-	if err != nil {
-		if errors.Is(err, domain.ErrContactNotFound) {
-			w.settleNotEligible(workspace, entry, "skipped: contact not found at send time")
-			return false
-		}
-		w.logger.WithFields(map[string]interface{}{
-			"entry_id":     entry.ID,
-			"workspace_id": workspace.ID,
-			"error":        err.Error(),
-		}).Warn("Reading the contact for the send-time eligibility check failed; the email will be retried")
-		w.releaseClaim(workspace.ID, integration.ID, entry,
-			"claim released: reading the contact for the send-time eligibility check failed: "+err.Error())
-		return false
-	}
-
-	if field, blocked := rules.BlockedField(entry.SourceType, contact); blocked {
-		w.settleNotEligible(workspace, entry, fmt.Sprintf("skipped: not eligible at send time (%s)", field))
-		return false
-	}
-	return true
-}
-
 // checkNotSuppressed looks the recipient up in email_suppressions, one primary-key read with no
 // scan and no join, right before the provider send, and reports whether the email may go out.
 // A suppressed address is settled the way a rule-blocked one is: skipped, with the reason on
@@ -1524,12 +1448,13 @@ func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integ
 	return false
 }
 
-// settleNotEligible settles a queued email the send-time eligibility check refused: the
-// message_history row records why it was not sent, and the queue row is removed the way the
-// stop-on-reply guard removes one — never retried, never counted against the provider, the
-// circuit breaker told nothing, and no callback fired. An automation journey is settled by
-// this the same way it is by any other not-sent email: the email node completed when the
-// row was enqueued, so nothing here owes the journey another step.
+// settleNotEligible settles a queued email a send-time check refused (the suppression
+// lookup): the message_history row records why it was not sent, and the queue row is
+// removed the way the stop-on-reply guard removes one — never retried, never counted
+// against the provider, the circuit breaker told nothing, and no callback fired. An
+// automation journey is settled by this the same way it is by any other not-sent email:
+// the email node completed when the row was enqueued, so nothing here owes the journey
+// another step.
 func (w *EmailQueueWorker) settleNotEligible(workspace *domain.Workspace, entry *domain.EmailQueueEntry, reason string) {
 	// The queue row and the message id name the email; the address is player data and is not
 	// logged (the reason, which says why, carries none either).
