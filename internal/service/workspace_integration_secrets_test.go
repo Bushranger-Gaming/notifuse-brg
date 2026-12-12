@@ -217,11 +217,11 @@ func TestHydrateEmailProviderCredentials(t *testing.T) {
 	}{
 		{
 			name:     "smtp password",
-			stored:   domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, SMTP: &domain.SMTPSettings{Password: "stored-pw"}},
-			incoming: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, SMTP: &domain.SMTPSettings{Host: "smtp.example.com"}},
+			stored:   domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, SMTP: &domain.SMTPSettings{Host: "smtp.example.com", Password: "stored-pw"}},
+			incoming: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, SMTP: &domain.SMTPSettings{Host: " SMTP.example.com ", AuthType: "basic", EHLOHostname: "mail.example.com"}},
 			assert: func(t *testing.T, got domain.EmailProvider) {
 				assert.Equal(t, "stored-pw", got.SMTP.Password)
-				assert.Equal(t, "smtp.example.com", got.SMTP.Host, "non-credential edits still apply")
+				assert.Equal(t, "mail.example.com", got.SMTP.EHLOHostname, "non-credential edits still apply")
 			},
 		},
 		{
@@ -296,4 +296,43 @@ func TestHydrateEmailProviderCredentialsIsSafeOnNils(t *testing.T) {
 	assert.NotPanics(t, func() { hydrateEmailProviderCredentials(nil, nil) })
 	assert.NotPanics(t, func() { hydrateEmailProviderCredentials(&domain.EmailProvider{}, nil) })
 	assert.NotPanics(t, func() { hydrateEmailProviderCredentials(&domain.EmailProvider{}, &domain.EmailProvider{}) })
+}
+
+// A stored credential goes only where it already goes. Whoever may run a test could otherwise name a
+// server of their own and be sent the password of any integration.
+func TestHydrateEmailProviderCredentialsGoesToNoOtherServer(t *testing.T) {
+	smtp := func(change func(*domain.SMTPSettings)) domain.EmailProvider {
+		settings := &domain.SMTPSettings{Host: "smtp.example.com", Port: 587, UseTLS: true}
+		change(settings)
+		return domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, SMTP: settings}
+	}
+	stored := domain.EmailProvider{
+		SMTP: &domain.SMTPSettings{Host: "smtp.example.com", Port: 587, UseTLS: true, Username: "secret", Password: "secret",
+			OAuth2ClientSecret: "secret", OAuth2RefreshToken: "secret"},
+		SparkPost: &domain.SparkPostSettings{Endpoint: "https://api.sparkpost.com", APIKey: "secret"},
+		SendGrid:  &domain.SendGridSettings{APIKey: "secret"},
+	}
+	for name, incoming := range map[string]domain.EmailProvider{
+		"another host":          smtp(func(s *domain.SMTPSettings) { s.Host = "evil.example.net" }),
+		"another port":          smtp(func(s *domain.SMTPSettings) { s.Port = 2525 }),
+		"without TLS":           smtp(func(s *domain.SMTPSettings) { s.UseTLS = false }),
+		"another kind of login": smtp(func(s *domain.SMTPSettings) { s.AuthType = "oauth2" }),
+		"another OAuth tenant":  smtp(func(s *domain.SMTPSettings) { s.OAuth2TenantID = "evil" }),
+		"another SparkPost":     {SparkPost: &domain.SparkPostSettings{Endpoint: "https://evil.example.net"}},
+		"SparkPost, no TLS":     {SparkPost: &domain.SparkPostSettings{Endpoint: "http://api.sparkpost.com"}},
+		"another SendGrid":      {SendGrid: &domain.SendGridSettings{APIDomain: "evil.example.net"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hydrateEmailProviderCredentials(&incoming, &stored)
+			if incoming.SparkPost != nil {
+				assert.Empty(t, incoming.SparkPost.APIKey)
+			}
+			if incoming.SendGrid != nil {
+				assert.Empty(t, incoming.SendGrid.APIKey)
+			}
+			if incoming.SMTP != nil {
+				assert.Empty(t, incoming.SMTP.Password+incoming.SMTP.Username+incoming.SMTP.OAuth2ClientSecret+incoming.SMTP.OAuth2RefreshToken)
+			}
+		})
+	}
 }
