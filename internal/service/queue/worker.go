@@ -1993,12 +1993,15 @@ func (w *EmailQueueWorker) upsertMessageHistory(
 // provider is given (the request carries Payload.FromName), so it is recorded whenever the row has
 // one, and a name set by the email's own options stays when the row has none. Until then only that
 // option was recorded, so a row sent with the sender's name and no option had no from_name at all.
+// The integration is the one that sends THIS attempt — the row's own, so a resend through another
+// integration records that one and not the first try's.
 func historyChannelOptions(entry *domain.EmailQueueEntry) *domain.ChannelOptions {
 	options := entry.Payload.EmailOptions.ToChannelOptions()
 	if options == nil {
 		options = &domain.ChannelOptions{}
 	}
 	options.FromAddress = entry.Payload.FromAddress
+	options.IntegrationID = entry.IntegrationID
 	if entry.Payload.FromName != "" {
 		fromName := entry.Payload.FromName
 		options.FromName = &fromName

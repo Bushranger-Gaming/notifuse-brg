@@ -322,8 +322,23 @@ type SenderDomainView struct {
 	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
 	// BounceStopApplies says whether the 5% stop applies to this domain under the workspace's
 	// bounce_stop_scope: under "all" always, under "listed" only when its record has its own
-	// bounce_stop_enabled on.
+	// bounce_stop_enabled on. It is false for one more kind of domain whatever the scope: one
+	// whose own word is null and every email integration it sends from sends through a platform
+	// the workspace's bounce_stop_skip_platforms leaves out — all of its mail is left out, so
+	// the stop has nothing to count. BounceStopSkippedPlatform names that platform then.
 	BounceStopApplies bool `json:"bounce_stop_applies"`
+	// BounceStopSkippedPlatform names the platform that leaves the domain's mail out of the 5%
+	// stop: every email integration the domain sends from sends through it, and the workspace's
+	// bounce_stop_skip_platforms names it. Empty for every other domain.
+	BounceStopSkippedPlatform string `json:"bounce_stop_skipped_platform,omitempty"`
+	// BounceStopBlind is true when the 5% stop applies to the domain but can see nothing: every
+	// one of its integrations that sends reports no results to us. The domain is not protected
+	// until the first results arrive.
+	BounceStopBlind bool `json:"bounce_stop_blind"`
+	// BounceStopToday is what the 5% stop counts of the current sending day: its own sends and
+	// hard bounces, the rate it reads, and what it leaves out. Absent when the day could not be
+	// read; SentToday and HardBouncedToday stay all mail whatever this says.
+	BounceStopToday *SenderBounceStopToday `json:"bounce_stop_today,omitempty"`
 	// FeedbackMissing is true for a warming domain that has no feedback source and none the
 	// engine could find in its events of the last 14 days: its days are held until a person
 	// names one or events arrive.
@@ -351,6 +366,23 @@ type SenderDomainView struct {
 // set, which the SQL that reads the same From addresses out of the queue and message_history
 // (repository.senderDomainOfSQL) trims too, so both read one domain out of one address.
 const senderDomainSpace = " \t\r\n\v\f"
+
+// SenderBounceStopToday is what the 5% stop counts of one sending day: the pair it reads the
+// threshold from, the rate they make, and how many of the day's emails it leaves out.
+type SenderBounceStopToday struct {
+	// Sent is the day's messages the stop counts, HardBounced how many of them hard bounced.
+	Sent        int `json:"sent"`
+	HardBounced int `json:"hard_bounced"`
+	// RatePct is that pair as a percentage, one decimal; absent on a day the stop counts no
+	// sends of.
+	RatePct *float64 `json:"rate_pct,omitempty"`
+	// LeftOut is how many of the day's emails the stop leaves out: the skipped platforms' and
+	// those of the integrations that report no results to us.
+	LeftOut int `json:"left_out"`
+	// NoResults names the domain's integrations that sent mail in the last three days and
+	// reported nothing of it. An empty list when all report.
+	NoResults []string `json:"no_results"`
+}
 
 // SenderDomainOfEmail returns the lower-cased mail domain after the LAST "@" of an
 // address, or "" for an address with none. The last "@" is the one that starts the domain:

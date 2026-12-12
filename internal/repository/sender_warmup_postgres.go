@@ -40,43 +40,99 @@ func dayString(day time.Time) string {
 	return day.UTC().Format("2006-01-02")
 }
 
+// sentThroughSQL is the integration a message left through, ” for a row that names none.
+const sentThroughSQL = `COALESCE(channel_options->>'integration_id', '')`
+
 // DayCounts counts the messages sent in [from, to) by the domain of their From address. A message
 // is counted only when it went out (messageWentOutSQL), on the day it was SENT, whenever its bounce or complaint arrived, and is one row of
 // message_history (its primary key), so every count is of distinct messages. The messages with no
 // From address are counted under "": no domain's sends. The sent_at index carries the range, and
 // the OFFSET 0 keeps the From domain to one evaluation per message (see SendCountsSince).
+//
+// The day is read by domain AND integration, in one scan, and added up here: the counts of a domain
+// are all its messages, ByIntegration tells them apart for the 5% stop.
 func (r *SenderWarmupRepository) DayCounts(ctx context.Context, workspaceID string, from, to time.Time) (map[string]domain.SenderDayCounts, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT sender_domain, COUNT(*),
-			COUNT(*) FILTER (WHERE bounced_at IS NOT NULL),
-			COUNT(*) FILTER (WHERE complained_at IS NOT NULL)
-		FROM (
-			SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, bounced_at, complained_at
-			FROM message_history
-			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND `+messageWentOutSQL+`
-			OFFSET 0
-		) sends
-		GROUP BY sender_domain
-	`, from, to)
+	rows, err := db.QueryContext(ctx, dayCountsSQL, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("failed to count the sender domains' day: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-
 	counts := make(map[string]domain.SenderDayCounts)
 	for rows.Next() {
-		var name string
-		var one domain.SenderDayCounts
-		if err := rows.Scan(&name, &one.Sent, &one.Bounced, &one.Complained); err != nil {
+		var name, integrationID string
+		var sent, bounced, complained int
+		if err := rows.Scan(&name, &integrationID, &sent, &bounced, &complained); err != nil {
 			return nil, fmt.Errorf("failed to read a sender domain's day: %w", err)
 		}
-		counts[name] = one
+		counts[name] = addSends(counts[name], integrationID, sent, bounced, complained)
 	}
 	return counts, rows.Err()
+}
+
+// dayCountsSQL reads a day by the domain of the From address and the integration.
+var dayCountsSQL = `
+	SELECT sender_domain, integration_id, COUNT(*),
+		COUNT(*) FILTER (WHERE bounced_at IS NOT NULL),
+		COUNT(*) FILTER (WHERE complained_at IS NOT NULL)
+	FROM (
+		SELECT ` + senderDomainOfSQL("channel_options->>'from_address'") + ` AS sender_domain,
+			` + sentThroughSQL + ` AS integration_id, bounced_at, complained_at
+		FROM message_history
+		WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND ` + messageWentOutSQL + `
+		OFFSET 0
+	) sends
+	GROUP BY sender_domain, integration_id`
+
+// addSends adds one integration's messages to a domain's day.
+func addSends(day domain.SenderDayCounts, integrationID string, sent, bounced, complained int) domain.SenderDayCounts {
+	day.Sent += sent
+	day.Bounced += bounced
+	day.Complained += complained
+	if day.ByIntegration == nil {
+		day.ByIntegration = map[string]domain.SenderSendCounts{}
+	}
+	one := day.ByIntegration[integrationID]
+	day.ByIntegration[integrationID] = domain.SenderSendCounts{Sent: one.Sent + sent, Bounced: one.Bounced + bounced}
+	return day
+}
+
+// integrationResultsSQL reads what became of the messages each integration sent. Only a provider's
+// report sets delivered_at; bounced_at is also set when a server refuses a message while we send it.
+const integrationResultsSQL = `
+	SELECT channel_options->>'integration_id', COUNT(*),
+		COUNT(*) FILTER (WHERE bounced_at IS NOT NULL),
+		COUNT(*) FILTER (WHERE delivered_at IS NOT NULL)
+	FROM message_history
+	WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND ` + messageWentOutSQL + `
+		AND channel_options->>'integration_id' IS NOT NULL
+	GROUP BY 1`
+
+// IntegrationResults answers, for every integration that sent an email in [from, to), how many, how
+// many of them hard bounced and how many were reported delivered.
+func (r *SenderWarmupRepository) IntegrationResults(ctx context.Context, workspaceID string, from, to time.Time) (map[string]domain.SenderIntegrationResults, error) {
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	rows, err := db.QueryContext(ctx, integrationResultsSQL, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read what the integrations reported: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	results := make(map[string]domain.SenderIntegrationResults)
+	for rows.Next() {
+		var integrationID string
+		var one domain.SenderIntegrationResults
+		if err := rows.Scan(&integrationID, &one.Sent, &one.Bounced, &one.Delivered); err != nil {
+			return nil, fmt.Errorf("failed to read an integration's results: %w", err)
+		}
+		results[integrationID] = one
+	}
+	return results, rows.Err()
 }
 
 // eventTableOf maps a declared feedback source to the table and the SQL of its message key. The
@@ -561,10 +617,26 @@ func (r *SenderWarmupRepository) RecordStopRate(ctx context.Context, workspaceID
 	return nil
 }
 
+// historySQL reads the days by the domain of the From address, the sending day and the integration.
+var historySQL = `
+	SELECT sender_domain, send_day, integration_id, COUNT(*), COUNT(*) FILTER (WHERE bounced_at IS NOT NULL)
+	FROM (
+		SELECT ` + senderDomainOfSQL("channel_options->>'from_address'") + ` AS sender_domain,
+			` + sentThroughSQL + ` AS integration_id,
+			to_char((SELECT MAX(s) FROM unnest($3::timestamptz[]) AS s WHERE s <= sent_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS send_day,
+			bounced_at
+		FROM message_history
+		WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND ` + messageWentOutSQL + `
+		OFFSET 0
+	) sends
+	WHERE sender_domain <> ''
+	GROUP BY sender_domain, send_day, integration_id`
+
 // History returns, for each domain, its sends and hard bounces per sending day, keyed by the
 // day as YYYY-MM-DD (the UTC date its start falls on), and the log entries of those days. The
 // days are the ones that begin at `starts` (oldest first, from the workspace's schedule: its
-// reset, and a reset change that is still settling) and the last of them ends at `to`.
+// reset, and a reset change that is still settling) and the last of them ends at `to`. Like
+// DayCounts, each day is told apart by integration too, from the same single scan.
 func (r *SenderWarmupRepository) History(ctx context.Context, workspaceID string, starts []time.Time, to time.Time) (map[string]map[string]domain.SenderDayCounts, []domain.SenderDomainLogEntry, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
@@ -578,19 +650,7 @@ func (r *SenderWarmupRepository) History(ctx context.Context, workspaceID string
 	for i, start := range starts {
 		utcStarts[i] = start.UTC()
 	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT sender_domain, send_day, COUNT(*), COUNT(*) FILTER (WHERE bounced_at IS NOT NULL)
-		FROM (
-			SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain,
-				to_char((SELECT MAX(s) FROM unnest($3::timestamptz[]) AS s WHERE s <= sent_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS send_day,
-				bounced_at
-			FROM message_history
-			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND `+messageWentOutSQL+`
-			OFFSET 0
-		) sends
-		WHERE sender_domain <> ''
-		GROUP BY sender_domain, send_day
-	`, from, to, pq.Array(utcStarts))
+	rows, err := db.QueryContext(ctx, historySQL, from, to, pq.Array(utcStarts))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to read the sender domains' history: %w", err)
 	}
@@ -598,15 +658,15 @@ func (r *SenderWarmupRepository) History(ctx context.Context, workspaceID string
 
 	days := make(map[string]map[string]domain.SenderDayCounts)
 	for rows.Next() {
-		var name, day string
-		var one domain.SenderDayCounts
-		if err := rows.Scan(&name, &day, &one.Sent, &one.Bounced); err != nil {
+		var name, day, integrationID string
+		var sent, bounced int
+		if err := rows.Scan(&name, &day, &integrationID, &sent, &bounced); err != nil {
 			return nil, nil, fmt.Errorf("failed to read a day of a sender domain's history: %w", err)
 		}
 		if days[name] == nil {
 			days[name] = make(map[string]domain.SenderDayCounts)
 		}
-		days[name][day] = one
+		days[name][day] = addSends(days[name][day], integrationID, sent, bounced, 0)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, err

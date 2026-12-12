@@ -1060,6 +1060,7 @@ func (s *TransactionalNotificationService) TestTemplate(ctx context.Context, wor
 		channelOptions = &domain.ChannelOptions{}
 	}
 	channelOptions.FromAddress = emailSender.Email
+	channelOptions.IntegrationID = integrationID
 
 	// record the message history
 	return s.messageHistoryRepo.Create(ctx, workspaceID, workspace.Settings.SecretKey, &domain.MessageHistory{

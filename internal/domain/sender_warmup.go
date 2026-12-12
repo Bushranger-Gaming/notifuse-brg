@@ -730,10 +730,93 @@ func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider)
 // message_history by the domain of their From address: how many, and how many of those hard
 // bounced or drew a complaint, whenever the bounce or the complaint arrived (a message is
 // counted on the day it was SENT, so a bounce that arrives after the reset is yesterday's).
+//
+// Sent and Bounced are ALL the day's messages: the warm-up's judgement, the half-used rule and the
+// limits read them. ByIntegration is the same day told apart by the integration each message left
+// through ("" for a row that names none: written before the field existed, or sent from outside the
+// integrations). The 5% stop adds up its own pair from it (StopCounts).
 type SenderDayCounts struct {
-	Sent       int
-	Bounced    int
-	Complained int
+	Sent          int
+	Bounced       int
+	Complained    int
+	ByIntegration map[string]SenderSendCounts
+}
+
+// SenderSendCounts is how many messages one integration sent and how many of them hard bounced.
+type SenderSendCounts struct {
+	Sent    int
+	Bounced int
+}
+
+// StopCounts is what the 5% stop counts of the day: every message but those of the integrations it
+// leaves out. A message that names no integration always counts.
+func (c SenderDayCounts) StopCounts(leftOut map[string]bool) (sent, bounced int) {
+	for integrationID, one := range c.ByIntegration {
+		if integrationID != "" && leftOut[integrationID] {
+			continue
+		}
+		sent += one.Sent
+		bounced += one.Bounced
+	}
+	return sent, bounced
+}
+
+// SenderResultsLookback is how far back the engine looks for a sign that an integration reports
+// what became of its emails.
+const SenderResultsLookback = 3 * 24 * time.Hour
+
+// Without a single delivery reported, bounces are a sign only when there are SenderResultsMinBounced
+// of them and they are SenderResultsMinBouncedPct or more of what the integration sent: a server can
+// refuse a message while we send it, so an integration that reports nothing at all still has a few
+// bounces, and counting it would add all its other messages as good ones nobody vouched for.
+const (
+	SenderResultsMinBounced    = 5
+	SenderResultsMinBouncedPct = 5.0
+)
+
+// SenderIntegrationResults is what we know of the messages one integration sent of late.
+type SenderIntegrationResults struct {
+	Sent      int
+	Bounced   int
+	Delivered int
+}
+
+// Reported says whether the integration reports results to us: a message of it was reported
+// delivered, or so many bounced that the bounces themselves are the report (a new or a broken
+// sender whose messages all bounce must not pass for a silent one).
+func (r SenderIntegrationResults) Reported() bool {
+	if r.Delivered > 0 {
+		return true
+	}
+	return r.Bounced >= SenderResultsMinBounced && float64(r.Bounced)*100 >= SenderResultsMinBouncedPct*float64(r.Sent)-1e-9
+}
+
+// SilentIntegrations are the integrations that sent something of late and reported nothing of it. An
+// integration that sent nothing is not in the answer: there is nothing to hear about it.
+func SilentIntegrations(results map[string]SenderIntegrationResults) map[string]bool {
+	silent := map[string]bool{}
+	for integrationID, one := range results {
+		if integrationID != "" && one.Sent > 0 && !one.Reported() {
+			silent[integrationID] = true
+		}
+	}
+	return silent
+}
+
+// BounceStopLeavesOut are the integrations whose messages the 5% stop does not count for a domain:
+// the silent ones always (a message nobody reports on is no good one), and those of the platforms
+// the workspace leaves out, unless the domain's own word is true: a person asked for the stop there.
+func BounceStopLeavesOut(ownWord *bool, skipped, silent map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(skipped)+len(silent))
+	for integrationID := range silent {
+		out[integrationID] = true
+	}
+	if ownWord == nil || !*ownWord {
+		for integrationID := range skipped {
+			out[integrationID] = true
+		}
+	}
+	return out
 }
 
 // SenderDayFeedback is a domain's deferrals and block codes of a day as its declared feedback
@@ -791,8 +874,13 @@ func (c SenderDomainReleaseCounts) Words() string {
 type SenderWarmupRepository interface {
 	// DayCounts counts the messages sent in [from, to) by the domain of their From address,
 	// for every domain at once. The messages with no From address at all are counted under
-	// the key "": they are no domain's sends, and never anyone's clean mail.
+	// the key "": they are no domain's sends, and never anyone's clean mail. Each answer also
+	// tells the day apart by the integration the messages left through (ByIntegration), from
+	// the same single scan.
 	DayCounts(ctx context.Context, workspaceID string, from, to time.Time) (map[string]SenderDayCounts, error)
+	// IntegrationResults answers, for every integration that sent an email in [from, to), how
+	// many, how many of them hard bounced and how many were reported delivered.
+	IntegrationResults(ctx context.Context, workspaceID string, from, to time.Time) (map[string]SenderIntegrationResults, error)
 	// Feedback reads one domain's deferrals and block codes for [from, to) from the declared
 	// source only. An error is an unreadable day.
 	Feedback(ctx context.Context, workspaceID, domain, source string, from, to time.Time) (SenderDayFeedback, error)
@@ -842,6 +930,7 @@ type SenderWarmupRepository interface {
 	DayWindowPeaks(ctx context.Context, workspaceID string, from, to time.Time) (map[string]int, error)
 	// History returns, for each domain, its sends and hard bounces per sending day — the days
 	// that begin at `starts` (oldest first, from the workspace's schedule), the last ending at
-	// `to` — keyed by the UTC date each day began, and the log entries of those days.
+	// `to` — keyed by the UTC date each day began, and the log entries of those days. Like
+	// DayCounts, each day is told apart by integration too, from the same single scan.
 	History(ctx context.Context, workspaceID string, starts []time.Time, to time.Time) (map[string]map[string]SenderDayCounts, []SenderDomainLogEntry, error)
 }

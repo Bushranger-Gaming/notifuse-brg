@@ -226,10 +226,38 @@ SenderDomainView:
           description: "The growth, in percent, the next day's step of the scale adds. Answered while the warm-up is on."
         hard_bounce_rate_today:
           type: number
-          description: "The share, in percent, of the messages sent on the current sending day that hard bounced. Absent on a day with no sends."
+          description: "The share, in percent, the 5% stop counts of the current sending day: of the messages it counts (`bounce_stop_today.sent`), not of all the day's messages. Absent on a day the stop counts no sends of."
         bounce_stop_applies:
           type: boolean
-          description: "Whether the 5% stop applies to this domain under the workspace's `bounce_stop_scope` sending rule: when its own `bounce_stop_enabled` is true, or is null and the workspace's `bounce_stop_scope` is `all` (a domain without a record follows the workspace); never when it is false, also under `all`."
+          description: "Whether the 5% stop applies to this domain under the workspace's `bounce_stop_scope` sending rule: when its own `bounce_stop_enabled` is true, or is null and the workspace's `bounce_stop_scope` is `all` (a domain without a record follows the workspace); never when it is false, also under `all`. It is also false for one whose own word is null and every email integration it sends from sends through a platform the workspace's `bounce_stop_skip_platforms` leaves out: all of its mail is left out, and `bounce_stop_skipped_platform` names the platform."
+        bounce_stop_skipped_platform:
+          type: string
+          example: postal
+          description: "The platform that leaves this domain's mail out of the 5% stop: every email integration the domain sends from sends through it, and the workspace's `bounce_stop_skip_platforms` names it. Absent for every other domain."
+        bounce_stop_blind:
+          type: boolean
+          description: "True when the 5% stop applies to the domain but can see nothing: every integration that sent mail for it in the last three days reports no results to us. The domain is not protected until the first results arrive."
+        bounce_stop_today:
+          type: object
+          description: "What the 5% stop counts of the current sending day. It counts only messages somebody reports on: an integration counts when at least one message it sent in the last three days was reported delivered, or when at least 5 of them, and at least 5% of them, bounced. An integration whose results stop arriving for three days is no longer counted, and counts again from its next result on. A message that names no integration (sent before this was recorded) counts. `sent_today` and `hard_bounced_today` stay all mail. Absent when the day could not be read."
+          properties:
+            sent:
+              type: integer
+              description: "The day's messages the stop counts."
+            hard_bounced:
+              type: integer
+              description: "How many of them hard bounced."
+            rate_pct:
+              type: number
+              description: "That pair as a percentage, one decimal; absent on a day the stop counts no sends of. The same rate `hard_bounce_rate_today` shows."
+            no_results:
+              type: array
+              items:
+                type: string
+              description: "The names of the domain's integrations that sent mail in the last three days and reported nothing of it. An empty list when all report."
+            left_out:
+              type: integer
+              description: "How many of the day's emails the stop leaves out: those of integrations that report nothing, and of the platforms the workspace leaves out."
         feedback_missing:
           type: boolean
           description: "True for a warming domain that has no feedback_source and none the engine could find: it looks, every pass, for where this domain's events of the last 14 days arrived (unione_events, then provider_events) and stores that one; with none found the days are held until a person names one or events arrive. It never falls back to message_history by itself."

@@ -52,6 +52,28 @@ func (k EmailProviderKind) IsTransactionalOnly() bool {
 // may hold, once trimmed.
 const MaxSenderNoteLength = 200
 
+// The mail platforms an email integration can say it sends through (EmailProvider.Platform).
+// A platform is the mail infrastructure behind the integration, not the provider kind: an SMTP
+// integration can hand its mail to Postal, and one word covers every provider kind that reaches
+// it. Known words only, so a typo cannot quietly name a platform no rule knows.
+const (
+	// MailPlatformPostal is Postal, the self-hosted mail dispatcher.
+	MailPlatformPostal = "postal"
+)
+
+// KnownMailPlatforms is every mail platform an integration can name.
+var KnownMailPlatforms = []string{MailPlatformPostal}
+
+// KnownMailPlatform reports whether the word is one of the known mail platforms.
+func KnownMailPlatform(platform string) bool {
+	for _, known := range KnownMailPlatforms {
+		if platform == known {
+			return true
+		}
+	}
+	return false
+}
+
 // EmailSender represents an email sender with name and email address
 type EmailSender struct {
 	ID        string `json:"id"`
@@ -89,6 +111,10 @@ type EmailProvider struct {
 	SendGrid           *SendGridSettings  `json:"sendgrid,omitempty"`
 	Senders            []EmailSender      `json:"senders"`
 	RateLimitPerMinute int                `json:"rate_limit_per_minute"`
+	// Platform is which mail platform the integration sends through, one of KnownMailPlatforms
+	// ("postal"), so that the sending rule bounce_stop_skip_platforms can leave its mail out of
+	// the 5% stop. Nil is not named — a save that leaves it out keeps the stored value; "" clears it.
+	Platform *string `json:"platform,omitempty"`
 	// Throttle limits sends per window, in total or per destination group, on top of
 	// RateLimitPerMinute. Absent means off: the integration sends as it always did.
 	Throttle *ThrottleSettings `json:"throttle,omitempty"`
@@ -99,6 +125,12 @@ type EmailProvider struct {
 
 // Validate validates the email provider settings
 func (e *EmailProvider) Validate(passphrase string) error {
+	// The platform is a word about the integration, not about its credentials, so it is checked
+	// also on a provider that is not configured: an unknown word is refused wherever it appears.
+	if e.Platform != nil && *e.Platform != "" && !KnownMailPlatform(*e.Platform) {
+		return fmt.Errorf("platform must be one of %s, or empty to clear it", strings.Join(KnownMailPlatforms, ", "))
+	}
+
 	// If Kind is empty, consider it as not configured
 	if e.Kind == "" {
 		return nil

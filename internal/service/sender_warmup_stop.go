@@ -18,9 +18,16 @@ func percentOf(rate float64) float64 { return math.Round(rate*10000) / 100 }
 // earlier stop are left as they are.
 //
 // Which domains it watches is the workspace's choice (the sending rule bounce_stop_scope):
-// "listed" only the records whose own bounce_stop_enabled is on, "all" every sender domain of the
-// workspace's email integrations, also one without a record (its record is made when its stop
-// first fires).
+// "listed" only the records whose own bounce_stop_enabled is on, "all" (the default) every sender
+// domain of the workspace's email integrations, also one without a record (its record is made when
+// its stop first fires).
+//
+// What it counts is not the day's whole mail. Left out are the messages of an integration that
+// reports nothing to us (domain.SilentIntegrations): a message nobody reports on is no good one, and
+// counting it would make the rate look better than it is. An integration joins by itself with its
+// first result. Left out too are the integrations of the platforms the workspace names in
+// bounce_stop_skip_platforms (none by default), unless the domain's own bounce_stop_enabled is true.
+// The warm-up's judgement, the half-used rule and the limits never come here: they read all mail.
 func (e *SenderWarmupEngine) stopCheck(ctx context.Context, workspaceID string, workspace *domain.Workspace, records []domain.SenderDomain, day sendingDay, now time.Time) error {
 	rules := workspace.Settings.EffectiveSendingRules()
 	stopAll := rules.StopsAllDomains()
@@ -56,14 +63,19 @@ func (e *SenderWarmupEngine) stopCheck(ctx context.Context, workspaceID string, 
 	if err != nil {
 		return err
 	}
+	results, err := e.warmup.IntegrationResults(ctx, workspaceID, now.Add(-domain.SenderResultsLookback), now)
+	if err != nil {
+		return err
+	}
+	skipped, silent := rules.SkippedIntegrations(workspace), domain.SilentIntegrations(results)
 	for _, record := range candidates {
 		name := domain.NormalizeSenderDomain(record.Domain)
-		sent := counts[name]
-		ratePct := percentOf(domain.BounceStopRate(sent.Sent, sent.Bounced))
+		sent, bounced := counts[name].StopCounts(domain.BounceStopLeavesOut(record.BounceStopEnabled, skipped, silent))
+		ratePct := percentOf(domain.BounceStopRate(sent, bounced))
 
 		if record.State == domain.SenderDomainStateActive &&
-			domain.BounceStopReached(sent.Sent, sent.Bounced, record.BounceStopThresholdPct) {
-			reason := domain.BounceStopReason(sent.Sent, sent.Bounced)
+			domain.BounceStopReached(sent, bounced, record.BounceStopThresholdPct) {
+			reason := domain.BounceStopReason(sent, bounced)
 			entry := domain.SenderDomainLogEntry{
 				Domain: name, Day: day.start, Kind: domain.SenderLogKindStop, Outcome: "stopped", Detail: reason,
 			}
@@ -73,13 +85,13 @@ func (e *SenderWarmupEngine) stopCheck(ctx context.Context, workspaceID string, 
 			}
 			if stopped {
 				e.emit(workspaceID, SenderWarmupEventStopped, name, "Sender domain stopped for today", map[string]interface{}{
-					"reason": reason, "hard_bounce_rate_pct": ratePct, "sent_today": sent.Sent,
+					"reason": reason, "hard_bounce_rate_pct": ratePct, "sent_today": sent,
 					"threshold_pct": record.BounceStopThresholdPct,
 				})
 			}
 			continue
 		}
-		if sent.Sent > 0 && (record.BounceStopTodayRate == nil || *record.BounceStopTodayRate != ratePct) {
+		if sent > 0 && (record.BounceStopTodayRate == nil || *record.BounceStopTodayRate != ratePct) {
 			if err := e.warmup.RecordStopRate(ctx, workspaceID, name, ratePct); err != nil {
 				return err
 			}

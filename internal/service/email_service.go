@@ -656,6 +656,7 @@ func (s *EmailService) SendEmailForTemplate(ctx context.Context, request domain.
 		channelOptions = &domain.ChannelOptions{}
 	}
 	channelOptions.FromAddress = fromEmail
+	channelOptions.IntegrationID = request.IntegrationID
 
 	// Create message history record, with what the compiled HTML tracks
 	opensTracked, clicksTracked := domain.TrackedFlagsFromSettings(trackingSettings)

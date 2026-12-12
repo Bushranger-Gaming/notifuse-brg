@@ -16,6 +16,11 @@ type fakeWarmupHistory struct {
 	domain.SenderWarmupRepository
 	days    map[string]map[string]domain.SenderDayCounts
 	entries []domain.SenderDomainLogEntry
+	results map[string]domain.SenderIntegrationResults
+}
+
+func (f *fakeWarmupHistory) IntegrationResults(context.Context, string, time.Time, time.Time) (map[string]domain.SenderIntegrationResults, error) {
+	return f.results, nil
 }
 
 func (f *fakeWarmupHistory) History(_ context.Context, _ string, _ []time.Time, _ time.Time) (map[string]map[string]domain.SenderDayCounts, []domain.SenderDomainLogEntry, error) {
@@ -181,7 +186,7 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		at := func(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC) }
 		f.service.SetWarmupRepo(&fakeWarmupHistory{
 			days: map[string]map[string]domain.SenderDayCounts{"mail.example.com": {
-				"2026-12-11": {Sent: 1000, Bounced: 53},
+				"2026-12-11": {Sent: 1000, Bounced: 53, ByIntegration: map[string]domain.SenderSendCounts{"": {Sent: 1000, Bounced: 53}}},
 				"2026-12-10": {Sent: 500, Bounced: 5},
 				"2026-12-09": {Sent: 400},
 			}},
@@ -374,4 +379,108 @@ func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "warmup_start_cap must be at least 1")
 	})
+}
+
+// The view says what the 5% stop counts of today beside the day's own numbers, what it leaves out and
+// why: the integrations that report nothing to us, and the platforms the workspace names. A domain
+// only silent integrations send for is shown as one the stop can't see.
+func TestSenderDomainServiceListDescribesWhatTheStopCounts(t *testing.T) {
+	const name, day = "mail.example.com", "2026-12-11"
+	postal := domain.MailPlatformPostal
+	reports, silent := domain.SenderIntegrationResults{Sent: 100, Bounced: 5, Delivered: 95}, domain.SenderIntegrationResults{Sent: 900, Bounced: 4}
+	view := func(t *testing.T, skip []string, word *bool, results map[string]domain.SenderIntegrationResults) domain.SenderDomainView {
+		t.Helper()
+		f := newSenderDomainFixture(t)
+		sender := []domain.EmailSender{domain.NewEmailSender("news@"+name, "News")}
+		rules := domain.DefaultSendingRules()
+		rules.BounceStopSkipPlatforms = skip
+		f.workspace = &domain.Workspace{ID: senderDomainWorkspaceID, Name: "Kanga", Settings: domain.WorkspaceSettings{SendingRules: &rules}, Integrations: domain.Integrations{
+			{ID: "postal", Name: "Postal one", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Platform: &postal, Senders: sender}},
+			{ID: "other", Name: "Other", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Senders: sender}},
+		}}
+		f.records = map[string]*domain.SenderDomain{name: {Domain: name, DailyCap: 480, State: domain.SenderDomainStateActive, BounceStopEnabled: word}}
+		f.service.SetWarmupRepo(&fakeWarmupHistory{results: results, days: map[string]map[string]domain.SenderDayCounts{name: {day: {
+			Sent: 1000, Bounced: 9, ByIntegration: map[string]domain.SenderSendCounts{"postal": {Sent: 900, Bounced: 4}, "other": {Sent: 100, Bounced: 5}}}}}})
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.holdRecords()
+		views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+		require.NoError(t, err)
+		one := viewOf(views, name)
+		require.NotNil(t, one)
+		require.NotNil(t, one.BounceStopToday)
+		require.Equal(t, 1000, *one.SentToday, "sent_today stays all mail")
+		require.Equal(t, 9, *one.HardBouncedToday)
+		return *one
+	}
+	none := []string{}
+
+	t.Run("a silent integration's mail is left out and it is named", func(t *testing.T) {
+		got := view(t, none, nil, map[string]domain.SenderIntegrationResults{"postal": silent, "other": reports})
+		assert.True(t, got.BounceStopApplies)
+		assert.False(t, got.BounceStopBlind, "the other one reports")
+		assert.Equal(t, 100, got.BounceStopToday.Sent)
+		assert.Equal(t, 5, got.BounceStopToday.HardBounced)
+		assert.Equal(t, 900, got.BounceStopToday.LeftOut)
+		assert.Equal(t, []string{"Postal one"}, got.BounceStopToday.NoResults)
+		assert.Equal(t, 5.0, *got.BounceStopToday.RatePct)
+		assert.Equal(t, 5.0, *got.HardBounceRateToday, "the rate the page shows is the stop's own")
+	})
+	t.Run("all report: everything counts", func(t *testing.T) {
+		got := view(t, none, nil, map[string]domain.SenderIntegrationResults{"postal": {Sent: 900, Delivered: 800}, "other": reports})
+		assert.Equal(t, 1000, got.BounceStopToday.Sent)
+		assert.Equal(t, 0, got.BounceStopToday.LeftOut)
+		assert.Equal(t, []string{}, got.BounceStopToday.NoResults, "a list, never null")
+		assert.False(t, got.BounceStopBlind)
+	})
+	t.Run("nobody reports: the stop applies and is blind", func(t *testing.T) {
+		got := view(t, none, nil, map[string]domain.SenderIntegrationResults{"postal": silent, "other": {Sent: 100}})
+		assert.True(t, got.BounceStopApplies)
+		assert.True(t, got.BounceStopBlind)
+		assert.Equal(t, []string{"Postal one", "Other"}, got.BounceStopToday.NoResults)
+		assert.Equal(t, 0, got.BounceStopToday.Sent)
+		assert.Nil(t, got.BounceStopToday.RatePct, "no rate of nothing")
+		assert.Nil(t, got.HardBounceRateToday)
+	})
+	t.Run("a domain set to false is not called blind", func(t *testing.T) {
+		no := false
+		got := view(t, none, &no, map[string]domain.SenderIntegrationResults{"postal": silent, "other": {Sent: 100}})
+		assert.False(t, got.BounceStopApplies)
+		assert.False(t, got.BounceStopBlind)
+	})
+	t.Run("nothing sent in three days: nothing to say about results", func(t *testing.T) {
+		got := view(t, none, nil, nil)
+		assert.False(t, got.BounceStopBlind)
+		assert.Equal(t, []string{}, got.BounceStopToday.NoResults)
+	})
+	t.Run("a platform the workspace leaves out, and a person's own word against it", func(t *testing.T) {
+		results := map[string]domain.SenderIntegrationResults{"postal": {Sent: 900, Delivered: 800}, "other": reports}
+		got := view(t, []string{postal}, nil, results)
+		assert.Equal(t, 900, got.BounceStopToday.LeftOut)
+		assert.Empty(t, got.BounceStopSkippedPlatform, "the domain sends through another one too")
+		yes := true
+		got = view(t, []string{postal}, &yes, results)
+		assert.Equal(t, 0, got.BounceStopToday.LeftOut)
+	})
+}
+
+// A domain whose every integration sends through a platform the workspace leaves out: the stop does not
+// apply, and the platform is named.
+func TestSenderDomainServiceListNamesTheSkippedPlatform(t *testing.T) {
+	postal := domain.MailPlatformPostal
+	f := newSenderDomainFixture(t)
+	rules := domain.DefaultSendingRules()
+	rules.BounceStopSkipPlatforms = []string{postal}
+	f.workspace = &domain.Workspace{ID: senderDomainWorkspaceID, Name: "Kanga", Settings: domain.WorkspaceSettings{SendingRules: &rules}, Integrations: domain.Integrations{
+		{ID: "postal", Name: "Postal", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Platform: &postal, Senders: []domain.EmailSender{domain.NewEmailSender("news@mail.example.com", "News")}}},
+	}}
+	f.records = map[string]*domain.SenderDomain{"mail.example.com": {Domain: "mail.example.com", DailyCap: 480, State: domain.SenderDomainStateActive}}
+	f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+	f.holdWorkspace()
+	f.holdRecords()
+	views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
+	require.NoError(t, err)
+	got := viewOf(views, "mail.example.com")
+	assert.False(t, got.BounceStopApplies)
+	assert.Equal(t, postal, got.BounceStopSkippedPlatform)
 }

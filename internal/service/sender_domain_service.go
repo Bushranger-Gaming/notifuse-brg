@@ -229,8 +229,16 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 	starts := schedule.DayStarts(now, senderHistoryDays)
 	var days map[string]map[string]domain.SenderDayCounts
 	var entries []domain.SenderDomainLogEntry
+	rules := workspace.Settings.EffectiveSendingRules()
+	// What the 5% stop leaves out, as the engine does it: the skipped platforms and the
+	// integrations that report nothing to us.
+	skipped := rules.SkippedIntegrations(workspace)
+	var results map[string]domain.SenderIntegrationResults
 	if s.warmupRepo != nil {
 		read, log, err := s.warmupRepo.History(ctx, workspaceID, starts, schedule.NextDayStart(now))
+		if err == nil {
+			results, err = s.warmupRepo.IntegrationResults(ctx, workspaceID, now.Add(-domain.SenderResultsLookback), now)
+		}
 		if err != nil {
 			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).
 				Warn("Failed to read the sender domains' history: the page shows none")
@@ -242,16 +250,28 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 	for _, entry := range entries {
 		logsByDomain[entry.Domain] = append(logsByDomain[entry.Domain], entry)
 	}
+	silent := domain.SilentIntegrations(results)
 	providers := make(map[string]domain.EmailProvider)
+	integrationNames := make(map[string]string)
 	for _, integration := range workspace.GetIntegrationsByType(domain.IntegrationTypeEmail) {
 		providers[integration.ID] = integration.EmailProvider
+		integrationNames[integration.ID] = integration.Name
 	}
 
-	rules := workspace.Settings.EffectiveSendingRules()
 	for i := range views {
 		view := &views[i]
 		// A domain with no record follows the workspace (its seed word is null).
 		view.BounceStopApplies = rules.BounceStopApplies(&view.SenderDomain)
+		// A domain whose own word is null and every integration it sends from sends through a
+		// platform the stop leaves out has no mail the stop counts: it does not apply, and the
+		// platform is named. A domain whose own word is true is counted with all its mail, so
+		// this never touches it.
+		if view.BounceStopEnabled == nil {
+			view.BounceStopSkippedPlatform = skippedPlatformOf(rules, providers, view)
+			if view.BounceStopSkippedPlatform != "" {
+				view.BounceStopApplies = false
+			}
+		}
 		view.TodaysCap = view.EffectiveDailyCap()
 		view.TomorrowsCapIfClean = domain.WarmupRoundCap(view.TomorrowCapIfClean())
 		view.TomorrowsCapIfBad = domain.WarmupRoundCap(view.TomorrowCapIfBad())
@@ -274,9 +294,28 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 			// The three numbers of today come from the one reading of the history.
 			sent, bounced := one.Sent, one.Bounced
 			view.SentToday, view.HardBouncedToday = &sent, &bounced
+			// What the stop itself counts today.
+			stopSent, stopBounced := one.StopCounts(domain.BounceStopLeavesOut(view.BounceStopEnabled, skipped, silent))
+			view.BounceStopToday = &domain.SenderBounceStopToday{
+				Sent: stopSent, HardBounced: stopBounced, LeftOut: one.Sent - stopSent, NoResults: []string{},
+			}
+			// The integrations that send for this domain and report nothing: the stop is blind
+			// when there is no other one.
+			heard := false
+			for _, use := range view.Integrations {
+				switch {
+				case silent[use.IntegrationID]:
+					view.BounceStopToday.NoResults = append(view.BounceStopToday.NoResults, integrationNames[use.IntegrationID])
+				case results[use.IntegrationID].Sent > 0:
+					heard = true
+				}
+			}
+			view.BounceStopBlind = view.BounceStopApplies && !heard && len(view.BounceStopToday.NoResults) > 0
 		}
-		if one.Sent > 0 {
-			rate := math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
+		if view.BounceStopToday != nil && view.BounceStopToday.Sent > 0 {
+			rate := math.Round(domain.BounceStopRate(view.BounceStopToday.Sent, view.BounceStopToday.HardBounced)*1000) / 10
+			view.BounceStopToday.RatePct = &rate
+			// The rate the page shows as today's is the stop's own.
 			view.HardBounceRateToday = &rate
 		}
 		view.History = senderHistory(starts, &view.SenderDomain, counts, logsByDomain[view.Domain])
@@ -369,6 +408,32 @@ func viewOf(views []domain.SenderDomainView, domainName string) *domain.SenderDo
 		}
 	}
 	return nil
+}
+
+// skippedPlatformOf answers the platform that leaves a domain's mail out of the 5% stop, when
+// every email integration the domain sends from sends through one the rules skip: the stop then
+// has no mail of this domain to count. "" for every other domain — one with no integration, one
+// with an integration that names no platform, one that sends from a platform the stop counts.
+func skippedPlatformOf(rules domain.SendingRules, providers map[string]domain.EmailProvider, view *domain.SenderDomainView) string {
+	skipped := ""
+	any := false
+	for _, use := range view.Integrations {
+		provider, ok := providers[use.IntegrationID]
+		if !ok || provider.Platform == nil || *provider.Platform == "" {
+			return ""
+		}
+		if !rules.SkipsPlatform(*provider.Platform) {
+			return ""
+		}
+		if skipped == "" {
+			skipped = *provider.Platform
+		}
+		any = true
+	}
+	if !any {
+		return ""
+	}
+	return skipped
 }
 
 // Update writes the fields the request names of one domain's record and answers the record

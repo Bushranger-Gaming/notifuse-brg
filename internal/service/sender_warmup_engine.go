@@ -351,7 +351,8 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 		return failed, firstError(firstErr, err)
 	}
 
-	// The day that ended: from the start of the day before to the start of this one.
+	// The day that ended: from the start of the day before to the start of this one. The
+	// judgement reads ALL its mail, also what the 5% stop leaves out.
 	counts, err := e.warmup.DayCounts(ctx, workspaceID, day.previous, day.start)
 	if err != nil {
 		return failAll(err)

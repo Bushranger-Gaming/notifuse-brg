@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -96,6 +97,17 @@ type warmupRig struct {
 	// senders are the From addresses of the workspace's one email integration, so a domain
 	// can be a sender domain of the workspace without having a record.
 	senders []string
+	// integrations, when set, are the workspace's email integrations as they are (several,
+	// with their mail platforms); senders above is then not read.
+	integrations []domain.Integration
+}
+
+// setSkipPlatforms saves the platforms the 5% stop leaves out, as an owner's save would.
+func (r *warmupRig) setSkipPlatforms(platforms []string) {
+	r.t.Helper()
+	rules := domain.DefaultSendingRules()
+	rules.BounceStopSkipPlatforms = platforms
+	r.rules = &rules
 }
 
 // setReset saves a new sending day reset at `now`, as workspaces.updateSendingRules does.
@@ -122,7 +134,10 @@ func newWarmupRig(t *testing.T) *warmupRig {
 	domains.workspaceRepo.(*mocks.MockWorkspaceRepository).EXPECT().GetByID(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(context.Context, string) (*domain.Workspace, error) {
 			workspace := &domain.Workspace{ID: senderDomainPGWorkspace, Settings: domain.WorkspaceSettings{SendingRules: rig.rules}}
-			if len(rig.senders) > 0 {
+			switch {
+			case rig.integrations != nil:
+				workspace.Integrations = rig.integrations
+			case len(rig.senders) > 0:
 				var senders []domain.EmailSender
 				for _, address := range rig.senders {
 					senders = append(senders, domain.NewEmailSender(address, "Sender"))
@@ -172,13 +187,16 @@ func (r *warmupRig) run(now time.Time) {
 
 // message is one message_history row to write.
 type message struct {
-	from       string // "" is a message with no From at all
-	sentAt     time.Time
-	bouncedAt  *time.Time
-	complained *time.Time
-	failed     bool
-	statusInfo string
-	id         string
+	from        string // "" is a message with no From at all
+	integration string // the integration the message left through, "" for none recorded
+	sentAt      time.Time
+	bouncedAt   *time.Time
+	complained  *time.Time
+	failed      bool
+	statusInfo  string
+	id          string
+	// delivered is when the provider reported it delivered; nil: nobody did.
+	delivered *time.Time
 }
 
 func (r *warmupRig) insert(m message) {
@@ -187,9 +205,17 @@ func (r *warmupRig) insert(m message) {
 	if id == "" {
 		id = uuid.New().String()
 	}
-	var options interface{}
+	// The channel options the writers record: the From always, the integration of the attempt.
+	parts := make([]string, 0, 2)
 	if m.from != "" {
-		options = fmt.Sprintf(`{"from_address": %q}`, m.from)
+		parts = append(parts, fmt.Sprintf(`"from_address": %q`, m.from))
+	}
+	if m.integration != "" {
+		parts = append(parts, fmt.Sprintf(`"integration_id": %q`, m.integration))
+	}
+	var options interface{}
+	if len(parts) > 0 {
+		options = "{" + strings.Join(parts, ", ") + "}"
 	}
 	var failedAt interface{}
 	if m.failed {
@@ -201,20 +227,43 @@ func (r *warmupRig) insert(m message) {
 	}
 	_, err := r.db.Exec(`
 		INSERT INTO message_history (id, contact_email, broadcast_id, template_id, template_version, channel, message_data,
-			channel_options, sent_at, failed_at, status_info, bounced_at, complained_at)
-		VALUES ($1, 'r@example.net', 'b1', 'tpl', 1, 'email', '{}'::jsonb, $2::jsonb, $3, $4, $5, $6, $7)`,
-		id, options, m.sentAt, failedAt, status, m.bouncedAt, m.complained)
+			channel_options, sent_at, failed_at, status_info, bounced_at, complained_at, delivered_at)
+		VALUES ($1, 'r@example.net', 'b1', 'tpl', 1, 'email', '{}'::jsonb, $2::jsonb, $3, $4, $5, $6, $7, $8)`,
+		id, options, m.sentAt, failedAt, status, m.bouncedAt, m.complained, m.delivered)
 	require.NoError(r.t, err)
 }
 
 // sends writes n messages of the domain, the first `bounced` of them hard bounced.
 func (r *warmupRig) sends(name string, n, bounced int, sentAt time.Time) {
 	r.t.Helper()
+	r.sendsFrom(name, n, bounced, sentAt, "")
+}
+
+// sendsFrom writes n messages of the domain that left through the integration: the From of the
+// domain and the integration_id of the attempt, as the writers of history record them.
+func (r *warmupRig) sendsFrom(name string, n, bounced int, sentAt time.Time, integration string) {
+	r.t.Helper()
 	for i := 0; i < n; i++ {
-		m := message{from: "news@" + name, sentAt: sentAt.Add(time.Duration(i) * time.Second)}
+		m := message{from: "news@" + name, integration: integration, sentAt: sentAt.Add(time.Duration(i) * time.Second)}
 		if i < bounced {
 			at := sentAt.Add(time.Hour)
 			m.bouncedAt = &at
+		}
+		r.insert(m)
+	}
+}
+
+// sendsReported is sendsFrom through an integration whose provider reports what became of the
+// messages: every one that did not bounce was reported delivered.
+func (r *warmupRig) sendsReported(name string, n, bounced int, sentAt time.Time, integration string) {
+	r.t.Helper()
+	at := sentAt.Add(time.Hour)
+	for i := 0; i < n; i++ {
+		m := message{from: "news@" + name, integration: integration, sentAt: sentAt.Add(time.Duration(i) * time.Second)}
+		if i < bounced {
+			m.bouncedAt = &at
+		} else {
+			m.delivered = &at
 		}
 		r.insert(m)
 	}

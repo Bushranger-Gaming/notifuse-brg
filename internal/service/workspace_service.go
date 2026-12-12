@@ -2715,6 +2715,13 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 			break
 		}
 		updatedIntegration.EmailProvider = req.Provider
+		// The mail platform is not the console's form's to name: a save that leaves it out (nil,
+		// the word a form that does not know the field sends) keeps the stored one, and "" is how
+		// a caller that knows it clears it. The platform word itself is validated with the
+		// provider below.
+		if updatedIntegration.EmailProvider.Platform == nil {
+			updatedIntegration.EmailProvider.Platform = existingIntegration.EmailProvider.Platform
+		}
 		preserveEmailProviderSecrets(&updatedIntegration, existingIntegration)
 		// Derived state belongs to the server, not the client. Without this, any caller whose
 		// payload omits these fields — which is every API client that isn't our console —

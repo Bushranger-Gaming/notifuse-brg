@@ -168,14 +168,27 @@ SendingRules:
     bounce_stop_scope:
       type: string
       enum: [listed, all]
-      default: listed
-      example: listed
+      default: all
+      example: all
       description: |
-        Where the 5% stop applies, a choice per workspace. `listed` (the default): only the sender domains whose own `bounce_stop_enabled`
-        is true. `all`: every sender domain of the workspace whose own `bounce_stop_enabled` is true or null, also one without a record (a
-        record is made for it when its stop first fires, with no daily limit of its own to bind it); a domain set to false is never stopped,
-        also under `all`.
+        Where the 5% stop applies, a choice per workspace. `all` (the default): every sender domain of the workspace whose own
+        `bounce_stop_enabled` is true or null, also one without a record (a record is made for it when its stop first fires, with no daily
+        limit of its own to bind it); a domain set to false is never stopped, also under `all`. `listed`: only the sender domains whose own
+        `bounce_stop_enabled` is true.
         `senderDomains.list` says for each domain whether the stop applies (`bounce_stop_applies`).
+    bounce_stop_skip_platforms:
+      type: array
+      default: []
+      example: []
+      uniqueItems: true
+      items:
+        type: string
+        enum: [postal]
+      description: |
+        The mail platforms whose mail the 5% stop leaves out: a message sent through an email integration whose `platform` is one of these
+        words is neither the stop's sends nor its bounces. Empty by default: the stop covers every sender. Only known words, none twice.
+        Whatever this says, the stop never counts the messages of an integration that reports nothing to us (see `bounce_stop_today` of
+        `senderDomains.list`), and the warm-up's judgement, the half-used rule and the daily caps count all mail.
     sending_day_reset_change:
       type: object
       readOnly: true

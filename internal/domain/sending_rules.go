@@ -38,10 +38,17 @@ type SendingRules struct {
 	// day, its judgement and its history all run from one reset to the next; the daily
 	// cap itself stays the sliding 24 hours it always was.
 	SendingDayResetUTC string `json:"sending_day_reset_utc"`
-	// BounceStopScope is where the 5% stop applies, a choice per workspace: "listed" (the
-	// default) only the sender domains whose own bounce_stop_enabled is true, "all" every
-	// sender domain of the workspace that is not set to false, also one without a record.
+	// BounceStopScope is where the 5% stop applies, a choice per workspace: "all" (the
+	// default) every sender domain of the workspace that is not set to false, also one without
+	// a record; "listed" only the sender domains whose own bounce_stop_enabled is true.
 	BounceStopScope string `json:"bounce_stop_scope"`
+	// BounceStopSkipPlatforms are the mail platforms whose mail the 5% stop leaves out: a
+	// message sent through an integration whose platform is one of these words is neither the
+	// stop's sends nor its bounces. Empty by default: the stop covers every sender (Adrian,
+	// 12 Dec 2026, Postal included), and what decides is whether an integration reports results
+	// at all. The warm-up's judgement, the half-used rule and the daily caps count all mail
+	// whatever this says.
+	BounceStopSkipPlatforms []string `json:"bounce_stop_skip_platforms"`
 	// SendingDayResetChange is the server's own record of a change of the reset still
 	// settling: what the reset was before, and the moment the new one begins (the next
 	// reset of the old one). Whatever a client sends here is replaced on save.
@@ -229,8 +236,10 @@ func DefaultSendingRules() SendingRules {
 			},
 		},
 		SendingDayResetUTC: SendingDayResetDefaultUTC,
-		BounceStopScope:    BounceStopScopeListed,
-		CancelOnRelease:    DefaultCancelOnReleaseRule(),
+		BounceStopScope:    BounceStopScopeAll,
+		// Never nil: the API answers a list.
+		BounceStopSkipPlatforms: []string{},
+		CancelOnRelease:         DefaultCancelOnReleaseRule(),
 	}
 }
 
@@ -241,6 +250,7 @@ func (r SendingRules) Clone() SendingRules {
 		change := *r.SendingDayResetChange
 		r.SendingDayResetChange = &change
 	}
+	r.BounceStopSkipPlatforms = append([]string{}, r.BounceStopSkipPlatforms...)
 	r.CancelOnRelease = r.CancelOnRelease.Clone()
 	return r
 }
@@ -347,6 +357,17 @@ func (r *SendingRules) Validate() error {
 	if r.BounceStopScope != BounceStopScopeListed && r.BounceStopScope != BounceStopScopeAll {
 		return fmt.Errorf("bounce_stop_scope must be %q or %q", BounceStopScopeListed, BounceStopScopeAll)
 	}
+	seen := make(map[string]bool, len(r.BounceStopSkipPlatforms))
+	for _, platform := range r.BounceStopSkipPlatforms {
+		if !KnownMailPlatform(platform) {
+			return fmt.Errorf("bounce_stop_skip_platforms: %q is not a known mail platform (known: %s)",
+				platform, strings.Join(KnownMailPlatforms, ", "))
+		}
+		if seen[platform] {
+			return fmt.Errorf("bounce_stop_skip_platforms: %q is named twice", platform)
+		}
+		seen[platform] = true
+	}
 	return nil
 }
 
@@ -355,13 +376,36 @@ const (
 	// BounceStopScopeListed stops only the sender domains whose own bounce_stop_enabled is true.
 	BounceStopScopeListed = "listed"
 	// BounceStopScopeAll stops every sender domain of the workspace, also one without a record
-	// and one whose bounce_stop_enabled is null, but never one set to false.
+	// and one whose bounce_stop_enabled is null, but never one set to false. It is the default.
 	BounceStopScopeAll = "all"
 )
 
 // StopsAllDomains reports whether the 5% stop applies to every sender domain of the workspace.
 func (r SendingRules) StopsAllDomains() bool {
 	return r.BounceStopScope == BounceStopScopeAll
+}
+
+// SkipsPlatform reports whether the 5% stop leaves out the mail of this platform.
+func (r SendingRules) SkipsPlatform(platform string) bool {
+	for _, skipped := range r.BounceStopSkipPlatforms {
+		if platform == skipped {
+			return true
+		}
+	}
+	return false
+}
+
+// SkippedIntegrations are the email integrations whose mail the 5% stop leaves out under these
+// rules: every one whose platform is one of BounceStopSkipPlatforms. An integration that names no
+// platform is never one of them.
+func (r SendingRules) SkippedIntegrations(workspace *Workspace) map[string]bool {
+	skipped := map[string]bool{}
+	for _, integration := range workspace.GetIntegrationsByType(IntegrationTypeEmail) {
+		if platform := integration.EmailProvider.Platform; platform != nil && r.SkipsPlatform(*platform) {
+			skipped[integration.ID] = true
+		}
+	}
+	return skipped
 }
 
 // BounceStopApplies reports whether the 5% stop applies to a sender domain under these rules

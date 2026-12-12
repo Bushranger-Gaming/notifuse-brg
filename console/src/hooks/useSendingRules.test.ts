@@ -34,7 +34,9 @@ const serverDefaults = {
       spread_randomly: true,
       group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
     }
-  }
+  },
+  bounce_stop_scope: 'all',
+  bounce_stop_skip_platforms: []
 }
 
 describe('DEFAULT_SENDING_RULES', () => {

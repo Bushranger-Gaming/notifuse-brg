@@ -30,9 +30,9 @@ import (
 // cap of every domain on the day the migration runs. The bounce stop is switched on nowhere
 // by the migration (`bounce_stop_enabled` is nullable with no default, and no existing row
 // is given a value, Judge's included): null follows the workspace's sending rule
-// `bounce_stop_scope` ("listed", the default, stops only the domains set to true; "all" stops
-// every domain that is not set to false), and the deploy notes name the domains to set to true
-// to match the box's own gate. `bounce_stop_reason`, `bounce_stop_changed_by` and
+// `bounce_stop_scope` ("all", the default, stops every domain that is not set to false;
+// "listed" stops only the domains set to true), and the deploy notes name the domains to set
+// to true to match the box's own gate. `bounce_stop_reason`, `bounce_stop_changed_by` and
 // `bounce_stop_changed_at` say why, by whom and when a person last changed it. Once on it
 // changes no cap; it holds a domain only on a day whose bounces reach the threshold.
 //

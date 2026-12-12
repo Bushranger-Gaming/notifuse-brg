@@ -164,6 +164,12 @@ export interface EmailProvider {
   sendgrid?: SendGridSettings
   senders: Sender[]
   rate_limit_per_minute: number
+  /**
+   * Which mail platform the integration sends through, one known word ("postal"), so that the
+   * sending rule bounce_stop_skip_platforms can leave its mail out of the 5% stop. The form does not know this field: a save
+   * that leaves it out keeps the stored one on the server, and "" clears it.
+   */
+  platform?: string
   throttle?: ThrottleSettings
   destination_slowdowns?: DestinationSlowdown[]
 }
@@ -604,6 +610,18 @@ export interface SendingRules {
   signup_alert: SignupAlertRule
   auto_slowdown: AutoSlowdownRule
   default_integration_throttle: DefaultIntegrationThrottle
+  /**
+   * Where the 5% stop applies: 'all' (the default) every sender domain not set to false, also one
+   * without a record; 'listed' only the domains whose own bounce_stop_enabled is true. The form
+   * does not edit this field; whatever a loaded document carries is sent back unchanged.
+   */
+  bounce_stop_scope?: 'listed' | 'all'
+  /**
+   * The mail platforms whose mail the 5% stop leaves out (the integrations whose platform is one
+   * of these words). The default is an empty list: the stop covers every sender.
+   * The form does not edit this field; whatever a loaded document carries is sent back unchanged.
+   */
+  bounce_stop_skip_platforms?: string[]
 }
 
 export interface GetSendingRulesResponse {
