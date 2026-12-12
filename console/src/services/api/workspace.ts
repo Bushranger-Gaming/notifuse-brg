@@ -372,6 +372,17 @@ export interface Integration {
   email_validation_settings?: EmailValidationSettings
   zapier_settings?: ZapierSettings
   /**
+   * Whether the integration is switched on. Absent means on: a record written before the
+   * switch existed, or by a build without it, was never off.
+   */
+  enabled?: boolean
+  /** Why it was switched off (or on again), in the words of whoever switched it. */
+  disabled_reason?: string
+  /** When it was switched. */
+  disabled_at?: string
+  /** The user or API key that switched it. */
+  disabled_by?: string
+  /**
    * Last few characters of each configured credential, keyed like
    * "smtp.password" or "mailjet.secret_key". Read-only: the server computes it
    * on every read and never stores it. The credentials themselves are not returned.
@@ -495,6 +506,23 @@ export interface ClearDestinationSlowdownResponse {
 export interface DeleteIntegrationRequest {
   workspace_id: string
   integration_id: string
+}
+
+/**
+ * Switches one integration on or off. The reason is required both ways: it is what the audit
+ * log and the row's own tooltip read.
+ */
+export interface SetIntegrationEnabledRequest {
+  workspace_id: string
+  integration_id: string
+  enabled: boolean
+  reason: string
+}
+
+export interface SetIntegrationEnabledResponse {
+  integration: Integration
+  /** How many emails wait in the queue while the integration is off. */
+  waiting: number
 }
 
 // Integration responses
@@ -798,6 +826,10 @@ export const workspaceService = {
 
   deleteIntegration: (data: DeleteIntegrationRequest) =>
     api.post<DeleteIntegrationResponse>('/api/workspaces.deleteIntegration', data),
+
+  // Switches an integration on or off. Owners only; a reason is required both ways.
+  setIntegrationEnabled: (data: SetIntegrationEnabledRequest) =>
+    api.post<SetIntegrationEnabledResponse>('/api/workspaces.setIntegrationEnabled', data),
 
   // Removes one destination slowdown. The sync that sets slowdowns calls the sibling
   // integrations.setDestinationSlowdown endpoint; the console only ever clears.

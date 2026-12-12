@@ -5,6 +5,7 @@ import { Integration, Workspace } from '../../services/api/types'
 import type { EmailValidationSettings } from '../../services/api/workspace'
 import {
   testEmailValidationConnection,
+  validationTestVerdict,
   type TestEmailValidationRequest,
   type TestEmailValidationResult
 } from '../../services/api/emailValidation'
@@ -224,7 +225,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
 
     const { result } = test
     const address = result.test_address
-    if (result.reachable) {
+    // The answer is read through the one verdict every reader of a test shares.
+    const verdict = validationTestVerdict(result)
+    if (verdict.kind === 'ok') {
       const status = statusWord(result.status)
       const version = result.reacher_version
       return (

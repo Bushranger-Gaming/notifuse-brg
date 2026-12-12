@@ -1,7 +1,7 @@
 import type React from 'react'
 import dayjs from '../../lib/dayjs'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App, message } from 'antd'
 import { i18n } from '@lingui/core'
@@ -19,6 +19,7 @@ import type {
   Workspace
 } from '../../services/api/types'
 import { workspaceService } from '../../services/api/workspace'
+import { senderDomainService } from '../../services/api/senderDomains'
 import { getWebhookStatus, registerWebhook } from '../../services/api/webhook_registration'
 
 i18n.loadAndActivate({ locale: 'en', messages: {} })
@@ -127,7 +128,13 @@ const renderIntegrations = ({
               entitlements: licensedFor ? entitlementsFor(licensedFor) : null
             }}
           >
-            <Integrations workspace={workspace} onSave={onSave} loading={false} isOwner={isOwner} />
+            <Integrations
+              workspace={workspace}
+              onSave={onSave}
+              loading={false}
+              isOwner={isOwner}
+              members={[]}
+            />
           </LicenseContext.Provider>
         </App>
       </I18nProvider>
@@ -155,7 +162,18 @@ beforeEach(() => {
     email: ZAPIER_KEY_EMAIL,
     integration_id: 'int_zapier_1'
   })
+  // The sending table asks for the sender domains on mount; answered empty, every domain
+  // reads as sending normally.
+  vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [] })
 })
+
+// The tab of the three the listing now is. Cards for Zapier and its kin live in Other.
+const openTab = async (
+  user: ReturnType<typeof userEvent.setup>,
+  name: string | RegExp
+): Promise<void> => {
+  await user.click(await screen.findByRole('tab', { name }))
+}
 
 // openSESDrawer walks the path an operator takes: pick Amazon SES from the available providers.
 // The tenant fields only exist once that drawer is open, so every test starts here.
@@ -310,8 +328,10 @@ describe('Integrations — Zapier', () => {
   })
 
   it('renders a connected Zapier card with its label and key address', async () => {
+    const user = userEvent.setup()
     renderIntegrations({ integrations: [zapierIntegration] })
 
+    await openTab(user, /Other/)
     expect(await screen.findByText('Marketing')).toBeInTheDocument()
     expect(screen.getByText(ZAPIER_KEY_EMAIL)).toBeInTheDocument()
   })
@@ -320,8 +340,10 @@ describe('Integrations — Zapier', () => {
     // Reachable: a rollback to a build without the type, or a record written by hand. Reading
     // api_key_email off it unguarded would take the whole Integrations screen down.
     const settingsless = { ...zapierIntegration, zapier_settings: undefined }
+    const user = userEvent.setup()
     renderIntegrations({ integrations: [settingsless] })
 
+    await openTab(user, /Other/)
     expect(await screen.findByText('Type: zapier')).toBeInTheDocument()
     expect(screen.queryByText(ZAPIER_KEY_EMAIL)).not.toBeInTheDocument()
   })
@@ -350,11 +372,13 @@ describe('Integrations — Zapier', () => {
   })
 
   it('shows a member the Zapier card without Edit or Delete', async () => {
+    const user = userEvent.setup()
     const { container } = renderIntegrations({
       integrations: [zapierIntegration],
       isOwner: false
     })
 
+    await openTab(user, /Other/)
     expect(await screen.findByText(ZAPIER_KEY_EMAIL)).toBeInTheDocument()
     expect(container.querySelector('[data-icon="pen-to-square"]')).toBeNull()
     expect(container.querySelector('[data-icon="trash-can"]')).toBeNull()
@@ -364,6 +388,7 @@ describe('Integrations — Zapier', () => {
     const user = userEvent.setup()
     const { container } = renderIntegrations({ integrations: [zapierIntegration] })
 
+    await openTab(user, /Other/)
     await user.click(
       container.querySelector('[data-icon="trash-can"]')?.closest('button') as HTMLElement
     )
@@ -399,7 +424,11 @@ describe('Integrations — webhook registration', () => {
     renderIntegrations({ integrations: [mailjetIntegration] })
     await waitFor(() => expect(getWebhookStatus).toHaveBeenCalledTimes(1))
 
-    await user.click(await screen.findByRole('button', { name: 'Register Webhooks' }))
+    // The row's "…" menu holds the register action, and it asks before it runs.
+    await user.click(await screen.findByRole('button', { name: 'More for Transactional' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Register webhooks' }))
+    const confirm = (await screen.findAllByText('Register webhooks?'))[0].closest('.ant-modal') as HTMLElement
+    await user.click(within(confirm).getByRole('button', { name: 'Yes' }))
 
     await waitFor(() => expect(registerWebhook).toHaveBeenCalledTimes(1))
     expect(vi.mocked(registerWebhook).mock.calls[0][0]).toEqual({
@@ -452,10 +481,8 @@ const openEditDrawer = async (
   options: RenderOptions = {}
 ): Promise<{ user: ReturnType<typeof userEvent.setup>; onSave: ReturnType<typeof renderIntegrations>['onSave'] }> => {
   const user = userEvent.setup()
-  const { container, onSave } = renderIntegrations({ integrations: [integration], ...options })
-  await user.click(
-    container.querySelector('[data-icon="pen-to-square"]')?.closest('button') as HTMLElement
-  )
+  const { onSave } = renderIntegrations({ integrations: [integration], ...options })
+  await user.click(await screen.findByRole('button', { name: `Edit ${integration.name}` }))
   await screen.findByText('Throttle settings')
   return { user, onSave }
 }
@@ -843,24 +870,20 @@ describe('Integrations — limits per destination group', () => {
 
   it('does not show the previous integration\'s limits on the next one', async () => {
     const user = userEvent.setup()
-    const { container } = renderIntegrations({
+    renderIntegrations({
       integrations: [
         sendgridIntegration({ throttle: perDestinationThrottle({ group_limits: { gmail: 15 } }) }),
         { ...sendgridIntegration({ throttle: perDestinationThrottle() }), id: 'int_sendgrid_2', name: 'Second' }
       ]
     })
-    const editButtons = () =>
-      Array.from(container.querySelectorAll('[data-icon="pen-to-square"]')).map(
-        (icon) => icon.closest('button') as HTMLElement
-      )
 
-    await user.click(editButtons()[0])
+    await user.click(await screen.findByRole('button', { name: 'Edit Cold sends' }))
     await screen.findByText('Throttle settings')
     expect(groupInput('Gmail')).toHaveValue('15')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByText('Throttle settings')).not.toBeInTheDocument())
 
-    await user.click(editButtons()[1])
+    await user.click(screen.getByRole('button', { name: 'Edit Second' }))
     await screen.findByText('Throttle settings')
     expect(groupInput('Gmail')).toHaveValue('')
   })
@@ -888,19 +911,10 @@ describe('Integrations — limits per destination group', () => {
   })
 })
 
-describe('Integrations — throttle on the card', () => {
-  it('says on the Rate Limit for Marketing line that throttling applies on top of it', async () => {
-    renderIntegrations({ integrations: [sendgridIntegration()] })
-
-    const row = (await screen.findByText('Rate Limit for Marketing')).closest('tr') as HTMLElement
-    expect(
-      within(row).getByText(
-        'Throttling, below, applies on top of this limit.'
-      )
-    ).toBeInTheDocument()
-  })
-
-  it('summarises an enabled throttle', async () => {
+// The listing's Throttle column: the maximum, its window, whether the limit is per
+// destination or in total, and the groups' own limits behind a tooltip.
+describe('Integrations — throttle on the row', () => {
+  it('summarises an enabled throttle with its window and its reach', async () => {
     renderIntegrations({
       integrations: [
         sendgridIntegration({
@@ -915,56 +929,57 @@ describe('Integrations — throttle on the card', () => {
       ]
     })
 
-    expect(await screen.findByText('200 emails per 5 minutes in total')).toBeInTheDocument()
-    expect(screen.getByText('Sends are spread randomly across the window.')).toBeInTheDocument()
+    expect(await screen.findByText('200 / 5 min')).toBeInTheDocument()
+    expect(screen.getByText('per destination')).toBeInTheDocument()
   })
 
-  it('lists the limits of the groups that have one of their own', async () => {
+  it('lists the limits of the groups that have one of their own, behind the cell', async () => {
     renderIntegrations({
       integrations: [
         sendgridIntegration({
-          throttle: perDestinationThrottle({ max_per_window: 30, group_limits: { gmail: 15, other: 50 } })
+          throttle: perDestinationThrottle({ max_per_window: 200, group_limits: { gmail: 15, other: 50 } })
         })
       ]
     })
 
-    expect(
-      await screen.findByText('30 emails per 5 minutes in total; Gmail 15, Other 50 for those destinations')
-    ).toBeInTheDocument()
+    fireEvent.mouseEnter(await screen.findByText('200 / 5 min'))
+    expect(await screen.findByText('Gmail 15, Other 50')).toBeInTheDocument()
   })
 
-  it('lists every group when each has a limit, beside the total they sit inside', async () => {
+  it('lists every group when each has a limit', async () => {
     renderIntegrations({
       integrations: [
         sendgridIntegration({
           throttle: perDestinationThrottle({
+            max_per_window: 200,
             group_limits: { gmail: 15, microsoft: 20, yahoo: 10, apple: 20, other: 50 }
           })
         })
       ]
     })
 
+    fireEvent.mouseEnter(await screen.findByText('200 / 5 min'))
     expect(
-      await screen.findByText(
-        '30 emails per 5 minutes in total; per destination: Gmail 15, Microsoft 20, Yahoo 10, Apple 20, Other 50'
-      )
+      await screen.findByText('Gmail 15, Microsoft 20, Yahoo 10, Apple 20, Other 50')
     ).toBeInTheDocument()
   })
 
-  it('does not list limits that are not read, with the throttle in total', async () => {
+  it('says in total, and lists no group limits, with the throttle in total', async () => {
     renderIntegrations({
       integrations: [
         sendgridIntegration({
-          throttle: perDestinationThrottle({ per_destination: false, group_limits: { gmail: 15 } })
+          throttle: perDestinationThrottle({ max_per_window: 200, per_destination: false, group_limits: { gmail: 15 } })
         })
       ]
     })
 
-    expect(await screen.findByText('30 emails per 5 minutes in total')).toBeInTheDocument()
-    expect(screen.queryByText(/Gmail 15/)).not.toBeInTheDocument()
+    expect(await screen.findByText('200 / 5 min')).toBeInTheDocument()
+    expect(screen.getByText('in total')).toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByText('200 / 5 min'))
+    await waitFor(() => expect(screen.queryByText(/Gmail 15/)).not.toBeInTheDocument())
   })
 
-  it('shows no throttle row when it is off', async () => {
+  it('says Off when the throttle is off', async () => {
     renderIntegrations({
       integrations: [
         sendgridIntegration({
@@ -979,67 +994,64 @@ describe('Integrations — throttle on the card', () => {
       ]
     })
 
-    await screen.findByText('Rate Limit for Marketing')
-    expect(screen.queryByText('Throttle')).not.toBeInTheDocument()
+    expect(await screen.findByText('Off')).toBeInTheDocument()
+    expect(screen.queryByText('200 / 5 min')).not.toBeInTheDocument()
   })
 })
 
+// The slowdowns live in the integration's drawer now, under its form; the row's Active
+// slowdowns column is the one-line version. The drawer is where they are cleared.
 describe('Integrations — active slowdowns', () => {
+  const drawer = () => document.querySelector('.ant-drawer') as HTMLElement
+
   it('lists the group, the percentage, the end time and the reason', async () => {
     const until = inAnHour()
-    renderIntegrations({
-      integrations: [
-        sendgridIntegration({
-          destination_slowdowns: [slowdown({ group: 'gmail', factor: 0.25, until })]
-        })
-      ]
-    })
+    await openEditDrawer(
+      sendgridIntegration({
+        destination_slowdowns: [slowdown({ group: 'gmail', factor: 0.25, until })]
+      })
+    )
 
-    const row = await screen.findByTestId('slowdown-gmail')
+    const row = await within(drawer()).findByTestId('slowdown-gmail')
     expect(within(row).getByText('Gmail')).toBeInTheDocument()
     expect(row).toHaveTextContent(`25% of the normal limit, until ${dayjs(until).format('YYYY-MM-DD HH:mm')}`)
     expect(within(row).getByText('UniOne reported throttling')).toBeInTheDocument()
   })
 
   it('shows only the slowdowns that are still running', async () => {
-    renderIntegrations({
-      integrations: [
-        sendgridIntegration({
-          destination_slowdowns: [
-            slowdown({ group: 'gmail' }),
-            slowdown({ group: 'yahoo', until: anHourAgo() }),
-            slowdown({ group: 'apple', factor: 0.5 })
-          ]
-        })
-      ]
-    })
+    await openEditDrawer(
+      sendgridIntegration({
+        destination_slowdowns: [
+          slowdown({ group: 'gmail' }),
+          slowdown({ group: 'yahoo', until: anHourAgo() }),
+          slowdown({ group: 'apple', factor: 0.5 })
+        ]
+      })
+    )
 
-    expect(await screen.findByTestId('slowdown-gmail')).toBeInTheDocument()
-    expect(screen.getByTestId('slowdown-apple')).toHaveTextContent('50% of the normal limit')
-    expect(screen.queryByTestId('slowdown-yahoo')).not.toBeInTheDocument()
+    expect(await within(drawer()).findByTestId('slowdown-gmail')).toBeInTheDocument()
+    expect(within(drawer()).getByTestId('slowdown-apple')).toHaveTextContent('50% of the normal limit')
+    expect(within(drawer()).queryByTestId('slowdown-yahoo')).not.toBeInTheDocument()
   })
 
   it('hides the section when there are none, or only expired ones', async () => {
-    renderIntegrations({
-      integrations: [
-        sendgridIntegration({ destination_slowdowns: [slowdown({ until: anHourAgo() })] })
-      ]
-    })
+    await openEditDrawer(
+      sendgridIntegration({ destination_slowdowns: [slowdown({ until: anHourAgo() })] })
+    )
 
-    await screen.findByText('Rate Limit for Marketing')
-    expect(screen.queryByText('Active slowdowns')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('destination-slowdowns')).not.toBeInTheDocument()
+    await within(drawer()).findByText('Throttle settings')
+    expect(within(drawer()).queryByText('Active slowdowns')).not.toBeInTheDocument()
+    expect(within(drawer()).queryByTestId('destination-slowdowns')).not.toBeInTheDocument()
   })
 
   it('hides the section for an integration without a slowdowns field at all', async () => {
-    renderIntegrations({ integrations: [sendgridIntegration()] })
+    await openEditDrawer(sendgridIntegration())
 
-    await screen.findByText('Rate Limit for Marketing')
-    expect(screen.queryByText('Active slowdowns')).not.toBeInTheDocument()
+    await within(drawer()).findByText('Throttle settings')
+    expect(within(drawer()).queryByText('Active slowdowns')).not.toBeInTheDocument()
   })
 
   it('clears one group through the API and refreshes the workspace', async () => {
-    const user = userEvent.setup()
     const withBoth = sendgridIntegration({
       destination_slowdowns: [slowdown({ group: 'gmail' }), slowdown({ group: 'yahoo' })]
     })
@@ -1051,9 +1063,10 @@ describe('Integrations — active slowdowns', () => {
     vi.mocked(workspaceService.get).mockResolvedValue({
       workspace: makeWorkspace([afterClear])
     } as unknown as Awaited<ReturnType<typeof workspaceService.get>>)
-    const { onSave } = renderIntegrations({ integrations: [withBoth] })
+    const { user, onSave } = await openEditDrawer(withBoth)
 
-    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await within(drawer()).findByRole('button', { name: 'Clear Gmail slowdown' }))
+    // The Popconfirm's buttons live in a portal of their own, outside the drawer.
     await user.click(await screen.findByRole('button', { name: 'Clear' }))
 
     await waitFor(() =>
@@ -1066,18 +1079,21 @@ describe('Integrations — active slowdowns', () => {
     expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(workspaceService.get).toHaveBeenCalledWith('ws1'))
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    // The refreshed workspace is what the card now shows.
-    await waitFor(() => expect(screen.queryByTestId('slowdown-gmail')).not.toBeInTheDocument())
-    expect(screen.getByTestId('slowdown-yahoo')).toBeInTheDocument()
+    // The refreshed workspace is what the drawer now shows.
+    await waitFor(() =>
+      expect(within(drawer()).queryByTestId('slowdown-gmail')).not.toBeInTheDocument()
+    )
+    expect(within(drawer()).getByTestId('slowdown-yahoo')).toBeInTheDocument()
   })
 
   // Clear lifts a protection in one click otherwise, while every other consequential action
   // of the console (activate, delete, re-enable) asks first.
   it('asks before clearing a slowdown, naming the group and what happens', async () => {
-    const user = userEvent.setup()
-    renderIntegrations({ integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })] })
+    const { user } = await openEditDrawer(
+      sendgridIntegration({ destination_slowdowns: [slowdown()] })
+    )
 
-    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await within(drawer()).findByRole('button', { name: 'Clear Gmail slowdown' }))
 
     expect(await screen.findByText('Clear the Gmail slowdown?')).toBeInTheDocument()
     expect(screen.getByText('Sending to Gmail returns to its normal limit now.')).toBeInTheDocument()
@@ -1085,26 +1101,31 @@ describe('Integrations — active slowdowns', () => {
   })
 
   it('clears nothing when the confirmation is cancelled', async () => {
-    const user = userEvent.setup()
-    renderIntegrations({ integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })] })
+    const { user } = await openEditDrawer(
+      sendgridIntegration({ destination_slowdowns: [slowdown()] })
+    )
 
-    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
-    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await user.click(await within(drawer()).findByRole('button', { name: 'Clear Gmail slowdown' }))
+    // The Popconfirm's Cancel, not the drawer footer's: it is the small one.
+    const popconfirmCancel = await screen.findAllByRole('button', { name: 'Cancel' }).then(
+      (buttons) => buttons.find((button) => button.classList.contains('ant-btn-sm')) as HTMLElement
+    )
+    await user.click(popconfirmCancel)
 
     expect(workspaceService.clearDestinationSlowdown).not.toHaveBeenCalled()
-    expect(screen.getByTestId('slowdown-gmail')).toBeInTheDocument()
+    expect(within(drawer()).getByTestId('slowdown-gmail')).toBeInTheDocument()
   })
 
   it('keeps the slowdown on screen and does not refresh when the clear fails', async () => {
-    const user = userEvent.setup()
     vi.mocked(workspaceService.clearDestinationSlowdown).mockRejectedValue(new Error('forbidden'))
     // The component reports through antd's static `message`, which renders outside this tree.
     const showError = vi.spyOn(message, 'error').mockImplementation(() => vi.fn() as never)
-    const { onSave } = renderIntegrations({
-      integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })]
-    })
+    const { user, onSave } = await openEditDrawer(
+      sendgridIntegration({ destination_slowdowns: [slowdown()] })
+    )
 
-    await user.click(await screen.findByRole('button', { name: 'Clear Gmail slowdown' }))
+    await user.click(await within(drawer()).findByRole('button', { name: 'Clear Gmail slowdown' }))
+    // The Popconfirm's buttons live in a portal of their own, outside the drawer.
     await user.click(await screen.findByRole('button', { name: 'Clear' }))
 
     await waitFor(() => expect(workspaceService.clearDestinationSlowdown).toHaveBeenCalledTimes(1))
@@ -1112,115 +1133,24 @@ describe('Integrations — active slowdowns', () => {
     showError.mockRestore()
     expect(workspaceService.get).not.toHaveBeenCalled()
     expect(onSave).not.toHaveBeenCalled()
-    expect(screen.getByTestId('slowdown-gmail')).toBeInTheDocument()
+    expect(within(drawer()).getByTestId('slowdown-gmail')).toBeInTheDocument()
     // The button is usable again, not stuck on its loading state.
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Clear Gmail slowdown' })).toBeEnabled()
+      expect(within(drawer()).getByRole('button', { name: 'Clear Gmail slowdown' })).toBeEnabled()
     )
   })
 
   it('shows a member the slowdowns without a Clear button', async () => {
+    // A member opens the same drawer through the row's details button, fields disabled.
+    const user = userEvent.setup()
     renderIntegrations({
       integrations: [sendgridIntegration({ destination_slowdowns: [slowdown()] })],
       isOwner: false
     })
 
-    expect(await screen.findByTestId('slowdown-gmail')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Clear/ })).not.toBeInTheDocument()
-  })
-})
-
-describe('Integrations — senders on the card', () => {
-  const kangaSenders = [
-    {
-      id: 'sender_promo',
-      email: 'promo@kangapokies1.com',
-      name: 'Kanga',
-      is_default: true,
-      route: 'UniOne EU1',
-      purpose: "Kanga's official domain"
-    },
-    {
-      id: 'sender_rr',
-      email: 'hi@mail.royalreels.com',
-      name: 'Royal Reels',
-      is_default: false,
-      route: 'Postal, mail-dispatch.org',
-      purpose: 'Old-brand domains for archive players'
-    },
-    {
-      id: 'sender_tp',
-      email: 'hi@mail.thepokies.com',
-      name: 'The Pokies',
-      is_default: false,
-      route: 'Postal, mail-dispatch.org',
-      purpose: 'Old-brand domains for archive players'
-    },
-    { id: 'sender_plain', email: 'plain@example.com', name: 'Plain', is_default: false }
-  ]
-
-  // The senders table inside the card's "Senders" row.
-  const sendersTable = async () => {
-    await screen.findByText('Senders')
-    return screen.findByTestId('sender-groups')
-  }
-  // The card's descriptions are a table too, so a row is told by antd's own class, not by its tbody.
-  const bodyRowsOf = (table: HTMLElement) =>
-    within(table)
-      .getAllByRole('row')
-      .filter((row) => row.classList.contains('ant-table-row'))
-
-  it('groups the senders into rows by where they leave through and what they are used for', async () => {
-    renderIntegrations({ integrations: [sendgridIntegration({ senders: kangaSenders })] })
-
-    const table = await sendersTable()
-    expect(
-      within(table)
-        .getAllByRole('columnheader')
-        .map((header) => header.textContent)
-    // The state column came with the sender state: it is the fourth column the card's
-    // sender table has.
-    ).toEqual(['Sender', 'Leaves through', 'Used for', 'State'])
-    const rows = bodyRowsOf(table)
-    expect(rows).toHaveLength(3)
-
-    expect(within(rows[0]).getByText('Kanga <promo@kangapokies1.com>')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('UniOne EU1')).toBeInTheDocument()
-    expect(within(rows[0]).getByText("Kanga's official domain")).toBeInTheDocument()
-
-    expect(within(rows[1]).getByText('Royal Reels <hi@mail.royalreels.com>')).toBeInTheDocument()
-    expect(within(rows[1]).getByText('The Pokies <hi@mail.thepokies.com>')).toBeInTheDocument()
-    expect(within(rows[1]).getAllByText('Postal, mail-dispatch.org')).toHaveLength(1)
-
-    // The senders nobody described are the last row, with an em dash in both text columns.
-    expect(within(rows[2]).getByText('Plain <plain@example.com>')).toBeInTheDocument()
-    expect(within(rows[2]).getAllByText('\u2014')).toHaveLength(2)
-  })
-
-  it('still marks the default sender', async () => {
-    renderIntegrations({ integrations: [sendgridIntegration({ senders: kangaSenders })] })
-
-    const table = within(await sendersTable())
-    expect(table.getByText('Kanga <promo@kangapokies1.com>').closest('.ant-tag')).toHaveTextContent(
-      'Default'
-    )
-    expect(table.getAllByText('Default')).toHaveLength(1)
-  })
-
-  it('shows senders saved before the fields existed as one undescribed row', async () => {
-    renderIntegrations({ integrations: [sendgridIntegration()] })
-
-    const rows = bodyRowsOf(await sendersTable())
-    expect(rows).toHaveLength(1)
-    expect(within(rows[0]).getByText('Acme <hello@example.com>')).toBeInTheDocument()
-    expect(within(rows[0]).getAllByText('\u2014')).toHaveLength(2)
-  })
-
-  it('says so when the integration has no sender', async () => {
-    renderIntegrations({ integrations: [sendgridIntegration({ senders: [] })] })
-
-    expect(await screen.findByText('No senders configured')).toBeInTheDocument()
-    expect(screen.queryByTestId('sender-groups')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Details of Cold sends' }))
+    expect(await within(drawer()).findByTestId('slowdown-gmail')).toBeInTheDocument()
+    expect(within(drawer()).queryByRole('button', { name: /^Clear/ })).not.toBeInTheDocument()
   })
 })
 
@@ -1557,6 +1487,12 @@ const emailValidationIntegration = {
 } as unknown as Integration
 
 describe('Integrations — email validation', () => {
+  // The probe is the second tab; the empty-state catalogue and the Add Integration dropdown
+  // are the only ways in from the first.
+  const openValidationTab = async (user: ReturnType<typeof userEvent.setup>) => {
+    await openTab(user, /Email validation/)
+  }
+
   it('offers email validation in the empty-state catalogue', async () => {
     renderIntegrations()
 
@@ -1583,18 +1519,21 @@ describe('Integrations — email validation', () => {
     expect(screen.queryByRole('menuitem', { name: /Email validation/ })).not.toBeInTheDocument()
   })
 
-  it('renders the card with the endpoint, the status and the pace', async () => {
+  it('renders the row with the endpoint host, the switch, the pace and the cap', async () => {
+    const user = userEvent.setup()
     renderIntegrations({ integrations: [emailValidationIntegration] })
 
+    await openValidationTab(user)
     expect(await screen.findByText('Probe')).toBeInTheDocument()
-    expect(screen.getByText('https://validator-api.example.com')).toBeInTheDocument()
-    expect(screen.getByText('Enabled')).toBeInTheDocument()
-    expect(screen.getByText('Pace per minute').closest('tr')).toHaveTextContent('6')
-    expect(screen.getByText('Daily cap').closest('tr')).toHaveTextContent('No daily cap')
-    expect(screen.getByText('Cloudflare Access').closest('tr')).toHaveTextContent('Configured')
+    expect(screen.getByText('validator-api.example.com')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Switch Probe' })).toBeChecked()
+    const row = screen.getByText('Probe').closest('tr') as HTMLElement
+    expect(within(row).getByText('6')).toBeInTheDocument()
+    expect(within(row).getByText('No daily cap')).toBeInTheDocument()
+    expect(within(row).getByText('Configured')).toBeInTheDocument()
   })
 
-  it('shows a disabled probe as disabled', async () => {
+  it('shows a switched-off probe as off', async () => {
     const disabled = {
       ...emailValidationIntegration,
       email_validation_settings: {
@@ -1602,28 +1541,38 @@ describe('Integrations — email validation', () => {
         enabled: false
       }
     } as Integration
+    const user = userEvent.setup()
     renderIntegrations({ integrations: [disabled] })
 
-    expect(await screen.findByText('Disabled')).toBeInTheDocument()
-    expect(screen.queryByText('Enabled')).not.toBeInTheDocument()
+    await openValidationTab(user)
+    expect(await screen.findByText('Probe')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Switch Probe' })).not.toBeChecked()
   })
 
-  it('falls back to the generic card when the record carries no settings', async () => {
+  it('renders the row when the record carries no settings, saying so in words', async () => {
+    // Reachable: a rollback or a hand-written record. Reading the settings off it unguarded
+    // would take the whole screen down.
     const settingsless = { ...emailValidationIntegration, email_validation_settings: undefined }
+    const user = userEvent.setup()
     renderIntegrations({ integrations: [settingsless as unknown as Integration] })
 
-    expect(await screen.findByText('Type: email_validation')).toBeInTheDocument()
+    await openValidationTab(user)
+    expect(await screen.findByText('Probe')).toBeInTheDocument()
+    expect(screen.getByText('No endpoint')).toBeInTheDocument()
+    expect(screen.getByText('Not tested yet')).toBeInTheDocument()
   })
 
-  it('shows a member the card without Edit or Delete', async () => {
-    const { container } = renderIntegrations({
+  it('shows a member the row with no pen and a disabled test', async () => {
+    const user = userEvent.setup()
+    renderIntegrations({
       integrations: [emailValidationIntegration],
       isOwner: false
     })
 
-    expect(await screen.findByText('https://validator-api.example.com')).toBeInTheDocument()
-    expect(container.querySelector('[data-icon="pen-to-square"]')).toBeNull()
-    expect(container.querySelector('[data-icon="trash-can"]')).toBeNull()
+    await openValidationTab(user)
+    expect(await screen.findByText('validator-api.example.com')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit Probe' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Test connection for Probe' })).toBeDisabled()
   })
 
   it('creates the integration from the empty-state catalogue and refreshes the workspace', async () => {
@@ -1655,14 +1604,13 @@ describe('Integrations — email validation', () => {
     expect(workspaceService.get).toHaveBeenCalledWith('ws1')
   })
 
-  it('updates the integration from its card, with no secret when none was typed', async () => {
+  it('updates the integration from its row, with no secret when none was typed', async () => {
     const user = userEvent.setup()
     vi.mocked(workspaceService.updateIntegration).mockResolvedValue({ status: 'success' })
-    const { container } = renderIntegrations({ integrations: [emailValidationIntegration] })
+    renderIntegrations({ integrations: [emailValidationIntegration] })
 
-    await user.click(
-      container.querySelector('[data-icon="pen-to-square"]')?.closest('button') as HTMLElement
-    )
+    await openValidationTab(user)
+    await user.click(await screen.findByRole('button', { name: 'Edit Probe' }))
     await waitFor(() =>
       expect(screen.getByLabelText('Endpoint URL')).toHaveValue('https://validator-api.example.com')
     )
