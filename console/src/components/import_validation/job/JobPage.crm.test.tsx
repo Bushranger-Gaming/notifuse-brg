@@ -13,6 +13,8 @@ vi.mock('../../../contexts/AuthContext', async () => {
   const kit = await import('./jobPageMocks')
   return { useAuth: () => ({ workspaces: kit.workspaces }) }
 })
+vi.mock('../../../services/api/auth', async () => (await import('./jobPageMocks')).authApiMock)
+vi.mock('../../../services/api/workspace', async () => (await import('./jobPageMocks')).workspaceApiMock)
 vi.mock('../../../hooks/useIsNarrow', async () => {
   const kit = await import('./jobPageMocks')
   return { useIsNarrow: () => kit.env.narrow }
@@ -236,11 +238,11 @@ describe('the same on a running import', () => {
     }
   })
 
-  it('tells the three kinds of skipped row apart in the feed: left alone (two reasons) and already delivered', async () => {
+  it('tells the three kinds of row that skip the probe apart in the feed: left alone (two reasons) and already delivered', async () => {
     renderPage(poll(), [
-      feedRow({ id: 43, email: 'qa+crm1@example.test', state: 'skipped', outcome: 'skipped', result: undefined, reason_code: 'already_contact', reason: 'raw words of the server', stage: 'rules' }),
-      feedRow({ id: 42, email: 'qa+sup1@example.test', state: 'skipped', outcome: 'skipped', result: undefined, reason_code: 'suppressed', reason: 'other raw words', stage: 'rules' }),
-      feedRow({ id: 41, email: 'qa+del1@example.test', state: 'skipped', outcome: 'skipped', result: undefined, reason_code: undefined, reason: undefined, stage: 'rules' })
+      feedRow({ id: 43, email: 'qa+crm1@example.test', state: 'skipped', outcome: 'already in CRM', result: undefined, reason_code: 'already_contact', reason: 'raw words of the server', stage: 'rules' }),
+      feedRow({ id: 42, email: 'qa+sup1@example.test', state: 'skipped', outcome: 'suppressed', result: undefined, reason_code: 'suppressed', reason: 'other raw words', stage: 'rules' }),
+      feedRow({ id: 41, email: 'qa+del1@example.test', state: 'passed', outcome: 'passed', result: 'delivered', reason_code: undefined, reason: undefined, stage: 'rules' })
     ])
 
     const table = await screen.findByTestId('feed-table')
@@ -252,7 +254,7 @@ describe('the same on a running import', () => {
     expect(rows[1]).toHaveTextContent('Left alone')
     expect(rows[1]).toHaveTextContent('Not to be mailed (unsubscribed, complained or bounced)')
     expect(rows[1]).not.toHaveTextContent(/Skipped|Already delivered|raw words/)
-    // A skipped row with neither reason is an already delivered one.
+    // A passed row whose result is delivered is an already delivered one.
     expect(rows[2]).toHaveTextContent('Skipped')
     expect(rows[2]).toHaveTextContent('Delivery history')
     expect(rows[2]).toHaveTextContent('Already delivered, passes without a probe')
@@ -262,7 +264,7 @@ describe('the same on a running import', () => {
   it('leaves them out of the Rejected filter: they are not rejected', async () => {
     const user = userEvent.setup()
     renderPage(poll(), [
-      feedRow({ id: 43, email: 'qa+crm1@example.test', state: 'skipped', outcome: 'skipped', result: undefined, reason_code: 'already_contact', stage: 'rules' }),
+      feedRow({ id: 43, email: 'qa+crm1@example.test', state: 'skipped', outcome: 'already in CRM', result: undefined, reason_code: 'already_contact', stage: 'rules' }),
       feedRow({ id: 40, email: 'qa+rej1@example.test', state: 'rejected', outcome: 'rejected', result: undefined, reason_code: 'invalid', stage: 'probe' })
     ])
 

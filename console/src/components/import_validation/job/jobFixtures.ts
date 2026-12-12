@@ -1,6 +1,7 @@
 import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import type {
   EmailValidationJobStatus,
+  EmailValidationLaneStop,
   EmailValidationRow,
   EmailValidationValidatorSummary
 } from '../../../services/api/emailValidationJob'
@@ -15,6 +16,54 @@ export function validator(overrides: Partial<EmailValidationValidatorSummary> = 
     probes_today: 1384,
     daily_capacity: 2000,
     pace_per_minute: 4,
+    ...overrides
+  }
+}
+
+/** The Microsoft checks, stopped since 11 Dec 18:30 UTC (04:30 on 12 Dec in Brisbane) with 4 of their last 22 unanswered. */
+export function stoppedLane(overrides: Partial<EmailValidationLaneStop> = {}): EmailValidationLaneStop {
+  return {
+    stopped: true,
+    since: '2026-12-11T18:30:00Z',
+    silent: 4,
+    of: 22,
+    text: '4 of the last 22 checks got no answer',
+    ...overrides
+  }
+}
+
+/**
+ * The Microsoft checks stopped by window B, outlook.com alone: 16 of its last 30 got no answer and the limit is 15.
+ * Window A (the other Microsoft domains) is fine. The flat count is the one of the window that stopped it.
+ */
+export function stoppedByOutlook(overrides: Partial<EmailValidationLaneStop> = {}): EmailValidationLaneStop {
+  return {
+    stopped: true,
+    since: '2026-12-11T18:30:00Z',
+    silent: 16,
+    of: 30,
+    text: '16 of the last 30 checks got no answer',
+    stopped_by: 'window_b',
+    window_a: { silent: 1, of: 30, max: 5 },
+    window_b: { silent: 16, of: 30, max: 15 },
+    ...overrides
+  }
+}
+
+/**
+ * The Microsoft checks stopped by window A, every Microsoft domain except outlook.com: 6 of its last 30 got no answer
+ * and the limit is 5. outlook.com is fine.
+ */
+export function stoppedByOthers(overrides: Partial<EmailValidationLaneStop> = {}): EmailValidationLaneStop {
+  return {
+    stopped: true,
+    since: '2026-12-11T18:30:00Z',
+    silent: 6,
+    of: 30,
+    text: '6 of the last 30 checks got no answer',
+    stopped_by: 'window_a',
+    window_a: { silent: 6, of: 30, max: 5 },
+    window_b: { silent: 2, of: 30, max: 15 },
     ...overrides
   }
 }

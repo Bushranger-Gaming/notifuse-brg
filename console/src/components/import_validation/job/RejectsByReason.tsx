@@ -47,6 +47,11 @@ export function RejectsByReason({ job, figures, active }: RejectsByReasonProps) 
                       {t`fixable`}
                     </span>
                   ) : null}
+                  {line.code === 'in_doubt' ? (
+                    <span className="inline-flex shrink-0 items-center rounded-[4px] border border-solid border-[#d9d9d9] bg-white px-1.5 text-xs leading-[20px] text-[#1e1e1e]">
+                      {t`can be uploaded again`}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 tabular-nums">
                   <span className="font-semibold text-[#1e1e1e]">{formatCount(line.count)}</span>{' '}

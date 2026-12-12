@@ -59,6 +59,25 @@ const filled = (value: string | undefined): string | undefined => {
   return trimmed === '' ? undefined : trimmed
 }
 
+/** The settings this screen owns, secrets included: everything else the server returned is sent back as it came. */
+const SCREEN_KEYS: ReadonlySet<string> = new Set([
+  'provider',
+  'endpoint_url',
+  'access_client_id',
+  'access_client_secret',
+  'encrypted_access_client_secret',
+  'enabled',
+  'pace_per_minute',
+  'daily_cap',
+  'unknown_retry_minutes',
+  'typo_suggestions',
+  'disposable_check'
+])
+
+/** The stored settings the screen does not show, so that saving does not drop them. */
+const unseenSettings = (stored: EmailValidationSettings | undefined): Partial<EmailValidationSettings> =>
+  Object.fromEntries(Object.entries(stored ?? {}).filter(([key]) => !SCREEN_KEYS.has(key)))
+
 export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProps> = ({
   integration,
   workspace,
@@ -129,6 +148,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const secret = filled(values.access_client_secret)
 
       const settings: EmailValidationSettings = {
+        // What the server holds and this screen does not show (the groups, the limits of the Microsoft stop) goes back
+        // as it came: a save replaces the stored settings, and only a group's unknown page policy is kept by the server.
+        ...unseenSettings(stored),
         ...(stored?.provider ? { provider: stored.provider } : {}),
         endpoint_url: (values.endpoint_url ?? '').trim(),
         ...(clientId ? { access_client_id: clientId } : {}),

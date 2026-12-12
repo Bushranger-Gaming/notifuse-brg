@@ -300,6 +300,18 @@ export interface FirecrawlSettings {
 }
 
 /**
+ * What the validator holds for one provider group (gmail, apple, microsoft, yahoo, other). Not on the integration
+ * screen: it is kept as the server returned it.
+ */
+export interface EmailValidationGroupSettings {
+  method?: 'off' | 'smtp' | 'browser'
+  pace_per_minute?: number
+  safe_proves_mailbox?: boolean
+  unknown_policy?: 'reject_after_retry' | 'not_checked'
+  unknown_page_policy?: 'no_answer' | 'not_checked'
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -329,6 +341,16 @@ export interface EmailValidationSettings {
   typo_suggestions?: boolean
   /** Disposable-domain check of the rules stage; absent means on. */
   disposable_check?: boolean
+  /**
+   * Not on the integration screen, and the server keeps none of them for a save that leaves them out (only the
+   * unknown page policy of a group): the screen sends back what the server returned.
+   * Window A of the Microsoft stop: the most checks without an answer among the last 30 of every Microsoft domain except outlook.com.
+   */
+  web_stop_max?: number
+  /** Window B of the Microsoft stop: the same for outlook.com alone. */
+  web_stop_outlook_max?: number
+  /** By provider group. */
+  groups?: Record<string, EmailValidationGroupSettings>
 }
 
 /**

@@ -45,6 +45,8 @@ interface JobSummaryProps {
   timezone: string
   /** The lists the people are added to, as a sentence; empty while the page does not know them. */
   listsText: string
+  /** The Microsoft checks are stopped while other providers go on: the server's times cover those only. */
+  otherProvidersOnly?: boolean
 }
 
 /**
@@ -52,7 +54,7 @@ interface JobSummaryProps {
  * that is progress and what the server expects; once it ended it is what went into the list and
  * what was left out, with safe and risky apart. The estimate is the server's, never the page's.
  */
-export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProps) {
+export function JobSummary({ job, figures, timezone, listsText, otherProvidersOnly = false }: JobSummaryProps) {
   const { t } = useLingui()
   const status = jobStatus(job)
   const active = job.state === 'running' || job.state === 'paused'
@@ -206,11 +208,25 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
   if (active) {
     if (estimate.finishAt) {
       const at = formatDayAndClock(estimate.finishAt, timezone)
-      lines.push(t`Expected to finish by ${at} (${timezone}), at the latest.`)
+      lines.push(
+        otherProvidersOnly
+          ? t`Expected to finish by ${at} (${timezone}) for the other providers, at the latest.`
+          : t`Expected to finish by ${at} (${timezone}), at the latest.`
+      )
     }
-    if (estimate.nextCheckAt && status.kind === 'waiting' && status.reason !== 'daily_cap') {
+    // The notice of a daily cap and the notice of a wait for a retry say when themselves.
+    if (
+      estimate.nextCheckAt &&
+      status.kind === 'waiting' &&
+      status.reason !== 'daily_cap' &&
+      status.reason !== 'waiting_for_retry'
+    ) {
       const at = formatDayAndClock(estimate.nextCheckAt, timezone)
-      lines.push(t`The next check can start at ${at} (${timezone}).`)
+      lines.push(
+        otherProvidersOnly
+          ? t`The next check for the other providers can start at ${at} (${timezone}).`
+          : t`The next check can start at ${at} (${timezone}).`
+      )
     }
     if (figures.undecided > 0) {
       lines.push(

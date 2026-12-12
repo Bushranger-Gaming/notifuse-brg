@@ -203,7 +203,7 @@ export type ValidatorProblem = 'unreachable' | 'refused' | 'other'
 export function classifyValidatorProblem(raw: string | undefined): ValidatorProblem {
   const text = (raw ?? '').toLowerCase()
   if (/access token|token rejected|forbidden|unauthori[sz]ed|\b40[13]\b/.test(text)) return 'refused'
-  if (/dial tcp|no such host|could not be reached|unreachable|connection refused|timed out|timeout|deadline|lookup/.test(text)) {
+  if (/dial tcp|no such host|could not be reached|unreachable|connection refused|timed out|timeout|deadline|lookup|did not answer in time|answered http 5\d\d/.test(text)) {
     return 'unreachable'
   }
   return 'other'

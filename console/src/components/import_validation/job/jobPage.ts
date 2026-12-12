@@ -1,5 +1,9 @@
 import type { EmailValidationJob } from '../../../services/api/emailValidation'
-import type { EmailValidationRow } from '../../../services/api/emailValidationJob'
+import type {
+  EmailValidationLaneStop,
+  EmailValidationRow,
+  EmailValidationValidatorSummary
+} from '../../../services/api/emailValidationJob'
 import { POLL_MS } from '../hooks'
 import { jobStatus, jobTotals, nextCheckAt } from '../jobDisplay'
 
@@ -205,7 +209,13 @@ export function feedTone(row: Pick<EmailValidationRow, 'state' | 'outcome' | 're
   if (row.state === 'retry') return 'retry'
   if (row.state === 'skipped') return LEFT_ALONE_REASONS.has(row.reason_code ?? '') ? 'leftAlone' : 'delivered'
   const outcome: string = row.outcome
-  if (outcome === 'not_checked' || row.result === 'not_checked' || row.reason_code === 'not_checked') {
+  // "added, not checked" in an upload, "not checked" in a check; the result and the reason say the same.
+  if (
+    outcome === 'not checked' ||
+    outcome === 'added, not checked' ||
+    row.result === 'not_checked' ||
+    row.reason_code === 'not_checked'
+  ) {
     return 'notChecked'
   }
   if (outcome === 'rejected') return 'rejected'
@@ -222,4 +232,50 @@ export function filterFeed(rows: readonly EmailValidationRow[], filter: FeedFilt
   if (filter === 'all') return [...rows]
   const wanted: FeedTone = filter === 'rejected' ? 'rejected' : 'retry'
   return rows.filter((row) => feedTone(row) === wanted)
+}
+
+/** The shortest reason an owner gives for starting the Microsoft checks again (the server's own floor). */
+export const RESTART_REASON_MIN = 10
+
+/** How many characters a reason counts for: people, not code units, and not the spaces around it. */
+export function reasonLength(reason: string): number {
+  return Array.from(reason.trim()).length
+}
+
+/** True while the Microsoft checks are stopped. */
+export function laneStopped(lane: EmailValidationLaneStop | undefined): boolean {
+  return lane?.stopped === true
+}
+
+/** The people of this job who still wait for a Microsoft check. */
+export function microsoftWaiting(job: Pick<EmailValidationJob, 'eta'>): number {
+  return Math.max(0, job.eta?.pending_by_group?.microsoft ?? 0)
+}
+
+/**
+ * True when the stopped Microsoft checks hold people of this job back: they are stopped and someone of the
+ * job still waits for them, or the server says everything left is Microsoft's. A stop that holds nobody of
+ * this job is not this page's news.
+ */
+export function microsoftHeld(
+  job: Pick<EmailValidationJob, 'eta' | 'waiting_reason'>,
+  validator: Pick<EmailValidationValidatorSummary, 'microsoft_lane'> | undefined
+): boolean {
+  if (!laneStopped(validator?.microsoft_lane)) return false
+  return microsoftWaiting(job) > 0 || job.waiting_reason === 'microsoft_stopped'
+}
+
+/**
+ * True when the stop covers all that is left of the job, so there is nothing else to check. While Microsoft
+ * is stopped and other providers still have people, the server's times cover those other providers only.
+ */
+export function onlyMicrosoftLeft(job: Pick<EmailValidationJob, 'waiting_reason'>): boolean {
+  return job.waiting_reason === 'microsoft_stopped'
+}
+
+/** The name an owner's email gives (the part before the @); an id, which has no @, gives none. */
+export function restartedByName(restartedBy: string | undefined): string {
+  if (!restartedBy) return ''
+  const at = restartedBy.indexOf('@')
+  return at > 0 ? restartedBy.slice(0, at) : ''
 }

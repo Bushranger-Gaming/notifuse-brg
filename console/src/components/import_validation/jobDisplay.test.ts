@@ -210,6 +210,14 @@ describe('classifyValidatorProblem', () => {
     expect(classifyValidatorProblem('context deadline exceeded')).toBe('unreachable')
   })
 
+  it('reads the words the server itself gives for a failed test or call', () => {
+    // internal/service/email_validation_service.go, classifyProbeError
+    expect(classifyValidatorProblem('The endpoint did not answer in time')).toBe('unreachable')
+    expect(classifyValidatorProblem('The endpoint answered HTTP 502')).toBe('unreachable')
+    expect(classifyValidatorProblem('The endpoint answered HTTP 403')).toBe('refused')
+    expect(classifyValidatorProblem('The endpoint URL is not valid')).toBe('other')
+  })
+
   it('reads a refused token as a refusal, before anything else in the same words', () => {
     expect(classifyValidatorProblem('Access token rejected')).toBe('refused')
     expect(classifyValidatorProblem('the endpoint answered 403 Forbidden')).toBe('refused')
