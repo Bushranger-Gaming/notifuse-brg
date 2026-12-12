@@ -10,7 +10,7 @@ import { useSenderDomains, useUpdateSenderDomain } from '../../hooks/useSenderDo
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import type { SenderDomainPool, SenderDomainView } from '../../services/api/senderDomains'
 import type { WorkspaceMember } from '../../services/api/workspace'
-import { OkDot, SenderDomainStateTag, SenderHoldButton } from './SenderDomainStateControls'
+import { OkDot, SenderDomainStateTag, SenderHoldButton, SenderHoldSince } from './SenderDomainStateControls'
 import {
   BOUNCE_GATE_MIN_SENDS,
   BOUNCE_GATE_PERCENT,
@@ -18,9 +18,16 @@ import {
   dayOf,
   isAtBounceGate,
   isSenderDomainHeld,
-  timeIfToday,
   writerName
 } from './senderDomainRows'
+import {
+  GROUP_EDGE,
+  MUTED,
+  PINNED,
+  SendingChecksOrder,
+  TABLE_LOOK,
+  TwoLines
+} from './settingsTable'
 
 interface SenderDomainsSettingsProps {
   workspaceId: string
@@ -67,46 +74,6 @@ const changedFields = (
     )
   )
 
-const MUTED = 'text-gray-500'
-/** The line that opens a column group, as the design draws it. */
-const GROUP_EDGE = '!border-l !border-l-gray-100'
-
-/**
- * The group row sits close on the titles it groups, without separators, as the design draws
- * it. The pinned cells need their colour here too: antd's transparent header, and
- * its transparent row under the pointer, both outrank PINNED.
- */
-const TABLE_LOOK =
-  '[&_.ant-table-thead_th]:before:!hidden [&_.ant-table-thead_th[colspan]]:!pb-0 [&_.ant-table-cell-fix]:!bg-[#f9f9f9]'
-/** Table cells are transparent: without it the scrolled columns show through the pinned ones. */
-const PINNED = 'contacts-fixed-col'
-
-/** A value over a quieter line that explains it; on a card, beside it. */
-function TwoLines({
-  first,
-  second,
-  inline = false
-}: {
-  first: React.ReactNode
-  second?: React.ReactNode
-  inline?: boolean
-}) {
-  if (inline) {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        {first}
-        {second && <span className={MUTED}>{second}</span>}
-      </div>
-    )
-  }
-  return (
-    <div className="whitespace-nowrap leading-[18px]">
-      <div>{first}</div>
-      {second && <div className={`mt-0.5 ${MUTED}`}>{second}</div>}
-    </div>
-  )
-}
-
 interface FactsProps {
   view: SenderDomainView
   workspaceId: string
@@ -121,22 +88,11 @@ function StateCell({
   timezone,
   inline
 }: FactsProps & { inline?: boolean }) {
-  const { t } = useLingui()
   const by = writerName(view.state_by, members)
-  let detail: string | undefined
-  if (isSenderDomainHeld(view) && view.state_since) {
-    const day = dayOf(view.state_since, timezone)
-    const time = timeIfToday(view.state_since, timezone)
-    if (view.state === 'held_manual' && by) {
-      detail = t`by ${by} · ${day}`
-    } else {
-      detail = time ? t`since ${time} today` : t`since ${day}`
-    }
-  }
   return (
     <TwoLines
       first={<SenderDomainStateTag view={view} workspaceId={workspaceId} stateBy={by} />}
-      second={detail}
+      second={<SenderHoldSince view={view} by={by} timezone={timezone} />}
       inline={inline}
     />
   )
@@ -619,7 +575,7 @@ export function SenderDomainsSettings({
               {t`A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. A release first cancels the waiting emails of players who excluded themselves or whose account is disabled. Transactional emails are not held.`}
             </p>
             <p className="!m-0">
-              {t`Before each send the checks run in this order: suppression, list status, sender state, sender pool, daily cap, provider speed limit.`}
+              <SendingChecksOrder />
             </p>
           </div>
         </div>

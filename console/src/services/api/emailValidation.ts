@@ -54,3 +54,22 @@ export const testEmailValidationConnection = (
   req: TestEmailValidationRequest
 ): Promise<TestEmailValidationResult> =>
   api.post<TestEmailValidationResult>('/api/emailValidation.testConnection', req)
+
+/**
+ * What a connection test found, read the one way every reader of the answer reads it: the
+ * probe was reached, or the token it rejected, or the endpoint that could not be reached, or
+ * a refusal in the server's own words. Both places that show a test (the form's Test
+ * connection and the integrations table's Last test) start here.
+ */
+export type ValidationTestVerdict =
+  | { kind: 'ok' }
+  | { kind: 'access_rejected' }
+  | { kind: 'unreachable' }
+  | { kind: 'refused'; message: string }
+
+export const validationTestVerdict = (result: TestEmailValidationResult): ValidationTestVerdict => {
+  if (result.reachable) return { kind: 'ok' }
+  if (result.error_code === 'access_rejected') return { kind: 'access_rejected' }
+  if (result.error_code === 'unreachable') return { kind: 'unreachable' }
+  return { kind: 'refused', message: result.error || '' }
+}

@@ -12,7 +12,8 @@ import {
 import type { Integration, Workspace } from '../../services/api/types'
 import type { EmailValidationSettings } from '../../services/api/workspace'
 
-vi.mock('../../services/api/emailValidation', () => ({
+vi.mock('../../services/api/emailValidation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/api/emailValidation')>()),
   testEmailValidationConnection: vi.fn()
 }))
 

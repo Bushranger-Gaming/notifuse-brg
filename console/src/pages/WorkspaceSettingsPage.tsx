@@ -8,7 +8,6 @@ import { Workspace, WorkspaceMember } from '../services/api/types'
 import { WorkspaceMembers } from '../components/settings/WorkspaceMembers'
 import { GeneralSettings } from '../components/settings/GeneralSettings'
 import { SMTPBridgeSettings } from '../components/settings/SMTPBridgeSettings'
-import { Integrations } from '../components/settings/Integrations'
 import { SendingRulesSettings } from '../components/settings/SendingRulesSettings'
 import { CustomFieldsConfiguration } from '../components/settings/CustomFieldsConfiguration'
 import { BlogSettings } from '../components/settings/BlogSettings'
@@ -35,8 +34,14 @@ const SenderDomainsSettings = lazy(() =>
   }))
 )
 
+const Integrations = lazy(() =>
+  import('../components/settings/Integrations').then((module) => ({
+    default: module.Integrations
+  }))
+)
+
 /** The sections that are a table use the whole width; forms keep a 700px column. */
-const FULL_WIDTH_SECTIONS: readonly SettingsSection[] = ['sender-domains']
+const FULL_WIDTH_SECTIONS: readonly SettingsSection[] = ['sender-domains', 'integrations']
 
 export function WorkspaceSettingsPage() {
   const { t } = useLingui()
@@ -159,12 +164,15 @@ export function WorkspaceSettingsPage() {
           />
         )
       case 'integrations':
+        // The members list names who switched an integration off, the same as it names who
+        // held a domain on the Sender domains section.
         return (
           <Integrations
             workspace={workspace}
             loading={false}
             onSave={handleWorkspaceUpdate}
             isOwner={isOwner}
+            members={members}
           />
         )
       case 'sending-rules':

@@ -281,6 +281,471 @@ msgstr "{atGateCount} an der Bounce-Schwelle von {BOUNCE_GATE_PERCENT}%"
 msgid "Bounce % turns red at {BOUNCE_GATE_PERCENT}% or more, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
 msgstr "Bounce % wird ab {BOUNCE_GATE_PERCENT}% rot, sobald eine Domain {BOUNCE_GATE_MIN_SENDS} E-Mails versendet hat. \"Kein Limit gesetzt\" bedeutet, dass die Domain ohne eigenes tägliches Limit sendet."
 
+#: src/components/settings/SenderDomainsSettings.tsx:536
+msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{aboveGateCount} über der Bounce-Schwelle von {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:577
+msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Bounce % wird rot über {BOUNCE_GATE_PERCENT}%, sobald eine Domain {BOUNCE_GATE_MIN_SENDS} E-Mails versendet hat. \"Kein Limit gesetzt\" bedeutet, dass die Domain ohne eigenes tägliches Limit sendet."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:172
+msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
+msgstr "{0} sendet sofort wieder, einschließlich der wartenden E-Mails. Das tägliche Limit und die übrigen Regeln gelten weiterhin."
+
+#: src/components/settings/SenderDomainsSettings.tsx:580
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
+msgstr "Eine gehaltene Domain sendet keine Kampagnen und Automatisierungen. Ein anderer Absender des Pools übernimmt; sind alle Absender gehalten, warten die E-Mails, bis einer freigegeben wird. Transaktions-E-Mails werden nicht gehalten."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:173
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
+msgstr "Kampagnen und Automatisierungen senden von {0} aus nicht mehr, bis die Domain freigegeben wird. Bereits wartende E-Mails gehen nach der Freigabe raus. Transaktions-E-Mails werden weiterhin versendet."
+
+#. placeholder {0}: domains.length - 1
+#: src/components/settings/EmailSendingTable.tsx:909
+msgid " +{0} more"
+msgstr " +{0} weitere"
+
+#. placeholder {0}: answer.waiting
+#: src/components/settings/EmailSendingTable.tsx:610
+msgid "{0, plural, one {# email is waiting.} other {# emails are waiting.}}"
+msgstr "{0, plural, one {# E-Mail wartet.} other {# E-Mails warten.}}"
+
+#. placeholder {0}: integrations.length
+#. placeholder {0}: otherIntegrations.length
+#. placeholder {0}: rows.length
+#: src/components/settings/EmailSendingTable.tsx:388
+#: src/components/settings/EmailValidationTable.tsx:240
+#: src/components/settings/Integrations.tsx:2588
+msgid "{0, plural, one {# integration} other {# integrations}}"
+msgstr "{0, plural, one {# Integration} other {# Integrationen}}"
+
+#. placeholder {0}: active.length
+#: src/components/settings/EmailSendingTable.tsx:779
+msgid "{0} · until {until}"
+msgstr "{0} · bis {until}"
+
+#. placeholder {0}: row.sent.toLocaleString()
+#. placeholder {1}: row.cap.perDay.toLocaleString()
+#: src/components/settings/EmailSendingTable.tsx:805
+msgid "{0} / {1}"
+msgstr "{0} / {1}"
+
+#. placeholder {0}: throttle.max_per_window.toLocaleString()
+#: src/components/settings/EmailSendingTable.tsx:884
+msgid "{0} / {minutes} min"
+msgstr "{0} / {minutes} Min."
+
+#. placeholder {0}: shared.domain
+#. placeholder {1}: shared.otherName
+#: src/components/settings/EmailSendingTable.tsx:823
+msgid "{0} also sends from {1}; this counts both."
+msgstr "{0} sendet außerdem von {1}; das zählt beides."
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:608
+msgid "{0} is off."
+msgstr "{0} ist aus."
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:599
+msgid "{0} is on."
+msgstr "{0} ist an."
+
+#. placeholder {0}: result.duration_ms.toLocaleString()
+#: src/components/settings/EmailValidationTable.tsx:319
+msgid "{0} ms"
+msgstr "{0} ms"
+
+#. placeholder {0}: row.heldCount
+#. placeholder {1}: row.views.length
+#: src/components/settings/EmailSendingTable.tsx:723
+msgid "{0} of {1} domains"
+msgstr "{0} von {1} Domains"
+
+#. placeholder {0}: row.sent.toLocaleString()
+#: src/components/settings/EmailSendingTable.tsx:800
+msgid "{0} sent"
+msgstr "{0} gesendet"
+
+#. placeholder {0}: view.last_24h.sent.toLocaleString()
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:198
+msgid "{0} sent in 24 hours"
+msgstr "{0} in 24 Stunden gesendet"
+
+#. placeholder {0}: cap.perDay.toLocaleString()
+#. placeholder {0}: view.daily_cap.toLocaleString()
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:196
+#: src/components/settings/EmailSendingTable.tsx:863
+msgid "{0}/day"
+msgstr "{0}/Tag"
+
+#: src/components/settings/EmailSendingTable.tsx:601
+msgid "{cancelled, plural, one {# waiting email was cancelled: the player excluded themselves or the account is disabled.} other {# waiting emails were cancelled: the players excluded themselves or their accounts are disabled.}}"
+msgstr "{cancelled, plural, one {# wartende E-Mail wurde abgebrochen: Die Person hat sich selbst gesperrt oder das Konto ist deaktiviert.} other {# wartende E-Mails wurden abgebrochen: Die Personen haben sich selbst gesperrt oder ihre Konten sind deaktiviert.}}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:111
+msgid "{prefix} · {since}"
+msgstr "{prefix} · {since}"
+
+#: src/components/settings/EmailSendingTable.tsx:400
+msgid "{switchedOff} switched off"
+msgstr "{switchedOff} ausgeschaltet"
+
+#: src/components/settings/EmailSendingTable.tsx:393
+msgid "{withAHeldSender} with a held sender"
+msgstr "{withAHeldSender} mit einem gehaltenen Absender"
+
+#: src/components/settings/EmailSendingTable.tsx:846
+msgid "0 now · held"
+msgstr "0 jetzt · gehalten"
+
+#: src/components/settings/EmailSendingTable.tsx:854
+msgid "0 now · switched off"
+msgstr "0 jetzt · ausgeschaltet"
+
+#: src/components/settings/EmailSendingTable.tsx:447
+msgid "A held sender is skipped and the pool uses the next one."
+msgstr "Ein gehaltener Absender wird übersprungen, der Pool nimmt den nächsten."
+
+#: src/components/settings/EmailValidationTable.tsx:334
+msgid "Access token rejected · {duration}"
+msgstr "Zugriffstoken abgelehnt · {duration}"
+
+#: src/components/settings/EmailValidationTable.tsx:253
+msgid "Add Reacher"
+msgstr "Reacher hinzufügen"
+
+#: src/components/settings/EmailSendingTable.tsx:168
+msgid "All marketing emails (broadcasts, campaigns) will be sent through {providerName} from now on."
+msgstr "Alle Marketing-E-Mails (Rundsendungen, Kampagnen) werden ab sofort über {providerName} versendet."
+
+#: src/components/settings/EmailSendingTable.tsx:182
+msgid "All transactional emails (notifications, password resets, etc.) will be sent through {providerName} from now on."
+msgstr "Alle transaktionalen E-Mails (Benachrichtigungen, Passwort-Zurücksetzungen usw.) werden ab sofort über {providerName} versendet."
+
+#: src/components/settings/EmailSendingTable.tsx:750
+msgid "Bounces and complaints are not reported"
+msgstr "Bounces und Beschwerden werden nicht gemeldet"
+
+#: src/components/settings/EmailValidationTable.tsx:358
+msgid "Could not reach the probe"
+msgstr "Die Prüfstelle ist nicht erreichbar"
+
+#: src/components/settings/settingsTable.tsx:54
+msgid "Could not read"
+msgstr "Konnte nicht gelesen werden"
+
+#. placeholder {0}: integration.name
+#. placeholder {0}: row.integration.name
+#: src/components/settings/EmailSendingTable.tsx:372
+#: src/components/settings/EmailValidationTable.tsx:227
+msgid "Details of {0}"
+msgstr "Details zu {0}"
+
+#: src/components/settings/EmailSendingTable.tsx:860
+msgid "domain cap"
+msgstr "Domain-Limit"
+
+#: src/components/settings/EmailSendingTable.tsx:662
+msgid "e.g. Provider is accepting mail again"
+msgstr "z. B. Anbieter nimmt E-Mails wieder an"
+
+#: src/components/settings/EmailSendingTable.tsx:662
+msgid "e.g. Provider is refusing mail"
+msgstr "z. B. Anbieter lehnt E-Mails ab"
+
+#. placeholder {0}: integration.name
+#. placeholder {0}: row.integration.name
+#: src/components/settings/EmailSendingTable.tsx:353
+#: src/components/settings/EmailValidationTable.tsx:218
+msgid "Edit {0}"
+msgstr "{0} bearbeiten"
+
+#: src/components/settings/EmailSendingTable.tsx:305
+#: src/components/settings/EmailSendingTable.tsx:979
+msgid "Effective cap"
+msgstr "Wirksames Limit"
+
+#. placeholder {0}: emailIntegrations.length
+#: src/components/settings/Integrations.tsx:2548
+msgid "Email sending ({0})"
+msgstr "E-Mail-Versand ({0})"
+
+#. placeholder {0}: validationIntegrations.length
+#: src/components/settings/Integrations.tsx:2568
+msgid "Email validation ({0})"
+msgstr "E-Mail-Validierung ({0})"
+
+#: src/components/settings/EmailSendingTable.tsx:592
+#: src/components/settings/EmailValidationTable.tsx:103
+msgid "Failed to switch the integration"
+msgstr "Integration konnte nicht umgeschaltet werden"
+
+#: src/components/settings/EmailSendingTable.tsx:274
+#: src/components/settings/EmailSendingTable.tsx:977
+msgid "Health"
+msgstr "Zustand"
+
+#: src/components/settings/EmailSendingTable.tsx:801
+msgid "held, not sending"
+msgstr "gehalten, sendet nicht"
+
+#: src/components/settings/EmailSendingTable.tsx:885
+msgid "in total"
+msgstr "insgesamt"
+
+#: src/components/settings/EmailValidationTable.tsx:189
+#: src/components/settings/EmailValidationTable.tsx:421
+msgid "Last test"
+msgstr "Letzter Test"
+
+#. placeholder {0}: row.integration.name
+#: src/components/settings/EmailSendingTable.tsx:361
+#: src/components/settings/EmailSendingTable.tsx:996
+msgid "More for {0}"
+msgstr "Mehr für {0}"
+
+#: src/components/settings/EmailValidationTable.tsx:301
+msgid "No endpoint"
+msgstr "Kein Endpunkt"
+
+#: src/components/settings/EmailSendingTable.tsx:700
+#: src/components/settings/EmailSendingTable.tsx:904
+msgid "No senders"
+msgstr "Keine Absender"
+
+#: src/components/settings/EmailSendingTable.tsx:409
+msgid "No sending integration yet. Add one to send emails."
+msgstr "Noch keine Versand-Integration. Füge eine hinzu, um E-Mails zu senden."
+
+#: src/components/settings/EmailValidationTable.tsx:247
+msgid "No validation integration yet"
+msgstr "Noch keine Validierungs-Integration"
+
+#: src/components/settings/EmailSendingTable.tsx:741
+msgid "Not reported by SMTP"
+msgstr "Vom SMTP nicht gemeldet"
+
+#: src/components/settings/EmailValidationTable.tsx:308
+msgid "Not tested yet"
+msgstr "Noch nicht getestet"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:652
+msgid "Nothing is sent through {0} until it is switched on again. Broadcast and automation emails wait in the queue. Transactional emails, sign-up confirmations and test emails through it are refused with an error."
+msgstr "Über {0} wird nichts gesendet, bis es wieder eingeschaltet ist. Rundsende- und Automatisierungs-E-Mails warten in der Warteschlange. Transaktionale E-Mails, Anmeldebestätigungen und Test-E-Mails über diesen Weg werden mit einem Fehler abgelehnt."
+
+#: src/components/settings/EmailValidationTable.tsx:324
+msgid "OK · {duration}"
+msgstr "OK · {duration}"
+
+#. placeholder {0}: otherIntegrations.length
+#: src/components/settings/Integrations.tsx:2583
+msgid "Other ({0})"
+msgstr "Andere ({0})"
+
+#: src/components/settings/EmailValidationTable.tsx:154
+#: src/components/settings/EmailValidationTable.tsx:412
+msgid "Pace / min"
+msgstr "Takt / Min."
+
+#: src/components/settings/EmailSendingTable.tsx:885
+msgid "per destination"
+msgstr "pro Ziel"
+
+#: src/components/settings/EmailSendingTable.tsx:318
+#: src/components/settings/EmailSendingTable.tsx:980
+msgid "Rate / min"
+msgstr "Rate / Min."
+
+#: src/components/settings/EmailSendingTable.tsx:860
+msgid "rate limit"
+msgstr "Ratenlimit"
+
+#: src/components/settings/EmailSendingTable.tsx:192
+msgid "Re-register webhooks"
+msgstr "Webhooks neu registrieren"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:309
+msgid "Reading the webhook status..."
+msgstr "Webhook-Status wird gelesen..."
+
+#: src/components/settings/EmailSendingTable.tsx:192
+msgid "Register webhooks"
+msgstr "Webhooks registrieren"
+
+#: src/components/settings/EmailSendingTable.tsx:754
+msgid "Reports bounces"
+msgstr "Meldet Bounces"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:82
+#: src/components/settings/EmailSendingTable.tsx:266
+#: src/components/settings/EmailSendingTable.tsx:974
+msgid "Sender state"
+msgstr "Absender-Status"
+
+#: src/components/settings/EmailSendingTable.tsx:298
+#: src/components/settings/EmailSendingTable.tsx:978
+msgid "Sent / cap"
+msgstr "Gesendet / Limit"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:630
+#: src/components/settings/EmailValidationTable.tsx:140
+#: src/components/settings/EmailValidationTable.tsx:146
+#: src/components/settings/EmailValidationTable.tsx:404
+msgid "Switch {0}"
+msgstr "{0} umschalten"
+
+#: src/components/settings/EmailSendingTable.tsx:645
+#: src/components/settings/EmailValidationTable.tsx:112
+msgid "Switch off"
+msgstr "Ausschalten"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:638
+#: src/components/settings/EmailValidationTable.tsx:108
+msgid "Switch off {0}?"
+msgstr "{0} ausschalten?"
+
+#: src/components/settings/EmailSendingTable.tsx:645
+#: src/components/settings/EmailValidationTable.tsx:112
+msgid "Switch on"
+msgstr "Einschalten"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailSendingTable.tsx:638
+#: src/components/settings/EmailValidationTable.tsx:108
+msgid "Switch on {0}?"
+msgstr "{0} einschalten?"
+
+#: src/components/settings/EmailSendingTable.tsx:693
+msgid "switched off"
+msgstr "ausgeschaltet"
+
+#: src/components/settings/EmailSendingTable.tsx:801
+msgid "switched off, not sending"
+msgstr "ausgeschaltet, sendet nicht"
+
+#. placeholder {0}: integration.name
+#: src/components/settings/EmailValidationTable.tsx:209
+msgid "Test connection for {0}"
+msgstr "Verbindung für {0} testen"
+
+#: src/components/settings/EmailValidationTable.tsx:313
+msgid "Testing..."
+msgstr "Wird getestet..."
+
+#: src/components/settings/EmailSendingTable.tsx:619
+msgid "The switch is saved, but the page could not be refreshed. Reload it."
+msgstr "Die Umschaltung ist gespeichert, aber die Seite konnte nicht aktualisiert werden. Lade sie neu."
+
+#: src/components/settings/EmailSendingTable.tsx:860
+msgid "throttle"
+msgstr "Drosselung"
+
+#: src/components/settings/EmailValidationTable.tsx:346
+msgid "Unreachable · {duration}"
+msgstr "Nicht erreichbar · {duration}"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:124
+#: src/components/settings/EmailSendingTable.tsx:164
+msgid "Use for marketing"
+msgstr "Für Marketing verwenden"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:140
+#: src/components/settings/EmailSendingTable.tsx:178
+msgid "Use for transactional"
+msgstr "Für Transaktionales verwenden"
+
+#: src/components/settings/EmailValidationTable.tsx:249
+msgid "Validation checks an address before it is mailed. Add Reacher to ask the mail server whether a mailbox exists."
+msgstr "Die Validierung prüft eine Adresse, bevor eine Mail verschickt wird. Füge Reacher hinzu, damit der Mailserver fragt, ob ein Postfach existiert."
+
+#: src/components/settings/EmailValidationTable.tsx:110
+msgid "Verified uploads check addresses again before a contact is inserted."
+msgstr "Geprüfte Importe prüfen Adressen erneut, bevor ein Kontakt eingefügt wird."
+
+#: src/components/settings/EmailValidationTable.tsx:111
+msgid "Verified uploads wait and nothing is inserted unchecked."
+msgstr "Geprüfte Importe warten, und nichts wird ungeprüft eingefügt."
+
+#: src/components/settings/EmailSendingTable.tsx:651
+msgid "Waiting emails start going out at once, except those of players who excluded themselves or whose account is disabled: they are cancelled. Daily caps and the other rules still apply."
+msgstr "Wartende E-Mails gehen sofort raus, außer die von Personen, die sich selbst gesperrt haben oder deren Konto deaktiviert ist: Diese werden abgebrochen. Tageslimits und die übrigen Regeln gelten weiterhin."
+
+#: src/components/settings/EmailSendingTable.tsx:749
+msgid "Webhooks not registered"
+msgstr "Webhooks nicht registriert"
+
+#: src/components/settings/EmailSendingTable.tsx:847
+msgid "When released: {back}/day"
+msgstr "Bei Freigabe: {back}/Tag"
+
+#: src/components/settings/EmailSendingTable.tsx:855
+msgid "When switched on: {back}/day"
+msgstr "Bei Einschalten: {back}/Tag"
+
+#: src/components/settings/EmailSendingTable.tsx:418
+msgid "held senders could not be read"
+msgstr "gehaltene Absender konnten nicht gelesen werden"
+
+#: src/components/settings/EmailSendingTable.tsx:774
+msgid "Not every bounce and complaint is reported"
+msgstr "Nicht alle Bounces und Beschwerden werden gemeldet"
+
+#: src/components/settings/EmailValidationTable.tsx:151
+#: src/components/settings/EmailValidationTable.tsx:423
+msgid "Not set up"
+msgstr "Nicht eingerichtet"
+
+#: src/components/settings/Integrations.tsx:318
+msgid "Only an owner sees this"
+msgstr "Nur für Eigentümer sichtbar"
+
+#: src/components/settings/EmailSendingTable.tsx:861
+msgid "shared with {others}"
+msgstr "geteilt mit {others}"
+
+#: src/components/settings/EmailSendingTable.tsx:155
+msgid "The provider does not report every bounce and complaint yet. Open the integration to see which."
+msgstr "Der Anbieter meldet noch nicht alle Bounces und Beschwerden. Öffnen Sie die Integration, um zu sehen, welche fehlen."
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:73
+msgid "This integration is switched off"
+msgstr "Diese Integration ist ausgeschaltet"
+
+#: src/components/settings/EmailValidationTable.tsx:96
+msgid "This integration was deleted. Reload the page."
+msgstr "Diese Integration wurde gelöscht. Laden Sie die Seite neu."
+
+#: src/components/settings/EmailSendingTable.tsx:650
+msgid "This is the integration your marketing emails use. Broadcasts and automations without a sender of their own will wait."
+msgstr "Ihre Marketing-E-Mails nutzen diese Integration. Kampagnen und Automatisierungen ohne eigenen Absender warten dann."
+
+#: src/components/settings/EmailSendingTable.tsx:645
+msgid "This is the integration your transactional emails use. Password resets and sign-up confirmations will fail until it is on again or another one is chosen."
+msgstr "Ihre Transaktions-E-Mails nutzen diese Integration. Passwort-Zurücksetzungen und Anmeldebestätigungen schlagen fehl, bis sie wieder eingeschaltet oder eine andere gewählt ist."
+
+#: src/components/settings/EmailSendingTable.tsx:178
+msgid "Use for marketing (switch it on first)"
+msgstr "Für Marketing verwenden (zuerst einschalten)"
+
+#: src/components/settings/EmailSendingTable.tsx:193
+msgid "Use for transactional (switch it on first)"
+msgstr "Für Transaktions-E-Mails verwenden (zuerst einschalten)"
+
+#: src/components/settings/EmailSendingTable.tsx:773
+msgid "Webhooks incomplete"
+msgstr "Webhooks unvollständig"
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:359
+msgid "Not reported by the provider. Register again to ask for it."
+msgstr "Wird vom Anbieter nicht gemeldet. Registrieren Sie erneut, um es anzufordern."
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
