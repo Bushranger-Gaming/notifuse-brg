@@ -96,6 +96,20 @@ func (mr *MockEmailValidationRepositoryMockRecorder) CreateJob(arg0, arg1, arg2,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateJob", reflect.TypeOf((*MockEmailValidationRepository)(nil).CreateJob), arg0, arg1, arg2, arg3)
 }
 
+// TightenJobRows mocks base method.
+func (m *MockEmailValidationRepository) TightenJobRows(arg0 context.Context, arg1, arg2 string, arg3 map[string]map[string]string, arg4 domain.ContactProtection) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TightenJobRows", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// TightenJobRows indicates an expected call of TightenJobRows.
+func (mr *MockEmailValidationRepositoryMockRecorder) TightenJobRows(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TightenJobRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).TightenJobRows), arg0, arg1, arg2, arg3, arg4)
+}
+
 // ExistingUploadAddresses mocks base method.
 func (m *MockEmailValidationRepository) ExistingUploadAddresses(arg0 context.Context, arg1 string, arg2 []string) (map[string]struct{}, error) {
 	m.ctrl.T.Helper()

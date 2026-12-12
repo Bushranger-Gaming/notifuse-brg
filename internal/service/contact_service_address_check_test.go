@@ -63,7 +63,9 @@ func newAddressCheckFixture(t *testing.T) *addressCheckFixture {
 
 func (f *addressCheckFixture) allowWrites(ctx context.Context) {
 	f.auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), checkWorkspace).
-		Return(ctx, &domain.User{}, &domain.UserWorkspace{
+		// The sync's key: an import by a person also reads the protecting fields, which have their
+		// own tests (contact_service_protection_test.go).
+		Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, &domain.UserWorkspace{
 			UserID:      "user123",
 			WorkspaceID: checkWorkspace,
 			Role:        "member",
@@ -527,7 +529,7 @@ func TestContactService_WithoutAnAddressCheckTheImportIsAsItWas(t *testing.T) {
 	defer ctrl.Finish()
 	service, repo, _, auth, _, _, _, _, _, _, _, _, _ := createContactServiceWithMocks(ctrl)
 	auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), checkWorkspace).
-		Return(ctx, &domain.User{}, &domain.UserWorkspace{Permissions: domain.UserPermissions{domain.PermissionResourceContacts: {Write: true}}}, nil)
+		Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, &domain.UserWorkspace{Permissions: domain.UserPermissions{domain.PermissionResourceContacts: {Write: true}}}, nil)
 	repo.EXPECT().BulkUpsertContacts(gomock.Any(), checkWorkspace, gomock.Any()).
 		Return([]domain.BulkUpsertResult{{Email: "sam@gmial.com", IsNew: true}}, nil)
 

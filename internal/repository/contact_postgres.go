@@ -946,17 +946,22 @@ func (r *contactRepository) CreateContactIfAbsent(ctx context.Context, workspace
 }
 
 func (r *contactRepository) BulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*domain.Contact) ([]domain.BulkUpsertResult, error) {
-	return r.bulkUpsertContacts(ctx, workspaceID, contacts, nil)
+	return r.bulkUpsertContacts(ctx, workspaceID, contacts, nil, nil)
 }
 
 // BulkUpsertContactsChecked writes the contacts and their address check results in one transaction.
 func (r *contactRepository) BulkUpsertContactsChecked(ctx context.Context, workspaceID string, contacts []*domain.Contact, checks []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
-	return r.bulkUpsertContacts(ctx, workspaceID, contacts, checks)
+	return r.bulkUpsertContacts(ctx, workspaceID, contacts, checks, nil)
+}
+
+// BulkUpsertContactsProtected is BulkUpsertContactsChecked that never loosens a protecting field.
+func (r *contactRepository) BulkUpsertContactsProtected(ctx context.Context, workspaceID string, contacts []*domain.Contact, checks []domain.EmailCheckWrite, protection domain.ContactProtection) ([]domain.BulkUpsertResult, error) {
+	return r.bulkUpsertContacts(ctx, workspaceID, contacts, checks, protection)
 }
 
 // bulkUpsertContacts is the bulk upsert; checks, when given, are stored on the contacts before
 // the transaction commits.
-func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*domain.Contact, checks []domain.EmailCheckWrite) ([]domain.BulkUpsertResult, error) {
+func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*domain.Contact, checks []domain.EmailCheckWrite, protection domain.ContactProtection) ([]domain.BulkUpsertResult, error) {
 	if len(contacts) == 0 {
 		return []domain.BulkUpsertResult{}, nil
 	}
@@ -974,7 +979,7 @@ func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID 
 	}
 	defer func() { _ = tx.Rollback() }() // Rollback if there's a panic or error
 
-	results, err := bulkUpsertContactsTx(ctx, tx, contacts, checks, false)
+	results, err := bulkUpsertContactsTx(ctx, tx, contacts, checks, false, protection)
 	if err != nil {
 		return nil, err
 	}
@@ -990,8 +995,9 @@ func (r *contactRepository) bulkUpsertContacts(ctx context.Context, workspaceID 
 // bulkUpsertContactsTx writes the contacts (and their check results) inside the caller's
 // transaction. With skipExisting an address that is already a contact is left exactly as it is
 // (ON CONFLICT DO NOTHING): only the contacts that were created come back, and only they get a
-// check result.
-func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Contact, checks []domain.EmailCheckWrite, skipExisting bool) ([]domain.BulkUpsertResult, error) {
+// check result. With a protection, its fields are never made looser on an existing contact (see
+// protectedMergeSQL); none is the merge as the sync and the API write it.
+func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Contact, checks []domain.EmailCheckWrite, skipExisting bool, protection domain.ContactProtection) ([]domain.BulkUpsertResult, error) {
 	if len(contacts) == 0 {
 		return []domain.BulkUpsertResult{}, nil
 	}
@@ -1004,6 +1010,7 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 	args := make([]interface{}, 0, len(contacts)*contactInsertFieldCount+1) // db_created_at and db_updated_at are managed by DB
 	argIndex := 1
 
+	byEmail := make(map[string]*domain.Contact, len(contacts))
 	// Emails of the rows that came with their own created_at.
 	suppliedCreatedAt := make([]string, 0, len(contacts))
 
@@ -1013,6 +1020,7 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 
 	// Add value placeholders for each contact
 	for i, contact := range contacts {
+		byEmail[contact.Email] = contact
 		if i > 0 {
 			queryBuilder.WriteString(", ")
 		}
@@ -1061,7 +1069,15 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 	ON CONFLICT (email) DO NOTHING
 	RETURNING email, TRUE AS is_new`)
 	} else {
-		writeBulkUpsertMerge(&queryBuilder, suppliedCreatedAtParam)
+		merges := make(map[string]string, len(protection))
+		for i, field := range protection {
+			merges[field.Field] = protectedMergeSQL(field.Field, "$"+strconv.Itoa(argIndex+1+i))
+			args = append(args, pq.Array(field.Spellings))
+		}
+		writeBulkUpsertMerge(&queryBuilder, suppliedCreatedAtParam, merges)
+		for _, field := range protection {
+			queryBuilder.WriteString(", COALESCE(contacts." + field.Field + "::text, '')")
+		}
 	}
 
 	query := queryBuilder.String()
@@ -1077,8 +1093,23 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 	results := make([]domain.BulkUpsertResult, 0, len(contacts))
 	for rows.Next() {
 		var result domain.BulkUpsertResult
-		if err := rows.Scan(&result.Email, &result.IsNew); err != nil {
+		into := []interface{}{&result.Email, &result.IsNew}
+		var now []string
+		if !skipExisting {
+			now = make([]string, len(protection))
+			for i := range now {
+				into = append(into, &now[i])
+			}
+		}
+		if err := rows.Scan(into...); err != nil {
 			return nil, fmt.Errorf("failed to scan result: %w", err)
+		}
+		// What the contact holds now is strict, and what its row said was not: it was kept.
+		for i, value := range now {
+			field := protection[i]
+			if said := field.Value(byEmail[result.Email]); said != "" && !field.IsStrict(said) && field.IsStrict(value) {
+				result.KeptStricter = true
+			}
 		}
 		results = append(results, result)
 	}
@@ -1113,9 +1144,25 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 	return results, nil
 }
 
+// protectedMergeSQL is the merge of a protecting field: a value fills an empty one, a strict value
+// replaces a looser one, and nothing else changes it. It reads the stored row under the lock the
+// conflict takes, so a value the casino set while the import ran counts. spellings is the parameter
+// with every way to write a strict value, lower-cased.
+func protectedMergeSQL(column, spellings string) string {
+	strict := func(side string) string {
+		return "lower(btrim(" + side + "." + column + "::text)) = ANY(" + spellings + "::text[])"
+	}
+	return "CASE WHEN EXCLUDED." + column + " IS NULL THEN contacts." + column +
+		" WHEN btrim(COALESCE(contacts." + column + "::text, '')) = '' THEN EXCLUDED." + column +
+		" WHEN " + strict("contacts") + " THEN contacts." + column +
+		" WHEN " + strict("EXCLUDED") + " THEN EXCLUDED." + column +
+		" ELSE contacts." + column + " END"
+}
+
 // writeBulkUpsertMerge writes the ON CONFLICT clause with merge semantics: on a conflict only the
-// fields the import provided replace the stored ones.
-func writeBulkUpsertMerge(queryBuilder *strings.Builder, suppliedCreatedAtParam string) {
+// fields the import provided replace the stored ones. merges holds the fields with a merge of their
+// own, by column.
+func writeBulkUpsertMerge(queryBuilder *strings.Builder, suppliedCreatedAtParam string, merges map[string]string) {
 	queryBuilder.WriteString(`
 	ON CONFLICT (email) DO UPDATE SET
 		external_id = CASE WHEN EXCLUDED.external_id IS NOT NULL THEN EXCLUDED.external_id ELSE contacts.external_id END,
@@ -1136,6 +1183,10 @@ func writeBulkUpsertMerge(queryBuilder *strings.Builder, suppliedCreatedAtParam 
 	// The custom field families are generated from the shared column list,
 	// so a new slot reaches the bulk upsert with everything else.
 	for _, column := range domain.CustomFieldColumnNames() {
+		if merge, ok := merges[column]; ok {
+			queryBuilder.WriteString("\t\t" + column + " = " + merge + ",\n")
+			continue
+		}
 		fmt.Fprintf(queryBuilder, "\t\t%s = CASE WHEN EXCLUDED.%[1]s IS NOT NULL THEN EXCLUDED.%[1]s ELSE contacts.%[1]s END,\n", column)
 	}
 

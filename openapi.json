@@ -11047,6 +11047,10 @@
             "nullable": true,
             "description": "Global error message if the entire operation failed",
             "example": null
+          },
+          "kept_stricter": {
+            "type": "integer",
+            "description": "How many existing contacts kept a stricter protection than their row carried. An import a signed-in person makes may fill\nthe fields that protect somebody (self-excluded, account disabled, marketing allowed) or make them stricter, never looser.\nAn API key is not bound by this: it writes the values it sends. Left out when nobody kept one.\n"
           }
         }
       },
@@ -16695,6 +16699,10 @@
                 }
               }
             }
+          },
+          "kept_stricter": {
+            "type": "integer",
+            "description": "People already in the CRM who kept a stricter protection (self-excluded, account disabled, no marketing) than the file carried. They are counted as inserted."
           }
         }
       },

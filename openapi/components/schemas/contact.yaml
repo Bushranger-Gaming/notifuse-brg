@@ -1352,6 +1352,12 @@ BatchImportContactsResponse:
       description: One result for each row that was written or failed. A row the address check rejected is not here, it is in `rejected`.
       items:
         $ref: '#/UpsertContactOperation'
+    kept_stricter:
+      type: integer
+      description: |
+        How many existing contacts kept a stricter protection than their row carried. An import a signed-in person makes may fill
+        the fields that protect somebody (self-excluded, account disabled, marketing allowed) or make them stricter, never looser.
+        An API key is not bound by this: it writes the values it sends. Left out when nobody kept one.
     rejected:
       type: array
       description: |
