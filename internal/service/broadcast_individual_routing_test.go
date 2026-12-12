@@ -154,3 +154,40 @@ func TestBroadcastService_SendToIndividual_RoutesToTheIntegrationThatOwnsTheSend
 		assert.ErrorIs(t, err, domain.ErrSenderNotFound)
 	})
 }
+
+// A test send through a switched-off integration is refused at once, with the reason the switch
+// carries, and nothing is sent through another one.
+func TestBroadcastService_SendToIndividual_RefusedWhileTheIntegrationIsOff(t *testing.T) {
+	d := setupBroadcastSvc(t)
+	defer d.ctrl.Finish()
+
+	ctx := context.Background()
+	req := &domain.SendToIndividualRequest{WorkspaceID: "w1", BroadcastID: "b1", RecipientEmail: "to@example.com"}
+	authOK(d.authService, ctx, req.WorkspaceID)
+	off := false
+	marketing := domain.EmailSender{ID: "sender-mkt", Email: "mkt@example.com", Name: "Marketing", IsDefault: true}
+	second := domain.EmailSender{ID: "sender-second", Email: "second@example.com", Name: "Second", IsDefault: true}
+	d.workspaceRepo.EXPECT().GetByID(ctx, req.WorkspaceID).Return(&domain.Workspace{
+		ID:       "w1",
+		Settings: domain.WorkspaceSettings{MarketingEmailProviderID: "mkt", SecretKey: "sk_test"},
+		Integrations: domain.Integrations{
+			{ID: "mkt", Type: domain.IntegrationTypeEmail, EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, Senders: []domain.EmailSender{marketing}}},
+			{ID: "second", Type: domain.IntegrationTypeEmail, Enabled: &off, DisabledReason: "login refused", EmailProvider: domain.EmailProvider{Kind: domain.EmailProviderKindSMTP, Senders: []domain.EmailSender{second}}},
+		},
+	}, nil)
+	b := testBroadcast(req.WorkspaceID, req.BroadcastID)
+	b.TestSettings.Variations = []domain.BroadcastVariation{{VariationName: "A", TemplateID: "tplA", SenderID: second.ID}}
+	d.repo.EXPECT().GetBroadcast(ctx, req.WorkspaceID, req.BroadcastID).Return(b, nil)
+	d.contactRepo.EXPECT().GetContactByEmail(ctx, req.WorkspaceID, req.RecipientEmail).Return(nil, errors.New("not found")).AnyTimes()
+	d.templateSvc.EXPECT().GetTemplateByID(ctx, req.WorkspaceID, "tplA", int64(0)).Return(&domain.Template{
+		ID: "tplA", Name: "Template A", Channel: "email",
+		Email:    &domain.EmailTemplate{SenderID: marketing.ID, Subject: "Hello", CompiledPreview: "<p>preview</p>", VisualEditorTree: createMJMLRootBlock()},
+		Category: string(domain.TemplateCategoryMarketing), CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}, nil)
+	// No SendEmail expectation: gomock fails the test if anything is sent.
+
+	err := d.svc.SendToIndividual(ctx, req)
+	var refusal domain.ValidationError
+	require.ErrorAs(t, err, &refusal)
+	assert.Contains(t, refusal.Message, "switched off: login refused")
+}
