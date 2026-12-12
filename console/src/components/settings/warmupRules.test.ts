@@ -242,6 +242,16 @@ describe('the sending day', () => {
     expect(['2026-12-12', '2026-12-13', '2026-12-14'].map(label)).toEqual(['12 Dec', '13 Dec', '15 Dec'])
   })
 
+  it('names the old time until a change of it is in force', () => {
+    const day = sendingDayOf({
+      sending_day_reset_utc: '06:00',
+      sending_day_reset_change: { previous_utc: '22:00', effective_from: '2026-12-13T22:00:00Z' }
+    })
+    const at = (now: string) => sendingDayStart('Australia/Brisbane', day, new Date(now))
+    expect(at('2026-12-13T21:59:59Z')).toEqual({ time: '08:00', city: 'Brisbane', utc: '22:00' })
+    expect(at('2026-12-13T22:00:00Z')).toEqual({ time: '16:00', city: 'Brisbane', utc: '06:00' })
+  })
+
   it('follows the clock of the zone, daylight saving included', () => {
     expect(sendingDayStart('America/New_York', UTC_DAY, new Date('2026-12-12T03:00:00Z')).time).toBe('19:00')
     expect(sendingDayStart('America/New_York', UTC_DAY, new Date('2026-07-12T03:00:00Z')).time).toBe('20:00')

@@ -222,7 +222,8 @@ export function dayStartOf(date: string, day: SendingDay): Date {
 
 /**
  * When the sending day begins on the workspace's clock, with the name of the zone's city and the
- * same moment in UTC: "08:00", "Brisbane", "22:00". `now` only decides which date's offset applies.
+ * same moment in UTC: "08:00", "Brisbane", "22:00". `now` decides which date's offset applies, and
+ * whether a change of the reset is in force yet: until then the days still begin at the old one.
  */
 export function sendingDayStart(
   timezone: string,
@@ -230,7 +231,9 @@ export function sendingDayStart(
   now: Date = new Date()
 ): { time: string; city: string; utc: string } {
   const zone = resolveWorkspaceTimezone(timezone)
-  const turns = new Date(Date.parse(`${utcDate(now.getTime())}T00:00:00Z`) + day.offset)
+  const { offset, change } = day
+  const inForce = change && now.getTime() < change.from ? change.previous : offset
+  const turns = new Date(Date.parse(`${utcDate(now.getTime())}T00:00:00Z`) + inForce)
   return {
     time: inTimezone(turns, zone).format('HH:mm'),
     city: cityOf(zone),
