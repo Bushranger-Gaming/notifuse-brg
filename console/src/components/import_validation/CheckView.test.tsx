@@ -117,7 +117,7 @@ describe('CheckView: a finished check', () => {
     renderView(jobPoll())
 
     await screen.findByTestId('check-counts')
-    expect(screen.getByRole('heading', { name: '40 addresses checked' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '40 of 40 done' })).toBeInTheDocument()
     expect(screen.getByTestId('figure-total')).toHaveTextContent('40')
     expect(screen.getByTestId('figure-passed')).toHaveTextContent('26')
     expect(screen.getByTestId('figure-passed')).toHaveTextContent('22 safe · 4 risky')
@@ -159,10 +159,11 @@ describe('CheckView: a finished check', () => {
     expect(screen.getByTestId('figure-suppressed')).toHaveTextContent('2')
   })
 
-  it('says how many were checked, not how many there are, when some were left alone', async () => {
+  it('counts what is done against the total, the people left alone included, and never calls not-checked people checked', async () => {
     renderView(jobPoll({ counts: counts({ total: 11, checked: 9, passed_safe: 4, not_checked: 2, rejected: 3, suppressed: 2, inserted: 6 }) }, checkJob({ rejects: { syntax: 3 } })))
 
-    expect(await screen.findByRole('heading', { name: '9 of 11 checked' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '11 of 11 done' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '11 of 11 done' }).textContent).not.toMatch(/checked/)
     expect(screen.getByTestId('figure-suppressed')).toHaveTextContent('2')
     expect(screen.getByTestId('figure-suppressed')).toHaveTextContent('Not to be mailed')
     // The check is finished: the bar is full, the people left alone are part of it.
@@ -379,10 +380,27 @@ describe('CheckView: the results', () => {
 })
 
 describe('CheckView: a check that runs', () => {
+  it('counts the people left alone as done, so the heading, the percent and the bar say the same number', async () => {
+    // 100 people: 20 suppressed, 30 decided by a check, 50 still to check. The server's checked (30) leaves the suppressed out.
+    renderView(
+      jobPoll({}, runningCheck({ counts: counts({ total: 100, checked: 30, staged: 50, suppressed: 20, passed_safe: 20, rejected: 10 }) }))
+    )
+
+    expect(await screen.findByRole('heading', { name: '50 of 100 done' })).toBeInTheDocument()
+    expect(screen.getByText('50%')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Progress of cold-list.csv' })).toHaveAttribute('aria-valuenow', '50')
+  })
+
+  it('does not count the people a cancel left as done', async () => {
+    renderView(jobPoll({ state: 'cancelled' }, checkJob({ counts: counts({ total: 100, checked: 60, passed_safe: 55, rejected: 5, cancelled: 40 }) })))
+
+    expect(await screen.findByRole('heading', { name: '60 of 100 done' })).toBeInTheDocument()
+  })
+
   it('shows how far it is, and what is still to check', async () => {
     renderView(jobPoll({}, runningCheck()))
 
-    expect(await screen.findByRole('heading', { name: '1,846 of 5,000 checked' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '1,846 of 5,000 done' })).toBeInTheDocument()
     expect(screen.getByTestId('check-state')).toHaveTextContent('Running')
     expect(screen.getByText('37%')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Progress of cold-list.csv' })).toHaveAttribute('aria-valuenow', '37')
@@ -506,63 +524,66 @@ describe('CheckView: a check that runs', () => {
         <CheckView workspaceId="ws1" jobId="check-1" />
       </QueryClientProvider>
     )
-    await screen.findByRole('heading', { name: '1,846 of 5,000 checked' })
+    await screen.findByRole('heading', { name: '1,846 of 5,000 done' })
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_MS)
     })
 
     expect(await screen.findByTestId('check-refresh-failed')).toHaveTextContent('The numbers could not be refreshed')
-    expect(screen.getByRole('heading', { name: '1,846 of 5,000 checked' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '1,846 of 5,000 done' })).toBeInTheDocument()
   })
 })
 
 describe('CheckView: a check that waits', () => {
   it.each([
-    ['validator_off', 'Waiting: validator off', 'The validator is switched off', 'Nothing is checked while the validator is switched off, not even by the free rules. The check waits, and starts by itself when the validator is switched on.'],
-    ['validator_unreachable', 'Waiting: validator not answering', 'The validator is not answering', 'tries again by itself when the validator answers'],
-    ['queued', 'Queued behind earlier work', 'Queued behind earlier work', 'Earlier checks and imports are checked first.'],
-    ['daily_cap', 'Waiting for the daily cap', 'The daily limit is reached', 'Checking continues when the day turns over. Nothing is lost.']
-  ])('says why when the reason is %s', async (reason, chip, title, body) => {
+    ['validator_off', 'Waiting: validator off', 'notice-validator-off', 'Waiting: the validator is switched off', 'Nothing is checked until it is switched on again. The check goes on by itself when it is.'],
+    ['validator_unreachable', 'Waiting: validator not answering', 'notice-validator-unreachable', 'Waiting: the validator is not answering', 'The check goes on by itself as soon as the validator answers. The results so far stay.'],
+    ['daily_cap', 'Waiting for the daily cap', 'notice-daily-cap', 'Daily cap reached', 'Checking continues when the day turns over. Nothing is lost.']
+  ])("says why when the reason is %s, in the import page's own notice, which words a check", async (reason, chip, testId, title, body) => {
     renderView(jobPoll({}, runningCheck({ waiting_reason: reason, eta: undefined })))
 
-    const notice = await screen.findByTestId('check-waiting')
+    const notice = await screen.findByTestId(testId)
     expect(screen.getByTestId('check-state')).toHaveTextContent(chip)
     expect(notice).toHaveTextContent(title)
     expect(notice).toHaveTextContent(body)
+    expect(notice).not.toHaveTextContent('import')
+    expect(screen.queryByTestId('check-waiting')).not.toBeInTheDocument()
+  })
+
+  it('says how many addresses of earlier work come first when it is queued, in the check\'s own words', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'queued', eta: { rows_ahead: 120, seconds_per_probe: 15 } })))
+
+    const notice = await screen.findByTestId('check-waiting')
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Queued behind earlier work')
+    expect(notice).toHaveTextContent('Queued behind earlier work')
+    expect(notice).toHaveTextContent('120 addresses of earlier checks and imports are checked first.')
   })
 
   it('links the integration settings when the validator is the reason', async () => {
     renderView(jobPoll({}, runningCheck({ waiting_reason: 'validator_unreachable', eta: undefined })))
 
-    const notice = await screen.findByTestId('check-waiting')
+    const notice = await screen.findByTestId('notice-validator-unreachable')
     expect(within(notice).getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
   })
 
   it('does not claim the free rules decide anything while the validator is off: nothing moves', async () => {
     renderView(jobPoll({}, runningCheck({ waiting_reason: 'validator_off', eta: undefined })))
 
-    const notice = await screen.findByTestId('check-waiting')
-    expect(notice).not.toHaveTextContent('The free rules decide what they can')
+    const notice = await screen.findByTestId('notice-validator-off')
+    expect(notice).not.toHaveTextContent('free rules')
   })
 
   it('does not say a blocked check tries again by itself: only a passing test clears it, and the notice has the Test button', async () => {
     renderView(
-      jobPoll({}, runningCheck({ waiting_reason: 'validator_unreachable', eta: undefined }), { blocked: 'the checker answered by a method that was not chosen' })
+      jobPoll({}, runningCheck({ waiting_reason: 'validator_unreachable', eta: undefined }), { blocked: 'the validator answered by a method that was not chosen' })
     )
 
     const notice = await screen.findByTestId('notice-validator-unreachable')
     expect(within(notice).getByTestId('test-connection')).toBeInTheDocument()
     expect(notice).toHaveTextContent('The validator answered by a method other than the one chosen in its settings')
-    expect(notice).not.toHaveTextContent('tries again by itself')
-    expect(screen.queryByTestId('check-waiting')).not.toBeInTheDocument()
-  })
-
-  it('still says it tries again by itself when the validator just does not answer', async () => {
-    renderView(jobPoll({}, runningCheck({ waiting_reason: 'validator_unreachable', eta: undefined }), { last_error: 'the probe could not be reached' }))
-
-    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('tries again by itself when the validator answers')
-    expect(screen.queryByTestId('notice-validator-unreachable')).not.toBeInTheDocument()
+    expect(notice).toHaveTextContent('Nothing is asked until a test of the connection passes. The results so far stay.')
+    expect(notice).not.toHaveTextContent('goes on by itself')
   })
 
   it("names the server's time when the daily cap starts again, in the workspace's zone", async () => {
@@ -570,13 +591,7 @@ describe('CheckView: a check that waits', () => {
       jobPoll({}, runningCheck({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, cap_resets_at: '2026-12-12T14:00:00Z' } }))
     )
 
-    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('Checking continues at Sun 13 Dec, 00:00 (Australia/Brisbane). Nothing is lost.')
-  })
-
-  it('says how many addresses of earlier work come first when it is queued', async () => {
-    renderView(jobPoll({}, runningCheck({ waiting_reason: 'queued', eta: { rows_ahead: 120, seconds_per_probe: 15 } })))
-
-    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('120 addresses of earlier checks and imports are checked first.')
+    expect(await screen.findByTestId('notice-daily-cap')).toHaveTextContent('Checking continues at Sun 13 Dec, 00:00 (Australia/Brisbane). Nothing is lost.')
   })
 
   it('shows the next check only where the server gave a time for it', async () => {
@@ -591,7 +606,7 @@ describe('CheckView: a check that waits', () => {
       jobPoll({}, runningCheck({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T14:00:00Z' } }))
     )
 
-    await screen.findByTestId('check-waiting')
+    await screen.findByTestId('notice-daily-cap')
     expect(screen.queryByTestId('check-next')).not.toBeInTheDocument()
   })
 
@@ -600,7 +615,7 @@ describe('CheckView: a check that waits', () => {
       jobPoll({}, runningCheck({ waiting_reason: 'validator_off', eta: { rows_ahead: 0, seconds_per_probe: 15, next_start_at: '2026-12-12T01:00:00Z' } }))
     )
 
-    await screen.findByTestId('check-waiting')
+    await screen.findByTestId('notice-validator-off')
     expect(screen.queryByTestId('check-next')).not.toBeInTheDocument()
   })
 
@@ -714,7 +729,7 @@ describe('CheckView: a cancelled check', () => {
 
     await screen.findByTestId('rows-table')
     expect(screen.getByTestId('check-state')).toHaveTextContent('Cancelled')
-    expect(screen.getByRole('heading', { name: '60 of 100 checked' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '60 of 100 done' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Download the report of judge-leads-dec.csv' })).toBeInTheDocument()
     expect(screen.queryByTestId('cancel-check')).not.toBeInTheDocument()
     const labels = Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)

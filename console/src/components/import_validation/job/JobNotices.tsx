@@ -68,7 +68,9 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
   if (status.kind === 'paused') {
     return (
       <Notice tone="warn" title={t`Paused`} data-testid="notice-paused">
-        {t`Nothing is checked until you resume. The people already added stay in the list.`}
+        {job.kind === 'check'
+          ? t`Nothing is checked until you resume. The results so far stay.`
+          : t`Nothing is checked until you resume. The people already added stay in the list.`}
       </Notice>
     )
   }
@@ -90,7 +92,9 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
           data-testid="notice-validator-off"
           actions={<SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>}
         >
-          {t`Nothing is checked until it is switched on again. The import goes on by itself when it is.`}
+          {job.kind === 'check'
+            ? t`Nothing is checked until it is switched on again. The check goes on by itself when it is.`
+            : t`Nothing is checked until it is switched on again. The import goes on by itself when it is.`}
         </Notice>
       )
     case 'validator_unreachable': {
@@ -118,8 +122,12 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
         >
           {plain}.{' '}
           {blocked
-            ? t`Nothing is asked until a test of the connection passes. The people already added stay in the list.`
-            : t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
+            ? job.kind === 'check'
+              ? t`Nothing is asked until a test of the connection passes. The results so far stay.`
+              : t`Nothing is asked until a test of the connection passes. The people already added stay in the list.`
+            : job.kind === 'check'
+              ? t`The check goes on by itself as soon as the validator answers. The results so far stay.`
+              : t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
           {when ? ` ${t`Last test at ${when}.`}` : ''}
           <ProblemDetails raw={raw} testId="validator-details" className="mt-1" />
         </Notice>
@@ -221,6 +229,7 @@ export function JobHolds({ workspaceId, job, validator, timezone }: JobNoticesPr
           waiting={microsoftWaiting(job)}
           kind={job.kind}
           onlyMicrosoft={onlyMicrosoftLeft(job)}
+          otherProvidersGo={jobStatus(job).kind === 'running'}
           timezone={timezone}
           onSettled={() => {
             focusLine.current = true

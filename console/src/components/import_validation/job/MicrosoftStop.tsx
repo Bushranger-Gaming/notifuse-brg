@@ -164,6 +164,12 @@ interface MicrosoftStopNoticeProps {
   kind?: 'upload' | 'check'
   /** Everything left is Microsoft's: nothing else is checked while they are stopped. */
   onlyMicrosoft: boolean
+  /**
+   * The other providers are being checked: the job runs. False when it waits for another reason (the validator is
+   * off or does not answer, the daily cap, a queue, a pause, a wait for retries): then nothing else goes on either, and
+   * the notice does not say it does.
+   */
+  otherProvidersGo?: boolean
   timezone: string
   /** The page was read again after the owner's answer: focus goes to the quiet line. */
   onSettled: () => void
@@ -181,6 +187,7 @@ export function MicrosoftStopNotice({
   waiting,
   kind = 'upload',
   onlyMicrosoft,
+  otherProvidersGo = true,
   timezone,
   onSettled
 }: MicrosoftStopNoticeProps) {
@@ -237,7 +244,9 @@ export function MicrosoftStopNotice({
             ? kind === 'check'
               ? t`Everything left to check is Microsoft's, so the check waits.`
               : t`Everything left to check is Microsoft's, so the import waits.`
-            : t`The other providers go on.`}
+            : otherProvidersGo
+              ? t`The other providers go on.`
+              : ''}
         </p>
         <p className="!m-0 mt-1">
           {t`Nobody is lost or rejected because of this.`}{' '}

@@ -11,7 +11,6 @@ import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { formatCount } from '../../lib/format'
 import { Notice } from './Notice'
 import { Card, CountsBar, Figure } from './CheckParts'
-import { SettingsLink } from './SettingsLink'
 import { SEGMENT } from './job/feedLook'
 import { CheckRowsTable } from './CheckRowsTable'
 import type { RowFilter } from './checkDisplay'
@@ -33,8 +32,15 @@ const CHIP: Record<JobStatusKind, string> = {
   cancelled: 'border-[#d9d9d9] bg-[#fafafa] text-[#595959]'
 }
 
-/** The waiting reasons whose notice is the import page's own. */
-const SHARED_REASONS: ReadonlySet<string> = new Set(['probe_ip_listed', 'control_inbox_failed', 'waiting_for_retry'])
+/** The waiting reasons whose notice is the import page's own: it words a check (and a blocked validator, with its Test button). */
+const SHARED_REASONS: ReadonlySet<string> = new Set([
+  'validator_off',
+  'validator_unreachable',
+  'daily_cap',
+  'probe_ip_listed',
+  'control_inbox_failed',
+  'waiting_for_retry'
+])
 
 interface CheckViewProps {
   workspaceId: string
@@ -57,17 +63,16 @@ function BackLink({ workspaceId }: { workspaceId: string }) {
   )
 }
 
-/** Why a running check is not moving, in words, with the server's time where it gave one. */
+/**
+ * Why a check is not moving, where the import page's notice does not say it for a check: a paused one (with the way to
+ * resume it) and one queued behind earlier work. Every other reason is the import page's own notice, which words a check.
+ */
 function CheckWaitingNotice({
   job,
-  workspaceId,
-  timezone,
   onResume,
   resuming
 }: {
   job: EmailValidationJob
-  workspaceId: string
-  timezone: string
   onResume: () => void
   resuming: boolean
 }) {
@@ -91,40 +96,6 @@ function CheckWaitingNotice({
   }
   if (status.kind !== 'waiting') return null
   switch (status.reason) {
-    case 'validator_off':
-      return (
-        <Notice
-          tone="warn"
-          title={t`The validator is switched off`}
-          data-testid="check-waiting"
-          actions={<SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>}
-        >
-          {t`Nothing is checked while the validator is switched off, not even by the free rules. The check waits, and starts by itself when the validator is switched on.`}
-        </Notice>
-      )
-    case 'validator_unreachable':
-      return (
-        <Notice
-          tone="warn"
-          title={t`The validator is not answering`}
-          data-testid="check-waiting"
-          actions={<SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>}
-        >
-          {t`A mailbox check waits and tries again by itself when the validator answers.`}
-        </Notice>
-      )
-    case 'daily_cap': {
-      const capResetsAt = jobEstimate(job).capResetsAt
-      // The names of the two variables are the import page's: the same message, translated once.
-      const at = capResetsAt ? formatDayAndClock(capResetsAt, timezone) : ''
-      return (
-        <Notice tone="info" title={t`The daily limit is reached`} data-testid="check-waiting">
-          {at
-            ? t`Checking continues at ${at} (${timezone}). Nothing is lost.`
-            : t`Checking continues when the day turns over. Nothing is lost.`}
-        </Notice>
-      )
-    }
     case 'queued': {
       const ahead = jobEstimate(job).rowsAhead
       return (
@@ -266,8 +237,8 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
   const meta = finished ? `${startedLine} · ${t`finished ${finished}`}` : startedLine
   const safeText = formatCount(figures.safe)
   const riskyText = formatCount(figures.risky)
-  const totalText = formatCount(figures.total)
-  const checkedText = formatCount(figures.checked)
+  const total = formatCount(figures.total)
+  const doneText = formatCount(figures.done)
   const hasRejects = rejectLines(job).length > 0
   // People the server left alone without checking (on the suppression list; for a check, already contacts never are).
   const leftAlone = figures.alreadyInCrm + figures.suppressed
@@ -388,16 +359,12 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
       ) : null}
 
       <div className="flex flex-col gap-3 empty:hidden" data-testid="check-notices">
-        {SHARED_REASONS.has(job.waiting_reason ?? '') || (job.waiting_reason === 'validator_unreachable' && Boolean(data?.validator?.blocked)) ? (
-          // The reasons the import page words too (the validator's server on a block list, its own test failing, every
-          // address waiting for its next try, and a worker that stopped on purpose, which only a passing test clears,
-          // so it comes with the Test button): one notice.
+        {SHARED_REASONS.has(job.waiting_reason ?? '') && jobStatus(job).kind === 'waiting' ? (
+          // The notices the import page words for a check too: one notice for both.
           <WaitingNotice workspaceId={workspaceId} job={job} validator={data?.validator} timezone={timezone} />
         ) : (
           <CheckWaitingNotice
             job={job}
-            workspaceId={workspaceId}
-            timezone={timezone}
             onResume={() => act('resume')}
             resuming={acting === 'resume'}
           />
@@ -409,9 +376,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
       <Card testId="check-counts">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 className="!m-0 text-lg font-medium leading-7 text-[#1e1e1e]">
-            {job.state === 'finished' && leftAlone === 0
-              ? t`${plural(figures.total, { one: '# address checked', other: '# addresses checked' })}`
-              : t`${checkedText} of ${totalText} checked`}
+            {t`${doneText} of ${total} done`}
           </h3>
           <span className="text-sm leading-[22px] text-[#5f6775]">{percent}%</span>
         </div>

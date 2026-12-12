@@ -5,14 +5,23 @@ import type {
   EmailValidationValidatorSummary
 } from '../../../services/api/emailValidationJob'
 import { POLL_MS } from '../hooks'
-import { jobStatus, jobTotals, nextCheckAt } from '../jobDisplay'
+import { doneCount, jobStatus, jobTotals, nextCheckAt } from '../jobDisplay'
 
 /** The figures the job page shows, read from the job's counters. A counter the server leaves out is 0. */
 export interface JobFigures {
   /** The rows staged in the job. */
   total: number
-  /** Decided by a check: passed or rejected. */
+  /**
+   * Decided by the rules or a mailbox check: passed (the addresses that skipped the probe included) or rejected. The
+   * server's own `checked` also holds the people added without a check; they have their own figure beside it.
+   */
   checked: number
+  /**
+   * The people that are done: total minus those still waiting for a check, waiting for the retry or never decided
+   * (a cancelled job). Checked, not checked, already in the CRM and suppressed people are all in it. Progress is counted in
+   * this against `total`: the heading, the percent and the bar read this one number.
+   */
+  done: number
   safe: number
   risky: number
   /** Passed by the probe: safe and risky. The addresses that skipped it are counted apart. */
@@ -46,7 +55,8 @@ export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>):
   const retrying = Math.max(0, counts.unknown_retrying ?? 0)
   return {
     total: totals.staged,
-    checked: counts.checked ?? 0,
+    checked: Math.max(0, (counts.checked ?? 0) - totals.notChecked),
+    done: doneCount(counts),
     safe: counts.passed_safe ?? 0,
     risky: counts.passed_risky ?? 0,
     passed: totals.passed,
