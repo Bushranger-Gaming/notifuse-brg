@@ -96,7 +96,7 @@ export function JobHeader({
   }
 
   return (
-    <div className="flex flex-col gap-2" data-testid="job-header">
+    <div className="relative flex flex-col gap-2" data-testid="job-header">
       <Link
         to="/console/workspace/$workspaceId/contacts/import"
         params={{ workspaceId }}
@@ -106,78 +106,77 @@ export function JobHeader({
         <ArrowLeft aria-hidden size={14} strokeWidth={2} />
         {t`Imports`}
       </Link>
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h1
-              ref={title}
-              tabIndex={-1}
-              className="!m-0 min-w-0 break-words !text-2xl !leading-8 font-medium text-[#1e1e1e] outline-none"
-              data-testid="job-title"
-            >
-              {job.name}
-            </h1>
-            <span
-              className={`inline-flex h-[22px] shrink-0 items-center rounded-[4px] border border-solid px-2 text-xs leading-[18px] ${CHIP[status.kind]}`}
-              data-testid="job-state"
-            >
-              {statusLabel(job)}
-            </span>
-          </div>
-          <p className="!m-0 text-sm leading-[22px] text-[#5f6775]" data-testid="job-subtitle">
-            {parts.join(' · ')}
-          </p>
+      <div className="flex min-w-0 flex-col gap-1.5 md:max-w-[calc(100%-300px)]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1
+            ref={title}
+            tabIndex={-1}
+            className="!m-0 min-w-0 break-words !text-2xl !leading-8 font-medium text-[#1e1e1e] outline-none"
+            data-testid="job-title"
+          >
+            {job.name}
+          </h1>
+          <span
+            className={`inline-flex h-[22px] shrink-0 items-center rounded-[4px] border border-solid px-2 text-xs leading-[18px] ${CHIP[status.kind]}`}
+            data-testid="job-state"
+          >
+            {statusLabel(job)}
+          </span>
         </div>
+        <p className="!m-0 text-sm leading-[22px] text-[#5f6775]" data-testid="job-subtitle">
+          {parts.join(' · ')}
+        </p>
+      </div>
 
-        <div className="relative flex shrink-0 flex-col items-start gap-3 md:items-end">
-          <div className="flex flex-wrap items-center gap-2">
-            {extra}
-            {controls.pause ? (
-              <Button
-                loading={acting === 'pause'}
-                disabled={acting !== null}
-                onClick={() => void onAction('pause')}
-                data-testid="pause-import"
-              >
-                {t`Pause`}
-              </Button>
-            ) : null}
-            {controls.resume ? (
-              <Button
-                type="primary"
-                loading={acting === 'resume'}
-                disabled={acting !== null}
-                onClick={() => void onAction('resume')}
-                data-testid="resume-import"
-              >
-                {t`Resume`}
-              </Button>
-            ) : null}
-            {controls.cancel ? (
-              <Button
-                ref={cancelButton}
-                aria-expanded={confirming}
-                aria-haspopup="dialog"
-                disabled={acting !== null && acting !== 'cancel'}
-                onClick={() => setConfirming((open) => !open)}
-                data-testid="cancel-import"
-              >
-                {t`Cancel import`}
-              </Button>
-            ) : null}
-          </div>
-          {confirming && controls.cancel ? (
-            <CancelConfirm
-              added={figures.added}
-              undecided={figures.undecided}
-              lists={listsText}
-              paused={job.state === 'paused'}
-              busy={acting === 'cancel'}
-              onKeep={keepRunning}
-              onConfirm={() => void confirmCancel()}
-            />
+      {/* Under the subtitle on a narrow screen; in the top corner, level with the way back, on a wide one. */}
+      <div className="relative flex shrink-0 flex-col items-start gap-3 md:absolute md:right-0 md:top-0 md:items-end">
+        <div className="flex flex-wrap items-center gap-2">
+          {extra}
+          {controls.pause ? (
+            <Button
+              loading={acting === 'pause'}
+              disabled={acting !== null}
+              onClick={() => void onAction('pause')}
+              data-testid="pause-import"
+            >
+              {t`Pause`}
+            </Button>
+          ) : null}
+          {controls.resume ? (
+            <Button
+              type="primary"
+              loading={acting === 'resume'}
+              disabled={acting !== null}
+              onClick={() => void onAction('resume')}
+              data-testid="resume-import"
+            >
+              {t`Resume`}
+            </Button>
+          ) : null}
+          {controls.cancel ? (
+            <Button
+              ref={cancelButton}
+              aria-expanded={confirming}
+              aria-haspopup="dialog"
+              disabled={acting !== null && acting !== 'cancel'}
+              onClick={() => setConfirming((open) => !open)}
+              data-testid="cancel-import"
+            >
+              {t`Cancel import`}
+            </Button>
           ) : null}
         </div>
+        {confirming && controls.cancel ? (
+          <CancelConfirm
+            added={figures.added}
+            undecided={figures.undecided}
+            lists={listsText}
+            paused={job.state === 'paused'}
+            busy={acting === 'cancel'}
+            onKeep={keepRunning}
+            onConfirm={() => void confirmCancel()}
+          />
+        ) : null}
       </div>
       {actionError ? (
         <Notice tone="error" title={t`The import could not be changed`} data-testid="action-error">

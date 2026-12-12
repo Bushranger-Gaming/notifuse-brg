@@ -1,0 +1,155 @@
+import { describe, it, expect } from 'vitest'
+import { POLL_MS } from '../hooks'
+import { counts } from '../fixtures'
+import {
+  barSegments,
+  feedTone,
+  filterFeed,
+  jobControls,
+  jobEstimate,
+  jobFigures,
+  jobPollInterval,
+  rejectLines
+} from './jobPage'
+import { cancelledJob, feedRow, feedRows, finishedJob, runningJob } from './jobFixtures'
+
+describe('jobFigures', () => {
+  it('reads the running import of the design: probe passes apart from skips, waiting plus retrying undecided', () => {
+    const figures = jobFigures(runningJob())
+    expect(figures).toMatchObject({
+      total: 5000,
+      checked: 1846,
+      safe: 1302,
+      risky: 100,
+      passed: 1402,
+      skipped: 52,
+      rejected: 392,
+      retrying: 31,
+      added: 1454,
+      undecided: 3154,
+      notChecked: 0,
+      cancelled: 0
+    })
+  })
+
+  it('keeps not checked apart from passed, and reads a missing counter as 0', () => {
+    const job = runningJob({ counts: counts({ total: 100, passed_safe: 40, inserted: 50, not_checked: 10 }) })
+    const figures = jobFigures(job)
+    expect(figures.notChecked).toBe(10)
+    expect(figures.passed).toBe(40)
+    expect(figures.added).toBe(50)
+    expect(jobFigures(runningJob()).notChecked).toBe(0)
+  })
+
+  it('counts the rejects the probe could not tell twice', () => {
+    expect(jobFigures(finishedJob()).unknownAfterRetry).toBe(32)
+    expect(jobFigures(runningJob()).unknownAfterRetry).toBe(0)
+  })
+})
+
+describe('barSegments', () => {
+  it('draws passed, skipped, rejected and retrying in the order of the design, as shares of the rows', () => {
+    const segments = barSegments(jobFigures(runningJob()))
+    expect(segments.map((segment) => segment.kind)).toEqual(['passed', 'skipped', 'rejected', 'retrying'])
+    expect(segments[0].percent).toBeCloseTo(28.04, 1)
+    expect(segments[2].percent).toBeCloseTo(7.84, 1)
+  })
+
+  it('gives not checked its own segment, between skipped and rejected', () => {
+    const job = finishedJob({ counts: counts({ total: 100, passed_safe: 50, skipped_delivered: 10, not_checked: 20, rejected: 20, inserted: 80 }) })
+    expect(barSegments(jobFigures(job)).map((segment) => segment.kind)).toEqual(['passed', 'skipped', 'notChecked', 'rejected'])
+  })
+
+  it('never passes the bar and shows a sliver for anything above zero', () => {
+    const over = barSegments({ ...jobFigures(runningJob()), total: 10, passed: 9, rejected: 9, skipped: 0, retrying: 0 })
+    expect(over.reduce((sum, segment) => sum + segment.percent, 0)).toBeLessThanOrEqual(100)
+    const tiny = barSegments({ ...jobFigures(runningJob()), total: 100000, passed: 0, skipped: 0, rejected: 1, retrying: 0 })
+    expect(tiny[0].percent).toBeGreaterThanOrEqual(0.5)
+    expect(barSegments({ ...jobFigures(runningJob()), total: 0 })).toEqual([])
+  })
+})
+
+describe('rejectLines', () => {
+  it('sorts the reasons by size with their share of the rejected addresses and a bar against the largest', () => {
+    const lines = rejectLines(runningJob())
+    expect(lines.map((line) => line.code)).toEqual(['invalid', 'syntax', 'disposable', 'no_mail_domain', 'role', 'typo_domain'])
+    expect(lines[0]).toMatchObject({ count: 168, share: 43, bar: 100 })
+    expect(lines[1]).toMatchObject({ count: 74, share: 19 })
+    expect(lines[1].bar).toBeCloseTo(44.05, 1)
+  })
+
+  it('leaves out a reason with no rejects, and has none when nothing was rejected', () => {
+    expect(rejectLines(runningJob({ rejects: { invalid: 0, syntax: 3 } })).map((line) => line.code)).toEqual(['syntax'])
+    expect(rejectLines(runningJob({ rejects: {} }))).toEqual([])
+  })
+})
+
+describe('jobControls', () => {
+  it('pauses a running import, resumes a paused one and cancels either; an ended one has no controls', () => {
+    expect(jobControls({ state: 'running' })).toEqual({ pause: true, resume: false, cancel: true })
+    expect(jobControls({ state: 'paused' })).toEqual({ pause: false, resume: true, cancel: true })
+    expect(jobControls({ state: 'finished' })).toEqual({ pause: false, resume: false, cancel: false })
+    expect(jobControls({ state: 'cancelled' })).toEqual({ pause: false, resume: false, cancel: false })
+  })
+})
+
+describe('jobPollInterval', () => {
+  it('reads every five seconds only while the job runs and the tab is visible', () => {
+    expect(POLL_MS).toBe(5000)
+    expect(jobPollInterval({ state: 'running' }, true)).toBe(POLL_MS)
+    expect(jobPollInterval({ state: 'running' }, false)).toBe(false)
+    expect(jobPollInterval({ state: 'paused' }, true)).toBe(false)
+    expect(jobPollInterval({ state: 'finished' }, true)).toBe(false)
+    expect(jobPollInterval({ state: 'cancelled' }, true)).toBe(false)
+    expect(jobPollInterval(undefined, true)).toBe(false)
+  })
+})
+
+describe('jobEstimate', () => {
+  it('takes the finish time from the server for a job that moves', () => {
+    expect(jobEstimate(runningJob()).finishAt).toBe('2026-12-12T22:00:00Z')
+  })
+
+  it('keeps the server estimate for a job waiting on the daily cap or on another import', () => {
+    const cap = jobEstimate(runningJob({ waiting_reason: 'daily_cap' }))
+    expect(cap.finishAt).toBe('2026-12-12T22:00:00Z')
+    expect(cap.nextCheckAt).toBe('2026-12-11T19:47:00Z')
+    const queued = jobEstimate(runningJob({ waiting_reason: 'queued', eta: { rows_ahead: 800, seconds_per_probe: 15, finish_at: '2026-12-13T01:00:00Z' } }))
+    expect(queued).toMatchObject({ finishAt: '2026-12-13T01:00:00Z', rowsAhead: 800 })
+  })
+
+  it('shows none while the validator is off or not answering, whatever times the server sends', () => {
+    for (const waiting_reason of ['validator_off', 'validator_unreachable']) {
+      const estimate = jobEstimate(runningJob({ waiting_reason }))
+      expect(estimate.finishAt).toBeUndefined()
+      expect(estimate.nextCheckAt).toBeUndefined()
+    }
+  })
+
+  it('shows none for a paused, finished or cancelled job, and none where the server gives none', () => {
+    expect(jobEstimate(runningJob({ state: 'paused', waiting_reason: 'paused', eta: undefined })).finishAt).toBeUndefined()
+    expect(jobEstimate(finishedJob()).finishAt).toBeUndefined()
+    expect(jobEstimate(cancelledJob()).finishAt).toBeUndefined()
+    expect(jobEstimate(runningJob({ eta: undefined }))).toEqual({ rowsAhead: 0, finishAt: undefined, nextCheckAt: undefined })
+  })
+})
+
+describe('the live feed', () => {
+  it('reads each entry as passed safe, passed risky, skipped, rejected, retrying or added unchecked', () => {
+    const [safe, rejected, , risky, delivered] = feedRows()
+    expect(feedTone(safe)).toBe('safe')
+    expect(feedTone(rejected)).toBe('rejected')
+    expect(feedTone(risky)).toBe('risky')
+    expect(feedTone(delivered)).toBe('delivered')
+    expect(feedTone(feedRow({ state: 'retry', outcome: 'pending', result: undefined }))).toBe('retry')
+    expect(feedTone(feedRow({ outcome: 'passed', result: 'not_checked', reason_code: 'not_checked' }))).toBe('notChecked')
+    expect(feedTone(feedRow({ state: 'waiting', outcome: 'pending', result: undefined }))).toBe('other')
+  })
+
+  it('filters in the page: all, rejected, retrying', () => {
+    const rows = [...feedRows(), feedRow({ id: 99, state: 'retry', outcome: 'pending', result: undefined })]
+    expect(filterFeed(rows, 'all')).toHaveLength(7)
+    expect(filterFeed(rows, 'rejected').map((row) => row.id)).toEqual([9, 8, 5])
+    expect(filterFeed(rows, 'retrying').map((row) => row.id)).toEqual([99])
+  })
+})
