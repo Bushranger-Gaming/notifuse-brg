@@ -40,6 +40,18 @@ func TestNightPauseAPI(t *testing.T) {
 	require.NoError(t, client.Login(user.Email, "password"))
 	client.SetWorkspaceID(workspace.ID)
 
+	// A test workspace runs with the pause off (the suite must pass at any hour); this test
+	// is about the pause, so it switches a window on that holds whatever the clock is:
+	// 00:00-23:59 UTC pauses the whole day.
+	resp, err := client.Post("/api/workspaces.updateSendingRules", map[string]interface{}{
+		"workspace_id": workspace.ID,
+		"sending_rules": map[string]interface{}{
+			"night_pause": map[string]interface{}{"mode": "hours", "from": "00:00", "to": "23:59", "time_zone": "UTC"},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
 	// The domain one of the integration's senders is on (noreply@notifuse.test).
 	require.NotEmpty(t, integration.EmailProvider.Senders)
 
@@ -324,7 +336,9 @@ func TestNightPauseAPI(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(raw, &answer), string(raw))
 		assert.Equal(t, "hours", answer.Workspace.Rule["mode"])
-		assert.Equal(t, "01:00", answer.Workspace.Rule["from"])
+		assert.Equal(t, "00:00", answer.Workspace.Rule["from"])
+		assert.Equal(t, "23:59", answer.Workspace.Rule["to"])
+		assert.Equal(t, true, answer.Workspace.InForce["paused_now"], "the window this test set holds at any hour")
 		require.Len(t, answer.Items, 1)
 		assert.Equal(t, "sender", answer.Items[0].Type)
 		assert.Equal(t, "notifuse.test", answer.Items[0].ID)
