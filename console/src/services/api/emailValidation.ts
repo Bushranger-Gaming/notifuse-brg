@@ -79,6 +79,8 @@ export type EmailValidationWaitingReason =
   | 'control_inbox_failed'
   // Everything left is Microsoft's and the Microsoft checks stopped themselves: an owner starts them again.
   | 'microsoft_stopped'
+  // Everything left belongs to providers an owner paused: their people wait, decided by nothing, until it is set back.
+  | 'provider_paused'
   // Every address left waits for its time (a second try, or an answer that was doubted).
   | 'waiting_for_retry'
   | (string & {})
@@ -140,6 +142,8 @@ export interface EmailValidationJobEta {
   seconds_between_checks?: Record<string, number>
   /** Addresses that need no mailbox check (their provider's method is off), left out of every figure. */
   no_check?: number
+  /** This job's addresses still to decide at a provider an owner paused, per group; they wait, and no time covers them. */
+  paused_by_group?: Record<string, number>
   /** Each provider group's own part. */
   groups?: Record<string, { pending: number; pace_per_minute: number; finish_at?: string }>
 }

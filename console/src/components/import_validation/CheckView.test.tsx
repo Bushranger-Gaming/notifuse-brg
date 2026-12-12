@@ -594,6 +594,40 @@ describe('CheckView: a check that waits', () => {
     expect(notice).toHaveTextContent('120 addresses of earlier checks and imports are checked first.')
   })
 
+  it('says in the check\'s words that the people of a paused provider wait, with the way to the settings', async () => {
+    renderView(
+      jobPoll(
+        {},
+        runningCheck({
+          waiting_reason: 'provider_paused',
+          eta: { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 700 }, paused_by_group: { microsoft: 700 } }
+        })
+      )
+    )
+
+    const notice = await screen.findByTestId('notice-paused-microsoft')
+    expect(notice).toHaveTextContent('Microsoft is paused: 700 people of this check wait.')
+    expect(notice).toHaveTextContent('A workspace owner can set it back to Check in the Email validation settings.')
+    expect(notice).not.toHaveTextContent('import')
+    expect(screen.getByTestId('check-state')).toHaveTextContent('Waiting: provider paused')
+    expect(screen.queryByTestId('check-waiting')).not.toBeInTheDocument()
+  })
+
+  it('says it in a quiet line while the other providers of the check go on', async () => {
+    renderView(
+      jobPoll(
+        {},
+        runningCheck({
+          eta: { rows_ahead: 0, seconds_per_probe: 15, paused_by_group: { yahoo: 1 } }
+        })
+      )
+    )
+
+    expect(await screen.findByTestId('paused-yahoo')).toHaveTextContent(
+      'Yahoo is paused: 1 person of this check waits. They wait until a workspace owner chooses Off in the Email validation settings.'
+    )
+  })
+
   it('says a provider is asked slowly, in the same line as the import page', async () => {
     renderView(
       jobPoll(

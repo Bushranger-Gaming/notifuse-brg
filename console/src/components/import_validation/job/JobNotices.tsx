@@ -16,6 +16,7 @@ import { usePlainProblem } from '../validatorProblem'
 import { formatClock, formatDayAndClock } from '../time'
 import { BrakesNotice } from './Brakes'
 import { MicrosoftRestartedLine, MicrosoftStopNotice } from './MicrosoftStop'
+import { PausedProviderLines, PausedProviderNotices } from './PausedProviders'
 import { SlowProviders } from './SlowProviders'
 import { isCheckingRules, jobEstimate, laneStopped, microsoftHeld, microsoftWaiting, onlyMicrosoftLeft } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
@@ -154,6 +155,8 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
     case 'microsoft_stopped':
       // Told by the stop notice, which says more than a waiting reason can.
       return null
+    case 'provider_paused':
+      return <PausedProviderNotices workspaceId={workspaceId} job={job} />
     case 'probe_ip_listed':
       return (
         <Notice tone="warn" title={t`Waiting: the validator's server is on a block list`} data-testid="notice-probe-ip-listed">
@@ -202,8 +205,8 @@ export function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoti
 
 /**
  * What holds a part of a job that otherwise moves: a stop of the Microsoft checks (with the owner's way to start
- * them again), a provider whose answers are not trusted for now, and a provider that is asked slowly. The import page
- * and the check page both show it.
+ * them again), a provider whose answers are not trusted for now, a provider that is asked slowly and a provider an
+ * owner paused. The import page and the check page both show it.
  */
 export function JobHolds({ workspaceId, job, validator, timezone }: JobNoticesProps) {
   const lane = validator?.microsoft_lane
@@ -240,6 +243,7 @@ export function JobHolds({ workspaceId, job, validator, timezone }: JobNoticesPr
       ) : null}
       {brakes.length > 0 ? <BrakesNotice brakes={brakes} timezone={timezone} /> : null}
       <SlowProviders job={job} validator={validator} />
+      <PausedProviderLines workspaceId={workspaceId} job={job} />
       {showRestarted && lane ? <MicrosoftRestartedLine lane={lane} timezone={timezone} lineRef={restartedLine} /> : null}
     </>
   )

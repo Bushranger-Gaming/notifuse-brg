@@ -596,3 +596,69 @@ describe('a provider that is asked slowly', () => {
     expect(screen.queryByTestId('slow-microsoft')).not.toBeInTheDocument()
   })
 })
+
+/** What the server says of an import whose Microsoft people wait because an owner paused Microsoft. */
+const PAUSED = { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 5400 }, paused_by_group: { microsoft: 5400 } }
+
+describe('a provider an owner paused', () => {
+  it('says so in a notice when everything left waits for it: how many, what an owner does, and where', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: PAUSED }))
+
+    const notice = await screen.findByTestId('notice-paused-microsoft')
+    expect(notice).toHaveTextContent('Microsoft is paused: 5400 people wait.')
+    expect(notice).toHaveTextContent('A workspace owner can set it back to Check in the Email validation settings.')
+    expect(within(notice).getByRole('link', { name: /Email validation settings/ })).toHaveAttribute('href', '/console/workspace/ws1/settings/integrations')
+    expect(screen.getByTestId('job-state')).toHaveTextContent('Waiting: provider paused')
+    // No time is promised for people nobody decides.
+    expect(screen.queryByText(/Expected to finish/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('notice-waiting')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('paused-microsoft')).not.toBeInTheDocument()
+  })
+
+  it('says one person in the singular', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: { ...PAUSED, paused_by_group: { microsoft: 1 } } }))
+
+    expect(await screen.findByTestId('notice-paused-microsoft')).toHaveTextContent('Microsoft is paused: 1 person waits.')
+  })
+
+  it('tells Yahoo apart: it waits until an owner chooses Off, since Yahoo has no Check', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: { ...PAUSED, paused_by_group: { yahoo: 120 } } }))
+
+    const notice = await screen.findByTestId('notice-paused-yahoo')
+    expect(notice).toHaveTextContent('Yahoo is paused: 120 people wait.')
+    expect(notice).toHaveTextContent('They wait until a workspace owner chooses Off in the Email validation settings.')
+    expect(notice).not.toHaveTextContent('Check')
+  })
+
+  it('names both providers when both are paused', async () => {
+    renderPage(poll({ waiting_reason: 'provider_paused', eta: { ...PAUSED, paused_by_group: { microsoft: 5400, yahoo: 120 } } }))
+
+    expect(await screen.findByTestId('notice-paused-microsoft')).toHaveTextContent('Microsoft is paused: 5400 people wait.')
+    expect(screen.getByTestId('notice-paused-yahoo')).toHaveTextContent('Yahoo is paused: 120 people wait.')
+  })
+
+  it('is a quiet line while other providers still go on, with no finish time promised', async () => {
+    renderPage(poll({ eta: { ...PAUSED, pending_by_group: { microsoft: 5400, gmail: 100 }, finish_at: undefined } }))
+
+    const line = await screen.findByTestId('paused-microsoft')
+    expect(line).toHaveTextContent('Microsoft is paused: 5400 people wait. A workspace owner can set it back to Check in the Email validation settings.')
+    expect(within(line).getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('notice-paused-microsoft')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Expected to finish/)).not.toBeInTheDocument()
+  })
+
+  it('says nothing for a provider nobody of this import waits at, for any other group, or for an import that is not running', async () => {
+    const view = renderPage(poll({ eta: { ...PAUSED, paused_by_group: { microsoft: 0, gmail: 9, other: 4 } } }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('paused-microsoft')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('paused-gmail')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('paused-other')).not.toBeInTheDocument()
+    view.unmount()
+
+    calls.getJob.mockReset()
+    renderPage(poll({ state: 'finished', waiting_reason: undefined, eta: PAUSED }))
+    await screen.findByTestId('job-page')
+    expect(screen.queryByTestId('paused-microsoft')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('notice-paused-microsoft')).not.toBeInTheDocument()
+  })
+})
