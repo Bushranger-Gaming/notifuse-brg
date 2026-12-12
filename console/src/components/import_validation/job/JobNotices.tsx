@@ -1,10 +1,8 @@
-import { useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
-import { ExternalLink } from 'lucide-react'
 import type { EmailValidationJob } from '../../../services/api/emailValidation'
 import { testEmailValidationConnection } from '../../../services/api/emailValidation'
 import type { EmailValidationValidatorSummary } from '../../../services/api/emailValidationJob'
@@ -13,25 +11,11 @@ import { formatCount } from '../../../lib/format'
 import { Notice } from '../Notice'
 import { jobStatus } from '../jobDisplay'
 import { ProblemDetails } from '../ProblemDetails'
+import { SettingsLink } from '../SettingsLink'
 import { usePlainProblem } from '../validatorProblem'
 import { formatClock, formatDayAndClock } from '../time'
 import { isCheckingRules, jobEstimate } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
-
-function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
-  return (
-    <Link
-      to="/console/workspace/$workspaceId/settings/$section"
-      params={{ workspaceId, section: 'integrations' }}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-xs leading-[18px] !font-normal !text-[#7763f1]"
-    >
-      {children}
-      <ExternalLink aria-hidden size={12} strokeWidth={2} />
-    </Link>
-  )
-}
 
 interface JobNoticesProps {
   workspaceId: string

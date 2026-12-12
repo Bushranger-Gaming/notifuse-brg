@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
 import { Button } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
-import { ExternalLink } from 'lucide-react'
 import type {
   EmailValidationStageResult,
   EmailValidationStatusBlock,
@@ -14,6 +12,7 @@ import { Notice } from './Notice'
 import { StatusDot } from './ValidatorStatusChip'
 import type { ValidatorState } from './jobDisplay'
 import { ProblemDetails } from './ProblemDetails'
+import { SettingsLink } from './SettingsLink'
 import { usePlainProblem } from './validatorProblem'
 import type { ImportMode } from './ModeCards'
 import { formatClock, formatStarted, isSameDay } from './time'
@@ -41,21 +40,6 @@ interface BeforeYouStartProps {
   startHint: ReactNode
   startError: string | null
   onStart: () => void
-}
-
-function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
-  return (
-    <Link
-      to="/console/workspace/$workspaceId/settings/$section"
-      params={{ workspaceId, section: 'integrations' }}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-xs leading-[18px] !font-normal !text-[#7763f1]"
-    >
-      {children}
-      <ExternalLink aria-hidden size={12} strokeWidth={2} />
-    </Link>
-  )
 }
 
 /**

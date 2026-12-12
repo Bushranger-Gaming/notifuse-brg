@@ -48,6 +48,7 @@ describe('the groups of the results', () => {
     expect(FILTER_STATES.all).toEqual([])
     expect(FILTER_STATES.passed).toEqual(['passed', 'approved'])
     expect(FILTER_STATES.rejected).toEqual(['rejected'])
+    expect(FILTER_STATES.leftAlone).toEqual(['skipped'])
     expect(FILTER_STATES.waiting).toEqual(['staged', 'waiting', 'retry'])
     expect(FILTER_STATES.cancelled).toEqual(['cancelled'])
   })

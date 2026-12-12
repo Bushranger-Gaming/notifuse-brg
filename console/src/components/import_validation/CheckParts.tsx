@@ -1,6 +1,4 @@
 import type { ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
-import { ExternalLink } from 'lucide-react'
 import { DOT, SEGMENT } from './job/feedLook'
 import { barSegments, type FeedTone, type JobFigures } from './job/jobPage'
 
@@ -11,22 +9,6 @@ export function ToneLabel({ tone, children }: { tone: FeedTone; children: ReactN
       <span aria-hidden className={`inline-block size-1.5 shrink-0 rounded-full ${DOT[tone]}`} />
       <span>{children}</span>
     </span>
-  )
-}
-
-/** The link to the integration's settings, where the connection test lives. It opens in a new tab so a half-filled page is not lost. */
-export function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
-  return (
-    <Link
-      to="/console/workspace/$workspaceId/settings/$section"
-      params={{ workspaceId, section: 'integrations' }}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-xs leading-[18px] !font-normal !text-[#7763f1]"
-    >
-      {children}
-      <ExternalLink aria-hidden size={12} strokeWidth={2} />
-    </Link>
   )
 }
 

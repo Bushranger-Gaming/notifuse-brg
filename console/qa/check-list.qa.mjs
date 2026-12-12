@@ -574,6 +574,41 @@ async function main() {
       await act('cancel', upload.job_id)
     }
 
+    // A check the free rules finish by themselves, on the real server: one refused address, two on the suppression list
+    // (one bounced, one complained) and two providers the validator does not judge (Yahoo and Microsoft are off by default).
+    if (HAS_PSQL) {
+      const db = psql('postgres', `select datname from pg_database where datname like '%ws_${WS.replace(/-/g, '_')}' limit 1`)
+      psql(db, `INSERT INTO email_suppressions (email, cause, source) VALUES ('qa+bounced0001@example.test','bounced','qa'),('qa+complained0001@example.test','complained','qa') ON CONFLICT DO NOTHING`)
+      const list = ['not-an-address-77', 'qa+bounced0001@example.test', 'qa+complained0001@example.test', 'qa+yahoo0001@yahoo.com', 'qa+outlook0001@outlook.com']
+      const started = await api('POST', '/api/emailValidation.check', { workspace_id: WS, name: 'qa-left-alone.csv', emails: list })
+      let left = await jobOf(started.job_id)
+      for (let i = 0; i < 40 && left.state !== 'finished'; i++) {
+        await sleep(1000)
+        left = await jobOf(started.job_id)
+      }
+      const c = left.counts
+      check('the real server finishes a check of a refused, two suppressed and two unjudged addresses by the free rules alone', left.state === 'finished' && c.total === 5 && c.rejected === 1 && c.suppressed === 2 && c.not_checked === 2 && c.checked === 3 && (c.passed ?? 0) === 0, JSON.stringify(c))
+      check('the real server keeps the sum: total = inserted + rejected + already_in_crm + suppressed + cancelled + staged + unknown_retrying + approved', c.total === (c.inserted ?? 0) + c.rejected + (c.already_in_crm ?? 0) + (c.suppressed ?? 0) + (c.cancelled ?? 0) + c.staged + c.unknown_retrying + (c.approved ?? 0), JSON.stringify(c))
+      const apiRows = (await api('GET', `/api/emailValidation.jobRows?workspace_id=${WS}&job_id=${started.job_id}&limit=50`)).rows
+      check('the real server sends the suppressed rows as skipped with the outcome word suppressed and no time, and the unjudged ones as added, not checked', apiRows.filter((r) => r.state === 'skipped' && r.outcome === 'suppressed' && r.reason_code === 'suppressed' && !r.checked_at).length === 2 && apiRows.filter((r) => r.state === 'passed' && r.result === 'not_checked' && r.outcome === 'added, not checked').length === 2, apiRows.map((r) => `${r.state}/${r.outcome}`).join(' '))
+      for (const width of WIDTHS) {
+        const { context, page } = await newPage(browser, width)
+        await open(page, checkUrl(started.job_id), '[data-testid=check-view]')
+        await page.waitForSelector(width >= 768 ? '[data-testid=rows-table]' : '[data-testid=rows-cards]', { timeout: 20000 })
+        await shot(page, '21-check-left-alone', width, { settle: 800 })
+        const counts = await textOf(page, 'check-counts')
+        check(`[${width}] a finished check with people left alone says how many were checked: 3 of 5, the bar full`, counts.includes('3 of 5 checked') && counts.includes('100%'), counts.slice(0, 120))
+        check(`[${width}] the figures are the server's: 1 rejected, 2 suppressed, 2 not checked, none passed`, (await textOf(page, 'figure-rejected')).includes('1') && (await textOf(page, 'figure-suppressed')).includes('2') && (await textOf(page, 'figure-not-checked')).includes('2') && (await textOf(page, 'figure-passed')).includes('0'))
+        const texts = await page.locator('[data-testid=check-result-row], [data-testid=check-row-card]').allInnerTexts()
+        const flat = texts.map((t) => t.replace(/\s+/g, ' '))
+        check(`[${width}] a suppressed address reads Left alone, in the console's words, and an unjudged one Not checked`, flat.filter((t) => /Left alone/.test(t) && /Not to be mailed/.test(t)).length === 2 && flat.filter((t) => /Not checked/.test(t)).length === 2, flat.join(' | ').slice(0, 300))
+        await page.locator('.ant-segmented-item-label', { hasText: 'Left alone' }).click()
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid=check-result-row], [data-testid=check-row-card]').length === 2, null, { timeout: 15000 })
+        check(`[${width}] the Left alone group asks the server for the skipped rows: 2 of them`, (await page.locator('[data-testid=check-result-row], [data-testid=check-row-card]').allInnerTexts()).every((t) => /Left alone/.test(t)))
+        await context.close()
+      }
+    }
+
     if (seeded) {
       const apiA = await jobOf(SEED_A)
       check('the real server serves the seeded check with its counters', apiA.kind === 'check' && apiA.state === 'finished' && apiA.counts.total === 40 && apiA.counts.passed_safe === 22 && apiA.counts.rejected === 11, JSON.stringify(apiA.counts))

@@ -5,13 +5,15 @@ import type { EmailValidationDnsbl } from '../../services/api/emailValidation'
 // here is only what a check alone has: the groups of its results and the validator's status page.
 
 /** The groups the results table can be narrowed to. */
-export type RowFilter = 'all' | 'passed' | 'rejected' | 'waiting' | 'cancelled'
+export type RowFilter = 'all' | 'passed' | 'rejected' | 'leftAlone' | 'waiting' | 'cancelled'
 
 /** The row states the server filters by for each group. An empty list is every row. */
 export const FILTER_STATES: Record<RowFilter, string[]> = {
   all: [],
   passed: ['passed', 'approved'],
   rejected: ['rejected'],
+  // Addresses the server left alone without checking: already contacts, or on the suppression list.
+  leftAlone: ['skipped'],
   waiting: ['staged', 'waiting', 'retry'],
   cancelled: ['cancelled']
 }

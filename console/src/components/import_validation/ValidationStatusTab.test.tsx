@@ -308,6 +308,26 @@ describe('ValidationStatusTab: the last 30 days', () => {
     ])
   })
 
+  it('shows Already in CRM and Suppressed as their own numbers only when they are above 0', async () => {
+    const { unmount } = renderStatus(status(), totals())
+    await screen.findByTestId('totals-passed')
+    expect(screen.queryByTestId('totals-already-in-crm')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('totals-suppressed')).not.toBeInTheDocument()
+    unmount()
+
+    renderStatus(status(), totals({ already_in_crm: 41, suppressed: 14 }))
+    expect(await screen.findByTestId('totals-already-in-crm')).toHaveTextContent('41')
+    expect(screen.getByTestId('totals-suppressed')).toHaveTextContent('14')
+    expect(screen.getByTestId('totals-suppressed')).toHaveTextContent('Not to be mailed')
+  })
+
+  it('is not empty when only people were left alone', async () => {
+    renderStatus(status(), totals({ passed: 0, passed_safe: 0, passed_risky: 0, skipped_delivered: 0, rejected: 0, rejects_by_reason: {}, suppressed: 3 }))
+
+    expect(await screen.findByTestId('totals-suppressed')).toHaveTextContent('3')
+    expect(screen.queryByTestId('totals-empty')).not.toBeInTheDocument()
+  })
+
   it('shows Not checked as its own number only when it is above 0', async () => {
     const { unmount } = renderStatus(status(), totals({ not_checked: 0 }))
     await screen.findByTestId('totals-passed')

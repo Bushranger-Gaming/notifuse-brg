@@ -36,6 +36,10 @@ export interface EmailValidationTotals {
   skipped_delivered: number
   /** Added without a mailbox check; its own number, never part of `passed`. A server that sends none means 0. */
   not_checked?: number
+  /** Left alone because the address was already a contact. Never part of `passed` or `rejected`. A server that sends none means 0. */
+  already_in_crm?: number
+  /** Refused because the address is on the suppression list. Never part of `rejected`. A server that sends none means 0. */
+  suppressed?: number
   rejected: number
   rejects_by_reason: Record<string, number>
   by_day: EmailValidationDayTotals[]

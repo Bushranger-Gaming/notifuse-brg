@@ -7,12 +7,14 @@ import type { EmailValidationStatusBlock } from '../../services/api/emailValidat
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { formatCount } from '../../lib/format'
 import { Notice } from './Notice'
-import { Card, Figure, SettingsLink } from './CheckParts'
+import { Card, Figure } from './CheckParts'
+import { SettingsLink } from './SettingsLink'
 import { StatusDot } from './ValidatorStatusChip'
 import { ProblemDetails } from './ProblemDetails'
 import { usePlainProblem } from './validatorProblem'
 import { blocklistVerdict, capacityPercent, type BlocklistVerdict } from './checkDisplay'
 import { useValidationTotals } from './checkHooks'
+import { SEGMENT } from './job/feedLook'
 import { rejectLines } from './job/jobPage'
 import { useReasonLabel } from './job/reasons'
 import { useValidatorStatus } from './hooks'
@@ -319,13 +321,15 @@ function TotalsCard({ workspaceId }: { workspaceId: string }) {
   const delivered = totals.skipped_delivered ?? 0
   const passed = totals.passed ?? safe + risky + delivered
   const notChecked = totals.not_checked ?? 0
+  const alreadyInCrm = totals.already_in_crm ?? 0
+  const suppressed = totals.suppressed ?? 0
   const rejected = totals.rejected ?? 0
   // The same list as the import page's: the 30 days are read as a job that only has counts.
   const lines = rejectLines({ counts: { rejected }, rejects: totals.rejects_by_reason })
   const safeText = formatCount(safe)
   const riskyText = formatCount(risky)
   const deliveredText = formatCount(delivered)
-  const nothing = passed + rejected + notChecked === 0
+  const nothing = passed + rejected + notChecked + alreadyInCrm + suppressed === 0
 
   return (
     <Card title={heading} description={description} testId="status-totals">
@@ -338,7 +342,7 @@ function TotalsCard({ workspaceId }: { workspaceId: string }) {
               label={t`Passed`}
               value={formatCount(passed)}
               sub={t`${safeText} safe · ${riskyText} risky · ${deliveredText} already delivered`}
-              dot="bg-[#52c41a]"
+              dot={SEGMENT.passed}
               testId="totals-passed"
             />
             {notChecked > 0 ? (
@@ -346,11 +350,29 @@ function TotalsCard({ workspaceId }: { workspaceId: string }) {
                 label={t`Not checked`}
                 value={formatCount(notChecked)}
                 sub={t`Their mail provider cannot be checked`}
-                dot="bg-[#faad14]"
+                dot={SEGMENT.notChecked}
                 testId="totals-not-checked"
               />
             ) : null}
-            <Figure label={t`Rejected`} value={formatCount(rejected)} sub={t`Not safe to send to`} dot="bg-[#ff4d4f]" testId="totals-rejected" />
+            {alreadyInCrm > 0 ? (
+              <Figure
+                label={t`Already in CRM`}
+                value={formatCount(alreadyInCrm)}
+                sub={t`Left alone`}
+                dot={SEGMENT.alreadyInCrm}
+                testId="totals-already-in-crm"
+              />
+            ) : null}
+            {suppressed > 0 ? (
+              <Figure
+                label={t`Suppressed`}
+                value={formatCount(suppressed)}
+                sub={t`Not to be mailed`}
+                dot={SEGMENT.suppressed}
+                testId="totals-suppressed"
+              />
+            ) : null}
+            <Figure label={t`Rejected`} value={formatCount(rejected)} sub={t`Not safe to send to`} dot={SEGMENT.rejected} testId="totals-rejected" />
           </div>
           {lines.length > 0 ? (
             <div className="flex flex-col gap-3" data-testid="totals-rejects">

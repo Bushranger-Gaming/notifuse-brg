@@ -6,7 +6,7 @@ import { message } from 'antd'
 import { CheckView } from './CheckView'
 import { counts } from './fixtures'
 import { POLL_MS } from './hooks'
-import { checkJob, jobPoll, row, runningCheck, sampleRows, skippedRows } from './checkFixtures'
+import { checkJob, jobPoll, row, runningCheck, sampleRows, skippedRows, suppressedRows } from './checkFixtures'
 import type { EmailValidationJobStatus, EmailValidationRow } from '../../services/api/emailValidationJob'
 
 const getJob = vi.fn()
@@ -151,6 +151,16 @@ describe('CheckView: a finished check', () => {
     expect(screen.getByTestId('figure-suppressed')).toHaveTextContent('2')
   })
 
+  it('says how many were checked, not how many there are, when some were left alone', async () => {
+    renderView(jobPoll({ counts: counts({ total: 11, checked: 9, passed_safe: 4, not_checked: 2, rejected: 3, suppressed: 2, inserted: 6 }) }, checkJob({ rejects: { syntax: 3 } })))
+
+    expect(await screen.findByRole('heading', { name: '9 of 11 checked' })).toBeInTheDocument()
+    expect(screen.getByTestId('figure-suppressed')).toHaveTextContent('2')
+    expect(screen.getByTestId('figure-suppressed')).toHaveTextContent('Not to be mailed')
+    // The check is finished: the bar is full, the people left alone are part of it.
+    expect(screen.getByRole('progressbar', { name: 'Progress of judge-leads-dec.csv' })).toHaveAttribute('aria-valuenow', '100')
+  })
+
   it('reads a counter the server does not send as 0', async () => {
     const bare = { ...checkJob(), counts: { total: 12 } } as unknown as ReturnType<typeof checkJob>
     renderView(jobPoll({}, bare))
@@ -256,6 +266,30 @@ describe('CheckView: the results', () => {
     expect(cards[0]).toHaveTextContent('Already in the CRM, left alone')
     expect(cards[1]).toHaveTextContent('Not to be mailed (unsubscribed, complained or bounced)')
     expect(cards[2]).toHaveTextContent('Already delivered, passes without a probe')
+  })
+
+  it('shows an address on the suppression list as the server sends it: left alone, no time, the reason in words', async () => {
+    renderView(jobPoll({ counts: counts({ total: 2, checked: 0, suppressed: 2 }) }), suppressedRows())
+
+    const rows = await screen.findAllByTestId('check-result-row')
+    expect(rows[0].textContent).toBe('–qa+bounced0031@example.testFree rulesLeft aloneNot to be mailed (unsubscribed, complained or bounced)')
+    expect(dotOf(rows[0], 'b37feb')).toBe(true)
+    expect(rows[1].textContent).toContain('qa+complained0032@example.test')
+  })
+
+  it('offers the Left alone group only when someone was left alone, and asks the server for the skipped rows', async () => {
+    const { unmount } = renderView(jobPoll())
+    await screen.findByTestId('rows-table')
+    expect(Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)).not.toContain('Left alone')
+    unmount()
+
+    renderView(jobPoll({ counts: counts({ total: 12, checked: 10, passed_safe: 8, rejected: 2, suppressed: 2 }) }), suppressedRows())
+    await screen.findByTestId('rows-table')
+    expect(Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)).toEqual(['All', 'Passed', 'Rejected', 'Left alone'])
+
+    await userEvent.click(screen.getByText('Left alone', { selector: '.ant-segmented-item-label' }))
+
+    await waitFor(() => expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['skipped'] }))
   })
 
   it('offers the corrected address of a typo, as the live feed words it', async () => {

@@ -10,7 +10,8 @@ import type { EmailValidationJobAction } from '../../services/api/emailValidatio
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { formatCount } from '../../lib/format'
 import { Notice } from './Notice'
-import { Card, CountsBar, Figure, SettingsLink } from './CheckParts'
+import { Card, CountsBar, Figure } from './CheckParts'
+import { SettingsLink } from './SettingsLink'
 import { SEGMENT } from './job/feedLook'
 import { CheckRowsTable } from './CheckRowsTable'
 import type { RowFilter } from './checkDisplay'
@@ -259,12 +260,15 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
   const totalText = formatCount(figures.total)
   const checkedText = formatCount(figures.checked)
   const hasRejects = rejectLines(job).length > 0
+  // People the server left alone without checking (on the suppression list; for a check, already contacts never are).
+  const leftAlone = figures.alreadyInCrm + figures.suppressed
 
   const filterOptions: Array<{ value: RowFilter; label: string }> = [
     { value: 'all', label: t`All` },
     { value: 'passed', label: t`Passed` },
     { value: 'rejected', label: t`Rejected` }
   ]
+  if (leftAlone > 0) filterOptions.push({ value: 'leftAlone', label: t`Left alone` })
   if (active || figures.undecided > 0) filterOptions.push({ value: 'waiting', label: t`Waiting` })
   if (figures.cancelled > 0) filterOptions.push({ value: 'cancelled', label: t`Cancelled` })
   const shownFilter = filterOptions.some((option) => option.value === filter) ? filter : 'all'
@@ -377,7 +381,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
       <Card testId="check-counts">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 className="!m-0 text-lg font-medium leading-7 text-[#1e1e1e]">
-            {job.state === 'finished'
+            {job.state === 'finished' && leftAlone === 0
               ? t`${plural(figures.total, { one: '# address checked', other: '# addresses checked' })}`
               : t`${checkedText} of ${totalText} checked`}
           </h3>

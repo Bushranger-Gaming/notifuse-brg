@@ -14,7 +14,7 @@ import { Notice } from './Notice'
 import { StatusDot } from './ValidatorStatusChip'
 import { ProblemDetails } from './ProblemDetails'
 import { usePlainProblem } from './validatorProblem'
-import { SettingsLink } from './CheckParts'
+import { SettingsLink } from './SettingsLink'
 import { checkQueryKeys } from './checkHooks'
 import {
   fileSizeText,

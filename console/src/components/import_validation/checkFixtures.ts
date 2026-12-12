@@ -111,7 +111,7 @@ export function sampleRows(): EmailValidationRow[] {
       row: 6,
       email: 'qa+yahoo0006@example.test',
       state: 'passed',
-      outcome: 'passed',
+      outcome: 'added, not checked',
       result: 'not_checked',
       reason_code: 'not_checked',
       reason: 'The validator cannot judge this provider',
@@ -128,11 +128,23 @@ export function sampleRows(): EmailValidationRow[] {
  * skipped row with neither reason (an address delivered to before).
  */
 export function skippedRows(): EmailValidationRow[] {
-  const skipped = { state: 'skipped', outcome: 'passed' as const, result: undefined, stage: 'rules' as const }
+  const skipped = { state: 'skipped', result: undefined, stage: 'rules' as const }
   return [
-    row({ id: 21, row: 21, email: 'qa+crm0021@example.test', ...skipped, reason_code: 'already_contact' }),
-    row({ id: 22, row: 22, email: 'qa+mute0022@example.test', ...skipped, reason_code: 'suppressed' }),
-    row({ id: 23, row: 23, email: 'qa+sent0023@example.test', ...skipped })
+    row({ id: 21, row: 21, email: 'qa+crm0021@example.test', ...skipped, outcome: 'already in CRM', reason_code: 'already_contact' }),
+    row({ id: 22, row: 22, email: 'qa+mute0022@example.test', ...skipped, outcome: 'suppressed', reason_code: 'suppressed' }),
+    row({ id: 23, row: 23, email: 'qa+sent0023@example.test', ...skipped, outcome: 'skipped' })
+  ]
+}
+
+/**
+ * The rows the round-5 server gives a check for an address on the suppression list: state skipped, the outcome word
+ * "suppressed", reason code suppressed, the cause in the detail, no time (it was never checked).
+ */
+export function suppressedRows(): EmailValidationRow[] {
+  const left = { state: 'skipped', outcome: 'suppressed' as const, result: undefined, reason_code: 'suppressed', stage: 'rules' as const, checked_at: undefined }
+  return [
+    row({ id: 31, row: 31, email: 'qa+bounced0031@example.test', ...left, detail: 'suppressed_bounced', reason: 'This address hard-bounced before and stays suppressed' }),
+    row({ id: 32, row: 32, email: 'qa+complained0032@example.test', ...left, detail: 'suppressed_complained', reason: 'This address complained about our email and stays suppressed' })
   ]
 }
 
