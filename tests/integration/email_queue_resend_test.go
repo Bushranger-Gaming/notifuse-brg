@@ -276,7 +276,7 @@ func TestEmailQueueResendAfterAuthenticationFailure(t *testing.T) {
 			stored, err := workspaceRepo.GetByID(ctx, workspace.ID)
 			require.NoError(t, err)
 			fixed := *stored.GetIntegrationByID(integration.ID)
-			fixed.EmailProvider.SMTP = &domain.SMTPSettings{Host: "localhost", Port: 1025}
+			fixed.EmailProvider.SMTP = &domain.SMTPSettings{Host: testutil.TestSMTPHost(), Port: testutil.TestSMTPPort()}
 			stored.AddIntegration(fixed)
 			require.NoError(t, workspaceRepo.Update(ctx, stored))
 
@@ -398,7 +398,7 @@ func TestEmailQueuePoisonRowsDoNotStopTheRowsBehindThem(t *testing.T) {
 	integration, err := factory.SetupWorkspaceWithSMTPProvider(workspace.ID, testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 		Kind:               domain.EmailProviderKindSMTP,
 		Senders:            resendSenders(),
-		SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+		SMTP:               &domain.SMTPSettings{Host: testutil.TestSMTPHost(), Port: testutil.TestSMTPPort()},
 		RateLimitPerMinute: 6000,
 	}))
 	require.NoError(t, err)
