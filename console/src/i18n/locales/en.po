@@ -39,11 +39,6 @@ msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# domain} other {# domains}}"
 
 #. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:171
-msgid "{0} is on a blocklist, so it stays held until it is off the list. This only ends the manual hold."
-msgstr "{0} is on a blocklist, so it stays held until it is off the list. This only ends the manual hold."
-
-#. placeholder {0}: view.domain
 #: src/components/settings/SenderDomainStateControls.tsx:172
 msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
 msgstr "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
@@ -160,10 +155,6 @@ msgstr "In no pool"
 msgid "Last changed"
 msgstr "Last changed"
 
-#: src/components/settings/SenderDomainStateControls.tsx:109
-msgid "Lifts by itself when the bounce rate is healthy again"
-msgstr "Lifts by itself when the bounce rate is healthy again"
-
 #: src/components/settings/SenderDomainStateControls.tsx:116
 msgid "Lifts by itself when the domain is off the blocklist"
 msgstr "Lifts by itself when the domain is off the blocklist"
@@ -238,53 +229,35 @@ msgstr "Warm-up and checks"
 msgid "warming"
 msgstr "warming"
 
-#: src/components/settings/SendingRulesSettings.tsx:579
-msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
-msgstr "A field that is empty fails a \"sent only when\" check, so the email is blocked."
-
-#. placeholder {0}: sources.map(sourceText).join(', ')
-#: src/components/settings/SendingRulesSettings.tsx:576
-msgid "Applies to {0}"
-msgstr "Applies to {0}"
-
-#: src/components/settings/SendingRulesSettings.tsx:554
-msgid "automations"
-msgstr "automations"
-
-#. placeholder {0}: check.field
-#: src/components/settings/SendingRulesSettings.tsx:548
-msgid "Blocked when {0} is {values}"
-msgstr "Blocked when {0} is {values}"
-
-#: src/components/settings/SendingRulesSettings.tsx:553
-msgid "broadcasts"
-msgstr "broadcasts"
-
-#: src/components/settings/SendingRulesSettings.tsx:583
-msgid "No checks are configured. They are written through the workspaces.updateSendingRules API."
-msgstr "No checks are configured. They are written through the workspaces.updateSendingRules API."
-
-#: src/components/settings/SendingRulesSettings.tsx:562
-msgid "Re-check eligibility when a queued email is sent"
-msgstr "Re-check eligibility when a queued email is sent"
-
-#: src/components/settings/SendingRulesSettings.tsx:565
-msgid "Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API."
-msgstr "Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API."
-
-#: src/components/settings/SendingRulesSettings.tsx:559
-msgid "Send-time eligibility"
-msgstr "Send-time eligibility"
-
-#. placeholder {0}: check.field
-#: src/components/settings/SendingRulesSettings.tsx:549
-msgid "Sent only when {0} is {values}"
-msgstr "Sent only when {0} is {values}"
-
 #. placeholder {0}: view.domain
 #: src/components/settings/SenderDomainStateControls.tsx:171
 msgid "{0} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail."
 msgstr "{0} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail."
+
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Released by the bounce gate, not by hand"
+msgstr "Released by the bounce gate, not by hand"
+
+#: src/components/settings/SenderDomainStateControls.tsx:116
+msgid "Starts again by itself at {local} ({utc} UTC)"
+msgstr "Starts again by itself at {local} ({utc} UTC)"
+
+#: src/components/settings/SenderDomainStateControls.tsx:151
+msgid "The change was not saved"
+msgstr "The change was not saved"
+
+#. placeholder {0}: view.daily_cap
+#: src/components/settings/SenderDomainStateControls.tsx:189
+msgid "This domain has no daily cap yet. Holding it also gives it one: {0} emails a day. You can change the cap here afterwards."
+msgstr "This domain has no daily cap yet. Holding it also gives it one: {0} emails a day. You can change the cap here afterwards."
+
+#: src/components/settings/SenderDomainsSettings.tsx:511
+msgid "Now {before} emails a day. After saving: {after}."
+msgstr "Now {before} emails a day. After saving: {after}."
+
+#: src/components/settings/SenderDomainsSettings.tsx:507
+msgid "Now no cap. After saving: {after} emails a day."
+msgstr "Now no cap. After saving: {after} emails a day."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
@@ -742,12 +715,6 @@ msgstr "{percent}% of the normal limit, until {until}"
 msgid "{propertyCount} properties"
 msgstr "{propertyCount} properties"
 
-#. placeholder {0}: dateOf(view.state_since)
-#. placeholder {1}: view.state_by || EM_DASH
-#: src/components/settings/SenderDomainStateControls.tsx:34
-msgid "{reason} — since {0} by {1}"
-msgstr "{reason} — since {0} by {1}"
-
 #: src/components/contacts/ContactUpsertDrawer.tsx:368
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. Did you mean {suggestion}?"
@@ -1009,11 +976,6 @@ msgstr "A count of past activity includes the event that fires the automation, s
 #: src/components/settings/SendingRulesSettings.tsx:579
 #~ msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
 #~ msgstr "A field that is empty fails a \"sent only when\" check, so the email is blocked."
-
-#: src/components/settings/SenderDomainsSettings.tsx:208
-#: src/components/settings/SenderDomainStateControls.tsx:126
-msgid "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
-msgstr "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
 
 #: src/components/settings/SendingRulesSettings.tsx:549
 msgid "A new email integration starts with these values when its request does not set its own. Read by Notifuse when the integration is created."
@@ -8172,10 +8134,6 @@ msgstr "Higher priority rules are evaluated first (0-1000)"
 msgid "Historical sessions and goals were written with a different rule set."
 msgstr "Historical sessions and goals were written with a different rule set."
 
-#: src/components/settings/SenderDomainStateControls.tsx:121
-msgid "Hold"
-msgstr "Hold"
-
 #: src/services/api/permissions.ts:912
 msgid "Hold a streaming conversation with the workspace's configured LLM provider, spending its credits"
 msgstr "Hold a streaming conversation with the workspace's configured LLM provider, spending its credits"
@@ -8187,11 +8145,6 @@ msgstr "Hold for drag"
 #: src/components/settings/SenderDomainsSettings.tsx:295
 msgid "Hold the cap"
 msgstr "Hold the cap"
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:117
-msgid "Hold the domain {0}"
-msgstr "Hold the domain {0}"
 
 #: src/components/settings/SenderDomainStateControls.tsx:114
 msgid "Hold this domain"
@@ -12830,19 +12783,6 @@ msgstr "Rel"
 #: src/components/settings/SenderDomainStateControls.tsx:121
 msgid "Release"
 msgstr "Release"
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:117
-msgid "Release the domain {0}"
-msgstr "Release the domain {0}"
-
-#: src/components/settings/SenderDomainStateControls.tsx:78
-msgid "Released by the warm-up gate"
-msgstr "Released by the warm-up gate"
-
-#: src/components/settings/SenderDomainStateControls.tsx:85
-msgid "Released when the domain is delisted"
-msgstr "Released when the domain is delisted"
 
 #: src/components/templates/useTemplateConflictModal.tsx:53
 msgid "Reload latest"
@@ -17908,10 +17848,6 @@ msgstr "What gets exported"
 msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 msgstr "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 
-#: src/components/settings/SenderDomainsSettings.tsx:211
-msgid "What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate."
-msgstr "What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate."
-
 #: src/components/integrations/EmailValidationIntegration.tsx:389
 msgid "What this does"
 msgstr "What this does"
@@ -18017,14 +17953,6 @@ msgstr "Whole deployment"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:491
 msgid "Why did traffic change?"
 msgstr "Why did traffic change?"
-
-#: src/components/settings/SenderDomainStateControls.tsx:130
-msgid "Why hold this domain?"
-msgstr "Why hold this domain?"
-
-#: src/components/settings/SenderDomainStateControls.tsx:130
-msgid "Why release this domain?"
-msgstr "Why release this domain?"
 
 #: src/components/segment/table_schemas.ts:181
 msgid "Why the email address got that result (mailbox_unknown, role, typo_domain, ...)"

@@ -218,6 +218,33 @@ describe('SenderDomainsSettings — the drawer', () => {
     })
   })
 
+  it('sends each warm-up field a person changes, as the server takes it', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView() })
+    const user = await openDrawer()
+    const choose = async (label: string, option: string) => {
+      fireEvent.mouseDown(screen.getByLabelText(label))
+      const options = await screen.findAllByText(option, { selector: '.ant-select-item-option-content' })
+      await user.click(options[options.length - 1])
+    }
+
+    await user.type(screen.getByLabelText('Warm-up day'), '3')
+    await choose('Warm-up status', 'Warming up')
+    await choose('Health gates', 'On')
+    await choose('Hold the cap', 'Off')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(senderDomainService.update).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(senderDomainService.update).mock.calls[0][0]).toStrictEqual({
+      workspace_id: 'ws1',
+      domain: 'mail.example.com',
+      warmup_day: 3,
+      warmup_status: 'warming',
+      warmup_gates_enabled: true,
+      warmup_hold: false
+    })
+  })
+
   it('writes nothing when nothing was changed, and the shown cap when the domain has none yet', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({
       sender_domains: [makeView(), makeView({ domain: 'new.example.com', has_record: false })]
@@ -235,6 +262,28 @@ describe('SenderDomainsSettings — the drawer', () => {
         domain: 'new.example.com',
         daily_cap: 480
       })
+    )
+  })
+
+  it('says the old and the new cap before a change is saved, and nothing while it is the same', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView({ daily_cap: 1500 }), makeView({ domain: 'new.example.com', has_record: false })]
+    })
+    const user = await openDrawer()
+    expect(screen.queryByTestId('cap-change')).not.toBeInTheDocument()
+
+    const cap = screen.getByLabelText('Cap per day')
+    await user.clear(cap)
+    await user.type(cap, '15000')
+    expect(await screen.findByTestId('cap-change')).toHaveTextContent(
+      'Now 1,500 emails a day. After saving: 15,000.'
+    )
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Edit new.example.com' }))
+    expect(await screen.findByTestId('cap-change')).toHaveTextContent(
+      'Now no cap. After saving: 480 emails a day.'
     )
   })
 
@@ -398,6 +447,7 @@ describe('SenderDomainsSettings — the sender state', () => {
     await user.click(await screen.findByRole('button', { name: 'Release' }))
     const modal = (await screen.findByTestId('hold-reason')).closest('.ant-modal') as HTMLElement
     expect(within(modal).getByText('Release this domain?')).toBeInTheDocument()
+    expect(within(modal).getByRole('button', { name: 'Release' })).toBeDisabled()
     await user.type(within(modal).getByTestId('hold-reason'), 'Bird accepted the logins again')
     await user.click(within(modal).getByRole('button', { name: 'Release' }))
 
@@ -414,7 +464,11 @@ describe('SenderDomainsSettings — the sender state', () => {
   it('shows no Release for the gate\'s or a listing\'s hold, and says who releases it', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({
       sender_domains: [
-        makeView({ state: 'held_gate', state_reason: 'the gate\'s own words' }),
+        makeView({
+          state: 'held_gate',
+          state_reason: 'the gate\'s own words',
+          state_resumes_at: '2026-12-13T00:00:00Z'
+        }),
         makeView({ domain: 'shop.example.org', state: 'held_blocklist', state_reason: 'listed' })
       ]
     })
@@ -423,7 +477,7 @@ describe('SenderDomainsSettings — the sender state', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
     const block = await screen.findByTestId('sender-domain-hold-block')
-    expect(within(block).getByText(/bounce rate is healthy again/)).toBeInTheDocument()
+    expect(within(block).getByText('Starts again by itself at 10:00 (00:00 UTC)')).toBeInTheDocument()
     expect(within(block).getByText(/the gate's own words/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument()
 
@@ -539,5 +593,32 @@ describe('SenderDomainsSettings: what the rows add up to', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
     await user.click(await screen.findByRole('button', { name: 'Release' }))
     expect(await screen.findByText(/stays held until it is off the list/)).toBeInTheDocument()
+  })
+
+  it('shows why a hold was refused, and keeps the reason typed', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    vi.mocked(senderDomainService.update).mockRejectedValue(new Error('This domain is held by the gate'))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    await user.type(await screen.findByTestId('hold-reason'), 'logins refused')
+    await user.click(screen.getByRole('button', { name: 'Hold domain' }))
+
+    expect(await screen.findByText('This domain is held by the gate')).toBeInTheDocument()
+    expect(screen.getByTestId('hold-reason')).toHaveValue('logins refused')
+  })
+
+  it('says that holding a domain without a cap gives it one, and only then', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView({ domain: 'new.example.com', has_record: false }), makeView()]
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit new.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    expect(await screen.findByText(/gives it one: 480 emails a day/)).toBeInTheDocument()
   })
 })

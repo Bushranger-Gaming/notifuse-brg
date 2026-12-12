@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Input, Modal, Tag, Tooltip } from 'antd'
+import { Alert, Button, Input, Modal, Tag, Tooltip } from 'antd'
 import { ExclamationCircleOutlined } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
 import { useUpdateSenderDomain } from '../../hooks/useSenderDomains'
@@ -130,14 +130,22 @@ interface SenderHoldButtonProps {
  */
 export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldButtonProps) {
   const { t } = useLingui()
+  const timezone = useWorkspaceTimezone(workspaceId)
   const update = useUpdateSenderDomain(workspaceId)
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
+  const [refusal, setRefusal] = useState('')
 
   if (view.state === HELD_GATE) {
+    // Only the server knows when a hold of the gate ends; one without an end stays until the
+    // gate releases it, and the page promises no time for it.
+    const local = view.state_resumes_at && formatInTimezone(view.state_resumes_at, timezone, 'HH:mm')
+    const utc = view.state_resumes_at && formatInTimezone(view.state_resumes_at, 'UTC', 'HH:mm')
     return (
       <span className="text-xs text-gray-500" data-testid="released-by-controller">
-        {t`Lifts by itself when the bounce rate is healthy again`}
+        {local
+          ? t`Starts again by itself at ${local} (${utc} UTC)`
+          : t`Released by the bounce gate, not by hand`}
       </span>
     )
   }
@@ -157,9 +165,11 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
   const close = () => {
     setOpen(false)
     setReason('')
+    setRefusal('')
   }
 
   const submit = async () => {
+    setRefusal('')
     try {
       await update.mutateAsync(
         releasing
@@ -167,8 +177,9 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
           : { domain: view.domain, state: HELD_MANUAL, state_reason: reason.trim() }
       )
       close()
-    } catch {
-      // The server's answer is shown by the antd message interceptor.
+    } catch (error) {
+      // Kept open with the reason typed: the domain is as it was, and the person sees why.
+      setRefusal(error instanceof Error ? error.message : t`The change was not saved`)
     }
   }
 
@@ -203,6 +214,12 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
               : t`${view.domain} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply.`
             : t`Broadcasts and automations stop sending from ${view.domain} until it is released. Emails already waiting go out after the release. Transactional emails still go out.`}
         </p>
+        {/* The server creates a record at its first write, and a record carries a cap. */}
+        {!releasing && !view.has_record && (
+          <p>
+            {t`This domain has no daily cap yet. Holding it also gives it one: ${view.daily_cap} emails a day. You can change the cap here afterwards.`}
+          </p>
+        )}
         <label className="mb-1 block text-gray-500" htmlFor="sender-hold-reason">
           {t`Reason (required, goes in the audit log)`}
         </label>
@@ -214,6 +231,7 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         />
+        {refusal && <Alert type="error" showIcon className="!mt-3" title={refusal} />}
       </Modal>
     </>
   )
