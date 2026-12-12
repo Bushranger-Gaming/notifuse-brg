@@ -493,7 +493,7 @@
 
       Of two results the newer one stays. What the rules of an import said gives way whatever its date, because they never
       asked the mailbox. A result written by a suppression stays. `unchecked` (the check got no answer) is only stored
-      where no result is.
+      where no result is, or where an import only said that the mailbox is not known (`mailbox_unknown`).
 
       For a workspace owner or an API key with write access to contacts.
     operationId: setEmailChecks

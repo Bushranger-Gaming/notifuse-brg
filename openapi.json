@@ -1693,7 +1693,7 @@
     "/api/contacts.setEmailChecks": {
       "post": {
         "summary": "Store results of a mailbox check",
-        "description": "Stores the results of a mailbox check that ran outside this server on the contacts they are about. Only the four\n`email_check_*` fields change, not even `updated_at`: no timeline entry, no automation, no segment run and no\nwebhook comes from it. An address that is no contact is counted and skipped.\n\nOf two results the newer one stays. What the rules of an import said gives way whatever its date, because they never\nasked the mailbox. A result written by a suppression stays. `unchecked` (the check got no answer) is only stored\nwhere no result is.\n\nFor a workspace owner or an API key with write access to contacts.\n",
+        "description": "Stores the results of a mailbox check that ran outside this server on the contacts they are about. Only the four\n`email_check_*` fields change, not even `updated_at`: no timeline entry, no automation, no segment run and no\nwebhook comes from it. An address that is no contact is counted and skipped.\n\nOf two results the newer one stays. What the rules of an import said gives way whatever its date, because they never\nasked the mailbox. A result written by a suppression stays. `unchecked` (the check got no answer) is only stored\nwhere no result is, or where an import only said that the mailbox is not known (`mailbox_unknown`).\n\nFor a workspace owner or an API key with write access to contacts.\n",
         "operationId": "setEmailChecks",
         "security": [
           {

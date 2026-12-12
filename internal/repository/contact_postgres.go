@@ -1577,7 +1577,8 @@ func (r *contactRepository) DeliveredEmails(ctx context.Context, workspaceID str
 //
 // Which one stays:
 //   - a check without an answer ('unchecked') is only written where no result is, so that the
-//     page can say that it was tried;
+//     page can say that it was tried; "mailbox_unknown", the word of an import's rules for a
+//     mailbox nobody asked, is none;
 //   - any other result replaces an older one, a check without an answer, and what the rules of an
 //     import said whatever its date: the sync refreshes that date on every run, and the rules
 //     never asked the mailbox;
@@ -1595,7 +1596,8 @@ const setEmailChecksQuery = `
 		WHERE c.email = v.email
 		  AND COALESCE(c.email_check_reason, '') NOT IN ('suppressed_bounced', 'suppressed_complained')
 		  AND CASE WHEN v.status = 'unchecked'
-		           THEN c.email_check_status = 'unchecked' AND (c.email_check_at IS NULL OR c.email_check_at < v.at)
+		           THEN COALESCE(c.email_check_reason, '') = 'mailbox_unknown'
+		             OR (c.email_check_status = 'unchecked' AND (c.email_check_at IS NULL OR c.email_check_at < v.at))
 		           ELSE c.email_check_at IS NULL OR c.email_check_at < v.at
 		             OR c.email_check_status = 'unchecked' OR c.email_check_source = 'import_rules'
 		      END

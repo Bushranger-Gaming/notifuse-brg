@@ -119,7 +119,8 @@ func TestSetEmailChecksKeepsTheNewestResult(t *testing.T) {
 		{"a block stays", storedCheck{"invalid", "suppressed_bounced", "import_rules", old}, domain.EmailCheckWrite{Status: "valid", At: now}, false},
 		{"no answer is written where nothing is", storedCheck{Status: "unchecked"}, domain.EmailCheckWrite{Status: "unchecked", Reason: "no_answer", At: now}, true},
 		{"no answer never replaces a result", storedCheck{"valid", "", "smtp_probe", old}, domain.EmailCheckWrite{Status: "unchecked", Reason: "no_answer", At: now}, false},
-		{"nor what the rules said", storedCheck{"risky", "mailbox_unknown", "import_rules", old}, domain.EmailCheckWrite{Status: "unchecked", Reason: "no_answer", At: now}, false},
+		{"nor what the rules found", storedCheck{"risky", "role", "import_rules", old}, domain.EmailCheckWrite{Status: "unchecked", Reason: "no_answer", At: now}, false},
+		{"it does replace the rules' word for a mailbox nobody asked, whatever its date", storedCheck{"risky", "mailbox_unknown", "import_rules", now}, domain.EmailCheckWrite{Status: "unchecked", Reason: "no_answer", At: old}, true},
 		{"a result replaces no answer, whatever the dates", storedCheck{"unchecked", "no_answer", "smtp_probe", now}, domain.EmailCheckWrite{Status: "valid", At: old}, true},
 	} {
 		t.Run(c.what, func(t *testing.T) {
