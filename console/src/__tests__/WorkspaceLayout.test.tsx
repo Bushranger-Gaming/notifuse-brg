@@ -35,9 +35,6 @@ vi.mock('../services/api/workspace', () => ({
 }))
 
 // Providers pulling in react-query and the file manager are noise here.
-vi.mock('../components/contacts/ContactsCsvUploadProvider', () => ({
-  ContactsCsvUploadProvider: ({ children }: { children: ReactNode }) => <>{children}</>
-}))
 vi.mock('../components/file_manager/context', () => ({
   FileManagerProvider: ({ children }: { children: ReactNode }) => <>{children}</>
 }))

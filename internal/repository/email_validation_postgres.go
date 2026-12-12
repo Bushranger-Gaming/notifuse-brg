@@ -70,7 +70,57 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 			return nil, fmt.Errorf("failed to read the job's reject counts: %w", err)
 		}
 	}
+	job.KeptStricter = job.RejectReasons[keptStricterKey]
+	delete(job.RejectReasons, keptStricterKey)
 	return &job, nil
+}
+
+// keptStricterKey is where the job's counters keep how many people kept a stricter protection. It
+// sits beside the reject reasons, which are the job's one open set of counters, and is no reason:
+// the job is read without it.
+const keptStricterKey = "kept_stricter"
+
+// TightenJobRows: see the interface. The rows come first: one the worker is inserting is waited for
+// and is then found inserted, so its contact is written by the second step.
+func (r *emailValidationRepository) TightenJobRows(ctx context.Context, workspaceID, jobID string, strict map[string]map[string]string, protection domain.ContactProtection) error {
+	return dbCause(r.tightenJobRows(ctx, workspaceID, jobID, strict, protection))
+}
+
+func (r *emailValidationRepository) tightenJobRows(ctx context.Context, workspaceID, jobID string, strict map[string]map[string]string, protection domain.ContactProtection) error {
+	if len(strict) == 0 {
+		return nil
+	}
+	values, err := json.Marshal(strict)
+	if err != nil {
+		return err
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_rows r SET contact = r.contact || s.value
+		FROM jsonb_each($2::jsonb) s
+		WHERE r.job_id = $1 AND r.email = s.key AND r.contact IS NOT NULL AND NOT r.contact @> s.value`, jobID, string(values)); err != nil {
+		return fmt.Errorf("failed to tighten the rows of an upload: %w", err)
+	}
+	for _, field := range protection {
+		// The column is one of the contact's own custom fields (ContactProtection), never text of a caller.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE contacts c SET `+field.Field+` = s.value->>$3, updated_at = NOW(), db_updated_at = NOW()
+			FROM jsonb_each($2::jsonb) s
+			JOIN email_validation_rows r ON r.job_id = $1 AND r.email = s.key AND r.state = 'passed'
+			WHERE c.email = s.key AND s.value ? $3 AND NOT (lower(btrim(COALESCE(c.`+field.Field+`::text, ''))) = ANY($4::text[]))`,
+			jobID, string(values), field.Field, pq.Array(field.Spellings)); err != nil {
+			return fmt.Errorf("failed to tighten the contacts of an upload: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // ---- staging -------------------------------------------------------------------------------------
@@ -175,7 +225,8 @@ func (r *emailValidationRepository) stagingFacts(ctx context.Context, workspaceI
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT email, cause FROM email_suppressions WHERE email = ANY($1)`, pq.Array(emails))
+	rows, err := db.QueryContext(ctx, `SELECT email, CASE WHEN source LIKE '`+domain.EmailSuppressionSourceManualPrefix+`%' THEN '`+domain.EmailSuppressionSourceManualPrefix+`' ELSE cause END
+		FROM email_suppressions WHERE email = ANY($1)`, pq.Array(emails))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to look up the suppression list: %w", err)
 	}
@@ -934,6 +985,55 @@ func runningJobIDs(ctx context.Context, tx *sql.Tx, counterCondition string, sta
 	return ids, rows.Err()
 }
 
+// suppressedSourceOf is the source an upload's reject is remembered under on the block list: mail to
+// a mailbox that is full or does not exist bounces. "" is a reject that blocks nobody: one in doubt
+// (in_doubt), one without an answer, and every reject of the rules.
+func suppressedSourceOf(reasonCode string) string {
+	switch reasonCode {
+	case domain.EmailValidationReasonFullMailbox:
+		return domain.EmailSuppressionSourceFullMailbox
+	case domain.EmailValidationReasonInvalid:
+		return domain.EmailSuppressionSourceMailboxMissing
+	}
+	return ""
+}
+
+// suppressBouncingMailboxes remembers the addresses of an upload that mail would bounce from, with
+// the decision that rejects them: as a hard bounce, so an address that is a contact already also
+// leaves its lists. The source names the reason, so they can be found and released later. A check
+// of a list decides the same and blocks nobody.
+func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
+	bySource := map[string][]string{}
+	var all []string
+	var seenAt time.Time
+	for _, d := range decisions {
+		row, ok := claimed[d.RowID]
+		if !ok || row.JobKind != domain.EmailValidationJobUpload || d.State != domain.EmailValidationRowRejected || d.Stage != domain.EmailValidationStageProbe {
+			continue
+		}
+		if source := suppressedSourceOf(d.ReasonCode); source != "" {
+			email := strings.ToLower(row.Email)
+			bySource[source], all, seenAt = append(bySource[source], email), append(all, email), d.CheckedAt.UTC()
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	// All of them at once and in one order, before either source's own write.
+	if err := lockEmailAddresses(ctx, tx, all); err != nil {
+		return err
+	}
+	for _, source := range []string{domain.EmailSuppressionSourceFullMailbox, domain.EmailSuppressionSourceMailboxMissing} {
+		if len(bySource[source]) == 0 {
+			continue
+		}
+		if _, err := suppressEmails(ctx, tx, bySource[source], domain.ContactListStatusBounced, source, seenAt, time.Now().UTC()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
 // roll-up by exactly what changed. It runs inside the claiming transaction.
 func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string) error {
@@ -965,6 +1065,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			cancelledJobs[id] = true
 		}
 		_ = rows.Close()
+	}
+
+	if err := suppressBouncingMailboxes(ctx, tx, claimed, decisions); err != nil {
+		return err
 	}
 
 	for _, d := range decisions {
@@ -1054,6 +1158,9 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			switch newState {
 			case domain.EmailValidationRowPassed:
 				job.approved--
+				if d.KeptStricter {
+					job.rejects[keptStricterKey]++
+				}
 			case domain.EmailValidationRowSkipped:
 				// Passed, then found to be a contact already (or on the suppression list) when it was
 				// inserted: it moves from passed to skipped, and nothing was written for it. The -1
@@ -1360,7 +1467,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	now := at.UTC()
 	decisions := make([]domain.EmailValidationDecision, 0, len(claimed))
 	for _, c := range claimed {
-		if outcome, special := outcomes[c.ID]; special {
+		if outcome, special := outcomes[c.ID]; special && outcome.Kind != domain.EmailValidationInsertKeptStricter {
 			d := domain.EmailValidationDecision{RowID: c.ID, Stage: domain.EmailValidationStageRules, Attempts: c.Attempts, CheckedAt: now, Day: day}
 			switch outcome.Kind {
 			case domain.EmailValidationInsertAlreadyContact:
@@ -1377,6 +1484,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 		}
 		decisions = append(decisions, domain.EmailValidationDecision{
 			RowID: c.ID, State: domain.EmailValidationRowPassed, Result: c.Result, Attempts: c.Attempts, CheckedAt: now,
+			KeptStricter: outcomes[c.ID].Kind == domain.EmailValidationInsertKeptStricter,
 		})
 	}
 	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf); err != nil {
@@ -1860,8 +1968,9 @@ func snapshotErr(rows *sql.Rows) error { return rows.Err() }
 // were rejected as invalid. A real answer is what the checker said about the mailbox: safe or
 // risky (the row passed or was approved with that result) or invalid (the row was rejected with
 // reason code invalid and an empty result: that is how the worker writes a verdict). No answer,
-// unknown, a contact the database refuses (insert_failed) and an invalid in doubt (in_doubt) are
-// not answers. The predicate is the one of idx_email_validation_rows_answers.
+// unknown, a contact the database refuses (insert_failed), an invalid in doubt (in_doubt) and a
+// full mailbox (full_mailbox: few, and the index does not hold them) are not counted. The
+// predicate is the one of idx_email_validation_rows_answers.
 const answerWindowSQL = `
 	SELECT COUNT(*), COUNT(*) FILTER (WHERE state = 'rejected') FROM (
 		SELECT state FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'

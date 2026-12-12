@@ -25,10 +25,6 @@ msgstr " - Fallito"
 msgid " · {seconds}s"
 msgstr " · {seconds}s"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1090
-msgid " (Paused)"
-msgstr " (In pausa)"
-
 #: src/components/ai-assistant/useAIAssistant.tsx:211
 msgid "- cancelled"
 msgstr "- annullato"
@@ -791,6 +787,100 @@ msgstr "Solo Microsoft"
 msgid "Providers {label} sends to"
 msgstr "Provider a cui invia {label}"
 
+#: src/components/messages/MessageHistoryTab.tsx:145
+#: src/components/messages/MessageHistoryTable.tsx:381
+msgid "Not delivered to the provider"
+msgstr "Non consegnata al provider"
+
+#: src/components/messages/MessageHistoryTab.tsx:132
+#: src/components/messages/MessageHistoryTable.tsx:373
+msgid "Not sent"
+msgstr "Non inviata"
+
+#: src/components/messages/sendOutcome.ts:101
+msgid "On the block list"
+msgstr "Nella lista di blocco"
+
+#: src/components/messages/sendOutcome.ts:97
+msgid "On the block list (bounced before)"
+msgstr "Nella lista di blocco (già tornata indietro)"
+
+#: src/components/messages/sendOutcome.ts:99
+msgid "On the block list (marked an email as spam)"
+msgstr "Nella lista di blocco (ha segnato un'email come spam)"
+
+#: src/components/messages/sendOutcome.ts:107
+msgid "Our limit at the provider is used up"
+msgstr "Il nostro limite presso il provider è esaurito"
+
+#: src/components/messages/sendOutcome.ts:103
+msgid "Stopped by a check before sending"
+msgstr "Fermata da un controllo prima dell'invio"
+
+#: src/components/messages/sendOutcome.ts:121
+msgid "The email could not be built from its template"
+msgstr "Non è stato possibile creare l'email dal suo modello"
+
+#: src/components/messages/sendOutcome.ts:109
+msgid "The provider asked us to send more slowly"
+msgstr "Il provider ci ha chiesto di inviare più lentamente"
+
+#: src/components/messages/sendOutcome.ts:117
+msgid "The provider didn't answer"
+msgstr "Il provider non ha risposto"
+
+#: src/components/messages/MessageHistoryTab.tsx:143
+msgid "The provider didn't take it"
+msgstr "Il provider non l'ha accettata"
+
+#: src/components/messages/sendOutcome.ts:111
+msgid "The provider doesn't accept this sender"
+msgstr "Il provider non accetta questo mittente"
+
+#: src/components/messages/sendOutcome.ts:92
+msgid "The provider gave no reason"
+msgstr "Il provider non ha dato alcun motivo"
+
+#: src/components/messages/sendOutcome.ts:119
+msgid "The provider had a problem"
+msgstr "Il provider ha avuto un problema"
+
+#: src/components/messages/sendOutcome.ts:105
+msgid "The provider never confirmed it, so it may have arrived"
+msgstr "Il provider non l'ha mai confermata, quindi potrebbe essere arrivata"
+
+#: src/components/messages/sendOutcome.ts:113
+msgid "The provider refused our login"
+msgstr "Il provider ha rifiutato il nostro accesso"
+
+#: src/components/messages/sendOutcome.ts:123
+msgid "The provider refused the email"
+msgstr "Il provider ha rifiutato l'email"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The provider refused this address"
+msgstr "Il provider ha rifiutato questo indirizzo"
+
+#: src/components/messages/MessageHistoryTab.tsx:131
+msgid "We stopped it before sending"
+msgstr "L'abbiamo fermata prima dell'invio"
+
+#: src/components/messages/sendOutcome.ts:119
+msgid "The mail server blocked the email"
+msgstr "Il server di posta ha bloccato l'email"
+
+#: src/components/messages/sendOutcome.ts:120
+msgid "The mail server returned the email"
+msgstr "Il server di posta ha rimandato indietro l'email"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The mailbox doesn't exist"
+msgstr "La casella non esiste"
+
+#: src/components/messages/sendOutcome.ts:110
+msgid "The person marked it as spam"
+msgstr "La persona l'ha segnata come spam"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
@@ -925,12 +1015,6 @@ msgstr "{0} email consegnate con successo - Clicca per vedere i dettagli"
 #: src/components/analytics/EmailMetricsChart.tsx:346
 msgid "{0} emails successfully delivered (hidden from chart)"
 msgstr "{0} email consegnate con successo (nascoste dal grafico)"
-
-#. placeholder {0}: successCount.toLocaleString()
-#. placeholder {1}: rejectedCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1112
-msgid "{0} imported, {1} rejected"
-msgstr "{0} importati, {1} rifiutati"
 
 #. placeholder {0}: dayjs(dateString).format('lll')
 #. placeholder {1}: currentWorkspace?.settings.timezone || 'UTC'
@@ -1526,9 +1610,9 @@ msgstr "Un giocatore del primo livello viene inviato per primo, poi quello del s
 msgid "A previous {operation} operation for \"{0}\" was found. Would you like to resume from where you left off?"
 msgstr "È stata trovata un'operazione {operation} precedente per \"{0}\". Vuoi riprendere da dove ti eri fermato?"
 
-#. placeholder {0}: file.name
-#. placeholder {1}: new Date(savedProgress.timestamp).toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:490
+#. placeholder {0}: file.fileName
+#. placeholder {1}: formatInTimezone(saved.timestamp, timezone, 'LLLL')
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:237
 msgid "A previous upload for \"{0}\" was found ({1}). Would you like to resume from where you left off?"
 msgstr "È stato trovato un caricamento precedente per \"{0}\" ({1}). Vuoi riprendere da dove ti eri fermato?"
 
@@ -1901,10 +1985,6 @@ msgstr "Aggiungi alla lista"
 msgid "Add to List"
 msgstr "Aggiungi alla lista"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1238
-msgid "Add to Lists"
-msgstr "Aggiungi alle liste"
-
 #: src/components/automations/config/ABTestConfigForm.tsx:162
 msgid "Add Variant"
 msgstr "Aggiungi variante"
@@ -1925,13 +2005,11 @@ msgstr "Indirizzo"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:126
 #: src/components/contacts/ContactDetailsDrawer.tsx:463
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:131
 msgid "Address Line 1"
 msgstr "Indirizzo riga 1"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:127
 #: src/components/contacts/ContactDetailsDrawer.tsx:464
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:132
 msgid "Address Line 2"
 msgstr "Indirizzo riga 2"
 
@@ -2384,10 +2462,6 @@ msgstr "Applicare a tutte le integrazioni email?"
 #: src/components/contacts/BulkUpdateDrawer.tsx:434
 msgid "Are you sure you want to cancel the operation? Progress will be saved and you can resume later."
 msgstr "Sei sicuro di voler annullare l'operazione? I progressi saranno salvati e potrai riprendere più tardi."
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:417
-msgid "Are you sure you want to cancel the upload process? Progress will be saved and you can resume later."
-msgstr "Sei sicuro di voler annullare il processo di caricamento? I progressi saranno salvati e potrai riprendere più tardi."
 
 #: src/components/contacts/DeleteContactModal.tsx:47
 msgid "Are you sure you want to delete"
@@ -2872,7 +2946,7 @@ msgstr "Chiave privata TLS codificata in Base64. Esegui: cat privkey.pem | base6
 msgid "Basic Authentication (Username/Password)"
 msgstr "Autenticazione di base (Nome utente/Password)"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1363
+#: src/components/import_validation/MatchColumns.tsx:47
 msgid "Basic Information"
 msgstr "Informazioni di base"
 
@@ -3435,7 +3509,6 @@ msgstr "Campagne"
 #: src/components/contacts/BulkUpdateDrawer.tsx:576
 #: src/components/contacts/ContactDetailsDrawer.tsx:1324
 #: src/components/contacts/ContactDetailsDrawer.tsx:1356
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1034
 #: src/components/contacts/ContactUpsertDrawer.tsx:543
 #: src/components/contacts/DeleteContactModal.tsx:30
 #: src/components/contacts/ExportContactsModal.tsx:405
@@ -3531,10 +3604,6 @@ msgstr "Annullare il broadcast?"
 msgid "Cancel Operation?"
 msgstr "Annullare l'operazione?"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:415
-msgid "Cancel Upload?"
-msgstr "Annullare il caricamento?"
-
 #: src/pages/BroadcastsPage.tsx:358
 #: src/pages/BroadcastsPage.tsx:536
 #: src/pages/BroadcastsPage.tsx:1261
@@ -3548,10 +3617,6 @@ msgstr "Impossibile raggiungere l'endpoint API configurato"
 #: src/components/automations/context/AutomationContext.tsx:166
 msgid "Cannot remove list while email nodes exist. Delete email nodes first."
 msgstr "Impossibile rimuovere la lista mentre esistono nodi email. Elimina prima i nodi email."
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:345
-msgid "Cannot restore progress: CSV data is not available"
-msgstr "Impossibile ripristinare i progressi: i dati CSV non sono disponibili"
 
 #: src/components/file_manager/fileManager.tsx:511
 msgid "Cannot upload in read-only mode"
@@ -3823,7 +3888,6 @@ msgid "Click for options"
 msgstr "Clicca per le opzioni"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:645
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1059
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Clicca o trascina un file CSV in questa area per caricarlo"
 
@@ -3902,7 +3966,7 @@ msgstr "Consenso al tracciamento dei clic"
 msgid "Clicks Tracking Consent"
 msgstr "Consenso al tracciamento dei clic"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:137
+#: src/components/contacts/useContactFields.ts:34
 msgid "Clicks tracking consent (granted or denied)"
 msgstr "Consenso al tracciamento dei clic (granted o denied)"
 
@@ -3951,7 +4015,6 @@ msgstr "Clona template"
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:40
 #: src/components/broadcasts/GlobalFeedSettings.tsx:137
 #: src/components/contacts/BulkActionProgressModal.tsx:65
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1047
 #: src/components/settings/WebhookCard.tsx:447
 #: src/components/settings/WorkspaceMembers.tsx:537
 #: src/components/transactional/ApiCommandModal.tsx:1110
@@ -4429,10 +4492,6 @@ msgstr "I contatti che corrispondono a queste condizioni seguiranno il percorso 
 msgid "Contacts whose journey through this flow failed"
 msgstr "Contatti il cui percorso in questo flusso non è riuscito"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1269
-msgid "Contacts will be added to these lists on import (optional)"
-msgstr "I contatti verranno aggiunti a queste liste all'importazione (opzionale)"
-
 #: src/components/settings/GeneralSettings.tsx:212
 #: src/components/settings/GeneralSettings.tsx:332
 msgid "Contacts without recorded consent"
@@ -4654,7 +4713,6 @@ msgstr "Paesi"
 #: src/components/analytics/NewContactsTable.tsx:178
 #: src/components/automations/config/TriggerConfigForm.tsx:128
 #: src/components/contacts/ContactDetailsDrawer.tsx:465
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:128
 #: src/components/contacts/ExportContactsModal.tsx:70
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:224
 #: src/components/web_analytics/goals/GoalDashboardDrawer.tsx:232
@@ -5102,7 +5160,6 @@ msgstr "Etichetta campo personalizzato rimossa con successo"
 msgid "Custom field label saved successfully"
 msgstr "Etichetta campo personalizzato salvata con successo"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1379
 #: src/components/settings/CustomFieldsConfiguration.tsx:156
 #: src/components/settings/SettingsSidebar.tsx:151
 msgid "Custom Fields"
@@ -6067,10 +6124,6 @@ msgstr "Template double opt-in"
 msgid "Download"
 msgstr "Scarica"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1123
-msgid "Download failed emails (.csv)"
-msgstr "Scarica le e-mail non riuscite (.csv)"
-
 #: src/components/file_manager/fileManager.tsx:920
 msgid "Download file"
 msgstr "Scarica file"
@@ -6465,10 +6518,6 @@ msgstr "email"
 #: src/components/automations/nodes/EmailNode.tsx:76
 #: src/components/automations/nodes/StatNode.tsx:84
 #: src/components/contacts/BulkUpdateDrawer.tsx:665
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:123
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1163
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1285
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1359
 #: src/components/contacts/ContactUpsertDrawer.tsx:559
 #: src/components/contacts/ExportContactsModal.tsx:55
 #: src/components/deliverability/SuppressedTable.tsx:247
@@ -6484,10 +6533,6 @@ msgstr "email"
 #: src/pages/SignInPage.tsx:283
 msgid "Email"
 msgstr "Email"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1322
-msgid "Email (Required)"
-msgstr "Email (richiesta)"
 
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:383
 #: src/components/settings/Integrations.tsx:2259
@@ -6537,10 +6582,6 @@ msgstr "Stato della verifica e-mail"
 msgid "Email clicks tracking"
 msgstr "Tracciamento dei clic"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:575
-msgid "Email field mapping is required"
-msgstr "Mappatura campo email richiesta"
-
 #: src/components/automations/config/EmailConfigForm.tsx:250
 #: src/components/templates/SendTemplateModal.tsx:286
 msgid "Email Integration"
@@ -6558,18 +6599,6 @@ msgstr "Link in un'email"
 #: src/components/settings/WebAnalyticsSettings.tsx:268
 msgid "Email links cannot identify contacts until a domain is listed."
 msgstr "I link nelle email non possono identificare i contatti finché non viene elencato un dominio."
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:368
-msgid "Email mapping from previous session is invalid for this CSV. Please map fields manually."
-msgstr "La mappatura email dalla sessione precedente non è valida per questo CSV. Mappa i campi manualmente."
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:597
-msgid "Email mapping is missing or invalid"
-msgstr "La mappatura email è mancante o non valida"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1291
-msgid "Email mapping required"
-msgstr "Mappatura email richiesta"
 
 #: src/components/analytics/EmailMetricsChart.tsx:291
 msgid "Email Metrics"
@@ -7076,7 +7105,6 @@ msgstr "uguale a"
 #: src/components/analytics/EmailMetricsChart.tsx:307
 #: src/components/analytics/FailedMessagesTable.tsx:71
 #: src/components/analytics/NewContactsTable.tsx:208
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1173
 #: src/components/messages/MessageHistoryTable.tsx:180
 #: src/components/messages/MessageHistoryTable.tsx:412
 #: src/pages/BroadcastsPage.tsx:608
@@ -7103,11 +7131,6 @@ msgstr "Errore nel caricamento dell'anteprima"
 msgid "Error loading template: Invalid template data"
 msgstr "Errore nel caricamento del template: dati template non validi"
 
-#. placeholder {0}: error.message
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:515
-msgid "Error parsing CSV: {0}"
-msgstr "Errore nell'analisi del CSV: {0}"
-
 #: src/components/settings/WebhookCard.tsx:473
 #: src/components/webhooks/OutgoingWebhooksTab.tsx:495
 msgid "Error:"
@@ -7128,12 +7151,6 @@ msgstr "Errore: {errorMessage}"
 #: src/components/email_builder/MjmlCodeEditor.tsx:685
 msgid "Errors"
 msgstr "Errori"
-
-#. placeholder {0}: Math.min(failureCount, 100)
-#. placeholder {1}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1139
-msgid "Errors ({0} of {1} shown)"
-msgstr "Errori ({0} di {1} mostrati)"
 
 #: src/components/segment/input.tsx:652
 msgid "event"
@@ -7336,7 +7353,6 @@ msgstr "Esportazione di tutti i contatti"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:118
 #: src/components/contacts/ContactDetailsDrawer.tsx:471
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:124
 #: src/components/contacts/ExportContactsModal.tsx:58
 #: src/components/messages/MessageHistoryTab.tsx:229
 #: src/components/messages/MessageHistoryTable.tsx:171
@@ -7975,16 +7991,13 @@ msgstr "Recupero: {0}"
 msgid "field is required"
 msgstr "il campo è obbligatorio"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1285
-msgid "field is required."
-msgstr "il campo è obbligatorio."
-
 #. placeholder {0}: filter.field_name
 #: src/components/segment/input_dimension_filters.tsx:84
 msgid "field: {0}"
 msgstr "campo: {0}"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1210
+#: src/components/import_validation/ImportFileStep.tsx:115
+#: src/components/import_validation/ImportsTab.tsx:284
 msgid "File"
 msgstr "File"
 
@@ -8123,7 +8136,6 @@ msgstr "Integrazione Firecrawl salvata con successo"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:115
 #: src/components/contacts/ContactDetailsDrawer.tsx:459
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:125
 #: src/components/contacts/ExportContactsModal.tsx:61
 #: src/pages/ContactsPage.tsx:407
 #: src/pages/ContactsPage.tsx:474
@@ -8940,11 +8952,6 @@ msgstr "Importa ed Esporta Template"
 msgid "Import cancelled"
 msgstr "Importazione annullata"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1004
-#: src/components/contacts/ContactsCsvUploadProvider.tsx:102
-msgid "Import Contacts from CSV"
-msgstr "Importa Contatti da CSV"
-
 #: src/components/lists/ImportContactsToListButton.tsx:39
 msgid "Import Contacts to List"
 msgstr "Importa Contatti nella Lista"
@@ -8986,30 +8993,6 @@ msgstr "Validazione Importazione Fallita"
 #: src/components/transactional/ApiCommandModal.tsx:612
 msgid "Important Notes"
 msgstr "Note Importanti"
-
-#. placeholder {0}: successCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:658
-msgid "Imported {0} contacts"
-msgstr "Importati {0} contatti"
-
-#. placeholder {0}: successCount.toLocaleString()
-#. placeholder {1}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:657
-msgid "Imported {0} contacts ({1} failed, see details below)"
-msgstr "Importati {0} contatti ({1} falliti, vedi dettagli sotto)"
-
-#. placeholder {0}: successCount.toLocaleString()
-#. placeholder {1}: rejectedTotal.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:654
-msgid "Imported {0} contacts, {1} rejected (download the failed emails below)"
-msgstr "Importati {0} contatti, {1} rifiutati (scarica le e-mail non riuscite qui sotto)"
-
-#. placeholder {0}: successCount.toLocaleString()
-#. placeholder {1}: rejectedTotal.toLocaleString()
-#. placeholder {2}: failureCount.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:651
-msgid "Imported {0} contacts, {1} rejected, {2} failed (see details below)"
-msgstr "Importati {0} contatti, {1} rifiutati, {2} non riusciti (vedi i dettagli qui sotto)"
 
 #: src/components/email_builder/ui/FontStyleInput.tsx:87
 msgid "Imported Fonts"
@@ -9371,7 +9354,6 @@ msgid "Items per feed"
 msgstr "Elementi per feed"
 
 #: src/components/contacts/ContactDetailsDrawer.tsx:468
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:135
 #: src/pages/ContactsPage.tsx:482
 #: src/pages/ContactsPage.tsx:824
 msgid "Job Title"
@@ -9467,7 +9449,6 @@ msgstr "Pagine di atterraggio"
 #: src/components/automations/config/TriggerConfigForm.tsx:120
 #: src/components/blog_editor/toolbars/components/CodeBlockToolbar.tsx:221
 #: src/components/contacts/ContactDetailsDrawer.tsx:470
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:130
 #: src/components/contacts/ExportContactsModal.tsx:73
 #: src/components/templates/SendTemplateModal.tsx:326
 #: src/components/templates/TemplatePreviewDrawer.tsx:360
@@ -9536,7 +9517,6 @@ msgstr "Ultima modifica"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:116
 #: src/components/contacts/ContactDetailsDrawer.tsx:460
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:126
 #: src/components/contacts/ExportContactsModal.tsx:64
 #: src/pages/ContactsPage.tsx:408
 #: src/pages/ContactsPage.tsx:475
@@ -9690,7 +9670,6 @@ msgid "Limits how many emails are sent per window, on top of the rate limit abov
 msgstr "Limita quante email vengono inviate per finestra, oltre al limite di velocità qui sopra. Le email oltre il limite restano in coda e partono più tardi; nessuna viene scartata."
 
 #: src/components/blog/ThemePreview.tsx:92
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1153
 msgid "Line"
 msgstr "Linea"
 
@@ -10160,10 +10139,6 @@ msgstr "Mappa"
 #: src/components/web_analytics/tabs/FiltersTab.tsx:135
 msgid "Map traffic to channels, fill custom dimensions and rewrite traffic source fields as sessions come in."
 msgstr "Mappa il traffico sui canali, riempi le dimensioni personalizzate e riscrivi i campi della sorgente di traffico man mano che arrivano le sessioni."
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1285
-msgid "Map your CSV columns to contact fields. The"
-msgstr "Mappa le colonne del tuo CSV ai campi contatto. Il"
 
 #: src/components/web_analytics/tabs/AnnotationsTab.tsx:115
 msgid "Mark the dates that explain a chart — a launch, a campaign, an outage — and they appear as labelled verticals on the dashboard and goal charts."
@@ -10876,10 +10851,6 @@ msgstr "Nessun contatto corrisponde a questa ricerca"
 msgid "No country data"
 msgstr "Nessun dato sui paesi"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:583
-msgid "No CSV data available"
-msgstr "Nessun dato CSV disponibile"
-
 #: src/components/settings/Integrations.tsx:2023
 msgid "No daily cap"
 msgstr "Nessun limite giornaliero"
@@ -11144,10 +11115,6 @@ msgstr "Nessuna regola ha il tag selezionato"
 #: src/components/web_analytics/filters/TestFilterModal.tsx:267
 msgid "No rule matches this visit"
 msgstr "Nessuna regola corrisponde a questa visita"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1430
-msgid "No sample values available"
-msgstr "Nessun valore di esempio disponibile"
 
 #: src/components/email_builder/ui/AddBlockPopover.tsx:221
 msgid "No saved blocks yet"
@@ -11741,7 +11708,7 @@ msgstr "Consenso al tracciamento delle aperture"
 msgid "Opens Tracking Consent"
 msgstr "Consenso al tracciamento delle aperture"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:136
+#: src/components/contacts/useContactFields.ts:33
 msgid "Opens tracking consent (granted or denied)"
 msgstr "Consenso al tracciamento delle aperture (granted o denied)"
 
@@ -11958,7 +11925,6 @@ msgstr "Accesso path-style"
 
 #: src/components/contacts/BulkActionProgressModal.tsx:50
 #: src/components/contacts/BulkUpdateDrawer.tsx:571
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1024
 msgid "Pause"
 msgstr "Pausa"
 
@@ -12094,7 +12060,6 @@ msgstr "Permessi aggiornati con successo"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:117
 #: src/components/contacts/ContactDetailsDrawer.tsx:462
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:127
 #: src/components/contacts/ExportContactsModal.tsx:67
 #: src/components/email_builder/ui/tiptap/components/TiptapToolbar.tsx:339
 #: src/pages/ContactsPage.tsx:410
@@ -12498,7 +12463,6 @@ msgstr "Post aggiornato con successo"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:130
 #: src/components/contacts/ContactDetailsDrawer.tsx:467
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:133
 msgid "Postcode"
 msgstr "Codice Postale"
 
@@ -12672,10 +12636,6 @@ msgstr "Periodo precedente"
 msgid "Previous quarter"
 msgstr "Trimestre precedente"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:409
-msgid "Previous upload progress restored"
-msgstr "Progresso caricamento precedente ripristinato"
-
 #: src/components/web_analytics/toolbar.tsx:24
 msgid "Previous week"
 msgstr "Settimana precedente"
@@ -12728,19 +12688,12 @@ msgstr "Elaborato"
 #. placeholder {2}: failureCount.toLocaleString()
 #. placeholder {2}: progress.failed
 #: src/components/contacts/BulkUpdateDrawer.tsx:752
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1115
 msgid "Processed {0} contacts: {1} successful, {2} failed"
 msgstr "Elaborati {0} contatti: {1} con successo, {2} falliti"
 
 #: src/components/contacts/BulkUpdateDrawer.tsx:372
 msgid "Processed {successful} contacts successfully, {failed} failed"
 msgstr "Elaborati {successful} contatti con successo, {failed} falliti"
-
-#. placeholder {0}: currentRow.toLocaleString()
-#. placeholder {1}: totalRows.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1089
-msgid "Processing batch {currentBatch} of {totalBatches} ({0} of {1} rows)"
-msgstr "Elaborazione batch {currentBatch} di {totalBatches} ({0} di {1} righe)"
 
 #: src/components/contacts/SegmentsFilter.tsx:84
 msgid "Processing contacts"
@@ -13494,7 +13447,7 @@ msgstr "ID richiesta"
 msgid "Required"
 msgstr "Obbligatorio"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1353
+#: src/components/import_validation/MatchColumns.tsx:41
 msgid "Required Fields"
 msgstr "Campi Obbligatori"
 
@@ -13629,8 +13582,6 @@ msgstr "Risultati:"
 #: src/components/contacts/BulkActionProgressModal.tsx:55
 #: src/components/contacts/BulkUpdateDrawer.tsx:399
 #: src/components/contacts/BulkUpdateDrawer.tsx:581
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:491
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1029
 msgid "Resume"
 msgstr "Riprendi"
 
@@ -13650,13 +13601,9 @@ msgstr "Riprendere il broadcast?"
 msgid "Resume Previous Operation"
 msgstr "Riprendi Operazione Precedente"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:489
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:236
 msgid "Resume Previous Upload"
 msgstr "Riprendi Caricamento Precedente"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1019
-msgid "Resume Upload"
-msgstr "Riprendi Caricamento"
 
 #: src/components/settings/audit_logs/AuditLogRetentionCard.tsx:85
 msgid "Retention"
@@ -13723,15 +13670,6 @@ msgstr "Email Root"
 #: src/components/email_builder/ui/BackgroundInput.tsx:99
 msgid "Round"
 msgstr "Tondo"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1212
-msgid "rows"
-msgstr "righe"
-
-#. placeholder {0}: gap.unlistedRejected.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:25
-msgid "Rows rejected before that: {0}. They are counted above but are not in the file."
-msgstr "Righe rifiutate prima: {0}. Sono conteggiate sopra ma non sono nel file."
 
 #: src/components/settings/BlogSettings.tsx:418
 msgid "RSS / Feeds"
@@ -13859,10 +13797,6 @@ msgstr "Stessa Finestra"
 #: src/pages/BroadcastsPage.tsx:1306
 msgid "Sample Percentage"
 msgstr "Percentuale Campione"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1409
-msgid "Sample values"
-msgstr "Valori di esempio"
 
 #: src/components/settings/Integrations.tsx:2433
 #: src/components/settings/Integrations.tsx:2497
@@ -14371,10 +14305,6 @@ msgstr "Seleziona la dimensione del feed"
 msgid "Select field"
 msgstr "Seleziona campo"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1330
-msgid "Select field to map to"
-msgstr "Seleziona campo a cui mappare"
-
 #: src/components/settings/WebhooksSettings.tsx:345
 msgid "Select goal types to filter"
 msgstr "Seleziona tipi di obiettivo da filtrare"
@@ -14412,10 +14342,6 @@ msgstr "Seleziona lista"
 #: src/components/integrations/SupabaseIntegration.tsx:189
 msgid "Select lists (optional)"
 msgstr "Seleziona liste (opzionale)"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1242
-msgid "Select lists to add contacts to"
-msgstr "Seleziona liste a cui aggiungere contatti"
 
 #: src/components/settings/Integrations.tsx:2249
 msgid "Select OAuth2 Provider"
@@ -15425,12 +15351,7 @@ msgstr "Avvia un backfill storico dei dati delle web analytics"
 msgid "Start date cannot be in the future"
 msgstr "La data di inizio non può essere nel futuro"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1078
-msgid "Start Fresh"
-msgstr "Inizia da zero"
-
 #: src/components/contacts/BulkUpdateDrawer.tsx:400
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:492
 msgid "Start New"
 msgstr "Inizia nuovo"
 
@@ -15441,10 +15362,6 @@ msgstr "Ora inizio"
 #: src/components/email_builder/ui/tiptap/TiptapInlineEditor.tsx:22
 msgid "Start typing..."
 msgstr "Inizia a digitare..."
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1019
-msgid "Start Upload"
-msgstr "Inizia caricamento"
 
 #: src/components/blog/PostDrawer.tsx:820
 msgid "Start writing your blog post..."
@@ -15473,7 +15390,6 @@ msgstr "STARTTLS richiesto"
 
 #: src/components/automations/config/TriggerConfigForm.tsx:129
 #: src/components/contacts/ContactDetailsDrawer.tsx:466
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:134
 msgid "State"
 msgstr "Stato"
 
@@ -16249,15 +16165,11 @@ msgstr "I campi del contatto da cui si legge l'ultima attività. Scegli un campo
 #~ msgid "The contact is no longer on this list"
 #~ msgstr "Il contatto non è più in questa lista"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:511
-msgid "The CSV file appears to be empty or invalid."
-msgstr "Il file CSV sembra essere vuoto o non valido."
-
 #: src/components/contacts/BulkUpdateDrawer.tsx:647
 msgid "The CSV file should have a column containing email addresses"
 msgstr "Il file CSV deve avere una colonna contenente gli indirizzi email"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1060
+#: src/components/import_validation/ImportFileStep.tsx:159
 msgid "The CSV file should have headers in the first row."
 msgstr "Il file CSV deve avere le intestazioni nella prima riga."
 
@@ -16304,11 +16216,6 @@ msgstr "L'URL dell'endpoint deve iniziare con http:// o https://"
 #: src/components/web_analytics/explore/CsvExportModal.tsx:119
 msgid "The export failed. Please try again."
 msgstr "L'esportazione non è riuscita. Riprova."
-
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:21
-msgid "The failed-emails file and the error list cover only the rows processed from row {0} of the uploaded file on: the addresses of earlier rows are not kept between sessions."
-msgstr "Il file delle e-mail non riuscite e l'elenco degli errori coprono solo le righe elaborate a partire dalla riga {0} del file caricato: gli indirizzi delle righe precedenti non vengono conservati tra una sessione e l'altra."
 
 #: src/components/templates/ImportExportButton.tsx:498
 msgid "The following validation errors were found in your import:"
@@ -16391,11 +16298,6 @@ msgstr "Il limite di velocità al minuto con cui parte una nuova integrazione em
 #: src/components/settings/GeneralSettings.tsx:300
 msgid "The primary language for template content. Translations are stored for other languages."
 msgstr "La lingua principale per il contenuto dei template. Le traduzioni vengono memorizzate per le altre lingue."
-
-#. placeholder {0}: gap.fromFileRow.toLocaleString()
-#: src/components/contacts/ImportResumeNotice.tsx:30
-msgid "The progress saved by the earlier session had no complete counts, so the counts above also cover only the rows from row {0} on."
-msgstr "L'avanzamento salvato dalla sessione precedente non aveva contatori completi, quindi anche i contatori sopra coprono solo le righe a partire dalla riga {0}."
 
 #. placeholder {0}: verdict.failed.toLocaleString()
 #: src/pages/BroadcastsPage.tsx:330
@@ -16830,7 +16732,7 @@ msgstr "Questo token viene mostrato una sola volta e non potrà essere recuperat
 msgid "This token will only be displayed once. Please save it in a secure location. It cannot be retrieved again."
 msgstr "Questo token verrà mostrato solo una volta. Salvalo in un luogo sicuro. Non potrà essere recuperato nuovamente."
 
-#: src/components/contacts/ImportResumeNotice.tsx:17
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:19
 msgid "This upload was resumed"
 msgstr "Questo caricamento è stato ripreso"
 
@@ -17003,7 +16905,6 @@ msgstr "Timestamp"
 #: src/components/blog/PublishModal.tsx:184
 #: src/components/broadcasts/SendOrScheduleModal.tsx:265
 #: src/components/contacts/ContactDetailsDrawer.tsx:469
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:129
 #: src/components/settings/GeneralSettings.tsx:200
 #: src/components/settings/GeneralSettings.tsx:270
 #: src/components/web_analytics/annotations/AnnotationFormModal.tsx:169
@@ -17725,23 +17626,6 @@ msgstr "Aggiornato il"
 #: src/components/file_manager/fileManager.tsx:731
 msgid "Upload"
 msgstr "Carica"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1108
-msgid "Upload Complete"
-msgstr "Caricamento completato"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1098
-msgid "Upload Error"
-msgstr "Errore di caricamento"
-
-#. placeholder {0}: error instanceof Error ? error.message : 'Unknown error'
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:944
-msgid "Upload failed: {0}"
-msgstr "Caricamento fallito: {0}"
-
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:945
-msgid "Upload failed. Please try again."
-msgstr "Caricamento fallito. Riprova."
 
 #: src/components/file_manager/fileManager.tsx:723
 msgid "Upload file (Read-only mode)"
@@ -18507,11 +18391,6 @@ msgstr "Larghezza"
 msgid "Will be removed"
 msgstr "Verrà rimosso"
 
-#. placeholder {0}: currentRow.toLocaleString()
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1215
-msgid "Will resume from row {0}"
-msgstr "Riprenderà dalla riga {0}"
-
 #: src/components/settings/SendingRulesSettings.tsx:388
 msgid "Window (days)"
 msgstr "Finestra (giorni)"
@@ -18782,10 +18661,6 @@ msgstr "Si, seleziona vincitore"
 msgid "Yesterday"
 msgstr "Ieri"
 
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:438
-msgid "You can only upload CSV files!"
-msgstr "Puoi caricare solo file CSV!"
-
 #: src/services/api/errors.ts:154
 msgid "You do not have read access to {resource}."
 msgstr "Non hai accesso in lettura a {resource}."
@@ -18890,11 +18765,6 @@ msgstr "Devi configurare un URL endpoint personalizzato nelle Impostazioni gener
 #: src/pages/TemplatesPage.tsx:441
 msgid "You need read template and write contact permissions to send test emails"
 msgstr "Hai bisogno dei permessi di lettura template e scrittura contatti per inviare email di test"
-
-#. placeholder {0}: currentRow + 1
-#: src/components/contacts/ContactsCsvUploadDrawer.tsx:1066
-msgid "You're continuing a previous upload session of \"{fileName}\". The upload will resume from row {0} of {totalRows}."
-msgstr "Stai continuando una sessione di caricamento precedente di \"{fileName}\". Il caricamento riprenderà dalla riga {0} di {totalRows}."
 
 #: src/pages/AcceptInvitationPage.tsx:141
 msgid "You've been invited to join"
@@ -19053,10 +18923,6 @@ msgstr "{days} g {hours} h"
 msgid "{elapsed} so far"
 msgstr "{elapsed} finora"
 
-#: src/components/import_validation/MatchColumns.tsx:135
-msgid "{foldedCount, plural, one {# more column is not imported} other {# more columns are not imported}}"
-msgstr "{foldedCount, plural, one {# altra colonna non viene importata} other {# altre colonne non vengono importate}}"
-
 #: src/components/import_validation/ImportsTab.tsx:80
 msgid "{hours} h {paddedMinutes} m"
 msgstr "{hours} h {paddedMinutes} min"
@@ -19109,10 +18975,6 @@ msgstr "{rowCount, plural, one {# indirizzo letto} other {# indirizzi letti}}"
 #: src/components/import_validation/ImportFileStep.tsx:107
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# riga} other {# righe}}"
-
-#: src/components/import_validation/BeforeYouStart.tsx:203
-msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
-msgstr "{rowsAhead, plural, one {# indirizzo di un'importazione precedente viene controllato per primo.} other {# indirizzi di importazioni precedenti vengono controllati per primi.}}"
 
 #: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
@@ -19270,10 +19132,6 @@ msgstr "Regole gratuite"
 #: src/components/import_validation/MatchColumns.tsx:76
 msgid "Goes to"
 msgstr "Va a"
-
-#: src/components/import_validation/MatchColumns.tsx:81
-msgid "Goes to for the column {header}"
-msgstr "Campo di destinazione della colonna {header}"
 
 #: src/components/import_validation/ImportFileStep.tsx:109
 msgid "header row found"
@@ -19476,14 +19334,6 @@ msgstr "obbligatorio"
 #: src/components/import_validation/BeforeYouStart.tsx:150
 msgid "Set it up in Email validation settings, or choose Warm / known to add the addresses without checks."
 msgstr "Configuralo nelle impostazioni di validazione delle e-mail oppure scegli A caldo / noto per aggiungere gli indirizzi senza controlli."
-
-#: src/components/import_validation/MatchColumns.tsx:142
-msgid "Show all columns"
-msgstr "Mostra tutte le colonne"
-
-#: src/components/import_validation/MatchColumns.tsx:152
-msgid "Show fewer columns"
-msgstr "Mostra meno colonne"
 
 #: src/components/import_validation/ExistingContactsChoice.tsx:39
 msgid "Skip them (recommended)"
@@ -21150,10 +21000,6 @@ msgstr "Finché il validatore è disattivato o non configurato non viene control
 msgid "Nothing to check: {named}."
 msgstr "Niente da controllare: {named}."
 
-#: src/components/import_validation/CheckView.tsx:250
-msgid "Passed and not checked"
-msgstr "Superate e non verificate"
-
 #: src/components/import_validation/CheckView.tsx:281
 msgid "Second tries are not counted in it."
 msgstr "I secondi tentativi non sono conteggiati."
@@ -21258,3 +21104,622 @@ msgstr "Ultimo invio non riuscito"
 #: src/components/settings/SendingHealth.tsx:58
 msgid "Sends are failing"
 msgstr "Gli invii non riescono"
+
+#: src/components/import_validation/job/SlowProviders.tsx:31
+msgid "{minutes, plural, one {{name} is asked slowly: 1 check every minute.} other {{name} is asked slowly: 1 check every # minutes.}}"
+msgstr "{minutes, plural, one {{name} viene interrogato lentamente: 1 controllo al minuto.} other {{name} viene interrogato lentamente: 1 controllo ogni # minuti.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:35
+msgid "{name} is asked slowly: 1 check every {seconds} seconds."
+msgstr "{name} viene interrogato lentamente: 1 controllo ogni {seconds} secondi."
+
+#: src/components/integrations/ProviderChoices.tsx:57
+msgid "{people, plural, one {# person is waiting for their check.} other {# people are waiting for their check.}}"
+msgstr "{people, plural, one {# persona è in attesa del suo controllo.} other {# persone sono in attesa del loro controllo.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:70
+msgid "{people, plural, one {# person is waiting. Choose Check and they are checked in the order of the file.} other {# people are waiting. Choose Check and they are checked in the order of the file.}}"
+msgstr "{people, plural, one {# persona è in attesa. Scegli Controlla e verrà controllata nell'ordine del file.} other {# persone sono in attesa. Scegli Controlla e verranno controllate nell'ordine del file.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:138
+msgid "{people, plural, one {# person is waiting.} other {# people are waiting.}}"
+msgstr "{people, plural, one {# persona è in attesa.} other {# persone sono in attesa.}}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:70
+msgid "{people, plural, one {# waiting person is added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so an email to this person can bounce.} other {# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.}}"
+msgstr "{people, plural, one {# persona in attesa viene aggiunta senza controllo, circa cinque minuti dopo la disattivazione. Le persone di un caricamento in pausa vengono aggiunte quando lo riprendi. In seguito nessuno viene controllato, quindi un'e-mail a questa persona può rimbalzare.} other {# persone in attesa vengono aggiunte senza controllo, circa cinque minuti dopo la disattivazione. Le persone di un caricamento in pausa vengono aggiunte quando lo riprendi. In seguito nessuno viene controllato, quindi le e-mail ad alcune di loro possono rimbalzare.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:151
+msgid "{people, plural, one {Switching {name} off adds # waiting person without a check} other {Switching {name} off adds # waiting people without a check}}"
+msgstr "{people, plural, one {Disattivare {name} aggiunge # persona in attesa senza controllo} other {Disattivare {name} aggiunge # persone in attesa senza controllo}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:192
+msgid "{rowsAhead, plural, one {# person of an earlier import is still waiting. People at the same provider are checked in that order.} other {# people of earlier imports are still waiting. People at the same provider are checked in that order.}}"
+msgstr "{rowsAhead, plural, one {# persona di un'importazione precedente è ancora in attesa. Le persone dello stesso provider vengono controllate in quell'ordine.} other {# persone di importazioni precedenti sono ancora in attesa. Le persone dello stesso provider vengono controllate in quell'ordine.}}"
+
+#: src/components/import_validation/job/SlowProviders.tsx:36
+msgid "{waiting, plural, one {# person is waiting for it.} other {# people are waiting for it.}}"
+msgstr "{waiting, plural, one {# persona lo aspetta.} other {# persone lo aspettano.}}"
+
+#: src/components/integrations/ProviderChoices.tsx:141
+msgid "A workspace owner can start them again on the page of the import."
+msgstr "Un proprietario del workspace può riavviarli dalla pagina dell'importazione."
+
+#: src/components/integrations/ProviderChoices.tsx:54
+msgid "Addresses are checked before anyone is added."
+msgstr "Gli indirizzi vengono controllati prima di aggiungere qualcuno."
+
+#: src/components/integrations/ProviderChoices.tsx:46
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Check"
+msgstr "Controlla"
+
+#: src/components/integrations/ProviderChoices.tsx:179
+msgid "Choose Pause if you only want to stop asking {name}. Then everybody waits."
+msgstr "Scegli Pausa se vuoi solo smettere di interrogare {name}. Così tutti restano in attesa."
+
+#: src/components/integrations/ProviderChoices.tsx:171
+#: src/components/integrations/ProviderOffQuestion.tsx:67
+msgid "Counting the waiting people…"
+msgstr "Conteggio delle persone in attesa…"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:75
+msgid "If you only want to stop asking {name}, pause it. Then everybody waits and nobody is added."
+msgstr "Se vuoi solo smettere di interrogare {name}, mettilo in pausa. Così tutti restano in attesa e nessuno viene aggiunto."
+
+#: src/components/integrations/ProviderChoices.tsx:67
+msgid "Nobody is checked and nobody is added."
+msgstr "Nessuno viene controllato e nessuno viene aggiunto."
+
+#: src/components/integrations/ProviderChoices.tsx:65
+msgid "Nobody is checked and nobody is added. They wait until you choose Off."
+msgstr "Nessuno viene controllato e nessuno viene aggiunto. Restano in attesa finché non scegli Disattivato."
+
+#: src/components/integrations/ProviderChoices.tsx:48
+msgctxt "Providers card: what to do with a provider's addresses"
+msgid "Off"
+msgstr "Disattivato"
+
+#: src/components/integrations/EmailValidationIntegration.tsx:210
+#: src/components/integrations/ProviderChoices.tsx:204
+msgid "Only workspace owners can change this."
+msgstr "Solo i proprietari del workspace possono modificarlo."
+
+#: src/components/integrations/ProviderChoices.tsx:43
+msgid "Outlook, Hotmail, Live, MSN and other domains with Microsoft mail"
+msgstr "Outlook, Hotmail, Live, MSN e altri domini con posta Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:165
+#: src/components/integrations/ProviderOffQuestion.tsx:53
+msgid "Pause instead"
+msgstr "Metti invece in pausa"
+
+#: src/components/integrations/ProviderChoices.tsx:78
+msgid "People are added without a check, and are not checked later."
+msgstr "Le persone vengono aggiunte senza controllo e non vengono controllate in seguito."
+
+#: src/components/integrations/ProviderChoices.tsx:201
+msgid "Providers"
+msgstr "Provider"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:79
+msgid "Set back to Check within five minutes, and the people still waiting are checked after all."
+msgstr "Torna su Controlla entro cinque minuti e le persone ancora in attesa verranno comunque controllate."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:78
+msgid "Set back to Pause within five minutes, and the people still waiting are not added."
+msgstr "Torna su Pausa entro cinque minuti e le persone ancora in attesa non verranno aggiunte."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:50
+msgid "Switch {names} off"
+msgstr "Disattiva {names}"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:40
+msgid "Switch {names} off?"
+msgstr "Disattivare {names}?"
+
+#: src/components/integrations/ProviderChoices.tsx:150
+msgid "Switching {name} off adds the waiting people without a check"
+msgstr "Disattivare {name} aggiunge le persone in attesa senza controllo"
+
+#: src/components/integrations/ProviderChoices.tsx:176
+msgid "They are added about five minutes after you save, and are not checked later. People in a paused upload are added once you resume it."
+msgstr "Vengono aggiunte circa cinque minuti dopo il salvataggio e non vengono controllate in seguito. Le persone di un caricamento in pausa vengono aggiunte quando lo riprendi."
+
+#: src/components/integrations/ProviderChoices.tsx:135
+msgid "They stopped themselves on {since} ({timezone}), because too many checks got no answer."
+msgstr "Si sono fermati da soli il {since} ({timezone}) perché troppi controlli non hanno ricevuto risposta."
+
+#: src/components/integrations/ProviderChoices.tsx:136
+msgid "They stopped themselves, because too many checks got no answer."
+msgstr "Si sono fermati da soli perché troppi controlli non hanno ricevuto risposta."
+
+#: src/components/integrations/ProviderChoices.tsx:173
+msgid "We couldn't read how many people are waiting, so we can't show the number."
+msgstr "Non siamo riusciti a leggere quante persone sono in attesa, quindi non possiamo mostrare il numero."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:69
+msgid "We couldn't read how many people are waiting. All of them are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce."
+msgstr "Non siamo riusciti a leggere quante persone sono in attesa. Tutte vengono aggiunte senza controllo, circa cinque minuti dopo la disattivazione. Le persone di un caricamento in pausa vengono aggiunte quando lo riprendi. In seguito nessuno viene controllato, quindi le e-mail ad alcune di loro possono rimbalzare."
+
+#: src/components/integrations/ProviderChoices.tsx:203
+msgid "What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked."
+msgstr "Cosa succede agli indirizzi Microsoft e Yahoo in un caricamento. Gli altri provider vengono sempre controllati."
+
+#: src/components/integrations/ProviderChoices.tsx:80
+msgid "Yahoo says yes to every address, so a check tells us nothing."
+msgstr "Yahoo risponde sì a ogni indirizzo, quindi un controllo non ci dice nulla."
+
+#: src/components/integrations/ProviderChoices.tsx:42
+msgid "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
+msgstr "Yahoo, Ymail, Rocketmail e altri domini con posta Yahoo"
+
+#: src/components/import_validation/job/PausedProviders.tsx:29
+msgid "{people, plural, one {{name} is paused: # person of this check waits.} other {{name} is paused: # people of this check wait.}}"
+msgstr "{people, plural, one {{name} è in pausa: # persona di questo controllo è in attesa.} other {{name} è in pausa: # persone di questo controllo sono in attesa.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:33
+msgid "{people, plural, one {{name} is paused: # person waits.} other {{name} is paused: # people wait.}}"
+msgstr "{people, plural, one {{name} è in pausa: # persona è in attesa.} other {{name} è in pausa: # persone sono in attesa.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:25
+msgid "A workspace owner can set it back to Check in the Email validation settings."
+msgstr "Un proprietario del workspace può riportarlo su Controlla nelle impostazioni di validazione delle e-mail."
+
+#: src/components/import_validation/job/PausedProviders.tsx:26
+msgid "They wait until a workspace owner chooses Off in the Email validation settings."
+msgstr "Restano in attesa finché un proprietario del workspace non sceglie Disattivato nelle impostazioni di validazione delle e-mail."
+
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting: provider paused"
+msgstr "In attesa: provider in pausa"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {Nessun ritmo proprio: fino a # controllo al minuto.} other {Nessun ritmo proprio: fino a # controlli al minuto.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1 controllo al minuto} other {1 controllo ogni # minuti}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {# persona in attesa impiega circa {taken} a questo ritmo.} other {# persone in attesa impiegano circa {taken} a questo ritmo.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "1 controllo ogni <0/> minuti"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Minuti tra due controlli di Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:194
+msgid "Choose Pause if they should wait instead. Then nobody is added."
+msgstr "Scegli Pausa se devono invece restare in attesa. Così nessuno viene aggiunto."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:54
+msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+msgstr "Se devono invece restare in attesa, metti in pausa {names}. Così tutti restano in attesa e nessuno viene aggiunto."
+
+#: src/components/integrations/MicrosoftPace.tsx:75
+msgid "Microsoft stopped answering at a faster pace on 12 December."
+msgstr "Microsoft ha smesso di rispondere a un ritmo più veloce il 12 dicembre."
+
+#: src/components/import_validation/BeforeYouStart.tsx:203
+msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
+msgstr "{rowsAhead, plural, one {# indirizzo di un'importazione precedente viene controllato per primo.} other {# indirizzi di importazioni precedenti vengono controllati per primi.}}"
+
+#: src/components/import_validation/CheckView.tsx:250
+msgid "Passed and not checked"
+msgstr "Superate e non verificate"
+
+#: src/components/import_validation/LeftOutNotice.tsx:25
+msgid "{count, plural, one {# person marked as self-excluded in the archive is left out} other {# people marked as self-excluded in the archive are left out}}"
+msgstr "{count, plural, one {# persona segnata come autoesclusa nell'archivio viene esclusa} other {# persone segnate come autoescluse nell'archivio vengono escluse}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:27
+msgid "{count, plural, one {# person recorded with an age under 18 in the archive is left out} other {# people recorded with an age under 18 in the archive are left out}}"
+msgstr "{count, plural, one {# persona con età registrata inferiore a 18 anni nell'archivio viene esclusa} other {# persone con età registrata inferiore a 18 anni nell'archivio vengono escluse}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:29
+msgid "{count, plural, one {# person marked as disabled in the archive is left out} other {# people marked as disabled in the archive are left out}}"
+msgstr "{count, plural, one {# persona segnata come disattivata nell'archivio viene esclusa} other {# persone segnate come disattivate nell'archivio vengono escluse}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:31
+msgid "{count, plural, one {# person flagged for fraud in the archive is left out} other {# people flagged for fraud in the archive are left out}}"
+msgstr "{count, plural, one {# persona segnalata per frode nell'archivio viene esclusa} other {# persone segnalate per frode nell'archivio vengono escluse}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:33
+msgid "{count, plural, one {# person marked as a test or demo account in the archive is left out} other {# people marked as a test or demo account in the archive are left out}}"
+msgstr "{count, plural, one {# persona segnata come account di prova o demo nell'archivio viene esclusa} other {# persone segnate come account di prova o demo nell'archivio vengono escluse}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:35
+msgid "{count, plural, one {# person marked as not marketable in the archive is left out} other {# people marked as not marketable in the archive are left out}}"
+msgstr "{count, plural, one {# persona segnata come non contattabile per marketing nell'archivio viene esclusa} other {# persone segnate come non contattabili per marketing nell'archivio vengono escluse}}"
+
+#: src/components/import_validation/LeftOutNotice.tsx:43
+msgid "{left} of {all} people is left out before anything is sent."
+msgstr "{left} persona su {all} viene esclusa prima di inviare qualsiasi cosa."
+
+#: src/components/import_validation/LeftOutNotice.tsx:44
+msgid "{left} of {all} people are left out before anything is sent."
+msgstr "{left} persone su {all} vengono escluse prima di inviare qualsiasi cosa."
+
+#: src/components/import_validation/LeftOutNotice.tsx:41
+msgid "The only person in this file is left out before anything is sent."
+msgstr "L'unica persona di questo file viene esclusa prima di inviare qualsiasi cosa."
+
+#: src/components/import_validation/NewImportPage.tsx:424
+msgid "Everybody in this file is left out, so nobody is left to import."
+msgstr "Tutti in questo file vengono esclusi, quindi non resta nessuno da importare."
+
+#: src/components/import_validation/MatchColumns.tsx:154
+msgid "{foldedCount, plural, one {# column is not imported} other {# columns are not imported}}"
+msgstr "{foldedCount, plural, one {# colonna non viene importata} other {# colonne non vengono importate}}"
+
+#: src/components/import_validation/MatchColumns.tsx:165
+msgid "Show them"
+msgstr "Mostrale"
+
+#: src/components/import_validation/MatchColumns.tsx:165
+msgid "Hide them"
+msgstr "Nascondile"
+
+#: src/components/import_validation/MatchColumns.tsx:138
+msgid "Matched as last time."
+msgstr "Abbinato come l'ultima volta."
+
+#: src/components/import_validation/MatchColumns.tsx:140
+msgid "Match again"
+msgstr "Abbina di nuovo"
+
+#: src/components/import_validation/FixedValues.tsx:26
+msgid "Set for everybody in this file: {list}."
+msgstr "Imposta per tutti in questo file: {list}."
+
+#: src/components/import_validation/FixedValues.tsx:29
+msgid "The emails of a flow only go to people with these values."
+msgstr "Le email di un'automazione arrivano solo alle persone con questi valori."
+
+#: src/components/import_validation/FixedValues.tsx:29
+msgid "No flow will email these people: the values a flow needs are not set."
+msgstr "Nessuna automazione invierà email a queste persone: i valori richiesti da un'automazione non sono impostati."
+
+#: src/components/import_validation/FixedValues.tsx:33
+msgid "People already in the CRM keep the protection they have."
+msgstr "Le persone già nel CRM mantengono la protezione che hanno."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:88
+msgid "{count} of {total} people is already in the CRM."
+msgstr "{count} persona su {total} è già nel CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:88
+msgid "{count} of {total} people are already in the CRM."
+msgstr "{count} persone su {total} sono già nel CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:93
+msgid "They are skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists."
+msgstr "Vengono saltate e non entreranno negli elenchi scelti. Scegli «Aggiornale» per controllarle e aggiungerle agli elenchi."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:92
+msgid "That person is skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists."
+msgstr "Quella persona viene saltata e non entrerà negli elenchi scelti. Scegli «Aggiornale» per controllarla e aggiungerla agli elenchi."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:97
+msgid "They are skipped and won't get into {listName}. Choose Update them to check them and add them to the list."
+msgstr "Vengono saltate e non entreranno in {listName}. Scegli «Aggiornale» per controllarle e aggiungerle all'elenco."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:96
+msgid "That person is skipped and won't get into {listName}. Choose Update them to check them and add them to the list."
+msgstr "Quella persona viene saltata e non entrerà in {listName}. Scegli «Aggiornale» per controllarla e aggiungerla all'elenco."
+
+#: src/components/import_validation/NewImportPage.tsx:376
+msgid "These people are added without checking their mailboxes."
+msgstr "Queste persone vengono aggiunte senza controllare le loro caselle."
+
+#: src/components/import_validation/NewImportPage.tsx:371
+msgid "This list comes from the archive. Check the addresses first: choose Cold (verified)."
+msgstr "Questo elenco proviene dall'archivio. Controlla prima gli indirizzi: scegli A freddo (verificato)."
+
+#: src/components/import_validation/NewImportPage.tsx:381
+msgid "No list is chosen. Flows that start from a list won't email these people."
+msgstr "Nessun elenco è stato scelto. Le automazioni che partono da un elenco non invieranno email a queste persone."
+
+#: src/components/import_validation/NewImportPage.tsx:396
+msgid "Choose Cold (verified)"
+msgstr "Scegli A freddo (verificato)"
+
+#: src/components/import_validation/NewImportPage.tsx:397
+msgid "Add without checking"
+msgstr "Aggiungi senza controllare"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:37
+msgid "Nobody was added."
+msgstr "Non è stato aggiunto nessuno."
+
+#: src/components/import_validation/job/NobodyAdded.tsx:19
+msgid "{0, plural, one {# person was already in the CRM and was skipped} other {# people were already in the CRM and were skipped}}"
+msgstr "{0, plural, one {# persona era già nel CRM ed è stata saltata} other {# persone erano già nel CRM e sono state saltate}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:20
+msgid "{0, plural, one {# must not be mailed} other {# must not be mailed}}"
+msgstr "{0, plural, one {# non deve ricevere email} other {# non devono ricevere email}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:21
+msgid "{0, plural, one {# address was rejected} other {# addresses were rejected}}"
+msgstr "{0, plural, one {# indirizzo è stato rifiutato} other {# indirizzi sono stati rifiutati}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:32
+msgid "To check them and add them to the list, import the file again and choose Update them."
+msgstr "Per controllarle e aggiungerle all'elenco, importa di nuovo il file e scegli «Aggiornale»."
+
+#: src/components/import_validation/job/NobodyAdded.tsx:31
+msgid "To check them and add them to the lists, import the file again and choose Update them."
+msgstr "Per controllarle e aggiungerle agli elenchi, importa di nuovo il file e scegli «Aggiornale»."
+
+#: src/components/import_validation/job/NobodyAdded.tsx:34
+msgid "To check them, import the file again and choose Update them."
+msgstr "Per controllarle, importa di nuovo il file e scegli «Aggiornale»."
+
+#: src/components/import_validation/MatchColumns.tsx:86
+msgid "Goes to for the column {name}"
+msgstr "Campo di destinazione della colonna {name}"
+
+#. placeholder {0}: figures.fileRows
+#: src/components/import_validation/unchecked/TwoSteps.tsx:107
+msgid "{0, plural, one {# row} other {# rows}}"
+msgstr "{0, plural, one {# riga} other {# righe}}"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:117
+msgid "{added} added or updated"
+msgstr "{added} aggiunte o aggiornate"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:117
+msgid "{added} so far"
+msgstr "{added} finora"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:70
+msgid "{done} of {all} done"
+msgstr "{done} di {all} elaborate"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:63
+msgid "{leftOut} who must not be mailed"
+msgstr "{leftOut} a cui non si deve scrivere"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:52
+msgid "{minutes, plural, one {About # minute to go.} other {About # minutes to go.}}"
+msgstr "{minutes, plural, one {Manca circa # minuto.} other {Mancano circa # minuti.}}"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:36
+msgid "{minutes, plural, one {Took # minute.} other {Took # minutes.}}"
+msgstr "{minutes, plural, one {Ha richiesto # minuto.} other {Ha richiesto # minuti.}}"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:67
+msgid "{noAddress} without an address"
+msgstr "{noAddress} senza indirizzo"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:97
+msgid "{total, plural, one {The only row is through.} other {All # rows are through.}}"
+msgstr "{total, plural, one {L'unica riga è passata.} other {Tutte le # righe sono passate.}}"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:53
+msgid "About {left} to go."
+msgstr "Mancano circa {left}."
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:57
+msgid "Added or updated"
+msgstr "Aggiunte o aggiornate"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:115
+msgid "Added to the CRM"
+msgstr "Aggiunte al CRM"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:115
+msgid "Added to the list"
+msgstr "Aggiunte alla lista"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:115
+msgid "Added to the lists"
+msgstr "Aggiunte alle liste"
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:68
+msgid "and {moreText} more"
+msgstr "e altre {moreText}"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:122
+msgid "Back to the file"
+msgstr "Torna al file"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:148
+msgid "Choose Resume to go on from row {row}."
+msgstr "Scegli Riprendi per continuare dalla riga {row}."
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:44
+msgid "Choose the same file again, with the same list and columns, to go on from row {row}."
+msgstr "Scegli di nuovo lo stesso file, con la stessa lista e le stesse colonne, per continuare dalla riga {row}."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:44
+msgid "Correct them in your file and import them again."
+msgstr "Correggile nel tuo file e importale di nuovo."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:47
+msgid "Download (CSV)"
+msgstr "Scarica (CSV)"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:69
+msgid "finished {at}"
+msgstr "terminata {at}"
+
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:182
+msgid "Import finished: {name}"
+msgstr "Importazione terminata: {name}"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:149
+msgid "In the next 7 days the same file can go on from there too."
+msgstr "Nei prossimi 7 giorni anche lo stesso file può continuare da lì."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:134
+msgid "Keep this browser tab open"
+msgstr "Tieni aperta questa scheda del browser"
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:36
+msgid "Leave and stop it"
+msgstr "Esci e interrompila"
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:35
+msgid "Leave and stop this import?"
+msgstr "Uscire e interrompere questa importazione?"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:71
+msgid "Left out: {outText}"
+msgstr "Escluse: {outText}"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:50
+msgid "Less than a minute to go."
+msgstr "Manca meno di un minuto."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:59
+msgid "Line {line}"
+msgstr "Riga {line}"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:118
+msgid "New people are added, people we have are updated. No mailbox is checked."
+msgstr "Le persone nuove vengono aggiunte, quelle che abbiamo già vengono aggiornate. Nessuna casella viene controllata."
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:58
+msgid "Not added"
+msgstr "Non aggiunte"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:85
+msgid "Not added so far: {missed}"
+msgstr "Non aggiunte finora: {missed}"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:84
+msgid "Not added so far: {missed}, listed below"
+msgstr "Non aggiunte finora: {missed}, elencate sotto"
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:42
+msgid "Not added so far: {total, plural, one {# row} other {# rows}}"
+msgstr "Non aggiunte finora: {total, plural, one {# riga} other {# righe}}"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:82
+msgid "Not added: {missed}"
+msgstr "Non aggiunte: {missed}"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:81
+msgid "Not added: {missed}, listed below"
+msgstr "Non aggiunte: {missed}, elencate sotto"
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:41
+msgid "Not added: {total, plural, one {# row} other {# rows}}"
+msgstr "Non aggiunte: {total, plural, one {# riga} other {# righe}}"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:39
+msgid "Paused. Nobody more is added until you resume."
+msgstr "In pausa. Nessun altro viene aggiunto finché non riprendi."
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:106
+msgid "Read the file"
+msgstr "Lettura del file"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:108
+msgid "Repeated rows are one person. Rows without an address stay out."
+msgstr "Le righe ripetute sono una sola persona. Le righe senza indirizzo restano fuori."
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:71
+msgid "Repeated: {repeated}"
+msgstr "Ripetute: {repeated}"
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:37
+msgid "Stay on this page"
+msgstr "Resta su questa pagina"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:59
+msgid "Still to add"
+msgstr "Ancora da aggiungere"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:57
+msgid "Stopped"
+msgstr "Interrotta"
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:41
+msgid "Stopped. Everyone already added stays."
+msgstr "Interrotta. Tutte le persone già aggiunte restano."
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:43
+msgid "The first people are on their way."
+msgstr "Le prime persone sono in arrivo."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:144
+msgid "The import is cancelled"
+msgstr "L'importazione è annullata"
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:43
+msgid "The import runs in this page and stops when you leave it. Everyone already added stays."
+msgstr "L'importazione viene eseguita in questa pagina e si interrompe quando la lasci. Tutte le persone già aggiunte restano."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:144
+msgid "The import stopped"
+msgstr "L'importazione si è interrotta"
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:98
+msgid "This import checks no mailboxes, so it has two steps."
+msgstr "Questa importazione non controlla le caselle, quindi ha due passaggi."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:136
+msgid "This import runs in the tab itself. If you close it, it stops, and everyone already added stays."
+msgstr "Questa importazione viene eseguita nella scheda stessa. Se la chiudi, si interrompe, e tutte le persone già aggiunte restano."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:137
+msgid "This import runs in the tab itself. If you close it, it stops; choose the same file again, with the same list and columns, to go on from row {row}."
+msgstr "Questa importazione viene eseguita nella scheda stessa. Se la chiudi, si interrompe; scegli di nuovo lo stesso file, con la stessa lista e le stesse colonne, per continuare dalla riga {row}."
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:37
+msgid "Took {took}."
+msgstr "Ha richiesto {took}."
+
+#: src/components/import_validation/unchecked/RunProgress.tsx:34
+msgid "Took less than a minute."
+msgstr "Ha richiesto meno di un minuto."
+
+#: src/components/import_validation/unchecked/TwoSteps.tsx:94
+msgid "What happens to each person"
+msgstr "Cosa succede a ogni persona"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:63
+msgid "Without checks"
+msgstr "Senza controlli"
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:23
+msgid "Not added before that: {unlisted}. They are counted, but not in the list or the download."
+msgstr "Non aggiunte prima: {unlisted}. Sono contate, ma non sono né nell'elenco né nel download."
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:21
+msgid "Rows that were not added are listed from line {line} of the uploaded file on: the addresses of earlier ones are not kept between sessions."
+msgstr "Le righe non aggiunte sono elencate dalla riga {line} del file caricato: gli indirizzi di quelle precedenti non vengono conservati tra una sessione e l'altra."
+
+#: src/components/import_validation/unchecked/ResumeNotice.tsx:26
+msgid "The progress saved by the earlier session had no complete counts, so the counts here also start at line {line}."
+msgstr "L'avanzamento salvato dalla sessione precedente non aveva conteggi completi, quindi anche i conteggi qui iniziano dalla riga {line}."
+
+#: src/components/import_validation/unchecked/NotAddedList.tsx:68
+msgid "and {moreText} more in the download"
+msgstr "e altre {moreText} nel download"
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:152
+msgid "Choose Resume to start the import again."
+msgstr "Scegli Riprendi per avviare di nuovo l'importazione."
+
+#: src/components/import_validation/unchecked/LeaveGuard.tsx:47
+msgid "The same file can be started again."
+msgstr "Lo stesso file può essere avviato di nuovo."
+
+#: src/components/import_validation/unchecked/useUncheckedImport.ts:201
+msgid "The server can't be reached."
+msgstr "Il server non è raggiungibile."
+
+#: src/components/import_validation/unchecked/UncheckedImport.tsx:140
+msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
+msgstr "Questa importazione viene eseguita nella scheda stessa. Se la chiudi, si interrompe; lo stesso file può essere avviato di nuovo."

@@ -515,7 +515,7 @@ components:
       state: {type: string}
       outcome: {type: string, enum: [passed, 'added, not checked', 'not checked', rejected, 'already in CRM', suppressed, cancelled, pending], description: 'not checked is the same address in a job of kind check (nothing is added anywhere); added, not checked stays for an upload. already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected'}
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
-      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax'}
+      reason_code: {type: string, description: 'Among others: invalid (the mailbox does not exist) and full_mailbox, for which an upload also puts the address on the block list as bounced (source mailbox_missing and full_mailbox), unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax'}
       reason: {type: string}
       detail: {type: string, description: 'The probe''s sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)'}
       suggestion: {type: string}
@@ -557,6 +557,7 @@ components:
           cancelled: {type: integer}
           inserted: {type: integer, description: 'Contacts written (an upload). It includes the not_checked rows of the job. In a job of kind check nothing is inserted, yet `inserted` still counts its not_checked rows (the addresses of a provider the checker does not ask), so that total = inserted + rejected + already_in_crm + suppressed + cancelled + the rest holds for every job'}
       rejects: {type: object, additionalProperties: {type: integer}}
+      kept_stricter: {type: integer, description: 'People already in the CRM who kept a stricter protection (self-excluded, account disabled, no marketing) than the file carried. They are counted as inserted.'}
       eta:
         type: object
         description: Only the addresses that need a mailbox check are in it

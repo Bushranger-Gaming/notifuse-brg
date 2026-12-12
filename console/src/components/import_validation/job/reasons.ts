@@ -28,6 +28,7 @@ export function useReasonLabel() {
       case 'accepts_all':
         return t`Catch-all domain, mailbox cannot be confirmed`
       case 'full_inbox':
+      case 'full_mailbox':
         return t`The mailbox is full`
       case 'not_checked':
         return t`Added without a mailbox check`

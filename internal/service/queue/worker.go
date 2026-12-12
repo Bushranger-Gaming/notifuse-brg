@@ -2011,7 +2011,7 @@ func (w *EmailQueueWorker) checkNotSuppressed(workspace *domain.Workspace, integ
 			domain.CalculateNextRetryTime(entry.Attempts+1))
 		return false
 	}
-	w.settleNotEligible(workspace, entry, fmt.Sprintf("skipped: address suppressed (%s)", suppression.Cause))
+	w.settleNotEligible(workspace, entry, fmt.Sprintf("%s address suppressed (%s)", domain.MessageSkippedPrefix, suppression.Cause))
 	return false
 }
 

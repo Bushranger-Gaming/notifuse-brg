@@ -77,12 +77,12 @@ func writeVerifiedError(w http.ResponseWriter, err error) bool {
 	return writeServiceError(w, err, "You do not have access to this workspace")
 }
 
-func (h *EmailValidationHandler) fail(w http.ResponseWriter, err error, what string) {
+func (h *EmailValidationHandler) fail(w http.ResponseWriter, r *http.Request, err error, what string) {
 	if writeVerifiedError(w, err) {
 		return
 	}
 	// The line names the failure, not the request: a request here may carry addresses and a token.
-	h.logger.WithField("error", err.Error()).Error("Failed to " + what)
+	logger.Failure(r.Context(), h.logger.WithField("error", err.Error()), "Failed to "+what)
 	WriteJSONError(w, "Failed to "+what, http.StatusInternalServerError)
 }
 
@@ -126,7 +126,7 @@ func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWrite
 		return
 	}
 	if err := h.service.RestartMicrosoftLane(r.Context(), req.WorkspaceID, req.Reason); err != nil {
-		h.fail(w, err, "start the Microsoft lane again")
+		h.fail(w, r, err, "start the Microsoft lane again")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
@@ -152,7 +152,7 @@ func (h *EmailValidationHandler) handleTestConnection(w http.ResponseWriter, r *
 
 	result, err := h.service.TestConnection(r.Context(), req)
 	if err != nil {
-		h.fail(w, err, "test the connection")
+		h.fail(w, r, err, "test the connection")
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -166,7 +166,7 @@ func (h *EmailValidationHandler) handleStatus(w http.ResponseWriter, r *http.Req
 	}
 	status, err := h.service.Status(r.Context(), workspaceID)
 	if err != nil {
-		h.fail(w, err, "read the validator status")
+		h.fail(w, r, err, "read the validator status")
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -186,7 +186,7 @@ func (h *EmailValidationHandler) handleCheck(w http.ResponseWriter, r *http.Requ
 	}
 	result, err := h.service.Check(r.Context(), req)
 	if err != nil {
-		h.fail(w, err, "stage the list")
+		h.fail(w, r, err, "stage the list")
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -206,7 +206,7 @@ func (h *EmailValidationHandler) handleJobs(w http.ResponseWriter, r *http.Reque
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	jobs, err := h.service.ListJobs(r.Context(), workspaceID, kind, limit)
 	if err != nil {
-		h.fail(w, err, "list the jobs")
+		h.fail(w, r, err, "list the jobs")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"jobs": jobs})
@@ -220,7 +220,7 @@ func (h *EmailValidationHandler) handleJob(w http.ResponseWriter, r *http.Reques
 	}
 	status, err := h.service.GetJob(r.Context(), workspaceID, jobID)
 	if err != nil {
-		h.fail(w, err, "read the job")
+		h.fail(w, r, err, "read the job")
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -248,7 +248,7 @@ func (h *EmailValidationHandler) handleJobRows(w http.ResponseWriter, r *http.Re
 	limit, _ := strconv.Atoi(query.Get("limit"))
 	rows, err := h.service.JobRows(r.Context(), workspaceID, jobID, afterID, limit, commaList(query.Get("state")), commaList(query.Get("result")))
 	if err != nil {
-		h.fail(w, err, "read the rows")
+		h.fail(w, r, err, "read the rows")
 		return
 	}
 	var next int64
@@ -266,7 +266,7 @@ func (h *EmailValidationHandler) handleFeed(w http.ResponseWriter, r *http.Reque
 	}
 	feed, err := h.service.Feed(r.Context(), workspaceID, jobID)
 	if err != nil {
-		h.fail(w, err, "read the feed")
+		h.fail(w, r, err, "read the feed")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"feed": feed})
@@ -289,7 +289,7 @@ func (h *EmailValidationHandler) handleJobReport(w http.ResponseWriter, r *http.
 		name, err = h.service.Report(r.Context(), workspaceID, jobID, &body)
 	}
 	if err != nil {
-		h.fail(w, err, "build the report")
+		h.fail(w, r, err, "build the report")
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -308,7 +308,7 @@ func (h *EmailValidationHandler) handleTotals(w http.ResponseWriter, r *http.Req
 	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
 	totals, err := h.service.Totals(r.Context(), workspaceID, days)
 	if err != nil {
-		h.fail(w, err, "read the totals")
+		h.fail(w, r, err, "read the totals")
 		return
 	}
 	writeJSON(w, http.StatusOK, totals)
@@ -339,7 +339,7 @@ func (h *EmailValidationHandler) jobAction(action string) http.HandlerFunc {
 			err = h.service.CancelJob(r.Context(), req.WorkspaceID, req.JobID)
 		}
 		if err != nil {
-			h.fail(w, err, action+" the job")
+			h.fail(w, r, err, action+" the job")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})

@@ -16,6 +16,7 @@ import { JobNotices } from './JobNotices'
 import { JobSettings } from './JobSettings'
 import { JobSummary } from './JobSummary'
 import { LiveFeed } from './LiveFeed'
+import { NobodyAdded } from './NobodyAdded'
 import { RejectsByReason } from './RejectsByReason'
 import { useJobAction, useJobFeed, useJobStatus } from './jobHooks'
 import { jobFigures, microsoftHeld, onlyMicrosoftLeft } from './jobPage'
@@ -222,6 +223,10 @@ function JobPageOf({ workspaceId, jobId }: { workspaceId: string; jobId: string 
           openable ? <OpenLists workspaceId={workspaceId} ids={job.list_ids} names={listNames} /> : null
         }
       />
+
+      {job.kind === 'upload' && job.state === 'finished' && figures.added === 0 && figures.total > 0 ? (
+        <NobodyAdded job={job} figures={figures} />
+      ) : null}
 
       {job.kind === 'check' ? (
         <Notice

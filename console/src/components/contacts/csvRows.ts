@@ -1,9 +1,65 @@
 import type { Contact } from '../../services/api/contacts'
+import { Languages } from '../../lib/languages'
+
+/**
+ * A number as a spreadsheet writes it: "49998.75", or "49,998.75" with its thousands commas. Commas
+ * count only in well-formed groups of three ("1,5" is not 15, "1,23,456" is not a number). Null when
+ * the text is not a number.
+ */
+export function parseAmount(text: string): number | null {
+  const plain = Number(text)
+  if (!isNaN(plain)) return plain
+  const trimmed = text.trim()
+  if (!/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed)) return null
+  return Number(trimmed.replace(/,/g, ''))
+}
+
+/** A language written out ("English") as the CRM holds it ("en"); a code is kept; anything else is null. */
+function languageCode(text: string): string | null {
+  const wanted = text.trim().toLowerCase()
+  const found = Languages.find((language) => language.value.toLowerCase() === wanted || language.name.toLowerCase() === wanted)
+  return found ? found.value : null
+}
+
+let countryNames: Map<string, string> | null = null
+
+/** Two letters as a country code: upper case, and "UK" is the United Kingdom's GB. */
+const twoLetters = (text: string) => (text.toUpperCase() === 'UK' ? 'GB' : text.toUpperCase())
+
+/**
+ * The names of countries in English, for a country written out ("Australia" -> "AU"), built the first time
+ * it is asked from what the browser knows (no list in the bundle): every two-letter region that is its own
+ * canonical form and has a name of its own, and the two short names people write.
+ */
+function countryCode(text: string): string | null {
+  if (!countryNames) {
+    countryNames = new Map([
+      ['uk', 'GB'],
+      ['usa', 'US']
+    ])
+    try {
+      const display = new Intl.DisplayNames(['en'], { type: 'region' })
+      const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+      for (const first of letters) {
+        for (const second of letters) {
+          const code = first + second
+          // und-DD is und-DE once canonical: such a code is not its own.
+          if (Intl.getCanonicalLocales(`und-${code}`)[0] !== `und-${code}`) continue
+          const name = display.of(code)
+          if (name && name.toUpperCase() !== code && !countryNames.has(name.toLowerCase())) countryNames.set(name.toLowerCase(), code)
+        }
+      }
+    } catch {
+      // A browser without region names: only the two short names are known, anything else is left out.
+    }
+  }
+  return countryNames.get(text.trim().toLowerCase()) ?? null
+}
 
 /**
  * One CSV row as a contact, through the column matches the person made (contact field -> CSV
  * column header). A column that is not in the file, or a row too short to have it, leaves the
- * field out; an empty cell is a null. The import drawer and the cold import send the same
+ * field out; an empty cell is a null. An import without checks and the cold import send the same
  * contacts for the same file.
  */
 export function mapRowToContact(
@@ -37,13 +93,17 @@ export function mapRowToContact(
           // cell stays empty and keeps the stored consent.
           value = value.trim().toLowerCase()
         } else if (contactField.startsWith('custom_number_')) {
-          if (typeof value === 'string' && value.trim() !== '') {
-            const numValue = Number(value)
-            // Handle NaN values
-            value = isNaN(numValue) ? null : numValue
-          } else {
-            value = null
-          }
+          value = typeof value === 'string' && value.trim() !== '' ? parseAmount(value) : null
+        } else if (contactField === 'language' && typeof value === 'string' && value.trim() !== '') {
+          // The CRM holds a language as its two letters; one it cannot read is left out, not stored as typed.
+          const code = languageCode(value)
+          if (!code) return
+          value = code
+        } else if (contactField === 'country' && typeof value === 'string' && value.trim() !== '') {
+          // A country is its two letters; a name written out ("Australia") is turned into them, one that cannot be read is left out.
+          const code = /^[A-Za-z]{2}$/.test(value.trim()) ? twoLetters(value.trim()) : countryCode(value)
+          if (!code) return
+          value = code
         }
 
         ;(contact as Record<string, unknown>)[contactField] = value !== '' ? value : null

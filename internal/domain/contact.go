@@ -798,6 +798,9 @@ type VerifiedContactsWrite struct {
 	ListIDs []string
 	// SkipExisting leaves an address that is already a contact alone.
 	SkipExisting bool
+	// Protection is the fields the write may fill or make stricter on an existing contact, and
+	// never looser.
+	Protection ContactProtection
 }
 
 // VerifiedContactsOutcome says what became of each address of a VerifiedContactsWrite.
@@ -809,6 +812,8 @@ type VerifiedContactsOutcome struct {
 	AlreadyContact []string
 	// Suppressed are the addresses in email_suppressions: not written.
 	Suppressed []string
+	// KeptStricter are the written addresses that kept a stricter protection than the row had.
+	KeptStricter []string
 }
 
 // ExistingContacts says what an upload does with an address that is already a contact.
@@ -838,7 +843,10 @@ type BatchImportContactsResponse struct {
 	// order. Always present (an empty array when nothing was rejected). An import in which every
 	// row is rejected is still a 200 with every row here and no operations.
 	Rejected []RejectedContact `json:"rejected"`
-	Error    string            `json:"error,omitempty"`
+	// KeptStricter is how many existing contacts kept a stricter protection (self-excluded,
+	// account disabled, no marketing) than their row carried.
+	KeptStricter int    `json:"kept_stricter,omitempty"`
+	Error        string `json:"error,omitempty"`
 	// Verified is the answer of a verified (cold) import: the job the rows were staged in and the
 	// new / already-in-a-job split. Operations and Rejected are empty then: nothing is inserted
 	// until the address passes.
@@ -940,6 +948,8 @@ type ContactService interface {
 type BulkUpsertResult struct {
 	Email string
 	IsNew bool // true if inserted, false if updated
+	// KeptStricter: the contact kept a stricter protection than its row carried.
+	KeptStricter bool
 }
 
 type ContactRepository interface {
@@ -971,6 +981,11 @@ type ContactRepository interface {
 
 	// BulkUpsertContacts creates or updates multiple contacts in a single operation
 	BulkUpsertContacts(ctx context.Context, workspaceID string, contacts []*Contact) ([]BulkUpsertResult, error)
+
+	// BulkUpsertContactsProtected is BulkUpsertContactsChecked for an import a person makes: the
+	// protecting fields of an existing contact are filled or made stricter, never looser. It is
+	// decided by the row as it is at the moment of the write.
+	BulkUpsertContactsProtected(ctx context.Context, workspaceID string, contacts []*Contact, checks []EmailCheckWrite, protection ContactProtection) ([]BulkUpsertResult, error)
 
 	// BulkUpsertContactsChecked is BulkUpsertContacts that also stores the address check results
 	// (one per address, for the contacts in this call) in the same transaction as the contacts.

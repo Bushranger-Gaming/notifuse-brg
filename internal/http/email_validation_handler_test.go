@@ -203,3 +203,33 @@ func TestEmailValidationHandler_SmallActionsLimitTheirBody(t *testing.T) {
 			`{"workspace_id":"ws1","job_id":"j1","padding":"`+string(padding)+`"}`).Code, action)
 	}
 }
+
+// Somebody closes the page of an import while it loads (12 December, 18:28 UTC): the reads come back cancelled, with the
+// words PostgreSQL uses, and no error is logged. The same words without a cancelled request are a fault.
+func TestEmailValidationHandler_ACancelledRequestIsNoServerError(t *testing.T) {
+	dbErr := errors.New("failed to read the times of the job's rows: pq: canceling statement due to user request")
+	for name, cancelled := range map[string]bool{"closed by the browser": true, "a real fault": false} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			service := mocks.NewMockEmailValidationService(ctrl)
+			log := pkgmocks.NewMockLogger(ctrl)
+			log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+			if cancelled {
+				log.EXPECT().Info("Failed to read the job")
+			} else {
+				log.EXPECT().Error("Failed to read the job")
+			}
+			h := NewEmailValidationHandler(service, func() ([]byte, error) { return []byte("secret"), nil }, log, false)
+			service.EXPECT().GetJob(gomock.Any(), "ws1", "j1").Return(nil, dbErr)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if cancelled {
+				cancel()
+			}
+			rec := httptest.NewRecorder()
+			h.handleJob(rec, httptest.NewRequest(http.MethodGet, "/api/emailValidation.job?workspace_id=ws1&job_id=j1", nil).WithContext(ctx))
+			assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		})
+	}
+}

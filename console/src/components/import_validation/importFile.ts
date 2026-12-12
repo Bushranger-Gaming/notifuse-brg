@@ -1,5 +1,7 @@
 import Papa from 'papaparse'
 import type { ContactFieldOption } from '../contacts/useContactFields'
+import { normalizeHeader } from './headerNames'
+import { isSafeguardColumn } from './leaveOut'
 
 /** A file (or pasted list) read on the page, ready to be matched to contact fields. */
 export interface ImportFile {
@@ -71,7 +73,7 @@ export function buildImportFile(
   }
 }
 
-/** Reads a CSV file in the browser, as the import drawer does. */
+/** Reads a CSV file in the browser. */
 export function parseCsvFile(file: File): Promise<ImportFile | FileProblem> {
   const kind = fileKind(file.name, file.type)
   if (kind === 'excel') return Promise.resolve({ kind: 'excel', name: file.name })
@@ -142,9 +144,57 @@ export function formatFileSize(bytes: number): string {
 }
 
 /**
- * Matches the columns of a file to contact fields: a column named like a field, or like its label,
- * goes to that field; failing an email match, the column whose first values are addresses does.
- * Each field takes one column, and each column one field.
+ * Other names for a contact field, as a file writes them, in the order they win: an export that holds
+ * both "EmailNormalized" and "Email" fills the email field from the first, and a "CountryCode" beats a
+ * column "Country" that holds full names. The field's own key and label come after these.
+ */
+const ALIASES: Record<string, string[]> = {
+  email: ['emailnormalized', 'email'],
+  last_name: ['lastname', 'surname'],
+  phone: ['phone', 'phonenumber', 'mobile'],
+  country: ['countrycode', 'country'],
+  postcode: ['postcode', 'zip']
+}
+
+/** The archive's fields have no fixed key: a workspace labels them ("Archive brand"), and the label is what finds them. */
+const ALIASES_BY_LABEL: Record<string, string[]> = {
+  archivebrand: ['brands', 'primarybrand'],
+  archivedeposits: ['deposits'],
+  archivedepositcount: ['depositcount']
+}
+
+/** Never matched by themselves, whatever a field is labelled: personal data, balances, ids, and what only leaves people out. */
+const NEVER_MATCHED: ReadonlySet<string> = new Set([
+  'dateofbirth',
+  'dob',
+  'age',
+  'ageatdataend',
+  'gender',
+  'balance',
+  'balanceatdataend',
+  'paymentmethods',
+  'rrpaymentmethods',
+  'tppaymentmethods',
+  'userid',
+  'rruserid',
+  'tpuserid',
+  'accountid',
+  'accounts',
+  'rraccounts',
+  'tpaccounts'
+])
+
+/** The columns the page never matches by itself. */
+function neverMatched(normal: string, header: string): boolean {
+  return NEVER_MATCHED.has(normal) || isSafeguardColumn(header)
+}
+
+/**
+ * Matches the columns of a file to contact fields: a column named like a field, like its label or
+ * like one of the other names a file gives it goes to that field; failing an email match, the column
+ * whose first values are addresses does. Names are compared without capitals, spaces, underscores,
+ * hyphens, dots and a unit in brackets at the end. Each field takes one column, and each column one
+ * field.
  */
 export function autoMapColumns(
   file: Pick<ImportFile, 'headers' | 'rows'>,
@@ -152,16 +202,20 @@ export function autoMapColumns(
 ): Record<string, string> {
   const mappings: Record<string, string> = {}
   const taken = new Set<string>()
-  for (const header of file.headers) {
-    const normal = header.trim().toLowerCase()
-    const field = fields.find(
-      (candidate) =>
-        !mappings[candidate.key] &&
-        (candidate.key.toLowerCase() === normal || candidate.label.toLowerCase() === normal)
-    )
-    if (field) {
-      mappings[field.key] = header
-      taken.add(header)
+  const normals = file.headers.map(normalizeHeader)
+  for (const field of fields) {
+    const labelName = normalizeHeader(field.label)
+    const names = [...(ALIASES[field.key] ?? ALIASES_BY_LABEL[labelName] ?? []), normalizeHeader(field.key), labelName]
+    for (const name of names) {
+      if (name === '') continue
+      const index = normals.findIndex(
+        (normal, at) => normal === name && !taken.has(file.headers[at]) && !neverMatched(normal, file.headers[at])
+      )
+      if (index >= 0) {
+        mappings[field.key] = file.headers[index]
+        taken.add(file.headers[index])
+        break
+      }
     }
   }
   if (!mappings.email) {

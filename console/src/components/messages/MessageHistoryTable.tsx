@@ -14,6 +14,7 @@ import {
 import { faEye, faFaceFrown } from '@fortawesome/free-regular-svg-icons'
 import dayjs from '../../lib/dayjs'
 import { MessageHistory } from '../../services/api/messages_history'
+import { sendOutcome, useSendReason } from './sendOutcome'
 import TemplatePreviewDrawer from '../templates/TemplatePreviewDrawer'
 import { templatesApi } from '../../services/api/template'
 import { Workspace, Integration } from '../../services/api/types'
@@ -148,6 +149,7 @@ export function MessageHistoryTable({
   singleLine = false
 }: MessageHistoryTableProps) {
   const { t } = useLingui()
+  const sendReason = useSendReason()
 
   // Format date on the wall clock of the zone the page shows, and say which zone that is
   const zone = timezone || resolveWorkspaceTimezone(workspace.settings.timezone)
@@ -182,7 +184,7 @@ export function MessageHistoryTable({
     { key: 'broadcast_id', title: t`Broadcast` },
     { key: 'list_id', title: t`List` },
     { key: 'events', title: t`Events` },
-    { key: 'status_info', title: t`Error` },
+    { key: 'status_info', title: t`Reason` },
     { key: 'created_at', title: t`Created At` }
   ]
 
@@ -346,7 +348,9 @@ export function MessageHistoryTable({
       hidden: visibleColumns.events === false,
       render: (record: MessageHistory) => {
         const events = []
-        if (record.sent_at)
+        const outcome = sendOutcome(record)
+        // One chip says what became of the send: "Sent" only for an email a provider took.
+        if (outcome === 'sent')
           events.push(
             <Tooltip key="sent" title={formatDate(record.sent_at)}>
               <Tag variant="filled" color="blue">
@@ -362,11 +366,19 @@ export function MessageHistoryTable({
               </Tag>
             </Tooltip>
           )
-        if (record.failed_at)
+        if (outcome === 'skipped')
           events.push(
-            <Tooltip key="failed" title={formatDate(record.failed_at)}>
+            <Tooltip key="skipped" title={formatDate(record.failed_at)}>
+              <Tag variant="filled" color="default">
+                <FontAwesomeIcon icon={faBan} className="opacity-70" /> {t`Not sent`}
+              </Tag>
+            </Tooltip>
+          )
+        if (outcome === 'refused')
+          events.push(
+            <Tooltip key="refused" title={formatDate(record.failed_at)}>
               <Tag variant="filled" color="red">
-                <FontAwesomeIcon icon={faCircleXmark} className="opacity-70" /> {t`Failed`}
+                <FontAwesomeIcon icon={faCircleXmark} className="opacity-70" /> {t`Not delivered to the provider`}
               </Tag>
             </Tooltip>
           )
@@ -414,31 +426,29 @@ export function MessageHistoryTable({
       }
     },
     {
-      title: t`Error`,
+      title: t`Reason`,
       key: 'status_info',
       hidden: visibleColumns.status_info === false,
       width: singleLine ? ERROR_COLUMN_WIDTH : undefined,
       render: (record: MessageHistory) => {
+        // Why an email was not sent or came back is said in plain words; the technical text is in the hover.
+        const reason = sendReason(record)
         // A fixed width, with the whole message in the tooltip: a long provider error used to
         // wrap to five lines and make every row that tall.
         if (singleLine) {
-          if (!record.status_info) return null
+          if (!reason) return null
           // max-w-[240px] below is ERROR_COLUMN_WIDTH: Tailwind reads class names as written.
           return (
             <Tooltip title={record.status_info} styles={{ root: { maxWidth: 420 } }}>
-              <span className="block max-w-[240px] cursor-help truncate text-xs">
-                {record.status_info}
-              </span>
+              <span className="block max-w-[240px] cursor-help truncate text-xs">{reason}</span>
             </Tooltip>
           )
         }
         return (
           <div className="text-xs">
-            {record.status_info && (
+            {reason && (
               <Tooltip title={record.status_info}>
-                {record.status_info.length > 50
-                  ? `${record.status_info.substring(0, 50)}…`
-                  : record.status_info}
+                <span className="cursor-help">{reason}</span>
               </Tooltip>
             )}
           </div>

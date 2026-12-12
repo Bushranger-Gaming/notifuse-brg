@@ -28,6 +28,8 @@ export function useStatusLabel() {
             return t`Queued behind another import`
           case 'microsoft_stopped':
             return t`Waiting: Microsoft stopped`
+          case 'provider_paused':
+            return t`Waiting: provider paused`
           case 'waiting_for_retry':
             return t`Waiting for the next try`
           case 'probe_ip_listed':

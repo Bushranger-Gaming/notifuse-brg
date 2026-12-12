@@ -226,6 +226,10 @@ const (
 	// 14 hours, never settled it. Rejected, never `invalid` and never added as not checked; such a
 	// row does not hold its address, so the person can be uploaded again.
 	EmailValidationReasonInDoubt = "in_doubt"
+	// EmailValidationReasonFullMailbox: the mailbox exists and is full. Mail to it bounces, so the
+	// person is rejected (Adrian, 12 Dec 2026), and an upload also remembers the address as
+	// bounced, with this word as its source, so these can be found and released later.
+	EmailValidationReasonFullMailbox = "full_mailbox"
 	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
 	EmailValidationReasonInvalidContact = "invalid_contact"
 )
@@ -293,6 +297,8 @@ type EmailValidationJob struct {
 	// Suppressed is the addresses on the suppression list (row state skipped, reason suppressed).
 	Suppressed    int
 	RejectReasons map[string]int
+	// KeptStricter is how many existing contacts kept a stricter protection than their row had.
+	KeptStricter int
 	// PendingGroups is the job's undecided addresses (staged, waiting, retry) per provider group.
 	PendingGroups map[string]int
 	// ExistingContacts is what an upload does with an address that is already a contact: "skip"
@@ -430,8 +436,11 @@ type EmailValidationJobView struct {
 	FinishedAt    *time.Time            `json:"finished_at,omitempty"`
 	Counts        EmailValidationCounts `json:"counts"`
 	// Rejects counts the rejected addresses by reason code.
-	Rejects map[string]int      `json:"rejects"`
-	ETA     *EmailValidationETA `json:"eta,omitempty"`
+	Rejects map[string]int `json:"rejects"`
+	// KeptStricter is how many people already in the CRM kept a stricter protection (self-excluded,
+	// account disabled, no marketing) than the file carried. They are inserted like the others.
+	KeptStricter int                 `json:"kept_stricter"`
+	ETA          *EmailValidationETA `json:"eta,omitempty"`
 }
 
 // EmailValidationValidatorSummary is the part of the validator's status a job poll carries.
@@ -898,6 +907,9 @@ const (
 	EmailValidationInsertAlreadyContact = "already_contact"
 	// EmailValidationInsertSuppressed: the address is on the suppression list.
 	EmailValidationInsertSuppressed = "suppressed"
+	// EmailValidationInsertKeptStricter: written, and the contact kept a stricter protection than
+	// the row had.
+	EmailValidationInsertKeptStricter = "kept_stricter"
 )
 
 // EmailValidationInsertOutcome is what became of an approved row at its insert.
@@ -930,6 +942,8 @@ type EmailValidationDecision struct {
 	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
 	ClearResult bool
 	CheckedAt   time.Time
+	// KeptStricter marks an inserted row whose contact kept a stricter protection.
+	KeptStricter bool
 	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
 	Day string
 }
@@ -1020,6 +1034,10 @@ type EmailValidationSlot struct {
 
 // EmailValidationRepository stores the verified upload pipeline.
 type EmailValidationRepository interface {
+	// TightenJobRows writes strict protecting values (by address, then field) to the people of an
+	// upload that are in it already: to the row while it waits, to the contact once the row was
+	// inserted. Nobody else is touched and nothing is made looser.
+	TightenJobRows(ctx context.Context, workspaceID, jobID string, strict map[string]map[string]string, protection ContactProtection) error
 	// ExistingUploadAddresses returns which of the addresses an upload job already holds (any row
 	// not cancelled).
 	ExistingUploadAddresses(ctx context.Context, workspaceID string, emails []string) (map[string]struct{}, error)
