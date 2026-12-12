@@ -50,6 +50,8 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
   const nameOf = useProviderName()
   const names = joinNames(providers.map(nameOf), i18n.locale)
   const several = providers.length > 1
+  // Yahoo is never asked, so for it (and for both at once) the way out is said without "asking".
+  const waitInstead = t`If they should wait instead, pause ${names}. Then everybody waits and nobody is added.`
 
   // Focus goes back to what had it when the question opened (the Save button), however the question is answered.
   const opener = useRef(document.activeElement)
@@ -102,7 +104,13 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
                         other: '# waiting people are added without a check, starting about five minutes after you switch it off. People in a paused upload are added once you resume it. Nobody is checked later, so emails to some of them can bounce.'
                       })}`}
               </p>
-              <p className="!m-0">{t`If you only want to stop asking ${name}, pause it. Then everybody waits and nobody is added.`}</p>
+              {several ? null : (
+                <p className="!m-0">
+                  {provider === 'microsoft'
+                    ? t`If you only want to stop asking ${name}, pause it. Then everybody waits and nobody is added.`
+                    : waitInstead}
+                </p>
+              )}
               <p className="!m-0">
                 {provider === 'yahoo'
                   ? t`Set back to Pause within five minutes, and the people still waiting are not added.`
@@ -111,6 +119,7 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
             </div>
           )
         })}
+        {several ? <p className="!m-0">{waitInstead}</p> : null}
       </div>
     </Modal>
   )

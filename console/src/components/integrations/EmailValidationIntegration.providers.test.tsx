@@ -292,6 +292,17 @@ describe('Providers: the warning in the card', () => {
     expect(await screen.findByText('Switching Microsoft off adds 1 waiting person without a check')).toBeInTheDocument()
   })
 
+  it('says Yahoo\'s way out without "asking", since Yahoo is never asked', async () => {
+    statusCall.mockResolvedValue(status({ yahoo: 40 }))
+    const { user } = await open({ integration: stored({ yahoo: { paused: true } }) })
+    await user.click(radio('Yahoo', 'Off'))
+
+    const warning = await screen.findByTestId('providers-warning')
+    expect(warning).toHaveTextContent('Switching Yahoo off adds 40 waiting people without a check')
+    expect(warning).toHaveTextContent('Choose Pause if they should wait instead. Then nobody is added.')
+    expect(warning).not.toHaveTextContent('asking')
+  })
+
   it('has Pause instead, which only sets the choice to Pause and saves nothing', async () => {
     const { user, save } = await open({ integration: stored({ microsoft: { method: 'browser' } }) })
     await user.click(radio('Microsoft', 'Off'))
@@ -477,6 +488,9 @@ describe('Providers: the question Save asks', () => {
     await waitFor(() => expect(dialog).toHaveTextContent('40 waiting people are added without a check'))
     expect(dialog).toHaveTextContent('Set back to Pause within five minutes, and the people still waiting are not added.')
     expect(dialog).not.toHaveTextContent('checked after all')
+    // Yahoo is never asked: the way out is said without "asking".
+    expect(dialog).toHaveTextContent('If they should wait instead, pause Yahoo. Then everybody waits and nobody is added.')
+    expect(dialog).not.toHaveTextContent('asking')
   })
 
   it('says one person in the singular', async () => {
@@ -722,6 +736,10 @@ describe('Providers: the question Save asks', () => {
     expect(dialog).toHaveTextContent('120 waiting people are added')
     expect(dialog).toHaveTextContent('Set back to Check within five minutes')
     expect(dialog).toHaveTextContent('Set back to Pause within five minutes')
+    // One way out for both, once, with both names.
+    expect(dialog).toHaveTextContent('If they should wait instead, pause Microsoft and Yahoo. Then everybody waits and nobody is added.')
+    expect(dialog.textContent?.match(/If they should wait instead/g)).toHaveLength(1)
+    expect(dialog).not.toHaveTextContent('asking')
     expect(within(dialog).getByRole('button', { name: 'Switch Microsoft and Yahoo off' })).toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: 'Pause instead' }))
@@ -864,17 +882,21 @@ describe('Providers: the pace of Microsoft', () => {
     await open({ integration: withPace(180) })
     // 5,400 people, one check every 3 minutes: 972,000 seconds.
     expect(await screen.findByTestId('microsoft-pace-takes')).toHaveTextContent('5400 waiting people take about 11 d 6 h at this pace.')
-    cleanup()
+    // The number stands once: the second line of the design is left out while this one is said.
+    expect(screen.queryByText(/waiting for their check/)).not.toBeInTheDocument()
+  })
 
-    // No pace of its own: 5,400 people at 2 a minute.
+  it('says nothing about the time without a pace of its own, and the design\'s line of the waiting people stays', async () => {
     await open({ integration: withPace(undefined) })
-    expect(await screen.findByTestId('microsoft-pace-takes')).toHaveTextContent('5400 waiting people take about 1 d 21 h at this pace.')
+    expect(await screen.findByText('5400 people are waiting for their check.')).toBeInTheDocument()
+    expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
   })
 
   it('says one person in the singular', async () => {
     statusCall.mockResolvedValue(status({ microsoft: 1 }))
     await open({ integration: withPace(180) })
     expect(await screen.findByTestId('microsoft-pace-takes')).toHaveTextContent('1 waiting person takes about 3 min at this pace.')
+    expect(screen.queryByText(/waiting for their check/)).not.toBeInTheDocument()
   })
 
   it('says nothing about the time when nobody waits, or the number is not known', async () => {
@@ -882,6 +904,8 @@ describe('Providers: the pace of Microsoft', () => {
     await open({ integration: withPace(180) })
     await waitFor(() => expect(statusCall).toHaveBeenCalled())
     expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
+    // Nobody waits: neither line.
+    expect(screen.queryByText(/waiting for their check/)).not.toBeInTheDocument()
     cleanup()
 
     statusCall.mockReturnValue(new Promise(() => {}))
@@ -903,6 +927,12 @@ describe('Providers: the pace of Microsoft', () => {
 
     // 5,400 people, one check every 2 minutes: 648,000 seconds.
     expect(screen.getByTestId('microsoft-pace-takes')).toHaveTextContent('about 7 d 12 h')
+    expect(screen.queryByText(/waiting for their check/)).not.toBeInTheDocument()
+
+    // Emptied: no pace of its own, the time is not said and the line of the design is back.
+    await user.clear(field())
+    expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
+    expect(screen.getByText('5400 people are waiting for their check.')).toBeInTheDocument()
   })
 
   it('is under Microsoft only, and only while Check is chosen', async () => {

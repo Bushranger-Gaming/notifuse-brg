@@ -28,6 +28,10 @@ export const MAX_PACE_MINUTES = 60
 export const storedPaceMinutes = (group: EmailValidationGroupSettings | undefined): number | null =>
   group?.seconds_between_checks && group.seconds_between_checks > 0 ? group.seconds_between_checks / 60 : null
 
+/** The line of how long the waiting people take is said only at a pace of its own and with a known number above zero. */
+export const paceTakesShown = (minutes: number | null, people: number | null): boolean =>
+  minutes !== null && minutes > 0 && Boolean(people)
+
 /** The checks a minute that apply while a group has no pace between checks: its own pace per minute, else the server's default. */
 export const fallbackPerMinute = (group: EmailValidationGroupSettings | undefined): number =>
   group?.pace_per_minute && group.pace_per_minute > 0 ? group.pace_per_minute : DEFAULT_GROUP_PACE_PER_MINUTE

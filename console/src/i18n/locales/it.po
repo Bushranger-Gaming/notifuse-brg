@@ -19110,10 +19110,6 @@ msgstr "{rowCount, plural, one {# indirizzo letto} other {# indirizzi letti}}"
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# riga} other {# righe}}"
 
-#: src/components/import_validation/BeforeYouStart.tsx:203
-msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
-msgstr "{rowsAhead, plural, one {# indirizzo di un'importazione precedente viene controllato per primo.} other {# indirizzi di importazioni precedenti vengono controllati per primi.}}"
-
 #: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
 msgstr "{running} in corso"
@@ -21150,10 +21146,6 @@ msgstr "Finché il validatore è disattivato o non configurato non viene control
 msgid "Nothing to check: {named}."
 msgstr "Niente da controllare: {named}."
 
-#: src/components/import_validation/CheckView.tsx:250
-msgid "Passed and not checked"
-msgstr "Superate e non verificate"
-
 #: src/components/import_validation/CheckView.tsx:281
 msgid "Second tries are not counted in it."
 msgstr "I secondi tentativi non sono conteggiati."
@@ -21448,3 +21440,11 @@ msgstr "1 controllo ogni <0/> minuti"
 #: src/components/integrations/MicrosoftPace.tsx:51
 msgid "Minutes between two checks at Microsoft"
 msgstr "Minuti tra due controlli di Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:194
+msgid "Choose Pause if they should wait instead. Then nobody is added."
+msgstr "Scegli Pausa se devono invece restare in attesa. Così nessuno viene aggiunto."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:54
+msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+msgstr "Se devono invece restare in attesa, metti in pausa {names}. Così tutti restano in attesa e nessuno viene aggiunto."

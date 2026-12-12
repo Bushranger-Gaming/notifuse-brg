@@ -2,7 +2,7 @@ import { InputNumber } from 'antd'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { useDurationText } from '../import_validation/job/labels'
-import { MAX_PACE_MINUTES, MIN_PACE_MINUTES } from './providerChoices'
+import { MAX_PACE_MINUTES, MIN_PACE_MINUTES, paceTakesShown } from './providerChoices'
 
 const LINE = '!m-0 text-xs leading-[18px] text-[#4b5563]'
 
@@ -26,13 +26,14 @@ const shown = (value: string | number | undefined): string =>
 /**
  * Under Check: how slowly Microsoft is asked, in plain words, and what an owner can change. "1 check every [3] minutes"
  * is a small number field for an owner and a sentence for everybody else; with no pace of its own the sentence says what
- * applies instead. When people wait and the number is known, a line says how long they take at this pace.
+ * applies instead. With a pace of its own and people waiting, a line says how long they take at this pace.
  */
 export function MicrosoftPace({ isOwner, minutes, onChange, onBlur, fallbackPerMinute, people }: MicrosoftPaceProps) {
   const { t } = useLingui()
   const duration = useDurationText()
   const own = minutes !== null && minutes > 0
-  const taken = people ? duration(own ? people * minutes * 60_000 : (people * 60_000) / fallbackPerMinute) : ''
+  const takes = paceTakesShown(minutes, people)
+  const taken = takes && people && minutes !== null ? duration(people * minutes * 60_000) : ''
   return (
     <>
       {isOwner ? (
@@ -67,7 +68,7 @@ export function MicrosoftPace({ isOwner, minutes, onChange, onBlur, fallbackPerM
           })}`}
         </p>
       )}
-      {people ? (
+      {takes && people ? (
         <p className={LINE} data-testid="microsoft-pace-takes">
           {t`${plural(people, {
             one: `# waiting person takes about ${taken} at this pace.`,

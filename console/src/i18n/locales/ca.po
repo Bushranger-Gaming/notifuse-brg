@@ -19110,10 +19110,6 @@ msgstr "{rowCount, plural, one {# adreça llegida} other {# adreces llegides}}"
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# fila} other {# files}}"
 
-#: src/components/import_validation/BeforeYouStart.tsx:203
-msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
-msgstr "{rowsAhead, plural, one {# adreça d'una importació anterior es comprova primer.} other {# adreces d'importacions anteriors es comproven primer.}}"
-
 #: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
 msgstr "{running} en curs"
@@ -21150,10 +21146,6 @@ msgstr "No es comprova res mentre el validador estigui desactivat o sense config
 msgid "Nothing to check: {named}."
 msgstr "Res a comprovar: {named}."
 
-#: src/components/import_validation/CheckView.tsx:250
-msgid "Passed and not checked"
-msgstr "Aprovades i no comprovades"
-
 #: src/components/import_validation/CheckView.tsx:281
 msgid "Second tries are not counted in it."
 msgstr "Els segons intents no hi estan comptats."
@@ -21448,3 +21440,11 @@ msgstr "1 comprovació cada <0/> minuts"
 #: src/components/integrations/MicrosoftPace.tsx:51
 msgid "Minutes between two checks at Microsoft"
 msgstr "Minuts entre dues comprovacions de Microsoft"
+
+#: src/components/integrations/ProviderChoices.tsx:194
+msgid "Choose Pause if they should wait instead. Then nobody is added."
+msgstr "Tria Pausar si han d'esperar. Llavors no s'afegeix ningú."
+
+#: src/components/integrations/ProviderOffQuestion.tsx:54
+msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+msgstr "Si han d'esperar, posa en pausa {names}. Llavors tothom espera i no s'afegeix ningú."

@@ -19110,10 +19110,6 @@ msgstr "{rowCount, plural, one {#件のアドレスを読み込みました} oth
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {#行} other {#行}}"
 
-#: src/components/import_validation/BeforeYouStart.tsx:203
-msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
-msgstr "{rowsAhead, plural, one {以前のインポートの#件のアドレスが先に検証されます。} other {以前のインポートの#件のアドレスが先に検証されます。}}"
-
 #: src/components/import_validation/ImportsTab.tsx:502
 msgid "{running} running"
 msgstr "{running}件実行中"
@@ -21150,10 +21146,6 @@ msgstr "バリデーターがオフまたは未設定の間は、無料のルー
 msgid "Nothing to check: {named}."
 msgstr "検証するものがありません：{named}。"
 
-#: src/components/import_validation/CheckView.tsx:250
-msgid "Passed and not checked"
-msgstr "合格と未確認"
-
 #: src/components/import_validation/CheckView.tsx:281
 msgid "Second tries are not counted in it."
 msgstr "2回目の試行は含まれていません。"
@@ -21448,3 +21440,11 @@ msgstr "<0/>分に1回の検証"
 #: src/components/integrations/MicrosoftPace.tsx:51
 msgid "Minutes between two checks at Microsoft"
 msgstr "Microsoftの検証の間隔（分）"
+
+#: src/components/integrations/ProviderChoices.tsx:194
+msgid "Choose Pause if they should wait instead. Then nobody is added."
+msgstr "代わりに待機させたい場合は、「一時停止」を選んでください。誰も追加されません。"
+
+#: src/components/integrations/ProviderOffQuestion.tsx:54
+msgid "If they should wait instead, pause {names}. Then everybody waits and nobody is added."
+msgstr "代わりに待機させたい場合は、{names}を一時停止にしてください。全員が待機し、誰も追加されません。"

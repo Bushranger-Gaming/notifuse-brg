@@ -5,7 +5,7 @@ import { plural } from '@lingui/core/macro'
 import { Notice } from '../import_validation/Notice'
 import { useProviderName } from '../import_validation/job/labels'
 import { formatDayAndClock } from '../import_validation/time'
-import { canCheck, PROVIDERS, type Choice, type Choices, type Provider } from './providerChoices'
+import { canCheck, paceTakesShown, PROVIDERS, type Choice, type Choices, type Provider } from './providerChoices'
 import { MicrosoftPace, type MicrosoftPaceProps } from './MicrosoftPace'
 import { waitingAt, type Waiting } from './useWaitingPeople'
 
@@ -61,7 +61,9 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
   const lines: string[] = []
   if (choice === 'check') {
     lines.push(t`Addresses are checked before anyone is added.`)
-    if (people && !stopped) {
+    // The number is said once: by the stop, or by the line of how long they take at Microsoft's own pace.
+    const saidAlready = stopped || (provider === 'microsoft' && paceTakesShown(pace.minutes, people))
+    if (people && !saidAlready) {
       lines.push(
         t`${plural(people, {
           one: '# person is waiting for their check.',
@@ -187,7 +189,11 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
               {t`They are added about five minutes after you save, and are not checked later. People in a paused upload are added once you resume it.`}
             </p>
           )}
-          <p className="!m-0 mt-1">{t`Choose Pause if you only want to stop asking ${name}. Then everybody waits.`}</p>
+          <p className="!m-0 mt-1">
+            {yahoo
+              ? t`Choose Pause if they should wait instead. Then nobody is added.`
+              : t`Choose Pause if you only want to stop asking ${name}. Then everybody waits.`}
+          </p>
         </Notice>
       ) : null}
     </div>

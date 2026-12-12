@@ -624,12 +624,13 @@ async function main() {
         const { context, page, seen } = await newPage(browser, width)
         await openForm(page)
         await settled(page)
-        await page.getByText(`${comma(WAITING.microsoft)} people are waiting for their check.`).waitFor({ timeout: 15000 })
+        await page.getByTestId('microsoft-pace-takes').waitFor({ timeout: 15000 })
         await shot(page, 'G1-form', width, { element: DRAWER, tall: true })
         const text = await textOf(card(page))
         check(`[${width}] G1: the card holds the head, both providers and the number of people who wait, as the server counts them`,
           text.includes('Providers') && text.includes('What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked.') &&
-            text.includes(`${comma(WAITING.microsoft)} people are waiting for their check.`) && text.includes('Yahoo says yes to every address, so a check tells us nothing.'), text.slice(0, 240))
+            text.includes(`${comma(WAITING.microsoft)} waiting people take about 11 d 6 h at this pace.`) && text.includes('Yahoo says yes to every address, so a check tells us nothing.'), text.slice(0, 240))
+        check(`[${width}] G1: the number stands once: with a pace of its own the line of the waiting people is left out`, !text.includes('people are waiting for their check.'), text.slice(0, 300))
         check(`[${width}] G1: Microsoft's pace is the stored 180 seconds, as 3 minutes, and says what the 5,400 waiting people take at it`,
           (await paceField(page).inputValue()) === '3' && (await textOf(page.getByTestId('microsoft-pace-takes'))).includes(`${comma(WAITING.microsoft)} waiting people take about 11 d 6 h at this pace.`), await textOf(page.getByTestId('provider-microsoft')))
         check(`[${width}] G1: the pace is under Microsoft's first line, and Yahoo has none`, (await page.getByLabel(PACE).count()) === 1 && (await page.getByTestId('provider-yahoo').getByLabel(PACE).count()) === 0)
@@ -791,6 +792,9 @@ async function main() {
         await q.waitFor({ timeout: 10000 })
         await page.getByText(`${comma(WAITING.yahoo)} waiting people are added without a check`).waitFor({ timeout: 10000 })
         await shot(page, 'Y2-yahoo-question', width, { element: QUESTION })
+        check(`[${width}] Yahoo's warning and question say the way out without "asking"`,
+          (await textOf(page.getByTestId('providers-warning'))).includes('Choose Pause if they should wait instead. Then nobody is added.') &&
+            (await textOf(q)).includes('If they should wait instead, pause Yahoo. Then everybody waits and nobody is added.') && !(await textOf(q)).includes('asking'))
         check(`[${width}] Yahoo's question says the way back is Pause, not Check`, (await textOf(q)).includes('Set back to Pause within five minutes, and the people still waiting are not added.') && !(await textOf(q)).includes('checked after all'))
         allErrors.push(...seen.errors)
         await context.close()
@@ -888,6 +892,7 @@ async function main() {
       act: async (page) => {
         await paceField(page).fill('')
         await paceField(page).blur()
+        check('an empty pace says no time, and the design\'s line of the waiting people is back', (await page.getByTestId('microsoft-pace-takes').count()) === 0 && (await textOf(page.getByTestId('provider-microsoft'))).includes(`${comma(WAITING.microsoft)} people are waiting for their check.`))
         check('an empty pace says what applies now: up to 3 checks a minute (the group\'s own pace per minute)', (await textOf(page.getByTestId('microsoft-no-pace'))).includes('No own pace: up to 3 checks a minute.'), await textOf(page.getByTestId('microsoft-no-pace')))
         await saveButton(page).click()
       },
@@ -921,6 +926,7 @@ async function main() {
         await choose(page, 'Microsoft', 'Off'); await choose(page, 'Yahoo', 'Off'); await saveButton(page).click()
         await dialog(page).waitFor(); await page.getByText('waiting people are added').first().waitFor()
         const q = await textOf(dialog(page))
+        check('both Off: one way out for both, said once', (q0 => q0.includes('If they should wait instead, pause Microsoft and Yahoo. Then everybody waits and nobody is added.') && q0.match(/If they should wait instead/g).length === 1 && !q0.includes('asking'))(await textOf(dialog(page))))
         check('both Off: one question that names both, each with its own number', q.includes('Switch Microsoft and Yahoo off?') && q.includes(`${comma(WAITING.microsoft)} waiting people are added`) && q.includes(`${comma(WAITING.yahoo)} waiting people are added`), q.slice(0, 160))
         await answer('Switch Microsoft and Yahoo off')(page)
       },
