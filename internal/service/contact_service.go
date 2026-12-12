@@ -330,7 +330,7 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 	checkMode := firstEmailCheckMode(mode)
 
 	var err error
-	ctx, _, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
 	if err != nil {
 		// Err as well as Error: the handler matches the typed error to pick a status
 		// code, and a revoked key, a non-member and an unknown workspace are all
@@ -374,6 +374,22 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 	for _, contact := range contacts {
 		if contact != nil {
 			contact.DefaultTrackingConsentSource(domain.TrackingConsentSourceImport)
+		}
+	}
+
+	// An import a person makes never loosens what protects somebody already in the CRM. An API
+	// key is the sync, which carries the casino's own word and sets these fields both ways.
+	var protection domain.ContactProtection
+	if user == nil || user.Type != domain.UserTypeAPIKey {
+		if protection, err = s.contactProtection(ctx, workspaceID); err != nil {
+			response.Error = err.Error()
+			response.Err = err
+			return response
+		}
+		for _, contact := range contacts {
+			if contact != nil {
+				protection.Settle(contact)
+			}
 		}
 	}
 
@@ -442,7 +458,10 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 			deduplicatedContacts := make([]*domain.Contact, 0, len(lastIndex))
 			deduplicatedIndices := make([]int, 0, len(lastIndex))
 			for i, c := range validContacts {
-				if lastIndex[c.Email] == i {
+				if lastIndex[c.Email] != i {
+					// Somebody twice in one file: the strict row wins, whichever comes last.
+					protection.KeepStrict(c, validContacts[lastIndex[c.Email]])
+				} else {
 					deduplicatedContacts = append(deduplicatedContacts, c)
 					deduplicatedIndices = append(deduplicatedIndices, validContactIndices[i])
 				}
@@ -453,7 +472,7 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 	}
 
 	// The bulk part is shared with the verified import (ImportVerified): one path writes contacts.
-	s.importValidContacts(ctx, workspaceID, validContacts, validContactIndices, checked, keepOffLists, checkedAt, listIDs, response)
+	s.importValidContacts(ctx, workspaceID, validContacts, validContactIndices, checked, keepOffLists, checkedAt, listIDs, protection, response)
 
 	if audit := domain.AuditFromContext(ctx); audit != nil {
 		audit.AddMetadata("count", len(contacts))
@@ -465,6 +484,16 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 	}
 
 	return response
+}
+
+// contactProtection is the workspace's protecting fields. An import that cannot read them is
+// refused: without them it could make a self-excluded player mailable again.
+func (s *ContactService) contactProtection(ctx context.Context, workspaceID string) (domain.ContactProtection, error) {
+	workspace, err := s.workspaceRepo.GetByID(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the workspace's rules for excluded people: %w", err)
+	}
+	return workspace.Settings.EffectiveSendingRules().ContactProtection(), nil
 }
 
 // importValidContacts writes contacts that passed validation, in chunks, with the check results
@@ -481,6 +510,7 @@ func (s *ContactService) importValidContacts(
 	keepOffLists map[string]struct{},
 	checkedAt time.Time,
 	listIDs []string,
+	protection domain.ContactProtection,
 	response *domain.BatchImportContactsResponse,
 ) error {
 	var listErr error
@@ -500,7 +530,9 @@ func (s *ContactService) importValidContacts(
 			// could be imported as invalid and mailed.
 			var bulkResults []domain.BulkUpsertResult
 			var err error
-			if chunkChecks := importChunkChecks(chunk, checked, checkedAt); len(chunkChecks) > 0 {
+			if chunkChecks := importChunkChecks(chunk, checked, checkedAt); len(protection) > 0 {
+				bulkResults, err = s.repo.BulkUpsertContactsProtected(ctx, workspaceID, chunk, chunkChecks, protection)
+			} else if len(chunkChecks) > 0 {
 				bulkResults, err = s.repo.BulkUpsertContactsChecked(ctx, workspaceID, chunk, chunkChecks)
 			} else {
 				bulkResults, err = s.repo.BulkUpsertContacts(ctx, workspaceID, chunk)
@@ -519,6 +551,9 @@ func (s *ContactService) importValidContacts(
 			}
 
 			for _, result := range bulkResults {
+				if result.KeptStricter {
+					response.KeptStricter++
+				}
 				action := domain.UpsertContactOperationCreate
 				if !result.IsNew {
 					action = domain.UpsertContactOperationUpdate

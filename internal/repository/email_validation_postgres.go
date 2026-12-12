@@ -70,7 +70,57 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 			return nil, fmt.Errorf("failed to read the job's reject counts: %w", err)
 		}
 	}
+	job.KeptStricter = job.RejectReasons[keptStricterKey]
+	delete(job.RejectReasons, keptStricterKey)
 	return &job, nil
+}
+
+// keptStricterKey is where the job's counters keep how many people kept a stricter protection. It
+// sits beside the reject reasons, which are the job's one open set of counters, and is no reason:
+// the job is read without it.
+const keptStricterKey = "kept_stricter"
+
+// TightenJobRows: see the interface. The rows come first: one the worker is inserting is waited for
+// and is then found inserted, so its contact is written by the second step.
+func (r *emailValidationRepository) TightenJobRows(ctx context.Context, workspaceID, jobID string, strict map[string]map[string]string, protection domain.ContactProtection) error {
+	return dbCause(r.tightenJobRows(ctx, workspaceID, jobID, strict, protection))
+}
+
+func (r *emailValidationRepository) tightenJobRows(ctx context.Context, workspaceID, jobID string, strict map[string]map[string]string, protection domain.ContactProtection) error {
+	if len(strict) == 0 {
+		return nil
+	}
+	values, err := json.Marshal(strict)
+	if err != nil {
+		return err
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE email_validation_rows r SET contact = r.contact || s.value
+		FROM jsonb_each($2::jsonb) s
+		WHERE r.job_id = $1 AND r.email = s.key AND r.contact IS NOT NULL AND NOT r.contact @> s.value`, jobID, string(values)); err != nil {
+		return fmt.Errorf("failed to tighten the rows of an upload: %w", err)
+	}
+	for _, field := range protection {
+		// The column is one of the contact's own custom fields (ContactProtection), never text of a caller.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE contacts c SET `+field.Field+` = s.value->>$3, updated_at = NOW(), db_updated_at = NOW()
+			FROM jsonb_each($2::jsonb) s
+			JOIN email_validation_rows r ON r.job_id = $1 AND r.email = s.key AND r.state = 'passed'
+			WHERE c.email = s.key AND s.value ? $3 AND NOT (lower(btrim(COALESCE(c.`+field.Field+`::text, ''))) = ANY($4::text[]))`,
+			jobID, string(values), field.Field, pq.Array(field.Spellings)); err != nil {
+			return fmt.Errorf("failed to tighten the contacts of an upload: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // ---- staging -------------------------------------------------------------------------------------
@@ -1108,6 +1158,9 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			switch newState {
 			case domain.EmailValidationRowPassed:
 				job.approved--
+				if d.KeptStricter {
+					job.rejects[keptStricterKey]++
+				}
 			case domain.EmailValidationRowSkipped:
 				// Passed, then found to be a contact already (or on the suppression list) when it was
 				// inserted: it moves from passed to skipped, and nothing was written for it. The -1
@@ -1414,7 +1467,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	now := at.UTC()
 	decisions := make([]domain.EmailValidationDecision, 0, len(claimed))
 	for _, c := range claimed {
-		if outcome, special := outcomes[c.ID]; special {
+		if outcome, special := outcomes[c.ID]; special && outcome.Kind != domain.EmailValidationInsertKeptStricter {
 			d := domain.EmailValidationDecision{RowID: c.ID, Stage: domain.EmailValidationStageRules, Attempts: c.Attempts, CheckedAt: now, Day: day}
 			switch outcome.Kind {
 			case domain.EmailValidationInsertAlreadyContact:
@@ -1431,6 +1484,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 		}
 		decisions = append(decisions, domain.EmailValidationDecision{
 			RowID: c.ID, State: domain.EmailValidationRowPassed, Result: c.Result, Attempts: c.Attempts, CheckedAt: now,
+			KeptStricter: outcomes[c.ID].Kind == domain.EmailValidationInsertKeptStricter,
 		})
 	}
 	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf); err != nil {

@@ -532,6 +532,11 @@ func (w *EmailValidationWorker) insertStage(ctx context.Context, workspaceID str
 				outcomes[id] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertAlreadyContact, Reason: alreadyContactReason}
 			}
 		}
+		for email := range done.KeptStricter {
+			if id, ok := ids[email]; ok {
+				outcomes[id] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertKeptStricter}
+			}
+		}
 		for email := range done.Suppressed {
 			if id, ok := ids[email]; ok {
 				outcomes[id] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertSuppressed, Reason: suppressionReason("")}

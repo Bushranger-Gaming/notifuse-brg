@@ -420,6 +420,11 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 	// Rows: the last occurrence of an address wins (the import's rule), repeats are counted.
 	byEmail := map[string]int{}
 	var rows []domain.EmailValidationNewRow
+	// What protects a person is kept from every row of theirs: when a file holds somebody twice,
+	// the strict row wins, whichever comes last.
+	protection := vc.workspace.Settings.EffectiveSendingRules().ContactProtection()
+	held := map[string]*domain.Contact{}
+	strict := map[string]map[string]string{}
 	result := &domain.EmailValidationStageResult{DryRun: in.DryRun}
 	add := func(number int, email string, contact *domain.Contact) {
 		email = domain.NormalizeEmail(email)
@@ -442,6 +447,14 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			row.Email = email
 			row.RejectedCode, row.RejectedReason = "syntax", "The address holds a character that cannot be stored"
 		} else if contact != nil {
+			protection.Settle(contact)
+			if before := held[email]; before != nil {
+				protection.KeepStrict(before, contact)
+			}
+			held[email] = contact
+			if values := protection.StrictValues(contact); len(values) > 0 {
+				strict[email] = values
+			}
 			if err := contact.Validate(); err != nil {
 				row.RejectedCode = domain.EmailValidationReasonInvalidContact
 				if strings.Count(email, "@") != 1 {
@@ -580,6 +593,11 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 			offset = *in.RowOffset
 		}
 		written, err = s.repo.AppendRows(ctx, workspaceID, in.JobID, toStage, offset)
+		if err == nil && len(strict) > 0 {
+			// A file sent in several calls: somebody an earlier call staged is not staged again,
+			// so the strict values of this call are written to the row they have.
+			err = s.repo.TightenJobRows(ctx, workspaceID, in.JobID, strict, protection)
+		}
 		if err == nil {
 			job, err = s.repo.GetJob(ctx, workspaceID, in.JobID)
 		}
@@ -766,7 +784,7 @@ func (s *EmailValidationService) jobView(job *domain.EmailValidationJob, timing 
 	}
 	view := domain.EmailValidationJobView{
 		ID: job.ID, Kind: job.Kind, Name: job.Name, ContentHash: job.ContentHash, ListIDs: listIDs, State: job.State,
-		CreatedBy: job.CreatedBy, CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Counts: job.Counts(), Rejects: rejects,
+		CreatedBy: job.CreatedBy, CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Counts: job.Counts(), Rejects: rejects, KeptStricter: job.KeptStricter,
 	}
 	if job.Kind == domain.EmailValidationJobUpload {
 		view.ExistingContacts = job.ExistingContacts

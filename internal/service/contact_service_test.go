@@ -663,7 +663,7 @@ func TestContactService_BatchImportContacts(t *testing.T) {
 			{Email: ""}, // Invalid email
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		response := service.BatchImportContacts(ctx, workspaceID, contacts, nil)
 		assert.NotNil(t, response)
@@ -686,7 +686,7 @@ func TestContactService_BatchImportContacts(t *testing.T) {
 			{Email: "valid@example.com"},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, gomock.Any()).Return(nil, errors.New("repo error"))
 		mockLogger.EXPECT().Error(gomock.Any())
 
@@ -712,7 +712,7 @@ func TestContactService_BatchImportContacts(t *testing.T) {
 			{Email: "existing@example.com"},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		// Expect bulk upsert with both contacts
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, contacts).Return([]domain.BulkUpsertResult{
@@ -771,7 +771,7 @@ func TestContactService_BatchImportContacts_WithBulkOperations(t *testing.T) {
 			{Email: "test3@example.com"},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		// Expect bulk upsert to be called with all valid contacts
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, contacts).Return([]domain.BulkUpsertResult{
@@ -797,7 +797,7 @@ func TestContactService_BatchImportContacts_WithBulkOperations(t *testing.T) {
 		}
 		listIDs := []string{"list1", "list2"}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, contacts).Return([]domain.BulkUpsertResult{
 			{Email: "test1@example.com", IsNew: true},
@@ -827,7 +827,7 @@ func TestContactService_BatchImportContacts_WithBulkOperations(t *testing.T) {
 			{Email: "another@example.com"},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		// Only valid contacts should be passed to bulk upsert
 		validContacts := []*domain.Contact{
@@ -862,7 +862,7 @@ func TestContactService_BatchImportContacts_WithBulkOperations(t *testing.T) {
 			{Email: "test2@example.com"},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, contacts).Return(nil, errors.New("database error"))
 		mockLogger.EXPECT().Error(gomock.Any())
@@ -884,7 +884,7 @@ func TestContactService_BatchImportContacts_WithBulkOperations(t *testing.T) {
 		}
 		listIDs := []string{"list1"}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, contacts).Return([]domain.BulkUpsertResult{
 			{Email: "test1@example.com", IsNew: true},
@@ -925,7 +925,7 @@ func TestContactService_BatchImportContacts_WithBulkOperations(t *testing.T) {
 			},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspaceNoListPerms, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspaceNoListPerms, nil)
 
 		response := service.BatchImportContacts(ctx, workspaceID, contacts, listIDs)
 
@@ -962,7 +962,7 @@ func TestContactService_BatchImportContacts_DuplicateEmails(t *testing.T) {
 			{Email: "duplicate@example.com", FirstName: &domain.NullableString{String: "Third", IsNull: false}}, // This should be kept
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		// After deduplication, only 2 contacts should be passed to BulkUpsertContacts
 		// The last occurrence of duplicate@example.com (with FirstName="Third") should be kept
@@ -997,7 +997,7 @@ func TestContactService_BatchImportContacts_DuplicateEmails(t *testing.T) {
 			{Email: "same@example.com", FirstName: &domain.NullableString{String: "Last", IsNull: false}},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, gomock.Any()).DoAndReturn(
 			func(ctx context.Context, wsID string, deduped []*domain.Contact) ([]domain.BulkUpsertResult, error) {
@@ -1022,7 +1022,7 @@ func TestContactService_BatchImportContacts_DuplicateEmails(t *testing.T) {
 			{Email: "c@example.com"},
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, contacts).Return([]domain.BulkUpsertResult{
 			{Email: "a@example.com", IsNew: true},
@@ -1063,7 +1063,7 @@ func TestContactService_BatchImportContacts_Chunking(t *testing.T) {
 			contacts[i] = &domain.Contact{Email: fmt.Sprintf("test%d@example.com", i)}
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		// Expect 2 BulkUpsertContacts calls: first chunk of 500, then chunk of 1
 		firstResults := make([]domain.BulkUpsertResult, 500)
@@ -1108,7 +1108,7 @@ func TestContactService_BatchImportContacts_Chunking(t *testing.T) {
 			contacts[i] = &domain.Contact{Email: fmt.Sprintf("test%d@example.com", i)}
 		}
 
-		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{}, userWorkspace, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(ctx, workspaceID).Return(ctx, &domain.User{Type: domain.UserTypeAPIKey}, userWorkspace, nil)
 
 		// First chunk of 500 fails
 		firstCall := mockRepo.EXPECT().BulkUpsertContacts(ctx, workspaceID, gomock.Any()).DoAndReturn(
