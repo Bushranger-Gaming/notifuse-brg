@@ -461,7 +461,7 @@ async function main() {
       const rejects = (await text(page, 'rejects-by-reason'))
       check(`[${width}] rejects by reason says why in plain words, with shares of the 392`, rejects.includes('The mailbox does not exist 168 43%') && rejects.includes('Not a valid email address 74 19%') && rejects.includes('The domain looks like a typo fixable 23 6%'), rejects.slice(0, 160))
       const settings = await text(page, 'job-settings')
-      check(`[${width}] settings: mode, list, the day's checks from the server (1,384), start`, settings.includes('Cold (verified)') && settings.includes('Kanga cold – Dec') && settings.includes('1,384 used, all imports together') && !/Pace/.test(settings), settings)
+      check(`[${width}] settings: mode, list, the day's checks against the server's cap (1,384 of 2,000), start`, settings.includes('Cold (verified)') && settings.includes('Kanga cold – Dec') && settings.includes('1,384 of 2,000, all imports together') && !/Pace/.test(settings), settings)
 
       // the live feed: the server's own last decisions, on the workspace clock
       const feed = (await api('GET', `/api/emailValidation.feed?workspace_id=${WS}&job_id=${runningId}`)).feed
