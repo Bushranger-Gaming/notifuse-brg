@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
-import { readReason, sendOutcome, useSendReason } from './sendOutcome'
+import { readBounce, readReason, sendOutcome, useSendReason } from './sendOutcome'
 
 const at = '2026-12-12T10:00:00Z'
 const message = (status_info?: string, more: Record<string, string> = {}) => ({ sent_at: at, failed_at: at, status_info, ...more })
@@ -53,6 +53,16 @@ describe('what a technical reason says', () => {
     expect(readReason(raw).code).toBe(code)
   })
 
+  it.each([
+    ['550 5.1.1 The email account that you tried to reach does not exist', 'no_mailbox'],
+    ['user_unknown', 'no_mailbox'],
+    ['552 5.2.2 mailbox full', 'full'],
+    ['550 5.7.1 Our system has detected that this message is likely unsolicited mail', 'blocked'],
+    ['delivery failed', 'other']
+  ])('a bounce: %s', (raw, kind) => {
+    expect(readBounce(raw).kind).toBe(kind)
+  })
+
   it('says it in plain words with the code in brackets, and nothing for an email that was sent', () => {
     i18n.loadAndActivate({ locale: 'en', messages: {} })
     const wrapper = ({ children }: { children: ReactNode }) => <I18nProvider i18n={i18n}>{children}</I18nProvider>
@@ -61,6 +71,10 @@ describe('what a technical reason says', () => {
     expect(result.current(message('authentication failed with code: 535'))).toBe('The provider refused our login (535)')
     expect(result.current(message())).toBe('The provider gave no reason')
     expect(result.current({ sent_at: at })).toBe('')
-    expect(result.current({ sent_at: at, bounced_at: at, status_info: '550 user unknown' })).toBe('')
+    expect(result.current({ sent_at: at, bounced_at: at, status_info: '550 5.1.1 user unknown' })).toBe("The mailbox doesn't exist (550)")
+    expect(result.current({ sent_at: at, bounced_at: at })).toBe('The mail server returned the email')
+    expect(result.current({ sent_at: at, complained_at: at, status_info: 'abuse' })).toBe('The person marked it as spam')
+    // It arrived after all: what the first answer said is no reason for anything.
+    expect(result.current(message('the server never confirmed the message', { delivered_at: at }))).toBe('')
   })
 })

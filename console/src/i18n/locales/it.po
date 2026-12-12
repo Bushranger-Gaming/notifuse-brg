@@ -869,6 +869,22 @@ msgstr "Il provider ha rifiutato questo indirizzo"
 msgid "We stopped it before sending"
 msgstr "L'abbiamo fermata prima dell'invio"
 
+#: src/components/messages/sendOutcome.ts:119
+msgid "The mail server blocked the email"
+msgstr "Il server di posta ha bloccato l'email"
+
+#: src/components/messages/sendOutcome.ts:120
+msgid "The mail server returned the email"
+msgstr "Il server di posta ha rimandato indietro l'email"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The mailbox doesn't exist"
+msgstr "La casella non esiste"
+
+#: src/components/messages/sendOutcome.ts:110
+msgid "The person marked it as spam"
+msgstr "La persona l'ha segnata come spam"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

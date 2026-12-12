@@ -167,14 +167,13 @@ describe('MessageHistoryTable reason column', () => {
   const bounced = (id: string, statusInfo: string): MessageHistory =>
     ({ ...message(id, { data: {} }), bounced_at: '2026-08-01T10:00:05Z', status_info: statusInfo }) as MessageHistory
 
-  it("keeps a bounce's own words, cut after 50 characters, with the whole text on hover", async () => {
-    const long = `550 5.1.1 ${'x'.repeat(60)} buried-tail`
-    renderTable([bounced('m1', long)])
+  it('says why an email came back in plain words too', async () => {
+    const raw = '550 5.1.1 The email account that you tried to reach does not exist'
+    renderTable([bounced('m1', raw)])
 
-    const cell = screen.getByText(/^550 5\.1\.1 x+…$/)
-    expect(cell.textContent!.length).toBeLessThan(long.length)
-    fireEvent.mouseEnter(cell)
-    await waitFor(() => expect(screen.getByText(long)).toBeInTheDocument())
+    expect(screen.getByText('Bounced')).toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByText("The mailbox doesn't exist (550)"))
+    await waitFor(() => expect(screen.getByText(raw)).toBeInTheDocument())
   })
 
   it('says so when the send carried no explanation', () => {
@@ -332,22 +331,14 @@ describe('MessageHistoryTable singleLine', () => {
     expect(document.querySelector('.whitespace-nowrap')).toBeNull()
   })
 
-  it('keeps a long error on one line in a fixed-width column, code first, whole text in the page', () => {
-    const long = `550 5.1.1 ${'x'.repeat(120)}`
-    renderSingleLine([bouncedWith(long)])
+  it('keeps the reason on one line in a fixed-width column, with the technical text on hover', async () => {
+    const raw = `550 5.1.1 user unknown ${'x'.repeat(120)}`
+    renderSingleLine([bouncedWith(raw)])
 
-    const cell = screen.getByText(long)
+    const cell = screen.getByText("The mailbox doesn't exist (550)")
     expect(cell).toHaveClass('truncate', 'block', 'max-w-[240px]')
-    expect(cell.textContent!.startsWith('550 5.1.1')).toBe(true)
-  })
-
-  it('reveals the whole error on hover', async () => {
-    const long = `452 4.3.1 ${'x'.repeat(60)} buried-tail`
-    renderSingleLine([bouncedWith(long)])
-
-    fireEvent.mouseEnter(screen.getByText(long))
-
-    await waitFor(() => expect(screen.getAllByText(long).length).toBeGreaterThan(1))
+    fireEvent.mouseEnter(cell)
+    await waitFor(() => expect(screen.getByText(raw)).toBeInTheDocument())
   })
 
   it('does not let "Created At" wrap onto a second line', () => {

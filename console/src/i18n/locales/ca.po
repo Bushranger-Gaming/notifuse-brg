@@ -869,6 +869,22 @@ msgstr "El proveïdor ha rebutjat aquesta adreça"
 msgid "We stopped it before sending"
 msgstr "L'hem aturat abans de l'enviament"
 
+#: src/components/messages/sendOutcome.ts:119
+msgid "The mail server blocked the email"
+msgstr "El servidor de correu ha bloquejat el correu"
+
+#: src/components/messages/sendOutcome.ts:120
+msgid "The mail server returned the email"
+msgstr "El servidor de correu ha retornat el correu"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The mailbox doesn't exist"
+msgstr "La bústia no existeix"
+
+#: src/components/messages/sendOutcome.ts:110
+msgid "The person marked it as spam"
+msgstr "La persona l'ha marcat com a brossa"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

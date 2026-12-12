@@ -869,6 +869,22 @@ msgstr "プロバイダーがこのアドレスを拒否しました"
 msgid "We stopped it before sending"
 msgstr "送信前に当方で停止しました"
 
+#: src/components/messages/sendOutcome.ts:119
+msgid "The mail server blocked the email"
+msgstr "メールサーバーがメールをブロックしました"
+
+#: src/components/messages/sendOutcome.ts:120
+msgid "The mail server returned the email"
+msgstr "メールサーバーがメールを返送しました"
+
+#: src/components/messages/sendOutcome.ts:115
+msgid "The mailbox doesn't exist"
+msgstr "メールボックスが存在しません"
+
+#: src/components/messages/sendOutcome.ts:110
+msgid "The person marked it as spam"
+msgstr "受信者が迷惑メールに指定しました"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

@@ -48,6 +48,24 @@ export type ReasonKind =
   | 'not_built'
   | 'refused'
 
+/** What a mail server's answer about a bounced email says. */
+export type BounceKind = 'no_mailbox' | 'full' | 'blocked' | 'other'
+
+/** The three-digit code of an answer: after "code" or "HTTP", or standing on its own. */
+const codeOf = (text: string): string | undefined =>
+  /\b(?:code:?|http)\s*([1-5]\d\d)\b/.exec(text)?.[1] ?? /(?:^|[\s:(])([45]\d\d)(?=[\s:,)-]|$)/.exec(text)?.[1]
+
+export function readBounce(raw: string): { kind: BounceKind; code?: string } {
+  const text = raw.toLowerCase()
+  const code = codeOf(text)
+  if (/5\.2\.2|quota|(mailbox|inbox) (is )?full|full mailbox/.test(text)) return { kind: 'full', code }
+  if (/5\.1\.[01]\b|user.?unknown|unknown user|no such|does ?n.t exist|does not exist|mailbox (unavailable|not found)|invalid recipient/.test(text)) {
+    return { kind: 'no_mailbox', code }
+  }
+  if (/5\.7\.|block|blacklist|spam|reputation|policy|unsolicited/.test(text)) return { kind: 'blocked', code }
+  return { kind: 'other', code }
+}
+
 /**
  * What a technical reason says, and the provider's code in it. The texts are the server's own
  * (smtp_service.go, worker.go) and the providers'. The order matters: a login refusal often names
@@ -60,8 +78,7 @@ export function readReason(raw: string): { kind: ReasonKind; code?: string } {
     if (text.includes('suppressed (complained)')) return { kind: 'blocked_complained' }
     return { kind: text.includes('suppressed') ? 'blocked' : 'skipped' }
   }
-  const code =
-    /\b(?:code:?|http)\s*([1-5]\d\d)\b/.exec(text)?.[1] ?? /(?:^|[\s:(])([45]\d\d)(?=[\s:,)-]|$)/.exec(text)?.[1]
+  const code = codeOf(text)
   const found = (kind: ReasonKind) => ({ kind, code })
   if (text.includes('never confirmed')) return { kind: 'unconfirmed' }
   if (/template compilation|liquid|failed to (compile|render)/.test(text)) return { kind: 'not_built' }
@@ -83,12 +100,28 @@ export function readReason(raw: string): { kind: ReasonKind; code?: string } {
   return found('refused')
 }
 
-/** The reason of a message that was not sent, in plain words; the technical text belongs in a hover. */
+/**
+ * Why a message was not sent, bounced or was complained about, in plain words; the technical text
+ * belongs in a hover. Empty for a message with nothing to explain.
+ */
 export function useSendReason() {
   const { t } = useLingui()
   return (message: Sent): string => {
-    const outcome = sendOutcome(message)
-    if (outcome !== 'skipped' && outcome !== 'refused') return ''
+    if (message.complained_at) return t`The person marked it as spam`
+    if (message.bounced_at) {
+      const { kind, code } = readBounce(message.status_info ?? '')
+      const words =
+        kind === 'no_mailbox'
+          ? t`The mailbox doesn't exist`
+          : kind === 'full'
+            ? t`The mailbox is full`
+            : kind === 'blocked'
+              ? t`The mail server blocked the email`
+              : t`The mail server returned the email`
+      return code ? `${words} (${code})` : words
+    }
+    // What a failed first answer said no longer matters once the email arrived.
+    if (sendOutcome(message) === 'sent' || !message.failed_at) return ''
     if (!message.status_info) return t`The provider gave no reason`
     const { kind, code } = readReason(message.status_info)
     const words = (): string => {

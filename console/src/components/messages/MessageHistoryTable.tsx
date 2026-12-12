@@ -431,28 +431,24 @@ export function MessageHistoryTable({
       hidden: visibleColumns.status_info === false,
       width: singleLine ? ERROR_COLUMN_WIDTH : undefined,
       render: (record: MessageHistory) => {
-        // Why an email was not sent is said in plain words, with the technical text in the hover. A
-        // bounce keeps the provider's own words.
-        const plain = sendReason(record)
-        const shown = plain || record.status_info
+        // Why an email was not sent or came back is said in plain words; the technical text is in the hover.
+        const reason = sendReason(record)
         // A fixed width, with the whole message in the tooltip: a long provider error used to
         // wrap to five lines and make every row that tall.
         if (singleLine) {
-          if (!shown) return null
+          if (!reason) return null
           // max-w-[240px] below is ERROR_COLUMN_WIDTH: Tailwind reads class names as written.
           return (
             <Tooltip title={record.status_info} styles={{ root: { maxWidth: 420 } }}>
-              <span className="block max-w-[240px] cursor-help truncate text-xs">{shown}</span>
+              <span className="block max-w-[240px] cursor-help truncate text-xs">{reason}</span>
             </Tooltip>
           )
         }
         return (
           <div className="text-xs">
-            {shown && (
+            {reason && (
               <Tooltip title={record.status_info}>
-                <span className={plain ? 'cursor-help' : undefined}>
-                  {plain || (shown.length > 50 ? `${shown.substring(0, 50)}…` : shown)}
-                </span>
+                <span className="cursor-help">{reason}</span>
               </Tooltip>
             )}
           </div>
