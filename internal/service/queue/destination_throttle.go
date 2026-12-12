@@ -21,6 +21,18 @@ const totalBucketKey = "*"
 // group's, however a group is ever named.
 const senderDomainBucketPrefix = "sender-domain:"
 
+// senderDomainWindowPrefix tells the bucket of a warming domain's own pacing window apart: the
+// domain's pace of the warm-up (ceil(cap / 96) sends in any 15 minutes), in the same scope as
+// the domain's day bucket, because a domain's senders sit on several integrations and the
+// pace is one number for all of them.
+const senderDomainWindowPrefix = "sender-domain-window:"
+
+// domainScopedKey reports whether the bucket key is a sender domain's own, counted across
+// every integration the domain sends from, not within one integration.
+func domainScopedKey(key string) bool {
+	return strings.HasPrefix(key, senderDomainBucketPrefix) || strings.HasPrefix(key, senderDomainWindowPrefix)
+}
+
 // retainedHistory is how long the sends of an integration's bucket are kept: the longest
 // window an integration can be given. The window can be raised at any time, and the sends of
 // the whole new window count the moment it is, so a send is not forgotten when the window it
@@ -79,6 +91,18 @@ type destinationPolicy struct {
 	// domains holds a bucket per sender domain the workspace capped, keyed by the
 	// lower-cased mail domain. A domain absent from it sends uncapped by this policy.
 	domains map[string]bucketSpec
+	// warming holds, for each sender domain whose warm-up is on, the domain's own pacing
+	// window: ceil(today's cap / 96) sends in any 15 minutes (domain.WarmupWindowLimit). A
+	// send from such a domain draws from this window and from the domain's day, and from
+	// neither the integration's hand-set per-window total nor its per-destination limits: the
+	// warm-up owns the pace of its domain, and the hand-set numbers of a throttle written for
+	// the old warm-up controller must not hold a growing domain below its curve. The
+	// provider's rate limit per minute (the rate limiter, outside the policy) always binds,
+	// and so does a slowdown (a provider's own request to slow down), which stays in force.
+	warming map[string]bucketSpec
+	// slowdownGroups is the part of groups a slowdown made, which a warming domain's sends
+	// still draw from.
+	slowdownGroups map[domain.DestinationGroup]bucketSpec
 }
 
 // destinationPolicyFor derives the policy of an email provider at now. It returns nil when
@@ -112,8 +136,10 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 	}
 
 	policy := &destinationPolicy{
-		groups:  map[domain.DestinationGroup]bucketSpec{},
-		domains: make(map[string]bucketSpec, len(domainCaps)),
+		groups:         map[domain.DestinationGroup]bucketSpec{},
+		domains:        make(map[string]bucketSpec, len(domainCaps)),
+		warming:        map[string]bucketSpec{},
+		slowdownGroups: map[domain.DestinationGroup]bucketSpec{},
 	}
 	if enabled {
 		base := bucketSpec{limit: throttle.MaxPerWindow, window: throttle.Window(), spread: throttle.SpreadRandomly}
@@ -131,10 +157,13 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 			spec := base
 			spec.limit = slowdown.ScaledLimit(throttle.LimitFor(slowdown.Group))
 			policy.groups[slowdown.Group] = spec
+			policy.slowdownGroups[slowdown.Group] = spec
 		}
 	} else {
 		for _, slowdown := range slowdowns {
-			policy.groups[slowdown.Group] = bucketSpec{limit: slowdown.ScaledLimit(ratePerMinute), window: time.Minute}
+			spec := bucketSpec{limit: slowdown.ScaledLimit(ratePerMinute), window: time.Minute}
+			policy.groups[slowdown.Group] = spec
+			policy.slowdownGroups[slowdown.Group] = spec
 		}
 	}
 	for name, cap := range domainCaps {
@@ -143,9 +172,46 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 	return policy
 }
 
+// warm puts a sender domain's warm-up pacing in the policy: its window is
+// domain.WarmupWindowLimit(dailyCap) sends in any domain.SenderWarmupWindow. The domain's day
+// (its cap) is the bucket domainCaps already carries; this is the pace inside it. A domain with
+// no cap to pace by is left as it is.
+func (p *destinationPolicy) warm(name string, dailyCap int) {
+	if name == "" || dailyCap < 1 {
+		return
+	}
+	p.warming[name] = bucketSpec{limit: domain.WarmupWindowLimit(dailyCap), window: domain.SenderWarmupWindow}
+}
+
+// fetchChain is the chain the lane asks about a group before it knows whose rows it will
+// fetch: when a warming domain sends from the integration, the integration's total and its
+// per-destination limits are not the limits of that domain's rows, so a full total is not a
+// reason to leave the group's rows out of the fetch, only a slowdown is; each row meets its
+// own limits when it is reserved.
+func (p *destinationPolicy) fetchChain(group domain.DestinationGroup) []bucketRef {
+	if len(p.warming) == 0 {
+		return p.chain(group, "")
+	}
+	if spec, ok := p.slowdownGroups[group]; ok {
+		return []bucketRef{{key: string(group), spec: spec}}
+	}
+	return nil
+}
+
 // chain lists the buckets a send to the group, from the domain senderDomain, draws from.
 func (p *destinationPolicy) chain(group domain.DestinationGroup, senderDomain string) []bucketRef {
 	var refs []bucketRef
+	if window, ok := p.warming[senderDomain]; ok && senderDomain != "" {
+		// A warming domain: its own pace and its day, and a slowdown of the group.
+		if spec, slowed := p.slowdownGroups[group]; slowed {
+			refs = append(refs, bucketRef{key: string(group), spec: spec})
+		}
+		refs = append(refs, bucketRef{key: senderDomainWindowPrefix + senderDomain, spec: window})
+		if spec, ok := p.domains[senderDomain]; ok {
+			refs = append(refs, bucketRef{key: senderDomainBucketPrefix + senderDomain, spec: spec})
+		}
+		return refs
+	}
 	if p.total != nil {
 		refs = append(refs, bucketRef{key: totalBucketKey, spec: *p.total})
 	}
@@ -351,7 +417,7 @@ func (t *DestinationThrottle) earliestOfChainLocked(integrationID, domainScope s
 	earliest := now
 	for _, ref := range chain {
 		id := destBucketID{integrationID, ref.key}
-		if strings.HasPrefix(ref.key, senderDomainBucketPrefix) {
+		if domainScopedKey(ref.key) {
 			id = destBucketID{domainScope, ref.key}
 		}
 		if at := t.earliestLocked(id, ref.spec, now); at.After(earliest) {
@@ -385,7 +451,7 @@ func (t *DestinationThrottle) Reserve(integrationID, domainScope string, policy 
 	slot := DestinationSlot{Delay: at.Sub(now), at: at, seq: t.seq}
 	for _, ref := range chain {
 		id := destBucketID{integrationID, ref.key}
-		if strings.HasPrefix(ref.key, senderDomainBucketPrefix) {
+		if domainScopedKey(ref.key) {
 			id = destBucketID{domainScope, ref.key}
 		}
 		bucket := t.buckets[id]
@@ -533,7 +599,7 @@ func (t *DestinationThrottle) Blocked(integrationID string, policy *destinationP
 
 	now := t.now()
 	for _, group := range domain.DestinationGroups {
-		chain := policy.chain(group, "")
+		chain := policy.fetchChain(group)
 		if len(chain) == 0 {
 			continue
 		}
@@ -601,6 +667,14 @@ func (t *DestinationThrottle) BlockedDomains(domainScope string, policy *destina
 		id := destBucketID{domainScope, senderDomainBucketPrefix + name}
 		if t.earliestLocked(id, spec, now).After(deadline) {
 			blocked = append(blocked, name)
+			continue
+		}
+		// A warming domain whose pacing window has no place left is left out of the fetch the
+		// same way: its rows would fill the batch and none could go before the window moves.
+		if window, ok := policy.warming[name]; ok {
+			if t.earliestLocked(destBucketID{domainScope, senderDomainWindowPrefix + name}, window, now).After(deadline) {
+				blocked = append(blocked, name)
+			}
 		}
 	}
 	sort.Strings(blocked)
@@ -640,12 +714,24 @@ func (t *DestinationThrottle) RefusedBy(integrationID, domainScope string, polic
 	defer t.mu.Unlock()
 
 	now := t.now()
-	if chain := policy.chain(group, ""); len(chain) > 0 {
+	_, warming := policy.warming[senderDomain]
+	warming = warming && senderDomain != ""
+	if warming {
+		// A warming domain's group chain is a slowdown, if one is in force.
+		if spec, slowed := policy.slowdownGroups[group]; slowed {
+			slowChain := []bucketRef{{key: string(group), spec: spec}}
+			groupFull = t.earliestOfChainLocked(integrationID, domainScope, slowChain, now).After(deadline)
+		}
+	} else if chain := policy.chain(group, ""); len(chain) > 0 {
 		groupFull = t.earliestOfChainLocked(integrationID, domainScope, chain, now).After(deadline)
 	}
 	if spec, ok := policy.domains[senderDomain]; ok && senderDomain != "" {
 		id := destBucketID{domainScope, senderDomainBucketPrefix + senderDomain}
 		domainFull = t.earliestLocked(id, spec, now).After(deadline)
+	}
+	if window, ok := policy.warming[senderDomain]; ok && senderDomain != "" {
+		id := destBucketID{domainScope, senderDomainWindowPrefix + senderDomain}
+		domainFull = domainFull || t.earliestLocked(id, window, now).After(deadline)
 	}
 	return groupFull, domainFull
 }

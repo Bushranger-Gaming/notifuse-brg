@@ -527,14 +527,17 @@ func (w *EmailQueueWorker) processAllWorkspaces() {
 func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	integrations := workspace.GetIntegrationsByType(domain.IntegrationTypeEmail)
 
-	// The caps of the workspace's sender domains, read once a round and shared by its
-	// lanes. A read that fails enforces nothing and says so: the caps are a limit on top
-	// of the integration's own, not a safety check that must fail closed.
-	domainCaps := w.senderDomainCaps(workspace)
-
-	// The records themselves — the state each domain is in — read once a round the same
-	// way, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState).
+	// The records themselves — the state each domain is in, and its warm-up — read once a
+	// round, for the lanes' fetch and their rows' last-moment ask (checkSenderDomainState),
+	// and for the caps below.
 	domainRecords := w.senderDomainRecords(workspace)
+
+	// The caps of the workspace's sender domains, read once a round and shared by its
+	// lanes: a domain's daily_cap, or the warm-up's point of the day for a domain whose
+	// warm-up is on (the same number the eligibility function answers from). A read that
+	// fails enforces nothing and says so: the caps are a limit on top of the integration's
+	// own, not a safety check that must fail closed.
+	domainCaps := w.senderDomainCaps(workspace, domainRecords)
 
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
@@ -556,7 +559,7 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 // the throttle has not counted yet in this process starts its day from the sends already
 // made; a domain whose sends cannot be read this round is not enforced this round, rather
 // than counted from an empty day.
-func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[string]int {
+func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace, records map[string]domain.SenderDomain) map[string]int {
 	if w.senderDomainRepo == nil {
 		return nil
 	}
@@ -569,6 +572,15 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[str
 			}).Error("Failed to read the sender domain caps: this round enforces none")
 		}
 		return nil
+	}
+	// A domain whose warm-up is on is held to the warm-up's cap of the day, never to its
+	// daily_cap: the warm-up owns the number while it is on (EffectiveDailyCap), and it is
+	// the one number both this bucket and the eligibility answer read.
+	for name, record := range records {
+		if record.WarmupEnabled {
+			record := record
+			caps[name] = record.EffectiveDailyCap()
+		}
 	}
 
 	var unseeded []string
@@ -693,6 +705,15 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// taken for a round that cannot send it.
 	throttleKey := workspace.ID + "/" + integration.ID
 	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, domainCaps, w.destThrottle.now())
+	if policy != nil {
+		// A domain whose warm-up is on paces itself: ceil(today's cap / 96) in a 15-minute
+		// window of its own, whatever per-window total the integration was hand-set to.
+		for name, record := range domainRecords {
+			if record.WarmupEnabled {
+				policy.warm(name, domainCaps[name])
+			}
+		}
+	}
 	var fullGroups []domain.DestinationGroup
 	var fullDomains []string
 	if policy != nil {
