@@ -522,6 +522,8 @@ async function main() {
       }
     }
 
+    // (QA_ONLY=archive skips everything from here to the archive export.)
+    if (ONLY !== 'archive') {
     // The flows an import starts, from real automations: live, paused, draft and a segment flow.
     await setValidator('unreachable')
     await ensureSegment('qaaus', 'QA Australians')
@@ -870,6 +872,8 @@ async function main() {
     }
 
 
+    }
+
     // ===========================================================================================
     // The archive export (the CSV download of the Metabase model, 76 columns) on the start page: matched by itself,
     // the rest folded, the values the flows need, the people left out, then a real cold import read back through the API.
@@ -990,7 +994,7 @@ async function main() {
       }
 
       // The cold import against the real server: only the 291 people are staged, with the three values; read back through the API.
-      let jobName = ''
+      let jobId = ''
       {
         const width = 1440
         const { context, page } = await newPage(browser, width)
@@ -1013,13 +1017,13 @@ async function main() {
         check('the real start carried only the 291 people who are left, with the three values and number fields as numbers', staged && staged.contacts.length === 291 && staged.contacts.every((c) => c.custom_string_3 === 'false' && c.custom_string_4 === 'true' && c.custom_string_5 === 'false' && c.custom_number_6 === 49998.75 && c.custom_number_7 === 12 && c.language === 'en' && c.country === 'AU' && !('phone' in c)), JSON.stringify(staged?.contacts?.[0]))
         const everything = JSON.stringify(sent)
         check('no value of a column that leaves people out is in the request', !/marketable|AgeAtDataEnd|IsTesting|IsDemo|AnyDisabled|AllDisabled|SelfExclu|IsFlagged/i.test(everything) && !/arc0(0[0-9][0-9]|1[0-6][0-9]|17[0-2])@/.test(everything))
-        jobName = staged?.name || ''
+        jobId = page.url().split('/jobs/')[1] || ''
         await context.close()
       }
       // Wait for the job to finish, then read the stored contacts back.
       let job
       for (let i = 0; i < 120; i++) {
-        job = (await jobs()).find((j) => j.name === jobName)
+        job = (await api('GET', `/api/emailValidation.job?workspace_id=${WS}&job_id=${jobId}`)).job
         if (job && ['finished', 'failed', 'cancelled'].includes(job.state)) break
         await sleep(1500)
       }
@@ -1100,7 +1104,7 @@ async function main() {
         const { context, page } = await newPage(browser, width)
         await open(page, `${BASE}/console/workspace/${WS}/contacts`, '[data-testid=nav-menu-button], .ant-menu')
         await page.getByRole('button', { name: 'CSV' }).hover()
-        await page.getByRole('menuitem', { name: /Import/ }).click()
+        await page.locator('.ant-dropdown').getByRole('menuitem', { name: 'Import', exact: true }).click()
         await page.waitForSelector('[data-testid=new-import-page]', { timeout: 20000 })
         check('the Import entry of the Contacts page opens the start page, not the old drawer', page.url().endsWith('/contacts/import/new') && (await page.locator('.ant-drawer-open').count()) === 0, page.url())
         await page.goto(`${areaUrl('/new')}?list=qaplayers`, { waitUntil: 'domcontentloaded' })
