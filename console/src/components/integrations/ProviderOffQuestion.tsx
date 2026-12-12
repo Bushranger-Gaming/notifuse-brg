@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef } from 'react'
 import { Button, Modal } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
@@ -13,9 +13,9 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabin
  * Tab and Shift+Tab walk round inside the question and never leave it for the page behind. Written here because the
  * trap of the modal does not hold when the question opens over a drawer: the first Tab left it in a real browser.
  */
-function keepFocusInside(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== 'Tab') return
-  const inside = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE))
+function keepFocusInside(event: KeyboardEvent, dialog: HTMLElement | null | undefined) {
+  if (event.key !== 'Tab' || !dialog) return
+  const inside = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE))
   const first = inside[0]
   const last = inside[inside.length - 1]
   if (!first || !last) return
@@ -54,6 +54,13 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
   // Focus goes back to what had it when the question opened (the Save button), however the question is answered.
   const opener = useRef(document.activeElement)
   useEffect(() => () => (opener.current as HTMLElement | null)?.focus?.(), [])
+  // Tab stays inside the question: the listener is on the document, since the focus starts on the dialog itself.
+  const content = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => keepFocusInside(event, content.current?.closest<HTMLElement>('.ant-modal'))
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
+  }, [])
 
   return (
     <Modal
@@ -63,7 +70,7 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
       width={480}
       centered
       closable={false}
-      modalRender={(dialog) => <div onKeyDown={keepFocusInside}>{dialog}</div>}
+      modalRender={(dialog) => <div ref={content}>{dialog}</div>}
       destroyOnHidden
       footer={
         // The same order for the keyboard everywhere; on a narrow screen Pause instead stands on top and Cancel last.

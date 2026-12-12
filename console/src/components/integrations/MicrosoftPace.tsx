@@ -36,7 +36,7 @@ export function MicrosoftPace({ isOwner, minutes, onChange, onBlur, fallbackPerM
   return (
     <>
       {isOwner ? (
-        <p className={`${LINE} flex flex-wrap items-center gap-x-1.5 gap-y-1`} data-testid="microsoft-pace">
+        <div className={`${LINE} flex flex-wrap items-center gap-x-1.5 gap-y-1`} data-testid="microsoft-pace">
           <Trans>
             1 check every{' '}
             <InputNumber
@@ -53,7 +53,7 @@ export function MicrosoftPace({ isOwner, minutes, onChange, onBlur, fallbackPerM
             />{' '}
             minutes
           </Trans>
-        </p>
+        </div>
       ) : own ? (
         <p className={LINE} data-testid="microsoft-pace">
           {t`${plural(minutes, { one: '1 check every minute', other: '1 check every # minutes' })}`}
