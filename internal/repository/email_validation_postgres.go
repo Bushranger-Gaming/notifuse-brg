@@ -864,15 +864,20 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, '')`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, j.existing_contacts, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, r.doubts, COALESCE(r.suggestion, ''), COALESCE(r.last_error, ''), r.checked_at`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError); err != nil {
+	var checkedAt sql.NullTime
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.ExistingContacts, &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Doubts, &c.Suggestion, &c.LastError, &checkedAt); err != nil {
 		return c, err
 	}
 	c.Contact = contact
+	if checkedAt.Valid {
+		t := checkedAt.Time
+		c.CheckedAt = &t
+	}
 	return c, nil
 }
 
@@ -897,7 +902,7 @@ func runningJobIDs(ctx context.Context, tx *sql.Tx, counterCondition string, sta
 
 // applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
 // roll-up by exactly what changed. It runs inside the claiming transaction.
-func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
+func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision, dayOf func(time.Time) string) error {
 	deltas := map[string]*jobDeltas{}
 	rollup := map[rollupKey]int{}
 	cancelledJobs := map[string]bool{}
@@ -1008,15 +1013,20 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				job.cancelled++
 			}
 		case domain.EmailValidationRowApproved:
+			passedDay := d.Day
+			if row.CheckedAt != nil && dayOf != nil {
+				passedDay = dayOf(*row.CheckedAt)
+			}
 			switch newState {
 			case domain.EmailValidationRowPassed:
 				job.approved--
 			case domain.EmailValidationRowSkipped:
 				// Passed, then found to be a contact already (or on the suppression list) when it was
-				// inserted: it moves from passed to skipped, and nothing was written for it.
+				// inserted: it moves from passed to skipped, and nothing was written for it. The -1
+				// comes off the day it passed, the day of its checked_at.
 				job.approved--
 				job.passed(row.Result, -1)
-				rollup[rollupKey{d.Day, kind, passedOutcome(row.Result), ""}]--
+				rollup[rollupKey{passedDay, kind, passedOutcome(row.Result), ""}]--
 				if d.ReasonCode == domain.EmailValidationReasonSuppressed {
 					job.suppressed++
 					rollup[rollupKey{d.Day, kind, "suppressed", ""}]++
@@ -1030,7 +1040,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				job.passed(row.Result, -1)
 				job.rejected++
 				job.rejects[d.ReasonCode]++
-				rollup[rollupKey{d.Day, kind, passedOutcome(row.Result), ""}]--
+				rollup[rollupKey{passedDay, kind, passedOutcome(row.Result), ""}]--
 				rollup[rollupKey{d.Day, kind, "rejected", d.ReasonCode}]++
 			}
 		}
@@ -1177,7 +1187,7 @@ func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspace
 	if err != nil {
 		return 0, err
 	}
-	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, nil); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1186,7 +1196,7 @@ func (r *emailValidationRepository) ProcessStaged(ctx context.Context, workspace
 	return len(claimed), nil
 }
 
-func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
+func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, dayOf func(time.Time) string, insert func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return 0, err
@@ -1259,7 +1269,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 			RowID: c.ID, State: domain.EmailValidationRowPassed, Result: c.Result, Attempts: c.Attempts, CheckedAt: now,
 		})
 	}
-	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf); err != nil {
 		return 0, dbCause(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -1424,7 +1434,7 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 		return true, err
 	}
 	decision.RowID = claimed.ID
-	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{claimed.ID: *claimed}, []domain.EmailValidationDecision{decision}); err != nil {
+	if err := applyEmailValidationDecisions(ctx, tx, map[int64]domain.EmailValidationClaimedRow{claimed.ID: *claimed}, []domain.EmailValidationDecision{decision}, nil); err != nil {
 		return true, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1655,26 +1665,6 @@ func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspace
 			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN $2::timestamptz ELSE web_in_flight_until END,
 			probes_today = GREATEST(probes_today - (CASE WHEN in_flight_token = $1 OR web_in_flight_token = $1 THEN $3 ELSE 0 END), 0)
 		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, until.UTC(), refundBy)
-	return err
-}
-
-func (r *emailValidationRepository) AbortProbeSlot(ctx context.Context, workspaceID, token string, previous domain.EmailValidationGate) error {
-	db, err := r.db(ctx, workspaceID)
-	if err != nil {
-		return err
-	}
-	var day interface{}
-	if previous.Day != "" {
-		day = previous.Day
-	}
-	_, err = db.ExecContext(ctx, `
-		UPDATE email_validation_state SET day = $2::date, probes_today = $3, last_started_at = $4,
-			in_flight_until = CASE WHEN in_flight_token = $1 THEN NULL ELSE in_flight_until END,
-			in_flight_token = CASE WHEN in_flight_token = $1 THEN NULL ELSE in_flight_token END,
-			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_until END,
-			web_in_flight_token = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_token END
-		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`,
-		token, day, previous.ProbesToday, previous.LastStartedAt)
 	return err
 }
 

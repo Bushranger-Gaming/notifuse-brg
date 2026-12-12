@@ -846,7 +846,9 @@ type EmailValidationClaimedRow struct {
 	Doubts     int
 	Suggestion string
 	// LastError is what the row's last check that decided nothing said.
-	LastError  string
+	LastError string
+	// CheckedAt is when the row was decided last (nil if never): the moment an approved row passed.
+	CheckedAt *time.Time
 }
 
 // Outcomes of the insert of an approved row, other than "written".
@@ -972,7 +974,7 @@ type EmailValidationSlotRequest struct {
 // EmailValidationSlot is the answer to a slot request.
 type EmailValidationSlot struct {
 	Acquired bool
-	// Previous is the gate before this slot took it, for AbortProbeSlot.
+	// Previous is the gate before this slot took it.
 	Previous EmailValidationGate
 	// Current is the gate after the attempt.
 	Current EmailValidationGate
@@ -1025,8 +1027,10 @@ type EmailValidationRepository interface {
 	// get written (could not be written, suppressed, already a contact). The rows' own state moves
 	// in the same transaction, so the contact, every list and the row's state are all or nothing:
 	// an error leaves the contacts unwritten and every row approved, to be tried again. at and day
-	// (the workspace's) stamp the outcome.
-	ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func(tx *sql.Tx, rows []EmailValidationClaimedRow) (map[int64]EmailValidationInsertOutcome, error)) (int, error)
+	// (the workspace's) stamp the outcome; dayOf is the workspace's day of any moment, so a row that
+	// passed on an earlier day and turns out to be a contact already, suppressed or refused takes
+	// its -1 from the day it passed (the day of its checked_at), not from the insert's day.
+	ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, dayOf func(time.Time) string, insert func(tx *sql.Tx, rows []EmailValidationClaimedRow) (map[int64]EmailValidationInsertOutcome, error)) (int, error)
 	// ProcessNextProbe claims the next due row of one lane (first job first, the order staged
 	// holding within a group, a retry only when due, groups at their pace limit skipped), hands it
 	// to probe and applies the decision, in one transaction. It returns false when there was no
@@ -1075,8 +1079,6 @@ type EmailValidationRepository interface {
 	ProbeTimes(ctx context.Context, workspaceID, jobID string, now time.Time) (due bool, next *time.Time, err error)
 	// SetIPListed records that the probe's IP is listed (at) or is not (nil).
 	SetIPListed(ctx context.Context, workspaceID string, at *time.Time) error
-	// AbortProbeSlot returns a slot that found no row to probe, leaving the pace and the count as they were.
-	AbortProbeSlot(ctx context.Context, workspaceID, token string, previous EmailValidationGate) error
 	GateState(ctx context.Context, workspaceID, day string) (EmailValidationGate, error)
 	RecordProbeResult(ctx context.Context, workspaceID string, at time.Time, errText string) error
 	RecordTest(ctx context.Context, workspaceID string, test EmailValidationLastTest) error

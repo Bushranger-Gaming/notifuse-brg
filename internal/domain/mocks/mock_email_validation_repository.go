@@ -37,20 +37,6 @@ func (m *MockEmailValidationRepository) EXPECT() *MockEmailValidationRepositoryM
 	return m.recorder
 }
 
-// AbortProbeSlot mocks base method.
-func (m *MockEmailValidationRepository) AbortProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 domain.EmailValidationGate) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "AbortProbeSlot", arg0, arg1, arg2, arg3)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// AbortProbeSlot indicates an expected call of AbortProbeSlot.
-func (mr *MockEmailValidationRepositoryMockRecorder) AbortProbeSlot(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AbortProbeSlot", reflect.TypeOf((*MockEmailValidationRepository)(nil).AbortProbeSlot), arg0, arg1, arg2, arg3)
-}
-
 // AcquireProbeSlot mocks base method.
 func (m *MockEmailValidationRepository) AcquireProbeSlot(arg0 context.Context, arg1 string, arg2 domain.EmailValidationSlotRequest) (domain.EmailValidationSlot, error) {
 	m.ctrl.T.Helper()
@@ -320,18 +306,18 @@ func (mr *MockEmailValidationRepositoryMockRecorder) PauseJob(arg0, arg1, arg2 i
 }
 
 // ProcessApproved mocks base method.
-func (m *MockEmailValidationRepository) ProcessApproved(arg0 context.Context, arg1 string, arg2 int, arg3 time.Time, arg4 string, arg5 func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
+func (m *MockEmailValidationRepository) ProcessApproved(arg0 context.Context, arg1 string, arg2 int, arg3 time.Time, arg4 string, arg5 func(time.Time) string, arg6 func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (int, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ProcessApproved", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret := m.ctrl.Call(m, "ProcessApproved", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 	ret0, _ := ret[0].(int)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ProcessApproved indicates an expected call of ProcessApproved.
-func (mr *MockEmailValidationRepositoryMockRecorder) ProcessApproved(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+func (mr *MockEmailValidationRepositoryMockRecorder) ProcessApproved(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProcessApproved", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProcessApproved), arg0, arg1, arg2, arg3, arg4, arg5)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProcessApproved", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProcessApproved), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 }
 
 // ProcessNextProbe mocks base method.

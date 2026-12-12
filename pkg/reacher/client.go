@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -307,6 +308,18 @@ func SMTPMethods() CheckMethods { return CheckMethods{HotmailB2C: MethodSmtp, Ya
 // headless browser, Yahoo (not asked, but named for certainty) by SMTP.
 func BrowserMethodsForMicrosoft() CheckMethods { return CheckMethods{HotmailB2C: MethodHeadless, Yahoo: MethodSmtp} }
 
+// yahooName matches the domain names of the Yahoo family (the same names as the yahoo group of the
+// verified upload's provider groups: yahoo, yahoo7, ymail, rocketmail, aol, aim and their country
+// endings).
+var yahooName = regexp.MustCompile(`^(yahoo|yahoo7|ymail|rocketmail|aol|aim)\.[a-z]{2,3}(\.[a-z]{2})?$`)
+
+// YahooFamily reports whether the address's domain name is Yahoo's family, whose verification
+// method is the request's Yahoo one; every other address is judged by the Hotmail/Microsoft one.
+func YahooFamily(email string) bool {
+	at := strings.LastIndex(email, "@")
+	return at >= 0 && yahooName.MatchString(strings.ToLower(strings.TrimSpace(email[at+1:])))
+}
+
 // CheckMethods are the two verification methods one request names.
 type CheckMethods struct {
 	HotmailB2C string
@@ -351,8 +364,14 @@ func (c *Client) Check(ctx context.Context, email string, methods CheckMethods) 
 		timeout = DefaultTimeout
 	}
 	var headers map[string]string
+	// The answer is judged against the method the request chose for THIS address's own provider
+	// family: the Yahoo family by the Yahoo method, everyone else by the Hotmail/Microsoft one.
 	chosen := MethodSmtp
-	if strings.EqualFold(methods.HotmailB2C, MethodHeadless) {
+	family := methods.HotmailB2C
+	if YahooFamily(email) {
+		family = methods.Yahoo
+	}
+	if strings.EqualFold(family, MethodHeadless) {
 		chosen = MethodHeadless
 	}
 	if methods.Browser() {

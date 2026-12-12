@@ -5,15 +5,20 @@ package service_test
 // the control inbox. The probe is the fixture server of email_validation_pg_test.go.
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/domain/mocks"
 	"github.com/Notifuse/notifuse/internal/service"
+	"github.com/golang/mock/gomock"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -650,4 +655,109 @@ func TestEmailValidationD18_TheUnknownPagePolicyDecidesHowAPageTheCheckerDoesNot
 		assert.Equal(t, domain.EmailValidationRowRejected, page.State)
 		assert.Equal(t, domain.EmailValidationReasonNoAnswer, page.ReasonCode)
 	})
+}
+
+// D21 (a): a row that passed on Monday and turns out on Tuesday to be a contact already takes its -1
+// from Monday, the day of its checked_at, not from Tuesday, the day of the insert.
+func TestEmailValidationD21a_TheRollUpTakesItsMinusFromTheDayTheRowPassed(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	hook := b.realContacts()
+	hook.fault = errors.New("the database is away") // the row stays approved over the night
+	res := b.stage(service.VerifiedStageInput{Name: "overnight", ListIDs: []string{"newsletter"}, Contacts: evContacts("Fine", "safe1@gmail.com")})
+	b.run(10, 10*time.Second, nil)
+	require.Equal(t, 1, b.job(res.JobID).Approved, "passed on Monday, waiting to be inserted")
+	monday := "2026-12-12"
+	sum := func(day, outcome string) int {
+		return b.count(`SELECT COALESCE(SUM(n), 0) FROM email_validation_daily WHERE day = $1::date AND outcome = $2`, day, outcome)
+	}
+	require.Equal(t, 1, sum(monday, "safe"))
+
+	b.clock.Advance(34 * time.Hour) // Tuesday afternoon
+	b.seedContact("safe1@gmail.com", "Already", "oldlist")
+	hook.fault = nil
+	b.run(10, 10*time.Second, nil)
+	require.Equal(t, domain.EmailValidationRowSkipped, b.rowState(res.JobID, "safe1@gmail.com").State)
+	tuesday := "2026-12-13"
+	assert.Equal(t, 0, sum(monday, "safe"), "Monday's pass is taken back on Monday")
+	assert.Equal(t, 0, sum(tuesday, "safe"), "and Tuesday has no -1 for a pass it never had")
+	assert.Equal(t, 1, sum(tuesday, "already_in_crm"))
+}
+
+// D21 (b): Test connection holds the lane for a 429's Retry-After like the worker does, and gives the
+// call back to the day's count.
+func TestEmailValidationD21b_TestConnectionHoldsTheLaneForARateLimit(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.svc.SetTestAddress("ratelong1@example.test") // the stand-in answers 429, Retry-After 3, once
+	b.svc.SetClock(func() time.Time { return time.Now() })
+	result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+	require.NoError(t, err)
+	assert.False(t, result.Reachable)
+	day := time.Now().UTC().Format("2006-01-02")
+	gate, err := b.repo.GateState(b.ctx, evWS, day)
+	require.NoError(t, err)
+	assert.Equal(t, 0, gate.ProbesToday, "the call is given back")
+	require.NotNil(t, gate.InFlightUntil, "the lane is held")
+	assert.WithinDuration(t, time.Now().Add(3*time.Second), *gate.InFlightUntil, 2*time.Second, "until the wait the checker named")
+
+	acquire := func(at time.Time, token string) bool {
+		slot, err := b.repo.AcquireProbeSlot(b.ctx, evWS, domain.EmailValidationSlotRequest{Now: at, Lane: domain.EmailValidationLanePort25,
+			Group: domain.EmailValidationGroupOther, GroupPace: 60, Lease: time.Second, Day: day, Token: token})
+		require.NoError(t, err)
+		return slot.Acquired
+	}
+	assert.False(t, acquire(time.Now(), "early"), "nothing starts in the lane before the wait is over")
+	assert.True(t, acquire(time.Now().Add(5*time.Second), "after"), "and the lane is free after it")
+}
+
+// D21 (c): the day's purge is marked done only after it succeeded: one that failed is tried again by
+// the next pass, one that succeeded is not repeated the same day.
+func TestEmailValidationD21c_APurgeThatFailedIsTriedAgain(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	repo := &purgeCountingRepo{EmailValidationRepository: b.repo, failFirst: true}
+	svc := service.NewEmailValidationService(evAuth(t), b.wsRepo, repo, nil, b.log)
+	svc.SetClock(b.clock.Now)
+	svc.SetDNSBLResolver(&evDNSBL{})
+	worker := service.NewEmailValidationWorker(svc, b.checker, b.importer, b.log)
+	worker.SetClock(b.clock.Now)
+	worker.ProcessWorkspace(b.ctx, b.ws)
+	assert.EqualValues(t, 1, atomic.LoadInt32(&repo.calls))
+	worker.ProcessWorkspace(b.ctx, b.ws)
+	assert.EqualValues(t, 2, atomic.LoadInt32(&repo.calls), "the failed purge is tried again by the next pass")
+	worker.ProcessWorkspace(b.ctx, b.ws)
+	assert.EqualValues(t, 2, atomic.LoadInt32(&repo.calls), "a purge that worked is done for the day")
+}
+
+type purgeCountingRepo struct {
+	domain.EmailValidationRepository
+	failFirst bool
+	calls     int32
+}
+
+func (r *purgeCountingRepo) Purge(ctx context.Context, workspaceID string, jobsBefore time.Time, rollupBefore string) (int, error) {
+	if atomic.AddInt32(&r.calls, 1) == 1 && r.failFirst {
+		return 0, errors.New("the purge failed")
+	}
+	return r.EmailValidationRepository.Purge(ctx, workspaceID, jobsBefore, rollupBefore)
+}
+
+func evAuth(t *testing.T) *mocks.MockAuthService {
+	t.Helper()
+	auth := mocks.NewMockAuthService(gomock.NewController(t))
+	auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), evWS).
+		Return(context.Background(), &domain.User{ID: "u1", Email: "owner@example.test"}, &domain.UserWorkspace{UserID: "u1", WorkspaceID: evWS, Role: "owner"}, nil).AnyTimes()
+	return auth
+}
+
+// D21 (f): a contact that cannot be turned into JSON is refused at staging as invalid_contact, with no
+// value of it in the reason, and does not stage as a row that could never be inserted.
+func TestEmailValidationD21f_AContactThatCannotBeWrittenOutIsRefusedAtStaging(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	bad := &domain.Contact{Email: "unwritable@example.test", CustomJSON1: &domain.NullableJSON{Data: math.NaN()}}
+	good := &domain.Contact{Email: "fine1@example.test"}
+	res := b.stage(service.VerifiedStageInput{Name: "unwritable", ListIDs: []string{"newsletter"}, Contacts: []*domain.Contact{bad, good}})
+	row := b.rowState(res.JobID, "unwritable@example.test")
+	assert.Equal(t, domain.EmailValidationRowRejected, row.State)
+	assert.Equal(t, domain.EmailValidationReasonInvalidContact, row.ReasonCode)
+	assert.NotContains(t, row.Reason, "NaN")
+	assert.Equal(t, domain.EmailValidationRowStaged, b.rowState(res.JobID, "fine1@example.test").State)
 }

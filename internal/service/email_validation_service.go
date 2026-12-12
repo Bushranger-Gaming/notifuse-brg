@@ -283,7 +283,7 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	for {
 		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
 			Now: s.now(), Lane: domain.EmailValidationLanePort25,
-			Group:    domain.EmailValidationGroupOf(s.testAddress, nil), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
+			Group: domain.EmailValidationGroupOf(s.testAddress, nil), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
 			Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), DailyCap: settings2.DailyCap, Token: token,
 		})
 		if err != nil {
@@ -311,8 +311,22 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	probed, err := s.reacherClient(settings).Check(ctx, s.testAddress, reacherMethodsFor(settings2, testGroup))
 	result.DurationMS = s.now().Sub(started).Milliseconds()
 	if acquired {
-		// A call that never reached a mail server does not count against the day.
-		_ = s.repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, err != nil && !errors.Is(err, context.DeadlineExceeded))
+		var statusErr *reacher.StatusError
+		if errors.As(err, &statusErr) && statusErr.RateLimited() {
+			// The checker's own gate is full: the lane is held for the wait it named (30 seconds when
+			// it names none), like the worker holds it, so nothing else starts in it before the wait is
+			// over; the call goes back to the day's count.
+			wait := emailValidationRateLimitWait
+			if statusErr.RetryAfter > 0 {
+				wait = statusErr.RetryAfter
+			}
+			if holdErr := s.repo.HoldProbeSlot(ctx, req.WorkspaceID, token, s.now().Add(wait), true); holdErr != nil {
+				_ = s.repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, true)
+			}
+		} else {
+			// A call that never reached a mail server does not count against the day.
+			_ = s.repo.ReleaseProbeSlot(ctx, req.WorkspaceID, token, err != nil && !errors.Is(err, context.DeadlineExceeded))
+		}
 	}
 	test := domain.EmailValidationLastTest{At: started}
 	if err != nil {
@@ -435,12 +449,14 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 					row.RejectedCode = "syntax"
 				}
 				row.RejectedReason = err.Error()
-			} else if raw, err := stagedContactJSON(contact); err == nil {
-				if hasNULEscape(raw) {
-					row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "a field holds a character that cannot be stored"
-				} else {
-					row.Contact = raw
-				}
+			} else if raw, err := stagedContactJSON(contact); err != nil {
+				// A contact that cannot be turned into JSON (a value that cannot be written out) could
+				// never be inserted: it is refused here, with no value of it in the reason.
+				row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "a field holds a value that cannot be stored"
+			} else if hasNULEscape(raw) {
+				row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "a field holds a character that cannot be stored"
+			} else {
+				row.Contact = raw
 			}
 		}
 		if at, seen := byEmail[email]; seen {

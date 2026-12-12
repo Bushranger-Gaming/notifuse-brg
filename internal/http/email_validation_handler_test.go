@@ -190,3 +190,16 @@ func TestEmailValidationHandler_RestartMicrosoftLane(t *testing.T) {
 	h.handleRestartMicrosoftLane(get, httptest.NewRequest(http.MethodGet, "/api/emailValidation.restartMicrosoftLane", nil))
 	assert.Equal(t, http.StatusMethodNotAllowed, get.Code)
 }
+
+// D21 (d): the small actions limit their body like "check a list" does: a body far over what a
+// workspace id, a job id and a reason need is refused, and the service is never called.
+func TestEmailValidationHandler_SmallActionsLimitTheirBody(t *testing.T) {
+	_, h := setupEmailValidationHandlerTest(t) // no call to the service is expected at all
+	padding := bytes.Repeat([]byte("x"), 1<<20)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane,
+		`{"workspace_id":"ws1","reason":"Microsoft answers again","padding":"`+string(padding)+`"}`).Code)
+	for _, action := range []string{"pause", "resume", "cancel"} {
+		assert.Equal(t, http.StatusBadRequest, evPost(h.jobAction(action),
+			`{"workspace_id":"ws1","job_id":"j1","padding":"`+string(padding)+`"}`).Code, action)
+	}
+}

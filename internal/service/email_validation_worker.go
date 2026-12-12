@@ -217,14 +217,18 @@ func (w *EmailValidationWorker) purgeOnce(ctx context.Context, workspaceID strin
 	day := vc.day(now)
 	w.mu.Lock()
 	done := w.purgedDays[workspaceID] == day
-	w.purgedDays[workspaceID] = day
 	w.mu.Unlock()
 	if done {
 		return
 	}
 	if _, err := w.repo.Purge(ctx, workspaceID, now.Add(-emailValidationRetention), vc.day(now.AddDate(-1, -1, 0))); err != nil {
+		// The day is not marked: the next pass tries again.
 		w.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Warn("Email validation purge failed")
+		return
 	}
+	w.mu.Lock()
+	w.purgedDays[workspaceID] = day
+	w.mu.Unlock()
 }
 
 // passState is the state a row passes into: an upload's contact still has to be inserted, a
@@ -322,7 +326,7 @@ func emailValidationGroupWord(group string) string {
 // suppression list is refused, each ending as its own outcome.
 func (w *EmailValidationWorker) insertStage(ctx context.Context, workspaceID string, vc *validationContext) (int, error) {
 	now := w.now()
-	return w.repo.ProcessApproved(ctx, workspaceID, emailValidationInsertBatch, now, vc.day(now), func(tx *sql.Tx, rows []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
+	return w.repo.ProcessApproved(ctx, workspaceID, emailValidationInsertBatch, now, vc.day(now), vc.day, func(tx *sql.Tx, rows []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
 		outcomes := map[int64]domain.EmailValidationInsertOutcome{}
 		verified := make([]VerifiedRow, 0, len(rows))
 		ids := map[string]int64{}

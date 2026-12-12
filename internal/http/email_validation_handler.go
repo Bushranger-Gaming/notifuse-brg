@@ -16,6 +16,10 @@ import (
 // maxEmailValidationBody bounds the body of a "check a list" request (a pasted or uploaded CSV).
 const maxEmailValidationBody = 32 << 20
 
+// maxEmailValidationActionBody bounds the body of the small actions (pause, resume, cancel, start the
+// Microsoft lane again): a workspace id, a job id, a reason.
+const maxEmailValidationActionBody = 64 << 10
+
 // EmailValidationHandler serves the email validation routes: the connection test of the
 // integration, the status of the probe, the upload jobs and their reports, and the "check a
 // list" page. The addresses these routes carry are in no log line.
@@ -113,7 +117,7 @@ func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWrite
 		WorkspaceID string `json:"workspace_id"`
 		Reason      string `json:"reason"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEmailValidationActionBody)).Decode(&req); err != nil {
 		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -316,7 +320,7 @@ func (h *EmailValidationHandler) jobAction(action string) http.HandlerFunc {
 			WorkspaceID string `json:"workspace_id"`
 			JobID       string `json:"job_id"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.WorkspaceID == "" || req.JobID == "" {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEmailValidationActionBody)).Decode(&req); err != nil || req.WorkspaceID == "" || req.JobID == "" {
 			WriteJSONError(w, "workspace_id and job_id are required", http.StatusBadRequest)
 			return
 		}

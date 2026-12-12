@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"math/rand"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -134,4 +135,10 @@ func TestEmailValidationLaneStopAt_SimulatedWithAFixedSeed(t *testing.T) {
 	}
 	t.Logf("everything at 30%%: %d of %d runs stopped within 60 checks (%.2f%%)", within, runs, 100*float64(within)/runs)
 	assert.GreaterOrEqual(t, float64(within)/runs, 0.97, fmt.Sprintf("%d of %d", within, runs))
+}
+
+// D21 (e): AbortProbeSlot had no caller, and is gone from the repository's interface.
+func TestEmailValidationRepository_HasNoAbortProbeSlot(t *testing.T) {
+	_, has := reflect.TypeOf((*EmailValidationRepository)(nil)).Elem().MethodByName("AbortProbeSlot")
+	assert.False(t, has)
 }

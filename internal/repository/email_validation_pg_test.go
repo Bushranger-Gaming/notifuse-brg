@@ -194,7 +194,7 @@ func TestEmailValidationRepo_CountersStayTheRowsOwnNumbers(t *testing.T) {
 
 	// The insert stage: one of the approved rows cannot be written and moves from passed to rejected.
 	var bad int64
-	n, err = repo.ProcessApproved(ctx, evWorkspace, 100, now, now.Format("2006-01-02"), func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
+	n, err = repo.ProcessApproved(ctx, evWorkspace, 100, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) {
 		require.NotEmpty(t, claimed)
 		require.Equal(t, []string{"newsletter"}, claimed[0].ListIDs)
 		bad = claimed[0].ID
@@ -272,7 +272,7 @@ func TestEmailValidationRepo_CancelKeepsDecidedRowsAndStopsTheRest(t *testing.T)
 	assert.Zero(t, n)
 
 	// The approved row is inserted after the cancel: cancel keeps inserted rows, it does not undo a pass.
-	n, err = repo.ProcessApproved(ctx, evWorkspace, 10, now, now.Format("2006-01-02"), func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) { return nil, nil })
+	n, err = repo.ProcessApproved(ctx, evWorkspace, 10, now, now.Format("2006-01-02"), nil, func(_ *sql.Tx, claimed []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error) { return nil, nil })
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
 	assertCountersMatchRows(t, repo, job.ID)
@@ -521,20 +521,13 @@ func TestEmailValidationRepo_TheDailyCapIsSharedAndResetsWithTheDay(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(t, 1, gate.ProbesToday)
 
-	// A refunded probe (one that never reached a mail server) does not count; an aborted one leaves everything as it was.
+	// A refunded probe (one that never reached a mail server) does not count.
 	slot, _ := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(15 * time.Hour), Lane: domain.EmailValidationLanePort25,
 		Group: domain.EmailValidationGroupOther, GroupPace: domain.EmailValidationMaxGroupPacePerMinute, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "refund"})
 	require.True(t, slot.Acquired)
 	require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, "refund", true))
 	gate, _ = repo.GateState(ctx, evWorkspace, "2026-12-13")
 	assert.Equal(t, 1, gate.ProbesToday)
-	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(16 * time.Hour), Lane: domain.EmailValidationLanePort25,
-		Group: domain.EmailValidationGroupOther, GroupPace: domain.EmailValidationMaxGroupPacePerMinute, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "abort"})
-	require.True(t, slot.Acquired)
-	require.NoError(t, repo.AbortProbeSlot(ctx, evWorkspace, "abort", slot.Previous))
-	gate, _ = repo.GateState(ctx, evWorkspace, "2026-12-13")
-	assert.Equal(t, 1, gate.ProbesToday, "the aborted slot is given back")
-	assert.Nil(t, gate.InFlightUntil)
 }
 
 func TestEmailValidationRepo_StagingFindsAddressesAlreadyInAnUpload(t *testing.T) {

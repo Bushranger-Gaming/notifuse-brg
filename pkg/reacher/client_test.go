@@ -449,3 +449,30 @@ func bytesOrDie(t *testing.T, data []byte, method string) []byte {
 	set(v, method, "debug", "smtp", "verif_method", "type")
 	return encode(t, v)
 }
+
+// D21 (g): the answer is judged against the method the request chose for the address's OWN provider
+// family: a Yahoo address asked by the browser (Yahoo: Headless) that comes back from the browser is
+// the right method, not a fault; and the same reply for a Hotmail address, asked by SMTP, still is.
+func TestClient_CheckJudgesTheMethodOfTheAddressesOwnFamily(t *testing.T) {
+	reply := []byte(`{"is_reachable":"safe","mx":{"accepts_mail":true},"smtp":{"can_connect_smtp":true},"debug":{"smtp":{"verif_method":{"type":"Headless"}}}}`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(reply)
+	}))
+	defer server.Close()
+	client := &Client{BaseURL: server.URL}
+	browserForYahoo := CheckMethods{HotmailB2C: MethodSmtp, Yahoo: MethodHeadless}
+
+	got, err := client.Check(context.Background(), "someone@yahoo.com", browserForYahoo)
+	require.NoError(t, err, "a Headless Yahoo request answered by the browser is judged right")
+	assert.Equal(t, OutcomeSafe, got.Outcome)
+	_, err = client.Check(context.Background(), "someone@hotmail.com", browserForYahoo)
+	assert.ErrorIs(t, err, ErrUnexpectedMethod, "a Hotmail address was asked by SMTP: the browser answering is the fault")
+	_, err = client.Check(context.Background(), "someone@yahoo.com", SMTPMethods())
+	assert.ErrorIs(t, err, ErrUnexpectedMethod, "and a Yahoo address asked by SMTP likewise")
+	for email, want := range map[string]bool{
+		"a@yahoo.com": true, "a@YAHOO.com.au": true, "a@ymail.com": true, "a@aol.com": true, "a@yahoo.co.uk": true,
+		"a@hotmail.com": false, "a@gmail.com": false, "a@notyahoo.com": false, "a@yahoo.example.test": false, "nothing": false,
+	} {
+		assert.Equal(t, want, YahooFamily(email), email)
+	}
+}
