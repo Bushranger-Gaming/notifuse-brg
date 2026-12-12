@@ -616,7 +616,8 @@ async function main() {
       const { context, page } = await newPage(browser, width)
       const imports = []
       page.on('request', (r) => {
-        if (r.url().includes('/api/contacts.import')) imports.push(String(r.postData() || ''))
+        // The dry run made while Cold was still chosen stages nothing; only an import counts.
+        if (r.url().includes('/api/contacts.import') && !String(r.postData() || '').includes('"dry_run":true')) imports.push(String(r.postData() || ''))
       })
       await open(page, areaUrl(), '[data-testid=imports-tab]')
       await page.getByTestId('import-contacts-button').click()
@@ -714,6 +715,19 @@ async function main() {
           if (body) sent.push(body)
           return route.continue()
         })
+        // What the real server answers to each batch (it refuses made-up @example.test addresses, so it
+        // answers with the rows it received and why each was refused).
+        const answers = []
+        page.on('response', async (res) => {
+          if (!res.url().includes('/api/contacts.import') || res.request().method() !== 'POST') return
+          const sentBody = String(res.request().postData() || '')
+          if (sentBody.includes('"dry_run":true')) return
+          try {
+            answers.push(await res.json())
+          } catch {
+            /* a response that never came */
+          }
+        })
         await startWarm(page, 'Kanga players')
         const question = page.locator('.ant-modal-confirm', { hasText: 'Resume Previous Upload' })
         await question.waitFor({ timeout: 20000 })
@@ -726,8 +740,9 @@ async function main() {
           sent.length === 2 && sent[0].contacts[0].email === 'qa+resume0101@example.test' && sent[0].subscribe_to_lists.join() === 'qaplayers',
           `${sent.length} batches, first ${sent[0]?.contacts?.[0]?.email} into ${sent[0]?.subscribe_to_lists}`
         )
-        const last = await raw('GET', `/api/contacts.getByEmail?workspace_id=${WS}&email=${encodeURIComponent('qa+resume0250@example.test')}`)
-        check(`[${width}] the real server holds the last row, and the first row from the first session`, last.status === 200 && (await raw('GET', `/api/contacts.getByEmail?workspace_id=${WS}&email=${encodeURIComponent('qa+resume0001@example.test')}`)).status === 200)
+        const firstRejected = answers[0]?.rejected?.[0]?.email
+        const total = answers.reduce((sum, a) => sum + (a.rejected?.length ?? 0) + (a.operations?.length ?? 0), 0)
+        check(`[${width}] the real server received rows 101 to 250 and none before`, answers.length === 2 && firstRejected === 'qa+resume0101@example.test' && total === 150, `${answers.length} answers, first row ${firstRejected}, ${total} rows answered`)
         await page.close()
       }
       await context.close()
