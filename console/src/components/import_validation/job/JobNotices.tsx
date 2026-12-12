@@ -11,7 +11,9 @@ import type { EmailValidationValidatorSummary } from '../../../services/api/emai
 import { useAuth } from '../../../contexts/AuthContext'
 import { formatCount } from '../../../lib/format'
 import { Notice } from '../Notice'
-import { classifyValidatorProblem, jobStatus } from '../jobDisplay'
+import { jobStatus } from '../jobDisplay'
+import { ProblemDetails } from '../ProblemDetails'
+import { usePlainProblem } from '../validatorProblem'
 import { formatClock, formatDayAndClock } from '../time'
 import { isCheckingRules, jobEstimate } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
@@ -51,16 +53,7 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
   const estimate = jobEstimate(job)
 
   // The server's words about a failure, said in plain words (part 1's sorting); what it said stays behind Details.
-  const plainProblem = (raw: string | undefined, rawIfUnsorted = false): string => {
-    switch (classifyValidatorProblem(raw)) {
-      case 'unreachable':
-        return t`The validator's address can't be reached`
-      case 'refused':
-        return t`The validator refused the access token`
-      default:
-        return rawIfUnsorted && raw ? raw : t`The validator did not answer`
-    }
-  }
+  const plainProblem = usePlainProblem()
 
   const testConnection = async () => {
     setTesting(true)
@@ -135,14 +128,7 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
         >
           {plain}. {t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
           {when ? ` ${t`Last test at ${when}.`}` : ''}
-          {raw ? (
-            <details className="mt-1 text-xs leading-[18px] text-[#5f6775]" data-testid="validator-details">
-              <summary className="cursor-pointer text-[#7763f1]">{t`Details`}</summary>
-              <code className="mt-1 block break-words rounded bg-[#f3f4f6] px-2 py-1 text-[11px] leading-4 text-[#4b5563]">
-                {raw}
-              </code>
-            </details>
-          ) : null}
+          <ProblemDetails raw={raw} testId="validator-details" className="mt-1" />
         </Notice>
       )
     }
