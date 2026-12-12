@@ -233,6 +233,13 @@ func TestAnAddressAtTheCutIsMaskedNotHalfShown(t *testing.T) {
 	assert.Equal(t, 200, len([]rune(got)))
 }
 
+func TestAnAddressInAnyEncodingIsMasked(t *testing.T) {
+	for _, at := range []string{"@", "＠", "%40", "%2540", "&#64;", "&#x40;", "&#X40;", "&commat;", `\u0040`} {
+		got := Sanitize("550 refused for jane.doe" + at + "example.com: no such user")
+		assert.Equal(t, "550 refused for [address]: no such user", got, at)
+	}
+}
+
 func TestCutTo200Characters(t *testing.T) {
 	assert.Equal(t, 200, len([]rune(Sanitize(strings.Repeat("é", 500)))))
 	assert.Equal(t, strings.Repeat("a", 200), Sanitize(strings.Repeat("a", 5000)))

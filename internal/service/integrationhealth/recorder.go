@@ -208,7 +208,7 @@ func (r *Recorder) Health(workspaceID string, integrationIDs []string) map[strin
 // addressPattern finds an email address in free text: a local part, an at sign (or the
 // forms a provider's JSON or URL carries it in) and a dotted domain. Quotes, brackets,
 // commas and the like end it, so "to":"a@b.test" and <a@b.test> are found whole.
-var addressPattern = regexp.MustCompile(`(?i)[\p{L}\p{N}._%+\-!#$&*=?^{|}~']+(?:@|%40|&#0*64;|&commat;)[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*`)
+var addressPattern = regexp.MustCompile(`(?i)[\p{L}\p{N}._%+\-!#$&*=?^{|}~']+(?:@|＠|%(?:25)*40|&#0*64;|&#x0*40;|&commat;|\\u0040)[\p{L}\p{N}\-]+(?:\.[\p{L}\p{N}\-]+)*`)
 
 // Sanitize is what the route may say of a provider's error: every email address replaced by
 // "[address]", then cut to 200 characters (never in the middle of a character).
