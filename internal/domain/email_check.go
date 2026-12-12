@@ -175,8 +175,8 @@ type SetEmailChecksResult struct {
 	Checks int `json:"checks"`
 	// Updated is how many contacts took their result.
 	Updated int `json:"updated"`
-	// Unknown is how many addresses are no contact. The rest had a newer result already, or are
-	// blocked.
+	// Unknown is how many addresses are no contact. The rest had a newer result already, are
+	// blocked, or were being written by somebody else at that moment: a caller may send those again.
 	Unknown int `json:"unknown"`
 }
 

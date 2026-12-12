@@ -489,7 +489,8 @@
     description: |
       Stores the results of a mailbox check that ran outside this server on the contacts they are about. Only the four
       `email_check_*` fields change, not even `updated_at`: no timeline entry, no automation, no segment run and no
-      webhook comes from it. An address that is no contact is counted and skipped.
+      webhook comes from it. An address that is no contact is counted and skipped. One
+      that another write holds at that moment is skipped too: send it again.
 
       Of two results the newer one stays. What the rules of an import said gives way whatever its date, because they never
       asked the mailbox. A result written by a suppression stays. `unchecked` (the check got no answer) is only stored

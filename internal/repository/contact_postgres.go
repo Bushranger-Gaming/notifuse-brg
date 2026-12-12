@@ -1583,16 +1583,22 @@ func (r *contactRepository) DeliveredEmails(ctx context.Context, workspaceID str
 //     import said whatever its date: the sync refreshes that date on every run, and the rules
 //     never asked the mailbox;
 //   - what a suppression wrote stays. Lifting the suppression clears it.
+//
+// A contact another transaction is writing is passed over, not waited for: the sync's bulk import
+// locks contacts in its own order, and two writers that wait for each other end with one of them
+// thrown out. The caller sends its result again (the count says that not all were taken).
 const setEmailChecksQuery = `
 	WITH v AS (
 		SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[]) AS v(email, status, reason, source, at)
+	), free AS MATERIALIZED (
+		SELECT c.email FROM contacts c WHERE c.email = ANY($1::text[]) FOR UPDATE SKIP LOCKED
 	), written AS (
 		UPDATE contacts c
 		SET email_check_status = v.status,
 		    email_check_reason = NULLIF(v.reason, ''),
 		    email_check_source = NULLIF(v.source, ''),
 		    email_check_at = v.at
-		FROM v
+		FROM v JOIN free ON free.email = v.email
 		WHERE c.email = v.email
 		  AND COALESCE(c.email_check_reason, '') NOT IN ('suppressed_bounced', 'suppressed_complained')
 		  AND CASE WHEN v.status = 'unchecked'

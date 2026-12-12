@@ -141,6 +141,36 @@ func TestSetEmailChecksKeepsTheNewestResult(t *testing.T) {
 	}
 }
 
+// A contact the sync is writing is passed over, never waited for: two writers that wait for each other would end with
+// one thrown out.
+func TestSetEmailChecksWaitsForNobody(t *testing.T) {
+	senders, db := newSenderDomainPG(t)
+	repo := NewContactRepository(senders.workspaceRepo)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := db.Exec(`INSERT INTO contacts (email) VALUES ('free@example.com'), ('busy@example.com')`)
+	require.NoError(t, err)
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	_, err = tx.Exec(`UPDATE contacts SET first_name = 'Sync' WHERE email = 'busy@example.com'`)
+	require.NoError(t, err)
+
+	at := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	checks := []domain.EmailCheckWrite{
+		{Email: "busy@example.com", Status: "valid", Source: "smtp_probe", At: at}, {Email: "free@example.com", Status: "valid", Source: "smtp_probe", At: at},
+	}
+	result, err := repo.SetEmailChecks(ctx, "ws1", checks)
+	require.NoError(t, err, "it does not wait for the other writer")
+	assert.Equal(t, &domain.SetEmailChecksResult{Checks: 2, Updated: 1}, result)
+	assert.Equal(t, "valid", readCheck(t, db, "free@example.com").Status)
+	require.NoError(t, tx.Commit())
+
+	result, err = repo.SetEmailChecks(ctx, "ws1", checks)
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Updated, "sent again, the passed over one takes it")
+	assert.Equal(t, "valid", readCheck(t, db, "busy@example.com").Status)
+}
+
 // The results that come with an import (saveEmailChecks): a newer mailbox check replaces an older one there too.
 func TestAnImportRefreshesAnOlderMailboxCheck(t *testing.T) {
 	senders, db := newSenderDomainPG(t)
