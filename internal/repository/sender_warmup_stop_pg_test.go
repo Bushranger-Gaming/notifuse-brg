@@ -72,6 +72,47 @@ func TestWarmStopAtTheThreshold(t *testing.T) {
 		assert.Equal(t, 1, stopChanges(rig, service.SenderWarmupEventStopped))
 	})
 
+	t.Run("sends that never went out are no sends", func(t *testing.T) {
+		failed := func(rig *warmupRig, n int) {
+			for i := 0; i < n; i++ {
+				rig.insert(message{from: "news@" + name, sentAt: today.Add(time.Duration(i) * time.Second), failed: true, statusInfo: "connection refused"})
+			}
+		}
+		rig := newWarmupRig(t)
+		rig.plain(name, nil)
+		rig.sends(name, 100, 5, today)
+		failed(rig, 100) // counted as sends they would make it 2.5%
+
+		rig.run(at)
+
+		state, reason := rig.stateOf(name)
+		assert.Equal(t, domain.SenderDomainStateHeldGate, state)
+		assert.Equal(t, "5% of today's emails bounced", reason)
+
+		few := newWarmupRig(t)
+		few.plain(name, nil)
+		few.sends(name, 98, 10, today)
+		failed(few, 50)
+		few.run(at)
+		state, _ = few.stateOf(name)
+		assert.Equal(t, domain.SenderDomainStateActive, state, "98 went out: under the 100 the stop needs")
+	})
+
+	t.Run("a refusal that is a hard bounce is sent and bounced", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.plain(name, nil)
+		rig.sends(name, 95, 0, today)
+		for i := 0; i < 5; i++ {
+			when := today.Add(time.Duration(i) * time.Second)
+			rig.insert(message{from: "news@" + name, sentAt: when, failed: true, bouncedAt: &when, statusInfo: "550 5.1.1 no such user"})
+		}
+
+		rig.run(at)
+
+		state, _ := rig.stateOf(name)
+		assert.Equal(t, domain.SenderDomainStateHeldGate, state, "5 of 100")
+	})
+
 	t.Run("5.3% reads as 5.3%", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		rig.plain(name, nil)

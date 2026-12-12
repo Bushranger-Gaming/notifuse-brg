@@ -335,8 +335,13 @@ func WarmupCutCap(limit, cutPct, startLimit float64) float64 {
 // events: a provider reports one event per retry, and crm_warmup.py's 12 Dec 2026 fix counts
 // distinct messages, lines 17-22).
 type SenderDayHealth struct {
-	// Sent is the messages the domain sent that day, by the domain of their From address.
+	// Sent is the messages of the domain that went out that day, by the domain of their From
+	// address: a send that failed on our side or was refused by the provider is not one.
 	Sent int
+	// Refused is the messages that did not go out because of a 4xx answer or a block code, read
+	// only where message_history is the feedback source (they are its deferrals and blocks).
+	// They are no sends, but the deferrals and blocks are measured against all that was tried.
+	Refused int
 	// Deferred is the messages with at least one deferral; Bounced the messages that hard
 	// bounced (counted on the day they were SENT); Complained the messages complained of;
 	// Blocked the messages whose answer holds a block code.
@@ -366,8 +371,8 @@ func (h SenderDayHealth) Check() string {
 		{h.Complained, "complained messages"},
 		{h.Blocked, "block-code messages"},
 	} {
-		if one.n > h.Sent {
-			return fmt.Sprintf("%d %s against %d sent (over 100%%: a counting error)", one.n, one.what, h.Sent)
+		if tried := h.Sent + h.Refused; one.n > tried {
+			return fmt.Sprintf("%d %s against %d sent (over 100%%: a counting error)", one.n, one.what, tried)
 		}
 	}
 	return ""
@@ -498,8 +503,9 @@ func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, st
 		return hold(fmt.Sprintf("held: not enough mail to judge (%d sent)", h.Sent))
 	}
 	sent := float64(h.Sent)
-	deferrals, bounces, complaints := float64(h.Deferred)/sent, float64(h.Bounced)/sent, float64(h.Complained)/sent
-	blocks := float64(h.Blocked) / sent
+	tried := float64(h.Sent + h.Refused)
+	deferrals, bounces, complaints := float64(h.Deferred)/tried, float64(h.Bounced)/sent, float64(h.Complained)/sent
+	blocks := float64(h.Blocked) / tried
 
 	var bad []string
 	if deferrals > SenderWarmupBadDeferrals {
@@ -736,7 +742,10 @@ type SenderDayCounts struct {
 type SenderDayFeedback struct {
 	Deferred int
 	Blocked  int
-	Rows     int
+	// Refused is the messages counted in Deferred or Blocked that never went out, for a
+	// message_history source (0 for the event tables: they know accepted messages only).
+	Refused int
+	Rows    int
 }
 
 // ReleaseCancelling is the cancelling of excluded players' queued emails that the wake-up at the

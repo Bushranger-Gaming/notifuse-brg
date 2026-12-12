@@ -464,6 +464,6 @@ func (e *SenderWarmupEngine) healthOf(ctx context.Context, workspaceID string, r
 		health.Unreadable = fmt.Sprintf("no delivery feedback reached %s for %d sends", source, day.Sent)
 		return health
 	}
-	health.Deferred, health.Blocked = feedback.Deferred, feedback.Blocked
+	health.Deferred, health.Blocked, health.Refused = feedback.Deferred, feedback.Blocked, feedback.Refused
 	return health
 }

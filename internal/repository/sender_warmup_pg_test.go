@@ -642,6 +642,21 @@ func TestWarmUseRuleThroughTheEngine(t *testing.T) {
 		assert.Equal(t, 625, record.EffectiveDailyCap())
 	})
 
+	t.Run("sends that failed do not use the limit: 245 sent and 100 failed holds", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warmingFromMessageHistory(1))
+		rig.sends(name, 245, 0, yesterday)
+		for i := 0; i < 100; i++ {
+			rig.insert(message{from: "news@" + name, sentAt: yesterday.Add(time.Duration(i) * time.Second), failed: true, statusInfo: "connection refused"})
+		}
+
+		rig.run(now)
+
+		record := rig.record(name)
+		assert.Equal(t, 1, *record.WarmupDay)
+		assert.Contains(t, *record.LastReason, "245 of 500 sent")
+	})
+
 	t.Run("a bad day with 30 sent still cuts", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		rig.setUp(name, warmingFromMessageHistory(1))

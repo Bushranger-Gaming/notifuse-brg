@@ -35,6 +35,11 @@ const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmu
 	bounce_stop_reason, bounce_stop_changed_by, bounce_stop_changed_at,
 	updated_at, updated_by`
 
+// messageWentOutSQL is whether a message_history row is an email that went out. failed_at is written
+// only when our own send failed or the provider refused it, and a later try that goes out clears it;
+// a refusal that is a hard bounce has bounced_at too, and counts as sent and bounced.
+const messageWentOutSQL = `(failed_at IS NULL OR bounced_at IS NOT NULL)`
+
 func scanSenderDomain(scanner interface {
 	Scan(dest ...interface{}) error
 }) (*domain.SenderDomain, error) {
@@ -472,7 +477,7 @@ func (r *SenderDomainRepository) StatsSince(ctx context.Context, workspaceID str
 
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain,
-			COUNT(*) AS sent,
+			COUNT(*) FILTER (WHERE `+messageWentOutSQL+`) AS sent,
 			COUNT(*) FILTER (WHERE delivered_at IS NOT NULL) AS delivered,
 			COUNT(*) FILTER (WHERE failed_at IS NOT NULL AND bounced_at IS NULL
 				AND coalesce(status_info, '') ~ '`+senderDomainDeferralPattern+`') AS deferred,

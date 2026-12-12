@@ -41,7 +41,7 @@ func dayString(day time.Time) string {
 }
 
 // DayCounts counts the messages sent in [from, to) by the domain of their From address. A message
-// is counted on the day it was SENT, whenever its bounce or complaint arrived, and is one row of
+// is counted only when it went out (messageWentOutSQL), on the day it was SENT, whenever its bounce or complaint arrived, and is one row of
 // message_history (its primary key), so every count is of distinct messages. The messages with no
 // From address are counted under "": no domain's sends. The sent_at index carries the range, and
 // the OFFSET 0 keeps the From domain to one evaluation per message (see SendCountsSince).
@@ -57,7 +57,7 @@ func (r *SenderWarmupRepository) DayCounts(ctx context.Context, workspaceID stri
 		FROM (
 			SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, bounced_at, complained_at
 			FROM message_history
-			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email'
+			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND `+messageWentOutSQL+`
 			OFFSET 0
 		) sends
 		GROUP BY sender_domain
@@ -111,11 +111,13 @@ func (r *SenderWarmupRepository) Feedback(ctx context.Context, workspaceID, name
 			SELECT COUNT(*) FILTER (WHERE failed_at IS NOT NULL AND bounced_at IS NULL
 					AND coalesce(status_info, '') ~ '`+senderWarmupDeferralPattern+`'),
 				COUNT(*) FILTER (WHERE coalesce(status_info, '') ~ '`+domain.SenderWarmupBlockCodePattern+`'),
+				COUNT(*) FILTER (WHERE NOT `+messageWentOutSQL+`
+					AND coalesce(status_info, '') ~ '(`+senderWarmupDeferralPattern+`)|(`+domain.SenderWarmupBlockCodePattern+`)'),
 				COUNT(*)
 			FROM message_history
 			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email'
 				AND `+senderDomainOfSQL("channel_options->>'from_address'")+` = $3
-		`, from, to, name).Scan(&feedback.Deferred, &feedback.Blocked, &feedback.Rows)
+		`, from, to, name).Scan(&feedback.Deferred, &feedback.Blocked, &feedback.Refused, &feedback.Rows)
 		if err != nil {
 			return domain.SenderDayFeedback{}, fmt.Errorf("failed to read the failed sends of %s: %w", source, err)
 		}
@@ -470,7 +472,7 @@ func (r *SenderWarmupRepository) DayWindowPeaks(ctx context.Context, workspaceID
 			FROM (
 				SELECT `+senderDomainOfSQL("channel_options->>'from_address'")+` AS sender_domain, sent_at
 				FROM message_history
-				WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email'
+				WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND `+messageWentOutSQL+`
 				OFFSET 0
 			) sends
 		) windows
@@ -583,7 +585,7 @@ func (r *SenderWarmupRepository) History(ctx context.Context, workspaceID string
 				to_char((SELECT MAX(s) FROM unnest($3::timestamptz[]) AS s WHERE s <= sent_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS send_day,
 				bounced_at
 			FROM message_history
-			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email'
+			WHERE sent_at >= $1 AND sent_at < $2 AND channel = 'email' AND `+messageWentOutSQL+`
 			OFFSET 0
 		) sends
 		WHERE sender_domain <> ''
