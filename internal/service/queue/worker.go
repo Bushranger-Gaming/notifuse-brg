@@ -1670,7 +1670,7 @@ func (w *EmailQueueWorker) releaseThrottled(workspace *domain.Workspace, integra
 	w.logger.WithFields(map[string]interface{}{
 		"entry_id":   entry.ID,
 		"message_id": entry.MessageID,
-		"error":      sendErr.Error(),
+		"error":      redactEmailAddresses(sendErr.Error()),
 	}).Debug("Provider refused the email for its pace; it will be sent again more slowly")
 }
 
@@ -1701,7 +1701,7 @@ func (w *EmailQueueWorker) settleFailure(workspace *domain.Workspace, integratio
 		"message_id":   entry.MessageID,
 		"attempts":     entry.Attempts,
 		"max_attempts": entry.MaxAttempts,
-		"error":        sendErr.Error(),
+		"error":        redactEmailAddresses(sendErr.Error()),
 		"is_permanent": isPermanent,
 	}
 	if classifiedErr != nil {

@@ -74,4 +74,12 @@ func TestEmailQueueWorker_ClassifiedErrorLogRedactsTheAddressTheServerErrorCarri
 	for _, line := range logLines(classified) {
 		assert.NotContains(t, line, "@", "the classified error's debug line carries no address: %q", line)
 	}
+
+	// The settlement's warning quotes the same refusal, and keeps its code.
+	settled := records.matching("Failed to send email")
+	require.NotEmpty(t, settled, "the failure was settled and logged")
+	for _, line := range logLines(settled) {
+		assert.NotContains(t, line, "@", "the settlement's warning carries no address: %q", line)
+		assert.Contains(t, line, "code 550", "the refusal itself is still said: %q", line)
+	}
 }
