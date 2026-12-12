@@ -65,3 +65,22 @@ func TestEmailValidationD2_NoSlotForTheControlInboxIsNotAFailedControl(t *testin
 	b.run(20, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "msinvalid1@hotmail.com").State)
 }
+
+// D3: a safe answer of the control inbox ends the streak of checks without an answer, so after it
+// the next address does not cost another control check first.
+func TestEmailValidationD3_ASafeControlAnswerResetsTheStreak(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	for i := 0; i < 5; i++ {
+		_, err := b.repo.NoteNoAnswer(b.ctx, evWS, b.clock.Now())
+		require.NoError(t, err)
+	}
+	// An address the checker refuses to answer for (403): the row itself ends no streak.
+	b.upload("streak", "forbidden1@example.test")
+	b.run(1, 30*time.Second, nil)
+	require.Equal(t, 1, b.probe.askedFor("emilyypondd@gmail.com"), "five without an answer: the control inbox first")
+	gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")
+	require.NoError(t, err)
+	require.NotNil(t, gate.CanaryOK)
+	assert.True(t, *gate.CanaryOK)
+	assert.Less(t, gate.NoAnswerStreak, 5, "the control inbox said safe: the streak is over")
+}

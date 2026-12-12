@@ -762,6 +762,11 @@ func (w *EmailValidationWorker) askCanary(ctx context.Context, workspaceID strin
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record the control inbox's answer")
 	}
 	if ok {
+		// A safe answer of the control inbox proves the checker: the checks without an answer
+		// before it are not a streak any more, so not every next address costs a control check.
+		if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
+			w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
+		}
 		return controlSafe
 	}
 	return controlNotSafe
