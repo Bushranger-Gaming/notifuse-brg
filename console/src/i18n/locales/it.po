@@ -21304,3 +21304,24 @@ msgstr "Yahoo risponde sì a ogni indirizzo, quindi un controllo non ci dice nul
 #: src/components/integrations/ProviderChoices.tsx:42
 msgid "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
 msgstr "Yahoo, Ymail, Rocketmail e altri domini con posta Yahoo"
+
+#: src/components/import_validation/job/PausedProviders.tsx:29
+msgid "{people, plural, one {{name} is paused: # person of this check waits.} other {{name} is paused: # people of this check wait.}}"
+msgstr "{people, plural, one {{name} è in pausa: # persona di questo controllo è in attesa.} other {{name} è in pausa: # persone di questo controllo sono in attesa.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:33
+msgid "{people, plural, one {{name} is paused: # person waits.} other {{name} is paused: # people wait.}}"
+msgstr "{people, plural, one {{name} è in pausa: # persona è in attesa.} other {{name} è in pausa: # persone sono in attesa.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:25
+msgid "A workspace owner can set it back to Check in the Email validation settings."
+msgstr "Un proprietario del workspace può riportarlo su Controlla nelle impostazioni di validazione delle e-mail."
+
+#: src/components/import_validation/job/PausedProviders.tsx:26
+msgid "They wait until a workspace owner chooses Off in the Email validation settings."
+msgstr "Restano in attesa finché un proprietario del workspace non sceglie Disattivato nelle impostazioni di validazione delle e-mail."
+
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting: provider paused"
+msgstr "In attesa: provider in pausa"

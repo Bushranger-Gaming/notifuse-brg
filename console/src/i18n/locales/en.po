@@ -21304,3 +21304,24 @@ msgstr "Yahoo says yes to every address, so a check tells us nothing."
 #: src/components/integrations/ProviderChoices.tsx:42
 msgid "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
 msgstr "Yahoo, Ymail, Rocketmail and other domains with Yahoo mail"
+
+#: src/components/import_validation/job/PausedProviders.tsx:29
+msgid "{people, plural, one {{name} is paused: # person of this check waits.} other {{name} is paused: # people of this check wait.}}"
+msgstr "{people, plural, one {{name} is paused: # person of this check waits.} other {{name} is paused: # people of this check wait.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:33
+msgid "{people, plural, one {{name} is paused: # person waits.} other {{name} is paused: # people wait.}}"
+msgstr "{people, plural, one {{name} is paused: # person waits.} other {{name} is paused: # people wait.}}"
+
+#: src/components/import_validation/job/PausedProviders.tsx:25
+msgid "A workspace owner can set it back to Check in the Email validation settings."
+msgstr "A workspace owner can set it back to Check in the Email validation settings."
+
+#: src/components/import_validation/job/PausedProviders.tsx:26
+msgid "They wait until a workspace owner chooses Off in the Email validation settings."
+msgstr "They wait until a workspace owner chooses Off in the Email validation settings."
+
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting: provider paused"
+msgstr "Waiting: provider paused"
