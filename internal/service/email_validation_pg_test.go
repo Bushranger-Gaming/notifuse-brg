@@ -177,20 +177,25 @@ func (l *evLog) text() string {
 
 // evProbe serves recorded Reacher replies by the local part of the address asked about.
 type evProbe struct {
-	server *httptest.Server
-	mu     sync.Mutex
-	asked  []evAsk
-	live   int32
+	server  *httptest.Server
+	mu      sync.Mutex
+	asked   []evAsk
+	live    int32
 	maxLive int32
-	delay  time.Duration
-	clock  func() time.Time
-	pings  int32
+	delay   time.Duration
+	clock   func() time.Time
+	pings   int32
 	headers http.Header
 }
 
 type evAsk struct {
 	email string
 	at    time.Time
+	// lane is the request's X-Probe-Lane header ("" = the default port-25 lane); hotmail and
+	// yahoo are the verification methods the request named for the two families.
+	lane    string
+	hotmail string
+	yahoo   string
 }
 
 func evReply(t *testing.T, verdict string, mutate func(map[string]any)) []byte {
@@ -231,7 +236,9 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			return
 		}
 		var body struct {
-			To string `json:"to_email"`
+			To                    string `json:"to_email"`
+			HotmailB2CVerifMethod string `json:"hotmailb2c_verif_method"`
+			YahooVerifMethod      string `json:"yahoo_verif_method"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		live := atomic.AddInt32(&p.live, 1)
@@ -243,7 +250,8 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			}
 		}
 		p.mu.Lock()
-		p.asked = append(p.asked, evAsk{email: body.To, at: p.clock()})
+		p.asked = append(p.asked, evAsk{email: body.To, at: p.clock(), lane: r.Header.Get("X-Probe-Lane"),
+			hotmail: body.HotmailB2CVerifMethod, yahoo: body.YahooVerifMethod})
 		p.headers = r.Header.Clone()
 		p.mu.Unlock()
 		if p.delay > 0 {
@@ -264,12 +272,48 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			_, _ = w.Write(unknown)
 		case strings.HasPrefix(local, "forbidden"):
 			w.WriteHeader(http.StatusForbidden)
+		case strings.HasPrefix(local, "msbrowser"):
+			// The answer of the web lane: found by the headless browser.
+			w.Write(evReply(t, "safe", func(v map[string]any) {
+				v["debug"].(map[string]any)["smtp"].(map[string]any)["verif_method"].(map[string]any)["type"] = "Headless"
+			}))
+		case strings.HasPrefix(local, "trap"):
+			// An SMTP request answered by the browser: the fault that stops the worker. The
+			// fixture plays a probe mis-configured once: after the person's Test connection it
+			// answers normally again.
+			if p.askedFor(body.To) <= 1 {
+				w.Write(evReply(t, "safe", func(v map[string]any) {
+					v["debug"].(map[string]any)["smtp"].(map[string]any)["verif_method"].(map[string]any)["type"] = "Headless"
+				}))
+				break
+			}
+			_, _ = w.Write(safe)
+		case strings.HasPrefix(local, "rate"):
+			n := p.askedFor(body.To)
+			if n <= 2 {
+				w.Header().Set("Retry-After", "1")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":"rate limited"}`))
+				break
+			}
+			_, _ = w.Write(safe)
 		default:
 			_, _ = w.Write(safe)
 		}
 	}))
 	t.Cleanup(p.server.Close)
 	return p
+}
+
+func (p *evProbe) ask(email string) (evAsk, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := len(p.asked) - 1; i >= 0; i-- {
+		if p.asked[i].email == email {
+			return p.asked[i], true
+		}
+	}
+	return evAsk{}, false
 }
 
 func (p *evProbe) askedFor(email string) int {
@@ -1040,8 +1084,8 @@ func TestEmailValidationService_Totals(t *testing.T) {
 func TestEmailValidationService_Status(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
 	b.svc.SetDNSBLResolver(evResolver{
-		"2.0.0.127.zen.spamhaus.org":        {"127.0.0.2"},
-		"238.64.7.187.zen.spamhaus.org":     {"127.0.0.2"},
+		"2.0.0.127.zen.spamhaus.org":       {"127.0.0.2"},
+		"238.64.7.187.zen.spamhaus.org":    {"127.0.0.2"},
 		"2.0.0.127.b.barracudacentral.org": {"127.0.0.2"},
 	})
 	status, err := b.svc.Status(b.ctx, evWS)
@@ -1189,4 +1233,196 @@ func TestEmailValidationService_TestConnectionChangedAddressNeedsTheSecretAgain(
 		assert.True(t, result.Reachable)
 		assert.EqualValues(t, 1, atomic.LoadInt32(&otherSeen))
 	})
+}
+
+// ---- the round-3 probe rules ----------------------------------------------------------------------
+
+// The methods and lanes of the settings: Microsoft's consumer mailboxes asked by the browser
+// (both methods named explicitly, the web lane header set, a Headless answer accepted), Yahoo
+// off (never asked, added as not checked), Gmail over port 25 as ever.
+func TestEmailValidationWorker_MethodsAndLanesAndNotChecked(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.Groups = map[string]*domain.EmailValidationGroupSettings{
+		domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodBrowser},
+	}
+	b := newEvBed(t, "UTC", settings)
+	res := b.upload("lanes", "msbrowser1@hotmail.com", "yahoo1@yahoo.com", "safe1@gmail.com")
+	b.run(60, 10*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%+v", b.job(res.JobID).Counts())
+
+	// The browser request: both methods named, the web lane header set, the answer accepted.
+	ask, ok := b.probe.ask("msbrowser1@hotmail.com")
+	require.True(t, ok)
+	assert.Equal(t, "Headless", ask.hotmail)
+	assert.Equal(t, "Smtp", ask.yahoo, "Yahoo is named too, SMTP: it is not asked at all")
+	assert.Equal(t, "web", ask.lane)
+	msRow := b.rowState(res.JobID, "msbrowser1@hotmail.com")
+	assert.Equal(t, domain.EmailValidationResultSafe, msRow.Result, "a safe answer proves the mailbox at Microsoft")
+	assert.Equal(t, domain.EmailValidationGroupMicrosoft, msRow.ProviderGroup)
+
+	// The port-25 request carries no lane header.
+	ask, ok = b.probe.ask("safe1@gmail.com")
+	require.True(t, ok)
+	assert.Empty(t, ask.lane)
+	assert.Equal(t, "Smtp", ask.hotmail)
+
+	// Yahoo was never asked; its row was inserted as not checked.
+	assert.Equal(t, 0, b.probe.askedFor("yahoo1@yahoo.com"))
+	yahooRow := b.rowState(res.JobID, "yahoo1@yahoo.com")
+	assert.Equal(t, "passed", yahooRow.State)
+	assert.Equal(t, domain.EmailValidationResultNotChecked, yahooRow.Result)
+	assert.Equal(t, domain.EmailValidationReasonNotChecked, yahooRow.ReasonCode)
+	assert.Equal(t, "we can't check Yahoo mailboxes", yahooRow.Reason)
+
+	// Both lanes ran: the web lane beside port 25.
+	snapshot, err := b.repo.PaceSnapshot(b.ctx, evWS, b.clock.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, snapshot.WebStarts)
+	assert.Equal(t, 1, snapshot.Port25Starts)
+
+	// The not-checked row is part of inserted, never of passed; the report says it in words.
+	counts := b.job(res.JobID).Counts()
+	assert.Equal(t, 2, counts.Passed)
+	assert.Equal(t, 1, counts.NotChecked)
+	assert.Equal(t, 3, counts.Inserted)
+	assert.Equal(t, []string{"msbrowser1@hotmail.com", "safe1@gmail.com", "yahoo1@yahoo.com"}, b.importer.emails())
+	// The contact of a not-checked row is stored unchecked with the reason.
+	imported, found := b.importer.find("yahoo1@yahoo.com")
+	require.True(t, found)
+	assert.Equal(t, domain.EmailValidationResultNotChecked, imported.row.Result)
+	var report strings.Builder
+	_, err = b.svc.Report(b.ctx, evWS, res.JobID, &report)
+	require.NoError(t, err)
+	assert.Contains(t, report.String(), `yahoo1@yahoo.com,"added, not checked"`)
+
+	// The 30-day totals count not checked on their own.
+	totals, err := b.svc.Totals(b.ctx, evWS, 30)
+	require.NoError(t, err)
+	assert.Equal(t, 2, totals.Passed)
+	assert.Equal(t, 1, totals.NotChecked)
+}
+
+// The trust guard of an invalid answer: only when all of it holds may the address be rejected.
+func TestEmailValidationWorker_AnInvalidIsOnlyActedOnWhenTheGuardHolds(t *testing.T) {
+	seedInvalid := func(b *evBed, n int) {
+		// A finished job whose rows of the group answered invalid: the share brake's window.
+		job := &domain.EmailValidationJob{Kind: domain.EmailValidationJobCheck, Name: "seed"}
+		_, err := b.repo.CreateJob(b.ctx, evWS, job, nil)
+		require.NoError(b.t, err)
+		for i := 0; i < n; i++ {
+			_, err = b.db.Exec(`INSERT INTO email_validation_rows (job_id, row_number, email, state, result, stage, provider_group, checked_at)
+				VALUES ($1, $2, $3, 'rejected', 'invalid', 'probe', 'other', NOW())`, job.ID, i, fmt.Sprintf("seed%d@example.test", i))
+			require.NoError(b.t, err)
+		}
+	}
+
+	t.Run("the share brake: a group whose last answers are mostly invalid is not trusted", func(t *testing.T) {
+		b := newEvBed(t, "UTC", defaultEvSettings())
+		seedInvalid(b, 5) // 5 invalid, no good answer among the window's 5: over the brake
+		res := b.upload("brake", "invalid1@example.test")
+		b.run(10, 30*time.Second, nil)
+		row := b.rowState(res.JobID, "invalid1@example.test")
+		assert.Equal(t, domain.EmailValidationRowWaiting, row.State, "the row waits: could not be checked")
+		assert.Contains(t, row.LastError, "too many invalid answers")
+		assert.Empty(t, b.importer.emails(), "nothing is inserted on an untrusted invalid")
+	})
+
+	t.Run("a listed probe IP stops the asking", func(t *testing.T) {
+		b := newEvBed(t, "UTC", defaultEvSettings())
+		b.svc.SetDNSBLResolver(evResolver{
+			"2.0.0.127.zen.spamhaus.org":    {"127.0.0.2"},
+			"238.64.7.187.zen.spamhaus.org": {"127.0.0.4"}, // the probe's own IP, listed
+		})
+		res := b.upload("listed", "invalid1@example.test", "safe1@gmail.com")
+		b.run(6, 30*time.Second, nil)
+		row := b.rowState(res.JobID, "invalid1@example.test")
+		assert.Equal(t, domain.EmailValidationRowWaiting, row.State)
+		assert.Contains(t, row.LastError, "zen.spamhaus.org")
+	})
+
+	t.Run("a control inbox that does not answer safe holds the invalid back", func(t *testing.T) {
+		settings := defaultEvSettings()
+		settings.ControlAddress = "invalid1@example.test" // the control inbox answers invalid here
+		b := newEvBed(t, "UTC", settings)
+		res := b.upload("canary", "invalid1@example.test")
+		b.run(6, 30*time.Second, nil)
+		row := b.rowState(res.JobID, "invalid1@example.test")
+		assert.Equal(t, domain.EmailValidationRowWaiting, row.State)
+		assert.Contains(t, row.LastError, "control inbox")
+	})
+
+	t.Run("a Skipped invalid is never a reject when our own DNS said the domain takes mail", func(t *testing.T) {
+		b := newEvBed(t, "UTC", defaultEvSettings())
+		res := b.upload("skipped", "invalidskipped@example.test")
+		b.run(10, 30*time.Second, nil)
+		row := b.rowState(res.JobID, "invalidskipped@example.test")
+		assert.NotEqual(t, domain.EmailValidationRowRejected, row.State, "no mailbox was asked: not a verdict")
+		assert.Contains(t, row.LastError+row.Reason, "asked no mailbox")
+	})
+}
+
+// A 429 is the checker's own gate being full: the SAME address is asked again after the wait it
+// names, never a verdict, never a failure, never a use of the retry.
+func TestEmailValidationWorker_RateLimitedWaitsAndAsksAgain(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	var waits []time.Duration
+	b.worker.SetSleep(func(d time.Duration) { waits = append(waits, d) })
+	res := b.upload("rate", "rate1@example.test")
+	b.run(10, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
+	row := b.rowState(res.JobID, "rate1@example.test")
+	assert.Equal(t, domain.EmailValidationRowPassed, row.State)
+	assert.Equal(t, 3, b.probe.askedFor("rate1@example.test"), "asked again twice, then answered")
+	assert.Equal(t, []time.Duration{time.Second, time.Second}, waits, "the wait it named, twice")
+	assert.Equal(t, 1, row.Attempts, "the rate-limited tries did not use up the retry")
+}
+
+// An answer by a method that was not chosen is a fault that stops the worker until a person's
+// Test connection succeeds; the rows wait and the status says why.
+func TestEmailValidationWorker_AnUnexpectedMethodStopsTheWorker(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("trap", "trap1@example.test", "safe1@gmail.com")
+	b.run(6, 30*time.Second, nil)
+
+	row := b.rowState(res.JobID, "trap1@example.test")
+	assert.Equal(t, domain.EmailValidationRowWaiting, row.State, "nothing from the answer is a verdict")
+	assert.Equal(t, 0, b.probe.askedFor("safe1@gmail.com"), "the worker stopped: the later row was not asked")
+	gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")
+	require.NoError(t, err)
+	assert.NotEmpty(t, gate.BlockedReason)
+	status, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, gate.BlockedReason, status.Validator.Blocked)
+
+	// A person's successful Test connection clears it and the rows go on.
+	require.NoError(t, b.repo.RecordTest(b.ctx, evWS, domain.EmailValidationLastTest{At: b.clock.Now(), OK: true, Status: "safe"}))
+	b.run(30, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
+	assert.Equal(t, 1, b.probe.askedFor("safe1@gmail.com"))
+}
+
+// An unknown of a group the checker can judge follows the group's policy after its one retry:
+// rejected at Gmail, added as not checked where the policy says so.
+func TestEmailValidationWorker_UnknownPolicies(t *testing.T) {
+	settings := defaultEvSettings()
+	settings.Groups = map[string]*domain.EmailValidationGroupSettings{
+		domain.EmailValidationGroupOther: {UnknownPolicy: domain.EmailValidationUnknownNotChecked},
+	}
+	b := newEvBed(t, "UTC", settings)
+	res := b.upload("unknowns", "unknown1@gmail.com", "unknown1@example.test")
+	b.run(400, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
+
+	gmailRow := b.rowState(res.JobID, "unknown1@gmail.com")
+	assert.Equal(t, domain.EmailValidationRowRejected, gmailRow.State)
+	assert.Equal(t, domain.EmailValidationReasonUnknown, gmailRow.ReasonCode)
+	assert.Equal(t, 2, gmailRow.Attempts)
+
+	otherRow := b.rowState(res.JobID, "unknown1@example.test")
+	assert.Equal(t, domain.EmailValidationRowPassed, otherRow.State)
+	assert.Equal(t, domain.EmailValidationResultNotChecked, otherRow.Result)
+	assert.Equal(t, 2, otherRow.Attempts, "one retry first, then added as not checked")
+	counts := b.job(res.JobID).Counts()
+	assert.Equal(t, 1, counts.Rejected)
+	assert.Equal(t, 1, counts.NotChecked)
 }

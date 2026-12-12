@@ -1369,7 +1369,7 @@ func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID,
 		reasonArg, atArg = reason, at
 	}
 	_, err = db.ExecContext(ctx, `
-		UPDATE email_validation_state SET blocked_reason = $2, blocked_at = $3 WHERE id = 1`, reasonArg, atArg)
+		UPDATE email_validation_state SET blocked_reason = $1, blocked_at = $2 WHERE id = 1`, reasonArg, atArg)
 	return err
 }
 
