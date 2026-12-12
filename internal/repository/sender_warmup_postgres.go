@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -225,7 +227,7 @@ func (r *SenderWarmupRepository) StopsOnDay(ctx context.Context, workspaceID str
 // back (its record had moved under it), the second's insert is the claim. The record is moved
 // only if it is still on the day the judgement was made from, so a person's edit between the
 // reading and the write is never overwritten.
-func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, status string, dayStart, now time.Time) (bool, bool, error) {
+func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID string, entry domain.SenderDomainLogEntry, status string, dayStart, now time.Time, cancel *domain.ReleaseCancelling) (bool, bool, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return false, false, fmt.Errorf("failed to get workspace connection: %w", err)
@@ -262,13 +264,14 @@ func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID
 		// with the rollback and the next pass looks again.
 		return false, false, err
 	}
-	released, resumed, err := releaseEndedStop(ctx, tx, entry.Domain, dayStart, now)
+	released, resumed, counts, err := releaseEndedStop(ctx, tx, entry.Domain, dayStart, now, cancel)
 	if err != nil {
 		return false, false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return false, false, fmt.Errorf("failed to commit the judgement: %w", err)
 	}
+	cancel.Finish(counts)
 	return true, released && resumed == domain.SenderDomainStateActive, nil
 }
 
@@ -277,9 +280,37 @@ func (r *SenderWarmupRepository) ApplyJudgement(ctx context.Context, workspaceID
 // key's own held_gate never matches, even on a record that was stopped long ago) and only one of a
 // day before dayStart. The order is the caller's: the record's new day and limit are already
 // written, so the release goes out on the new limit. A domain whose listing still stands lands
-// in held_blocklist, as a release of any hold on a listed domain does. It answers whether a
-// row changed and the state the domain landed in.
-func releaseEndedStop(ctx context.Context, tx sqlTx, name string, dayStart, now time.Time) (bool, string, error) {
+// in held_blocklist, as a release of any hold on a listed domain does.
+//
+// The wake-up is a release, so before the domain is let go the queued emails of the players the
+// workspace's cancel_on_release rule blocks are cancelled, in this transaction (cancel: once a
+// pass and workspace, so when an earlier release of the pass did it, this one does not). When the
+// cancelling fails, the error rolls the release back and the domain stays stopped. It answers
+// whether a row changed, the state the domain landed in, and what this call's cancelling did
+// (nil when it did none).
+func releaseEndedStop(ctx context.Context, tx sqlTx, name string, dayStart, now time.Time, cancel *domain.ReleaseCancelling) (bool, string, *domain.SenderDomainReleaseCounts, error) {
+	name = domain.NormalizeSenderDomain(name)
+	var counts *domain.SenderDomainReleaseCounts
+	if cancel != nil && !cancel.Done {
+		// The row is locked first: only a domain that is really being released cancels.
+		var due bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT TRUE FROM sender_domains
+			WHERE domain = $1 AND state = 'held_gate' AND bounce_stop_at IS NOT NULL AND bounce_stop_at < $2
+				AND state_since = bounce_stop_at
+			FOR UPDATE`, name, dayStart).Scan(&due)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return false, "", nil, nil
+		case err != nil:
+			return false, "", nil, fmt.Errorf("failed to look for the stopped sender domain: %w", err)
+		}
+		done, err := cancelExcludedContacts(ctx, tx, cancel.Rules)
+		if err != nil {
+			return false, "", nil, fmt.Errorf("the queued emails of excluded players could not be cancelled, so %s stays stopped: %w", name, err)
+		}
+		counts = &done
+	}
 	rows, err := tx.QueryContext(ctx, `
 		UPDATE sender_domains
 		SET state = CASE WHEN blocklist_status = 'listed' THEN 'held_blocklist' ELSE 'active' END,
@@ -288,21 +319,21 @@ func releaseEndedStop(ctx context.Context, tx sqlTx, name string, dayStart, now 
 		WHERE domain = $1 AND state = 'held_gate' AND bounce_stop_at IS NOT NULL AND bounce_stop_at < $2
 			AND state_since = bounce_stop_at
 		RETURNING state`,
-		domain.NormalizeSenderDomain(name), dayStart, engineActor, now)
+		name, dayStart, engineActor, now)
 	if err != nil {
-		return false, "", fmt.Errorf("failed to release the stopped sender domain: %w", err)
+		return false, "", nil, fmt.Errorf("failed to release the stopped sender domain: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var state string
 	changed := false
 	for rows.Next() {
 		if err := rows.Scan(&state); err != nil {
-			return false, "", fmt.Errorf("failed to read a released sender domain: %w", err)
+			return false, "", nil, fmt.Errorf("failed to read a released sender domain: %w", err)
 		}
 		changed = true
 	}
 	if err := rows.Err(); err != nil {
-		return false, "", err
+		return false, "", nil, err
 	}
 	if changed {
 		entry := domain.SenderDomainLogEntry{Domain: name, Day: dayStart, Kind: domain.SenderLogKindResume, Outcome: state,
@@ -310,17 +341,20 @@ func releaseEndedStop(ctx context.Context, tx sqlTx, name string, dayStart, now 
 		if state != domain.SenderDomainStateActive {
 			entry.Detail = "new day, still held: " + state
 		}
+		if counts != nil {
+			entry.Detail += "; " + counts.Words()
+		}
 		if _, err := insertLog(ctx, tx, entry, now, true); err != nil {
-			return false, "", err
+			return false, "", nil, err
 		}
 	}
-	return changed, state, nil
+	return changed, state, counts, nil
 }
 
 // ReleaseStop ends the bounce stop of one domain whose day has ended, on its own: for a domain
 // no judgement is due for. A stop of the current day never ends early, and a held_gate no stop
 // made is never touched.
-func (r *SenderWarmupRepository) ReleaseStop(ctx context.Context, workspaceID, name string, dayStart, now time.Time) (bool, error) {
+func (r *SenderWarmupRepository) ReleaseStop(ctx context.Context, workspaceID, name string, dayStart, now time.Time, cancel *domain.ReleaseCancelling) (bool, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return false, fmt.Errorf("failed to get workspace connection: %w", err)
@@ -330,7 +364,7 @@ func (r *SenderWarmupRepository) ReleaseStop(ctx context.Context, workspaceID, n
 		return false, fmt.Errorf("failed to begin the release: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	changed, state, err := releaseEndedStop(ctx, tx, name, dayStart, now)
+	changed, state, counts, err := releaseEndedStop(ctx, tx, name, dayStart, now, cancel)
 	if err != nil {
 		return false, err
 	}
@@ -340,6 +374,7 @@ func (r *SenderWarmupRepository) ReleaseStop(ctx context.Context, workspaceID, n
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("failed to commit the release: %w", err)
 	}
+	cancel.Finish(counts)
 	return state == domain.SenderDomainStateActive, nil
 }
 

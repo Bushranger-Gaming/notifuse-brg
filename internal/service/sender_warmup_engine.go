@@ -148,8 +148,14 @@ func (e *SenderWarmupEngine) RunWorkspace(ctx context.Context, workspaceID strin
 	// A domain whose judging fails stays stopped (its release belongs to the judgement) and
 	// is tried again on the next pass; it holds nothing else back, so the 5% stop of every
 	// other domain keeps being watched.
-	failed, judgeErr := e.judgeDay(ctx, workspaceID, records, day, now)
-	releaseErr := e.releaseEndedStops(ctx, workspaceID, records, day, now, failed)
+	//
+	// The wake-up is a release, so it first cancels the queued emails of the players the
+	// workspace's cancel_on_release rule excludes: once for the pass and the workspace, by
+	// the first release that really lets a domain go, inside that release's transaction and
+	// before it. When it fails the domain stays stopped.
+	cancel := &domain.ReleaseCancelling{Rules: workspace.Settings.EffectiveSendingRules().CancelOnRelease}
+	failed, judgeErr := e.judgeDay(ctx, workspaceID, records, day, now, cancel)
+	releaseErr := e.releaseEndedStops(ctx, workspaceID, records, day, now, failed, cancel)
 
 	// The records as they are now: a domain released a moment ago is not stopped again on
 	// the new day's first reading of its own old bounces.
@@ -184,7 +190,7 @@ func sendingDayOf(schedule domain.SendingDaySchedule, now time.Time) sendingDay 
 // was due for (the warm-up off, or the day already judged): the ones a judgement was due for
 // were released inside its transaction, and one whose judging failed stays stopped until that
 // succeeds — releasing it here would let it send on the old limit.
-func (e *SenderWarmupEngine) releaseEndedStops(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time, failed map[string]bool) error {
+func (e *SenderWarmupEngine) releaseEndedStops(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time, failed map[string]bool, cancel *domain.ReleaseCancelling) error {
 	var firstErr error
 	for i := range records {
 		record := &records[i]
@@ -203,16 +209,28 @@ func (e *SenderWarmupEngine) releaseEndedStops(ctx context.Context, workspaceID 
 				continue // the judgement owns its release, and it has not succeeded yet
 			}
 		}
-		resumed, err := e.warmup.ReleaseStop(ctx, workspaceID, name, day.start, now)
+		resumed, err := e.warmup.ReleaseStop(ctx, workspaceID, name, day.start, now, cancel)
 		if err != nil {
 			firstErr = firstError(firstErr, err)
 			continue
 		}
 		if resumed {
-			e.emit(workspaceID, SenderWarmupEventResumed, name, "Sender domain sending again (new day)", nil)
+			e.emit(workspaceID, SenderWarmupEventResumed, name, "Sender domain sending again (new day)", resumeFields(cancel))
 		}
 	}
 	return firstErr
+}
+
+// resumeFields are the numbers of the cancelling a release did first, for the one log line of
+// the wake-up: only the release that did the cancelling has them. Never an address.
+func resumeFields(cancel *domain.ReleaseCancelling) map[string]interface{} {
+	if cancel == nil || !cancel.Ran {
+		return nil
+	}
+	return map[string]interface{}{
+		"cancelled": cancel.Counts.Cancelled, "cancelled_self_excluded": cancel.Counts.CancelledSelfExcluded,
+		"cancelled_disabled": cancel.Counts.CancelledDisabled, "already_going_out": cancel.Counts.AlreadyGoingOut,
+	}
 }
 
 func firstError(first, next error) error {
@@ -256,7 +274,7 @@ func startedBefore(record *domain.SenderDomain, day sendingDay) bool {
 // that filled it can leave the next day far under the day's limit while it was really held.
 // It answers the domains whose judging failed (they stay as they are and are tried again on
 // the next pass) and the first error.
-func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time) (map[string]bool, error) {
+func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, records []domain.SenderDomain, day sendingDay, now time.Time, cancel *domain.ReleaseCancelling) (map[string]bool, error) {
 	failed := make(map[string]bool)
 	var due []domain.SenderDomain
 	var firstErr error
@@ -333,7 +351,7 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 		// transaction: the judgement is claimed, the new day and limit are written, and only
 		// then is the stop of the day that ended released. A failure rolls all of it back,
 		// and the domain stays stopped.
-		won, resumed, err := e.warmup.ApplyJudgement(ctx, workspaceID, entry, judgement.Status, day.start, now)
+		won, resumed, err := e.warmup.ApplyJudgement(ctx, workspaceID, entry, judgement.Status, day.start, now, cancel)
 		if err != nil {
 			failed[name] = true
 			firstErr = firstError(firstErr, err)
@@ -343,7 +361,7 @@ func (e *SenderWarmupEngine) judgeDay(ctx context.Context, workspaceID string, r
 			continue
 		}
 		if resumed {
-			e.emit(workspaceID, SenderWarmupEventResumed, name, "Sender domain sending again (new day)", nil)
+			e.emit(workspaceID, SenderWarmupEventResumed, name, "Sender domain sending again (new day)", resumeFields(cancel))
 		}
 		if judgement.Day == before && judgement.Status == previousStatus {
 			continue // nothing changed: the engine says nothing

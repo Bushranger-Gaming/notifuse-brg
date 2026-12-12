@@ -713,6 +713,43 @@ type SenderDayFeedback struct {
 	Rows     int
 }
 
+// ReleaseCancelling is the cancelling of excluded players' queued emails that the wake-up at the
+// reset does, as every release does it (the workspace's cancel_on_release rule). One value
+// serves one pass over one workspace: the first release of the pass that really lets a domain
+// go cancels, inside its own transaction and before it, and the releases after it find the
+// queue already cleaned. Done is set only by a transaction that committed, so a failed release
+// leaves it for the next try. A nil *ReleaseCancelling cancels nothing.
+type ReleaseCancelling struct {
+	Rules CancelOnReleaseRule
+	// Done is true once a committed release of this pass has cancelled.
+	Done bool
+	// Counts is what that cancelling did, set with Done. Ran is true only on the call that
+	// did it, so the one log line and the one log row of it carry the numbers.
+	Counts SenderDomainReleaseCounts
+	Ran    bool
+}
+
+// Finish records, after the transaction that did it committed, what the cancelling did: it is
+// done for the rest of the pass, and Ran is true until the next call. A call with no cancelling
+// (nil counts) only clears Ran. Safe on a nil receiver.
+func (c *ReleaseCancelling) Finish(counts *SenderDomainReleaseCounts) {
+	if c == nil {
+		return
+	}
+	c.Ran = counts != nil
+	if counts != nil {
+		c.Done = true
+		c.Counts = *counts
+	}
+}
+
+// Words says what a cancelling did in numbers only, for a log row and a log line: never an
+// address.
+func (c SenderDomainReleaseCounts) Words() string {
+	return fmt.Sprintf("cancelled %d queued emails of excluded players (%d self-excluded, %d disabled), %d already going out",
+		c.Cancelled, c.CancelledSelfExcluded, c.CancelledDisabled, c.AlreadyGoingOut)
+}
+
 // SenderWarmupRepository is the storage the warm-up engine works on: the readings of a day, the
 // log of what happened on each day, and the writes that move a record's day, status and state.
 // Every write is conditional, so several workers on one database never decide a day twice.
@@ -731,9 +768,11 @@ type SenderWarmupRepository interface {
 	// the new limit is set, ends the bounce stop whose day ended (a stop made before
 	// dayStart): a release never goes out on the old limit. A transaction that fails rolls
 	// the judgement and the release back together, and the domain stays stopped until the
-	// next pass tries again. It reports whether this call made the judgement, and whether it
-	// ended a stop.
-	ApplyJudgement(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, status string, dayStart, now time.Time) (applied, released bool, err error)
+	// next pass tries again. A release first cancels the excluded players' queued emails
+	// (cancel, once a pass), in that same transaction and before the release: when the
+	// cancelling fails, so does the release, and the domain stays stopped. It reports
+	// whether this call made the judgement, and whether it ended a stop.
+	ApplyJudgement(ctx context.Context, workspaceID string, entry SenderDomainLogEntry, status string, dayStart, now time.Time, cancel *ReleaseCancelling) (applied, released bool, err error)
 	// Judged reports whether the domain's judgement of the day has been made.
 	Judged(ctx context.Context, workspaceID, domain string, day time.Time) (bool, error)
 	// StopsOnDay reports, for each domain the log records, that the bounce stop fired on the
@@ -748,8 +787,9 @@ type SenderWarmupRepository interface {
 	// ReleaseStop ends the bounce stop of one domain whose day has ended, on its own — for a
 	// domain no judgement is due for (the warm-up off, or the day already judged). A stop of
 	// the current day never ends early, and a held_gate no stop made (an API key's own hold)
-	// is never touched. It reports whether this call released the domain.
-	ReleaseStop(ctx context.Context, workspaceID, domain string, dayStart, now time.Time) (bool, error)
+	// is never touched. It cancels first, as ApplyJudgement does. It reports whether this call
+	// released the domain.
+	ReleaseStop(ctx context.Context, workspaceID, domain string, dayStart, now time.Time, cancel *ReleaseCancelling) (bool, error)
 	// DayWindowPeaks answers, for each domain, the most messages any sliding 24 hours held
 	// at a moment of [from, to): the cap is a sliding window (v52), so an evening that fills
 	// it leaves the next morning little room, and such a day still counts as used.
