@@ -305,7 +305,11 @@ export interface FirecrawlSettings {
  */
 export interface EmailValidationGroupSettings {
   method?: 'off' | 'smtp' | 'browser'
+  /** Nobody of the group is checked or added until it is false again; wins over `method`. */
+  paused?: boolean
   pace_per_minute?: number
+  /** 60 to 3600; 0 means `pace_per_minute` decides. A save that leaves it out keeps it. */
+  seconds_between_checks?: number
   safe_proves_mailbox?: boolean
   unknown_policy?: 'reject_after_retry' | 'not_checked'
   unknown_page_policy?: 'no_answer' | 'not_checked'
