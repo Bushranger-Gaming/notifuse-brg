@@ -2220,7 +2220,7 @@ export function Integrations({ workspace, onSave, loading, isOwner, members }: I
           {provider.smtp.host}:{provider.smtp.port}
         </Descriptions.Item>,
         <Descriptions.Item key="username" label={t`SMTP User`}>
-          {provider.smtp.username}
+          {provider.smtp.username || t`None`}
         </Descriptions.Item>,
         <Descriptions.Item key="tls" label={t`TLS Enabled`}>
           {provider.smtp.use_tls ? 'Yes' : 'No'}

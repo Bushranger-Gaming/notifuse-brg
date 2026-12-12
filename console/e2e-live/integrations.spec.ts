@@ -105,6 +105,8 @@ for (const viewport of WIDTHS) {
       if (viewport.width > 768) {
         const table = await page.locator('.ant-table-wrapper').first().boundingBox()
         expect(Math.abs(table!.width - (viewport.width - 500 - 48))).toBeLessThanOrEqual(4)
+        // Under the pointer too: antd repaints the cells of a hovered row.
+        await page.locator('tr.ant-table-row').first().hover()
         const pinned = await page
           .locator('.ant-table-cell-fix')
           .evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).backgroundColor))

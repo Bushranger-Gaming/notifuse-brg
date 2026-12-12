@@ -243,12 +243,14 @@ export function EmailSendingTable({
       title: t`Provider`,
       key: 'provider',
       width: 110,
+      onHeaderCell: () => ({ style: { verticalAlign: 'bottom' } }),
       render: (_, row) => providerLabel(row.provider.kind)
     },
     {
       title: t`On`,
       key: 'on',
       width: 56,
+      onHeaderCell: () => ({ style: { verticalAlign: 'bottom' } }),
       render: (_, row) => (
         <IntegrationSwitch
           integration={row.integration}
@@ -626,6 +628,7 @@ function IntegrationSwitch({
   return (
     <>
       <Switch
+        size="small"
         checked={on}
         disabled={disabled}
         aria-label={t`Switch ${integration.name}`}

@@ -188,7 +188,7 @@ function SenderStateLines({
       {views.map((view) => (
         <div
           key={view.domain}
-          className="flex flex-wrap items-center gap-2 border-b border-gray-100 py-1.5 last:border-0 last:pb-0"
+          className="flex flex-wrap items-center gap-2 text-xs border-b border-gray-100 py-1.5 last:border-0 last:pb-0"
         >
           <span className="break-all font-medium">{view.domain}</span>
           <SenderDomainStateTag view={view} workspaceId={workspace.id} />

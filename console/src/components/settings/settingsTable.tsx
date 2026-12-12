@@ -9,10 +9,11 @@ export const GROUP_EDGE = '!border-l !border-l-gray-100'
 
 /**
  * The group row sits close on the titles it groups, without separators, as the design draws
- * it. The pinned titles need their colour here: antd's transparent header outranks PINNED.
+ * it. The pinned cells need their colour here too: antd's transparent header, and
+ * its transparent row under the pointer, both outrank PINNED.
  */
 export const TABLE_LOOK =
-  '[&_.ant-table-thead_th]:before:!hidden [&_.ant-table-thead_th[colspan]]:!pb-0 [&_th.ant-table-cell-fix]:!bg-[#f9f9f9]'
+  '[&_.ant-table-thead_th]:before:!hidden [&_.ant-table-thead_th[colspan]]:!pb-0 [&_.ant-table-cell-fix]:!bg-[#f9f9f9]'
 /** Table cells are transparent: without it the scrolled columns show through the pinned ones. */
 export const PINNED = 'contacts-fixed-col'
 

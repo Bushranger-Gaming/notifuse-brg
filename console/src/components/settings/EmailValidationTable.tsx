@@ -137,10 +137,11 @@ export function EmailValidationTable({
       render: (_, integration) => {
         const settings = integration.email_validation_settings
         if (!settings) {
-          return <Switch checked disabled aria-label={t`Switch ${integration.name}`} />
+          return <Switch size="small" checked disabled aria-label={t`Switch ${integration.name}`} />
         }
         return (
           <Switch
+            size="small"
             checked={settings.enabled !== false}
             disabled={!isOwner}
             aria-label={t`Switch ${integration.name}`}
@@ -399,6 +400,7 @@ function ValidationCard({
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 break-words text-sm font-medium">{integration.name}</span>
         <Switch
+          size="small"
           checked={settings ? settings.enabled !== false : true}
           disabled={!isOwner || !settings}
           aria-label={t`Switch ${integration.name}`}
