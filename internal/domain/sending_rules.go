@@ -611,8 +611,9 @@ func normalizedThrottle(t ThrottleSettings) ThrottleSettings {
 	return t
 }
 
-// UpdateSendingRulesRequest is the body of workspaces.updateSendingRules. The document
-// replaces the saved one whole; a field it leaves out takes its default.
+// UpdateSendingRulesRequest is the body of workspaces.updateSendingRules. A rule the document names
+// replaces the saved one whole (a field it lacks takes that field's default); a rule it leaves out stays
+// as it is saved.
 type UpdateSendingRulesRequest struct {
 	WorkspaceID  string        `json:"workspace_id"`
 	SendingRules *SendingRules `json:"sending_rules"`
@@ -636,10 +637,15 @@ func (r *UpdateSendingRulesRequest) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &body); err != nil {
 		return err
 	}
+	// The decoder matches a key in any case, so what counts as named does too.
+	sent := make(map[string]bool, len(body.SendingRules))
+	for key := range body.SendingRules {
+		sent[strings.ToLower(key)] = true
+	}
 	rules := reflect.TypeOf(SendingRules{})
 	for i := 0; i < rules.NumField(); i++ {
 		key := sendingRuleKey(rules.Field(i))
-		if _, named := body.SendingRules[key]; named || key == "" {
+		if key == "" || sent[key] {
 			continue
 		}
 		if r.SendingRules.omittedKeys == nil {

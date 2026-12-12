@@ -212,6 +212,8 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		want.SoftBounceRule.Count = 7
 		assert.Equal(t, want, *save(t, `{"soft_bounce_rule": {"enabled": true, "count": 7, "window_days": 30}}`))
 
+		assert.Equal(t, 5.0, save(t, `{"Bounce_Alert": {"enabled": true, "rate_pct": 5, "min_sent": 200}}`).BounceAlert.RatePct, "named in another case, as the decoder reads it")
+
 		got := save(t, `{"bounce_stop_scope": "all", "bounce_stop_skip_platforms": []}`)
 		assert.Equal(t, domain.BounceStopScopeAll, got.BounceStopScope, "a default that is named is saved")
 		assert.Empty(t, got.BounceStopSkipPlatforms)
