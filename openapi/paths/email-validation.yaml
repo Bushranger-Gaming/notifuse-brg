@@ -140,8 +140,9 @@
     summary: The upload and check history
     description: |
       Jobs, newest first, with their counters and, for a running job, its ETA at the current pace and daily cap (every undecided address counted as one probe,
-      the most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`validator_off`, `validator_unreachable`, `daily_cap`, `queued`,
-      `paused`). Read from the jobs' own counters: it never counts rows.
+      the most it can take, the jobs ahead of it first in first out) and `waiting_reason` (`checking_rules`, `validator_off`, `validator_unreachable`, `daily_cap`,
+      `queued`, `paused`). Read from the jobs' own counters: it never counts rows. The ETA counts only the addresses that need a mailbox check, per provider
+      group, each at its own pace; while the validator is down it has no `next_start_at` and no `finish_at`.
     operationId: listEmailValidationJobs
     tags: [Email validation]
     security:
@@ -167,9 +168,9 @@
   get:
     summary: One job's status (cheap, meant to be polled every few seconds)
     description: |
-      The job's counters (`total`, `staged`, `checked`, `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `rejected`,
-      `unknown_retrying`, `cancelled`, `inserted`), its state, `waiting_reason`, the rejects by reason, the ETA (`next_start_at`, `finish_at`,
-      `rows_ahead`, `cap_resets_at`) and the validator's summary. Two primary-key reads and no count over rows.
+      The job's counters (`total`, `staged`, `checked`, `passed` split into `passed_safe`, `passed_risky` and `skipped_delivered`, `not_checked`, `rejected`
+      (with `suppressed` inside it), `already_in_crm`, `unknown_retrying`, `cancelled`, `inserted`), its state, `existing_contacts`, `waiting_reason`, the rejects by
+      reason, the ETA (`next_start_at`, `finish_at`, `rows_ahead`, `cap_resets_at`, `pending_by_group`, `groups`) and the validator's summary. Two primary-key reads and no count over rows.
     operationId: getEmailValidationJob
     tags: [Email validation]
     security:
@@ -301,8 +302,10 @@
                 passed_safe: {type: integer}
                 passed_risky: {type: integer}
                 skipped_delivered: {type: integer}
+                not_checked: {type: integer, description: Added without a mailbox check; never part of passed}
+                already_in_crm: {type: integer, description: Left alone because the address was already a contact}
                 rejected: {type: integer}
-                rejects_by_reason: {type: object, additionalProperties: {type: integer}}
+                rejects_by_reason: {type: object, additionalProperties: {type: integer}, description: 'Includes suppressed (the address is on the suppression list)'}
                 by_day: {type: array, items: {type: object}}
 
 /api/emailValidation.pauseJob:
@@ -371,9 +374,9 @@ components:
       row: {type: integer}
       email: {type: string}
       state: {type: string}
-      outcome: {type: string, enum: [passed, rejected, cancelled, pending]}
-      result: {type: string, enum: [safe, risky, delivered]}
-      reason_code: {type: string}
+      outcome: {type: string, enum: [passed, 'added, not checked', rejected, skipped, cancelled, pending], description: 'skipped is an address that was already a contact (reason_code already_contact)'}
+      result: {type: string, enum: [safe, risky, delivered, not_checked]}
+      reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed, already_contact, not_imported, invalid_contact, syntax'}
       reason: {type: string}
       detail: {type: string, description: The probe's sub-reasons, comma separated (catch_all, full_inbox, disabled, no_mx, role, disposable)}
       suggestion: {type: string}
@@ -388,8 +391,9 @@ components:
       kind: {type: string, enum: [upload, check]}
       name: {type: string}
       state: {type: string, enum: [running, paused, cancelled, finished]}
-      waiting_reason: {type: string}
-      list_ids: {type: array, items: {type: string}}
+      waiting_reason: {type: string, enum: [checking_rules, validator_off, validator_unreachable, daily_cap, queued, paused], description: Why a running job is not moving; absent when it is}
+      list_ids: {type: array, items: {type: string}, description: Every list the job subscribes a passed contact to, all of them or none}
+      existing_contacts: {type: string, enum: [skip, update], description: What the upload does with an address that is already a contact}
       created_at: {type: string, format: date-time}
       finished_at: {type: string, format: date-time}
       counts:
@@ -402,18 +406,34 @@ components:
           passed_safe: {type: integer}
           passed_risky: {type: integer}
           skipped_delivered: {type: integer}
+          not_checked: {type: integer}
           rejected: {type: integer}
+          suppressed: {type: integer, description: Refused because the address is on the suppression list; also counted in rejected}
+          already_in_crm: {type: integer, description: Left alone because the address was already a contact; not part of checked or passed}
           unknown_retrying: {type: integer}
           cancelled: {type: integer}
           inserted: {type: integer}
       rejects: {type: object, additionalProperties: {type: integer}}
       eta:
         type: object
+        description: Only the addresses that need a mailbox check are in it
         properties:
-          rows_ahead: {type: integer}
+          rows_ahead: {type: integer, description: Addresses of earlier jobs that will be asked first}
           seconds_per_probe: {type: integer}
-          next_start_at: {type: string, format: date-time}
-          finish_at: {type: string, format: date-time}
+          pace_per_group: {type: object, additionalProperties: {type: integer}, description: Checks a minute per provider group; 0 means the group is not asked}
+          pending_by_group: {type: object, additionalProperties: {type: integer}, description: This job's addresses still to ask, per provider group}
+          no_check: {type: integer, description: Addresses that need no mailbox check (their provider's method is off), left out of every figure}
+          groups:
+            type: object
+            description: Each provider group's own part
+            additionalProperties:
+              type: object
+              properties:
+                pending: {type: integer}
+                pace_per_minute: {type: integer}
+                finish_at: {type: string, format: date-time}
+          next_start_at: {type: string, format: date-time, description: Absent while the validator is down}
+          finish_at: {type: string, format: date-time, description: Absent while the validator is down}
           cap_resets_at: {type: string, format: date-time}
   StageResult:
     type: object
@@ -424,6 +444,8 @@ components:
       total_rows: {type: integer}
       new_rows: {type: integer}
       already_in_job: {type: integer}
+      already_in_crm: {type: integer, description: Left alone because the address is already a contact (existing_contacts skip)}
+      suppressed: {type: integer, description: Refused because the address is on the suppression list}
       duplicates_in_file: {type: integer}
       unusable: {type: integer}
       same_file_job: {type: object, description: The earlier upload with the same content hash}
