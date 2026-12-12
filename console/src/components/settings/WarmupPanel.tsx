@@ -576,9 +576,9 @@ function BounceStopCard({ view, timezone, canManage, members, sendingDay }: Warm
             {t`Sending, but the stop can't see bounces`}
           </div>
           <div className="mt-1">
-            {t`Nobody reports delivery results for this domain, so the stop can't work. The domain isn't protected until the first results arrive.`}
+            {t`Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected.`}
           </div>
-          {silent && <div className="mt-1 break-words">{t`No results from: ${silent}.`}</div>}
+          {silent && <div className="mt-1 break-words">{t`No result per email from: ${silent}.`}</div>}
         </div>
       )
     }

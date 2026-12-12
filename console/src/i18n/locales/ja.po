@@ -1229,12 +1229,12 @@ msgid "Emails sent through {0} are left out of the stop."
 msgstr "{0} から送信したメールは停止の計算に含まれません。"
 
 #: src/components/settings/WarmupPanel.tsx
-msgid "No results from: {silent}."
-msgstr "結果の報告なし: {silent}。"
+msgid "No result per email from: {silent}."
+msgstr "メールごとの結果の報告なし: {silent}。"
 
 #: src/components/settings/WarmupPanel.tsx
-msgid "Nobody reports delivery results for this domain, so the stop can't work. The domain isn't protected until the first results arrive."
-msgstr "このドメインの配信結果がどこからも報告されないため、停止は機能しません。最初の結果が届くまで、このドメインは保護されません。"
+msgid "Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected."
+msgstr "このドメインの配信結果がどこからも報告されないため、停止は機能せず、このドメインは保護されていません。"
 
 #: src/components/settings/WarmupPanel.tsx
 msgid "None of today's {left} emails count towards the stop yet."

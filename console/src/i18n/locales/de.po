@@ -1229,12 +1229,12 @@ msgid "Emails sent through {0} are left out of the stop."
 msgstr "E-Mails über {0} zählen nicht für den Stopp."
 
 #: src/components/settings/WarmupPanel.tsx
-msgid "No results from: {silent}."
-msgstr "Keine Ergebnisse von: {silent}."
+msgid "No result per email from: {silent}."
+msgstr "Kein Ergebnis je E-Mail von: {silent}."
 
 #: src/components/settings/WarmupPanel.tsx
-msgid "Nobody reports delivery results for this domain, so the stop can't work. The domain isn't protected until the first results arrive."
-msgstr "Für diese Domain meldet niemand Zustellergebnisse, deshalb kann der Stopp nicht greifen. Die Domain ist nicht geschützt, bis die ersten Ergebnisse eintreffen."
+msgid "Nobody reports delivery results for this domain, so the stop can't work and the domain isn't protected."
+msgstr "Für diese Domain meldet niemand Zustellergebnisse, deshalb kann der Stopp nicht greifen und die Domain ist nicht geschützt."
 
 #: src/components/settings/WarmupPanel.tsx
 msgid "None of today's {left} emails count towards the stop yet."

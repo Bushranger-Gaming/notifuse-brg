@@ -1205,8 +1205,8 @@ describe('what the daily stop can see', () => {
     )
     expect(await status()).toHaveAttribute('data-status', 'blind')
     expect(await status()).toHaveTextContent("Sending, but the stop can't see bounces")
-    expect(await status()).toHaveTextContent("The domain isn't protected until the first results arrive.")
-    expect(await status()).toHaveTextContent('No results from: Postal kanga.')
+    expect(await status()).toHaveTextContent("so the stop can't work and the domain isn't protected.")
+    expect(await status()).toHaveTextContent('No result per email from: Postal kanga.')
   })
 
   it("counts what the stop counts, not the whole day, and says what it leaves out", async () => {
