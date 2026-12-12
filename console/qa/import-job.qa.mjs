@@ -330,10 +330,15 @@ async function main() {
     startedMinutesAgo: 60 * 5,
     total: 1200,
     counts: { waiting: 700, safe: 400, risky: 20, skipped: 30, rejected: 50 },
-    rejects: { invalid: 30, syntax: 20 },
+    // The two reasons the server will add for people already in the CRM and people who must not be mailed.
+    rejects: { invalid: 30, syntax: 20, already_contact: 3, suppressed: 2 },
     lists: ['qacold', 'qaplayers']
   })
-  seedRows(pausedId, feedOf('pau').slice(0, 5))
+  seedRows(pausedId, [
+    { email: addr('pau', 1901), state: 'rejected', code: 'already_contact', reason: 'raw words of the server', stage: 'rules', secondsAgo: 1 },
+    { email: addr('pau', 1902), state: 'rejected', code: 'suppressed', reason: 'other raw words', stage: 'rules', secondsAgo: 2 },
+    ...feedOf('pau').slice(0, 5)
+  ])
   const runningId = seedJob({
     name: 'cold-batch-dec.csv',
     state: 'running',
@@ -509,6 +514,11 @@ async function main() {
       const pausedState = await text(page, 'job-state')
       check(`[${width}] paused: state, notice, Resume and Cancel, no estimate`, pausedState === 'Paused' && (await page.getByTestId('notice-paused').count()) === 1 && (await page.getByTestId('resume-import').count()) === 1 && (await page.getByTestId('pause-import').count()) === 0 && (await page.getByTestId('job-estimate').count()) === 1 && !(await text(page, 'job-estimate')).includes('Expected to finish'), pausedState)
       check(`[${width}] paused: every list of the job is named`, (await text(page, 'job-subtitle')).includes('into Kanga cold – Dec and Kanga players'), await text(page, 'job-subtitle'))
+      const pausedPanel = await text(page, 'rejects-by-reason')
+      const pausedFeed = await text(page, 'live-feed')
+      check(`[${width}] paused: Rejects by reason words both new reasons, and its headline adds up to its list (55)`, pausedPanel.includes('Already in the CRM, left alone 3') && pausedPanel.includes('Not to be mailed (unsubscribed, complained or bounced) 2') && pausedPanel.includes('55 of 1,200 rejected so far') && !pausedPanel.includes('already_contact'), pausedPanel.slice(0, 200))
+      check(`[${width}] paused: the live feed words both reasons whatever words the server sent with them`, pausedFeed.includes('Already in the CRM, left alone') && pausedFeed.includes('Not to be mailed (unsubscribed, complained or bounced)') && !pausedFeed.includes('raw words'), pausedFeed.slice(0, 120))
+      check(`[${width}] paused: no Already in CRM or Suppressed number while the server sends neither counter`, (await page.getByTestId('stat-already-in-crm').count()) === 0 && (await page.getByTestId('stat-suppressed').count()) === 0)
       await shot(page, '26-paused', width)
       if (width === WIDTHS[0]) {
         const jobReads = count(requests, '/api/emailValidation.job?')

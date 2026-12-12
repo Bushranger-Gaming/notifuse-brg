@@ -30,6 +30,10 @@ export function useReasonLabel() {
         return t`The mailbox is full`
       case 'not_checked':
         return t`Added without a mailbox check`
+      case 'already_contact':
+        return t`Already in the CRM, left alone`
+      case 'suppressed':
+        return t`Not to be mailed (unsubscribed, complained or bounced)`
       case 'syntax':
       case 'suppressed_bounced':
       case 'suppressed_complained':

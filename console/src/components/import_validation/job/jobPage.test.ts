@@ -43,6 +43,15 @@ describe('jobFigures', () => {
     expect(jobFigures(runningJob()).notChecked).toBe(0)
   })
 
+  it('reads people already in the CRM and suppressed people as figures of their own, 0 when the server sends none', () => {
+    const both = jobFigures(finishedJob({ counts: counts({ total: 100, passed_safe: 40, inserted: 40, rejected: 5, already_in_crm: 41, suppressed: 14 }) }))
+    expect(both).toMatchObject({ alreadyInCrm: 41, suppressed: 14, passed: 40, added: 40, rejected: 5 })
+    // staged = added + rejected + already in the CRM + suppressed: neither is passed, added or rejected.
+    expect(both.added + both.rejected + both.alreadyInCrm + both.suppressed).toBe(both.total)
+    expect(jobFigures(runningJob())).toMatchObject({ alreadyInCrm: 0, suppressed: 0 })
+    expect(jobFigures(runningJob({ counts: counts({ already_in_crm: undefined, suppressed: undefined }) }))).toMatchObject({ alreadyInCrm: 0, suppressed: 0 })
+  })
+
   it('counts the rejects the probe could not tell twice', () => {
     expect(jobFigures(finishedJob()).unknownAfterRetry).toBe(32)
     expect(jobFigures(runningJob()).unknownAfterRetry).toBe(0)
@@ -60,6 +69,13 @@ describe('barSegments', () => {
   it('gives not checked its own segment, between skipped and rejected', () => {
     const job = finishedJob({ counts: counts({ total: 100, passed_safe: 50, skipped_delivered: 10, not_checked: 20, rejected: 20, inserted: 80 }) })
     expect(barSegments(jobFigures(job)).map((segment) => segment.kind)).toEqual(['passed', 'skipped', 'notChecked', 'rejected'])
+  })
+
+  it('gives people already in the CRM and suppressed people their own segments, before rejected', () => {
+    const job = finishedJob({ counts: counts({ total: 100, passed_safe: 40, inserted: 40, rejected: 5, already_in_crm: 41, suppressed: 14 }) })
+    const segments = barSegments(jobFigures(job))
+    expect(segments.map((segment) => segment.kind)).toEqual(['passed', 'alreadyInCrm', 'suppressed', 'rejected'])
+    expect(segments.reduce((sum, segment) => sum + segment.percent, 0)).toBeCloseTo(100, 5)
   })
 
   it('never passes the bar and shows a sliver for anything above zero', () => {

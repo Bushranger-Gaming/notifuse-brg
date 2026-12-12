@@ -17,6 +17,10 @@ export interface JobFigures {
   skipped: number
   /** Added without a mailbox check; part of `added`, never of `passed`. */
   notChecked: number
+  /** People who were already contacts and were left alone: not added, not passed, not rejected. */
+  alreadyInCrm: number
+  /** People who must not be mailed (unsubscribed, complained, bounced), refused before any check: not added, not passed. */
+  suppressed: number
   rejected: number
   /** The probe could not tell once; waiting for the one retry. */
   retrying: number
@@ -42,6 +46,9 @@ export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>):
     passed: totals.passed,
     skipped: totals.skipped,
     notChecked: totals.notChecked,
+    // Apart from passed, added and rejected, as PR 1 reads them: staged = added + rejected + these two + what is undecided.
+    alreadyInCrm: counts.already_in_crm ?? 0,
+    suppressed: counts.suppressed ?? 0,
     rejected: totals.rejected,
     retrying,
     added: totals.added,
@@ -51,7 +58,7 @@ export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>):
   }
 }
 
-export type BarKind = 'passed' | 'skipped' | 'notChecked' | 'rejected' | 'retrying'
+export type BarKind = 'passed' | 'skipped' | 'notChecked' | 'alreadyInCrm' | 'suppressed' | 'rejected' | 'retrying'
 
 export interface BarSegment {
   kind: BarKind
@@ -61,7 +68,7 @@ export interface BarSegment {
 
 /**
  * The segments of the progress bar, in the order the design draws them: passed, skipped, not
- * checked, rejected, retrying. Each is its share of the staged rows; together they never pass the
+ * checked, already in the CRM, suppressed, rejected, retrying. Each is its share of the staged rows; together they never pass the
  * bar, and a segment with anything in it is at least a sliver wide.
  */
 export function barSegments(figures: JobFigures): BarSegment[] {
@@ -70,6 +77,8 @@ export function barSegments(figures: JobFigures): BarSegment[] {
     ['passed', figures.passed],
     ['skipped', figures.skipped],
     ['notChecked', figures.notChecked],
+    ['alreadyInCrm', figures.alreadyInCrm],
+    ['suppressed', figures.suppressed],
     ['rejected', figures.rejected],
     ['retrying', figures.retrying]
   ]

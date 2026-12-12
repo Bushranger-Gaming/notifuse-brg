@@ -16,7 +16,9 @@ export function RejectsByReason({ job, figures, active }: RejectsByReasonProps) 
   const { t } = useLingui()
   const label = useReasonLabel()
   const lines = rejectLines(job)
-  const rejected = formatCount(figures.rejected)
+  // The list adds up to what it says: when the server lists people under a reason its rejected counter
+  // leaves out (already in the CRM, suppressed), the headline is the list's total.
+  const rejected = formatCount(Math.max(figures.rejected, lines.reduce((sum, line) => sum + line.count, 0)))
   const total = formatCount(figures.total)
 
   return (

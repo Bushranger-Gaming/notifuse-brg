@@ -99,6 +99,13 @@ export interface EmailValidationJobCounts {
    * Counted inside `inserted`, never inside `passed`. A server that does not send it yet means 0.
    */
   not_checked?: number
+  /**
+   * People who were already in the CRM and were left alone (the default): not checked, not changed,
+   * not added. A server that does not send it yet means 0.
+   */
+  already_in_crm?: number
+  /** People refused before any check because they are suppressed. A server that does not send it yet means 0. */
+  suppressed?: number
 }
 
 export interface EmailValidationJobEta {

@@ -12,11 +12,13 @@ const SEGMENT: Record<BarKind, string> = {
   passed: 'bg-[#52c41a]',
   skipped: 'bg-[#bfbfbf]',
   notChecked: 'bg-[#69b1ff]',
+  alreadyInCrm: 'bg-[#b37feb]',
+  suppressed: 'bg-[#ff85c0]',
   rejected: 'bg-[#ff4d4f]',
   retrying: 'bg-[#fa8c16]'
 }
 
-type Dot = 'passed' | 'rejected' | 'retrying' | 'skipped' | 'notChecked'
+type Dot = 'passed' | 'rejected' | 'retrying' | 'skipped' | 'notChecked' | 'alreadyInCrm' | 'suppressed'
 
 interface StatProps {
   label: string
@@ -113,6 +115,30 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
       />
     )
   }
+  if (figures.alreadyInCrm > 0) {
+    add(
+      <Stat
+        key="alreadyInCrm"
+        testId="stat-already-in-crm"
+        label={t`Already in CRM`}
+        value={figures.alreadyInCrm}
+        dot="alreadyInCrm"
+        note={active ? undefined : t`Left alone`}
+      />
+    )
+  }
+  if (figures.suppressed > 0) {
+    add(
+      <Stat
+        key="suppressed"
+        testId="stat-suppressed"
+        label={t`Suppressed`}
+        value={figures.suppressed}
+        dot="suppressed"
+        note={active ? undefined : t`Not to be mailed`}
+      />
+    )
+  }
   if (!active) {
     add(
       <Stat
@@ -147,6 +173,23 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
         />
       )
     }
+  }
+  // One plain sentence for each figure that is above zero and not obvious from its name.
+  const notes: Array<[string, string]> = []
+  if (figures.notChecked > 0) {
+    notes.push([
+      'not-checked',
+      t`These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked "not checked", and they are not counted as passed.`
+    ])
+  }
+  if (figures.alreadyInCrm > 0) {
+    notes.push(['already-in-crm', t`These people were already contacts. They were left alone: not checked, not changed and not added.`])
+  }
+  if (figures.suppressed > 0) {
+    notes.push([
+      'suppressed',
+      t`These people must not be mailed again: they unsubscribed, complained or bounced. They were refused before any check.`
+    ])
   }
   const columns = COLUMNS[Math.min(7, Math.max(4, stats.length))]
 
@@ -215,15 +258,12 @@ export function JobSummary({ job, figures, timezone, listsText }: JobSummaryProp
 
       <div className={`grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 ${columns}`}>{stats}</div>
 
-      {figures.notChecked > 0 ? (
-        <p
-          className="!m-0 flex items-start gap-1.5 text-xs leading-[18px] text-[#5f6775]"
-          data-testid="not-checked-note"
-        >
+      {notes.map(([id, text]) => (
+        <p key={id} className="!m-0 flex items-start gap-1.5 text-xs leading-[18px] text-[#5f6775]" data-testid={`${id}-note`}>
           <Info aria-hidden size={14} strokeWidth={2} className="mt-0.5 shrink-0 text-[#6b7280]" />
-          <span>{t`These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked "not checked", and they are not counted as passed.`}</span>
+          <span>{text}</span>
         </p>
-      ) : null}
+      ))}
 
       {lines.length > 0 ? (
         <div
