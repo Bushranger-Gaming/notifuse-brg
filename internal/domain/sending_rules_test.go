@@ -35,6 +35,7 @@ const defaultSendingRulesJSON = `{
 	"sending_day_reset_utc": "22:00",
 	"bounce_stop_scope": "all",
 	"bounce_stop_skip_platforms": [],
+	"night_pause": {"mode": "hours", "from": "01:00", "to": "08:00", "time_zone": "Australia/Brisbane"},
 	"cancel_on_release": {"rules": [
 		{"field": "custom_string_3", "block_if_equals": ["true"]},
 		{"field": "custom_string_5", "block_if_equals": ["true"]}

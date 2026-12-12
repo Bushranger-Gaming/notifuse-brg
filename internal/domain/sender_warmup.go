@@ -197,6 +197,9 @@ func WarmupRoundCap(limit float64) int {
 // cap; here the cap is its own bucket, the domain's day, so the pace may round up and the
 // day's cap is the one limit that can be reached: with the floor, a cap of 1,526 would stop
 // at 1,440.)
+//
+// A domain whose night pause closes part of the day spreads its cap over the windows that
+// stay open instead: WarmupWindowLimitIn is that pace, ceil(cap / windows).
 func WarmupWindowLimit(dailyCap int) int {
 	if dailyCap < 1 {
 		return 0
@@ -694,7 +697,12 @@ var senderHolderWords = map[string]string{
 // when it is off), or what the integrations it sends from allow in a day at most (their throttle,
 // which a warming domain is not held by, and their provider's rate per minute). A domain with no
 // record has no cap of its own. It is an estimate of a day's volume, the number the page shows.
-func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider) (code, words string) {
+//
+// openWindows is how many of the day's 15-minute windows the domain may send in: all
+// SenderWarmupWindowsPerDay without a night pause, 68 with one from 01:00 to 08:00. What an
+// integration allows in a day is what it allows in those.
+func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider, openWindows int) (code, words string) {
+	openMinutes := openWindows * int(SenderWarmupWindow/time.Minute)
 	if hasRecord && record.SenderDomainHeld() {
 		who := senderHolderWords[record.State]
 		if who == "" {
@@ -723,11 +731,11 @@ func SenderPace(record *SenderDomain, hasRecord bool, providers []EmailProvider)
 		provider := &providers[i]
 		perProvider, source := 0, ""
 		if provider.RateLimitPerMinute > 0 {
-			perProvider, source = provider.RateLimitPerMinute*24*60, SenderLimitProvider
+			perProvider, source = provider.RateLimitPerMinute*openMinutes, SenderLimitProvider
 		}
 		throttle := provider.Throttle
 		if !warming && throttle != nil && throttle.Enabled && throttle.Validate() == nil && throttle.WindowSeconds > 0 {
-			if day := throttle.MaxPerWindow * (24 * 60 * 60 / throttle.WindowSeconds); perProvider == 0 || day < perProvider {
+			if day := throttle.MaxPerWindow * (openMinutes * 60 / throttle.WindowSeconds); perProvider == 0 || day < perProvider {
 				perProvider, source = day, SenderLimitIntegration
 			}
 		}

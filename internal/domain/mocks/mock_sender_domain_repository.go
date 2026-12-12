@@ -81,6 +81,21 @@ func (mr *MockSenderDomainRepositoryMockRecorder) List(arg0, arg1 interface{}) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockSenderDomainRepository)(nil).List), arg0, arg1)
 }
 
+// ListForSending mocks base method.
+func (m *MockSenderDomainRepository) ListForSending(arg0 context.Context, arg1 string, arg2 time.Time) ([]domain.SenderDomain, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListForSending", arg0, arg1, arg2)
+	ret0, _ := ret[0].([]domain.SenderDomain)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListForSending indicates an expected call of ListForSending.
+func (mr *MockSenderDomainRepositoryMockRecorder) ListForSending(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListForSending", reflect.TypeOf((*MockSenderDomainRepository)(nil).ListForSending), arg0, arg1, arg2)
+}
+
 // Patch mocks base method.
 func (m *MockSenderDomainRepository) Patch(arg0 context.Context, arg1 string, arg2 *domain.UpdateSenderDomainRequest, arg3 domain.CancelOnReleaseRule, arg4 time.Time, arg5 string) (*domain.SenderDomain, *domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 	m.ctrl.T.Helper()

@@ -37,9 +37,9 @@ func warmingLaneWhoseRecordsRead(t *testing.T, cfg *EmailQueueWorkerConfig, reco
 		caps[record.Domain] = record.EffectiveDailyCap() // what DailyCaps answers, worked out in SQL
 	}
 	if listErr != nil {
-		repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, listErr).AnyTimes()
+		repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, listErr).AnyTimes()
 	} else {
-		repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
+		repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	}
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
@@ -200,7 +200,7 @@ func TestDestinationPolicy_WarmingDomainChain(t *testing.T) {
 	provider := &domain.EmailProvider{Kind: domain.EmailProviderKindSES, Throttle: throttle}
 	policy := destinationPolicyFor(provider, 6000, map[string]int{"warm.example.com": 1526, "plain.example.com": 480}, now)
 	require.NotNil(t, policy)
-	policy.warm("warm.example.com", 1526)
+	policy.warm("warm.example.com", 1526, domain.SenderWarmupWindowsPerDay)
 
 	keys := func(refs []bucketRef) []string {
 		out := make([]string, len(refs))
@@ -221,7 +221,7 @@ func TestDestinationPolicy_WarmingDomainChain(t *testing.T) {
 		provider := &domain.EmailProvider{Kind: domain.EmailProviderKindSES, Throttle: throttle,
 			DestinationSlowdowns: []domain.DestinationSlowdown{{Group: domain.DestinationGroupGmail, Factor: 0.5, Until: now.Add(time.Hour)}}}
 		policy := destinationPolicyFor(provider, 6000, map[string]int{"warm.example.com": 1526}, now)
-		policy.warm("warm.example.com", 1526)
+		policy.warm("warm.example.com", 1526, domain.SenderWarmupWindowsPerDay)
 		assert.Equal(t, []string{"gmail", "sender-domain-window:warm.example.com", "sender-domain:warm.example.com"},
 			keys(policy.chain(domain.DestinationGroupGmail, "warm.example.com")))
 	})

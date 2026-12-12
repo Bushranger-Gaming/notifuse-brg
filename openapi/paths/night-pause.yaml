@@ -1,0 +1,103 @@
+/api/nightPause.set:
+  post:
+    summary: Write the night pause of one level
+    description: |
+      Writes one level's own night pause — a flow (`kind: automation`), a broadcast (`kind: broadcast`) or a sender domain (`kind: sender`,
+      the normalised domain as id) — and answers the setting as it now stands and what is in force for the level. `mode: follow` deletes
+      the level's own setting, so it follows the level above; `hours` writes the window (`from` may be later than `to`: the pause then
+      runs over midnight; `from` equal to `to` is refused); `never` writes that the level is never paused. A level's own hours are read
+      in the workspace rule's time zone.
+
+      The permission is the one the level's own write needs: automations write for a flow, broadcasts write for a broadcast (which is also
+      what `senderDomains.update` needs, and so what a sender domain's pause needs). A flow, a broadcast or a sender domain the workspace
+      has not got is a 404. Every write is recorded in the audit log. The answer carries the setting as it now stands (`night_pause`,
+      `follow` when the write removed the row) and what is in force for the level (`night_pause_in_force`).
+
+      A flow's setting is written only here and by its creation (a Welcome flow starts as `never`): `automations.create` and
+      `automations.update` ignore a `night_pause` field in their bodies. A broadcast's, beside this route, is also born and changed by
+      `broadcasts.create` and `broadcasts.update`, which take `night_pause` in the same transaction as the broadcast.
+    operationId: setNightPause
+    tags: [Sending rules]
+    security:
+      - BearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/night-pause.yaml#/SetNightPauseRequest'
+    responses:
+      '200':
+        description: What is in force for the level now
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/night-pause.yaml#/SetNightPauseResponse'
+      '400':
+        description: Bad request - an unknown kind or mode, hours that are not times of day, or from equal to to
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller cannot write the level's own page
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+      '404':
+        description: Not found - no flow, broadcast or sender domain of that id in the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/nightPause.list:
+  get:
+    summary: List the night pause settings that are the workspace's own
+    description: |
+      Answers the workspace's own rule (the sending rule `night_pause`) with what it holds right now, and every level with a setting of
+      its own that still sends: a flow that is not deleted, a broadcast that is not finished — a processed one is listed while it still
+      has rows waiting in the queue — and a sender domain. Each with its type, id, name and its own setting.
+    operationId: listNightPauses
+    tags: [Sending rules]
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+    responses:
+      '200':
+        description: The workspace rule and every level with a setting of its own
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/night-pause.yaml#/NightPauseListResponse'
+      '400':
+        description: workspace_id is missing
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller is not a member of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
