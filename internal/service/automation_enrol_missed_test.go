@@ -480,7 +480,7 @@ func TestEnrolMissedProcessor(t *testing.T) {
 		assert.False(t, done)
 		assert.Empty(t, enrol.enrolled)
 		require.NotNil(t, task.NextRunAfter)
-		assert.True(t, task.NextRunAfter.After(now.Add(9 * time.Minute)))
+		assert.True(t, task.NextRunAfter.After(now.Add(9*time.Minute)))
 		assert.Equal(t, domain.EnrolMissedControlPause, task.State.EnrolMissed.Control)
 
 		store.control = domain.EnrolMissedControlStop
