@@ -671,6 +671,21 @@ describe('SenderDomainsSettings: what a release will do, said before it', () => 
     )
   })
 
+  it('cannot be confirmed before the numbers are there', async () => {
+    let answer: (value: never) => void = () => undefined
+    vi.mocked(senderDomainService.update).mockReturnValue(
+      new Promise<never>((resolve) => {
+        answer = resolve
+      })
+    )
+    const user = await openRelease(makeView({ state: 'held_manual', state_reason: 'x' }))
+    await user.type(await screen.findByTestId('hold-reason'), 'logins work')
+    const modal = screen.getByTestId('hold-reason').closest('.ant-modal') as HTMLElement
+    expect(within(modal).getByRole('button', { name: 'Release' })).toBeDisabled()
+    answer({ sender_domain: makeView(), release: counts } as never)
+    await waitFor(() => expect(within(modal).getByRole('button', { name: 'Release' })).toBeEnabled())
+  })
+
   it('counts nothing for a hold, nor for a listed domain, which stays held', async () => {
     await openRelease(makeView({ state: 'held_manual', state_reason: 'x', blocklist_status: 'listed' }))
     expect(await screen.findByText(/stays held until it is off the list/)).toBeInTheDocument()

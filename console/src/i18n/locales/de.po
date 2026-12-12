@@ -38,11 +38,6 @@ msgstr "- abgebrochen"
 msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# Domain} other {# Domains}}"
 
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:172
-msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
-msgstr "{0} sendet sofort wieder, einschließlich der wartenden E-Mails. Das tägliche Limit und die übrigen Regeln gelten weiterhin."
-
 #: src/components/settings/SenderDomainsSettings.tsx:536
 msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
 msgstr "{aboveGateCount} über der Bounce-Schwelle von {BOUNCE_GATE_PERCENT}%"
@@ -50,10 +45,6 @@ msgstr "{aboveGateCount} über der Bounce-Schwelle von {BOUNCE_GATE_PERCENT}%"
 #: src/components/settings/SenderDomainsSettings.tsx:529
 msgid "{heldCount} held"
 msgstr "{heldCount} gehalten"
-
-#: src/components/settings/SenderDomainsSettings.tsx:580
-msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
-msgstr "Eine gehaltene Domain sendet keine Kampagnen und Automatisierungen. Ein anderer Absender des Pools übernimmt; sind alle Absender gehalten, warten die E-Mails, bis einer freigegeben wird. Transaktions-E-Mails werden nicht gehalten."
 
 #: src/components/settings/SenderDomainStateControls.tsx:49
 msgid "active"
@@ -71,11 +62,6 @@ msgstr "Bounce %"
 #: src/components/settings/SenderDomainsSettings.tsx:577
 msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
 msgstr "Bounce % wird rot über {BOUNCE_GATE_PERCENT}%, sobald eine Domain {BOUNCE_GATE_MIN_SENDS} E-Mails versendet hat. \"Kein Limit gesetzt\" bedeutet, dass die Domain ohne eigenes tägliches Limit sendet."
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:173
-msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
-msgstr "Kampagnen und Automatisierungen senden von {0} aus nicht mehr, bis die Domain freigegeben wird. Bereits wartende E-Mails gehen nach der Freigabe raus. Transaktions-E-Mails werden weiterhin versendet."
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 msgid "by {by} · {day}"
@@ -258,6 +244,56 @@ msgstr "Jetzt {before} E-Mails am Tag. Nach dem Speichern: {after}."
 #: src/components/settings/SenderDomainsSettings.tsx:507
 msgid "Now no cap. After saving: {after} emails a day."
 msgstr "Jetzt kein Limit. Nach dem Speichern: {after} E-Mails am Tag."
+
+#. placeholder {0}: forecast.cancelled
+#: src/components/settings/ReleaseNumbers.tsx:61
+msgid "{0, plural, one {# email is cancelled: the player excluded themselves or the account is disabled. This is counted across the whole queue.} other {# emails are cancelled: the players excluded themselves or their accounts are disabled. This is counted across the whole queue.}}"
+msgstr "{0, plural, one {# E-Mail wird abgebrochen: Die Person hat sich selbst gesperrt oder das Konto ist deaktiviert. Dies wird über die gesamte Warteschlange gezählt.} other {# E-Mails werden abgebrochen: Die Personen haben sich selbst gesperrt oder ihre Konten sind deaktiviert. Dies wird über die gesamte Warteschlange gezählt.}}"
+
+#. placeholder {0}: forecast.goingOut
+#: src/components/settings/ReleaseNumbers.tsx:54
+msgid "{0, plural, one {# waiting email goes out, within the daily limits.} other {# waiting emails go out, within the daily limits.}}"
+msgstr "{0, plural, one {# wartende E-Mail geht raus, innerhalb der Tageslimits.} other {# wartende E-Mails gehen raus, innerhalb der Tageslimits.}}"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:184
+msgid "{0} starts sending again at once. Waiting emails go out, except those of players who excluded themselves or whose account is disabled: they are cancelled. Its daily cap and the other rules still apply."
+msgstr "{0} sendet sofort wieder. Wartende E-Mails gehen raus, außer die von Personen, die sich selbst gesperrt haben oder deren Konto deaktiviert ist: Diese werden abgebrochen. Das tägliche Limit und die übrigen Regeln gelten weiterhin."
+
+#: src/components/settings/SenderDomainsSettings.tsx:619
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. A release first cancels the waiting emails of players who excluded themselves or whose account is disabled. Transactional emails are not held."
+msgstr "Eine gehaltene Domain sendet keine Kampagnen und Automatisierungen. Ein anderer Absender des Pools übernimmt; sind alle Absender gehalten, warten die E-Mails, bis einer freigegeben wird. Eine Freigabe bricht zuerst die wartenden E-Mails von Personen ab, die sich selbst gesperrt haben oder deren Konto deaktiviert ist. Transaktions-E-Mails werden nicht gehalten."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:185
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release, except those of players who have excluded themselves by then or whose account is disabled. Transactional emails still go out."
+msgstr "Kampagnen und Automatisierungen senden von {0} aus nicht mehr, bis die Domain freigegeben wird. Bereits wartende E-Mails gehen nach der Freigabe raus, außer die von Personen, die sich bis dahin selbst gesperrt haben oder deren Konto deaktiviert ist. Transaktions-E-Mails werden weiterhin versendet."
+
+#: src/components/settings/ReleaseNumbers.tsx:40
+msgid "Counting the waiting emails..."
+msgstr "Wartende E-Mails werden gezählt..."
+
+#: src/components/settings/SenderDomainsSettings.tsx:514
+msgid "Now 0 emails a day. After saving: {after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled."
+msgstr "Jetzt 0 E-Mails am Tag. Nach dem Speichern: {after}. Wartende E-Mails gehen raus, außer die von Personen, die sich selbst gesperrt haben oder deren Konto deaktiviert ist: Diese werden abgebrochen."
+
+#: src/components/settings/ReleaseNumbers.tsx:47
+msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
+msgstr "Die wartenden E-Mails konnten nicht gezählt werden. E-Mails von Personen, die sich selbst gesperrt haben oder deren Konto deaktiviert ist, werden trotzdem zuerst abgebrochen."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:172
+msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
+msgstr "{0} sendet sofort wieder, einschließlich der wartenden E-Mails. Das tägliche Limit und die übrigen Regeln gelten weiterhin."
+
+#: src/components/settings/SenderDomainsSettings.tsx:580
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
+msgstr "Eine gehaltene Domain sendet keine Kampagnen und Automatisierungen. Ein anderer Absender des Pools übernimmt; sind alle Absender gehalten, warten die E-Mails, bis einer freigegeben wird. Transaktions-E-Mails werden nicht gehalten."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:173
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
+msgstr "Kampagnen und Automatisierungen senden von {0} aus nicht mehr, bis die Domain freigegeben wird. Bereits wartende E-Mails gehen nach der Freigabe raus. Transaktions-E-Mails werden weiterhin versendet."
 
 #. placeholder {0}: domains.length - 1
 #: src/components/settings/EmailSendingTable.tsx:909
@@ -645,27 +681,58 @@ msgstr "Bei Freigabe: {back}/Tag"
 msgid "When switched on: {back}/day"
 msgstr "Bei Einschalten: {back}/Tag"
 
-#. placeholder {0}: forecast.cancelled
-#: src/components/settings/ReleaseNumbers.tsx:61
-msgid "{0, plural, one {# email is cancelled: the player excluded themselves or the account is disabled. This is counted across the whole queue.} other {# emails are cancelled: the players excluded themselves or their accounts are disabled. This is counted across the whole queue.}}"
-msgstr "{0, plural, one {# E-Mail wird abgebrochen: Die Person hat sich selbst gesperrt oder das Konto ist deaktiviert. Dies wird über die gesamte Warteschlange gezählt.} other {# E-Mails werden abgebrochen: Die Personen haben sich selbst gesperrt oder ihre Konten sind deaktiviert. Dies wird über die gesamte Warteschlange gezählt.}}"
+#: src/components/settings/EmailSendingTable.tsx:418
+msgid "held senders could not be read"
+msgstr "gehaltene Absender konnten nicht gelesen werden"
 
-#. placeholder {0}: forecast.goingOut
-#: src/components/settings/ReleaseNumbers.tsx:54
-msgid "{0, plural, one {# waiting email goes out, within the daily limits.} other {# waiting emails go out, within the daily limits.}}"
-msgstr "{0, plural, one {# wartende E-Mail geht raus, innerhalb der Tageslimits.} other {# wartende E-Mails gehen raus, innerhalb der Tageslimits.}}"
+#: src/components/settings/EmailSendingTable.tsx:774
+msgid "Not every bounce and complaint is reported"
+msgstr "Nicht alle Bounces und Beschwerden werden gemeldet"
 
-#: src/components/settings/ReleaseNumbers.tsx:40
-msgid "Counting the waiting emails..."
-msgstr "Wartende E-Mails werden gezählt..."
+#: src/components/settings/EmailValidationTable.tsx:151
+#: src/components/settings/EmailValidationTable.tsx:423
+msgid "Not set up"
+msgstr "Nicht eingerichtet"
 
-#: src/components/settings/SenderDomainsSettings.tsx:470
-msgid "Now 0 emails a day. After saving: {after}. Waiting emails start going out, except those of players who excluded themselves or whose account is disabled: they are cancelled."
-msgstr "Jetzt 0 E-Mails am Tag. Nach dem Speichern: {after}. Wartende E-Mails gehen raus, außer die von Personen, die sich selbst gesperrt haben oder deren Konto deaktiviert ist: Diese werden abgebrochen."
+#: src/components/settings/Integrations.tsx:318
+msgid "Only an owner sees this"
+msgstr "Nur für Eigentümer sichtbar"
 
-#: src/components/settings/ReleaseNumbers.tsx:47
-msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
-msgstr "Die wartenden E-Mails konnten nicht gezählt werden. E-Mails von Personen, die sich selbst gesperrt haben oder deren Konto deaktiviert ist, werden trotzdem zuerst abgebrochen."
+#: src/components/settings/EmailSendingTable.tsx:861
+msgid "shared with {others}"
+msgstr "geteilt mit {others}"
+
+#: src/components/settings/EmailSendingTable.tsx:155
+msgid "The provider does not report every bounce and complaint yet. Open the integration to see which."
+msgstr "Der Anbieter meldet noch nicht alle Bounces und Beschwerden. Öffnen Sie die Integration, um zu sehen, welche fehlen."
+
+#: src/components/settings/EmailIntegrationDrawerSections.tsx:73
+msgid "This integration is switched off"
+msgstr "Diese Integration ist ausgeschaltet"
+
+#: src/components/settings/EmailValidationTable.tsx:96
+msgid "This integration was deleted. Reload the page."
+msgstr "Diese Integration wurde gelöscht. Laden Sie die Seite neu."
+
+#: src/components/settings/EmailSendingTable.tsx:650
+msgid "This is the integration your marketing emails use. Broadcasts and automations without a sender of their own will wait."
+msgstr "Ihre Marketing-E-Mails nutzen diese Integration. Kampagnen und Automatisierungen ohne eigenen Absender warten dann."
+
+#: src/components/settings/EmailSendingTable.tsx:645
+msgid "This is the integration your transactional emails use. Password resets and sign-up confirmations will fail until it is on again or another one is chosen."
+msgstr "Ihre Transaktions-E-Mails nutzen diese Integration. Passwort-Zurücksetzungen und Anmeldebestätigungen schlagen fehl, bis sie wieder eingeschaltet oder eine andere gewählt ist."
+
+#: src/components/settings/EmailSendingTable.tsx:178
+msgid "Use for marketing (switch it on first)"
+msgstr "Für Marketing verwenden (zuerst einschalten)"
+
+#: src/components/settings/EmailSendingTable.tsx:193
+msgid "Use for transactional (switch it on first)"
+msgstr "Für Transaktions-E-Mails verwenden (zuerst einschalten)"
+
+#: src/components/settings/EmailSendingTable.tsx:773
+msgid "Webhooks incomplete"
+msgstr "Webhooks unvollständig"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
