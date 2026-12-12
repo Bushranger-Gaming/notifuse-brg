@@ -541,9 +541,13 @@ const workspaceImportStatusRoute = createRoute({
   ),
 });
 
+// `?list=<id>` chooses a list on the page: set by the Import button of a list, read once there.
 const workspaceImportNewRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/contacts/import/new",
+  validateSearch: (search: Record<string, unknown>): { list?: string } => ({
+    list: typeof search.list === "string" && search.list !== "" ? search.list : undefined,
+  }),
   component: lazyRouteComponent(
     () => import("./components/import_validation/NewImportPage"),
     "NewImportPage",
