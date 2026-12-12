@@ -22,6 +22,9 @@ type senderDomainFixture struct {
 	repo    *mocks.MockSenderDomainRepository
 	service *SenderDomainService
 	now     time.Time
+	// rules is the cancel_on_release rule the last release Patch ran under, set by holdPatch
+	// so a test can say the workspace's own rule reached the cancelling.
+	rules domain.CancelOnReleaseRule
 	// workspace is what the workspace repository holds, with the integrations the test gives it.
 	workspace *domain.Workspace
 	// records is what the sender domain repository holds, by domain.
@@ -40,8 +43,10 @@ func newSenderDomainFixture(t *testing.T) *senderDomainFixture {
 
 	log := pkgmocks.NewMockLogger(ctrl)
 	log.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(log).AnyTimes()
+	log.EXPECT().WithFields(gomock.Any()).Return(log).AnyTimes()
 	log.EXPECT().Error(gomock.Any()).AnyTimes()
 	log.EXPECT().Warn(gomock.Any()).AnyTimes()
+	log.EXPECT().Info(gomock.Any()).AnyTimes()
 
 	f := &senderDomainFixture{
 		auth:   mocks.NewMockAuthService(ctrl),
@@ -69,9 +74,15 @@ func (f *senderDomainFixture) authenticate(ctx context.Context, membership *doma
 		})
 }
 
-// holdWorkspace has the workspace repository answer with f.workspace.
+// holdWorkspace has the workspace repository answer with f.workspace, or a bare workspace
+// (no saved sending rules) when the test set none: the release's cancelling then runs on the
+// default cancel_on_release rule.
 func (f *senderDomainFixture) holdWorkspace() {
-	f.wsRepo.EXPECT().GetByID(gomock.Any(), senderDomainWorkspaceID).Return(f.workspace, nil)
+	workspace := f.workspace
+	if workspace == nil {
+		workspace = &domain.Workspace{ID: senderDomainWorkspaceID}
+	}
+	f.wsRepo.EXPECT().GetByID(gomock.Any(), senderDomainWorkspaceID).Return(workspace, nil)
 }
 
 // holdRecords has the repository answer reads from f.records, and keep what Update writes.
@@ -96,18 +107,27 @@ func (f *senderDomainFixture) holdRecords() {
 
 // holdPatch has the repository's Patch answer from f.records the way the transaction does: the
 // request is applied to the record that is there, a refused one writes nothing, and what was
-// there before and what is there now come back.
+// there before and what is there now come back. The rules are kept, so a test can say what
+// the cancelling was handed; a write the fixture's records read as a release answers the
+// rule's numbers rather than zeroes.
 func (f *senderDomainFixture) holdPatch() {
-	f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ string, req *domain.UpdateSenderDomainRequest, now time.Time, by string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+	f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, req *domain.UpdateSenderDomainRequest, rules domain.CancelOnReleaseRule, now time.Time, by string) (*domain.SenderDomain, *domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 			name := domain.NormalizeSenderDomain(req.Domain)
 			before := f.records[name]
 			record := req.AppliedTo(before, now, by)
 			if err := req.CheckWarmupTarget(&record); err != nil {
-				return nil, nil, err
+				return nil, nil, domain.SenderDomainReleaseCounts{}, err
 			}
-			f.records[name] = &record
-			return before, &record, nil
+			release := domain.SenderDomainReleaseCounts{}
+			if domain.ReleasesHeldMail(before, &record) {
+				release = domain.SenderDomainReleaseCounts{ReleasedWaiting: 3, CancelledSelfExcluded: 2, CancelledDisabled: 1}
+				f.rules = rules
+			}
+			if !req.Preview {
+				f.records[name] = &record
+			}
+			return before, &record, release, nil
 		}).AnyTimes()
 }
 
@@ -293,9 +313,10 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.records = map[string]*domain.SenderDomain{}
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
 		f.holdRecords()
 
-		record, err := f.service.Update(context.Background(), request(nil))
+		record, _, err := f.service.Update(context.Background(), request(nil))
 		require.NoError(t, err)
 		assert.Equal(t, 1200, record.DailyCap)
 		assert.Equal(t, "caller", record.UpdatedBy)
@@ -306,9 +327,10 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.records = map[string]*domain.SenderDomain{}
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
 		f.holdRecords()
 
-		record, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
+		record, _, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
 			r.DailyCap = nil
 		}))
 		require.NoError(t, err)
@@ -322,9 +344,10 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 			"mail.example.com": {Domain: "mail.example.com", DailyCap: 976, WarmupStatus: &warm},
 		}
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
 		f.holdRecords()
 
-		record, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
+		record, _, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
 			r.Domain = "  Mail.Example.com "
 			r.DailyCap = senderDomainIntPtr(1000)
 		}))
@@ -340,10 +363,11 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 	t.Run("the console may not write the blocklist fields", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.records = map[string]*domain.SenderDomain{}
+		// Refused before anything is read: not the workspace, not the record.
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
-		f.holdRecords()
+		f.holdPatch()
 
-		_, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
+		_, _, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
 			r.BlocklistStatus = senderDomainStrPtr(domain.SenderDomainBlocklistListed)
 		}))
 		require.Error(t, err)
@@ -355,9 +379,10 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.records = map[string]*domain.SenderDomain{}
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeAPIKey)
+		f.holdWorkspace()
 		f.holdRecords()
 
-		record, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
+		record, _, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
 			r.DailyCap = nil
 			r.BlocklistStatus = senderDomainStrPtr(domain.SenderDomainBlocklistListed)
 		}))
@@ -370,9 +395,10 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.records = map[string]*domain.SenderDomain{}
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
 		f.holdRecords()
 
-		_, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
+		_, _, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
 			r.WarmupStatus = senderDomainStrPtr(domain.SenderWarmupStatusWarming)
 			r.WarmupTargetCap = senderDomainIntPtr(9095)
 			r.DailyCap = senderDomainIntPtr(9096)
@@ -386,9 +412,10 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.records = map[string]*domain.SenderDomain{}
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
 		f.holdRecords()
 
-		_, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
+		_, _, err := f.service.Update(context.Background(), request(func(r *domain.UpdateSenderDomainRequest) {
 			r.WarmupStatus = senderDomainStrPtr(domain.SenderWarmupStatusWarm)
 			r.WarmupTargetCap = senderDomainIntPtr(9095)
 			r.DailyCap = senderDomainIntPtr(20000)
@@ -396,25 +423,28 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("writes through one patch, reads nothing first, and audits the pair the patch committed", func(t *testing.T) {
+	t.Run("writes through one patch, reads only the rules first, and audits the pair the patch committed", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
-		// Only Patch is expected: a read of the record before it, which another writer could
-		// have outdated by the time of the write, would fail the test as an unexpected call.
+		// The workspace is read once for the cancel_on_release rule the cancelling inside the
+		// patch needs, and then only Patch is expected: a read of the record before it, which
+		// another writer could have outdated by the time of the write, would fail the test as
+		// an unexpected call.
+		f.holdWorkspace()
 		held := &domain.SenderDomain{Domain: "mail.example.com", DailyCap: 2000, UpdatedBy: "controller"}
 		committed := &domain.SenderDomain{Domain: "mail.example.com", DailyCap: 1200, UpdatedBy: "caller"}
-		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), f.now, "caller").
-			DoAndReturn(func(_ context.Context, _ string, req *domain.UpdateSenderDomainRequest, _ time.Time, _ string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), f.now, "caller").
+			DoAndReturn(func(_ context.Context, _ string, req *domain.UpdateSenderDomainRequest, _ domain.CancelOnReleaseRule, _ time.Time, _ string) (*domain.SenderDomain, *domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 				assert.Equal(t, "mail.example.com", req.Domain, "the name the record is stored under")
 				require.NotNil(t, req.DailyCap)
 				assert.Equal(t, 1200, *req.DailyCap)
 				assert.Nil(t, req.WarmupDay, "a field the request did not name is not sent to be written")
-				return held, committed, nil
+				return held, committed, domain.SenderDomainReleaseCounts{}, nil
 			})
 
 		audit := domain.NewAuditRecord("", "", "")
 		ctx := domain.WithAuditRecord(context.Background(), audit)
-		record, err := f.service.Update(ctx, request(func(r *domain.UpdateSenderDomainRequest) { r.Domain = " Mail.Example.com " }))
+		record, _, err := f.service.Update(ctx, request(func(r *domain.UpdateSenderDomainRequest) { r.Domain = " Mail.Example.com " }))
 
 		require.NoError(t, err)
 		assert.Equal(t, committed, record)
@@ -424,17 +454,19 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		require.Contains(t, event.Changes, "daily_cap")
 		assert.EqualValues(t, 2000, event.Changes["daily_cap"].Old, "the cap the transaction found, not one read before")
 		assert.EqualValues(t, 1200, event.Changes["daily_cap"].New)
+		assert.NotContains(t, event.Metadata, "release", "a plain cap write is not a release, and no release numbers are recorded for it")
 	})
 
 	t.Run("a domain with no record is audited as a record that did not exist", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
 		created := &domain.SenderDomain{Domain: "mail.example.com", DailyCap: 1200, UpdatedBy: "caller"}
-		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
-			Return(nil, created, nil)
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, created, domain.SenderDomainReleaseCounts{}, nil)
 
 		audit := domain.NewAuditRecord("", "", "")
-		_, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), request(nil))
+		_, _, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), request(nil))
 
 		require.NoError(t, err)
 		event, _ := audit.Finalize(200)
@@ -446,11 +478,12 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 	t.Run("a refusal of the record is the caller's error, and no audit row records a change", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
-		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
-			Return(nil, nil, domain.NewValidationError("daily_cap must be at most the warm-up target 9095 while the domain is warming up"))
+		f.holdWorkspace()
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, nil, domain.SenderDomainReleaseCounts{}, domain.NewValidationError("daily_cap must be at most the warm-up target 9095 while the domain is warming up"))
 
 		audit := domain.NewAuditRecord("", "", "")
-		_, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), request(nil))
+		_, _, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), request(nil))
 
 		var validation domain.ValidationError
 		require.ErrorAs(t, err, &validation)
@@ -461,10 +494,11 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 	t.Run("a failed write is an error", func(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
-		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any()).
-			Return(nil, nil, errors.New("boom"))
+		f.holdWorkspace()
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, nil, domain.SenderDomainReleaseCounts{}, errors.New("boom"))
 
-		_, err := f.service.Update(context.Background(), request(nil))
+		_, _, err := f.service.Update(context.Background(), request(nil))
 
 		assert.ErrorContains(t, err, "boom")
 	})
@@ -473,8 +507,111 @@ func TestSenderDomainServiceUpdate(t *testing.T) {
 		f := newSenderDomainFixture(t)
 		f.authenticate(context.Background(), member("member"), domain.UserTypeUser)
 
-		_, err := f.service.Update(context.Background(), request(nil))
+		_, _, err := f.service.Update(context.Background(), request(nil))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "broadcasts")
+	})
+}
+
+// A release of held mail: the workspace's own cancel_on_release rule reaches the
+// cancelling inside the write, the answer carries the numbers, and so does the audit row —
+// numbers only, never an address.
+func TestSenderDomainServiceUpdateRelease(t *testing.T) {
+	// A fresh held record per subtest: the fixture's write lands in the map it is given.
+	held := func() map[string]*domain.SenderDomain {
+		return map[string]*domain.SenderDomain{
+			"mail.example.com": {
+				Domain:   "mail.example.com",
+				DailyCap: 480,
+				State:    domain.SenderDomainStateHeldManual,
+			},
+		}
+	}
+	releaseRequest := func(preview bool) domain.UpdateSenderDomainRequest {
+		state, reason := domain.SenderDomainStateActive, "the provider fixed it"
+		return domain.UpdateSenderDomainRequest{
+			WorkspaceID: senderDomainWorkspaceID,
+			Domain:      "mail.example.com",
+			State:       &state,
+			StateReason: &reason,
+			Preview:     preview,
+		}
+	}
+
+	t.Run("answers the numbers, runs under the workspace's rule, and audits them", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.records = held()
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.holdRecords()
+
+		audit := domain.NewAuditRecord("", "", "")
+		record, release, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), releaseRequest(false))
+
+		require.NoError(t, err)
+		assert.Equal(t, domain.SenderDomainStateActive, record.State)
+		assert.Equal(t, domain.SenderDomainReleaseCounts{ReleasedWaiting: 3, CancelledSelfExcluded: 2, CancelledDisabled: 1}, release)
+		assert.Equal(t, domain.DefaultCancelOnReleaseRule(), f.rules,
+			"a workspace that never saved its rules releases under the default cancelling")
+
+		event, _ := audit.Finalize(200)
+		require.Contains(t, event.Metadata, "release")
+		assert.Equal(t, &domain.SenderDomainReleaseCounts{ReleasedWaiting: 3, CancelledSelfExcluded: 2, CancelledDisabled: 1},
+			event.Metadata["release"], "the audit row carries the numbers of the cancelling")
+		assert.Contains(t, event.Metadata, "state_change_reason", "the release's reason is audited beside them")
+	})
+
+	t.Run("a workspace's own rule is what the cancelling runs under", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.workspace = &domain.Workspace{ID: senderDomainWorkspaceID}
+		own := domain.DefaultSendingRules()
+		own.CancelOnRelease = domain.CancelOnReleaseRule{Checks: []domain.CancelOnReleaseCheck{
+			{Field: "custom_string_7", BlockIfEquals: []string{"yes"}},
+			{Field: "custom_string_9", BlockIfEquals: []string{"yes"}},
+		}}
+		require.NoError(t, own.Validate())
+		f.workspace.Settings.SendingRules = &own
+		f.records = held()
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.holdRecords()
+
+		_, _, err := f.service.Update(context.Background(), releaseRequest(false))
+
+		require.NoError(t, err)
+		assert.Equal(t, own.CancelOnRelease, f.rules)
+	})
+
+	t.Run("a preview answers the same numbers and writes nothing, not even an audit row", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.records = held()
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		f.holdRecords()
+
+		audit := domain.NewAuditRecord("", "", "")
+		record, release, err := f.service.Update(domain.WithAuditRecord(context.Background(), audit), releaseRequest(true))
+
+		require.NoError(t, err)
+		assert.Equal(t, domain.SenderDomainStateActive, record.State, "the preview answers the record the request would make")
+		assert.Equal(t, domain.SenderDomainReleaseCounts{ReleasedWaiting: 3, CancelledSelfExcluded: 2, CancelledDisabled: 1}, release)
+		assert.Equal(t, domain.SenderDomainStateHeldManual, f.records["mail.example.com"].State,
+			"the hold stands: the preview committed nothing")
+		event, skipped := audit.Finalize(200)
+		assert.True(t, skipped || len(event.Changes) == 0, "a preview records no change")
+		assert.NotContains(t, event.Metadata, "release")
+	})
+
+	t.Run("a cancelling that fails fails the release, and the hold stands", func(t *testing.T) {
+		f := newSenderDomainFixture(t)
+		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
+		f.holdWorkspace()
+		before := &domain.SenderDomain{Domain: "mail.example.com", DailyCap: 480, State: domain.SenderDomainStateHeldManual}
+		f.repo.EXPECT().Patch(gomock.Any(), senderDomainWorkspaceID, gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(before, nil, domain.SenderDomainReleaseCounts{}, errors.New("failed to cancel the queued emails of blocked contacts: lock timeout"))
+
+		_, _, err := f.service.Update(context.Background(), releaseRequest(false))
+
+		assert.ErrorContains(t, err, "cancel")
 	})
 }
