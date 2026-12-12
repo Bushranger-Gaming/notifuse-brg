@@ -215,17 +215,25 @@ describe('the live feed', () => {
   })
 
   it('tells a skipped row left alone from a skipped row that was already delivered, by its reason', () => {
-    const skipped = { state: 'skipped', outcome: 'skipped' as const, result: undefined }
+    const skipped = { state: 'skipped', outcome: 'already in CRM' as const, result: undefined }
     // The two reasons the server gives people it leaves alone read as left alone, never as delivered.
     expect(feedTone({ ...skipped, reason_code: 'already_contact' })).toBe('leftAlone')
-    expect(feedTone({ ...skipped, reason_code: 'suppressed' })).toBe('leftAlone')
-    // A skipped row with no such reason is an already delivered one, as before.
+    expect(feedTone({ ...skipped, outcome: 'suppressed', reason_code: 'suppressed' })).toBe('leftAlone')
+    // A skipped row with no such reason (the server sends none) is read as an already delivered one, as before.
     expect(feedTone({ ...skipped, reason_code: undefined })).toBe('delivered')
     expect(feedTone({ ...skipped, reason_code: '' })).toBe('delivered')
     expect(feedTone({ ...skipped, outcome: 'pending', reason_code: 'something_else' })).toBe('delivered')
-    // The old shape of a delivered row stays delivered, and a rejected row with those reasons stays rejected.
+    // An address an earlier email was delivered to passes with the result delivered, and a rejected row with those reasons stays rejected.
     expect(feedTone(feedRow({ result: 'delivered' }))).toBe('delivered')
     expect(feedTone(feedRow({ state: 'rejected', outcome: 'rejected', result: undefined, reason_code: 'suppressed' }))).toBe('rejected')
+  })
+
+  it('reads "added, not checked" of an upload and "not checked" of a check as the same: nobody was asked', () => {
+    const row = { state: 'passed', result: undefined, reason_code: undefined }
+    expect(feedTone({ ...row, outcome: 'added, not checked' })).toBe('notChecked')
+    expect(feedTone({ ...row, outcome: 'not checked' })).toBe('notChecked')
+    expect(feedTone({ ...row, outcome: 'passed', result: 'not_checked' })).toBe('notChecked')
+    expect(feedTone({ ...row, outcome: 'passed' })).toBe('safe')
   })
 
   it('filters in the page: all, rejected, retrying', () => {
@@ -308,21 +316,33 @@ describe('the Microsoft stop', () => {
 })
 
 describe('what stopped the Microsoft checks', () => {
-  it('reads the count and the limit of the group that stopped them, outlook.com', () => {
+  it('reads window B, outlook.com alone, as the group outlook with its own count and limit', () => {
     expect(readLane(stoppedByOutlook())).toEqual({ group: 'outlook', silent: 16, of: 30, max: 15 })
   })
 
-  it('reads the count and the limit of the group that stopped them, the other Microsoft domains', () => {
+  it('reads window A, every other Microsoft domain, as the group other with its own count and limit', () => {
     expect(readLane(stoppedByOthers())).toEqual({ group: 'other', silent: 6, of: 30, max: 5 })
   })
 
-  it('reads the flat count of a server that counts the lane as one, with no group', () => {
+  it('reads the window the server names, not one it guesses from the numbers', () => {
+    const same = { silent: 9, of: 30, max: 5 }
+    expect(readLane(stoppedByOutlook({ window_a: same, window_b: { ...same, max: 15 } }))).toMatchObject({ group: 'outlook', max: 15 })
+    expect(readLane(stoppedByOthers({ window_a: same, window_b: { ...same, max: 15 } }))).toMatchObject({ group: 'other', max: 5 })
+  })
+
+  it('reads the flat count of the one stopped lane, with no group, when the server names none', () => {
     expect(readLane(stoppedLane())).toEqual({ group: undefined, silent: 4, of: 22, max: undefined })
     expect(readLane({ stopped: true })).toEqual({ group: undefined, silent: undefined, of: undefined, max: undefined })
   })
 
-  it('does not read a group it names but gives no count for', () => {
-    expect(readLane({ stopped: true, stopped_by: 'outlook', silent: 4, of: 22 })).toEqual({
+  it('reads a name it does not know as no group, with the flat count', () => {
+    expect(readLane(stoppedByOutlook({ stopped_by: 'window_c' }))).toEqual({ group: undefined, silent: 16, of: 30, max: undefined })
+    // The old guess is not a name: nothing in "outlook" is read.
+    expect(readLane(stoppedByOutlook({ stopped_by: 'outlook' }))).toEqual({ group: undefined, silent: 16, of: 30, max: undefined })
+  })
+
+  it('reads the flat count when the window it names is not in the answer', () => {
+    expect(readLane({ stopped: true, stopped_by: 'window_b', silent: 4, of: 22 })).toEqual({
       group: undefined,
       silent: 4,
       of: 22,

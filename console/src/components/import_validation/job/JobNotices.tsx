@@ -119,8 +119,12 @@ function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoticesProp
     case 'validator_unreachable': {
       const lastTest = validator?.last_test
       const when = lastTest?.at ? formatClock(lastTest.at, timezone) : ''
-      const raw = validator?.last_error || validator?.last_test?.error || ''
-      const plain = plainProblem(raw)
+      // The worker stopped on purpose (an answer came by a method that was not chosen): only a passing test clears it.
+      const blocked = validator?.blocked ?? ''
+      const raw = blocked || validator?.last_error || validator?.last_test?.error || ''
+      const plain = blocked
+        ? t`The validator answered by a method other than the one chosen in its settings`
+        : plainProblem(raw)
       return (
         <Notice
           tone="error"
@@ -135,7 +139,10 @@ function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoticesProp
             </>
           }
         >
-          {plain}. {t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
+          {plain}.{' '}
+          {blocked
+            ? t`Nothing is asked until a test of the connection passes. The people already added stay in the list.`
+            : t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
           {when ? ` ${t`Last test at ${when}.`}` : ''}
           {raw ? (
             <details className="mt-1 text-xs leading-[18px] text-[#5f6775]" data-testid="validator-details">

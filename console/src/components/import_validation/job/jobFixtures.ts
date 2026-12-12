@@ -32,26 +32,38 @@ export function stoppedLane(overrides: Partial<EmailValidationLaneStop> = {}): E
   }
 }
 
-/** The Microsoft checks stopped by outlook.com alone: 16 of its last 30 got no answer, the limit is 15. The other domains are fine. */
+/**
+ * The Microsoft checks stopped by window B, outlook.com alone: 16 of its last 30 got no answer and the limit is 15.
+ * Window A (the other Microsoft domains) is fine. The flat count is the one of the window that stopped it.
+ */
 export function stoppedByOutlook(overrides: Partial<EmailValidationLaneStop> = {}): EmailValidationLaneStop {
   return {
     stopped: true,
     since: '2026-12-11T18:30:00Z',
-    stopped_by: 'outlook',
-    outlook: { silent: 16, of: 30, max: 15 },
-    others: { silent: 1, of: 30, max: 5 },
+    silent: 16,
+    of: 30,
+    text: '16 of the last 30 checks got no answer',
+    stopped_by: 'window_b',
+    window_a: { silent: 1, of: 30, max: 5 },
+    window_b: { silent: 16, of: 30, max: 15 },
     ...overrides
   }
 }
 
-/** The Microsoft checks stopped by the other Microsoft domains: 6 of their last 30 got no answer, the limit is 5. outlook.com is fine. */
+/**
+ * The Microsoft checks stopped by window A, every Microsoft domain except outlook.com: 6 of its last 30 got no answer
+ * and the limit is 5. outlook.com is fine.
+ */
 export function stoppedByOthers(overrides: Partial<EmailValidationLaneStop> = {}): EmailValidationLaneStop {
   return {
     stopped: true,
     since: '2026-12-11T18:30:00Z',
-    stopped_by: 'others',
-    outlook: { silent: 2, of: 30, max: 15 },
-    others: { silent: 6, of: 30, max: 5 },
+    silent: 6,
+    of: 30,
+    text: '6 of the last 30 checks got no answer',
+    stopped_by: 'window_a',
+    window_a: { silent: 6, of: 30, max: 5 },
+    window_b: { silent: 2, of: 30, max: 15 },
     ...overrides
   }
 }

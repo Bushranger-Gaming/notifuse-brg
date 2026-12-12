@@ -203,7 +203,13 @@ export function feedTone(row: Pick<EmailValidationRow, 'state' | 'outcome' | 're
   if (row.state === 'retry') return 'retry'
   if (row.state === 'skipped') return LEFT_ALONE_REASONS.has(row.reason_code ?? '') ? 'leftAlone' : 'delivered'
   const outcome: string = row.outcome
-  if (outcome === 'not_checked' || row.result === 'not_checked' || row.reason_code === 'not_checked') {
+  // "added, not checked" in an upload, "not checked" in a check; the result and the reason say the same.
+  if (
+    outcome === 'not checked' ||
+    outcome === 'added, not checked' ||
+    row.result === 'not_checked' ||
+    row.reason_code === 'not_checked'
+  ) {
     return 'notChecked'
   }
   if (outcome === 'rejected') return 'rejected'

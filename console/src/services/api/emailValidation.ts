@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { EmailValidationBrake, EmailValidationLaneStop } from './emailValidationJob'
 
 /** The probe's verdict for an address. */
 export type EmailValidationStatus = 'safe' | 'risky' | 'invalid' | 'unknown'
@@ -133,6 +134,12 @@ export interface EmailValidationJobEta {
   cap_resets_at?: string | null
   /** This job's addresses still to ask, per provider group (gmail, apple, microsoft, yahoo, other). */
   pending_by_group?: Record<string, number>
+  /** Checks a minute per provider group; 0 means the group is not asked. */
+  pace_per_group?: Record<string, number>
+  /** Addresses that need no mailbox check (their provider's method is off), left out of every figure. */
+  no_check?: number
+  /** Each provider group's own part. */
+  groups?: Record<string, { pending: number; pace_per_minute: number; finish_at?: string }>
 }
 
 export interface EmailValidationJob {
@@ -143,6 +150,8 @@ export interface EmailValidationJob {
   list_ids: string[]
   state: EmailValidationJobState
   waiting_reason?: EmailValidationWaitingReason
+  /** What the upload does with an address that is already a contact (uploads). */
+  existing_contacts?: ExistingContactsMode
   /** Who started it: the signed-in user's email, or their id when they have none. */
   created_by?: string
   created_at: string
@@ -187,13 +196,19 @@ export interface EmailValidationStatusBlock {
   probes_today: number
   daily_capacity: number
   pace_per_minute: number
-  /** 0 means no daily cap: only the pace limits. */
-  daily_cap: number
+  /** The integration's cap of probes a day; null when it has none (only the pace limits). */
+  daily_cap: number | null
   cap_resets_at?: string
   last_error?: string
   last_error_at?: string
+  /** Why the worker stopped asking on purpose (an answer came by a method that was not chosen); a successful Test connection clears it. */
+  blocked?: string
   last_success_at?: string
   last_test?: EmailValidationLastTest
+  /** The Microsoft checks' brake; absent while they never stopped. */
+  microsoft_lane?: EmailValidationLaneStop
+  /** The provider groups whose answers are not trusted for now; empty when none. */
+  brakes?: EmailValidationBrake[] | null
   /** The workspace's timezone, the one the daily count resets in. */
   timezone: string
 }

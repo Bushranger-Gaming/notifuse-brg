@@ -170,8 +170,26 @@ describe('the Microsoft checks stopped, while the other providers go on', () => 
     expect(notice).not.toHaveTextContent('2 of the last 30')
   })
 
-  it('falls back to the plain count when the server names a group without its limit', async () => {
-    renderPage(stopped({}, { microsoft_lane: stoppedByOutlook({ outlook: { silent: 16, of: 30 } }) }))
+  it('names outlook.com for a stop by window B, and the other Microsoft domains for a stop by window A, whichever the numbers', async () => {
+    // The two windows with the same numbers: only the name of the window that stopped it tells them apart.
+    const window = { silent: 7, of: 30, max: 5 }
+    const { unmount } = renderPage(
+      stopped({}, { microsoft_lane: stoppedByOutlook({ silent: 7, window_a: window, window_b: window }) })
+    )
+    expect(await screen.findByTestId('notice-microsoft-stopped')).toHaveTextContent(
+      '7 of the last 30 checks at outlook.com got no answer (the limit is 5).'
+    )
+    unmount()
+
+    calls.getJob.mockReset()
+    renderPage(stopped({}, { microsoft_lane: stoppedByOthers({ silent: 7, window_a: window, window_b: window }) }))
+    expect(await screen.findByTestId('notice-microsoft-stopped')).toHaveTextContent(
+      '7 of the last 30 checks at the other Microsoft domains got no answer (the limit is 5).'
+    )
+  })
+
+  it('falls back to the plain count when the server names a window without its limit', async () => {
+    renderPage(stopped({}, { microsoft_lane: stoppedByOutlook({ window_b: { silent: 16, of: 30 } as never }) }))
 
     expect(await screen.findByTestId('notice-microsoft-stopped')).toHaveTextContent(
       '16 of the last 30 Microsoft checks got no answer. The Microsoft checks stopped themselves'
@@ -551,6 +569,25 @@ describe('the other reasons a running import waits', () => {
     expect(notice).not.toHaveTextContent('The next one is asked')
   })
 
+  it('says the worker stopped on purpose, with the server\'s words behind Details, and offers the test', async () => {
+    renderPage(
+      poll(
+        { waiting_reason: 'validator_unreachable', eta: { rows_ahead: 0, seconds_per_probe: 15 } },
+        {
+          reachable: true,
+          blocked: 'the probe answered by a verification method that was not chosen; run Test connection to clear this'
+        }
+      )
+    )
+
+    const notice = await screen.findByTestId('notice-validator-unreachable')
+    expect(notice).toHaveTextContent('The validator answered by a method other than the one chosen in its settings.')
+    expect(notice).toHaveTextContent('Nothing is asked until a test of the connection passes.')
+    expect(notice).not.toHaveTextContent('The import goes on by itself as soon as the validator answers')
+    expect(within(notice).getByTestId('validator-details')).toHaveTextContent('run Test connection to clear this')
+    expect(within(notice).getByTestId('test-connection')).toBeInTheDocument()
+  })
+
   it('still shows a reason it does not know as plain waiting', async () => {
     renderPage(poll({ waiting_reason: 'something_new' }))
 
@@ -631,5 +668,23 @@ describe('the newer reasons an address is rejected', () => {
     expect(within(table).getByText('No answer, asked twice')).toBeInTheDocument()
     expect(within(table).getByText('The CRM could not save this contact')).toBeInTheDocument()
     expect(within(table).getByText('The validator said invalid, but we could not confirm it')).toBeInTheDocument()
+  })
+})
+
+describe('the words of a row that nobody was asked about', () => {
+  const addedRow = (id: number, outcome: 'added, not checked' | 'not checked') =>
+    feedRow({ id, email: `qa+${id}@example.test`, state: 'passed', outcome, result: 'not_checked', reason_code: 'not_checked' })
+
+  it('says "Added, not checked" in an upload and "Not checked" in a check, which adds nobody', async () => {
+    renderPage(poll(), [addedRow(31, 'added, not checked')])
+    const upload = await screen.findByTestId('feed-table')
+    expect(within(upload).getByText('Added, not checked')).toBeInTheDocument()
+  })
+
+  it('says "Not checked" for the same address in a check', async () => {
+    renderPage(poll({ kind: 'check' }), [addedRow(32, 'not checked')])
+    const table = await screen.findByTestId('feed-table')
+    expect(within(table).getByText('Not checked')).toBeInTheDocument()
+    expect(within(table).queryByText('Added, not checked')).not.toBeInTheDocument()
   })
 })

@@ -11,16 +11,20 @@ import type {
 // ---------------------------------------------------------------------------------------------
 
 /** What became of an address of a job. */
-/** The words the server puts on a row: the contract lists passed, rejected, skipped, cancelled and pending; it answers "already in CRM", "suppressed" and "added, not checked" too. */
+/**
+ * The words the server puts on a row. A row left alone has one of its own ("already in CRM", "suppressed"; the row's
+ * state is `skipped`). An address added without a check is "added, not checked" in an upload and "not checked" in a
+ * check, which adds nobody.
+ */
 export type EmailValidationRowOutcome =
   | 'passed'
   | 'rejected'
   | 'cancelled'
   | 'pending'
-  | 'skipped'
   | 'already in CRM'
   | 'suppressed'
   | 'added, not checked'
+  | 'not checked'
 
 /** How an address that passed passed: the probe said safe, risky, or an earlier email was delivered. */
 export type EmailValidationRowResult = 'safe' | 'risky' | 'delivered' | 'not_checked' | (string & {})
@@ -45,41 +49,40 @@ export interface EmailValidationRow {
   /** The corrected address of a typo. */
   suggestion?: string
   stage?: 'rules' | 'probe' | (string & {})
+  /** gmail, apple, microsoft, yahoo or other. */
+  provider_group?: string
   attempts?: number
   last_error?: string
   checked_at?: string
 }
 
-/** What one group of Microsoft domains is counted by: its checks without an answer, of its last ones, against its limit. */
-export interface EmailValidationLaneCount {
+/**
+ * One window of the Microsoft lane's stop: its checks without an answer among its last `of` (at most 30), since
+ * the lane was last started, and the limit that stops it (more than `max` without an answer).
+ */
+export interface EmailValidationLaneWindow {
   silent: number
   of: number
-  /** The most checks without an answer the group may have among its last ones; one more stops the checks. */
-  max?: number
+  max: number
 }
 
 /**
- * The Microsoft checks' brake, in the status and in a job's `validator`. They stop themselves when too many of
- * a group's last 30 checks got no answer, and stay stopped until a workspace owner starts them again. Absent
- * while they never stopped.
- *
- * Two groups are counted apart: outlook.com alone, and every other Microsoft domain. The field names of the two
- * counts and of the one that stopped the checks are the page's assumption until the server names them; every
- * read of them is in `microsoftLane.ts`, which is the one file to change.
+ * The Microsoft checks' brake, in the status and in a job's `validator`. Two windows are counted apart and either
+ * one stops the whole lane, which stays stopped until a workspace owner starts it again: window A is every
+ * Microsoft domain except outlook.com, window B is outlook.com alone. Absent while the lane never stopped.
  */
 export interface EmailValidationLaneStop {
   stopped: boolean
   since?: string
-  /** Checks without an answer it stopped with, out of `of` of the lane's last checks (the round before the two groups). */
+  /** The count of the window that stopped it ("6 of the last 25"), the same as that window's own. */
   silent?: number
   of?: number
-  max?: number
-  /** The group that stopped the checks: outlook.com, or the other Microsoft domains. */
-  stopped_by?: string
-  outlook?: EmailValidationLaneCount
-  others?: EmailValidationLaneCount
-  /** The server's sentence, in English only ("4 of the last 22 checks got no answer"); the page words it itself. */
+  /** The server's sentence, in English only ("6 of the last 25 checks got no answer"); the page words it itself. */
   text?: string
+  window_a?: EmailValidationLaneWindow
+  window_b?: EmailValidationLaneWindow
+  /** The window that stopped the lane, set while it is stopped. A name the page does not know reads as no window. */
+  stopped_by?: 'window_a' | 'window_b' | (string & {})
   restarted_at?: string
   /** The owner's email, or the user id of an account with none. */
   restarted_by?: string
@@ -108,6 +111,8 @@ export interface EmailValidationValidatorSummary {
   /** The last failure of a probe or of the reachability call, in words, with no address. */
   last_error?: string
   last_test?: EmailValidationLastTest
+  /** Why the worker stopped asking on purpose (an answer came by a method that was not chosen); a successful Test connection clears it. */
+  blocked?: string
   /** The probes started today (the workspace's day), across every import and check. */
   probes_today: number
   /** The workspace's daily cap on checks; null (or absent) when it has none. */
