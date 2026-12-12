@@ -38,10 +38,6 @@ msgstr "- annulé"
 msgid "{0, plural, one {# domain} other {# domains}}"
 msgstr "{0, plural, one {# domaine} other {# domaines}}"
 
-#: src/components/settings/SenderDomainsSettings.tsx:536
-msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
-msgstr "{aboveGateCount} au-dessus du seuil de rebond de {BOUNCE_GATE_PERCENT}%"
-
 #: src/components/settings/SenderDomainsSettings.tsx:529
 msgid "{heldCount} held"
 msgstr "{heldCount} maintenu(s)"
@@ -58,10 +54,6 @@ msgstr "Avant chaque envoi, les contrôles s'exécutent dans cet ordre : suppres
 #: src/components/settings/SenderDomainsSettings.tsx:403
 msgid "Bounce %"
 msgstr "Rebonds %"
-
-#: src/components/settings/SenderDomainsSettings.tsx:577
-msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
-msgstr "Rebonds % passe en rouge au-delà de {BOUNCE_GATE_PERCENT}%, une fois qu'un domaine a envoyé {BOUNCE_GATE_MIN_SENDS} e-mails. \"Aucun plafond défini\" signifie que le domaine envoie sans limite quotidienne propre."
 
 #: src/components/settings/SenderDomainsSettings.tsx:109
 msgid "by {by} · {day}"
@@ -280,6 +272,14 @@ msgstr "Actuellement 0 e-mail par jour. Après enregistrement : {after}. Les e-m
 #: src/components/settings/ReleaseNumbers.tsx:47
 msgid "The waiting emails could not be counted. Emails of players who excluded themselves or whose account is disabled are still cancelled first."
 msgstr "Impossible de compter les e-mails en attente. Les e-mails des joueurs qui se sont auto-exclus ou dont le compte est désactivé sont tout de même annulés en premier."
+
+#: src/components/settings/SenderDomainsSettings.tsx:575
+msgid "{atGateCount} at the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{atGateCount} au seuil de rebond de {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:616
+msgid "Bounce % turns red at {BOUNCE_GATE_PERCENT}% or more, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Rebonds % passe en rouge à partir de {BOUNCE_GATE_PERCENT}%, une fois qu'un domaine a envoyé {BOUNCE_GATE_MIN_SENDS} e-mails. \"Aucun plafond défini\" signifie que le domaine envoie sans limite quotidienne propre."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
