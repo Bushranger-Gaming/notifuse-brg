@@ -64,6 +64,10 @@ export interface MessageListParams {
   is_sent?: boolean
   is_delivered?: boolean
   is_failed?: boolean
+  /** We never asked a provider: a check of ours stopped the email. */
+  is_skipped?: boolean
+  /** Failed, and not skipped: the provider did not take the email. */
+  is_refused?: boolean
   is_opened?: boolean
   is_clicked?: boolean
   is_bounced?: boolean
@@ -108,6 +112,8 @@ export function listMessages(
   if (params.is_delivered !== undefined)
     queryParams.append('is_delivered', String(params.is_delivered))
   if (params.is_failed !== undefined) queryParams.append('is_failed', String(params.is_failed))
+  if (params.is_skipped !== undefined) queryParams.append('is_skipped', String(params.is_skipped))
+  if (params.is_refused !== undefined) queryParams.append('is_refused', String(params.is_refused))
   if (params.is_opened !== undefined) queryParams.append('is_opened', String(params.is_opened))
   if (params.is_clicked !== undefined) queryParams.append('is_clicked', String(params.is_clicked))
   if (params.is_bounced !== undefined) queryParams.append('is_bounced', String(params.is_bounced))

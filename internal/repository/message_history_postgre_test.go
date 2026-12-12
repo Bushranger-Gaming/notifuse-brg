@@ -1843,6 +1843,39 @@ func TestMessageHistoryRepository_ListMessages(t *testing.T) {
 		assert.Equal(t, "", nextCursor)
 	})
 
+	t.Run("a skipped message and one the provider refused are told apart", func(t *testing.T) {
+		yes, no := true, false
+		for name, c := range map[string]struct {
+			params domain.MessageListParams
+			where  string
+		}{
+			"skipped": {
+				domain.MessageListParams{Limit: 10, IsSkipped: &yes},
+				`(failed_at IS NOT NULL AND status_info LIKE $1)`,
+			},
+			"not skipped": {
+				domain.MessageListParams{Limit: 10, IsSkipped: &no},
+				`(failed_at IS NULL OR status_info IS NULL OR status_info NOT LIKE $1)`,
+			},
+			"refused": {
+				domain.MessageListParams{Limit: 10, IsRefused: &yes},
+				`(failed_at IS NOT NULL AND (status_info IS NULL OR status_info NOT LIKE $1))`,
+			},
+			"not refused": {
+				domain.MessageListParams{Limit: 10, IsRefused: &no},
+				`(failed_at IS NULL OR status_info LIKE $1)`,
+			},
+		} {
+			mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+			mock.ExpectQuery(regexp.QuoteMeta(`FROM message_history WHERE ` + c.where + ` ORDER BY created_at DESC, id DESC LIMIT 11`)).
+				WithArgs("skipped:%").
+				WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+			_, _, err := repo.ListMessages(ctx, workspaceID, testSecretKey, c.params)
+			require.NoError(t, err, name)
+		}
+	})
+
 	t.Run("successful listing with IsClicked filter", func(t *testing.T) {
 		isClicked := false
 		params := domain.MessageListParams{

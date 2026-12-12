@@ -1,9 +1,11 @@
 import '../../__tests__/resizeObserverMock'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App, ConfigProvider } from 'antd'
 import { MessageHistoryTab } from './MessageHistoryTab'
+import { listMessages } from '../../services/api/messages_history'
 
 const STORAGE_KEY = 'message_columns_visibility_v2'
 
@@ -107,20 +109,20 @@ describe('MessageHistoryTab default column visibility', () => {
   })
 })
 
-// The Error column is where a send failure explains itself, so it is on by default.
+// The Reason column is where a send failure explains itself, so it is on by default.
 // It is keyed on `status_info` — the field it renders — rather than on `error`, which
 // is the name of the column that never worked: every stored map written before this
 // carries `error: false`, and that value records the old default, not a choice.
-describe('MessageHistoryTab error column default', () => {
+describe('MessageHistoryTab reason column default', () => {
   beforeEach(() => {
     localStorage.clear()
   })
 
-  it('shows the error column on a first visit', async () => {
+  it('shows the reason column on a first visit', async () => {
     renderTab()
 
     await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
-    expect(screen.getByText('Error')).toBeInTheDocument()
+    expect(screen.getByText('Reason')).toBeInTheDocument()
   })
 
   it('ignores the stale preference left by the column that never worked', async () => {
@@ -128,7 +130,7 @@ describe('MessageHistoryTab error column default', () => {
     renderTab()
 
     await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
-    expect(screen.getByText('Error')).toBeInTheDocument()
+    expect(screen.getByText('Reason')).toBeInTheDocument()
   })
 
   it('hides the column once the user turns it off', async () => {
@@ -136,6 +138,49 @@ describe('MessageHistoryTab error column default', () => {
     renderTab()
 
     await waitFor(() => expect(screen.getByText('bob@example.com')).toBeInTheDocument())
-    expect(screen.queryByText('Error')).not.toBeInTheDocument()
+    expect(screen.queryByText('Reason')).not.toBeInTheDocument()
+  })
+})
+
+describe('MessageHistoryTab: the filters of what became of a send', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    window.history.replaceState({}, '', '/')
+    vi.mocked(listMessages).mockClear()
+  })
+  const lastAsked = () => vi.mocked(listMessages).mock.calls.at(-1)?.[1]
+
+  const choose = async (filter: string, answer: 'Yes' | 'No') => {
+    const user = userEvent.setup()
+    renderTab()
+    await screen.findByText('bob@example.com')
+    await user.click(screen.getByRole('button', { name: new RegExp(`${filter}$`) }))
+    await user.click(await screen.findByRole('radio', { name: answer }))
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+  }
+
+  it('has one filter for the emails we stopped and one for those the provider did not take', async () => {
+    await choose('Not sent', 'Yes')
+    await waitFor(() => expect(lastAsked()).toMatchObject({ is_skipped: true }))
+    expect(lastAsked()).not.toHaveProperty('is_failed')
+    expect(screen.queryByRole('button', { name: /Failed$/ })).not.toBeInTheDocument()
+  })
+
+  it('asks for the refused ones apart', async () => {
+    await choose('Not delivered to the provider', 'Yes')
+    await waitFor(() => expect(lastAsked()).toMatchObject({ is_refused: true }))
+  })
+
+  it('means by Sent the emails a provider took, not those with a sent_at', async () => {
+    await choose('Sent', 'Yes')
+    await waitFor(() => expect(lastAsked()).toMatchObject({ is_failed: false }))
+    expect(lastAsked()).not.toHaveProperty('is_sent')
+  })
+
+  it('reads the link of the dashboard as every email that was not sent', async () => {
+    window.history.replaceState({}, '', '/?is_failed=true')
+    renderTab()
+    await waitFor(() => expect(lastAsked()).toMatchObject({ is_failed: true }))
+    expect(await screen.findByRole('button', { name: /Sent\s*: No/ })).toBeInTheDocument()
   })
 })
