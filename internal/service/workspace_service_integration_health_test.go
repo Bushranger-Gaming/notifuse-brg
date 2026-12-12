@@ -36,10 +36,12 @@ type fakeHealthWaiting struct {
 	counts map[string]int64
 	err    error
 	calls  int
+	asked  []string
 }
 
-func (f *fakeHealthWaiting) CountWaitingByIntegration(_ context.Context, _ string) (map[string]int64, error) {
+func (f *fakeHealthWaiting) CountWaitingByIntegration(_ context.Context, _ string, ids []string) (map[string]int64, error) {
 	f.calls++
+	f.asked = ids
 	return f.counts, f.err
 }
 
@@ -64,9 +66,10 @@ func TestWorkspaceService_GetIntegrationHealth(t *testing.T) {
 		started := time.Date(2026, 12, 12, 3, 0, 2, 999, time.UTC)
 		sent := time.Date(2026, 12, 12, 3, 36, 12, 0, time.UTC)
 		zero := 0
+		waitingFake := &fakeHealthWaiting{counts: map[string]int64{"intg-1": 41, "gone-integration": 9}}
 		service.SetIntegrationHealth(
 			&fakeHealthReader{started: started, data: map[string]domain.IntegrationHealth{"intg-1": {LastSentAt: &sent, ErrorsLastHour: &zero}}},
-			&fakeHealthWaiting{counts: map[string]int64{"intg-1": 41, "gone-integration": 9}},
+			waitingFake,
 		)
 
 		got, err := service.GetIntegrationHealth(ctx, "ws-1")
@@ -74,6 +77,7 @@ func TestWorkspaceService_GetIntegrationHealth(t *testing.T) {
 		assert.Equal(t, started.Truncate(time.Second), got.Since)
 		require.Len(t, got.Integrations, 2)
 		assert.NotContains(t, got.Integrations, "reacher-1")
+		assert.ElementsMatch(t, []string{"intg-1", "intg-2"}, waitingFake.asked, "the queue is asked about the email integrations only")
 
 		busy := got.Integrations["intg-1"]
 		assert.Equal(t, &sent, busy.LastSentAt)

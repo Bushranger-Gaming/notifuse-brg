@@ -22,6 +22,7 @@ import (
 	"github.com/Notifuse/notifuse/internal/repository"
 	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/Notifuse/notifuse/internal/service/broadcast"
+	"github.com/Notifuse/notifuse/internal/service/integrationhealth"
 	"github.com/Notifuse/notifuse/internal/service/queue"
 	"github.com/Notifuse/notifuse/pkg/addresscheck"
 	"github.com/Notifuse/notifuse/pkg/cache"
@@ -139,6 +140,7 @@ type App struct {
 	webhookDeliveryRepo           domain.WebhookDeliveryRepository
 	automationRepo                domain.AutomationRepository
 	emailQueueRepo                domain.EmailQueueRepository
+	integrationHealth             *integrationhealth.Recorder
 	webAnalyticsRepo              domain.WebAnalyticsRepository
 	annotationRepo                domain.AnnotationRepository
 	auditLogRepo                  domain.AuditLogRepository
@@ -923,8 +925,12 @@ func (a *App) InitServices() error {
 	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
+	// What the sends of each email integration did lately, kept in memory for
+	// workspaces.integrationHealth. The queue worker and the email service report to it.
+	a.integrationHealth = integrationhealth.New()
+
 	// Initialize email service
-	a.emailService = service.NewEmailService(
+	emailService := service.NewEmailService(
 		a.logger,
 		a.authService,
 		a.config.Security.SecretKey,
@@ -937,6 +943,8 @@ func (a *App) InitServices() error {
 		a.config.WebhookEndpoint,
 		a.config.APIEndpoint,
 	)
+	emailService.SetIntegrationHealth(a.integrationHealth)
+	a.emailService = emailService
 
 	// Initialize webhook registration service
 	a.webhookRegistrationService = service.NewWebhookRegistrationService(
@@ -1175,6 +1183,9 @@ func (a *App) InitServices() error {
 	// The integration switch answers how many of an integration's emails are waiting
 	// in the queue.
 	a.workspaceService.SetEmailQueueCounter(a.emailQueueRepo)
+	// workspaces.integrationHealth: what the sends did, and the queue's waiting count of each
+	// integration in one grouped query.
+	a.workspaceService.SetIntegrationHealth(a.integrationHealth, a.emailQueueRepo)
 
 	// Initialize and register segment build processor
 	segmentBuildProcessor := service.NewSegmentBuildProcessor(
@@ -1409,6 +1420,8 @@ func (a *App) InitServices() error {
 	)
 	// Enable the stop-on-reply just-in-time guard for automation sends.
 	a.emailQueueWorker.SetAutomationRepo(a.automationRepo)
+	// Every send that reaches a provider reports its outcome, for workspaces.integrationHealth.
+	a.emailQueueWorker.SetIntegrationHealth(a.integrationHealth)
 	// Enable the per-sender-domain daily caps of the sender_domains records: every send
 	// counts against the cap of the domain its From address leaves from.
 	a.emailQueueWorker.SetSenderDomainRepo(a.senderDomainRepo)

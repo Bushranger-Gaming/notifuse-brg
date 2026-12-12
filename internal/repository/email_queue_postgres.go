@@ -743,6 +743,50 @@ func (r *EmailQueueRepository) CountWaitingForIntegration(ctx context.Context, w
 	return count, nil
 }
 
+// CountWaitingByIntegration is CountWaitingForIntegration for several integrations of the
+// workspace at once, as one grouped count: the integrations' ids with the number of their
+// rows that are waiting. An integration with nothing waiting is not a key. It asks for the
+// integrations by id, so that it is idx_email_queue_integration (integration_id, status) it
+// reads, never the whole queue.
+func (r *EmailQueueRepository) CountWaitingByIntegration(ctx context.Context, workspaceID string, integrationIDs []string) (map[string]int64, error) {
+	counts := make(map[string]int64)
+	if len(integrationIDs) == 0 {
+		return counts, nil
+	}
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	query := `
+		SELECT integration_id, COUNT(*)
+		FROM email_queue
+		WHERE integration_id = ANY($1)
+		  AND ((status = 'pending' AND attempts < max_attempts)
+		       OR (status = 'failed' AND next_retry_at IS NOT NULL))
+		GROUP BY integration_id
+	`
+
+	rows, err := db.QueryContext(ctx, query, pq.Array(integrationIDs))
+	if err != nil {
+		return nil, fmt.Errorf("failed to count waiting entries by integration: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var integrationID string
+		var count int64
+		if err := rows.Scan(&integrationID, &count); err != nil {
+			return nil, fmt.Errorf("failed to scan waiting count: %w", err)
+		}
+		counts[integrationID] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating waiting counts: %w", err)
+	}
+	return counts, nil
+}
+
 // MarkAsPermanentlyFailed records that an entry has spent every attempt.
 // The row stays: deleting it was what made the recipient unrecoverable and left the
 // broadcast reading as complete. processed_at is stamped here — this is its first

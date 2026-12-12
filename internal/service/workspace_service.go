@@ -3073,7 +3073,7 @@ func (s *WorkspaceService) GetIntegrationHealth(ctx context.Context, workspaceID
 
 	var waiting map[string]int64
 	if s.healthWaiting != nil && len(ids) > 0 {
-		waiting, err = s.healthWaiting.CountWaitingByIntegration(ctx, workspaceID)
+		waiting, err = s.healthWaiting.CountWaitingByIntegration(ctx, workspaceID, ids)
 		if err != nil {
 			s.logger.WithField("workspace_id", workspaceID).WithField("error", err.Error()).Error("Failed to count the waiting emails of the integrations")
 			return nil, err

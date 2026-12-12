@@ -88,8 +88,8 @@ type IntegrationHealthReader interface {
 	Health(workspaceID string, integrationIDs []string) map[string]IntegrationHealth
 }
 
-// IntegrationHealthWaiting counts the queue's waiting emails of every integration of a
+// IntegrationHealthWaiting counts the queue's waiting emails of the given integrations of a
 // workspace in one grouped query.
 type IntegrationHealthWaiting interface {
-	CountWaitingByIntegration(ctx context.Context, workspaceID string) (map[string]int64, error)
+	CountWaitingByIntegration(ctx context.Context, workspaceID string, integrationIDs []string) (map[string]int64, error)
 }
