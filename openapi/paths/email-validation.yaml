@@ -533,7 +533,7 @@ components:
       content_hash: {type: string, description: 'The sha256 of the sorted, normalised addresses of the file'}
       created_by: {type: string, description: 'Who started it'}
       state: {type: string, enum: [running, paused, cancelled, finished]}
-      waiting_reason: {type: string, enum: [checking_rules, validator_off, validator_unreachable, daily_cap, queued, paused, probe_ip_listed, control_inbox_failed, microsoft_stopped, provider_paused, waiting_for_retry], description: 'Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe''s IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft''s and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when'}
+      waiting_reason: {type: string, enum: [checking_rules, validator_off, validator_unreachable, daily_cap, queued, paused, probe_ip_listed, control_inbox_failed, microsoft_stopped, provider_paused, waiting_for_retry], description: 'Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe''s IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft''s and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when'}
       list_ids: {type: array, items: {type: string}, description: 'Every list the job subscribes a passed contact to, all of them or none'}
       existing_contacts: {type: string, enum: [skip, update], description: 'What the upload does with an address that is already a contact'}
       created_at: {type: string, format: date-time}
@@ -561,7 +561,7 @@ components:
         type: object
         description: Only the addresses that need a mailbox check are in it
         properties:
-          rows_ahead: {type: integer, description: 'Addresses of earlier jobs that will be asked first'}
+          rows_ahead: {type: integer, description: 'Addresses of earlier jobs that will be asked first: only those of the providers this job still needs, since every provider has a queue of its own'}
           seconds_per_probe: {type: integer}
           pace_per_group: {type: object, additionalProperties: {type: integer}, description: 'Checks a minute per provider group; 0 means the group is not asked'}
           seconds_between_checks: {type: object, additionalProperties: {type: integer}, description: 'The groups asked less than once a minute, with the seconds between two of their checks; such a group shows 1 in pace_per_group. Empty when there is none'}

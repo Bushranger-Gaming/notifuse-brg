@@ -16457,7 +16457,7 @@
               "provider_paused",
               "waiting_for_retry"
             ],
-            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
+            "description": "Why a running job is not moving; absent when it is. probe_ip_listed: zen.spamhaus.org lists the probe's IP, nothing new is asked while it does. control_inbox_failed: the last control check failed less than five minutes ago. microsoft_stopped: everything left is Microsoft's and the Microsoft lane stopped itself (an owner starts it again). provider_paused: everything left belongs to provider groups whose checks are stopped by the pause setting; their people wait, decided by nothing, and unpausing goes on where it stopped. queued: every provider this job still needs has somebody of an earlier job in front. waiting_for_retry: every address left waits for its time (a retry, or an answer the trust guard doubted); next_start_at says when"
           },
           "list_ids": {
             "type": "array",
@@ -16549,7 +16549,7 @@
             "properties": {
               "rows_ahead": {
                 "type": "integer",
-                "description": "Addresses of earlier jobs that will be asked first"
+                "description": "Addresses of earlier jobs that will be asked first: only those of the providers this job still needs, since every provider has a queue of its own"
               },
               "seconds_per_probe": {
                 "type": "integer"

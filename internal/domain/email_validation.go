@@ -370,7 +370,8 @@ func (j *EmailValidationJob) Counts() EmailValidationCounts {
 // in force: each provider group drains at its own pace, everything over port 25 shares that
 // lane's ceiling, and the daily cap and the jobs ahead (first in, first out) push it back.
 type EmailValidationETA struct {
-	// RowsAhead is the addresses of earlier jobs that will be probed first.
+	// RowsAhead is the addresses of earlier jobs that will be probed first: those of the providers
+	// this job still needs. Another provider's people hold nobody here.
 	RowsAhead int `json:"rows_ahead"`
 	// SecondsPerProbe is the gap the port-25 lane's ceiling imposes between two starts.
 	SecondsPerProbe int `json:"seconds_per_probe"`

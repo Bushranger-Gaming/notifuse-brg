@@ -909,43 +909,40 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	return t
 }
 
-// finishTime is when the job's last probe is expected to start: each provider group drains at
-// its own pace (the rows ahead spread over the job's own group mix), everything over port 25
-// shares that lane's ceiling, and a spent daily cap moves the rest past 00:00 UTC.
-func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time {
+// finishTime is when the job's last probe is expected to start. Each provider group drains at its own
+// pace, behind the people of the SAME provider in earlier jobs: a provider's queue is its own, so an
+// earlier job's thousands of slow Microsoft people hold nobody else. What every job shares is the
+// port-25 lane's ceiling and the daily cap, so there the earlier jobs count whatever their provider.
+func (v *validatorView) finishTime(ahead, pending map[string]int) time.Time {
 	settings := v.vc.settings
-	total := 0
+	whole, port25Total := 0, 0
 	for _, n := range pending {
-		total += n
+		whole += n
 	}
-	if total == 0 {
+	if whole == 0 {
 		return v.now
 	}
 	start := v.nextStart(pending)
 	finish := start
-	port25Total := 0
-	_ = ahead // the rows ahead are folded into each group's count below
+	usesPort25 := false
 	for _, group := range domain.EmailValidationGroupsInOrder {
+		whole += ahead[group]
+		if v.paceOf(group) <= 0 {
+			continue // never asked: the rules stage decides these without a probe
+		}
 		n := pending[group]
+		if settings.LaneOf(group) == domain.EmailValidationLanePort25 {
+			port25Total += n + ahead[group]
+			usesPort25 = usesPort25 || n > 0
+		}
 		if n <= 0 {
 			continue
 		}
-		if ahead > 0 {
-			n += ahead * n / total
-		}
-		pace := v.paceOf(group)
-		if pace <= 0 {
-			continue // never asked: the rules stage decides these without a probe
-		}
-		groupFinish := start.Add(v.timeFor(group, n))
-		if groupFinish.After(finish) {
+		if groupFinish := start.Add(v.timeFor(group, n+ahead[group])); groupFinish.After(finish) {
 			finish = groupFinish
 		}
-		if settings.LaneOf(group) == domain.EmailValidationLanePort25 {
-			port25Total += n
-		}
 	}
-	if port25Total > 0 {
+	if usesPort25 {
 		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / domain.EmailValidationPort25LanePerMinute)
 		if laneFinish.After(finish) {
 			finish = laneFinish
@@ -956,16 +953,11 @@ func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time 
 		if v.gate.Day != "" && v.gate.Day != v.vc.day(v.now) {
 			used = 0
 		}
-		whole := 0
-		for _, n := range pending {
-			whole += n
-		}
-		whole += ahead
 		if over := used + whole - settings.DailyCap; over > 0 {
-			// The day's rest runs from 00:00 UTC, at the same rates.
-			midnight := v.vc.nextMidnight(v.now)
-			extra := v.spreadTime(over, pending, ahead)
-			if at := midnight.Add(extra); at.After(finish) {
+			// What today's cap has no room for runs from 00:00 UTC on, a cap's worth a day.
+			fullDays := (over - 1) / settings.DailyCap
+			at := v.vc.nextMidnight(v.now).AddDate(0, 0, fullDays).Add(v.spreadTime(over-fullDays*settings.DailyCap, pending))
+			if at.After(finish) {
 				finish = at
 			}
 		}
@@ -974,7 +966,7 @@ func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time 
 }
 
 // spreadTime is how long n addresses take at the groups' rates (the ETA's overflow past a cap).
-func (v *validatorView) spreadTime(n int, pending map[string]int, ahead int) time.Duration {
+func (v *validatorView) spreadTime(n int, pending map[string]int) time.Duration {
 	total := 0
 	for _, count := range pending {
 		total += count
@@ -1067,13 +1059,21 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	for _, n := range pausedByGroup {
 		pausedPending += n
 	}
-	ahead := 0
+	// The people this job really waits behind are the earlier jobs' people of its own providers: the
+	// worker asks the first due address of every provider, whatever job it is in. The job is queued
+	// only when every provider it still needs has somebody of an earlier job in front.
+	var aheadChecked map[string]int
+	ahead, queued := 0, need > 0
 	if settings != nil {
-		aheadChecked, _, _ := v.checkable(aheadByGroup)
+		aheadChecked, _, _ = v.checkable(aheadByGroup)
 		aheadChecked, _ = v.withoutStoppedLane(aheadChecked)
-		for _, n := range aheadChecked {
-			ahead += n
+	}
+	for group, n := range pending {
+		if n <= 0 {
+			continue
 		}
+		ahead += aheadChecked[group]
+		queued = queued && aheadChecked[group] > 0
 	}
 	switch {
 	case settings == nil || !settings.Ready():
@@ -1097,7 +1097,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		timing.waiting = domain.EmailValidationWaitingProviderPaused
 	case need > 0 && times.gated():
 		timing.waiting = domain.EmailValidationWaitingRetry
-	case ahead > 0 && need > 0:
+	case queued:
 		timing.waiting = domain.EmailValidationWaitingQueued
 	}
 	if settings == nil {
@@ -1135,14 +1135,14 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 			next = *times.next
 		}
 		eta.NextStartAt = &next
-		finish := v.finishTime(ahead, pending).Add(shift)
+		finish := v.finishTime(aheadChecked, pending).Add(shift)
 		if finish.Before(next) {
 			finish = next
 		}
 		eta.FinishAt = &finish
 		for group, n := range pending {
 			entry := eta.Groups[group]
-			entry.FinishAt = v.groupFinish(group, n, ahead, need, next)
+			entry.FinishAt = v.groupFinish(group, n, aheadChecked[group], next)
 			eta.Groups[group] = entry
 		}
 	}
@@ -1221,18 +1221,13 @@ type probeTimes struct {
 // gated reports that nothing of the job can be asked yet: no row is due and one waits for its time.
 func (t *probeTimes) gated() bool { return t != nil && !t.due && t.next != nil }
 
-// groupFinish is when the group's own addresses of the job are expected to have all started: its
-// pace, with the rows of earlier jobs ahead of them in proportion to the group's share.
-func (v *validatorView) groupFinish(group string, n, ahead, need int, start time.Time) *time.Time {
-	pace := v.paceOf(group)
-	if pace <= 0 || n <= 0 {
+// groupFinish is when the group's own addresses of the job are expected to have all started: its pace,
+// behind the people of the same provider in earlier jobs.
+func (v *validatorView) groupFinish(group string, n, ahead int, start time.Time) *time.Time {
+	if v.paceOf(group) <= 0 || n <= 0 {
 		return nil
 	}
-	rows := n
-	if ahead > 0 && need > 0 {
-		rows += ahead * n / need
-	}
-	finish := start.Add(v.timeFor(group, rows))
+	finish := start.Add(v.timeFor(group, n+ahead))
 	return &finish
 }
 

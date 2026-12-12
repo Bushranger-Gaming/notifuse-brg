@@ -766,7 +766,7 @@ func TestEmailValidationStatus_ETAIsPerProviderGroupAndLeavesOutWhatNeedsNoCheck
 	second := b.stage(service.VerifiedStageInput{Name: "second", ListIDs: []string{"newsletter"}, Contacts: evContacts("", "z1@gmail.com", "z2@yahoo.com")})
 	status, err = b.svc.GetJob(b.ctx, evWS, second.JobID)
 	require.NoError(t, err)
-	assert.Equal(t, 12, status.Job.ETA.RowsAhead, "the first job's 8 Gmail and 4 others still to ask; its Yahoo and Microsoft rows need no check")
+	assert.Equal(t, 8, status.Job.ETA.RowsAhead, "the first job's 8 Gmail people; its 4 others are in another queue, its Yahoo and Microsoft rows need no check")
 	assert.Equal(t, map[string]int{domain.EmailValidationGroupGmail: 1}, status.Job.ETA.PendingByGroup)
 	assert.Equal(t, 1, status.Job.ETA.NoCheck)
 	assert.Equal(t, domain.EmailValidationWaitingCheckingRules, status.Job.WaitingReason)
