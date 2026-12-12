@@ -218,7 +218,7 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsWhatTheSaveDoesNo
 	stored := func() *domain.EmailValidationSettings {
 		return &domain.EmailValidationSettings{
 			EndpointURL: "https://old.test", AccessClientID: "id.access", EncryptedAccessClientSecret: "encrypted-existing", Enabled: true,
-			PacePerMinute: 4, DailyCap: 900, ProbeIP: "203.0.113.7", ControlAddress: "qa@example.test", WebStopMax: 7, WebStopOutlookMax: 20,
+			PacePerMinute: 3, UnknownRetryMinutes: 60, DailyCap: 900, ProbeIP: "203.0.113.7", ControlAddress: "qa@example.test", WebStopMax: 7, WebStopOutlookMax: 20,
 			TypoSuggestions: &no, DisposableCheck: &no,
 			Groups: map[string]*domain.EmailValidationGroupSettings{
 				domain.EmailValidationGroupMicrosoft: {Method: domain.EmailValidationMethodBrowser, PacePerMinute: 3, SafeProvesMailbox: &no,
@@ -247,12 +247,14 @@ func TestWorkspaceService_UpdateEmailValidationIntegrationKeepsWhatTheSaveDoesNo
 	}
 
 	t.Run("only the daily cap is changed", func(t *testing.T) {
-		got := save(t, &domain.EmailValidationSettings{PacePerMinute: 4, DailyCap: 500})
+		got := save(t, &domain.EmailValidationSettings{DailyCap: 500})
 		want := stored()
 		assert.Equal(t, 500, got.DailyCap)
 		assert.Equal(t, want.Groups, got.Groups, "every provider's settings stay")
 		assert.Equal(t, domain.EmailValidationMethodBrowser, got.MethodOf(domain.EmailValidationGroupMicrosoft), "Microsoft is not switched off by it")
 		assert.Equal(t, domain.EmailValidationLaneLimits{A: 7, B: 20}, got.WebStopLimits())
+		assert.Equal(t, 3, got.EffectivePacePerMinute())
+		assert.Equal(t, 60, got.EffectiveUnknownRetryMinutes())
 		assert.Equal(t, "203.0.113.7", got.ProbeIP)
 		assert.Equal(t, "qa@example.test", got.ControlAddress)
 		assert.False(t, got.TypoSuggestionsOn())

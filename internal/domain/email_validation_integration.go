@@ -272,14 +272,20 @@ func (s *EmailValidationSettings) UnknownPagePolicyOf(group string) string {
 
 // KeepUnnamedFrom carries over from the stored settings what a save does not name: the settings per
 // provider group, field by field, the limits of the Microsoft stop, the probe's IP, the control
-// inbox and the two options of the rules. A screen or a script that knows only some of the settings
+// inbox, the pace, the wait before the retry and the two options of the rules. A screen or a script that knows only some of the settings
 // must not reset the others by saving: Microsoft would fall back to "off" and its people would be
 // added as not checked without anybody having chosen that. A value the save names, a default
-// included, is what is saved. The on/off switch, the endpoint, the pace and the daily cap are the
-// caller's own: 0 is a real daily cap (none).
+// included, is what is saved. The on/off switch, the endpoint and the daily cap are the caller's
+// own: 0 is a real daily cap (none).
 func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSettings) {
 	if s == nil || stored == nil {
 		return
+	}
+	if s.PacePerMinute == 0 {
+		s.PacePerMinute = stored.PacePerMinute
+	}
+	if s.UnknownRetryMinutes == 0 {
+		s.UnknownRetryMinutes = stored.UnknownRetryMinutes
 	}
 	if s.ProbeIP == "" {
 		s.ProbeIP = stored.ProbeIP

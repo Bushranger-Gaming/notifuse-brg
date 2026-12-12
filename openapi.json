@@ -16943,7 +16943,7 @@
       },
       "EmailValidationSettings": {
         "type": "object",
-        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for `probe_ip`, `control_address`, `typo_suggestions` and `disposable_check`: to go back to a default, send the default.",
+        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address). A save that leaves one of these out keeps the stored value, and so it does for `probe_ip`, `control_address`, `unknown_retry_minutes`, `typo_suggestions` and `disposable_check`: to go back to a default, send the default.",
         "properties": {
           "web_stop_max": {
             "type": "integer",
