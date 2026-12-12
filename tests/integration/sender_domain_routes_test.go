@@ -624,6 +624,27 @@ func TestSenderDomainRoutesState(t *testing.T) {
 		require.Equal(t, "held_gate", views[0].State)
 	})
 
+	t.Run("a listing of a big mail provider's domain is recorded and never holds it", func(t *testing.T) {
+		f.asAPIKey()
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id":     workspaceID,
+			"domain":           "gmail.com",
+			"blocklist_status": "listed",
+			"blocklist_since":  "2026-12-11T09:00:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+		db, err := f.factory.GetWorkspaceDB(workspaceID)
+		require.NoError(t, err)
+		var state, verdict string
+		require.NoError(t, db.QueryRow(
+			`SELECT state, blocklist_status FROM sender_domains WHERE domain = 'gmail.com'`).Scan(&state, &verdict))
+		require.Equal(t, "active", state)
+		require.Equal(t, "listed", verdict)
+		_, err = db.Exec(`DELETE FROM sender_domains WHERE domain = 'gmail.com'`)
+		require.NoError(t, err)
+	})
+
 	t.Run("a listing holds the domain through the same route; a delisting releases the hold the listing made, never a hold it did not", func(t *testing.T) {
 		// A gate's hold, written by the controller's key, that neither a listing nor a
 		// delisting may touch: the listing never made it.
