@@ -2,8 +2,10 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -67,4 +69,137 @@ func TestEmailValidationHandler_TestConnection(t *testing.T) {
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		assert.NotContains(t, rec.Body.String(), "topsecret")
 	})
+}
+
+func evGet(h http.HandlerFunc, query string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/emailValidation.x?"+query, nil)
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	return rec
+}
+
+func TestEmailValidationHandler_Reads(t *testing.T) {
+	service, h := setupEmailValidationHandlerTest(t)
+
+	service.EXPECT().Status(gomock.Any(), "ws1").Return(&domain.EmailValidationStatus{Configured: true, On: true, DNSBL: []domain.DNSBLVerdict{}}, nil)
+	rec := evGet(h.handleStatus, "workspace_id=ws1")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"configured":true`)
+
+	service.EXPECT().ListJobs(gomock.Any(), "ws1", "upload", 0).Return([]domain.EmailValidationJobView{{ID: "j1"}}, nil)
+	rec = evGet(h.handleJobs, "workspace_id=ws1&kind=upload")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"jobs":[`)
+	assert.Equal(t, http.StatusBadRequest, evGet(h.handleJobs, "workspace_id=ws1&kind=nope").Code)
+
+	service.EXPECT().GetJob(gomock.Any(), "ws1", "j1").Return(&domain.EmailValidationJobStatus{Job: domain.EmailValidationJobView{ID: "j1"}}, nil)
+	assert.Equal(t, http.StatusOK, evGet(h.handleJob, "workspace_id=ws1&job_id=j1").Code)
+	assert.Equal(t, http.StatusBadRequest, evGet(h.handleJob, "workspace_id=ws1").Code, "a job route needs the job")
+
+	service.EXPECT().JobRows(gomock.Any(), "ws1", "j1", int64(7), 50, []string{"passed", "rejected"}).
+		Return([]domain.EmailValidationRowView{{ID: 8, Email: "a@example.test"}, {ID: 9, Email: "b@example.test"}}, nil)
+	rec = evGet(h.handleJobRows, "workspace_id=ws1&job_id=j1&after_id=7&limit=50&state=passed,rejected")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"next_after_id":9`)
+
+	service.EXPECT().Feed(gomock.Any(), "ws1", "j1").Return([]domain.EmailValidationFeedEntry{}, nil)
+	assert.Equal(t, http.StatusOK, evGet(h.handleFeed, "workspace_id=ws1&job_id=j1").Code)
+
+	service.EXPECT().Totals(gomock.Any(), "ws1", 30).Return(&domain.EmailValidationTotals{Days: 30}, nil)
+	assert.Equal(t, http.StatusOK, evGet(h.handleTotals, "workspace_id=ws1&days=30").Code)
+
+	post := httptest.NewRecorder()
+	h.handleStatus(post, httptest.NewRequest(http.MethodPost, "/api/emailValidation.status", nil))
+	assert.Equal(t, http.StatusMethodNotAllowed, post.Code)
+}
+
+func TestEmailValidationHandler_ReportIsACSVDownload(t *testing.T) {
+	service, h := setupEmailValidationHandlerTest(t)
+	service.EXPECT().Report(gomock.Any(), "ws1", "j1", gomock.Any()).DoAndReturn(func(_ context.Context, _, _ string, w io.Writer) (string, error) {
+		_, _ = w.Write([]byte("email,outcome\na@example.test,passed\n"))
+		return "email-validation-x.csv", nil
+	})
+	rec := evGet(h.handleJobReport, "workspace_id=ws1&job_id=j1")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Header().Get("Content-Type"), "text/csv")
+	assert.Equal(t, `attachment; filename="email-validation-x.csv"`, rec.Header().Get("Content-Disposition"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Contains(t, rec.Body.String(), "a@example.test,passed")
+
+	service.EXPECT().Report(gomock.Any(), "ws1", "gone", gomock.Any()).Return("", domain.ErrEmailValidationJobNotFound)
+	rec = evGet(h.handleJobReport, "workspace_id=ws1&job_id=gone")
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "outcome", "a failed report sends no half file")
+}
+
+func TestEmailValidationHandler_ReportOnlyRejected(t *testing.T) {
+	service, h := setupEmailValidationHandlerTest(t)
+	service.EXPECT().ReportOnly(gomock.Any(), "ws1", "j1", "rejected", gomock.Any()).DoAndReturn(func(_ context.Context, _, _, _ string, w io.Writer) (string, error) {
+		_, _ = w.Write([]byte("email,outcome\nb@example.test,rejected\n"))
+		return "email-validation-x-rejected.csv", nil
+	})
+	rec := evGet(h.handleJobReport, "workspace_id=ws1&job_id=j1&only=rejected")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, `attachment; filename="email-validation-x-rejected.csv"`, rec.Header().Get("Content-Disposition"))
+	assert.Contains(t, rec.Body.String(), "b@example.test,rejected")
+
+	service.EXPECT().ReportOnly(gomock.Any(), "ws1", "j1", "other", gomock.Any()).Return("", domain.ValidationError{Message: "only must be rejected, or left out"})
+	rec = evGet(h.handleJobReport, "workspace_id=ws1&job_id=j1&only=other")
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestEmailValidationHandler_CheckAndJobActions(t *testing.T) {
+	service, h := setupEmailValidationHandlerTest(t)
+
+	service.EXPECT().Check(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, req domain.EmailValidationStageRequest) (*domain.EmailValidationStageResult, error) {
+		assert.Equal(t, "ws1", req.WorkspaceID)
+		assert.Equal(t, []string{"a@example.test"}, req.Emails)
+		return &domain.EmailValidationStageResult{JobID: "j1", NewRows: 1}, nil
+	})
+	rec := evPost(h.handleCheck, `{"workspace_id":"ws1","emails":["a@example.test"]}`)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"job_id":"j1"`)
+
+	service.EXPECT().Check(gomock.Any(), gomock.Any()).Return(nil, domain.NewValidationError("emails or csv is required"))
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleCheck, `{"workspace_id":"ws1"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleCheck, `nope`).Code)
+
+	service.EXPECT().PauseJob(gomock.Any(), "ws1", "j1").Return(nil)
+	service.EXPECT().ResumeJob(gomock.Any(), "ws1", "j1").Return(domain.ErrEmailValidationJobState)
+	service.EXPECT().CancelJob(gomock.Any(), "ws1", "j1").Return(nil)
+	assert.Equal(t, http.StatusOK, evPost(h.jobAction("pause"), `{"workspace_id":"ws1","job_id":"j1"}`).Code)
+	assert.Equal(t, http.StatusConflict, evPost(h.jobAction("resume"), `{"workspace_id":"ws1","job_id":"j1"}`).Code)
+	assert.Equal(t, http.StatusOK, evPost(h.jobAction("cancel"), `{"workspace_id":"ws1","job_id":"j1"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.jobAction("cancel"), `{"workspace_id":"ws1"}`).Code)
+}
+
+func TestEmailValidationHandler_RestartMicrosoftLane(t *testing.T) {
+	service, h := setupEmailValidationHandlerTest(t)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "Microsoft answers again").Return(nil)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "short").Return(domain.NewValidationError("a reason of at least 10 characters is required"))
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "not stopped now").Return(domain.ErrEmailValidationLaneNotStopped)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "an api key tries").Return(&domain.ErrUnauthorized{Message: "only a workspace owner can start the Microsoft lane again"})
+
+	assert.Equal(t, http.StatusOK, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"Microsoft answers again"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"short"}`).Code)
+	assert.Equal(t, http.StatusConflict, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"not stopped now"}`).Code)
+	assert.Equal(t, http.StatusForbidden, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"an api key tries"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `{"reason":"no workspace here"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `nope`).Code)
+	get := httptest.NewRecorder()
+	h.handleRestartMicrosoftLane(get, httptest.NewRequest(http.MethodGet, "/api/emailValidation.restartMicrosoftLane", nil))
+	assert.Equal(t, http.StatusMethodNotAllowed, get.Code)
+}
+
+// D21 (d): the small actions limit their body like "check a list" does: a body far over what a
+// workspace id, a job id and a reason need is refused, and the service is never called.
+func TestEmailValidationHandler_SmallActionsLimitTheirBody(t *testing.T) {
+	_, h := setupEmailValidationHandlerTest(t) // no call to the service is expected at all
+	padding := bytes.Repeat([]byte("x"), 1<<20)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane,
+		`{"workspace_id":"ws1","reason":"Microsoft answers again","padding":"`+string(padding)+`"}`).Code)
+	for _, action := range []string{"pause", "resume", "cancel"} {
+		assert.Equal(t, http.StatusBadRequest, evPost(h.jobAction(action),
+			`{"workspace_id":"ws1","job_id":"j1","padding":"`+string(padding)+`"}`).Code, action)
+	}
 }

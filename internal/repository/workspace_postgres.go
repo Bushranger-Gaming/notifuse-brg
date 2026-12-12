@@ -436,6 +436,125 @@ func (r *workspaceRepository) UpdateIntegrationDestinationSlowdowns(ctx context.
 	return updated, nil
 }
 
+// SetIntegrationSwitch writes the on/off switch of one email integration and nothing else of it.
+//
+// Like UpdateIntegrationDestinationSlowdowns it writes only the keys it owns, on the row as it is
+// under its lock, so whatever else changed since the caller read the workspace stands: the
+// settings, the sending rules, a new integration, a throttle written straight into the database.
+func (r *workspaceRepository) SetIntegrationSwitch(ctx context.Context, workspaceID string, integrationID string, change domain.IntegrationSwitch) (bool, error) {
+	tx, err := r.systemDB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var stored []byte
+	err = tx.QueryRowContext(ctx, `SELECT integrations FROM workspaces WHERE id = $1 FOR UPDATE`, workspaceID).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, &domain.ErrWorkspaceNotFound{WorkspaceID: workspaceID}
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read integrations: %w", err)
+	}
+	switches, err := decodeStoredSwitches(stored)
+	if err != nil {
+		return false, err
+	}
+	index := -1
+	for i := range switches {
+		if switches[i].ID == integrationID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return false, domain.ErrIntegrationNotFound
+	}
+	if switches[index].Type != string(domain.IntegrationTypeEmail) {
+		return false, domain.ErrNotEmailIntegration
+	}
+	// An integration that never named the switch is on.
+	if (switches[index].Enabled == nil || *switches[index].Enabled) == change.Enabled {
+		return false, nil
+	}
+
+	keys := map[string]interface{}{"enabled": change.Enabled, "updated_at": change.At}
+	if !change.Enabled {
+		keys["disabled_reason"], keys["disabled_at"], keys["disabled_by"] = change.Reason, change.At, change.By
+	}
+	encoded, err := json.Marshal(keys)
+	if err != nil {
+		return false, fmt.Errorf("failed to encode the integration switch: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE workspaces
+		SET integrations = jsonb_set(integrations, ARRAY[$2::text],
+		        ((integrations -> $2::int) - 'disabled_reason' - 'disabled_at' - 'disabled_by') || $3::jsonb, false),
+		    updated_at = $4
+		WHERE id = $1
+	`, workspaceID, strconv.Itoa(index), encoded, change.At); err != nil {
+		return false, fmt.Errorf("failed to write the integration switch: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("failed to commit the integration switch: %w", err)
+	}
+	return true, nil
+}
+
+// storedSwitch is the on/off switch of one integration as the integrations column holds it.
+type storedSwitch struct {
+	ID             string     `json:"id"`
+	Type           string     `json:"type"`
+	Enabled        *bool      `json:"enabled"`
+	DisabledReason string     `json:"disabled_reason"`
+	DisabledAt     *time.Time `json:"disabled_at"`
+	DisabledBy     string     `json:"disabled_by"`
+}
+
+// decodeStoredSwitches reads the switches of the integrations column; SQL NULL holds none.
+func decodeStoredSwitches(stored []byte) ([]storedSwitch, error) {
+	var switches []storedSwitch
+	if len(stored) > 0 {
+		if err := json.Unmarshal(stored, &switches); err != nil {
+			return nil, fmt.Errorf("failed to decode stored integrations: %w", err)
+		}
+	}
+	return switches, nil
+}
+
+// keepStoredSwitches sets the on/off switch of each email integration of the workspace to the one
+// stored for it, as keepStoredDestinationSlowdowns does with the slowdowns and for the same reason:
+// a save made from a workspace read earlier must not undo a switch flipped since, whoever makes it
+// (the integration form, the settings, the sending rules, a template block). An integration the
+// database does not hold yet keeps what the workspace carries. It reports whether it changed any.
+func keepStoredSwitches(workspace *domain.Workspace, stored []byte) (bool, error) {
+	switches, err := decodeStoredSwitches(stored)
+	if err != nil {
+		return false, err
+	}
+	byID := make(map[string]storedSwitch, len(switches))
+	for _, one := range switches {
+		byID[one.ID] = one
+	}
+	changed := false
+	for i := range workspace.Integrations {
+		integration := &workspace.Integrations[i]
+		keep, held := byID[integration.ID]
+		if !held || integration.Type != domain.IntegrationTypeEmail {
+			continue
+		}
+		sameSwitch := (integration.Enabled == nil) == (keep.Enabled == nil) && integration.SendingEnabled() == (keep.Enabled == nil || *keep.Enabled)
+		if sameSwitch && integration.DisabledReason == keep.DisabledReason && integration.DisabledBy == keep.DisabledBy &&
+			(integration.DisabledAt == nil) == (keep.DisabledAt == nil) && (keep.DisabledAt == nil || integration.DisabledAt.Equal(*keep.DisabledAt)) {
+			continue
+		}
+		integration.Enabled, integration.DisabledReason = keep.Enabled, keep.DisabledReason
+		integration.DisabledAt, integration.DisabledBy = keep.DisabledAt, keep.DisabledBy
+		changed = true
+	}
+	return changed, nil
+}
+
 // ApplyDefaultIntegrationThrottle writes the default pace of the saved sending rules to the
 // email integrations that do not have it, and nothing else of the workspace.
 //
@@ -585,7 +704,8 @@ func keepStoredDestinationSlowdowns(workspace *domain.Workspace, stored []byte, 
 
 // Update writes the workspace's name, settings and integrations. It never writes destination
 // slowdowns: those belong to UpdateIntegrationDestinationSlowdowns, and the ones stored are
-// kept, whatever the workspace carries.
+// kept, whatever the workspace carries. The same goes for the on/off switch of an email
+// integration, which belongs to SetIntegrationSwitch.
 //
 // A caller holds the workspace as it read it, and a slowdown set by the slowdown API since
 // would be written over with the stale ones if they were written back with the rest. The
@@ -622,7 +742,11 @@ func (r *workspaceRepository) Update(ctx context.Context, workspace *domain.Work
 	if err != nil {
 		return err
 	}
-	if touched {
+	switched, err := keepStoredSwitches(workspace, stored)
+	if err != nil {
+		return err
+	}
+	if touched || switched {
 		if settings, integrations, err = r.workspaceDocuments(workspace); err != nil {
 			return err
 		}

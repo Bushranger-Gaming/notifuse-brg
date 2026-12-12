@@ -39,6 +39,7 @@ var taskTypeResources = []struct {
 	{"process_contact_segment_queue", domain.PermissionResourceSegments},
 	{"sync_integration", domain.PermissionResourceWorkspace},
 	{domain.WebAnalyticsBackfillTaskType, domain.PermissionResourceWebAnalytics},
+	{domain.EnrolMissedTaskType, domain.PermissionResourceAutomations},
 }
 
 // taskTypeResource returns the resource that owns a task type, and whether the

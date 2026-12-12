@@ -1169,6 +1169,22 @@ EmailCheckMode:
     rule cannot be stored under any mode and is still reported as rejected.
   example: mark_only
 
+ImportEmailCheckMode:
+  type: string
+  enum:
+    - mark_only
+    - verified
+  description: |
+    Leave out to reject an address the check calls invalid; `mark_only` as for `EmailCheckMode`.
+
+    `verified` is the cold-upload mode of this route only: the rows are staged, not inserted, and the call returns at once with the job (`verified`).
+    A background worker takes each address through the rules (syntax, a suppression, a disposable domain, a typo whose domain has no mail server, DNS), skips the
+    probe for an address an earlier email was delivered to, and otherwise asks the mailbox probe of the workspace's email validation integration: safe and risky
+    addresses are inserted through the normal import path (`email_check_source` `smtp_probe`), invalid ones are rejected, an unknown is retried once later and then
+    rejected. One probe at a time, at the integration's pace and daily cap. With the integration off or unreachable the rows wait and nothing is inserted unchecked.
+    Needs write access to contacts (and to lists when `subscribe_to_lists` is set).
+  example: verified
+
 RejectedContact:
   type: object
   description: A row left out because of its address.
@@ -1296,7 +1312,37 @@ BatchImportContactsRequest:
         - newsletter
         - product_updates
     email_check:
-      $ref: '#/EmailCheckMode'
+      $ref: '#/ImportEmailCheckMode'
+    verified_name:
+      type: string
+      description: With `email_check` `verified`, the name of the job the rows are staged in.
+    verified_job_id:
+      type: string
+      description: With `email_check` `verified`, appends the rows to a running upload of an earlier request (a file sent in several calls). The job keeps its own `existing_contacts` rule.
+    existing_contacts:
+      type: string
+      enum: [skip, update]
+      default: skip
+      description: |
+        With `email_check` `verified`, what the upload does with an address that is already a contact of the workspace. `skip` (the default): it is not checked, not added to the lists
+        and not changed in any field; its row ends `skipped` with reason code `already_contact` and it is counted as `already_in_crm` (in the dry run, the job, the report and the totals).
+        `update`: it is checked like any other and upserted into the lists. Addresses are compared lower-cased. An address on the suppression list is refused (`suppressed`) in both modes,
+        before any check, and counts once as suppressed even when it is also a contact. Both are judged again inside the insert, because the upload can run for days.
+    row_offset:
+      type: integer
+      minimum: 0
+      description: |
+        With `email_check` `verified`, how many lines of the file come before this part. Rows are worked in the order of the file (a retry waits its turn), so a file sent in several
+        calls, in any order, names each part's offset. Absent: the first part starts at line 1 and a part sent with `verified_job_id` continues after the lines the job already holds.
+    import_all_anyway:
+      type: boolean
+      description: With `email_check` `verified`, stages addresses an earlier upload already holds too. By default they are skipped.
+    dry_run:
+      type: boolean
+      description: With `email_check` `verified`, answers the new / already-in-a-job split in `verified` and stages nothing.
+    content_hash:
+      type: string
+      description: With `email_check` `verified`, the hash of the whole file when it is sent in several calls. By default the sha256 of this request's sorted, normalised addresses.
 
 BatchImportContactsResponse:
   type: object
@@ -1315,6 +1361,25 @@ BatchImportContactsResponse:
         stores it.
       items:
         $ref: '#/RejectedContact'
+    verified:
+      type: object
+      description: |
+        Present for `email_check` `verified`: the job the rows were staged in. `operations` and `rejected` are empty then, since nothing is inserted until an address passes.
+        `new_rows` were staged to be checked (or would be, for a dry run), `already_in_job` skipped because an earlier upload holds them, `already_in_crm` left alone because they are
+        contacts already (`existing_contacts` `skip`), `suppressed` refused because they are on the suppression list, `duplicates_in_file` are repeats inside the request,
+        `unusable` were rejected at staging. `same_file_job` names an earlier upload with the same `content_hash`.
+      properties:
+        dry_run: {type: boolean}
+        job_id: {type: string}
+        content_hash: {type: string}
+        total_rows: {type: integer}
+        new_rows: {type: integer}
+        already_in_job: {type: integer}
+        already_in_crm: {type: integer}
+        suppressed: {type: integer}
+        duplicates_in_file: {type: integer}
+        unusable: {type: integer}
+        same_file_job: {type: object}
     error:
       type: string
       nullable: true
