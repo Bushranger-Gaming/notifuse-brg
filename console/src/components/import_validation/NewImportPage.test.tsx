@@ -269,7 +269,10 @@ describe('NewImportPage: addresses an import already holds', () => {
     expect(screen.getByTestId('start-import')).toHaveTextContent('Start import (3 addresses)')
 
     await user.click(within(notice).getByRole('button', { name: 'Open that import' }))
-    expect(navigate).toHaveBeenCalledWith({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId: 'ws1' } })
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId',
+      params: { workspaceId: 'ws1', jobId: 'earlier' }
+    })
   })
 
   it('counts the addresses of earlier imports that are checked first, and the rows that cannot be used', async () => {
@@ -319,8 +322,31 @@ describe('NewImportPage: starting a cold import', () => {
       last_name: 'Reed',
       country: 'AU'
     })
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId: 'ws1' } }))
+    // The page of the job that was staged, not the history.
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId',
+        params: { workspaceId: 'ws1', jobId: 'job-new' }
+      })
+    )
     expect(message.success).toHaveBeenCalledWith('Import started: cold-batch-dec.csv')
+  })
+
+  it('goes to the history when the server staged nothing, because every address was already in a job', async () => {
+    const dry = split({ new_rows: 0, already_in_job: 3 })
+    stage.mockImplementation(async (params: { dry_run?: boolean }) => (params.dry_run ? dry : { ...dry, dry_run: false }))
+    renderPage()
+    const user = await chooseFile()
+
+    await user.click(await screen.findByRole('radio', { name: /Import all 3 anyway/ }))
+    await waitFor(() => expect(screen.getByTestId('start-import')).toBeEnabled())
+    await user.click(screen.getByTestId('start-import'))
+
+    await waitFor(() => expect(stage).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId: 'ws1' } })
+    )
+    expect(navigate).not.toHaveBeenCalledWith(expect.objectContaining({ to: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId' }))
   })
 
   it('imports everything when asked to, and says so to the server', async () => {

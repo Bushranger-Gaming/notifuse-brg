@@ -11,7 +11,7 @@ import type { EmailValidationValidatorSummary } from '../../../services/api/emai
 import { useAuth } from '../../../contexts/AuthContext'
 import { formatCount } from '../../../lib/format'
 import { Notice } from '../Notice'
-import { jobStatus } from '../jobDisplay'
+import { classifyValidatorProblem, jobStatus } from '../jobDisplay'
 import { formatClock, formatDayAndClock } from '../time'
 import { isCheckingRules, jobEstimate } from './jobPage'
 import { jobQueryKeys } from './jobHooks'
@@ -50,6 +50,18 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
   const status = jobStatus(job)
   const estimate = jobEstimate(job)
 
+  // The server's words about a failure, said in plain words (part 1's sorting); what it said stays behind Details.
+  const plainProblem = (raw: string | undefined, rawIfUnsorted = false): string => {
+    switch (classifyValidatorProblem(raw)) {
+      case 'unreachable':
+        return t`The validator's address can't be reached`
+      case 'refused':
+        return t`The validator refused the access token`
+      default:
+        return rawIfUnsorted && raw ? raw : t`The validator did not answer`
+    }
+  }
+
   const testConnection = async () => {
     setTesting(true)
     try {
@@ -64,7 +76,7 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
       if (result.reachable) {
         message.success(t`The validator answered. The import goes on by itself.`)
       } else {
-        message.error(result.error || t`The validator did not answer.`)
+        message.error(plainProblem(result.error, true))
       }
       await queryClient.invalidateQueries({ queryKey: jobQueryKeys.job(workspaceId, job.id) })
     } catch (failure) {
@@ -105,7 +117,8 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
     case 'validator_unreachable': {
       const lastTest = validator?.last_test
       const when = lastTest?.at ? formatClock(lastTest.at, timezone) : ''
-      const detail = validator?.last_error ?? ''
+      const raw = validator?.last_error || validator?.last_test?.error || ''
+      const plain = plainProblem(raw)
       return (
         <Notice
           tone="error"
@@ -120,9 +133,16 @@ export function JobNotices({ workspaceId, job, validator, timezone }: JobNotices
             </>
           }
         >
-          {detail ? `${/[.!?]$/.test(detail) ? detail : `${detail}.`} ` : ''}
-          {t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
+          {plain}. {t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
           {when ? ` ${t`Last test at ${when}.`}` : ''}
+          {raw ? (
+            <details className="mt-1 text-xs leading-[18px] text-[#5f6775]" data-testid="validator-details">
+              <summary className="cursor-pointer text-[#7763f1]">{t`Details`}</summary>
+              <code className="mt-1 block break-words rounded bg-[#f3f4f6] px-2 py-1 text-[11px] leading-4 text-[#4b5563]">
+                {raw}
+              </code>
+            </details>
+          ) : null}
         </Notice>
       )
     }

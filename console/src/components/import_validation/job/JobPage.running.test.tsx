@@ -319,8 +319,11 @@ describe('why an import waits', () => {
     const notice = await screen.findByTestId('notice-validator-unreachable')
     expect(notice).toHaveAttribute('role', 'alert')
     expect(notice).toHaveTextContent('Waiting: the validator is not answering')
-    expect(notice).toHaveTextContent('Connection timed out after 10 s.')
-    expect(notice).toHaveTextContent('The import goes on by itself as soon as the validator answers.')
+    // Plain words on the page; the server's own words wait behind Details.
+    expect(notice).toHaveTextContent("The validator's address can't be reached. The import goes on by itself as soon as the validator answers.")
+    const details = within(notice).getByTestId('validator-details')
+    expect(details).toHaveTextContent('Details')
+    expect(details).toHaveTextContent('Connection timed out after 10 s')
     expect(screen.queryByText(/Expected to finish/)).not.toBeInTheDocument()
 
     await user.click(screen.getByTestId('test-connection'))
@@ -351,7 +354,31 @@ describe('why an import waits', () => {
     renderPage(poll({ waiting_reason: 'validator_unreachable' }, { reachable: false }))
 
     await user.click(await screen.findByTestId('test-connection'))
-    await waitFor(() => expect(message.error).toHaveBeenCalledWith('Access token rejected'))
+    // The server's words ("Access token rejected") are said in plain words.
+    await waitFor(() => expect(message.error).toHaveBeenCalledWith('The validator refused the access token'))
+  })
+
+  it('sorts the last error into plain words: address not reachable, token refused, or no answer; the raw words stay behind Details', async () => {
+    for (const [raw, plain] of [
+      ['Access token rejected', 'The validator refused the access token.'],
+      ['the probe could not be reached: dial tcp: lookup validator.invalid: no such host', "The validator's address can't be reached."],
+      ['Something the console has no word for', 'The validator did not answer.']
+    ]) {
+      calls.getJob.mockReset()
+      const view = renderPage(poll({ waiting_reason: 'validator_unreachable' }, { reachable: false, last_error: raw }))
+      const notice = await screen.findByTestId('notice-validator-unreachable')
+      expect(notice).toHaveTextContent(plain)
+      expect(within(notice).getByTestId('validator-details')).toHaveTextContent(raw)
+      view.unmount()
+    }
+  })
+
+  it('shows no Details when the server gave no words', async () => {
+    renderPage(poll({ waiting_reason: 'validator_unreachable' }, { reachable: false, last_error: undefined }))
+
+    const notice = await screen.findByTestId('notice-validator-unreachable')
+    expect(notice).toHaveTextContent('The validator did not answer.')
+    expect(within(notice).queryByTestId('validator-details')).not.toBeInTheDocument()
   })
 
   it('says the daily cap is reached and when checking continues, on the workspace clock', async () => {

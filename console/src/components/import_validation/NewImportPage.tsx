@@ -34,11 +34,11 @@ import {
 } from './importFile'
 import { classifyValidatorProblem, rowsAhead, validatorState } from './jobDisplay'
 
-/** The address of an earlier import. Until the job page exists, that is the history it is listed in. */
+/** The page of an earlier import. */
 function useJobTarget(workspaceId: string) {
   const navigate = useNavigate()
-  return (_job: EmailValidationJobRef) =>
-    navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
+  return (job: EmailValidationJobRef) =>
+    navigate({ to: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId', params: { workspaceId, jobId: job.id } })
 }
 
 /**
@@ -242,8 +242,14 @@ export function NewImportPage() {
       await queryClient.invalidateQueries({ queryKey: importQueryKeys.jobs(workspaceId) })
       const name = result.job?.name ?? file.name
       message.success(t`Import started: ${name}`)
-      // The import has started either way; the page takes the person to the history only if they are still on it.
-      if (alive.current) await navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } })
+      // The import has started either way; the page takes the person to its own page (or, when every address
+      // was already in a job and nothing was staged, to the history) only if they are still on it.
+      const jobId = result.job?.id || result.job_id
+      if (alive.current) {
+        await (jobId
+          ? navigate({ to: '/console/workspace/$workspaceId/contacts/import/jobs/$jobId', params: { workspaceId, jobId } })
+          : navigate({ to: '/console/workspace/$workspaceId/contacts/import', params: { workspaceId } }))
+      }
     } catch (failure) {
       setStartError(failure instanceof Error ? failure.message : t`The server did not accept the import.`)
     } finally {

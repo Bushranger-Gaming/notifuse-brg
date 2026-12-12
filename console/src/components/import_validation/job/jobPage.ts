@@ -46,9 +46,9 @@ export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>):
     passed: totals.passed,
     skipped: totals.skipped,
     notChecked: totals.notChecked,
-    // Apart from passed, added and rejected, as PR 1 reads them: staged = added + rejected + these two + what is undecided.
-    alreadyInCrm: counts.already_in_crm ?? 0,
-    suppressed: counts.suppressed ?? 0,
+    // Apart from passed, added and rejected: staged = added + rejected + these two + cancelled + what is undecided.
+    alreadyInCrm: totals.alreadyInCrm,
+    suppressed: totals.suppressed,
     rejected: totals.rejected,
     retrying,
     added: totals.added,

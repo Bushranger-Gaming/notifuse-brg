@@ -605,14 +605,15 @@ async function main() {
       await open(page, jobUrl(runningId), '[data-testid=notice-validator-unreachable]')
       const downJob = await apiJob(runningId)
       const notice = await text(page, 'notice-validator-unreachable')
-      check(`[${width}] validator not answering: says why, from the server, and what happens next`, downJob.waiting_reason === 'validator_unreachable' && notice.includes('Waiting: the validator is not answering') && notice.includes('Connection timed out after 10 s.') && notice.includes('The import goes on by itself as soon as the validator answers.'), notice)
+      check(`[${width}] validator not answering: says why, from the server, and what happens next`, downJob.waiting_reason === 'validator_unreachable' && notice.includes('Waiting: the validator is not answering') && notice.includes("The validator's address can't be reached.") && !notice.includes('Connection timed out') && notice.includes('The import goes on by itself as soon as the validator answers.'), notice)
+      check(`[${width}] validator not answering: the server's own words wait behind Details`, ((await page.getByTestId('validator-details').textContent()) || '').includes('Connection timed out after 10 s'))
       check(`[${width}] validator not answering: no estimate of its own`, !(await text(page, 'job-estimate')).includes('Expected to finish'))
       await shot(page, '25-validator-unreachable', width)
       if (width === WIDTHS[0]) {
         await page.getByTestId('test-connection').click()
         await page.waitForSelector('.ant-message-notice', { timeout: 30000 })
         const toast = (await page.locator('.ant-message-notice').first().innerText()).replace(/\s+/g, ' ')
-        check(`[${width}] Test connection runs the server's real test and says what it found (the endpoint cannot resolve)`, toast.length > 0 && !/answered/.test(toast), toast)
+        check(`[${width}] Test connection runs the server's real test and says what it found (the endpoint cannot resolve)`, toast.length > 0 && !/answered/.test(toast) && !toast.includes('dial tcp'), toast)
         await shot(page, '25b-validator-unreachable-tested', width)
       }
       await context.close()
@@ -676,6 +677,30 @@ async function main() {
       await page.getByTestId('back-to-imports').click()
       await page.waitForSelector('[data-testid=imports-tab]')
       check('the way back from the page leads to the history', page.url().endsWith('/contacts/import'), page.url())
+      await context.close()
+    }
+
+    // The start page leads here: "Open that import", in the notice of a file the server already holds, opens the
+    // page of that import (a cold Start cannot be pressed in this run: no checker is connected).
+    {
+      const emails = Array.from({ length: 5 }, (_, i) => addr('opn', i + 1))
+      const staged = (
+        await api('POST', '/api/contacts.import', {
+          workspace_id: WS,
+          email_check: 'verified',
+          verified_name: 'open-that-import.csv',
+          subscribe_to_lists: ['qacold'],
+          import_all_anyway: true,
+          contacts: emails.map((email) => ({ email }))
+        })
+      ).verified
+      const { context, page } = await newPage(browser, WIDTHS[0])
+      await open(page, `${BASE}/console/workspace/${WS}/contacts/import/new`, '[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', { name: 'the-same-again.csv', mimeType: 'text/csv', buffer: Buffer.from(['email', ...emails].join('\n')) })
+      await page.waitForSelector('[data-testid=notice-same-file]', { timeout: 20000 })
+      await page.getByTestId('notice-same-file').getByRole('button', { name: 'Open that import' }).click()
+      await page.waitForSelector('[data-testid=job-page]', { timeout: 20000 })
+      check('"Open that import" opens the page of that import, not the history', page.url().endsWith(`/contacts/import/jobs/${staged.job_id}`) && (await text(page, 'job-title')) === 'open-that-import.csv', page.url())
       await context.close()
     }
   } finally {
