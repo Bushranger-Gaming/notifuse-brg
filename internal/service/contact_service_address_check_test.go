@@ -157,7 +157,7 @@ func TestContactService_BatchImport_RejectsInvalidAddressesAndImportsTheRest(t *
 	}
 	require.Len(t, response.Rejected, 5)
 	assert.Equal(t, "typo_domain", rejected[2].ReasonCode)
-	assert.Equal(t, "sam@gmail.comm", rejected[2].Email)
+	assert.Equal(t, "sam@gmial.com", rejected[2].Email)
 	assert.Equal(t, "sam@gmail.com", rejected[2].Suggestion)
 	assert.NotEmpty(t, rejected[2].Reason)
 	assert.Equal(t, "disposable", rejected[4].ReasonCode)
@@ -189,7 +189,7 @@ func TestContactService_BatchImport_AnImportOfOnlyRejectedRowsAnswersWithEveryRo
 	// No BulkUpsertContactsChecked or BulkAddContactsToLists expectation: any call fails.
 
 	response := f.service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{
-		{Email: "a@gmail.comm"}, {Email: "b@yahooo.com"}, {Email: "c@mailinator.com"},
+		{Email: "a@gmial.com"}, {Email: "b@yahooo.com"}, {Email: "c@mailinator.com"},
 	}, []string{"newsletter"})
 
 	assert.Empty(t, response.Error, "an import in which every row is rejected is not an error")
@@ -232,7 +232,7 @@ func TestContactService_BatchImport_MarkOnlyImportsEverythingAndKeepsInvalidOffL
 
 	response := f.service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{
 		{Email: "player@example.com"},
-		{Email: "slip@gmail.comm"},
+		{Email: "slip@gmial.com"},
 		{Email: "temp@mailinator.com"},
 		{Email: "blocked@example.com"},
 		{Email: "ghost@dead.example"},
@@ -241,13 +241,13 @@ func TestContactService_BatchImport_MarkOnlyImportsEverythingAndKeepsInvalidOffL
 	require.Empty(t, response.Error)
 	assert.Empty(t, response.Rejected, "mark_only never rejects a row it can store")
 	assert.ElementsMatch(t,
-		[]string{"player@example.com", "slip@gmail.comm", "temp@mailinator.com", "blocked@example.com", "ghost@dead.example"},
+		[]string{"player@example.com", "slip@gmial.com", "temp@mailinator.com", "blocked@example.com", "ghost@dead.example"},
 		*written, "every row is imported")
 
 	// The invalid ones are marked invalid, with their reason ...
 	assert.Equal(t, "risky", saved["player@example.com"].Status)
-	assert.Equal(t, "invalid", saved["slip@gmail.comm"].Status)
-	assert.Equal(t, "typo_domain", saved["slip@gmail.comm"].Reason)
+	assert.Equal(t, "invalid", saved["slip@gmial.com"].Status)
+	assert.Equal(t, "typo_domain", saved["slip@gmial.com"].Reason)
 	assert.Equal(t, "disposable", saved["temp@mailinator.com"].Reason)
 	assert.Equal(t, "suppressed_complained", saved["blocked@example.com"].Reason)
 	assert.Equal(t, "no_mail_domain", saved["ghost@dead.example"].Reason)
@@ -331,7 +331,7 @@ func TestContactService_BatchImport_AFailedCheckSaveFailsTheChunkNotJustTheMarke
 	// BulkAddContactsToLists expectation: the failed chunk is not subscribed.
 
 	response := f.service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{
-		{Email: "a@example.com"}, {Email: "slip@gmail.comm"},
+		{Email: "a@example.com"}, {Email: "slip@gmial.com"},
 	}, []string{"newsletter"}, domain.EmailCheckMarkOnly)
 
 	require.Len(t, response.Operations, 2)
@@ -402,7 +402,7 @@ func TestContactService_UpsertContactChecked(t *testing.T) {
 		f.knows(nil)
 		// No UpsertContact expectation.
 
-		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "sam@gmail.comm"})
+		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "sam@gmial.com"})
 
 		assert.Equal(t, domain.UpsertContactOperationRejected, result.Action)
 		require.Len(t, result.Rejected, 1)
@@ -488,14 +488,14 @@ func TestContactService_UpsertContactChecked(t *testing.T) {
 		f.knows(nil)
 		saved := f.capturesChecks()
 		f.upsertsWithCheck(false)
-		f.repo.EXPECT().GetContactByEmail(gomock.Any(), checkWorkspace, "sam@gmail.comm").Return(&domain.Contact{Email: "sam@gmail.comm"}, nil)
+		f.repo.EXPECT().GetContactByEmail(gomock.Any(), checkWorkspace, "sam@gmial.com").Return(&domain.Contact{Email: "sam@gmial.com"}, nil)
 
-		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "sam@gmail.comm"}, domain.EmailCheckMarkOnly)
+		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "sam@gmial.com"}, domain.EmailCheckMarkOnly)
 
 		assert.Equal(t, domain.UpsertContactOperationUpdate, result.Action)
 		assert.Empty(t, result.Rejected)
-		assert.Equal(t, "invalid", saved["sam@gmail.comm"].Status)
-		assert.Equal(t, "typo_domain", saved["sam@gmail.comm"].Reason)
+		assert.Equal(t, "invalid", saved["sam@gmial.com"].Status)
+		assert.Equal(t, "typo_domain", saved["sam@gmial.com"].Reason)
 	})
 
 	t.Run("the unchecked UpsertContact the transactional send uses never runs the check", func(t *testing.T) {
@@ -515,7 +515,7 @@ func TestContactService_UpsertContactChecked(t *testing.T) {
 		f := newAddressCheckFixture(t)
 		f.auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), checkWorkspace).Return(ctx, nil, nil, errors.New("revoked"))
 
-		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "sam@gmail.comm"})
+		result := f.service.UpsertContactChecked(ctx, checkWorkspace, &domain.Contact{Email: "sam@gmial.com"})
 
 		assert.Equal(t, domain.UpsertContactOperationError, result.Action, "an unauthenticated caller learns nothing about the address")
 	})
@@ -529,9 +529,9 @@ func TestContactService_WithoutAnAddressCheckTheImportIsAsItWas(t *testing.T) {
 	auth.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), checkWorkspace).
 		Return(ctx, &domain.User{}, &domain.UserWorkspace{Permissions: domain.UserPermissions{domain.PermissionResourceContacts: {Write: true}}}, nil)
 	repo.EXPECT().BulkUpsertContacts(gomock.Any(), checkWorkspace, gomock.Any()).
-		Return([]domain.BulkUpsertResult{{Email: "sam@gmail.comm", IsNew: true}}, nil)
+		Return([]domain.BulkUpsertResult{{Email: "sam@gmial.com", IsNew: true}}, nil)
 
-	response := service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{{Email: "sam@gmail.comm"}}, nil)
+	response := service.BatchImportContacts(ctx, checkWorkspace, []*domain.Contact{{Email: "sam@gmial.com"}}, nil)
 
 	assert.Empty(t, response.Rejected)
 	assert.Len(t, response.Operations, 1)

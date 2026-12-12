@@ -17,6 +17,7 @@ import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 dayjs.extend(relativeTime)
 dayjs.extend(utc)
@@ -167,7 +168,7 @@ export function RecentThemesTable({ workspaceId, workspace }: RecentThemesTableP
       key: 'updated_at',
       width: 160,
       render: (date: string) => {
-        const tz = workspace?.settings?.timezone || 'UTC'
+        const tz = resolveWorkspaceTimezone(workspace?.settings?.timezone)
         return (
           <Tooltip title={`${dayjs(date).tz(tz).format('MMM DD, YYYY HH:mm')} ${tz}`}>
             {dayjs(date).fromNow()}

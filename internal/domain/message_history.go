@@ -404,6 +404,11 @@ type MessageListParams struct {
 func (p *MessageListParams) FromQuery(query url.Values) error {
 	// Parse cursor and basic string filters
 	p.Cursor = query.Get("cursor")
+	if p.Cursor != "" {
+		if _, _, err := DecodeTimeCursor(p.Cursor); err != nil {
+			return err
+		}
+	}
 	p.ID = query.Get("id")
 	p.ExternalID = query.Get("external_id")
 	p.ListID = query.Get("list_id")

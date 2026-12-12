@@ -5,6 +5,7 @@ import { useLingui } from '@lingui/react/macro'
 import { ApiError } from '../../services/api/client'
 import { licenseApi } from '../../services/api/license'
 import { useLicense } from '../../hooks/useLicense'
+import { formatDateInTimezone } from '../../lib/workspaceTimezone'
 import { SettingsSectionHeader } from './SettingsSectionHeader'
 import {
   LICENSE_FEATURES,
@@ -160,7 +161,7 @@ export function LicenseSettings() {
           {entitlements?.tier ? <Tag>{entitlements.tier}</Tag> : t`Community`}
         </Descriptions.Item>
         <Descriptions.Item label={t`Expires`}>
-          {expiresAt ? expiresAt.toLocaleDateString() : EMPTY_VALUE}
+          {expiresAt ? formatDateInTimezone(expiresAt, undefined) : EMPTY_VALUE}
         </Descriptions.Item>
         <Descriptions.Item label={t`Workspaces`}>{quota || EMPTY_VALUE}</Descriptions.Item>
         <Descriptions.Item label={t`Capabilities`}>

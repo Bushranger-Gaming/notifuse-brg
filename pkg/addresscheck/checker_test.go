@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -112,9 +111,8 @@ func TestRules_EachReasonCode(t *testing.T) {
 		{"suppressed bounce", "gone@example.com", Known{Suppressed: map[string]string{"gone@example.com": CauseBounced}}, StatusInvalid, ReasonSuppressedBounced, "", SourceImportRules},
 		{"suppressed complaint", "angry@example.com", Known{Suppressed: map[string]string{"angry@example.com": CauseComplained}}, StatusInvalid, ReasonSuppressedComplaint, "", SourceImportRules},
 		{"typo domain with suggestion", "Sam@Gmail.con", Known{}, StatusInvalid, ReasonTypoDomain, "sam@gmail.com", SourceImportRules},
-		// AfterShip's disposable list holds the look-alike domains of the big providers.
-		{"typo-trap domain is on the disposable list", "Sam@Gmial.com", Known{}, StatusInvalid, ReasonDisposable, "", SourceImportRules},
-		{"disposable typo of a popular domain carries the suggestion", "sam@gmaill.com", Known{}, StatusInvalid, ReasonDisposable, "sam@gmail.com", SourceImportRules},
+		// AfterShip's disposable list holds the look-alike domains of the big providers; the typo rule wins.
+		{"a typo on the disposable list is a typo", "Sam@Gmial.com", Known{}, StatusInvalid, ReasonTypoDomain, "sam@gmail.com", SourceImportRules},
 		{"disposable", "x@mailinator.com", Known{}, StatusInvalid, ReasonDisposable, "", SourceImportRules},
 		{"domain does not exist", "x@nxdomain.example", Known{}, StatusInvalid, ReasonNoMailDomain, "", SourceImportRules},
 		{"null MX", "x@nullmx.example", Known{}, StatusInvalid, ReasonNoMailDomain, "", SourceImportRules},
@@ -162,18 +160,13 @@ func TestRules_AreAppliedInOrder(t *testing.T) {
 	assert.Equal(t, StatusValid, got.Status)
 	assert.Zero(t, r.calls("gmial.com"))
 
-	// The disposable rule beats the DNS rule and costs no lookup.
+	// The typo rule beats the disposable rule, which beats the DNS rule: neither costs a lookup.
 	got = c.Check(context.Background(), "a@mailinator.com", Known{})
 	assert.Equal(t, ReasonDisposable, got.ReasonCode)
 	got = c.Check(context.Background(), "a@gmial.com", Known{})
-	assert.Equal(t, ReasonDisposable, got.ReasonCode, "AfterShip lists gmial.com as disposable")
+	assert.Equal(t, ReasonTypoDomain, got.ReasonCode, "AfterShip lists gmial.com as disposable; the typo rule asks first")
 	assert.Zero(t, r.calls("gmial.com"))
 	assert.Zero(t, r.calls("mailinator.com"))
-
-	// The typo rule is a DNS rule: it only ever fires after the lookup said there is no mail server.
-	got = c.Check(context.Background(), "a@gmail.con", Known{})
-	assert.Equal(t, ReasonTypoDomain, got.ReasonCode)
-	assert.Equal(t, 1, r.calls("gmail.con"))
 }
 
 func TestSyntax(t *testing.T) {
@@ -228,149 +221,210 @@ func TestSyntax(t *testing.T) {
 	}
 }
 
-// The typo suggestion is AfterShip's. This pins what the pinned module version answers for the
-// typos our players actually make, so a module bump that changes an answer fails here and is read
-// before it ships. The suggestion is advice for the report, never a decision: a typo is rejected
-// only when DNS says the domain cannot receive mail.
-func TestSuggestDomain_PinnedAnswers(t *testing.T) {
-	c := New(nil)
-	fixes := map[string]string{
-		"gmai.com":      "gmail.com",
-		"gmaill.com":    "gmail.com",
-		"gnail.com":     "gmail.com",
-		"gmail.co":      "gmail.com",
-		"gmail.cm":      "gmail.com",
-		"gmail.con":     "gmail.com",
-		"gmail.comm":    "gmail.com",
-		"hotmai.com":    "hotmail.com",
-		"hotmail.con":   "hotmail.com",
-		"outlok.com":    "outlook.com",
-		"outlook.con":   "outlook.com",
-		"yahooo.com":    "yahoo.com",
-		"yahoo.com.a":   "yahoo.com.au",
-		"icloud.con":    "icloud.com",
-		"iclould.com":   "icloud.com",
-		"bigpnd.com":    "bigpond.com",
-		"bigpond.con":   "bigpond.com",
-		"outlook.co.au": "outlook.com.au",
-	}
-	// AfterShip picks the closest popular domain from a map, so two equally close ones (hotmail.com
-	// and hotmail.co for hotmail.con) are returned in no fixed order. The invariant is that the
-	// suggestion names the provider the player meant, which is what the report needs.
-	for typo, want := range fixes {
-		got := c.suggestDomain(typo)
-		assert.NotEmpty(t, got, typo)
-		assert.Equal(t, strings.SplitN(want, ".", 2)[0], strings.SplitN(got, ".", 2)[0], "%s -> %s", typo, got)
-	}
-	// What the suggester does not offer: a transposition it scores under its threshold. These are
-	// rejected as disposable instead (AfterShip lists them), which the next test pins.
-	for _, typo := range []string{"gmial.com", "hotmial.com"} {
-		assert.Empty(t, c.suggestDomain(typo), typo)
-		assert.True(t, c.verifier.IsDisposable(typo), typo)
+func TestTypos(t *testing.T) {
+	// Every reviewed correction is a popular domain, so a suggestion is never an unknown one,
+	// and the map never points a domain at itself.
+	for typo, fixed := range typoDomains {
+		assert.Contains(t, popularSet, fixed, "typo %s -> %s", typo, fixed)
+		assert.NotEqual(t, typo, fixed)
+		assert.NotContains(t, popularSet, typo, "%s is itself a popular domain", typo)
+		assert.NotContains(t, notTypos, typo, "%s is a real domain and a typo at once", typo)
 	}
 
+	fixes := map[string]string{
+		"gmial.com":      "gmail.com",
+		"hotmial.com":    "hotmail.com",
+		"yahooo.com":     "yahoo.com",
+		"gmail.co":       "gmail.com",
+		"outlok.com":     "outlook.com",
+		"bigpnd.com":     "bigpond.com",
+		"gmaiil.com":     "gmail.com",      // not in the map: distance-1 insertion
+		"gmail.cpm":      "gmail.com",      // distance-1 substitution
+		"gamil.co":       "",               // two edits and not in the map
+		"hotmaill.com":   "hotmail.com",    // map
+		"hotmial.co.uk":  "hotmail.co.uk",  // transposition against the popular list
+		"outlook.com.u":  "outlook.com.au", // deletion against the popular list
+		"icloud.con":     "icloud.com",
+		"yahoo.com.aau":  "yahoo.com.au",
+		"optusnet.com.a": "optusnet.com.au",
+	}
+	for typo, want := range fixes {
+		got, _ := suggestDomain(typo)
+		assert.Equal(t, want, got, typo)
+	}
+
+	// Only a reviewed misspelling is a typo whatever DNS says: a distance-1 match alone is a hint.
+	reviewed, isReviewed := suggestDomain("gmial.com")
+	assert.Equal(t, "gmail.com", reviewed)
+	assert.True(t, isReviewed)
+	fuzzy, isReviewed := suggestDomain("gmaiil.com")
+	assert.Equal(t, "gmail.com", fuzzy)
+	assert.False(t, isReviewed, "a distance-1 match is not reviewed")
+
 	notTypo := []string{
-		"gmail.com", "hotmail.com.au", "yahoo.co.uk", "yahoo.com.au", "bigpond.net.au", "optusnet.com.au",
-		"icloud.com", "live.com.au", "tpg.com.au", "iinet.net.au", "internode.on.net", "protonmail.com", "proton.me",
-		"email.com", "mail.com", "gmx.com", "zoho.com", "fastmail.com", "outlook.de", "example.com", "company.com.au",
+		"gmail.com", "hotmail.com.au", "yahoo.co.uk", // popular
+		"email.com", "mail.com", // one edit from gmail.com, and real
+		"live.co.uk", "me.co", "aol.org", "msn.org", // too short to match fuzzily
+		"example.com", "company.com.au", "outlook.de", "yahoo.fr",
+		"yahoo.com.ar", "hotmail.com.ar", "outlook.com.ar", // one letter from the .au ones, and real
 	}
 	for _, domain := range notTypo {
-		assert.Empty(t, c.suggestDomain(domain), domain)
+		got, _ := suggestDomain(domain)
+		assert.Empty(t, got, domain)
 	}
 }
 
-// A suggestion is fuzzy: a real domain can sit one edit from a popular one (cloud.com is icloud.com
-// minus a letter). It is a typo only when DNS says the domain cannot receive mail; with a mail
-// server the address is risky and the suggestion is carried for the report.
-func TestCheck_ATypoIsRejectedOnlyWhenTheDomainCannotReceiveMail(t *testing.T) {
+// A distance-1 match against the popular domains is only a hint: a real domain can sit one edit
+// from a popular one (cloud.com is icloud.com minus a letter). It is a typo only when DNS says the
+// domain cannot receive mail; a reviewed misspelling is a typo without asking.
+func TestCheck_AFuzzyTypoIsRejectedOnlyWhenTheDomainCannotReceiveMail(t *testing.T) {
 	ctx := context.Background()
 	r := newFakeResolver()
-	r.mailable("cloud.com") // one deletion from icloud.com, and a real company
-	r.mailable("gmail.con") // a squatter that takes mail
-	r.hosts["gmail.cm"] = resolverAnswer[[]string]{value: []string{"192.0.2.7"}}
-	r.mx["hotmail.con"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
-	r.mx["outlook.con"] = resolverAnswer[[]*net.MX]{value: []*net.MX{{Host: ".", Pref: 0}}} // a null MX
-	r.mx["gmail.comm"] = resolverAnswer[[]*net.MX]{err: errTimeout}
-	r.mx["yahoo.cm"] = resolverAnswer[[]*net.MX]{err: errServfail}
+	r.mailable("iclud.com") // one deletion from icloud.com, and it takes mail
+	r.hosts["gmaill.co.nz"] = resolverAnswer[[]string]{value: []string{"192.0.2.7"}}
+	r.mx["gmail.cpm"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
+	r.mx["hotmail.co.ukk"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
+	r.mx["bigpondd.com"] = resolverAnswer[[]*net.MX]{err: errTimeout}
+	r.mx["bigponde.com"] = resolverAnswer[[]*net.MX]{err: errServfail}
+	r.mx["outlook.com.ay"] = resolverAnswer[[]*net.MX]{value: []*net.MX{{Host: ".", Pref: 0}}} // a null MX
 	c := New(r)
 
-	t.Run("a real domain one edit from a popular one is not rejected, and carries the suggestion", func(t *testing.T) {
-		got := c.Check(ctx, "jane@cloud.com", Known{})
+	t.Run("a real domain one edit from a popular one is not a typo", func(t *testing.T) {
+		got := c.Check(ctx, "jane@iclud.com", Known{})
 
 		assert.Equal(t, StatusRisky, got.Status, "it has a mail server: a normal address")
 		assert.Equal(t, ReasonMailboxUnknown, got.ReasonCode)
-		assert.Equal(t, "jane@icloud.com", got.Suggestion, "the report can still say it")
-		assert.Equal(t, 1, r.calls("cloud.com"), "the domain was asked about")
+		assert.Equal(t, "jane@icloud.com", got.Suggestion, "kept as a hint for the report")
+		assert.Equal(t, 1, r.calls("iclud.com"), "the domain was asked about")
 	})
 
-	t.Run("a misspelling with a mail server is risky with the suggestion, not rejected", func(t *testing.T) {
-		got := c.Check(ctx, "Sam@Gmail.con", Known{})
+	t.Run("a domain with only an address record is real too", func(t *testing.T) {
+		got := c.Check(ctx, "jane@gmaill.co.nz", Known{})
 
+		assert.NotEqual(t, ReasonTypoDomain, got.ReasonCode)
 		assert.Equal(t, StatusRisky, got.Status)
-		assert.Equal(t, ReasonMailboxUnknown, got.ReasonCode)
-		assert.True(t, strings.HasPrefix(got.Suggestion, "sam@gmail."), got.Suggestion)
-		assert.Contains(t, got.Reason, "looks like a typo of gmail.")
-		assert.Equal(t, 1, r.calls("gmail.con"), "DNS decided: no reviewed list decides without it")
 	})
 
-	t.Run("a domain with only an address record has a mail server too", func(t *testing.T) {
-		got := c.Check(ctx, "jane@gmail.cm", Known{})
-
-		assert.Equal(t, StatusRisky, got.Status)
-		assert.True(t, strings.HasPrefix(got.Suggestion, "jane@gmail."), got.Suggestion)
-	})
-
-	t.Run("a near miss that does not exist is a typo, with the suggestion", func(t *testing.T) {
-		got := c.Check(ctx, "sam@hotmail.con", Known{})
+	t.Run("a reviewed misspelling is a typo without asking DNS", func(t *testing.T) {
+		got := c.Check(ctx, "Sam@Gmial.com", Known{})
 
 		assert.Equal(t, StatusInvalid, got.Status)
 		assert.Equal(t, ReasonTypoDomain, got.ReasonCode)
-		assert.True(t, strings.HasPrefix(got.Suggestion, "sam@hotmail."), got.Suggestion)
-		assert.NotEmpty(t, got.Reason)
-		assert.Equal(t, 1, r.calls("hotmail.con"))
+		assert.Equal(t, "sam@gmail.com", got.Suggestion)
+		assert.Zero(t, r.calls("gmial.com"), "no lookup: the map decided")
+	})
+
+	t.Run("a near miss that does not exist is a typo, with the suggestion", func(t *testing.T) {
+		for domain, fixed := range map[string]string{"gmail.cpm": "gmail.com", "hotmail.co.ukk": "hotmail.co.uk"} {
+			got := c.Check(ctx, "sam@"+domain, Known{})
+
+			assert.Equal(t, StatusInvalid, got.Status, domain)
+			assert.Equal(t, ReasonTypoDomain, got.ReasonCode, domain)
+			assert.Equal(t, "sam@"+fixed, got.Suggestion, domain)
+			assert.NotEmpty(t, got.Reason)
+			assert.Equal(t, 1, r.calls(domain), "DNS decided")
+		}
 	})
 
 	t.Run("a near miss with a null MX is a typo too", func(t *testing.T) {
-		got := c.Check(ctx, "sam@outlook.con", Known{})
+		got := c.Check(ctx, "sam@outlook.com.ay", Known{})
 
 		assert.Equal(t, ReasonTypoDomain, got.ReasonCode)
-		assert.True(t, strings.HasPrefix(got.Suggestion, "sam@outlook."), got.Suggestion)
+		assert.Equal(t, "sam@outlook.com.au", got.Suggestion)
 	})
 
 	t.Run("a near miss DNS cannot answer for is not rejected", func(t *testing.T) {
-		for _, domain := range []string{"gmail.comm", "yahoo.cm"} {
+		for _, domain := range []string{"bigpondd.com", "bigponde.com"} {
 			got := c.Check(ctx, "sam@"+domain, Known{})
 
 			assert.Equal(t, StatusRisky, got.Status, domain)
 			assert.Equal(t, ReasonDNSUnavailable, got.ReasonCode, domain)
+			assert.NotEmpty(t, got.Suggestion, domain)
 		}
 	})
 
 	t.Run("a near miss is not rejected when the DNS rules are off", func(t *testing.T) {
-		got := NewWithoutDNS().Check(ctx, "sam@hotmail.con", Known{})
+		got := NewWithoutDNS().Check(ctx, "sam@gmail.cpm", Known{})
 
 		assert.Equal(t, StatusRisky, got.Status)
 		assert.Equal(t, ReasonMailboxUnknown, got.ReasonCode)
-		assert.True(t, strings.HasPrefix(got.Suggestion, "sam@hotmail."), got.Suggestion)
+		assert.Equal(t, StatusInvalid, NewWithoutDNS().Check(ctx, "sam@gmial.com", Known{}).Status, "a reviewed misspelling still is")
 	})
 
 	t.Run("a batch decides each near miss by its own domain", func(t *testing.T) {
-		got := c.CheckBatch(ctx, []string{"a@cloud.com", "b@hotmail.con", "c@gmial.com"}, Known{})
+		got := c.CheckBatch(ctx, []string{"a@iclud.com", "b@gmail.cpm", "c@gmial.com"}, Known{})
 
 		assert.Equal(t, ReasonMailboxUnknown, got[0].ReasonCode)
 		assert.Equal(t, ReasonTypoDomain, got[1].ReasonCode)
-		assert.True(t, strings.HasPrefix(got[1].Suggestion, "b@hotmail."), got[1].Suggestion)
-		assert.Equal(t, ReasonDisposable, got[2].ReasonCode)
+		assert.Equal(t, "b@gmail.com", got[1].Suggestion)
+		assert.Equal(t, ReasonTypoDomain, got[2].ReasonCode)
 	})
+}
 
-	t.Run("the option that turns the typo rule off removes both the rejection and the suggestion", func(t *testing.T) {
-		got := c.CheckBatchWith(ctx, []string{"b@hotmail.con", "c@cloud.com"}, Known{}, Options{SkipTypo: true})
+// What AfterShip's own suggestions got wrong for our players (12 Dec 2026): it has no Australian
+// provider, so these used to pass, lose their correction or get a wrong one.
+func TestCheck_TyposOurPlayersMake(t *testing.T) {
+	c := NewWithoutDNS()
+	for typo, want := range map[string]string{
+		"gmail.com.au": "gmail.com", "gmial.com": "gmail.com", "gamil.com": "gmail.com", "hotmial.com": "hotmail.com",
+		"hotmail.con": "hotmail.com", "bigpnd.com": "bigpond.com", "bigpon.com": "bigpond.com",
+		"optusnet.com": "optusnet.com.au", "iclould.com": "icloud.com",
+	} {
+		got := c.Check(context.Background(), "sam@"+typo, Known{})
+		assert.Equal(t, StatusInvalid, got.Status, typo)
+		assert.Equal(t, ReasonTypoDomain, got.ReasonCode, typo)
+		assert.Equal(t, "sam@"+want, got.Suggestion, typo)
+	}
+	for _, real := range []string{"gmail.com", "bigpond.com", "bigpond.net.au", "optusnet.com.au", "iinet.net.au", "tpg.com.au",
+		"internode.on.net", "westnet.com.au", "telstra.com", "dodo.com.au", "y7mail.com", "hotmail.com.au", "live.com.au"} {
+		got := c.Check(context.Background(), "sam@"+real, Known{})
+		assert.Equal(t, StatusRisky, got.Status, real)
+		assert.Equal(t, ReasonMailboxUnknown, got.ReasonCode, real)
+		assert.Empty(t, got.Suggestion, real)
+	}
+}
 
-		assert.Equal(t, ReasonNoMailDomain, got[0].ReasonCode, "no mail server is still no mail server")
-		assert.Empty(t, got[0].Suggestion)
-		assert.Equal(t, ReasonMailboxUnknown, got[1].ReasonCode)
-		assert.Empty(t, got[1].Suggestion)
-	})
+func TestCheck_TheTypoOptionTurnsTheRuleOff(t *testing.T) {
+	r := newFakeResolver()
+	r.mailable("iclud.com")
+	r.mx["hotmail.con"] = resolverAnswer[[]*net.MX]{err: errNXDomain}
+	got := New(r).CheckBatchWith(context.Background(), []string{"b@hotmail.con", "c@iclud.com"}, Known{}, Options{SkipTypo: true})
+
+	assert.Equal(t, ReasonNoMailDomain, got[0].ReasonCode, "no mail server is still no mail server")
+	assert.Empty(t, got[0].Suggestion)
+	assert.Equal(t, ReasonMailboxUnknown, got[1].ReasonCode)
+	assert.Empty(t, got[1].Suggestion)
+}
+
+// One Checker serves every import at once: run with -race.
+func TestCheckBatch_ManyAtOnce(t *testing.T) {
+	c := NewWithoutDNS()
+	var wg sync.WaitGroup
+	for g := 0; g < 16; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				got := c.CheckBatch(context.Background(), []string{"info@gmail.com", "a@mailinator.com", "b@gmial.com"}, Known{})
+				assert.Equal(t, ReasonRole, got[0].ReasonCode)
+				assert.Equal(t, ReasonDisposable, got[1].ReasonCode)
+				assert.Equal(t, ReasonTypoDomain, got[2].ReasonCode)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestWithinOneEdit(t *testing.T) {
+	yes := [][2]string{{"gmial", "gmail"}, {"gmai", "gmail"}, {"gmaill", "gmail"}, {"gmeil", "gmail"}, {"ab", "ba"}}
+	for _, p := range yes {
+		assert.True(t, withinOneEdit(p[0], p[1]), "%v", p)
+		assert.True(t, withinOneEdit(p[1], p[0]), "%v reversed", p)
+	}
+	no := [][2]string{{"gmail", "gmail"}, {"gmial", "gamil"}, {"gm", "gmail"}, {"abc", "xyz"}, {"abcd", "badc"}}
+	for _, p := range no {
+		assert.False(t, withinOneEdit(p[0], p[1]), "%v", p)
+	}
 }
 
 // The disposable rule is AfterShip's list, and a workspace can switch it off.

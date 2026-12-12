@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { useLingui } from '@lingui/react/macro'
+import { formatInTimezone } from '../../lib/workspaceTimezone'
 import {
   Button,
   Drawer,
@@ -289,7 +290,7 @@ export function PostDrawer({ open, onClose, post, workspace, initialCategoryId }
             const { content, formValues, savedAt } = JSON.parse(savedDraft)
             modal.confirm({
               title: t`Restore Draft?`,
-              content: t`Found unsaved changes from ${new Date(savedAt).toLocaleString()}`,
+              content: t`Found unsaved changes from ${formatInTimezone(savedAt, undefined, 'LLLL')}`,
               okText: t`Yes`,
               cancelText: t`No`,
               onOk: () => {

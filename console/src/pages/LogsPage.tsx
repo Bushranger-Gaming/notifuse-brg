@@ -10,7 +10,7 @@ import { AuditLogsTab } from "../components/logs/AuditLogsTab";
 import { AuditLogActions } from "../components/logs/AuditLogActions";
 import type { AuditLogTableHandle } from "../components/settings/audit_logs/AuditLogTable";
 import { useAuditLogAccess } from "../hooks/useAuditLogAccess";
-import { useAuth } from "../contexts/AuthContext";
+import { useWorkspaceTimezone } from "../hooks/useWorkspaceTimezone";
 
 const { Text } = Typography;
 
@@ -20,7 +20,8 @@ export function LogsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { t } = useLingui();
-  const { workspaces } = useAuth();
+  // The audit log's days and labels are on the workspace's clock, not the browser's
+  const timezone = useWorkspaceTimezone(workspaceId);
   const [activeTab, setActiveTab] = useState<string>(search.tab || "messages");
   const auditTable = useRef<AuditLogTableHandle>(null);
   const auditAccess = useAuditLogAccess(workspaceId);
@@ -28,9 +29,6 @@ export function LogsPage() {
   if (!workspaceId) {
     return <div>{t`Loading...`}</div>;
   }
-
-  const timezone = workspaces.find((workspace) => workspace.id === workspaceId)
-    ?.settings.timezone;
 
   const handleRefreshInboundWebhookEvents = () => {
     queryClient.invalidateQueries({

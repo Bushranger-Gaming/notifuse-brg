@@ -186,6 +186,26 @@ func TestMessageHistoryHandler_handleList_ValidationError(t *testing.T) {
 	assert.Contains(t, response["error"], "invalid channel")
 }
 
+// A cursor the API never handed out is the caller's mistake: a 400 that says so, and the service
+// (which logs every failure as an error) is never asked.
+func TestMessageHistoryHandler_handleList_MalformedCursor(t *testing.T) {
+	for _, cursor := range []string{"not-base64!", "aW52YWxpZC1mb3JtYXQ=", "bm90LWEtdGltZXN0YW1wfmV2dC0xMjM="} {
+		handler, _, mockAuthService, mockTracer, _ := setupMessageHistoryHandlerTest(t)
+		req := httptest.NewRequest(http.MethodGet, "/api/messages.list?workspace_id=ws123&cursor="+cursor, nil)
+		w := httptest.NewRecorder()
+		mockSpan := &trace.Span{}
+		mockTracer.EXPECT().StartSpan(gomock.Any(), "MessageHistoryHandler.handleList").Return(context.Background(), mockSpan)
+		mockTracer.EXPECT().EndSpan(mockSpan, nil)
+		mockAuthService.EXPECT().AuthenticateUserForWorkspace(gomock.Any(), "ws123").
+			Return(context.Background(), &domain.User{ID: "user123"}, nil, nil)
+
+		handler.handleList(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, cursor)
+		assert.Contains(t, w.Body.String(), "invalid cursor", cursor)
+	}
+}
+
 func TestMessageHistoryHandler_handleList_Success(t *testing.T) {
 	handler, mockService, mockAuthService, mockTracer, _ := setupMessageHistoryHandlerTest(t)
 
