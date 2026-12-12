@@ -713,6 +713,54 @@ func TestIntegrationSwitchParallelWrites(t *testing.T) {
 		}
 	})
 
+	t.Run("what changes while the cancelling runs is still there afterwards", func(t *testing.T) {
+		switchIntegration(t, client, workspace.ID, first.ID, false, "off for the race")
+		workspaceDB, err := factory.GetWorkspaceDB(workspace.ID)
+		require.NoError(t, err)
+		const excluded = "race-excluded@example.test"
+		_, err = factory.CreateContact(workspace.ID, testutil.WithContactEmail(excluded))
+		require.NoError(t, err)
+		_, err = workspaceDB.Exec(`UPDATE contacts SET custom_string_3 = 'true' WHERE email = $1`, excluded)
+		require.NoError(t, err)
+		require.NoError(t, suite.ServerManager.GetApp().GetEmailQueueRepository().Enqueue(context.Background(), workspace.ID,
+			[]*domain.EmailQueueEntry{queueRow(first.ID, "bc-race", provider.Senders[0].Email, excluded, "race")}))
+
+		// Somebody holds the queue row, so the cancelling waits for it.
+		holder, err := workspaceDB.Begin()
+		require.NoError(t, err)
+		defer func() { _ = holder.Rollback() }()
+		_, err = holder.Exec(`SELECT id FROM email_queue WHERE contact_email = $1 FOR UPDATE`, excluded)
+		require.NoError(t, err)
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			switchIntegration(t, client, workspace.ID, first.ID, true, "back on")
+		}()
+		testutil.WaitForCondition(t, func() bool {
+			var waiting int
+			err := workspaceDB.QueryRow(`SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+			return err == nil && waiting > 0
+		}, 4*time.Second, "waiting for the cancelling to wait on the row")
+
+		// Meanwhile a setting changes, and the box's script writes a throttle straight into the row.
+		systemDB := suite.DBManager.GetDB()
+		_, err = systemDB.Exec(`UPDATE workspaces SET settings = jsonb_set(settings, '{website_url}', '"https://changed.example.test"'),
+			integrations = (SELECT jsonb_agg(CASE WHEN one ->> 'id' = $2 THEN jsonb_set(one, '{email_provider,rate_limit_per_minute}', '77') ELSE one END)
+			                FROM jsonb_array_elements(integrations) one)
+			WHERE id = $1`, workspace.ID, first.ID)
+		require.NoError(t, err)
+		require.NoError(t, holder.Commit())
+		<-done
+
+		var website string
+		require.NoError(t, systemDB.QueryRow(`SELECT settings ->> 'website_url' FROM workspaces WHERE id = $1`, workspace.ID).Scan(&website))
+		assert.Equal(t, "https://changed.example.test", website, "the setting changed during the cancelling stands")
+		stored := storedIntegration(t, client, workspace.ID, first.ID)
+		assert.Equal(t, true, stored["enabled"])
+		assert.EqualValues(t, 77, stored["email_provider"].(map[string]interface{})["rate_limit_per_minute"], "and so does the throttle written by hand")
+	})
+
 	t.Run("the switches of two integrations of one workspace land both", func(t *testing.T) {
 		var wg sync.WaitGroup
 		wg.Add(2)
