@@ -97,6 +97,13 @@ export interface EmailValidationJobCounts {
    * Counted inside `inserted`, never inside `passed`. A server that does not send it yet means 0.
    */
   not_checked?: number
+  /**
+   * People who were already in the CRM and were left alone (the default): not checked, not changed,
+   * not added. A server that does not send it yet means 0.
+   */
+  already_in_crm?: number
+  /** People refused before any check because they are suppressed. A server that does not send it yet means 0. */
+  suppressed?: number
 }
 
 export interface EmailValidationJobEta {
@@ -174,6 +181,9 @@ export interface EmailValidationStatusBlock {
   timezone: string
 }
 
+/** What a cold import does with people who are already in the CRM. */
+export type ExistingContactsMode = 'skip' | 'update'
+
 export interface EmailValidationJobRef {
   id: string
   name: string
@@ -198,6 +208,10 @@ export interface EmailValidationStageResult {
   duplicates_in_file: number
   /** Staged as rejected at once: no usable address or contact fields. */
   unusable: number
+  /** People already in the CRM: skipped, or updated when `existing_contacts` is "update". 0 until the server sends it. */
+  already_in_crm?: number
+  /** People refused before any check because they are suppressed. 0 until the server sends it. */
+  suppressed?: number
   /** The earlier upload with the same content hash. */
   same_file_job?: EmailValidationJobRef
   job?: EmailValidationJob

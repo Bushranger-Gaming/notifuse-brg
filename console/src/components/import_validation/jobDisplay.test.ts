@@ -9,6 +9,7 @@ import {
   jobStatus,
   jobTotals,
   nextCheckAt,
+  optionalFigures,
   rowsAhead,
   splitDuration,
   startedByName,
@@ -94,6 +95,22 @@ describe('jobTotals', () => {
     expect(totals.notChecked).toBe(6)
     expect(totals.passed).toBe(10)
     expect(totals.added).toBe(16)
+  })
+})
+
+describe('optionalFigures', () => {
+  it('lists the figures some job has, in the order the columns come, and none for jobs that have none', () => {
+    expect(optionalFigures([job(), job({ counts: counts({ not_checked: 0, already_in_crm: 0 }) })])).toEqual([])
+    expect(
+      optionalFigures([job({ counts: counts({ suppressed: 2 }) }), job({ counts: counts({ not_checked: 5 }) }), job({ counts: counts({ already_in_crm: 1 }) })])
+    ).toEqual(['notChecked', 'alreadyInCrm', 'suppressed'])
+  })
+
+  it('reads the new counts as 0 when the server sends none', () => {
+    const totals = jobTotals(counts({ total: 10 }))
+    expect(totals.alreadyInCrm).toBe(0)
+    expect(totals.suppressed).toBe(0)
+    expect(jobTotals(counts({ already_in_crm: 3, suppressed: 4 }))).toMatchObject({ alreadyInCrm: 3, suppressed: 4 })
   })
 })
 

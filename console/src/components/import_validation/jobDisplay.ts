@@ -73,6 +73,10 @@ export interface JobTotals {
   skipped: number
   /** Added without a mailbox check: the checker cannot judge the provider. 0 when the server sends none. */
   notChecked: number
+  /** People already in the CRM, left alone. 0 when the server sends none. */
+  alreadyInCrm: number
+  /** People refused before any check because they are suppressed. 0 when the server sends none. */
+  suppressed: number
   /** What is in the list so far: passed, skipped and not checked. */
   added: number
 }
@@ -87,8 +91,22 @@ export function jobTotals(counts: EmailValidationJobCounts): JobTotals {
     rejected: counts.rejected ?? 0,
     skipped,
     notChecked,
+    alreadyInCrm: counts.already_in_crm ?? 0,
+    suppressed: counts.suppressed ?? 0,
     added: counts.inserted ?? passed + skipped + notChecked
   }
+}
+
+/** The figures the history shows only for the jobs that have one, each with the column it gets. */
+export type OptionalFigure = 'notChecked' | 'alreadyInCrm' | 'suppressed'
+
+/** Which of the optional figures any of the jobs has: a column shows only then. */
+export function optionalFigures(jobs: ReadonlyArray<Pick<EmailValidationJob, 'counts'>>): OptionalFigure[] {
+  const found: OptionalFigure[] = []
+  if (jobs.some((job) => (job.counts.not_checked ?? 0) > 0)) found.push('notChecked')
+  if (jobs.some((job) => (job.counts.already_in_crm ?? 0) > 0)) found.push('alreadyInCrm')
+  if (jobs.some((job) => (job.counts.suppressed ?? 0) > 0)) found.push('suppressed')
+  return found
 }
 
 /** True when any of the jobs has contacts added without a check: the column shows only then. */

@@ -6,7 +6,8 @@ import { plural } from '@lingui/core/macro'
 import { ExternalLink } from 'lucide-react'
 import type {
   EmailValidationStageResult,
-  EmailValidationStatusBlock
+  EmailValidationStatusBlock,
+  ExistingContactsMode
 } from '../../services/api/emailValidation'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { Notice } from './Notice'
@@ -23,6 +24,8 @@ interface BeforeYouStartProps {
   validator: ValidatorState
   /** The stage answer for the file, once the dry run has come back. */
   split: EmailValidationStageResult | undefined
+  /** What the import does with people already in the CRM, to word their count. */
+  existing: ExistingContactsMode
   /** The addresses the import would stage: the new ones, or all of them when asked. */
   toStage: number | null
   /** The addresses of earlier imports the server checks first. */
@@ -65,6 +68,7 @@ export function BeforeYouStart({
   statusFailed,
   validator,
   split,
+  existing,
   toStage,
   rowsAhead,
   testing,
@@ -194,6 +198,27 @@ export function BeforeYouStart({
                     {t`${plural(rowsAhead, {
                       one: '# address of an earlier import is checked first.',
                       other: '# addresses of earlier imports are checked first.'
+                    })}`}
+                  </span>
+                ) : null}
+                {(split.already_in_crm ?? 0) > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-in-crm">
+                    {existing === 'skip'
+                      ? t`${plural(split.already_in_crm ?? 0, {
+                          one: '# person is already in the CRM and is skipped.',
+                          other: '# people are already in the CRM and are skipped.'
+                        })}`
+                      : t`${plural(split.already_in_crm ?? 0, {
+                          one: '# person is already in the CRM and is updated.',
+                          other: '# people are already in the CRM and are updated.'
+                        })}`}
+                  </span>
+                ) : null}
+                {(split.suppressed ?? 0) > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="split-suppressed">
+                    {t`${plural(split.suppressed ?? 0, {
+                      one: '# person is suppressed and is refused before any check.',
+                      other: '# people are suppressed and are refused before any check.'
                     })}`}
                   </span>
                 ) : null}

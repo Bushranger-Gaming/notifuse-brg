@@ -16,7 +16,8 @@ import { NO_DATA, formatCount } from '../../lib/format'
 import { Notice } from './Notice'
 import { useImportJobs, useImportLists } from './hooks'
 import {
-  anyNotChecked,
+  optionalFigures,
+  type OptionalFigure,
   isActive,
   jobDurationMs,
   nextCheckAt,
@@ -205,7 +206,12 @@ function ImportsTable({
 }) {
   const { t } = useLingui()
   const durationText = useDurationText()
-  const showNotChecked = anyNotChecked(jobs)
+  const optional = optionalFigures(jobs)
+  const optionalLabel: Record<OptionalFigure, string> = {
+    notChecked: t`Not checked`,
+    alreadyInCrm: t`Already in CRM`,
+    suppressed: t`Suppressed`
+  }
   const box = useRef<HTMLDivElement>(null)
   // The edge of a pinned column shows a shadow only while something scrolls under it.
   const [scroll, setScroll] = useState({ left: false, right: false })
@@ -218,7 +224,7 @@ function ImportsTable({
   }
   useLayoutEffect(measure)
 
-  const totalColumns = showNotChecked ? 5 : 4
+  const totalColumns = 4 + optional.length
   const leftShadow = scroll.left ? 'shadow-[6px_0_6px_-6px_rgba(0,0,0,0.12)]' : ''
   const rightShadow = scroll.right ? 'shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.12)]' : ''
 
@@ -257,7 +263,11 @@ function ImportsTable({
             <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[64px]`}>{t`Passed`}</th>
             <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[68px]`}>{t`Rejected`}</th>
             <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[68px]`}>{t`Skipped`}</th>
-            {showNotChecked ? <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[96px]`}>{t`Not checked`}</th> : null}
+            {optional.map((figure) => (
+              <th key={figure} className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[96px]`}>
+                {optionalLabel[figure]}
+              </th>
+            ))}
             <th className={`${HEAD} ${HEAD_RULE} w-[100px]`}>{t`Duration`}</th>
             <th className={`${PIN_RIGHT} ${rightShadow} ${HEAD_RULE}`}>
               <span className="sr-only">{t`Report (CSV)`}</span>
@@ -299,11 +309,11 @@ function ImportsTable({
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.passed)}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.rejected)}</td>
                 <td className={`${CELL} ${row} ${NUMBER}`}>{formatCount(totals.skipped)}</td>
-                {showNotChecked ? (
-                  <td className={`${CELL} ${row} ${NUMBER}`}>
-                    {totals.notChecked > 0 ? formatCount(totals.notChecked) : NO_DATA}
+                {optional.map((figure) => (
+                  <td key={figure} className={`${CELL} ${row} ${NUMBER}`}>
+                    {totals[figure] > 0 ? formatCount(totals[figure]) : NO_DATA}
                   </td>
-                ) : null}
+                ))}
                 <td className={`${CELL} ${row} whitespace-nowrap`}>
                   {ms === null ? NO_DATA : isActive(job) ? t`${elapsed} so far` : elapsed}
                 </td>
@@ -401,6 +411,12 @@ function ImportsCards({
               <Stat label={t`Skipped`} value={formatCount(totals.skipped)} />
               {totals.notChecked > 0 ? (
                 <Stat label={t`Not checked`} value={formatCount(totals.notChecked)} />
+              ) : null}
+              {totals.alreadyInCrm > 0 ? (
+                <Stat label={t`Already in CRM`} value={formatCount(totals.alreadyInCrm)} />
+              ) : null}
+              {totals.suppressed > 0 ? (
+                <Stat label={t`Suppressed`} value={formatCount(totals.suppressed)} />
               ) : null}
             </div>
             <span className="text-xs leading-[18px] text-[#5f6775]">{meta.join(' · ')}</span>

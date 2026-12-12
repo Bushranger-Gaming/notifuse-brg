@@ -183,6 +183,33 @@ describe('ImportsTab', () => {
     expect(screen.getByText('30')).toBeInTheDocument()
   })
 
+  it('shows Already in CRM and Suppressed as their own figures, only when the server counts some', async () => {
+    renderTab([
+      FINISHED,
+      job({
+        id: 'skippy',
+        name: 'with-crm.csv',
+        counts: counts({ total: 100, checked: 100, passed: 40, passed_safe: 40, rejected: 5, already_in_crm: 41, suppressed: 14, inserted: 40 })
+      })
+    ])
+    await screen.findByText('with-crm.csv')
+
+    expect(screen.getAllByText('Already in CRM').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Suppressed').length).toBeGreaterThan(0)
+    expect(screen.getByText('41')).toBeInTheDocument()
+    expect(screen.getByText('14')).toBeInTheDocument()
+    // Not checked has none anywhere, so it has no column.
+    expect(screen.queryByText('Not checked')).not.toBeInTheDocument()
+  })
+
+  it('has none of the optional columns when the server counts none of them', async () => {
+    renderTab([FINISHED, RUNNING])
+    await screen.findByText('cold-batch-3.csv')
+    for (const label of ['Already in CRM', 'Suppressed', 'Not checked']) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
+    }
+  })
+
   it('counts the imports and the running ones', async () => {
     renderTab([RUNNING, FINISHED, CANCELLED])
     const summary = await screen.findByTestId('imports-summary')
