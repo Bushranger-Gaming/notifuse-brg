@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Notifuse/notifuse/pkg/addresscheck"
 )
 
 //go:generate mockgen -destination mocks/mock_sender_domain_repository.go -package mocks github.com/Notifuse/notifuse/internal/domain SenderDomainRepository
@@ -121,8 +123,9 @@ type SenderDomain struct {
 	// blocklist check through the same route, read-only in the console: nobody "edits"
 	// a listing. A listing holds the domain's senders: through the same route, it sets
 	// State to held_blocklist — only where the state is active, never over a hold
-	// another holder made — and a delisting releases the hold the listing made, back to
-	// active. A domain whose other hold is released while the verdict still says listed
+	// another holder made, and never on the domain of a big mail provider
+	// (addresscheck.IsMailProvider) — and a delisting releases the hold the listing made,
+	// back to active. A domain whose other hold is released while the verdict still says listed
 	// lands in held_blocklist, not active: a listed domain does not send.
 	BlocklistStatus    *string    `json:"blocklist_status,omitempty"`
 	BlocklistSince     *time.Time `json:"blocklist_since,omitempty"`
@@ -445,8 +448,12 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.StateSince = &now
 		record.StateBy = updatedBy
 	}
+	// A listing never holds the domain of a big mail provider (gmail.com, outlook.com,
+	// bigpond.com): the listing is recorded, and the domain goes on sending. Holding a
+	// domain millions share over one listing would stop our own mail for somebody else's.
+	listingHolds := !addresscheck.IsMailProvider(record.Domain)
 	listed := r.BlocklistStatus != nil && *r.BlocklistStatus == SenderDomainBlocklistListed
-	if listed && record.State == SenderDomainStateActive {
+	if listed && listingHolds && record.State == SenderDomainStateActive {
 		// The verdict holds the domain's senders, but it never lifts another holder's
 		// hand: a listing sets held_blocklist only where the state is active, so a manual
 		// hold (or a gate's) rides a listing out untouched, and a repeated listed write
@@ -476,7 +483,7 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 		record.StateBy = updatedBy
 	}
 	if r.State != nil && *r.State == SenderDomainStateActive && record.State == SenderDomainStateActive &&
-		record.BlocklistStatus != nil && *record.BlocklistStatus == SenderDomainBlocklistListed {
+		listingHolds && record.BlocklistStatus != nil && *record.BlocklistStatus == SenderDomainBlocklistListed {
 		// A release that lands while the verdict still says listed does not send: the
 		// domain goes to held_blocklist — the hold the listing made, with its own words —
 		// whoever the release released (a person letting go of a manual hold, the gate of

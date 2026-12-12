@@ -238,20 +238,9 @@ msgstr ""
 msgid "warming"
 msgstr ""
 
-#. placeholder {0}: dateOf(view.state_since)
-#. placeholder {1}: view.state_by || EM_DASH
-#: src/components/settings/SenderDomainStateControls.tsx:34
-msgid "{reason} — since {0} by {1}"
-msgstr "{reason} — des de {0} per {1}"
-
 #: src/components/settings/SendingRulesSettings.tsx:579
 msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
 msgstr "Un camp buit no supera una comprovació «enviar només quan», de manera que el correu es bloqueja."
-
-#: src/components/settings/SenderDomainsSettings.tsx:208
-#: src/components/settings/SenderDomainStateControls.tsx:126
-msgid "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
-msgstr "Els remitents d'un domini retingut no envien res: el pool tria un altre remitent, i un recorregut amb tots els remitents retinguts espera fins que se n'alliberi un. El correu en cua s'hi queda i s'envia tan bon punt el domini s'allibera. El correu transaccional no es reté."
 
 #. placeholder {0}: sources.map(sourceText).join(', ')
 #: src/components/settings/SendingRulesSettings.tsx:576
@@ -271,26 +260,9 @@ msgstr "Bloquejat quan {0} és {values}"
 msgid "broadcasts"
 msgstr "difusions"
 
-#: src/components/settings/SenderDomainStateControls.tsx:121
-msgid "Hold"
-msgstr "Retén"
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:117
-msgid "Hold the domain {0}"
-msgstr "Retinde el domini {0}"
-
-#: src/components/settings/SenderDomainStateControls.tsx:114
-msgid "Hold this domain"
-msgstr "Retén aquest domini"
-
 #: src/components/settings/SendingRulesSettings.tsx:583
 msgid "No checks are configured. They are written through the workspaces.updateSendingRules API."
 msgstr "No hi ha cap comprovació configurada. S'escriuen mitjançant l'API workspaces.updateSendingRules."
-
-#: src/components/settings/SenderDomainStateControls.tsx:28
-msgid "No reason given"
-msgstr "No s'ha indicat cap motiu"
 
 #: src/components/settings/SendingRulesSettings.tsx:562
 msgid "Re-check eligibility when a queued email is sent"
@@ -300,49 +272,19 @@ msgstr "Torna a comprovar l'elegibilitat quan s'envia un correu en cua"
 msgid "Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API."
 msgstr "Llegeix els camps actuals del contacte en el moment de l'enviament i bloqueja el correu si una comprovació falla, de manera que un jugador que s'autoexclou després de posar el correu en cua no el rep. Les comprovacions es configuren mitjançant l'API."
 
-#: src/components/settings/SenderDomainStateControls.tsx:114
-#: src/components/settings/SenderDomainStateControls.tsx:121
-msgid "Release"
-msgstr "Allibera"
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:117
-msgid "Release the domain {0}"
-msgstr "Allibera el domini {0}"
-
-#: src/components/settings/SenderDomainStateControls.tsx:78
-msgid "Released by the warm-up gate"
-msgstr "L'allibera la porta d'escalfament"
-
-#: src/components/settings/SenderDomainStateControls.tsx:85
-msgid "Released when the domain is delisted"
-msgstr "S'allibera quan el domini surt de la llista de bloqueig"
-
 #: src/components/settings/SendingRulesSettings.tsx:559
 msgid "Send-time eligibility"
 msgstr "Elegibilitat en el moment de l'enviament"
-
-#: src/components/settings/SenderDomainStateControls.tsx:35
-#: src/components/settings/SenderGroupsTable.tsx:164
-msgid "Sends as it always did"
-msgstr "Envia com sempre"
 
 #. placeholder {0}: check.field
 #: src/components/settings/SendingRulesSettings.tsx:549
 msgid "Sent only when {0} is {values}"
 msgstr "Enviat només quan {0} és {values}"
 
-#: src/components/settings/SenderDomainsSettings.tsx:211
-msgid "What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate."
-msgstr "Què interromp un enviament es decideix en aquest ordre: supressió, estat de llista, estat del remitent, elecció del pool entre remitents elegibles, límit diari efectiu, ritme del proveïdor."
-
-#: src/components/settings/SenderDomainStateControls.tsx:130
-msgid "Why hold this domain?"
-msgstr "Per què retenir aquest domini?"
-
-#: src/components/settings/SenderDomainStateControls.tsx:130
-msgid "Why release this domain?"
-msgstr "Per què alliberar aquest domini?"
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:171
+msgid "{0} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail."
+msgstr ""
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
@@ -800,6 +742,12 @@ msgstr "{percent} % del límit normal, fins a {until}"
 msgid "{propertyCount} properties"
 msgstr "{propertyCount} propietats"
 
+#. placeholder {0}: dateOf(view.state_since)
+#. placeholder {1}: view.state_by || EM_DASH
+#: src/components/settings/SenderDomainStateControls.tsx:34
+msgid "{reason} — since {0} by {1}"
+msgstr "{reason} — des de {0} per {1}"
+
 #: src/components/contacts/ContactUpsertDrawer.tsx:368
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. Volíeu dir {suggestion}?"
@@ -1061,6 +1009,11 @@ msgstr "Un recompte d'activitat passada inclou l'esdeveniment que dispara l'auto
 #: src/components/settings/SendingRulesSettings.tsx:579
 #~ msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
 #~ msgstr "Un camp buit no supera una comprovació «enviar només quan», de manera que el correu es bloqueja."
+
+#: src/components/settings/SenderDomainsSettings.tsx:208
+#: src/components/settings/SenderDomainStateControls.tsx:126
+msgid "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
+msgstr "Els remitents d'un domini retingut no envien res: el pool tria un altre remitent, i un recorregut amb tots els remitents retinguts espera fins que se n'alliberi un. El correu en cua s'hi queda i s'envia tan bon punt el domini s'allibera. El correu transaccional no es reté."
 
 #: src/components/settings/SendingRulesSettings.tsx:549
 msgid "A new email integration starts with these values when its request does not set its own. Read by Notifuse when the integration is created."
@@ -8219,6 +8172,10 @@ msgstr "Les regles amb més prioritat s'avaluen primer (0-1000)"
 msgid "Historical sessions and goals were written with a different rule set."
 msgstr "Les sessions i els objectius històrics es van escriure amb un conjunt de regles diferent."
 
+#: src/components/settings/SenderDomainStateControls.tsx:121
+msgid "Hold"
+msgstr "Retén"
+
 #: src/services/api/permissions.ts:912
 msgid "Hold a streaming conversation with the workspace's configured LLM provider, spending its credits"
 msgstr "Mantenir una conversa en temps real amb el proveïdor LLM configurat a l'espai de treball, gastant-ne els crèdits"
@@ -8230,6 +8187,15 @@ msgstr "Manteniu premut per arrossegar"
 #: src/components/settings/SenderDomainsSettings.tsx:295
 msgid "Hold the cap"
 msgstr "Mantenir el límit"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Hold the domain {0}"
+msgstr "Retinde el domini {0}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:114
+msgid "Hold this domain"
+msgstr "Retén aquest domini"
 
 #: src/components/blog/ThemeEditorDrawer.tsx:419
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:62
@@ -10662,6 +10628,10 @@ msgstr "No s'ha configurat cap proveïdor per a proves"
 msgid "No published posts"
 msgstr "No hi ha publicacions publicades"
 
+#: src/components/settings/SenderDomainStateControls.tsx:28
+msgid "No reason given"
+msgstr "No s'ha indicat cap motiu"
+
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:761
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "Cap destinatari rep el píxel d'obertura ni enllaços amb seguiment; es conserven els paràmetres UTM. Altrament, s'aplica el consentiment de cada contacte."
@@ -12856,6 +12826,24 @@ msgstr "Rebutjar adreces de correu d'un sol ús"
 msgid "Rel"
 msgstr "Rel"
 
+#: src/components/settings/SenderDomainStateControls.tsx:114
+#: src/components/settings/SenderDomainStateControls.tsx:121
+msgid "Release"
+msgstr "Allibera"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Release the domain {0}"
+msgstr "Allibera el domini {0}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:78
+msgid "Released by the warm-up gate"
+msgstr "L'allibera la porta d'escalfament"
+
+#: src/components/settings/SenderDomainStateControls.tsx:85
+msgid "Released when the domain is delisted"
+msgstr "S'allibera quan el domini surt de la llista de bloqueig"
+
 #: src/components/templates/useTemplateConflictModal.tsx:53
 msgid "Reload latest"
 msgstr "Recarregar la darrera"
@@ -14247,6 +14235,11 @@ msgstr "S'envia abans que les difusions i la resta de correus d'automatització 
 #: src/components/settings/Integrations.tsx:512
 msgid "Sends are spread randomly across the window."
 msgstr "Els enviaments es distribueixen aleatòriament al llarg de la finestra."
+
+#: src/components/settings/SenderDomainStateControls.tsx:35
+#: src/components/settings/SenderGroupsTable.tsx:164
+msgid "Sends as it always did"
+msgstr "Envia com sempre"
 
 #: src/components/settings/DestinationThrottleFields.tsx:137
 msgid "Sends go out with random gaps instead of the whole window's quota at once."
@@ -17915,6 +17908,10 @@ msgstr "Què s'exporta"
 msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 msgstr "Què ha produït el resultat: import_rules, delivery_history, unione_validation, bouncezero"
 
+#: src/components/settings/SenderDomainsSettings.tsx:211
+msgid "What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate."
+msgstr "Què interromp un enviament es decideix en aquest ordre: supressió, estat de llista, estat del remitent, elecció del pool entre remitents elegibles, límit diari efectiu, ritme del proveïdor."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:389
 msgid "What this does"
 msgstr "Què fa això"
@@ -18020,6 +18017,14 @@ msgstr "Tot el desplegament"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:491
 msgid "Why did traffic change?"
 msgstr "Per què ha canviat el trànsit?"
+
+#: src/components/settings/SenderDomainStateControls.tsx:130
+msgid "Why hold this domain?"
+msgstr "Per què retenir aquest domini?"
+
+#: src/components/settings/SenderDomainStateControls.tsx:130
+msgid "Why release this domain?"
+msgstr "Per què alliberar aquest domini?"
 
 #: src/components/segment/table_schemas.ts:181
 msgid "Why the email address got that result (mailbox_unknown, role, typo_domain, ...)"

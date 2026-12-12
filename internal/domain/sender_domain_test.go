@@ -204,6 +204,34 @@ func TestUpdateSenderDomainRequestAppliedToBlocklistState(t *testing.T) {
 		assert.Equal(t, "key-check", record.StateBy)
 	})
 
+	t.Run("a listing is recorded on a big mail provider's domain and never holds it", func(t *testing.T) {
+		for _, provider := range []string{"gmail.com", "Outlook.com", "yahoo.com.au", "icloud.com", "bigpond.com", "optusnet.com.au"} {
+			listing := &UpdateSenderDomainRequest{Domain: provider,
+				BlocklistStatus: senderDomainStrPtr(SenderDomainBlocklistListed), BlocklistSince: &later}
+			record := listing.AppliedTo(nil, later, "key-check")
+			assert.Equal(t, SenderDomainStateActive, record.State, provider)
+			assert.Nil(t, record.StateReason, provider)
+			require.NotNil(t, record.BlocklistStatus, provider)
+			assert.Equal(t, SenderDomainBlocklistListed, *record.BlocklistStatus, provider)
+			assert.Equal(t, &later, record.BlocklistSince, provider)
+
+			// A person may still hold it, and their release lets it send although it is listed.
+			reason := "too many complaints"
+			hold := &UpdateSenderDomainRequest{Domain: provider, State: senderDomainStrPtr(SenderDomainStateHeldManual), StateReason: &reason}
+			record = hold.AppliedTo(&record, later, "user-1")
+			assert.Equal(t, SenderDomainStateHeldManual, record.State, provider)
+			release := &UpdateSenderDomainRequest{Domain: provider, State: senderDomainStrPtr(SenderDomainStateActive), StateReason: &reason}
+			record = release.AppliedTo(&record, later, "user-1")
+			assert.Equal(t, SenderDomainStateActive, record.State, provider)
+		}
+	})
+
+	t.Run("a listing holds a domain of our own", func(t *testing.T) {
+		listing := &UpdateSenderDomainRequest{Domain: "kangapokies2.com",
+			BlocklistStatus: senderDomainStrPtr(SenderDomainBlocklistListed)}
+		assert.Equal(t, SenderDomainStateHeldBlocklist, listing.AppliedTo(nil, later, "key-check").State)
+	})
+
 	t.Run("a repeated listed write keeps the hold's since, by and reason", func(t *testing.T) {
 		firstReason := "listed on a domain blocklist"
 		before := held(SenderDomainStateHeldBlocklist, firstReason, then, "key-check")

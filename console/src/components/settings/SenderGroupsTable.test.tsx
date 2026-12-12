@@ -9,16 +9,19 @@ import { SenderGroupsTable } from './SenderGroupsTable'
 import { senderDomainService } from '../../services/api/senderDomains'
 import type { SenderDomainView } from '../../services/api/senderDomains'
 
+// The state's date is read on the workspace's clock: Kiritimati is a day ahead of every
+// browser zone these tests run in when the hold below begins.
+vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({
+    workspaces: [{ id: 'ws1', settings: { timezone: 'Pacific/Kiritimati' } }]
+  })
+}))
+
 vi.mock('../../services/api/senderDomains', () => ({
   senderDomainService: {
     list: vi.fn(),
     update: vi.fn()
   }
-}))
-
-// The state's tooltip reads its date on the workspace's clock.
-vi.mock('../../contexts/AuthContext', () => ({
-  useAuth: () => ({ workspaces: [{ id: 'ws1', settings: { timezone: 'Australia/Brisbane' } }] })
 }))
 
 i18n.loadAndActivate({ locale: 'en', messages: {} })
@@ -162,7 +165,7 @@ const makeView = (domain: string, state: string, reason?: string): SenderDomainV
   daily_cap: 480,
   state,
   state_reason: reason,
-  state_since: '2026-12-11T09:00:00Z',
+  state_since: '2026-12-11T10:30:00Z',
   state_by: 'user-7',
   has_record: true,
   updated_at: '2026-12-10T00:05:00Z',
@@ -208,6 +211,18 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
     )
     const live = screen.getByTestId('sender-state-promo@live.example')
     expect(within(live).getByTestId('sender-domain-state')).toHaveTextContent('active')
+  })
+
+  it('dates the hold on the workspace clock, not the browser one', async () => {
+    await renderStateful(senders(), [makeView('bird.example', 'held_manual', 'Bird refusing logins')])
+
+    const held = await screen.findByTestId('sender-state-news@bird.example')
+    await userEvent.hover(await within(held).findByTestId('sender-domain-state'))
+
+    // 10:30 UTC on the 11th is half past midnight on the 12th in the workspace's zone.
+    expect(await screen.findByTestId('sender-domain-state-detail')).toHaveTextContent(
+      'Since 12 Dec 00:30'
+    )
   })
 
   it('holds a domain through the button, with the reason it asks for', async () => {

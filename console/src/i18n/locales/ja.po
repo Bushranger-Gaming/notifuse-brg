@@ -238,20 +238,9 @@ msgstr ""
 msgid "warming"
 msgstr ""
 
-#. placeholder {0}: dateOf(view.state_since)
-#. placeholder {1}: view.state_by || EM_DASH
-#: src/components/settings/SenderDomainStateControls.tsx:34
-msgid "{reason} — since {0} by {1}"
-msgstr "{reason} — {0} から、{1} が設定"
-
 #: src/components/settings/SendingRulesSettings.tsx:579
 msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
 msgstr "空のフィールドは「次の場合のみ送信」のチェックに失敗するため、メールはブロックされます。"
-
-#: src/components/settings/SenderDomainsSettings.tsx:208
-#: src/components/settings/SenderDomainStateControls.tsx:126
-msgid "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
-msgstr "保留中のドメインの差出人は何も送信しません。プールは別の差出人を選び、差出人がすべて保留中のジャーニーは、ひとつでも解放されるまで待機します。キューのメールはそのまま待機し、ドメインが解放された時点で送信されます。トランザクションメールは保留されません。"
 
 #. placeholder {0}: sources.map(sourceText).join(', ')
 #: src/components/settings/SendingRulesSettings.tsx:576
@@ -271,26 +260,9 @@ msgstr "{0}が{values}の場合はブロック"
 msgid "broadcasts"
 msgstr "ブロードキャスト"
 
-#: src/components/settings/SenderDomainStateControls.tsx:121
-msgid "Hold"
-msgstr "保留"
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:117
-msgid "Hold the domain {0}"
-msgstr "ドメイン {0} を保留"
-
-#: src/components/settings/SenderDomainStateControls.tsx:114
-msgid "Hold this domain"
-msgstr "このドメインを保留"
-
 #: src/components/settings/SendingRulesSettings.tsx:583
 msgid "No checks are configured. They are written through the workspaces.updateSendingRules API."
 msgstr "チェックは設定されていません。チェックは workspaces.updateSendingRules API を通じて書き込まれます。"
-
-#: src/components/settings/SenderDomainStateControls.tsx:28
-msgid "No reason given"
-msgstr "理由の記載なし"
 
 #: src/components/settings/SendingRulesSettings.tsx:562
 msgid "Re-check eligibility when a queued email is sent"
@@ -300,49 +272,19 @@ msgstr "キュー内のメールを送信するときに適格性を再確認す
 msgid "Reads the contact's current fields at the moment of sending, and blocks the email when a check fails — so a player who self-excludes after the mail was queued is not mailed anyway. The checks themselves are configured through the API."
 msgstr "送信の時点でコンタクトの現在のフィールドを読み取り、チェックに失敗した場合はメールをブロックします。キューに入れた後に自己排除したプレイヤーにはメールが届きません。チェック自体はAPIで設定します。"
 
-#: src/components/settings/SenderDomainStateControls.tsx:114
-#: src/components/settings/SenderDomainStateControls.tsx:121
-msgid "Release"
-msgstr "解除"
-
-#. placeholder {0}: view.domain
-#: src/components/settings/SenderDomainStateControls.tsx:117
-msgid "Release the domain {0}"
-msgstr "ドメイン {0} を解除"
-
-#: src/components/settings/SenderDomainStateControls.tsx:78
-msgid "Released by the warm-up gate"
-msgstr "ウォームアップゲートが解除します"
-
-#: src/components/settings/SenderDomainStateControls.tsx:85
-msgid "Released when the domain is delisted"
-msgstr "ドメインがブロックリストから外れると解除されます"
-
 #: src/components/settings/SendingRulesSettings.tsx:559
 msgid "Send-time eligibility"
 msgstr "送信時の適格性"
-
-#: src/components/settings/SenderDomainStateControls.tsx:35
-#: src/components/settings/SenderGroupsTable.tsx:164
-msgid "Sends as it always did"
-msgstr "従来どおり送信"
 
 #. placeholder {0}: check.field
 #: src/components/settings/SendingRulesSettings.tsx:549
 msgid "Sent only when {0} is {values}"
 msgstr "{0}が{values}の場合のみ送信"
 
-#: src/components/settings/SenderDomainsSettings.tsx:211
-msgid "What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate."
-msgstr "送信を止めるものは、この順に判断されます：抑制、リストの状況、差出人の状態、適格な差出人の中からのプール選択、実効的な一日上限、プロバイダーの速度。"
-
-#: src/components/settings/SenderDomainStateControls.tsx:130
-msgid "Why hold this domain?"
-msgstr "このドメインを保留する理由は？"
-
-#: src/components/settings/SenderDomainStateControls.tsx:130
-msgid "Why release this domain?"
-msgstr "このドメインを解除する理由は？"
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:171
+msgid "{0} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail."
+msgstr ""
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
@@ -800,6 +742,12 @@ msgstr "通常の上限の{percent}%、{until}まで"
 msgid "{propertyCount} properties"
 msgstr "{propertyCount}件のプロパティ"
 
+#. placeholder {0}: dateOf(view.state_since)
+#. placeholder {1}: view.state_by || EM_DASH
+#: src/components/settings/SenderDomainStateControls.tsx:34
+msgid "{reason} — since {0} by {1}"
+msgstr "{reason} — {0} から、{1} が設定"
+
 #: src/components/contacts/ContactUpsertDrawer.tsx:368
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}。{suggestion} ではありませんか？"
@@ -1061,6 +1009,11 @@ msgstr "過去のアクティビティのカウントには、オートメーシ
 #: src/components/settings/SendingRulesSettings.tsx:579
 #~ msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
 #~ msgstr "空のフィールドは「次の場合のみ送信」のチェックに失敗するため、メールはブロックされます。"
+
+#: src/components/settings/SenderDomainsSettings.tsx:208
+#: src/components/settings/SenderDomainStateControls.tsx:126
+msgid "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
+msgstr "保留中のドメインの差出人は何も送信しません。プールは別の差出人を選び、差出人がすべて保留中のジャーニーは、ひとつでも解放されるまで待機します。キューのメールはそのまま待機し、ドメインが解放された時点で送信されます。トランザクションメールは保留されません。"
 
 #: src/components/settings/SendingRulesSettings.tsx:549
 msgid "A new email integration starts with these values when its request does not set its own. Read by Notifuse when the integration is created."
@@ -8219,6 +8172,10 @@ msgstr "優先度の高いルールが先に評価されます (0〜1000)"
 msgid "Historical sessions and goals were written with a different rule set."
 msgstr "過去のセッションとゴールは、異なるルールセットで記録されています。"
 
+#: src/components/settings/SenderDomainStateControls.tsx:121
+msgid "Hold"
+msgstr "保留"
+
 #: src/services/api/permissions.ts:912
 msgid "Hold a streaming conversation with the workspace's configured LLM provider, spending its credits"
 msgstr "ワークスペースに設定されたLLMプロバイダーとストリーミング形式で対話し、そのクレジットを消費する"
@@ -8230,6 +8187,15 @@ msgstr "ドラッグするには長押し"
 #: src/components/settings/SenderDomainsSettings.tsx:295
 msgid "Hold the cap"
 msgstr "上限を維持"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Hold the domain {0}"
+msgstr "ドメイン {0} を保留"
+
+#: src/components/settings/SenderDomainStateControls.tsx:114
+msgid "Hold this domain"
+msgstr "このドメインを保留"
 
 #: src/components/blog/ThemeEditorDrawer.tsx:419
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:62
@@ -10662,6 +10628,10 @@ msgstr "テスト用のプロバイダーが設定されていません"
 msgid "No published posts"
 msgstr "公開済みの投稿がありません"
 
+#: src/components/settings/SenderDomainStateControls.tsx:28
+msgid "No reason given"
+msgstr "理由の記載なし"
+
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:761
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "どの受信者にも開封ピクセルやトラッキングリンクは含まれず、UTM パラメータは保持されます。それ以外の場合は各連絡先のトラッキング同意が適用されます。"
@@ -12856,6 +12826,24 @@ msgstr "使い捨てメールアドレスを拒否"
 msgid "Rel"
 msgstr "Rel属性"
 
+#: src/components/settings/SenderDomainStateControls.tsx:114
+#: src/components/settings/SenderDomainStateControls.tsx:121
+msgid "Release"
+msgstr "解除"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Release the domain {0}"
+msgstr "ドメイン {0} を解除"
+
+#: src/components/settings/SenderDomainStateControls.tsx:78
+msgid "Released by the warm-up gate"
+msgstr "ウォームアップゲートが解除します"
+
+#: src/components/settings/SenderDomainStateControls.tsx:85
+msgid "Released when the domain is delisted"
+msgstr "ドメインがブロックリストから外れると解除されます"
+
 #: src/components/templates/useTemplateConflictModal.tsx:53
 msgid "Reload latest"
 msgstr "最新を再読み込み"
@@ -14247,6 +14235,11 @@ msgstr "キュー内のブロードキャストや他のオートメーション
 #: src/components/settings/Integrations.tsx:512
 msgid "Sends are spread randomly across the window."
 msgstr "送信はウィンドウ全体にランダムに分散されます。"
+
+#: src/components/settings/SenderDomainStateControls.tsx:35
+#: src/components/settings/SenderGroupsTable.tsx:164
+msgid "Sends as it always did"
+msgstr "従来どおり送信"
 
 #: src/components/settings/DestinationThrottleFields.tsx:137
 msgid "Sends go out with random gaps instead of the whole window's quota at once."
@@ -17915,6 +17908,10 @@ msgstr "エクスポートされる内容"
 msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 msgstr "結果の生成元: import_rules, delivery_history, unione_validation, bouncezero"
 
+#: src/components/settings/SenderDomainsSettings.tsx:211
+msgid "What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate."
+msgstr "送信を止めるものは、この順に判断されます：抑制、リストの状況、差出人の状態、適格な差出人の中からのプール選択、実効的な一日上限、プロバイダーの速度。"
+
 #: src/components/integrations/EmailValidationIntegration.tsx:389
 msgid "What this does"
 msgstr "この連携の役割"
@@ -18020,6 +18017,14 @@ msgstr "デプロイメント全体"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:491
 msgid "Why did traffic change?"
 msgstr "トラフィックが変化した理由は？"
+
+#: src/components/settings/SenderDomainStateControls.tsx:130
+msgid "Why hold this domain?"
+msgstr "このドメインを保留する理由は？"
+
+#: src/components/settings/SenderDomainStateControls.tsx:130
+msgid "Why release this domain?"
+msgstr "このドメインを解除する理由は？"
 
 #: src/components/segment/table_schemas.ts:181
 msgid "Why the email address got that result (mailbox_unknown, role, typo_domain, ...)"

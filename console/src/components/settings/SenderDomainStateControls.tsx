@@ -168,7 +168,7 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
         <p className="!mt-0">
           {releasing
             ? view.blocklist_status === 'listed'
-              ? t`${view.domain} is on a blocklist, so it stays held until it is off the list. This only ends the manual hold.`
+              ? t`${view.domain} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail.`
               : t`${view.domain} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply.`
             : t`Broadcasts and automations stop sending from ${view.domain} until it is released. Emails already waiting go out after the release. Transactional emails still go out.`}
         </p>
