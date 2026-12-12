@@ -140,6 +140,11 @@ func TestAutomationRepository_Create(t *testing.T) {
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
+	// The welcome row of the night pause, written in the same statement the creation runs.
+	mock.ExpectExec("INSERT INTO night_pauses").
+		WithArgs(automation.ID, automation.Category).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
 	err := repo.Create(ctx, workspaceID, automation)
 	assert.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -1256,6 +1261,9 @@ func TestAutomationRepository_CreateTx(t *testing.T) {
 			automation.ExitOnReply,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("INSERT INTO night_pauses").
+		WithArgs(automation.ID, automation.Category).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 
 	tx, err := db.Begin()
@@ -2380,6 +2388,9 @@ func TestAutomationRepository_CreateStoresCategoryAndTags(t *testing.T) {
 			automation.ExitOnReply,
 		).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec("INSERT INTO night_pauses").
+		WithArgs(automation.ID, automation.Category).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	require.NoError(t, repo.Create(ctx, "workspace-123", automation))
 	assert.NoError(t, mock.ExpectationsWereMet())

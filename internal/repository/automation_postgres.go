@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/Notifuse/notifuse/internal/database/schema"
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/service"
 	"github.com/lib/pq"
@@ -184,6 +185,14 @@ func (r *AutomationRepository) CreateTx(ctx context.Context, tx *sql.Tx, workspa
 	_, err = execer.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("failed to create automation: %w", err)
+	}
+
+	// A flow created in the category Welcome starts as never paused at night, in the same
+	// transaction as its creation: a welcome email is waited for, whatever the clock says.
+	// Changing the category later changes nothing (only this creation writes the row, and
+	// the v57 migration's own insert is ON CONFLICT DO NOTHING).
+	if _, err := execer.ExecContext(ctx, schema.NightPauseWelcomeFlowSQL, automation.ID, automation.Category); err != nil {
+		return fmt.Errorf("failed to write the welcome flow's night pause: %w", err)
 	}
 
 	return nil
