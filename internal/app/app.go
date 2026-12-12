@@ -72,6 +72,9 @@ type AppInterface interface {
 	GetTransactionalNotificationService() domain.TransactionalNotificationService
 	GetEmailQueueWorker() *queue.EmailQueueWorker
 	GetEmailValidationService() *service.EmailValidationService
+	// NewEmailValidationWorker builds another worker over the same database and services: the
+	// integration tests run two to prove the gate lets one probe through at a time.
+	NewEmailValidationWorker() *service.EmailValidationWorker
 	GetEmailService() domain.EmailServiceInterface
 	GetAutomationScheduler() *service.AutomationScheduler
 	GetTaskScheduler() *service.TaskScheduler
@@ -214,6 +217,9 @@ type App struct {
 	senderDomainService *service.SenderDomainService
 	// emailValidationService is the email validation API and its mailbox probe client
 	emailValidationService *service.EmailValidationService
+	// emailValidationRepo and emailValidationWorker run the verified (cold) uploads and "check a list"
+	emailValidationRepo   domain.EmailValidationRepository
+	emailValidationWorker *service.EmailValidationWorker
 
 	// Cache
 	blogCache         cache.Cache // Dedicated cache for blog rendering
@@ -926,7 +932,12 @@ func (a *App) InitServices() error {
 	a.sesDiscoveryService = service.NewSESDiscoveryService(a.workspaceRepo, a.authService, a.sesService, a.logger, a.licenseService)
 	a.integrationSlowdownService = service.NewIntegrationSlowdownService(a.authService, a.workspaceRepo, a.logger)
 	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
-	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.logger)
+	a.emailValidationRepo = repository.NewEmailValidationRepository(a.workspaceRepo)
+	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.emailValidationRepo, a.listRepo, a.logger)
+	// The verified (cold) mode of contacts.import stages through it; its worker checks the rows
+	// (the rules, then the mailbox probe) and inserts the ones that pass through the contact service.
+	a.contactService.SetVerifiedStager(a.emailValidationService)
+	a.emailValidationWorker = service.NewEmailValidationWorker(a.emailValidationService, a.addressCheckService, a.contactService, a.logger)
 	a.sendGridService = service.NewSendGridService(httpClient, a.authService, a.logger)
 
 	// What the sends of each email integration did lately, kept in memory for
@@ -1963,6 +1974,12 @@ func (a *App) Start() error {
 		go a.auditLogPurgeWorker.Start(a.GetShutdownContext())
 	}
 
+	// The verified upload worker: staged rows are checked and inserted in the background, at the
+	// pace of the email validation integration. With no such integration it finds nothing to do.
+	if a.emailValidationWorker != nil && !a.config.IsDemo() {
+		go a.emailValidationWorker.Start(a.GetShutdownContext())
+	}
+
 	// Start internal task scheduler if enabled (with 30 second delay)
 	if a.config.TaskScheduler.Enabled && a.taskScheduler != nil {
 		go func() {
@@ -2565,6 +2582,11 @@ func (a *App) GetTaskRepository() domain.TaskRepository {
 // its worker and point its connection test at a local probe).
 func (a *App) GetEmailValidationService() *service.EmailValidationService {
 	return a.emailValidationService
+}
+
+// NewEmailValidationWorker builds another verified upload worker over the same services.
+func (a *App) NewEmailValidationWorker() *service.EmailValidationWorker {
+	return service.NewEmailValidationWorker(a.emailValidationService, a.addressCheckService, a.contactService, a.logger)
 }
 
 func (a *App) GetEmailQueueWorker() *queue.EmailQueueWorker {

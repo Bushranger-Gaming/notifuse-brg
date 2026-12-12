@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -32,7 +33,89 @@ const (
 	// EmailValidationTestAddress is the one address Test connection checks: the QA inbox of the
 	// operator, a real mailbox, so a working endpoint answers safe.
 	EmailValidationTestAddress = "emilyypondd@gmail.com"
+	// EmailValidationDefaultGroupPacePerMinute is the pace in force for a provider group that
+	// names none: two checks a minute per provider (Adrian's pace of 12 Dec).
+	EmailValidationDefaultGroupPacePerMinute = 2
+	// EmailValidationMaxGroupPacePerMinute bounds a group's pace.
+	EmailValidationMaxGroupPacePerMinute = 60
+	// EmailValidationPort25LanePerMinute is the technical ceiling every port-25 check shares
+	// (everything except Microsoft's browser checks), whatever the groups' own paces.
+	EmailValidationPort25LanePerMinute = 4
+	// EmailValidationSecretRequiredMessage is what Save and Test connection answer when the
+	// endpoint address changed and the access secret was left blank: the stored token belongs to
+	// the stored address and is never sent to a new one.
+	EmailValidationSecretRequiredMessage = "The address changed: enter the access secret again"
 )
+
+// The verification method a provider group is asked by (a setting per group; "off" means an
+// address of that group is never asked about and its rows are added as not checked).
+const (
+	EmailValidationMethodOff     = "off"
+	EmailValidationMethodSMTP    = "smtp"
+	EmailValidationMethodBrowser = "browser"
+)
+
+// What an "unknown" of a group the checker CAN judge leads to (a setting per group).
+const (
+	// EmailValidationUnknownRejectAfterRetry: the one retry, then a reject.
+	EmailValidationUnknownRejectAfterRetry = "reject_after_retry"
+	// EmailValidationUnknownNotChecked: the one retry, then added as not checked.
+	EmailValidationUnknownNotChecked = "not_checked"
+)
+
+// What a page the checker does not know leads to (a setting per group): the probe's own headless
+// trouble (its browser crashed, or the provider showed it a page it has no rule for) once the
+// checker is proven good. Timeouts, no_connect and real unknowns are not touched by it.
+const (
+	// EmailValidationUnknownPageNoAnswer (the default, also for settings saved before the field
+	// existed): the one retry, then the group's unknown policy, as "no answer".
+	EmailValidationUnknownPageNoAnswer = "no_answer"
+	// EmailValidationUnknownPageNotChecked: the one retry, then the address is added as not
+	// checked, whatever the group's unknown policy says.
+	EmailValidationUnknownPageNotChecked = "not_checked"
+)
+
+// The lanes a probe runs in. Everything over port 25 shares one lane and runs one at a time;
+// Microsoft's browser checks have their own lane beside it (request header X-Probe-Lane: web).
+const (
+	EmailValidationLanePort25 = "port25"
+	EmailValidationLaneWeb    = "web"
+)
+
+// EmailValidationGroupSettings is what the pipeline knows about one provider group. The zero
+// value is every default; only microsoft and yahoo ever have a method other than smtp.
+type EmailValidationGroupSettings struct {
+	// Method is how the group is asked: off, smtp or browser. Only microsoft and yahoo may be
+	// off or browser; every other group is always smtp and a stored other value is ignored.
+	Method string `json:"method,omitempty"`
+	// PacePerMinute is the most checks of this group started in a minute; zero means the default
+	// (2), and 0 for yahoo is how the group is switched off entirely... use Method off for that.
+	PacePerMinute int `json:"pace_per_minute,omitempty"`
+	// SafeProvesMailbox: whether a "safe" answer proves the mailbox exists. True for gmail, apple
+	// and microsoft (Ops' control of 12 Dec: right 12 of 12); false for everyone else, whose
+	// servers accept every address and bounce later - a safe answer there is recorded as risky.
+	SafeProvesMailbox *bool `json:"safe_proves_mailbox,omitempty"`
+	// UnknownPolicy is what a real "unknown" of a group the checker can judge leads to after its
+	// one retry: rejected, or added as not checked.
+	UnknownPolicy string `json:"unknown_policy,omitempty"`
+	// UnknownPagePolicy is what the probe's headless trouble (its browser crashed or met a page it
+	// does not know) leads to after its one retry, once the checker is proven good: no_answer (the
+	// default) or not_checked. It does not change what the Microsoft lane's stop counts.
+	UnknownPagePolicy string `json:"unknown_page_policy,omitempty"`
+}
+
+// groupsEditable are the groups whose method is a real choice; every other group is always smtp.
+var groupsEditable = map[string]bool{
+	EmailValidationGroupMicrosoft: true,
+	EmailValidationGroupYahoo:     true,
+}
+
+// groupsSafeProvesDefault: a safe answer proves the mailbox at these providers (Ops' control).
+var groupsSafeProvesDefault = map[string]bool{
+	EmailValidationGroupGmail:     true,
+	EmailValidationGroupApple:     true,
+	EmailValidationGroupMicrosoft: true,
+}
 
 // EmailValidationSettings configures the email validation integration.
 type EmailValidationSettings struct {
@@ -60,6 +143,217 @@ type EmailValidationSettings struct {
 	TypoSuggestions *bool `json:"typo_suggestions,omitempty"`
 	// DisposableCheck switches the disposable-domain check of the rules stage on; absent means on.
 	DisposableCheck *bool `json:"disposable_check,omitempty"`
+	// ProbeIP is the IPv4 address of the probe box, asked about on the block lists. Empty means
+	// the dedicated probe box's address the fork was set up with.
+	ProbeIP string `json:"probe_ip,omitempty"`
+	// ControlAddress is the known-good inbox the probe is trusted by: an "invalid" answer is
+	// only acted on when it answered safe recently. Empty means the test address (the QA inbox).
+	ControlAddress string `json:"control_address,omitempty"`
+	// WebStopMax is the limit of window A of the Microsoft lane's stop: more than this many of the
+	// last 30 checks without an answer, across every Microsoft domain EXCEPT outlook.com, stops the
+	// lane. Zero means the default (5); 1 to 29.
+	WebStopMax int `json:"web_stop_max,omitempty"`
+	// WebStopOutlookMax is the limit of window B: more than this many of the last 30 checks of
+	// outlook.com (that domain only) without an answer stops the whole lane. Zero means the
+	// default (15); 1 to 29.
+	WebStopOutlookMax int `json:"web_stop_outlook_max,omitempty"`
+	// Groups holds the per-provider-group settings, keyed by group name; a group left out runs
+	// with its defaults (see GroupSettings).
+	Groups map[string]*EmailValidationGroupSettings `json:"groups,omitempty"`
+}
+
+// GroupSettings is the settings of one provider group with every default applied. It never
+// returns nil, so callers can use it directly.
+func (s *EmailValidationSettings) GroupSettings(group string) *EmailValidationGroupSettings {
+	out := &EmailValidationGroupSettings{
+		Method:        EmailValidationMethodSMTP,
+		PacePerMinute: EmailValidationDefaultGroupPacePerMinute,
+	}
+	safeProves := groupsSafeProvesDefault[group]
+	if group == EmailValidationGroupYahoo {
+		// Yahoo stays off until it is switched on (the browser method can send a person a reset
+		// code, and Adrian has not ruled yet).
+		out.Method = EmailValidationMethodOff
+		out.PacePerMinute = 0
+	}
+	if group == EmailValidationGroupMicrosoft {
+		// The browser method exists and the control passed on 12 Dec, but the integration ships
+		// with it off until it is switched on.
+		out.Method = EmailValidationMethodOff
+	}
+	if group == EmailValidationGroupMicrosoft || group == EmailValidationGroupYahoo {
+		out.UnknownPolicy = EmailValidationUnknownNotChecked
+	} else {
+		out.UnknownPolicy = EmailValidationUnknownRejectAfterRetry
+	}
+	out.UnknownPagePolicy = EmailValidationUnknownPageNoAnswer
+	stored := s.Groups[group]
+	out.SafeProvesMailbox = &safeProves
+	if stored == nil {
+		return out
+	}
+	if groupsEditable[group] {
+		switch stored.Method {
+		case EmailValidationMethodOff, EmailValidationMethodSMTP, EmailValidationMethodBrowser:
+			out.Method = stored.Method
+		}
+	}
+	if stored.PacePerMinute > 0 {
+		out.PacePerMinute = stored.PacePerMinute
+	}
+	if out.Method != EmailValidationMethodOff && out.PacePerMinute <= 0 {
+		// Yahoo ships off with a pace of 0: switched on without a pace of its own it runs at the
+		// default, or its addresses would wait for ever for a check that is never allowed.
+		out.PacePerMinute = EmailValidationDefaultGroupPacePerMinute
+	}
+	if stored.SafeProvesMailbox != nil {
+		safeProves = *stored.SafeProvesMailbox
+	}
+	switch stored.UnknownPolicy {
+	case EmailValidationUnknownRejectAfterRetry, EmailValidationUnknownNotChecked:
+		out.UnknownPolicy = stored.UnknownPolicy
+	}
+	switch stored.UnknownPagePolicy {
+	case EmailValidationUnknownPageNoAnswer, EmailValidationUnknownPageNotChecked:
+		out.UnknownPagePolicy = stored.UnknownPagePolicy
+	}
+	out.SafeProvesMailbox = &safeProves
+	return out
+}
+
+// MethodOf is the method the group is asked by: off, smtp or browser.
+func (s *EmailValidationSettings) MethodOf(group string) string {
+	if s == nil {
+		return EmailValidationMethodOff
+	}
+	return s.GroupSettings(group).Method
+}
+
+// LaneOf is the lane a probe of the group runs in: the web lane for Microsoft's browser checks,
+// the shared port-25 lane for everything else.
+func (s *EmailValidationSettings) LaneOf(group string) string {
+	if s != nil && group == EmailValidationGroupMicrosoft && s.MethodOf(group) == EmailValidationMethodBrowser {
+		return EmailValidationLaneWeb
+	}
+	return EmailValidationLanePort25
+}
+
+// GroupPaceOf is the group's pace in force (checks per minute; 0 means the group is not asked).
+func (s *EmailValidationSettings) GroupPaceOf(group string) int {
+	if s == nil {
+		return 0
+	}
+	return s.GroupSettings(group).PacePerMinute
+}
+
+// SafeProvesMailboxOf reports whether a "safe" answer of the group proves the mailbox.
+func (s *EmailValidationSettings) SafeProvesMailboxOf(group string) bool {
+	if s == nil {
+		return false
+	}
+	return s.GroupSettings(group).SafeProvesMailbox != nil && *s.GroupSettings(group).SafeProvesMailbox
+}
+
+// UnknownPolicyOf is what a real "unknown" of the group leads to after its one retry.
+func (s *EmailValidationSettings) UnknownPolicyOf(group string) string {
+	if s == nil {
+		return EmailValidationUnknownRejectAfterRetry
+	}
+	return s.GroupSettings(group).UnknownPolicy
+}
+
+// UnknownPagePolicyOf is what the probe's headless trouble in the group leads to after its one retry.
+func (s *EmailValidationSettings) UnknownPagePolicyOf(group string) string {
+	if s == nil {
+		return EmailValidationUnknownPageNoAnswer
+	}
+	return s.GroupSettings(group).UnknownPagePolicy
+}
+
+// KeepUnnamedFrom carries over from the stored settings what a save does not name: the settings per
+// provider group, field by field, the limits of the Microsoft stop, the probe's IP, the control
+// inbox, the pace, the wait before the retry and the two options of the rules. A screen or a script that knows only some of the settings
+// must not reset the others by saving: Microsoft would fall back to "off" and its people would be
+// added as not checked without anybody having chosen that. A value the save names, a default
+// included, is what is saved. The on/off switch, the endpoint and the daily cap are the caller's
+// own: 0 is a real daily cap (none).
+func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSettings) {
+	if s == nil || stored == nil {
+		return
+	}
+	if s.PacePerMinute == 0 {
+		s.PacePerMinute = stored.PacePerMinute
+	}
+	if s.UnknownRetryMinutes == 0 {
+		s.UnknownRetryMinutes = stored.UnknownRetryMinutes
+	}
+	if s.ProbeIP == "" {
+		s.ProbeIP = stored.ProbeIP
+	}
+	if s.ControlAddress == "" {
+		s.ControlAddress = stored.ControlAddress
+	}
+	if s.WebStopMax == 0 {
+		s.WebStopMax = stored.WebStopMax
+	}
+	if s.WebStopOutlookMax == 0 {
+		s.WebStopOutlookMax = stored.WebStopOutlookMax
+	}
+	if s.TypoSuggestions == nil {
+		s.TypoSuggestions = stored.TypoSuggestions
+	}
+	if s.DisposableCheck == nil {
+		s.DisposableCheck = stored.DisposableCheck
+	}
+	for group, old := range stored.Groups {
+		if old == nil {
+			continue
+		}
+		if s.Groups == nil {
+			s.Groups = map[string]*EmailValidationGroupSettings{}
+		}
+		now := s.Groups[group]
+		if now == nil {
+			kept := *old
+			s.Groups[group] = &kept
+			continue
+		}
+		if now.Method == "" {
+			now.Method = old.Method
+		}
+		if now.PacePerMinute == 0 {
+			now.PacePerMinute = old.PacePerMinute
+		}
+		if now.SafeProvesMailbox == nil {
+			now.SafeProvesMailbox = old.SafeProvesMailbox
+		}
+		if now.UnknownPolicy == "" {
+			now.UnknownPolicy = old.UnknownPolicy
+		}
+		if now.UnknownPagePolicy == "" {
+			now.UnknownPagePolicy = old.UnknownPagePolicy
+		}
+	}
+}
+
+// WebStopLimits are the two windows' limits of the Microsoft lane's stop in force.
+func (s *EmailValidationSettings) WebStopLimits() EmailValidationLaneLimits {
+	limits := EmailValidationLaneLimits{A: EmailValidationDefaultWebStopMax, B: EmailValidationDefaultWebStopOutlookMax}
+	if s != nil && s.WebStopMax > 0 {
+		limits.A = s.WebStopMax
+	}
+	if s != nil && s.WebStopOutlookMax > 0 {
+		limits.B = s.WebStopOutlookMax
+	}
+	return limits
+}
+
+// ControlAddressOf is the known-good inbox in force: the setting, else the test address.
+func (s *EmailValidationSettings) ControlAddressOf() string {
+	if s != nil && strings.TrimSpace(s.ControlAddress) != "" {
+		return strings.TrimSpace(s.ControlAddress)
+	}
+	return EmailValidationTestAddress
 }
 
 // ProviderName is the provider, "reacher" when unset.
@@ -169,6 +463,19 @@ func ValidateEmailValidationEndpoint(raw string) error {
 	return nil
 }
 
+// EmailValidationEndpointChanged reports whether two endpoint URLs differ in their scheme, host
+// or port - the part that decides where the access token would be sent. A difference in the path
+// alone is not a change: it stays the same server. An empty or unparseable URL never counts as
+// changed; validation refuses an unusable endpoint on its own.
+func EmailValidationEndpointChanged(oldURL, newURL string) bool {
+	oldEndpoint, oldErr := url.Parse(strings.TrimSpace(oldURL))
+	newEndpoint, newErr := url.Parse(strings.TrimSpace(newURL))
+	if oldErr != nil || newErr != nil || oldEndpoint.Host == "" || newEndpoint.Host == "" {
+		return false
+	}
+	return oldEndpoint.Scheme != newEndpoint.Scheme || oldEndpoint.Host != newEndpoint.Host
+}
+
 // validateShape checks everything about the settings that does not depend on the secret.
 func (s *EmailValidationSettings) validateShape() error {
 	if s.Provider != "" && s.Provider != EmailValidationProviderReacher {
@@ -179,6 +486,10 @@ func (s *EmailValidationSettings) validateShape() error {
 	}
 	s.EndpointURL = strings.TrimRight(strings.TrimSpace(s.EndpointURL), "/")
 	s.AccessClientID = strings.TrimSpace(s.AccessClientID)
+	s.ProbeIP = strings.TrimSpace(s.ProbeIP)
+	if s.ProbeIP != "" && net.ParseIP(s.ProbeIP).To4() == nil {
+		return fmt.Errorf("probe IP must be an IPv4 address")
+	}
 
 	if s.PacePerMinute < 0 || s.PacePerMinute > EmailValidationMaxPacePerMinute {
 		return fmt.Errorf("pace per minute must be between 1 and %d", EmailValidationMaxPacePerMinute)
@@ -188,6 +499,53 @@ func (s *EmailValidationSettings) validateShape() error {
 	}
 	if s.UnknownRetryMinutes != 0 && (s.UnknownRetryMinutes < EmailValidationDefaultUnknownRetryMinutes || s.UnknownRetryMinutes > EmailValidationMaxUnknownRetryMinutes) {
 		return fmt.Errorf("unknown retry delay must be between %d and %d minutes", EmailValidationDefaultUnknownRetryMinutes, EmailValidationMaxUnknownRetryMinutes)
+	}
+	if s.WebStopMax < 0 || s.WebStopMax > EmailValidationMaxWebStop {
+		return fmt.Errorf("web stop max must be between 1 and %d", EmailValidationMaxWebStop)
+	}
+	if s.WebStopOutlookMax < 0 || s.WebStopOutlookMax > EmailValidationMaxWebStop {
+		return fmt.Errorf("web stop outlook max must be between 1 and %d", EmailValidationMaxWebStop)
+	}
+	if s.ControlAddress != "" && !strings.Contains(s.ControlAddress, "@") {
+		return fmt.Errorf("control address must be an email address")
+	}
+	for group, stored := range s.Groups {
+		if stored == nil {
+			return fmt.Errorf("provider group %s has no settings", group)
+		}
+		known := false
+		for _, name := range EmailValidationGroupsInOrder {
+			if group == name {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return fmt.Errorf("unknown provider group: %s", group)
+		}
+		switch stored.Method {
+		case "", EmailValidationMethodOff, EmailValidationMethodSMTP, EmailValidationMethodBrowser:
+		default:
+			return fmt.Errorf("the method of provider group %s must be off, smtp or browser", group)
+		}
+		if !groupsEditable[group] && (stored.Method == EmailValidationMethodOff || stored.Method == EmailValidationMethodBrowser) {
+			return fmt.Errorf("provider group %s is always asked by smtp", group)
+		}
+		if stored.PacePerMinute < 0 || stored.PacePerMinute > EmailValidationMaxGroupPacePerMinute {
+			return fmt.Errorf("the pace of provider group %s must be between 0 and %d", group, EmailValidationMaxGroupPacePerMinute)
+		}
+		switch stored.UnknownPolicy {
+		case "", EmailValidationUnknownRejectAfterRetry, EmailValidationUnknownNotChecked:
+		default:
+			return fmt.Errorf("the unknown policy of provider group %s must be %s or %s", group,
+				EmailValidationUnknownRejectAfterRetry, EmailValidationUnknownNotChecked)
+		}
+		switch stored.UnknownPagePolicy {
+		case "", EmailValidationUnknownPageNoAnswer, EmailValidationUnknownPageNotChecked:
+		default:
+			return fmt.Errorf("the unknown page policy of provider group %s must be %s or %s", group,
+				EmailValidationUnknownPageNoAnswer, EmailValidationUnknownPageNotChecked)
+		}
 	}
 	return nil
 }

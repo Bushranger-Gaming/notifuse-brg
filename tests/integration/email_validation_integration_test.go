@@ -153,7 +153,7 @@ func TestEmailValidationIntegration_TestConnectionAgainstStockReacher(t *testing
 	e.suite.ServerManager.GetApp().GetEmailValidationService().SetTestAddress(reservedAddress)
 
 	// What the probe says to this address on its own: no SMTP attempt, so no port 25 traffic.
-	direct, err := (&reacher.Client{BaseURL: reacherURL}).Check(context.Background(), reservedAddress)
+	direct, err := (&reacher.Client{BaseURL: reacherURL}).Check(context.Background(), reservedAddress, reacher.SMTPMethods())
 	require.NoError(t, err)
 	require.False(t, direct.SMTPAttempted, "the probe decided from DNS: nothing left the test bed")
 

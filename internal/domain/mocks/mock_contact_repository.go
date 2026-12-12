@@ -6,6 +6,7 @@ package mocks
 
 import (
 	context "context"
+	sql "database/sql"
 	reflect "reflect"
 	time "time"
 
@@ -257,4 +258,19 @@ func (m *MockContactRepository) UpsertContactChecked(arg0 context.Context, arg1 
 func (mr *MockContactRepositoryMockRecorder) UpsertContactChecked(arg0, arg1, arg2, arg3 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertContactChecked", reflect.TypeOf((*MockContactRepository)(nil).UpsertContactChecked), arg0, arg1, arg2, arg3)
+}
+
+// WriteVerifiedContacts mocks base method.
+func (m *MockContactRepository) WriteVerifiedContacts(arg0 context.Context, arg1 *sql.Tx, arg2 domain.VerifiedContactsWrite) (*domain.VerifiedContactsOutcome, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WriteVerifiedContacts", arg0, arg1, arg2)
+	ret0, _ := ret[0].(*domain.VerifiedContactsOutcome)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WriteVerifiedContacts indicates an expected call of WriteVerifiedContacts.
+func (mr *MockContactRepositoryMockRecorder) WriteVerifiedContacts(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteVerifiedContacts", reflect.TypeOf((*MockContactRepository)(nil).WriteVerifiedContacts), arg0, arg1, arg2)
 }
