@@ -380,8 +380,15 @@ func TestEmailQueueWorker_NightPause_AReadThatFailsHoldsTheMail(t *testing.T) {
 // holds at night simply wait; the cap is the sliding 24 hours it always was, so the evening
 // costs the next morning nothing more than it does without the pause.
 func TestEmailQueueWorker_NightPause_WarmingDomainPacesOverTheOpenWindows(t *testing.T) {
-	record := warmingRecord("warm.example.com", 1)
-	require.Equal(t, 500, record.EffectiveDailyCap())
+	for day, cap := range map[int]int{1: 500, 6: 1404} {
+		warmingDomainFillsItsDayInTheOpenHours(t, day, cap)
+	}
+}
+
+func warmingDomainFillsItsDayInTheOpenHours(t *testing.T, day, cap int) {
+	t.Helper()
+	record := warmingRecord("warm.example.com", day)
+	require.Equal(t, cap, record.EffectiveDailyCap())
 
 	l := newThrottleLane(t, batchOf(200), 0, manyRows(1700, "w", "warm.example.com", "intg-1")...)
 	ctrl := gomock.NewController(t)
@@ -389,7 +396,7 @@ func TestEmailQueueWorker_NightPause_WarmingDomainPacesOverTheOpenWindows(t *tes
 	senderRepo := mocks.NewMockSenderDomainRepository(ctrl)
 	senderRepo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).
 		Return([]domain.SenderDomain{record}, nil).AnyTimes()
-	senderRepo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"warm.example.com": 500}, nil).AnyTimes()
+	senderRepo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(map[string]int{"warm.example.com": cap}, nil).AnyTimes()
 	senderRepo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
 		Return(map[string][]time.Time{}, nil).AnyTimes()
 	l.w.SetSenderDomainRepo(senderRepo)
@@ -407,9 +414,13 @@ func TestEmailQueueWorker_NightPause_WarmingDomainPacesOverTheOpenWindows(t *tes
 
 	times := runADay(t, l, workspace)
 
-	assert.Len(t, times, 500, "the day's cap, reached through the pause, and not one more")
-	assert.Equal(t, domain.WarmupWindowLimitIn(500, 68), mostIn(times, domain.SenderWarmupWindow),
-		"8 in 15 minutes: the day spread over the 68 open windows")
+	assert.Len(t, times, cap, "the day's cap, reached through the pause, and not one more")
+	assert.Equal(t, domain.WarmupWindowLimitIn(cap, 68), mostIn(times, domain.SenderWarmupWindow),
+		"the day spread over the 68 open windows: 8 in 15 minutes for 500, 21 for 1,404")
+	for _, at := range times {
+		hour := at.UTC().Hour()
+		require.False(t, hour >= 15 && hour < 22, "nothing between 01:00 and 08:00 in Brisbane, got %s", at)
+	}
 }
 
 // A round that began before the reset read every warming domain as judged (the day before

@@ -694,7 +694,10 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map
 	if w.senderDomainRepo == nil {
 		return nil, time.Time{}
 	}
-	dayStart := workspace.Settings.EffectiveSendingRules().SendingDay().DayStart(w.clock())
+	// The moment of the read is the one its sending day was worked out at, not the one it came
+	// back at: a read that is out while the day turns speaks of the day before.
+	readAt := w.clock()
+	dayStart := workspace.Settings.EffectiveSendingRules().SendingDay().DayStart(readAt)
 	records, err := w.senderDomainRepo.ListForSending(w.ctx, workspace.ID, dayStart)
 	if err != nil {
 		if w.ctx.Err() != nil {
@@ -722,7 +725,6 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) (map
 	for _, record := range records {
 		byDomain[domain.NormalizeSenderDomain(record.Domain)] = record
 	}
-	readAt := w.clock()
 	w.recordsMu.Lock()
 	if w.recordsSnapshot == nil {
 		w.recordsSnapshot = make(map[string]recordsSnapshot)

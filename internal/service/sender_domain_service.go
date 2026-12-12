@@ -219,8 +219,9 @@ func (s *SenderDomainService) List(ctx context.Context, workspaceID string) ([]d
 			Last24h:      stats[record.Domain],
 		})
 	}
-	s.describe(ctx, workspaceID, workspace, views, now)
+	// The pause first: what an integration allows in a day depends on the hours it leaves open.
 	s.describeNightPause(ctx, workspace, views, now)
+	s.describe(ctx, workspaceID, workspace, views, now)
 	return views, nil
 }
 
@@ -252,6 +253,19 @@ func (s *SenderDomainService) describeNightPause(ctx context.Context, workspace 
 		state := domain.NightPauseInForce(now, rule, own, "", "", name)
 		views[i].NightPauseInForce = &state
 	}
+}
+
+// openWindows is how many of the day's 15-minute windows the domain may send in, by the pause in
+// force for it. Without the pause's storage the worker pauses nothing, and the day is whole; when
+// the settings could not be read the domain is taken to follow the workspace.
+func (s *SenderDomainService) openWindows(view *domain.SenderDomainView, rule domain.NightPauseRule) int {
+	if s.nightPauseRepo == nil {
+		return domain.SenderWarmupWindowsPerDay
+	}
+	if view.NightPause == nil || view.NightPause.Mode == domain.NightPauseModeFollow {
+		return domain.NightPauseRowOpenWindows(nil, rule)
+	}
+	return domain.NightPauseRowOpenWindows(&domain.NightPauseRow{Mode: view.NightPause.Mode, From: &view.NightPause.From, To: &view.NightPause.To}, rule)
 }
 
 // senderHistoryDays is how many sending days the page's small history holds.
@@ -341,7 +355,7 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 				used = append(used, provider)
 			}
 		}
-		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used)
+		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used, s.openWindows(view, rules.NightPause))
 
 		counts := days[view.Domain]
 		one := counts[domain.DayKey(today)]

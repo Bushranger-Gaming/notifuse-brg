@@ -392,3 +392,29 @@ func TestSendingRules_NightPause(t *testing.T) {
 		assert.Contains(t, err.Error(), "The pause must end at another time than it starts")
 	})
 }
+
+// What an integration allows in a day is what it allows in the hours the pause leaves open.
+func TestSenderPaceCountsTheOpenHours(t *testing.T) {
+	warming := SenderDomain{Domain: "warm.example.com", State: SenderDomainStateActive, WarmupEnabled: true, WarmupCap: func() *float64 { v := 2000.0; return &v }()}
+	plain := SenderDomain{Domain: "plain.example.com", State: SenderDomainStateActive, DailyCap: 100000}
+	one := []EmailProvider{{RateLimitPerMinute: 1}}
+	fiveAQuarter := []EmailProvider{{RateLimitPerMinute: 6, Throttle: &ThrottleSettings{Enabled: true, MaxPerWindow: 5, WindowSeconds: 900}}}
+
+	for _, c := range []struct {
+		what    string
+		record  SenderDomain
+		via     []EmailProvider
+		windows int
+		code    string
+		words   string
+	}{
+		{"one a minute, never paused", warming, one, 96, SenderLimitProvider, "About 1,440 a day"},
+		{"one a minute, paused 01:00-08:00", warming, one, 68, SenderLimitProvider, "About 1,020 a day"},
+		{"five a quarter hour, never paused", plain, fiveAQuarter, 96, SenderLimitIntegration, "About 480 a day"},
+		{"five a quarter hour, paused 01:00-08:00", plain, fiveAQuarter, 68, SenderLimitIntegration, "About 340 a day"},
+	} {
+		code, words := SenderPace(&c.record, true, c.via, c.windows)
+		assert.Equal(t, c.code, code, c.what)
+		assert.Contains(t, words, c.words, c.what)
+	}
+}
