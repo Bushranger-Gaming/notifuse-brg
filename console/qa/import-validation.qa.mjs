@@ -938,6 +938,13 @@ async function main() {
         if (await dialog.waitFor({ timeout: 4000 }).then(() => true, () => false)) await dialog.getByRole('button', { name: 'Start import' }).click()
       }
       const ready = async (page) => page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled, null, { timeout: 60000 })
+      // A column set to "Not imported" by hand: typed into the select and chosen with Enter (a click on the option is lost when the page redraws).
+      const notImported = async (page, header) => {
+        await page.getByTestId(`match-row-${header}`).getByRole('combobox').click()
+        await page.keyboard.type('Not imported')
+        await page.keyboard.press('Enter')
+        await page.waitForFunction((h) => document.querySelector(`[data-testid="match-row-${h}"] .ant-select-content`)?.textContent === 'Not imported', header)
+      }
       const selected = (page, header) => page.getByTestId(`match-row-${header}`).locator('.ant-select-content').innerText()
 
       for (const width of [1440, 1728, 390, 360]) {
@@ -1015,9 +1022,7 @@ async function main() {
         await page.setInputFiles('input[type=file]', archiveFile(rows463, 'archive-463.csv'))
         await page.waitForSelector('[data-testid=this-import]', { timeout: 30000 })
         // By hand: the phone is not wanted.
-        await page.getByTestId('match-row-PhoneNumber').getByRole('combobox').click()
-        await page.locator('.ant-select-item-option-content', { hasText: /^Not imported$/ }).first().click()
-        await page.keyboard.press('Escape')
+        await notImported(page, 'PhoneNumber')
         await ready(page)
         await pressStart(page)
         await page.waitForURL(/\/contacts\/import\/jobs\//, { timeout: 60000 })
@@ -1066,9 +1071,7 @@ async function main() {
         await page.setInputFiles('input[type=file]', archiveFile(people(3, 'yahoo.com', 'rem'), 'archive-again.csv'))
         await page.waitForSelector('[data-testid=match-columns]')
         check('a browser that has imported nothing before matches by itself and does not say "as last time"', (await page.getByTestId('matched-as-before').count()) === 0)
-        await page.getByTestId('match-row-PhoneNumber').getByRole('combobox').click()
-        await page.locator('.ant-select-item-option-content', { hasText: /^Not imported$/ }).first().click()
-        await page.keyboard.press('Escape')
+        await notImported(page, 'PhoneNumber')
         await ready(page)
         await pressStart(page)
         await page.waitForURL(/\/contacts\/import\/jobs\//, { timeout: 60000 })
