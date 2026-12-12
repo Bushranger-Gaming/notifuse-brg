@@ -20543,22 +20543,6 @@ msgstr "新しい人と同じ手順を通ります。すでに配信済みの人
 msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
 msgstr "{toStage, plural, one {#件のアドレスを検証します} other {#件のアドレスを検証します}}"
 
-#: src/components/import_validation/DuplicateNotices.tsx:124
-msgid "Already delivered addresses skip the probe; the rest are checked again."
-msgstr "配信済みのアドレスはプローブを省略し、それ以外は再度検証されます。"
-
-#: src/components/import_validation/NewImportPage.tsx:281
-msgid "Every address is already in an import. Choose Import all anyway to check them again."
-msgstr "すべてのアドレスがすでにインポートに含まれています。もう一度検証するには「すべてインポートする」を選んでください。"
-
-#: src/components/import_validation/DuplicateNotices.tsx:121
-msgid "Import all {totalText} anyway"
-msgstr "{totalText}件すべてをインポートする"
-
-#: src/components/import_validation/DuplicateNotices.tsx:91
-msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
-msgstr "実行中のインポートに含まれているか、以前のインポートで検証済みです。再度検証してもプローブの時間を消費するだけです。"
-
 #: src/components/import_validation/ExistingContactsChoice.tsx:43
 msgid "They are left alone: not checked and not changed. Only new people are checked."
 msgstr "そのまま残します。検証も変更もしません。新しい人だけが検証されます。"
@@ -21155,3 +21139,19 @@ msgstr "プロバイダーが検証できない、検証がオフだった、ま
 #: src/components/import_validation/NewCheck.tsx:399
 msgid "Yahoo and Microsoft start with their checks off. At a provider whose checks are off, addresses end as \"Not checked\", neither passed nor rejected."
 msgstr "YahooとMicrosoftは、最初は検証がオフです。検証がオフのプロバイダーのアドレスは「未確認」となり、合格にも拒否にもなりません。"
+
+#: src/components/import_validation/DuplicateNotices.tsx:49
+msgid "{alreadyText} of {totalText} addresses is already in an import"
+msgstr "{totalText}件中{alreadyText}件のアドレスはすでにインポートに含まれています"
+
+#: src/components/import_validation/DuplicateNotices.tsx:112
+msgid "Import only the {newText} new address"
+msgstr "新しい{newText}件のアドレスだけをインポートする"
+
+#: src/components/import_validation/DuplicateNotices.tsx:115
+msgid "The {alreadyText} that is already in an import is left out."
+msgstr "すでにインポートに含まれている{alreadyText}件は除外されます。"
+
+#: src/components/import_validation/DuplicateNotices.tsx:43
+msgid "The address is already in an import"
+msgstr "このアドレスはすでにインポートに含まれています"

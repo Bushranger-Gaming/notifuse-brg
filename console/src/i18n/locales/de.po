@@ -20543,22 +20543,6 @@ msgstr "Sie durchlaufen dieselben Schritte wie neue Personen. Personen, denen wi
 msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
 msgstr "{toStage, plural, one {# Adresse wird geprüft} other {# Adressen werden geprüft}}"
 
-#: src/components/import_validation/DuplicateNotices.tsx:124
-msgid "Already delivered addresses skip the probe; the rest are checked again."
-msgstr "Bereits zugestellte Adressen überspringen die Prüfung; die übrigen werden erneut geprüft."
-
-#: src/components/import_validation/NewImportPage.tsx:281
-msgid "Every address is already in an import. Choose Import all anyway to check them again."
-msgstr "Alle Adressen sind bereits in einem Import. Wähle „Trotzdem alle importieren“, um sie erneut zu prüfen."
-
-#: src/components/import_validation/DuplicateNotices.tsx:121
-msgid "Import all {totalText} anyway"
-msgstr "Trotzdem alle {totalText} importieren"
-
-#: src/components/import_validation/DuplicateNotices.tsx:91
-msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
-msgstr "Sie sind in einem laufenden Import oder wurden in einem früheren geprüft. Sie erneut zu prüfen würde nur Prüfzeit verbrauchen."
-
 #: src/components/import_validation/ExistingContactsChoice.tsx:43
 msgid "They are left alone: not checked and not changed. Only new people are checked."
 msgstr "Sie bleiben unberührt: nicht geprüft und nicht geändert. Nur neue Personen werden geprüft."
@@ -21155,3 +21139,19 @@ msgstr "Ihr Anbieter kann nicht geprüft werden, seine Prüfungen waren ausgesch
 #: src/components/import_validation/NewCheck.tsx:399
 msgid "Yahoo and Microsoft start with their checks off. At a provider whose checks are off, addresses end as \"Not checked\", neither passed nor rejected."
 msgstr "Yahoo und Microsoft starten mit ausgeschalteten Prüfungen. Bei einem Anbieter mit ausgeschalteten Prüfungen enden Adressen als „Nicht geprüft“, weder bestanden noch abgelehnt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:49
+msgid "{alreadyText} of {totalText} addresses is already in an import"
+msgstr "{alreadyText} von {totalText} Adressen ist bereits in einem Import"
+
+#: src/components/import_validation/DuplicateNotices.tsx:112
+msgid "Import only the {newText} new address"
+msgstr "Nur die {newText} neue Adresse importieren"
+
+#: src/components/import_validation/DuplicateNotices.tsx:115
+msgid "The {alreadyText} that is already in an import is left out."
+msgstr "Die {alreadyText}, die bereits in einem Import ist, wird ausgelassen."
+
+#: src/components/import_validation/DuplicateNotices.tsx:43
+msgid "The address is already in an import"
+msgstr "Die Adresse ist bereits in einem Import"

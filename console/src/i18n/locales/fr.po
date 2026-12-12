@@ -20543,22 +20543,6 @@ msgstr "Elles suivent les mêmes étapes que les nouvelles personnes. Les person
 msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
 msgstr "{toStage, plural, one {# adresse sera vérifiée} other {# adresses seront vérifiées}}"
 
-#: src/components/import_validation/DuplicateNotices.tsx:124
-msgid "Already delivered addresses skip the probe; the rest are checked again."
-msgstr "Les adresses déjà livrées sautent la sonde ; les autres sont vérifiées de nouveau."
-
-#: src/components/import_validation/NewImportPage.tsx:281
-msgid "Every address is already in an import. Choose Import all anyway to check them again."
-msgstr "Toutes les adresses sont déjà dans une importation. Choisissez Tout importer quand même pour les vérifier de nouveau."
-
-#: src/components/import_validation/DuplicateNotices.tsx:121
-msgid "Import all {totalText} anyway"
-msgstr "Tout importer quand même ({totalText})"
-
-#: src/components/import_validation/DuplicateNotices.tsx:91
-msgid "They are in a running import or were checked in an earlier one. Checking them again would only use probe time."
-msgstr "Elles sont dans une importation en cours ou ont été vérifiées dans une précédente. Les vérifier de nouveau ne ferait que consommer du temps de sonde."
-
 #: src/components/import_validation/ExistingContactsChoice.tsx:43
 msgid "They are left alone: not checked and not changed. Only new people are checked."
 msgstr "Elles sont laissées telles quelles : ni vérifiées, ni modifiées. Seules les nouvelles personnes sont vérifiées."
@@ -21155,3 +21139,19 @@ msgstr "Leur fournisseur ne peut pas être vérifié, ses vérifications étaien
 #: src/components/import_validation/NewCheck.tsx:399
 msgid "Yahoo and Microsoft start with their checks off. At a provider whose checks are off, addresses end as \"Not checked\", neither passed nor rejected."
 msgstr "Yahoo et Microsoft démarrent avec leurs vérifications désactivées. Chez un fournisseur dont les vérifications sont désactivées, les adresses finissent « Non vérifié », ni validées ni rejetées."
+
+#: src/components/import_validation/DuplicateNotices.tsx:49
+msgid "{alreadyText} of {totalText} addresses is already in an import"
+msgstr "{alreadyText} adresse sur {totalText} est déjà dans une importation"
+
+#: src/components/import_validation/DuplicateNotices.tsx:112
+msgid "Import only the {newText} new address"
+msgstr "Importer seulement {newText} nouvelle adresse"
+
+#: src/components/import_validation/DuplicateNotices.tsx:115
+msgid "The {alreadyText} that is already in an import is left out."
+msgstr "L'adresse déjà dans une importation ({alreadyText}) est exclue."
+
+#: src/components/import_validation/DuplicateNotices.tsx:43
+msgid "The address is already in an import"
+msgstr "L'adresse est déjà dans une importation"
