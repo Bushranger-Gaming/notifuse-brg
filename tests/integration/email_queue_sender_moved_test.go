@@ -45,7 +45,7 @@ func TestEmailQueueRowWhoseSenderMoved(t *testing.T) {
 		testutil.WithIntegrationEmailProvider(domain.EmailProvider{
 			Kind:               domain.EmailProviderKindSMTP,
 			Senders:            []domain.EmailSender{moved},
-			SMTP:               &domain.SMTPSettings{Host: "localhost", Port: 1025},
+			SMTP:               &domain.SMTPSettings{Host: testutil.TestSMTPHost(), Port: testutil.TestSMTPPort()},
 			RateLimitPerMinute: 6000,
 		}))
 	require.NoError(t, err)
