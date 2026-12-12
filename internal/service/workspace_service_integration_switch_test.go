@@ -103,7 +103,12 @@ func TestWorkspaceService_SetIntegrationEnabled(t *testing.T) {
 		ctx, record := newAuditCtx()
 		ownerAuthed(auth, ctx, "user-7")
 		repo.EXPECT().GetByID(ctx, "ws-1").Return(workspace, nil)
-		repo.EXPECT().Update(ctx, workspace).Return(nil)
+		repo.EXPECT().SetIntegrationSwitch(ctx, "ws-1", "intg-1", gomock.Any()).DoAndReturn(
+			func(_ context.Context, _, _ string, change domain.IntegrationSwitch) (bool, error) {
+				assert.False(t, change.Enabled)
+				return true, nil
+			})
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).Times(0) // the whole row is never written back
 
 		integration, waiting, _, err := service.SetIntegrationEnabled(ctx, domain.SetIntegrationEnabledRequest{
 			WorkspaceID: "ws-1", IntegrationID: "intg-1", Enabled: enabled(false), Reason: "  the monthly clean  ",
@@ -136,7 +141,12 @@ func TestWorkspaceService_SetIntegrationEnabled(t *testing.T) {
 		ctx, record := newAuditCtx()
 		ownerAuthed(auth, ctx, "user-8")
 		repo.EXPECT().GetByID(ctx, "ws-1").Return(workspace, nil)
-		repo.EXPECT().Update(ctx, workspace).Return(nil)
+		repo.EXPECT().SetIntegrationSwitch(ctx, "ws-1", "intg-1", gomock.Any()).DoAndReturn(
+			func(_ context.Context, _, _ string, change domain.IntegrationSwitch) (bool, error) {
+				assert.True(t, change.Enabled)
+				return true, nil
+			})
+		repo.EXPECT().Update(gomock.Any(), gomock.Any()).Times(0) // the whole row is never written back
 
 		integration, _, release, err := service.SetIntegrationEnabled(ctx, domain.SetIntegrationEnabledRequest{
 			WorkspaceID: "ws-1", IntegrationID: "intg-1", Enabled: enabled(true), Reason: "the clean is done",
@@ -240,7 +250,7 @@ func TestWorkspaceService_SetIntegrationEnabled(t *testing.T) {
 		ctx := context.Background()
 		ownerAuthed(auth, ctx, "user-7")
 		repo.EXPECT().GetByID(ctx, "ws-1").Return(workspace, nil)
-		repo.EXPECT().Update(ctx, workspace).Return(nil)
+		repo.EXPECT().SetIntegrationSwitch(ctx, "ws-1", "intg-1", gomock.Any()).Return(true, nil)
 
 		_, waiting, _, err := service.SetIntegrationEnabled(ctx, domain.SetIntegrationEnabledRequest{
 			WorkspaceID: "ws-1", IntegrationID: "intg-1", Enabled: enabled(false), Reason: "r",

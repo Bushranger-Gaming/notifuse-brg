@@ -9,7 +9,6 @@ import (
 	"maps"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Notifuse/notifuse/config"
@@ -40,12 +39,6 @@ type WorkspaceService struct {
 	blogService            *BlogService
 	entitlements           domain.EntitlementProvider
 
-	// integrationMu holds one lock per workspace for the writes that replace a
-	// workspace's integrations column: UpdateIntegration's whole-provider save and
-	// SetIntegrationEnabled's switch. A save that misses the lock can write a column
-	// it read a moment ago over a switch flipped in between, which is how the two
-	// lose one another's writes.
-	integrationMu sync.Map
 	// queueCounts answers how many queued emails of one integration are waiting, for
 	// SetIntegrationEnabled's response. Wired by SetEmailQueueCounter; nil answers
 	// zero, which the route says rather than failing the switch.
@@ -68,14 +61,6 @@ type integrationWaitingCounter interface {
 // already the longest in the codebase and every test builds this service.
 func (s *WorkspaceService) SetEmailQueueCounter(counter integrationWaitingCounter) {
 	s.queueCounts = counter
-}
-
-// lockIntegrations takes the workspace's integration lock and returns its release.
-func (s *WorkspaceService) lockIntegrations(workspaceID string) func() {
-	mu, _ := s.integrationMu.LoadOrStore(workspaceID, &sync.Mutex{})
-	lock := mu.(*sync.Mutex)
-	lock.Lock()
-	return lock.Unlock
 }
 
 // NewWorkspaceService builds the service. The entitlement provider is a REQUIRED positional
@@ -2684,12 +2669,6 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		return &domain.ErrUnauthorized{Message: "user is not an owner of the workspace"}
 	}
 
-	// The read-modify-write below and the switch's own write (SetIntegrationEnabled)
-	// hold the same lock, so a save cannot write the column it read over a switch
-	// flipped in between.
-	unlock := s.lockIntegrations(req.WorkspaceID)
-	defer unlock()
-
 	// Get the workspace
 	workspace, err := s.repo.GetByID(ctx, req.WorkspaceID)
 	if err != nil {
@@ -2896,7 +2875,7 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 }
 
 // SetIntegrationEnabled flips an email integration's on/off switch. The permission is
-// UpdateIntegration's (an owner of the workspace), the write holds the same lock, and
+// UpdateIntegration's (an owner of the workspace), the write touches the switch alone, and
 // the change is audited with the reason the request gave: the switch's old and new
 // value on the integration it targeted. Setting what is already set changes nothing,
 // audits nothing and still answers the integration and its waiting count.
@@ -2921,11 +2900,6 @@ func (s *WorkspaceService) SetIntegrationEnabled(ctx context.Context, req domain
 	if err := req.Validate(); err != nil {
 		return nil, 0, none, domain.NewValidationError(err.Error())
 	}
-
-	// The same lock UpdateIntegration holds, so a whole-provider save cannot write
-	// the column it read over this switch, and this switch cannot do the same to it.
-	unlock := s.lockIntegrations(req.WorkspaceID)
-	defer unlock()
 
 	workspace, err := s.repo.GetByID(ctx, req.WorkspaceID)
 	if err != nil {
@@ -2989,22 +2963,26 @@ func (s *WorkspaceService) SetIntegrationEnabled(ctx context.Context, req domain
 		release.ReleasedWaiting = waiting
 	}
 
+	// The cancelling can have taken seconds, so the switch is written on the row as it is now and
+	// as nothing but the switch: whatever else changed since the workspace was read stands.
 	reason := strings.TrimSpace(req.Reason)
 	auditBefore := *integration
-	now := time.Now().UTC()
-	if *req.Enabled {
-		integration.Enabled = req.Enabled
-		integration.DisabledReason = ""
-		integration.DisabledAt = nil
-		integration.DisabledBy = ""
-	} else {
-		enabled := *req.Enabled
-		integration.Enabled = &enabled
-		integration.DisabledReason = reason
-		integration.DisabledAt = &now
-		integration.DisabledBy = user.ID
+	change := domain.IntegrationSwitch{Enabled: *req.Enabled, Reason: reason, At: time.Now().UTC(), By: user.ID}
+	changed, err := s.repo.SetIntegrationSwitch(ctx, req.WorkspaceID, req.IntegrationID, change)
+	if err != nil {
+		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).WithField("error", err.Error()).Error("Failed to write the integration switch")
+		return nil, 0, none, err
 	}
-	integration.UpdatedAt = now
+	if !changed {
+		// Somebody else set the same thing since the workspace was read: their audit row says so.
+		domain.AuditFromContext(ctx).Skip()
+	}
+	integration.Enabled = req.Enabled
+	integration.DisabledReason, integration.DisabledAt, integration.DisabledBy = "", nil, ""
+	if !*req.Enabled {
+		integration.DisabledReason, integration.DisabledAt, integration.DisabledBy = reason, &change.At, user.ID
+	}
+	integration.UpdatedAt = change.At
 
 	if audit := domain.AuditFromContext(ctx); audit != nil {
 		audit.SetTarget(domain.AuditTargetIntegration, req.IntegrationID, integration.Name)
@@ -3019,10 +2997,6 @@ func (s *WorkspaceService) SetIntegrationEnabled(ctx context.Context, req domain
 		}
 	}
 
-	if err := s.repo.Update(ctx, workspace); err != nil {
-		s.logger.WithField("workspace_id", req.WorkspaceID).WithField("integration_id", req.IntegrationID).WithField("error", err.Error()).Error("Failed to write the integration switch")
-		return nil, 0, none, err
-	}
 	return integration, waiting, release, nil
 }
 

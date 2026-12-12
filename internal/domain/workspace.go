@@ -251,6 +251,15 @@ func (i *Integration) SendingEnabled() bool {
 	return i.Enabled == nil || *i.Enabled
 }
 
+// IntegrationSwitch is one write of an integration's on/off switch. Reason, At and By are stored
+// while it is off and cleared when it is on.
+type IntegrationSwitch struct {
+	Enabled bool
+	Reason  string
+	At      time.Time
+	By      string
+}
+
 // SwitchedOffMessage is the refusal a send through a switched-off integration
 // answers: it names the switch and the reason its writer gave, so the caller
 // knows what stands between them and the send. There is no queue for a
@@ -1473,6 +1482,11 @@ type WorkspaceRepository interface {
 	// It returns what was stored, and ErrIntegrationNotFound when the workspace has no such
 	// integration.
 	UpdateIntegrationDestinationSlowdowns(ctx context.Context, workspaceID string, integrationID string, change func(current []DestinationSlowdown) ([]DestinationSlowdown, error)) ([]DestinationSlowdown, error)
+
+	// SetIntegrationSwitch writes the on/off switch of one email integration, on the row as it is
+	// stored at that moment and nothing else of it. It answers false when the switch already stood
+	// that way, and then writes nothing. Update never writes the switch: it keeps the stored one.
+	SetIntegrationSwitch(ctx context.Context, workspaceID string, integrationID string, change IntegrationSwitch) (changed bool, err error)
 
 	// ApplyDefaultIntegrationThrottle writes the default pace of the workspace's saved sending
 	// rules (the rate limit per minute and the throttle block) to every configured email
