@@ -199,41 +199,52 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 // seed cap in the same transaction; a request the record refuses (its warm-up target) rolls
 // that back, so a refusal leaves nothing behind. It answers the record as it was before the
 // write (nil when there was none) and as it is committed.
-func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, req *domain.UpdateSenderDomainRequest, now time.Time, updatedBy string) (*domain.SenderDomain, *domain.SenderDomain, error) {
+//
+// A write the request releases held mail with (domain.ReleasesHeldMail: a held_* state to
+// active, a cap raised from 0) cancels first, in this same transaction, the queued emails
+// the cancel_on_release rule blocks — the whole queue, not only this domain's rows — so that
+// a player who self-excluded or was disabled while the mail waited is not mailed by the
+// release itself. The cancelling comes before the release write and fails it: a hold is left
+// as it was rather than released over a cancelling that did not happen. A preview request
+// (req.Preview) runs everything up to the numbers a release answers and writes nothing: no
+// record is created, nothing cancelled, and the record answered is the one the request would
+// make, not one committed.
+func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, req *domain.UpdateSenderDomainRequest, rules domain.CancelOnReleaseRule, now time.Time, updatedBy string) (*domain.SenderDomain, *domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to get workspace connection: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to begin the sender domain update: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to begin the sender domain update: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	name := domain.NormalizeSenderDomain(req.Domain)
 	before, err := lockSenderDomain(ctx, tx, name)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, domain.SenderDomainReleaseCounts{}, err
 	}
-	if before == nil {
+	if before == nil && !req.Preview {
 		// Created here, at the seed cap, and held by this transaction until it ends. When
 		// another transaction created the row between the read and this insert, the insert does
-		// nothing and the row it made is the one to lock and read.
+		// nothing and the row it made is the one to lock and read. A preview writes nothing,
+		// so it creates nothing either: it answers the record the request would make of none.
 		created, err := tx.ExecContext(ctx,
 			`INSERT INTO sender_domains (domain, daily_cap, updated_at, updated_by)
 				VALUES ($1, $2, $3, $4)
 				ON CONFLICT (domain) DO NOTHING`,
 			name, domain.SenderDomainSeedDailyCap, now, updatedBy)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create the sender domain: %w", err)
+			return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to create the sender domain: %w", err)
 		}
 		if n, err := created.RowsAffected(); err == nil && n == 0 {
 			if before, err = lockSenderDomain(ctx, tx, name); err != nil {
-				return nil, nil, err
+				return nil, nil, domain.SenderDomainReleaseCounts{}, err
 			}
 			if before == nil {
-				return nil, nil, fmt.Errorf("the sender domain %s vanished while it was being updated", name)
+				return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("the sender domain %s vanished while it was being updated", name)
 			}
 		}
 	}
@@ -241,13 +252,35 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 	// Who may write the state, judged on the record as it is under the lock: a person releases
 	// or overwrites only a manual hold, the controllers' holds are changed by API keys only.
 	if err := req.CheckStateWriter(before); err != nil {
-		return nil, nil, err
+		return nil, nil, domain.SenderDomainReleaseCounts{}, err
 	}
 
 	// What the request would make of the record under the lock, checked before it is written.
 	candidate := req.AppliedTo(before, now, updatedBy)
 	if err := req.CheckWarmupTarget(&candidate); err != nil {
-		return nil, nil, err
+		return nil, nil, domain.SenderDomainReleaseCounts{}, err
+	}
+
+	// Before anything the request holds is let go, the queued emails of the contacts the
+	// workspace's cancel_on_release rule blocks are cancelled — here, inside the transaction,
+	// so the cancel and the release land together or not at all. A preview answers the same
+	// numbers and cancels nothing.
+	release := domain.SenderDomainReleaseCounts{}
+	if domain.ReleasesHeldMail(before, &candidate) {
+		if req.Preview {
+			release, err = countExcludedForRelease(ctx, tx, rules)
+		} else {
+			release, err = cancelExcludedContacts(ctx, tx, rules)
+		}
+		if err != nil {
+			return nil, nil, domain.SenderDomainReleaseCounts{}, err
+		}
+		if release.ReleasedWaiting, err = countDomainWaitingUnblocked(ctx, tx, rules, name); err != nil {
+			return nil, nil, domain.SenderDomainReleaseCounts{}, err
+		}
+	}
+	if req.Preview {
+		return before, &candidate, release, nil
 	}
 
 	columns, values := patchedColumns(req, &candidate)
@@ -265,12 +298,12 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 		`UPDATE sender_domains SET `+strings.Join(assignments, ", ")+
 			` WHERE domain = $1 RETURNING `+senderDomainColumns, args...))
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to update the sender domain: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to update the sender domain: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, nil, fmt.Errorf("failed to commit the sender domain update: %w", err)
+		return nil, nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to commit the sender domain update: %w", err)
 	}
-	return before, after, nil
+	return before, after, release, nil
 }
 
 // DailyCaps returns the cap of every domain that has a record.

@@ -228,7 +228,7 @@ func TestSenderDomainPatchOfDifferentFieldsAllLand(t *testing.T) {
 			go func(i int) {
 				defer wg.Done()
 				requests[i].Domain = "mail.example.com"
-				_, _, errs[i] = repo.Patch(ctx, senderDomainPGWorkspace, &requests[i], now, fmt.Sprintf("writer-%d", i))
+				_, _, _, errs[i] = repo.Patch(ctx, senderDomainPGWorkspace, &requests[i], domain.DefaultCancelOnReleaseRule(), now, fmt.Sprintf("writer-%d", i))
 			}(i)
 		}
 		wg.Wait()
@@ -273,8 +273,9 @@ func TestSenderDomainPatchAuditsTheCommittedBeforeOfEachWriter(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			cap := i + 1
-			before, after, err := repo.Patch(ctx, senderDomainPGWorkspace,
-				&domain.UpdateSenderDomainRequest{Domain: "mail.example.com", DailyCap: &cap}, time.Now().UTC(), "w")
+			before, after, _, err := repo.Patch(ctx, senderDomainPGWorkspace,
+				&domain.UpdateSenderDomainRequest{Domain: "mail.example.com", DailyCap: &cap},
+				domain.DefaultCancelOnReleaseRule(), time.Now().UTC(), "w")
 			if assert.NoError(t, err) {
 				pairs[i] = pair{before.DailyCap, after.DailyCap}
 			}
@@ -311,8 +312,9 @@ func TestSenderDomainPatchCreatesTheRecordOnce(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			hold := i%2 == 0
-			before, after, err := repo.Patch(ctx, senderDomainPGWorkspace,
-				&domain.UpdateSenderDomainRequest{Domain: "new.example.com", WarmupHold: &hold}, time.Now().UTC(), "w")
+			before, after, _, err := repo.Patch(ctx, senderDomainPGWorkspace,
+				&domain.UpdateSenderDomainRequest{Domain: "new.example.com", WarmupHold: &hold},
+				domain.DefaultCancelOnReleaseRule(), time.Now().UTC(), "w")
 			if !assert.NoError(t, err) {
 				return
 			}
@@ -337,9 +339,9 @@ func TestSenderDomainPatchRefusedLeavesNothingBehind(t *testing.T) {
 	ctx := context.Background()
 	over, status, target := 9096, "warming", 9095
 
-	_, _, err := repo.Patch(ctx, senderDomainPGWorkspace, &domain.UpdateSenderDomainRequest{
+	_, _, _, err := repo.Patch(ctx, senderDomainPGWorkspace, &domain.UpdateSenderDomainRequest{
 		Domain: "fresh.example.com", DailyCap: &over, WarmupStatus: &status, WarmupTargetCap: &target,
-	}, time.Now().UTC(), "w")
+	}, domain.DefaultCancelOnReleaseRule(), time.Now().UTC(), "w")
 
 	var validation domain.ValidationError
 	require.ErrorAs(t, err, &validation)
@@ -351,9 +353,9 @@ func TestSenderDomainPatchRefusedLeavesNothingBehind(t *testing.T) {
 		_, err := db.Exec(`INSERT INTO sender_domains (domain, daily_cap, warmup_status, updated_at, updated_by) VALUES ('mail.example.com', 1200, 'warming', NOW(), 'controller')`)
 		require.NoError(t, err)
 
-		_, _, err = repo.Patch(ctx, senderDomainPGWorkspace, &domain.UpdateSenderDomainRequest{
+		_, _, _, err = repo.Patch(ctx, senderDomainPGWorkspace, &domain.UpdateSenderDomainRequest{
 			Domain: "mail.example.com", DailyCap: &over, WarmupTargetCap: &target,
-		}, time.Now().UTC(), "w")
+		}, domain.DefaultCancelOnReleaseRule(), time.Now().UTC(), "w")
 
 		require.ErrorAs(t, err, &validation)
 		record, err := repo.Get(ctx, senderDomainPGWorkspace, "mail.example.com")
