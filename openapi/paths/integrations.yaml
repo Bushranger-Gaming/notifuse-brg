@@ -180,3 +180,63 @@
           application/json:
             schema:
               $ref: '../components/schemas/common.yaml#/ErrorResponse'
+
+/api/workspaces.integrationHealth:
+  get:
+    summary: What the sends of each email integration did lately
+    description: |
+      For every email integration of the workspace: when the provider last accepted an email, how many it refused in the last hour, the
+      last refusal's text and class, and how many of the integration's emails wait in the queue. It is the page behind "OK, last send 14:36"
+      and "401 login refused, 14:31, 4 errors in 1 h".
+
+      Only outcomes that reached the provider count. A held sender domain, a switched-off integration, a wait for the throttle, a
+      suppressed address or a send that never started is not an error and is not counted. The counts are kept in the server's memory, so a
+      restart empties them: `since` says when this server started counting, and a field with nothing to say is `null`, never a zero that
+      would read as healthy. Every email integration of the workspace is a key of `integrations`, one with nothing to report too; it is `{}`
+      when the workspace has none.
+
+      Sends of the queue (broadcasts and automations) and the transactional email of `transactional.send` and the double opt-in
+      confirmation report here. Test emails, the provider connection test and a campaign's test send do not.
+
+      Read access to the workspace is what it takes, as for `workspaces.get`, which the integrations page reads.
+    operationId: getIntegrationHealth
+    security:
+      - BearerAuth: []
+    parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: The ID of the workspace
+    responses:
+      '200':
+        description: The health of every email integration of the workspace
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/integration.yaml#/IntegrationHealthResponse'
+      '400':
+        description: workspace_id is missing
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '401':
+        description: Unauthorized - invalid or missing authentication token
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
+      '403':
+        description: Forbidden - the caller cannot read the workspace, or is not a member of it
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/PermissionErrorResponse'
+      '500':
+        description: Internal server error
+        content:
+          application/json:
+            schema:
+              $ref: '../components/schemas/common.yaml#/ErrorResponse'
