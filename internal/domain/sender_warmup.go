@@ -584,12 +584,16 @@ type SenderDomainLogEntry struct {
 
 // SenderHistoryDay is one row of a domain's small history: the day, what it sent,
 // the share of those messages that hard bounced, the limit that was in force that day, and
-// what happened to the domain.
+// what happened to the domain. Outcome is the warm-up's verdict on the day as a word for the
+// screen (grew, held or stepped_back; empty for today, which has no verdict yet, and for a day
+// without warm-up), Stopped whether the 5% stop fired on it; Happened is the same as text.
 type SenderHistoryDay struct {
 	Date       string  `json:"date"`
 	Sent       int     `json:"sent"`
 	BouncedPct float64 `json:"bounced_pct"`
 	Limit      int     `json:"limit,omitempty"`
+	Outcome    string  `json:"outcome"`
+	Stopped    bool    `json:"stopped"`
 	Happened   string  `json:"happened"`
 }
 

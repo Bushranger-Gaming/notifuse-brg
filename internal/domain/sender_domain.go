@@ -297,6 +297,11 @@ type SenderDomainView struct {
 	// HardBounceRateToday is the share, in percent, of the messages sent on the current
 	// sending day that hard bounced; absent on a day with no sends.
 	HardBounceRateToday *float64 `json:"hard_bounce_rate_today,omitempty"`
+	// SentToday and HardBouncedToday are the numbers behind that rate: the messages sent on
+	// the current sending day and how many of them hard bounced, read with the rate in one
+	// query. Both are 0 on a day with no sends; absent when the day could not be read.
+	SentToday        *int `json:"sent_today,omitempty"`
+	HardBouncedToday *int `json:"hard_bounced_today,omitempty"`
 	// BindingLimit is the one limit that holds the domain's pace, as a code (SenderLimit*),
 	// and BindingLimitText the same in plain words.
 	BindingLimit     string `json:"binding_limit"`

@@ -265,7 +265,13 @@ func (s *SenderDomainService) describe(ctx context.Context, workspaceID string, 
 		view.BindingLimit, view.BindingLimitText = domain.SenderPace(&view.SenderDomain, view.HasRecord, used)
 
 		counts := days[view.Domain]
-		if one := counts[domain.DayKey(today)]; one.Sent > 0 {
+		one := counts[domain.DayKey(today)]
+		if days != nil {
+			// The three numbers of today come from the one reading of the history.
+			sent, bounced := one.Sent, one.Bounced
+			view.SentToday, view.HardBouncedToday = &sent, &bounced
+		}
+		if one.Sent > 0 {
 			rate := math.Round(domain.BounceStopRate(one.Sent, one.Bounced)*1000) / 10
 			view.HardBounceRateToday = &rate
 		}
@@ -323,6 +329,7 @@ func senderHistory(starts []time.Time, record *domain.SenderDomain, counts map[s
 		}
 		if entry, ok := byKey[key{name, domain.SenderLogKindStop}]; ok {
 			happened = append(happened, "stopped for the day: "+entry.Detail)
+			row.Stopped = true
 		}
 		nextDay := ""
 		if i+1 < len(starts) {
@@ -332,10 +339,13 @@ func senderHistory(starts []time.Time, record *domain.SenderDomain, counts map[s
 			switch entry.Outcome {
 			case domain.SenderWarmupOutcomeGrew:
 				happened = append(happened, fmt.Sprintf("grew to day %d", entry.DayAfter))
+				row.Outcome = entry.Outcome
 			case domain.SenderWarmupOutcomeHeld:
 				happened = append(happened, fmt.Sprintf("held at day %d", entry.DayAfter))
+				row.Outcome = entry.Outcome
 			case domain.SenderWarmupOutcomeSteppedBack:
 				happened = append(happened, fmt.Sprintf("stepped back to day %d", entry.DayAfter))
+				row.Outcome = entry.Outcome
 			}
 		}
 		row.Happened = strings.Join(happened, "; ")

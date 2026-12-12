@@ -204,6 +204,12 @@ SenderDomainView:
         hard_bounce_rate_today:
           type: number
           description: "The share, in percent, of the messages sent on the current sending day that hard bounced. Absent on a day with no sends."
+        sent_today:
+          type: integer
+          description: "The messages sent on the current sending day; 0 on a day with no sends. Read with the rate and hard_bounced_today in one query. Absent when the day could not be read."
+        hard_bounced_today:
+          type: integer
+          description: "How many of today's messages hard bounced. Read with the rate and sent_today in one query. Absent when the day could not be read."
         binding_limit:
           type: string
           enum: [held, cap_zero, domain_cap, warmup_cap, integration_throttle, provider_rate, none]
@@ -253,9 +259,16 @@ SenderHistoryDay:
     limit:
       type: integer
       description: "The limit in force that day, rounded to the whole email: the one the day's reset left. Absent for a day no judgement covers, before the warm-up began."
+    outcome:
+      type: string
+      enum: ["grew", "held", "stepped_back", ""]
+      description: "The warm-up's verdict on the day, made the next morning: grew, held or stepped_back. Empty for today, which has no verdict yet, and for a day without warm-up."
+    stopped:
+      type: boolean
+      description: "Whether the 5% stop fired on the day."
     happened:
       type: string
-      description: "What happened to the domain: its stop, its resume at the day's turn, and the warm-up's verdict on the day, made the next morning."
+      description: "The same as text: the day's stop, its resume at the day's turn, and the warm-up's verdict on the day, made the next morning."
       example: "grew to day 6"
 
 ListSenderDomainsResponse:

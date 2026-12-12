@@ -207,8 +207,21 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		assert.Equal(t, "sending again (new day); grew to day 5", view.History[2].Happened)
 		assert.Equal(t, "", view.History[5].Happened)
 
+		// The screen reads the verdict and the stop as words, not as text.
+		assert.Equal(t, "", view.History[0].Outcome, "today has no verdict yet")
+		assert.True(t, view.History[0].Stopped)
+		assert.Equal(t, domain.SenderWarmupOutcomeSteppedBack, view.History[1].Outcome)
+		assert.False(t, view.History[1].Stopped)
+		assert.Equal(t, domain.SenderWarmupOutcomeGrew, view.History[2].Outcome, "the verdict of 9 Dec is the judgement of the morning of 10 Dec")
+		assert.Equal(t, "", view.History[5].Outcome, "a day without warm-up has none")
+		assert.False(t, view.History[5].Stopped)
+
 		require.NotNil(t, view.HardBounceRateToday)
 		assert.Equal(t, 5.3, *view.HardBounceRateToday)
+		require.NotNil(t, view.SentToday)
+		require.NotNil(t, view.HardBouncedToday)
+		assert.Equal(t, 1000, *view.SentToday, "the numbers behind the rate, from the same reading")
+		assert.Equal(t, 53, *view.HardBouncedToday)
 	})
 
 	t.Run("without the warm-up's storage the history is 14 empty days", func(t *testing.T) {
@@ -220,6 +233,8 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 
 		assert.Len(t, view.History, 14)
 		assert.Nil(t, view.HardBounceRateToday)
+		assert.Nil(t, view.SentToday, "no storage, no reading: absent, never a made-up zero")
+		assert.Nil(t, view.HardBouncedToday)
 		assert.False(t, view.HasRecord)
 		assert.Equal(t, 500, view.WarmupStartCap, "the page shows what switching the warm-up on would do")
 		assert.Equal(t, domain.DefaultWarmupSteps(), view.WarmupSteps)
