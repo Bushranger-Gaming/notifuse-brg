@@ -477,7 +477,7 @@ async function main() {
       await page.getByTestId('show-results').click()
       await page.waitForSelector('[data-testid=rows-table], [data-testid=rows-cards]', { timeout: 20000 })
       const rowsText = await page.locator('[data-testid=rows-table], [data-testid=rows-cards]').innerText()
-      check(`[${width}] the results so far show the 2 rejects in the server's words and the 7 waiting`, /not valid/.test(rowsText) && (rowsText.match(/Waiting/g) || []).length >= 7, rowsText.replace(/\s+/g, ' ').slice(0, 200))
+      check(`[${width}] the results so far show the 2 rejects in the console's plain words for the server's reason code and the 7 waiting`, /not a valid email address/i.test(rowsText) && (rowsText.match(/Waiting/g) || []).length >= 7, rowsText.replace(/\s+/g, ' ').slice(0, 200))
       await shot(page, '07-check-results-so-far', width, { settle: 800 })
 
       // Cancel asks first and says what stays.
@@ -567,6 +567,8 @@ async function main() {
       const { context, page } = await newPage(browser, WIDTHS[0])
       await open(page, checkUrl(upload.job_id), '[data-testid=check-wrong-kind], [data-testid=check-view]')
       check(`[${WIDTHS[0]}] the job of an import is not shown as a check`, (await page.getByTestId('check-wrong-kind').count()) === 1 && (await textOf(page, 'check-wrong-kind')).includes('This is an import, not a check'), await textOf(page, 'check-list-tab'))
+      const importHref = await page.getByTestId('open-that-import').getAttribute('href').catch(() => '')
+      check(`[${WIDTHS[0]}] the import's link goes to the import's own page`, (importHref || '').endsWith(`/contacts/import/jobs/${upload.job_id}`), String(importHref))
       await shot(page, '19-check-wrong-kind', WIDTHS[0])
       await context.close()
       await act('cancel', upload.job_id)
@@ -575,6 +577,19 @@ async function main() {
     if (seeded) {
       const apiA = await jobOf(SEED_A)
       check('the real server serves the seeded check with its counters', apiA.kind === 'check' && apiA.state === 'finished' && apiA.counts.total === 40 && apiA.counts.passed_safe === 22 && apiA.counts.rejected === 11, JSON.stringify(apiA.counts))
+
+      // A check opened on the page of an import says so, and its link leads to the check view.
+      {
+        const { context, page } = await newPage(browser, WIDTHS[0])
+        await open(page, areaUrl(`/jobs/${SEED_A}`), '[data-testid=job-page], [data-testid^=job-problem]')
+        const href = await page.getByTestId('open-that-check').getAttribute('href').catch(() => '')
+        check(`[${WIDTHS[0]}] a check opened on the page of an import says it is a check and links to the check view`, (await page.getByTestId('notice-is-a-check').count()) === 1 && (href || '').endsWith(`/contacts/import/check?job=${SEED_A}`), String(href))
+        await shot(page, '20-import-page-of-a-check', WIDTHS[0], { settle: 800 })
+        await page.getByTestId('open-that-check').click()
+        await page.waitForSelector('[data-testid=check-view]', { timeout: 20000 })
+        check(`[${WIDTHS[0]}] the link opens the check on its own page`, new URL(page.url()).searchParams.get('job') === SEED_A, page.url().replace(/^https?:\/\/[^/]+/, ''))
+        await context.close()
+      }
 
       for (const width of WIDTHS) {
         const { context, page, seen } = await newPage(browser, width)
@@ -599,8 +614,8 @@ async function main() {
         const counts = await textOf(page, 'check-counts')
         check(`[${width}] the finished check's figures are the server's: 40 checked, 26 passed (22 safe, 4 risky), 3 already delivered, 11 rejected`, counts.includes('40 addresses checked') && (await textOf(page, 'figure-passed')).includes('26') && (await textOf(page, 'figure-passed')).includes('22 safe · 4 risky') && (await textOf(page, 'figure-delivered')).includes('3') && (await textOf(page, 'figure-rejected')).includes('11'), counts.slice(0, 200))
         check(`[${width}] no Not checked figure when nobody was not checked`, (await page.getByTestId('figure-not-checked').count()) === 0)
-        const rejects = await page.getByTestId('reject-line').allInnerTexts()
-        check(`[${width}] the rejects by reason are in words with their count`, rejects.length === 5 && rejects[0].includes('Mailbox does not exist') && rejects.some((r) => r.includes('The domain looks like a typo') && r.includes('fixable')), rejects.map((r) => r.replace(/\s+/g, ' ')).join(' | '))
+        const rejects = await page.locator('[data-testid=check-rejects] li').allInnerTexts()
+        check(`[${width}] the rejects by reason are in words with their count`, rejects.length === 5 && /mailbox does not exist/i.test(rejects[0]) && rejects.some((r) => r.includes('The domain looks like a typo') && r.includes('fixable')), rejects.map((r) => r.replace(/\s+/g, ' ')).join(' | '))
         const outside = ['check-counts', 'check-rejects', 'check-meta'].map((id) => id)
         let leak = false
         for (const id of outside) if ((await textOf(page, id)).includes('@')) leak = true
@@ -614,12 +629,12 @@ async function main() {
         check(`[${width}] the time of a row is on the workspace clock, not the browser's`, firstRowText.includes(zoneDay(firstApiRow.checked_at) === zoneDay(new Date().toISOString()) ? zoneClock : zoneClock.slice(0, 5)), `${firstApiRow.checked_at} -> ${zoneClock}; row: ${firstRowText.replace(/\s+/g, ' ').slice(0, 80)}`)
         if (width >= 768) {
           const tableText = await page.getByTestId('rows-table').innerText()
-          check(`[${width}] the results table has Time, Address, Stage, Result and Reason`, ['Time', 'Address', 'Stage', 'Result', 'Reason'].every((h) => tableText.includes(h)) && tableText.includes('Mailbox probe') && tableText.includes('Free rules') && tableText.includes('Delivery history'))
+          check(`[${width}] the results table has Time, Address, Stage, Result and Reason`, ['Time', 'Address', 'Stage', 'Result', 'Reason'].every((h) => tableText.includes(h)) && tableText.includes('Mailbox check') && tableText.includes('Free rules') && tableText.includes('Delivery history'))
         }
-        const suggestion = await page.getByTestId('row-suggestion').first().innerText().catch(() => '')
-        check(`[${width}] a typo shows the corrected address`, suggestion.includes('gmail.example.test'), suggestion)
         const tags = await page.locator('[data-testid=check-result-row], [data-testid=check-row-card]').allInnerTexts()
-        check(`[${width}] every result says what became of the address, a colour is never the only sign`, tags.length === 40 && tags.every((t) => /Passed|Already delivered|Rejected/.test(t)), `${tags.length} rows`)
+        const typo = tags.find((t) => /did you mean/i.test(t)) || ''
+        check(`[${width}] a typo shows the corrected address, in the words of the import page's live feed`, /\(did you mean [^)]*gmail\.example\.test\?\)/i.test(typo.replace(/\s+/g, ' ')), typo.replace(/\s+/g, ' ').slice(0, 160))
+        check(`[${width}] every result says what became of the address, a colour is never the only sign`, tags.length === 40 && tags.every((t) => /Passed|Skipped|Rejected/.test(t)), `${tags.length} rows`)
 
         // --- filter by state ------------------------------------------------------------------------------
         await page.locator('.ant-segmented-item-label', { hasText: 'Rejected' }).click()
@@ -695,7 +710,7 @@ async function main() {
             const passedText = await textOf(page, 'totals-passed')
             check(`[${width}] the last 30 days are the server's: ${totals.passed} passed (${totals.passed_safe} safe, ${totals.passed_risky} risky, ${totals.skipped_delivered} already delivered), ${totals.rejected} rejected`, passedText.includes(totals.passed.toLocaleString('en-US')) && passedText.includes(`${totals.passed_safe.toLocaleString('en-US')} safe`) && (await textOf(page, 'totals-rejected')).includes(totals.rejected.toLocaleString('en-US')), passedText)
             const lines = await page.getByTestId('totals-reject-line').allInnerTexts()
-            check(`[${width}] the rejects by reason are in words, most first`, lines.length === Object.keys(totals.rejects_by_reason).length && lines[0].includes('Mailbox does not exist'), lines.map((l) => l.replace(/\s+/g, ' ')).join(' | '))
+            check(`[${width}] the rejects by reason are in words, most first`, lines.length === Object.keys(totals.rejects_by_reason).length && /mailbox does not exist/i.test(lines[0]), lines.map((l) => l.replace(/\s+/g, ' ')).join(' | '))
             check(`[${width}] the page holds no address and no pace of its own`, !(await page.getByTestId('validation-status-tab').innerText()).includes('@') && !/per minute/i.test(await page.getByTestId('status-today').innerText()))
             check(`[${width}] the connection test is a link to the integration's settings, not a second test`, (await page.getByRole('link', { name: /Test the connection in Email validation settings/ }).count()) === 1 && (await page.getByRole('button', { name: /test connection/i }).count()) === 0)
             if (width === WIDTHS[0]) {
