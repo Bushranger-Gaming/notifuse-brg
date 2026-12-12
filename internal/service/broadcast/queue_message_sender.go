@@ -28,6 +28,12 @@ type queueMessageSender struct {
 	config             *Config
 	apiEndpoint        string
 
+	// senderDomainRepo is optional; when set, a sender pool leaves out the senders whose sender
+	// domain is held (domain.SenderDomainHeld) and shares their volume among the rest, the way
+	// the pool pick of an automation does. Without it a pool is what it always was. Injected by
+	// the factory (SetSenderDomainRepo).
+	senderDomainRepo domain.SenderDomainRepository
+
 	// blockedSenderWarned keeps the warning about a sender that cannot send marketing email to
 	// once per broadcast, template and sender instead of once per recipient
 	blockedSenderWarned logger.Once

@@ -489,6 +489,12 @@ msgstr "{percent} % de la limite normale, jusqu'au {until}"
 msgid "{propertyCount} properties"
 msgstr "{propertyCount} propriétés"
 
+#. placeholder {0}: dateOf(view.state_since)
+#. placeholder {1}: view.state_by || EM_DASH
+#: src/components/settings/SenderDomainStateControls.tsx:34
+msgid "{reason} — since {0} by {1}"
+msgstr "{reason} — depuis {0} par {1}"
+
 #: src/components/contacts/ContactUpsertDrawer.tsx:368
 msgid "{reason}. Did you mean {suggestion}?"
 msgstr "{reason}. Vouliez-vous dire {suggestion} ?"
@@ -750,6 +756,11 @@ msgstr "Un décompte d'activité passée inclut l'événement qui déclenche l'a
 #: src/components/settings/SendingRulesSettings.tsx:579
 #~ msgid "A field that is empty fails a \"sent only when\" check, so the email is blocked."
 #~ msgstr "Un champ vide échoue à une vérification « envoyé uniquement si », et l'e-mail est donc bloqué."
+
+#: src/components/settings/SenderDomainsSettings.tsx:208
+#: src/components/settings/SenderDomainStateControls.tsx:126
+msgid "A held domain's senders send nothing: the pool picks another sender, and a journey whose senders are all held waits until one is released. Queued mail waits in the queue, and is sent the moment the domain is released. Transactional mail is not held."
+msgstr "Les expéditeurs d'un domaine suspendu n'envoient rien : le pool choisit un autre expéditeur, et un parcours dont les expéditeurs sont tous suspendus attend qu'un soit libéré. Les e-mails en file d'attente y restent et partent dès que le domaine est libéré. Les e-mails transactionnels ne sont pas suspendus."
 
 #: src/components/settings/SendingRulesSettings.tsx:549
 msgid "A new email integration starts with these values when its request does not set its own. Read by Notifuse when the integration is created."
@@ -7908,6 +7919,10 @@ msgstr "Les règles de priorité plus élevée sont évaluées en premier (0-100
 msgid "Historical sessions and goals were written with a different rule set."
 msgstr "Les sessions et objectifs historiques ont été écrits avec un jeu de règles différent."
 
+#: src/components/settings/SenderDomainStateControls.tsx:121
+msgid "Hold"
+msgstr "Suspendre"
+
 #: src/services/api/permissions.ts:912
 msgid "Hold a streaming conversation with the workspace's configured LLM provider, spending its credits"
 msgstr "Tenir une conversation en streaming avec le fournisseur LLM configuré sur l'espace de travail, en consommant ses crédits"
@@ -7919,6 +7934,15 @@ msgstr "Maintenez pour glisser"
 #: src/components/settings/SenderDomainsSettings.tsx:295
 msgid "Hold the cap"
 msgstr "Maintenir le plafond"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Hold the domain {0}"
+msgstr "Suspendre le domaine {0}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:114
+msgid "Hold this domain"
+msgstr "Suspendre ce domaine"
 
 #: src/components/blog/ThemeEditorDrawer.tsx:419
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:62
@@ -10351,6 +10375,10 @@ msgstr "Aucun fournisseur configuré pour les tests"
 msgid "No published posts"
 msgstr "Pas d articles publiés"
 
+#: src/components/settings/SenderDomainStateControls.tsx:28
+msgid "No reason given"
+msgstr "Aucune raison indiquée"
+
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:761
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "Aucun destinataire ne reçoit le pixel d'ouverture ni de liens trackés ; les paramètres UTM sont conservés. Sinon, le consentement de chaque contact s'applique."
@@ -12545,6 +12573,24 @@ msgstr "Rejeter les adresses email jetables"
 msgid "Rel"
 msgstr "Rel"
 
+#: src/components/settings/SenderDomainStateControls.tsx:114
+#: src/components/settings/SenderDomainStateControls.tsx:121
+msgid "Release"
+msgstr "Libérer"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Release the domain {0}"
+msgstr "Libérer le domaine {0}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:78
+msgid "Released by the warm-up gate"
+msgstr "Libéré par la porte de montée en charge"
+
+#: src/components/settings/SenderDomainStateControls.tsx:85
+msgid "Released when the domain is delisted"
+msgstr "Libéré quand le domaine sort de la liste de blocage"
+
 #: src/components/templates/useTemplateConflictModal.tsx:53
 msgid "Reload latest"
 msgstr "Recharger la dernière version"
@@ -13936,6 +13982,11 @@ msgstr "Part avant les newsletters et les autres emails d'automation de la file 
 #: src/components/settings/Integrations.tsx:512
 msgid "Sends are spread randomly across the window."
 msgstr "Les envois sont répartis aléatoirement sur la fenêtre."
+
+#: src/components/settings/SenderDomainStateControls.tsx:35
+#: src/components/settings/SenderGroupsTable.tsx:164
+msgid "Sends as it always did"
+msgstr "Envoie comme toujours"
 
 #: src/components/settings/DestinationThrottleFields.tsx:137
 msgid "Sends go out with random gaps instead of the whole window's quota at once."
@@ -17604,6 +17655,10 @@ msgstr "Ce qui est exporté"
 msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 msgstr "Ce qui a produit le résultat : import_rules, delivery_history, unione_validation, bouncezero"
 
+#: src/components/settings/SenderDomainsSettings.tsx:211
+msgid "What stops a send is judged in this order: suppression, list status, sender state, pool pick among eligible senders, effective daily cap, provider rate."
+msgstr "Ce qui arrête un envoi est jugé dans cet ordre : suppression, statut de liste, état de l'expéditeur, choix du pool parmi les expéditeurs éligibles, limite quotidienne effective, cadence du fournisseur."
+
 #: src/components/integrations/EmailValidationIntegration.tsx:389
 msgid "What this does"
 msgstr "À quoi cela sert"
@@ -17709,6 +17764,14 @@ msgstr "Tout le déploiement"
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:491
 msgid "Why did traffic change?"
 msgstr "Pourquoi le trafic a-t-il changé ?"
+
+#: src/components/settings/SenderDomainStateControls.tsx:130
+msgid "Why hold this domain?"
+msgstr "Pourquoi suspendre ce domaine ?"
+
+#: src/components/settings/SenderDomainStateControls.tsx:130
+msgid "Why release this domain?"
+msgstr "Pourquoi libérer ce domaine ?"
 
 #: src/components/segment/table_schemas.ts:181
 msgid "Why the email address got that result (mailbox_unknown, role, typo_domain, ...)"

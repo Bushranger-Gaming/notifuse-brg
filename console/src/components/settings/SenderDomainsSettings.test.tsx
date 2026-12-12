@@ -26,6 +26,7 @@ vi.mock('../../services/api/senderDomains', () => ({
 const makeView = (overrides: Partial<SenderDomainView> = {}): SenderDomainView => ({
   domain: 'mail.example.com',
   daily_cap: 480,
+  state: 'active',
   has_record: true,
   updated_at: '2026-12-10T00:05:00Z',
   updated_by: 'migration',
@@ -240,5 +241,124 @@ describe('SenderDomainsSettings — the drawer', () => {
     await waitFor(() => expect(screen.getByLabelText('Cap per day')).toBeInTheDocument())
     expect(screen.getByLabelText('Cap per day')).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SenderDomainsSettings — the sender state', () => {
+  it('shows each domain\'s state in its own column, held or active', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [
+        makeView({ state: 'held_manual', state_reason: 'Bird refusing logins, 11 Dec' }),
+        makeView({
+          domain: 'shop.example.org',
+          state: 'held_blocklist',
+          state_reason: 'listed on a domain blocklist'
+        }),
+        makeView({ domain: 'free.example.net' })
+      ]
+    })
+    renderPage()
+
+    const tags = await screen.findAllByTestId('sender-domain-state')
+    expect(tags).toHaveLength(3)
+    expect(tags[0]).toHaveTextContent('Held')
+    expect(tags[1]).toHaveTextContent('Held')
+    expect(tags[2]).toHaveTextContent('Active')
+  })
+
+  it('says the binding rule in plain words, and that transactional mail is not held', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    renderPage()
+
+    expect(await screen.findByText(/A held domain's senders send nothing/)).toBeInTheDocument()
+    expect(screen.getByText(/waits until one is released/)).toBeInTheDocument()
+    expect(screen.getByText(/Transactional mail is not held/)).toBeInTheDocument()
+  })
+
+  it('names the order things are judged in, in a help line', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    renderPage()
+
+    expect(await screen.findByText(/suppression, list status, sender state/)).toBeInTheDocument()
+  })
+
+  it('holds a domain through the button, with the reason it asks for', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    vi.mocked(senderDomainService.update).mockResolvedValue({
+      sender_domain: makeView({ state: 'held_manual' })
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    const modal = await screen.findByRole('dialog')
+    await user.type(within(modal).getByTestId('hold-reason'), 'Bird refusing logins, 11 Dec')
+    await user.click(within(modal).getByRole('button', { name: 'Hold' }))
+
+    await waitFor(() =>
+      expect(senderDomainService.update).toHaveBeenCalledWith({
+        workspace_id: 'ws1',
+        domain: 'mail.example.com',
+        state: 'held_manual',
+        state_reason: 'Bird refusing logins, 11 Dec'
+      })
+    )
+  })
+
+  it('will not hold without a reason: the server demands one', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    const modal = await screen.findByRole('dialog')
+
+    expect(within(modal).getByRole('button', { name: 'Hold' })).toBeDisabled()
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+  })
+
+  it('releases a manual hold through the button, with the reason of the release', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView({ state: 'held_manual', state_reason: 'Bird refusing logins' })]
+    })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView() })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Release' }))
+    const modal = await screen.findByRole('dialog')
+    await user.type(within(modal).getByTestId('hold-reason'), 'Bird accepted the logins again')
+    await user.click(within(modal).getByRole('button', { name: 'Release' }))
+
+    await waitFor(() =>
+      expect(senderDomainService.update).toHaveBeenCalledWith({
+        workspace_id: 'ws1',
+        domain: 'mail.example.com',
+        state: 'active',
+        state_reason: 'Bird accepted the logins again'
+      })
+    )
+  })
+
+  it('shows no Release for the gate\'s or a listing\'s hold, and says who releases it', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [
+        makeView({ state: 'held_gate', state_reason: 'the gate\'s own words' }),
+        makeView({ domain: 'shop.example.org', state: 'held_blocklist', state_reason: 'listed' })
+      ]
+    })
+    renderPage()
+
+    expect(await screen.findByText('Released by the warm-up gate')).toBeInTheDocument()
+    expect(screen.getByText('Released when the domain is delisted')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument()
+  })
+
+  it('a member who cannot manage sees the state but no button', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    renderPage({ canManage: false })
+
+    expect(await screen.findByTestId('sender-domain-state')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hold this domain' })).not.toBeInTheDocument()
   })
 })
