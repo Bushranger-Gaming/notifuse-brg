@@ -102,6 +102,10 @@ type poolExecutorHarness struct {
 	reads     int
 	advances  int
 	failRead  error
+	// lastFields is the fields of the most recent WithFields, recorded for the next
+	// Warn: the harness's executors run concurrently in the turn test, so it is
+	// guarded by mu like everything the goroutines share.
+	lastFields map[string]interface{}
 	// enqueueFailures is how many emails fail to be queued before one succeeds
 	enqueueFailures int
 	entries         []*domain.EmailQueueEntry
@@ -123,18 +127,19 @@ func newPoolExecutorHarness(t *testing.T) *poolExecutorHarness {
 
 // newExecutor is an executor as a restarted process has it: nothing in memory but the database.
 func (h *poolExecutorHarness) newExecutor() *EmailNodeExecutor {
-	var lastFields map[string]interface{}
 	logger := pkgmocks.NewMockLogger(h.ctrl)
 	logger.EXPECT().WithField(gomock.Any(), gomock.Any()).Return(logger).AnyTimes()
 	logger.EXPECT().WithFields(gomock.Any()).DoAndReturn(func(fields map[string]interface{}) *pkgmocks.MockLogger {
-		lastFields = fields
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.lastFields = fields
 		return logger
 	}).AnyTimes()
 	logger.EXPECT().Warn(gomock.Any()).DoAndReturn(func(msg string) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.warnings = append(h.warnings, msg)
-		h.warnedFor = append(h.warnedFor, lastFields)
+		h.warnedFor = append(h.warnedFor, h.lastFields)
 	}).AnyTimes()
 	logger.EXPECT().Info(gomock.Any()).AnyTimes()
 	logger.EXPECT().Error(gomock.Any()).AnyTimes()

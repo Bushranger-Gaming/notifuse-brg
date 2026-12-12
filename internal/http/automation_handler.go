@@ -42,6 +42,9 @@ func (h *AutomationHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/automations.activate", requireAuth(http.HandlerFunc(h.handleActivate)))
 	mux.Handle("/api/automations.pause", requireAuth(http.HandlerFunc(h.handlePause)))
 
+	// People who joined the list while the automation was paused
+	mux.Handle("/api/automations.enrolMissed", requireAuth(http.HandlerFunc(h.handleEnrolMissed)))
+
 	// Node executions/debugging
 	mux.Handle("/api/automations.nodeExecutions", requireAuth(http.HandlerFunc(h.handleGetContactNodeExecutions)))
 
