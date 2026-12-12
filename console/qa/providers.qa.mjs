@@ -40,6 +40,25 @@ const HEIGHT = 900
 if (!BASE || !MAIL) throw new Error('QA_BASE and QA_MAIL are required')
 fs.mkdirSync(OUT, { recursive: true })
 
+// Inter, the console's font, is not in the container: fetched once from its npm package and put into every page, so that
+// a line breaks where it does for people (the drawing is set in Inter too).
+function loadInter() {
+  const dir = process.env.QA_FONT_DIR || '/tmp/fonts'
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    if (!fs.existsSync(path.join(dir, 'inter-latin-400-normal.woff2'))) {
+      const tgz = execFileSync('npm', ['pack', '@fontsource/inter@5', '--silent'], { cwd: dir, encoding: 'utf8', timeout: 90000 }).trim().split('\n').pop()
+      execFileSync('tar', ['xzf', tgz, '--strip-components=2', '-C', dir, 'package/files/inter-latin-400-normal.woff2', 'package/files/inter-latin-500-normal.woff2', 'package/files/inter-latin-600-normal.woff2'], { cwd: dir })
+    }
+    const face = (weight) => `@font-face{font-family:Inter;font-weight:${weight};font-style:normal;src:url(data:font/woff2;base64,${fs.readFileSync(path.join(dir, `inter-latin-${weight}-normal.woff2`)).toString('base64')}) format('woff2')}`
+    return [400, 500, 600].map(face).join('')
+  } catch (error) {
+    console.log(`no Inter: ${String(error).slice(0, 120)}`)
+    return ''
+  }
+}
+const INTER = loadInter()
+
 const results = []
 function check(name, ok, detail = '') {
   results.push({ name, ok, detail })
@@ -406,6 +425,15 @@ async function newPage(browser, width, as = token) {
   // The browser is in another zone than the workspace (Brisbane) on purpose: a time that follows the browser would show.
   const context = await browser.newContext({ viewport: { width, height: HEIGHT }, timezoneId: 'Europe/Malta', locale: 'en-US', acceptDownloads: true })
   await context.addInitScript((t) => localStorage.setItem('auth_token', t), as)
+  if (INTER) {
+    await context.addInitScript((css) => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style')
+        style.textContent = css
+        document.head.appendChild(style)
+      })
+    }, INTER)
+  }
   const page = await context.newPage()
   const seen = { saves: [], statusCalls: 0, errors: [] }
   page.on('request', (r) => {
@@ -494,6 +522,7 @@ async function transition(browser, name, { start, act, body, stored, paths }) {
 }
 
 async function main() {
+  console.log(`Inter: ${INTER ? 'loaded into every page' : 'not available, the pages use the fallback font'}`)
   token = await signInAs(ROOT)
   check('signed in through the real server and its mailbox', Boolean(token))
   await ensureWorkspace()

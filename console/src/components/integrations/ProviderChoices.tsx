@@ -109,7 +109,7 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
           value={choice}
           disabled={!isOwner}
           onChange={(event) => onChoose(provider, event.target.value as Choice)}
-          className="!flex !w-full shrink-0 min-[520px]:!w-auto [&_.ant-radio-button-wrapper]:flex-1 [&_.ant-radio-button-wrapper]:text-center"
+          className="!flex !w-full shrink-0 min-[520px]:!w-auto [&_.ant-radio-button-wrapper]:flex-1 [&_.ant-radio-button-wrapper]:text-center [&_.ant-radio-button-wrapper-checked.ant-radio-button-wrapper-disabled]:!text-[#1e1e1e]"
         >
           {CHOICES.map((value) => {
             const unavailable = value === 'check' && !canCheck(provider)
@@ -149,7 +149,7 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
               ? ` ${t`${plural(people, { one: '# person is waiting.', other: '# people are waiting.' })}`}`
               : ''}
           </p>
-          <p className="!m-0">{t`A workspace owner can start them again on the page of the import.`}</p>
+          <p className="!m-0 mt-1">{t`A workspace owner can start them again on the page of the import.`}</p>
         </Notice>
       ) : null}
 
@@ -187,7 +187,7 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
               {t`They are added about five minutes after you save, and are not checked later. People in a paused upload are added once you resume it.`}
             </p>
           )}
-          <p className="!m-0">{t`Choose Pause if you only want to stop asking ${name}. Then everybody waits.`}</p>
+          <p className="!m-0 mt-1">{t`Choose Pause if you only want to stop asking ${name}. Then everybody waits.`}</p>
         </Notice>
       ) : null}
     </div>
