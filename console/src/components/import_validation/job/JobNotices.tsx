@@ -178,7 +178,9 @@ function WaitingNotice({ workspaceId, job, validator, timezone }: JobNoticesProp
     case 'probe_ip_listed':
       return (
         <Notice tone="warn" title={t`Waiting: the validator's server is on a block list`} data-testid="notice-probe-ip-listed">
-          {t`A block list names the validator's server, so nothing new is asked while it stays there. The import goes on by itself when it is taken off. Nobody is rejected because of it.`}
+          {job.kind === 'check'
+            ? t`A block list names the validator's server, so nothing new is asked while it stays there. The check goes on by itself when it is taken off. Nobody is rejected because of it.`
+            : t`A block list names the validator's server, so nothing new is asked while it stays there. The import goes on by itself when it is taken off. Nobody is rejected because of it.`}
         </Notice>
       )
     case 'control_inbox_failed': {
@@ -251,6 +253,7 @@ export function JobNotices(props: JobNoticesProps) {
           jobId={job.id}
           lane={lane ?? { stopped: true }}
           waiting={microsoftWaiting(job)}
+          kind={job.kind}
           onlyMicrosoft={onlyMicrosoftLeft(job)}
           timezone={timezone}
           onSettled={() => {

@@ -161,6 +161,8 @@ interface MicrosoftStopNoticeProps {
   lane: EmailValidationLaneStop
   /** The people of this job who still wait for Microsoft. */
   waiting: number
+  /** An import or a check: the words say which. */
+  kind?: 'upload' | 'check'
   /** Everything left is Microsoft's: nothing else is checked while they are stopped. */
   onlyMicrosoft: boolean
   timezone: string
@@ -178,6 +180,7 @@ export function MicrosoftStopNotice({
   jobId,
   lane,
   waiting,
+  kind = 'upload',
   onlyMicrosoft,
   timezone,
   onSettled
@@ -241,13 +244,20 @@ export function MicrosoftStopNotice({
         <p className="!m-0">
           {why}{' '}
           {waiting > 0
-            ? t`${plural(waiting, {
-                one: '# person of this import is waiting for Microsoft.',
-                other: '# people of this import are waiting for Microsoft.'
-              })}`
+            ? kind === 'check'
+              ? t`${plural(waiting, {
+                  one: '# person of this check is waiting for Microsoft.',
+                  other: '# people of this check are waiting for Microsoft.'
+                })}`
+              : t`${plural(waiting, {
+                  one: '# person of this import is waiting for Microsoft.',
+                  other: '# people of this import are waiting for Microsoft.'
+                })}`
             : ''}{' '}
           {onlyMicrosoft
-            ? t`Everything left to check is Microsoft's, so the import waits.`
+            ? kind === 'check'
+              ? t`Everything left to check is Microsoft's, so the check waits.`
+              : t`Everything left to check is Microsoft's, so the import waits.`
             : t`The other providers go on.`}
         </p>
         <p className="!m-0 mt-1">

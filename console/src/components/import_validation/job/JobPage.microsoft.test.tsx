@@ -235,6 +235,56 @@ describe('only Microsoft is left', () => {
   })
 })
 
+describe('a check says "check", not "import"', () => {
+  it('words the stop of the Microsoft checks for a check', async () => {
+    renderPage(stopped({ kind: 'check', eta: { ...ETA, pending_by_group: { microsoft: 1, gmail: 5 } } }))
+    expect(await screen.findByTestId('notice-microsoft-stopped')).toHaveTextContent(
+      '1 person of this check is waiting for Microsoft.'
+    )
+    expect(screen.getByTestId('notice-microsoft-stopped')).not.toHaveTextContent('import')
+  })
+
+  it('says the check waits when only Microsoft is left', async () => {
+    renderPage(
+      stopped({
+        kind: 'check',
+        waiting_reason: 'microsoft_stopped',
+        eta: { rows_ahead: 0, seconds_per_probe: 15, pending_by_group: { microsoft: 840 } }
+      })
+    )
+    const notice = await screen.findByTestId('notice-microsoft-stopped')
+    expect(notice).toHaveTextContent('840 people of this check are waiting for Microsoft.')
+    expect(notice).toHaveTextContent("Everything left to check is Microsoft's, so the check waits.")
+    expect(notice).not.toHaveTextContent('import')
+  })
+
+  it('says the check goes on by itself when the validator is taken off a block list', async () => {
+    renderPage(poll({ kind: 'check', waiting_reason: 'probe_ip_listed' }, { hold: 'probe_ip_listed' }))
+    const notice = await screen.findByTestId('notice-probe-ip-listed')
+    expect(notice).toHaveTextContent('The check goes on by itself when it is taken off.')
+    expect(notice).not.toHaveTextContent('import')
+  })
+
+  it('keeps the words of an import for an import', async () => {
+    renderPage(poll({ kind: 'upload', waiting_reason: 'probe_ip_listed' }, { hold: 'probe_ip_listed' }))
+    expect(await screen.findByTestId('notice-probe-ip-listed')).toHaveTextContent('The import goes on by itself when it is taken off.')
+  })
+
+  it('says nothing of an import in the other two reasons', async () => {
+    const { unmount } = renderPage(poll({ kind: 'check', waiting_reason: 'waiting_for_retry' }))
+    expect(await screen.findByTestId('notice-waiting-for-retry')).not.toHaveTextContent('import')
+    unmount()
+    calls.getJob.mockReset()
+    renderPage(poll({ kind: 'check', waiting_reason: 'control_inbox_failed' }, { hold: 'control_inbox_failed' }))
+    expect(await screen.findByTestId('notice-control-inbox-failed')).not.toHaveTextContent('import')
+  })
+
+  it('words the providers that are not trusted the same for both', async () => {
+    renderPage(poll({ kind: 'check', eta: ETA }, { brakes: [{ provider_group: 'gmail', invalid: 21, of: 50 }] }))
+    expect(await screen.findByTestId('notice-brakes')).not.toHaveTextContent('import')
+  })
+})
+
 describe('who may start the Microsoft checks again', () => {
   it('gives a workspace owner the button', async () => {
     renderPage(stopped())

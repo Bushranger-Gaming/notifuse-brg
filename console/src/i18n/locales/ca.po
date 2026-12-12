@@ -1006,6 +1006,10 @@ msgstr "{used} de {cap}, totes les importacions juntes"
 msgid "{used} used, all imports together"
 msgstr "{used} utilitzades, totes les importacions juntes"
 
+#: src/components/import_validation/job/MicrosoftStop.tsx:248
+msgid "{waiting, plural, one {# person of this check is waiting for Microsoft.} other {# people of this check are waiting for Microsoft.}}"
+msgstr "{waiting, plural, one {# persona d'aquesta comprovació espera Microsoft.} other {# persones d'aquesta comprovació esperen Microsoft.}}"
+
 #: src/components/import_validation/job/MicrosoftStop.tsx:244
 msgid "{waiting, plural, one {# person of this import is waiting for Microsoft.} other {# people of this import are waiting for Microsoft.}}"
 msgstr "{waiting, plural, one {# persona d'aquesta importació espera Microsoft.} other {# persones d'aquesta importació esperen Microsoft.}}"
@@ -1211,6 +1215,10 @@ msgstr "800 - Extra negreta"
 #: src/components/email_builder/ui/FontStyleInput.tsx:119
 msgid "900 - Black"
 msgstr "900 - Negre"
+
+#: src/components/import_validation/job/JobNotices.tsx:182
+msgid "A block list names the validator's server, so nothing new is asked while it stays there. The check goes on by itself when it is taken off. Nobody is rejected because of it."
+msgstr "Una llista de bloqueig inclou el servidor del validador, així que no es pregunta res de nou mentre hi sigui. La comprovació continua per si sola quan en surti. Ningú no és rebutjat per això."
 
 #: src/components/import_validation/job/JobNotices.tsx:174
 msgid "A block list names the validator's server, so nothing new is asked while it stays there. The import goes on by itself when it is taken off. Nobody is rejected because of it."
@@ -7209,6 +7217,10 @@ msgstr ""
 #: src/components/settings/SendingRulesSettings.tsx:160
 msgid "Everything about how this workspace sends and watches its mail that can be tuned, in one place. Changes take effect as soon as they are saved."
 msgstr "Tot el que es pot ajustar sobre com aquest espai de treball envia i vigila el seu correu, en un sol lloc. Els canvis tenen efecte tan bon punt es desen."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:259
+msgid "Everything left to check is Microsoft's, so the check waits."
+msgstr "Tot el que queda per comprovar és de Microsoft, així que la comprovació espera."
 
 #: src/components/import_validation/job/MicrosoftStop.tsx:250
 msgid "Everything left to check is Microsoft's, so the import waits."
