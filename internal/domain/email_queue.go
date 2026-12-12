@@ -17,8 +17,20 @@ const (
 	EmailQueueStatusProcessing EmailQueueStatus = "processing"
 	EmailQueueStatusFailed     EmailQueueStatus = "failed"
 	EmailQueueStatusPaused     EmailQueueStatus = "paused"
+	// EmailQueueStatusCancelled is what a release of held mail turns the queued emails of
+	// players the cancel_on_release rule blocks into, before any of the held mail goes back
+	// on its way. It is terminal like a given-up-on failure, but no retry route resets it
+	// and no sweep deletes it: the worker never fetches it, and a delay step following the
+	// email counts it as still coming (DelayNodeExecutor.sendBase), so the journey of an
+	// excluded player stays parked instead of queueing the flow's next email.
+	EmailQueueStatusCancelled EmailQueueStatus = "cancelled"
 	// Note: There is no "sent" status - entries are deleted immediately after successful send
 )
+
+// EmailQueueCancelExcludedReason is the last_error a cancelled queue row carries, the one
+// wording Ops' own cancel script writes (scripts/server/cancel_excluded.sql, brg-crm #84),
+// so a row the script cancelled and a row a release cancelled read the same.
+const EmailQueueCancelExcludedReason = "player self-excluded or disabled after queueing"
 
 // EmailQueueSourceType identifies the origin of the queued email
 type EmailQueueSourceType string

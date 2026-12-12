@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { App } from 'antd'
 import { i18n } from '@lingui/core'
 import { I18nProvider } from '@lingui/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Integrations } from './Integrations'
 import type { Integration, Workspace } from '../../services/api/types'
 
@@ -61,6 +62,16 @@ const emailIntegration = (id: string, name: string, kind: string) =>
 
 // No provider is assigned yet, so every email integration is offered "Use for Marketing"
 // unless its kind cannot serve marketing sends
+// The sender domain records the integration card's sender block asks for (the state of
+// each sender's domain): answered empty, which says every one of them sends as it
+// always did.
+vi.mock('../../services/api/senderDomains', () => ({
+  senderDomainService: {
+    list: vi.fn(),
+    update: vi.fn()
+  }
+}))
+
 const renderIntegrations = () => {
   const workspace = {
     id: 'ws1',
@@ -72,11 +83,13 @@ const renderIntegrations = () => {
     ]
   } as unknown as Workspace
   return render(
-    <I18nProvider i18n={i18n}>
-      <App>
-        <Integrations workspace={workspace} onSave={vi.fn()} loading={false} isOwner={true} />
-      </App>
-    </I18nProvider>
+    <QueryClientProvider client={new QueryClient()}>
+      <I18nProvider i18n={i18n}>
+        <App>
+          <Integrations workspace={workspace} onSave={vi.fn()} loading={false} isOwner={true} />
+        </App>
+      </I18nProvider>
+    </QueryClientProvider>
   )
 }
 

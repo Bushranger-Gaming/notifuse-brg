@@ -33,6 +33,232 @@ msgstr " (En pause)"
 msgid "- cancelled"
 msgstr "- annulé"
 
+#. placeholder {0}: domains.length
+#: src/components/settings/SenderDomainsSettings.tsx:525
+msgid "{0, plural, one {# domain} other {# domains}}"
+msgstr "{0, plural, one {# domaine} other {# domaines}}"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:172
+msgid "{0} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply."
+msgstr "{0} reprend l'envoi immédiatement, y compris les e-mails en attente. Son plafond quotidien et les autres règles restent appliqués."
+
+#: src/components/settings/SenderDomainsSettings.tsx:536
+msgid "{aboveGateCount} above the {BOUNCE_GATE_PERCENT}% bounce gate"
+msgstr "{aboveGateCount} au-dessus du seuil de rebond de {BOUNCE_GATE_PERCENT}%"
+
+#: src/components/settings/SenderDomainsSettings.tsx:529
+msgid "{heldCount} held"
+msgstr "{heldCount} maintenu(s)"
+
+#: src/components/settings/SenderDomainsSettings.tsx:580
+msgid "A held domain sends no broadcasts or automations. Another sender of the pool takes over; if every sender is held, the emails wait until one is released. Transactional emails are not held."
+msgstr "Un domaine maintenu n'envoie aucune diffusion ni automatisation. Un autre expéditeur du pool prend le relais ; si tous les expéditeurs sont maintenus, les e-mails attendent qu'un soit libéré. Les e-mails transactionnels ne sont pas maintenus."
+
+#: src/components/settings/SenderDomainStateControls.tsx:49
+msgid "active"
+msgstr "actif"
+
+#: src/components/settings/SenderDomainsSettings.tsx:583
+msgid "Before each send the checks run in this order: suppression, list status, sender state, sender pool, daily cap, provider speed limit."
+msgstr "Avant chaque envoi, les contrôles s'exécutent dans cet ordre : suppression, statut de liste, état de l'expéditeur, pool d'expéditeurs, plafond quotidien, limite de débit du fournisseur."
+
+#: src/components/settings/SenderDomainsSettings.tsx:266
+#: src/components/settings/SenderDomainsSettings.tsx:403
+msgid "Bounce %"
+msgstr "Rebonds %"
+
+#: src/components/settings/SenderDomainsSettings.tsx:577
+msgid "Bounce % turns red above {BOUNCE_GATE_PERCENT}%, once a domain has sent {BOUNCE_GATE_MIN_SENDS} emails. \"No cap set\" means the domain sends without a daily limit of its own."
+msgstr "Rebonds % passe en rouge au-delà de {BOUNCE_GATE_PERCENT}%, une fois qu'un domaine a envoyé {BOUNCE_GATE_MIN_SENDS} e-mails. \"Aucun plafond défini\" signifie que le domaine envoie sans limite quotidienne propre."
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:173
+msgid "Broadcasts and automations stop sending from {0} until it is released. Emails already waiting go out after the release. Transactional emails still go out."
+msgstr "Les diffusions et automatisations cessent d'envoyer depuis {0} jusqu'à sa libération. Les e-mails déjà en attente partent après la libération. Les e-mails transactionnels partent toujours."
+
+#: src/components/settings/SenderDomainsSettings.tsx:109
+msgid "by {by} · {day}"
+msgstr "par {by} · {day}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:72
+msgid "By {stateBy}"
+msgstr "Par {stateBy}"
+
+#: src/components/settings/SenderDomainsSettings.tsx:158
+msgid "cap held"
+msgstr "plafond maintenu"
+
+#: src/components/settings/SenderDomainsSettings.tsx:189
+msgid "checked {day}"
+msgstr "vérifié {day}"
+
+#: src/components/settings/SenderDomainsSettings.tsx:189
+msgid "Clean"
+msgstr "Propre"
+
+#: src/components/settings/SenderDomainsSettings.tsx:236
+#: src/components/settings/SenderDomainsSettings.tsx:389
+msgid "Deferred"
+msgstr "Différé"
+
+#: src/components/settings/SenderDomainsSettings.tsx:465
+msgid "Details of {domain}"
+msgstr "Détails de {domain}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:182
+msgid "e.g. Logins work again"
+msgstr "ex. : les connexions fonctionnent à nouveau"
+
+#: src/components/settings/SenderDomainStateControls.tsx:182
+msgid "e.g. Provider is refusing logins"
+msgstr "ex. : le fournisseur refuse les connexions"
+
+#: src/components/settings/SenderDomainsSettings.tsx:465
+msgid "Edit {domain}"
+msgstr "Modifier {domain}"
+
+#: src/components/settings/SenderDomainsSettings.tsx:731
+msgid "Filled in by the checks and the provider, not from here."
+msgstr "Renseigné par les contrôles et le fournisseur, pas depuis ici."
+
+#: src/components/settings/SenderDomainStateControls.tsx:65
+msgid "held"
+msgstr "maintenu"
+
+#: src/components/settings/SenderDomainStateControls.tsx:64
+msgid "held: blocklist"
+msgstr "maintenu : liste de blocage"
+
+#: src/components/settings/SenderDomainStateControls.tsx:62
+msgid "held: bounce gate"
+msgstr "maintenu : seuil de rebond"
+
+#: src/components/settings/SenderDomainStateControls.tsx:60
+msgid "held: manual"
+msgstr "maintenu : manuel"
+
+#: src/components/settings/SenderDomainStateControls.tsx:164
+msgid "Hold domain"
+msgstr "Maintenir le domaine"
+
+#: src/components/settings/SenderDomainStateControls.tsx:157
+msgid "Hold this domain?"
+msgstr "Maintenir ce domaine ?"
+
+#: src/components/settings/SenderDomainsSettings.tsx:211
+#: src/components/settings/SenderDomainsSettings.tsx:738
+msgid "In no pool"
+msgstr "Dans aucun pool"
+
+#: src/components/settings/SenderDomainsSettings.tsx:758
+msgid "Last changed"
+msgstr "Dernière modification"
+
+#: src/components/settings/SenderDomainStateControls.tsx:116
+msgid "Lifts by itself when the domain is off the blocklist"
+msgstr "Se lève seul quand le domaine n'est plus sur la liste de blocage"
+
+#: src/components/settings/SenderDomainsSettings.tsx:128
+msgid "No cap set"
+msgstr "Aucun plafond défini"
+
+#: src/components/settings/SenderDomainsSettings.tsx:515
+msgid "No sending domain yet. A domain appears here once an email integration has a sender on it."
+msgstr "Aucun domaine d'envoi pour l'instant. Un domaine apparaît ici dès qu'une intégration e-mail a un expéditeur dessus."
+
+#: src/components/settings/SenderDomainsSettings.tsx:136
+msgid "No sends"
+msgstr "Aucun envoi"
+
+#: src/components/settings/SenderDomainsSettings.tsx:742
+#: src/components/settings/SenderDomainsSettings.tsx:746
+msgid "None recorded"
+msgstr "Aucun enregistrement"
+
+#: src/components/settings/SenderDomainsSettings.tsx:191
+msgid "Not checked"
+msgstr "Non vérifié"
+
+#: src/components/settings/SenderDomainsSettings.tsx:602
+msgid "One row per sending domain: whether it may send, the most it may send per day, its last 24 hours, its warm-up and whether it is on a blocklist. The blocklist results come from the domain checks and cannot be edited here."
+msgstr "Une ligne par domaine d'envoi : s'il peut envoyer, le maximum qu'il peut envoyer par jour, ses 24 dernières heures, sa montée en température et s'il figure sur une liste de blocage. Les résultats de la liste de blocage viennent des contrôles de domaine et ne peuvent pas être modifiés ici."
+
+#: src/components/settings/SenderDomainsSettings.tsx:744
+msgid "Provider details"
+msgstr "Détails du fournisseur"
+
+#: src/components/settings/SenderDomainsSettings.tsx:154
+msgid "ramp done"
+msgstr "montée terminée"
+
+#: src/components/settings/SenderDomainStateControls.tsx:176
+msgid "Reason (required, goes in the audit log)"
+msgstr "Motif (obligatoire, inscrit dans le journal d'audit)"
+
+#: src/components/settings/SenderDomainStateControls.tsx:157
+msgid "Release this domain?"
+msgstr "Libérer ce domaine ?"
+
+#: src/components/settings/SenderDomainsSettings.tsx:111
+#: src/components/settings/SenderDomainsSettings.tsx:183
+msgid "since {day}"
+msgstr "depuis {day}"
+
+#: src/components/settings/SenderDomainStateControls.tsx:71
+msgid "Since {since}"
+msgstr "Depuis {since}"
+
+#: src/components/settings/SenderDomainsSettings.tsx:111
+msgid "since {time} today"
+msgstr "depuis {time} aujourd'hui"
+
+#: src/components/settings/SenderDomainsSettings.tsx:159
+msgid "stepped back"
+msgstr "étape reculée"
+
+#: src/components/settings/SenderDomainsSettings.tsx:432
+msgid "Used by"
+msgstr "Utilisé par"
+
+#: src/components/settings/SenderDomainsSettings.tsx:412
+msgid "Warm-up and checks"
+msgstr "Montée en température et contrôles"
+
+#: src/components/settings/SenderDomainsSettings.tsx:157
+msgid "warming"
+msgstr "en montée"
+
+#. placeholder {0}: view.domain
+#: src/components/settings/SenderDomainStateControls.tsx:171
+msgid "{0} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail."
+msgstr "{0} est sur une liste de blocage. Après cette libération, il reste maintenu tant qu'il n'en sort pas, sauf s'il appartient à un grand fournisseur de messagerie comme Gmail."
+
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Released by the bounce gate, not by hand"
+msgstr "Libéré par le seuil de rebond, pas à la main"
+
+#: src/components/settings/SenderDomainStateControls.tsx:116
+msgid "Starts again by itself at {local} ({utc} UTC)"
+msgstr "Reprend seul à {local} ({utc} UTC)"
+
+#: src/components/settings/SenderDomainStateControls.tsx:151
+msgid "The change was not saved"
+msgstr "La modification n'a pas été enregistrée"
+
+#. placeholder {0}: view.daily_cap
+#: src/components/settings/SenderDomainStateControls.tsx:189
+msgid "This domain has no daily cap yet. Holding it also gives it one: {0} emails a day. You can change the cap here afterwards."
+msgstr "Ce domaine n'a pas encore de plafond quotidien. Le mettre en attente lui en donne un aussi : {0} e-mails par jour. Vous pourrez modifier le plafond ici ensuite."
+
+#: src/components/settings/SenderDomainsSettings.tsx:511
+msgid "Now {before} emails a day. After saving: {after}."
+msgstr "Actuellement {before} e-mails par jour. Après enregistrement : {after}."
+
+#: src/components/settings/SenderDomainsSettings.tsx:507
+msgid "Now no cap. After saving: {after} emails a day."
+msgstr "Actuellement aucun plafond. Après enregistrement : {after} e-mails par jour."
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
@@ -7920,6 +8146,10 @@ msgstr "Maintenez pour glisser"
 msgid "Hold the cap"
 msgstr "Maintenir le plafond"
 
+#: src/components/settings/SenderDomainStateControls.tsx:114
+msgid "Hold this domain"
+msgstr "Suspendre ce domaine"
+
 #: src/components/blog/ThemeEditorDrawer.tsx:419
 #: src/components/blog/ThemePresetPreviewDrawer.tsx:62
 msgid "Home"
@@ -10351,6 +10581,10 @@ msgstr "Aucun fournisseur configuré pour les tests"
 msgid "No published posts"
 msgstr "Pas d articles publiés"
 
+#: src/components/settings/SenderDomainStateControls.tsx:28
+msgid "No reason given"
+msgstr "Aucune raison indiquée"
+
 #: src/components/broadcasts/UpsertBroadcastDrawer.tsx:761
 msgid "No recipient gets the open pixel or tracked links; UTM parameters are kept. Otherwise each contact's tracking consent applies."
 msgstr "Aucun destinataire ne reçoit le pixel d'ouverture ni de liens trackés ; les paramètres UTM sont conservés. Sinon, le consentement de chaque contact s'applique."
@@ -12545,6 +12779,11 @@ msgstr "Rejeter les adresses email jetables"
 msgid "Rel"
 msgstr "Rel"
 
+#: src/components/settings/SenderDomainStateControls.tsx:114
+#: src/components/settings/SenderDomainStateControls.tsx:121
+msgid "Release"
+msgstr "Libérer"
+
 #: src/components/templates/useTemplateConflictModal.tsx:53
 msgid "Reload latest"
 msgstr "Recharger la dernière version"
@@ -13936,6 +14175,11 @@ msgstr "Part avant les newsletters et les autres emails d'automation de la file 
 #: src/components/settings/Integrations.tsx:512
 msgid "Sends are spread randomly across the window."
 msgstr "Les envois sont répartis aléatoirement sur la fenêtre."
+
+#: src/components/settings/SenderDomainStateControls.tsx:35
+#: src/components/settings/SenderGroupsTable.tsx:164
+msgid "Sending normally"
+msgstr "Envoie normalement"
 
 #: src/components/settings/DestinationThrottleFields.tsx:137
 msgid "Sends go out with random gaps instead of the whole window's quota at once."

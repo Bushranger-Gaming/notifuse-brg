@@ -22,9 +22,6 @@ import (
 // the worker takes while the integration's rate limit lets only one send a minute
 // through. Three contacts enrol at once — active 10 days ago, dormant 400 days ago,
 // and one with no timestamp at all — and Mailpit must receive them in that order.
-//
-// Not run in this environment (needs Postgres + Mailpit): compile-checked with
-// `go vet ./tests/integration/...` only.
 func TestAutomationRecencyPriorityOrder(t *testing.T) {
 	testutil.SkipIfShort(t)
 	testutil.SetupTestEnvironment()
@@ -151,23 +148,37 @@ func TestAutomationRecencyPriorityOrder(t *testing.T) {
 		{"recency-dormant@example.com", now.AddDate(0, 0, -400)},
 		{"recency-active@example.com", now.AddDate(0, 0, -10)},
 	}
-	// The contacts are created in the reverse of the expected order, so that neither
-	// the creation order nor the queue's age tiebreak can produce the right answer on
-	// its own: only the computed priority can.
-	for _, contact := range enrolled {
-		var opts []testutil.ContactOption
-		opts = append(opts, testutil.WithContactEmail(contact.email))
-		if !contact.active.IsZero() {
-			opts = append(opts, testutil.WithContactCustomDatetime3(contact.active))
+	enrol := func(email string, active time.Time) {
+		opts := []testutil.ContactOption{testutil.WithContactEmail(email)}
+		if !active.IsZero() {
+			opts = append(opts, testutil.WithContactCustomDatetime3(active))
 		}
-		_, err = factory.CreateContact(workspace.ID, opts...)
+		_, err := factory.CreateContact(workspace.ID, opts...)
 		require.NoError(t, err)
 		_, err = factory.CreateContactList(workspace.ID,
-			testutil.WithContactListEmail(contact.email),
+			testutil.WithContactListEmail(email),
 			testutil.WithContactListListID(list.ID),
 			testutil.WithContactListStatus(domain.ContactListStatusActive),
 		)
 		require.NoError(t, err)
+	}
+
+	// The workers are already running, so the first contact created would be sent at once if the
+	// other two were a moment late on a busy machine, and the queue would never have had a choice to
+	// make. An opener takes this minute's one send first: the three below then have until the next
+	// minute to be queued together, and the order they leave in is the queue's.
+	const opener = "recency-opener@example.com"
+	enrol(opener, now)
+	testutil.WaitForCondition(t, func() bool {
+		sent, err := factory.GetAutomationMessages(workspace.ID, automationID)
+		return err == nil && len(sent) == 1
+	}, time.Minute, "waiting for the opener's email to be sent")
+
+	// The contacts are created in the reverse of the expected order, so that neither
+	// the creation order nor the queue's age tiebreak can produce the right answer on
+	// its own: only the computed priority can.
+	for _, contact := range enrolled {
+		enrol(contact.email, contact.active)
 	}
 
 	for _, contact := range enrolled {
@@ -207,6 +218,9 @@ func TestAutomationRecencyPriorityOrder(t *testing.T) {
 		"the active contact must be sent before the dormant one")
 	assert.True(t, sentAt["recency-dormant@example.com"].Before(sentAt["recency-archive@example.com"]),
 		"the dormant contact must be sent before the one with no timestamp")
-	assert.True(t, sentAt["recency-dormant@example.com"].Sub(sentAt["recency-active@example.com"]) >= time.Minute,
-		"the integration sends one a minute, so a later send is at least a minute later")
+	// sent_at is stamped a moment after the limiter lets a send go, and that moment varies: a minute
+	// has been measured as 59.9995 seconds. The second allowed is for the stamps, not for the pace.
+	gap := sentAt["recency-dormant@example.com"].Sub(sentAt["recency-active@example.com"])
+	assert.GreaterOrEqual(t, gap, time.Minute-time.Second,
+		"the integration sends one a minute, so a later send is a minute later")
 }

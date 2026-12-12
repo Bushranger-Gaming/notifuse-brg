@@ -409,3 +409,376 @@ func TestSenderDomainRoutesWritersOfDifferentFieldsAllLand(t *testing.T) {
 		require.Equal(t, verdicts[round%2], *record.BlocklistStatus, "round %d: the verdict", round)
 	}
 }
+
+// The state a sender domain's mail is held by, through the route that writes it: a
+// person's hold and release, with the reason they gave and an audit row each; the
+// blocklist verdict that holds the domain and releases only the hold it made; and the
+// words only the controllers may write.
+func TestSenderDomainRoutesState(t *testing.T) {
+	testutil.SkipIfShort(t)
+	f := newSenderDomainRouteFixture(t)
+	workspaceID := f.client.GetWorkspaceID()
+
+	auditRow := func(matches func(*domain.AuditLog) bool) *domain.AuditLog {
+		page := listAuditLogs(t, f.client, map[string]string{"workspace_id": workspaceID})
+		var found *domain.AuditLog
+		for i := range page.Logs {
+			// The last row that matches is the newest write, whatever order the page
+			// lists its rows in.
+			if page.Logs[i].Action == "senderDomains.update" && matches(page.Logs[i]) {
+				found = page.Logs[i]
+			}
+		}
+		return found
+	}
+
+	t.Run("a person holds a domain, with a reason, and the audit row names the hold", func(t *testing.T) {
+		f.asUser()
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "held_manual",
+			"state_reason": "Bird refusing logins, 11 Dec",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		record := body["sender_domain"].(map[string]interface{})
+		assert.Equal(t, "held_manual", record["state"])
+		assert.Equal(t, "Bird refusing logins, 11 Dec", record["state_reason"])
+		require.NotNil(t, record["state_since"])
+		assert.Equal(t, f.user.ID, record["state_by"])
+
+		// The hold's audit row, found by what it changed: the first write of a domain
+		// brings the record into being, so there is no old state to name — the hold
+		// itself is what the row answers.
+		row := auditRow(func(r *domain.AuditLog) bool {
+			change, ok := r.Changes["state"]
+			return ok && change.New == "held_manual"
+		})
+		require.NotNil(t, row, "the hold wrote an audit row")
+		assert.Nil(t, row.Changes["state"].Old, "the record came into being with the hold")
+		assert.Equal(t, "held_manual", row.Changes["state"].New)
+
+		// The page reads the hold back with everything about it.
+		views := f.list(t)
+		require.Equal(t, "held_manual", views[0].State)
+		require.NotNil(t, views[0].StateReason)
+		assert.Equal(t, "Bird refusing logins, 11 Dec", *views[0].StateReason)
+		assert.Equal(t, f.user.ID, views[0].StateBy)
+	})
+
+	t.Run("a release says why, drops the manual hold, and is audited with its reason", func(t *testing.T) {
+		f.asUser()
+		// A release without a reason is refused: the hold's reason is dropped with it, so the
+		// release's own is the only record of why the domain was let go.
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "active",
+		})
+		require.Equal(t, http.StatusBadRequest, status, fmt.Sprint(body))
+		assert.Contains(t, fmt.Sprint(body), "state_reason is required to release")
+		require.Equal(t, "held_manual", f.list(t)[0].State, "a refused release changes nothing")
+
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "active",
+			"state_reason": "Bird accepted the logins again, checked 12 Dec",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views := f.list(t)
+		require.Equal(t, "active", views[0].State)
+		assert.Nil(t, views[0].StateReason, "an active domain carries no hold reason")
+
+		row := auditRow(func(r *domain.AuditLog) bool {
+			change, ok := r.Changes["state"]
+			return ok && change.New == "active"
+		})
+		require.NotNil(t, row, "the release wrote an audit row")
+		assert.Equal(t, "held_manual", row.Changes["state"].Old)
+		assert.Equal(t, "active", row.Changes["state"].New)
+		assert.Equal(t, "Bird accepted the logins again, checked 12 Dec", row.Metadata["state_change_reason"],
+			"the audit row carries the reason the release gave")
+	})
+
+	t.Run("a person's own manual hold is theirs to overwrite", func(t *testing.T) {
+		f.asUser()
+		for _, reason := range []string{"first reason", "second reason"} {
+			status, body := f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "other.example.com",
+				"state":        "held_manual",
+				"state_reason": reason,
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		}
+		views := f.list(t)
+		for _, view := range views {
+			if view.Domain == "other.example.com" {
+				require.NotNil(t, view.StateReason)
+				assert.Equal(t, "second reason", *view.StateReason)
+			}
+		}
+	})
+
+	t.Run("the controllers' holds are changed by API keys only: a person is refused with a plain reason", func(t *testing.T) {
+		f.asAPIKey()
+		for _, hold := range []struct{ state, holder string }{
+			{"held_gate", "warm-up gate"},
+			{"held_blocklist", "blocklist listing"},
+		} {
+			status, body := f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"state":        hold.state,
+				"state_reason": "the controller's own words",
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+			// The console may neither release it nor overwrite it with a hold of its own
+			f.asUser()
+			for _, attempt := range []map[string]interface{}{
+				{"state": "active", "state_reason": "I think it is fine"},
+				{"state": "held_manual", "state_reason": "mine now"},
+			} {
+				attempt["workspace_id"] = workspaceID
+				attempt["domain"] = "shop.example.org"
+				status, body = f.update(t, attempt)
+				assert.Equal(t, http.StatusForbidden, status, hold.state+" "+fmt.Sprint(attempt["state"])+": "+fmt.Sprint(body))
+				assert.Contains(t, fmt.Sprint(body), hold.holder, "the refusal says who holds it")
+				assert.Contains(t, fmt.Sprint(body), "Only an API key")
+			}
+			views := f.list(t)
+			for _, view := range views {
+				if view.Domain == "shop.example.org" {
+					require.Equal(t, hold.state, view.State, "nothing changed")
+				}
+			}
+
+			// Other fields of the record are still the console's to write: only the state is guarded
+			status, body = f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"daily_cap":    300,
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+			// The key releases it, with a reason like anyone
+			f.asAPIKey()
+			status, body = f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"state":        "active",
+			})
+			require.Equal(t, http.StatusBadRequest, status, "the controller says why too: "+fmt.Sprint(body))
+			status, body = f.update(t, map[string]interface{}{
+				"workspace_id": workspaceID,
+				"domain":       "shop.example.org",
+				"state":        "active",
+				"state_reason": "the controller lets go",
+			})
+			require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+			f.asAPIKey()
+		}
+	})
+
+	t.Run("a hold without a reason is a 400: nobody could release it", func(t *testing.T) {
+		f.asUser()
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "held_manual",
+		})
+		assert.Equal(t, http.StatusBadRequest, status, fmt.Sprint(body))
+		assert.Contains(t, fmt.Sprint(body), "state_reason is required")
+	})
+
+	t.Run("the console cannot write the gate or the blocklist hold: they are the controllers'", func(t *testing.T) {
+		f.asUser()
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "held_gate",
+			"state_reason": "the gate's own words",
+		})
+		assert.Equal(t, http.StatusForbidden, status, fmt.Sprint(body))
+
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "held_blocklist",
+		})
+		assert.Equal(t, http.StatusForbidden, status, fmt.Sprint(body))
+
+		// The controller's key may: the gate is v55's, but its word is the route's to
+		// write when it does.
+		f.asAPIKey()
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "held_gate",
+			"state_reason": "the gate's own words",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views := f.list(t)
+		require.Equal(t, "held_gate", views[0].State)
+	})
+
+	t.Run("a listing of a big mail provider's domain is recorded and never holds it", func(t *testing.T) {
+		f.asAPIKey()
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id":     workspaceID,
+			"domain":           "gmail.com",
+			"blocklist_status": "listed",
+			"blocklist_since":  "2026-12-11T09:00:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+		db, err := f.factory.GetWorkspaceDB(workspaceID)
+		require.NoError(t, err)
+		var state, verdict string
+		require.NoError(t, db.QueryRow(
+			`SELECT state, blocklist_status FROM sender_domains WHERE domain = 'gmail.com'`).Scan(&state, &verdict))
+		require.Equal(t, "active", state)
+		require.Equal(t, "listed", verdict)
+		_, err = db.Exec(`DELETE FROM sender_domains WHERE domain = 'gmail.com'`)
+		require.NoError(t, err)
+	})
+
+	t.Run("a listing holds the domain through the same route; a delisting releases the hold the listing made, never a hold it did not", func(t *testing.T) {
+		// A gate's hold, written by the controller's key, that neither a listing nor a
+		// delisting may touch: the listing never made it.
+		f.asAPIKey()
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "held_gate",
+			"state_reason": "the gate's own words",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+
+		// A delisting, with no listing before it: the gate's hold is not the listing's,
+		// and it survives.
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id":         workspaceID,
+			"domain":               "mail.example.com",
+			"blocklist_status":     "clear",
+			"blocklist_checked_at": "2026-12-11T10:00:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views := f.list(t)
+		require.Equal(t, "held_gate", views[0].State, "the delisting does not override a hold it did not make")
+
+		// A listing does not overwrite the gate's hold either: the domain is held
+		// either way while the listing stands, and the hold stays whose it was.
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id":     workspaceID,
+			"domain":           "mail.example.com",
+			"blocklist_status": "listed",
+			"blocklist_since":  "2026-12-11T09:00:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views = f.list(t)
+		require.Equal(t, "held_gate", views[0].State, "a listing never lifts another holder's hand")
+		require.NotNil(t, views[0].StateReason)
+		assert.Equal(t, "the gate's own words", *views[0].StateReason)
+
+		// The gate letting go while the verdict still says listed: the domain goes to
+		// held_blocklist, not active — a listed domain does not send.
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "active",
+			"state_reason": "the gate lets go",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views = f.list(t)
+		require.Equal(t, "held_blocklist", views[0].State, "the release lands in the listing's hold")
+		require.NotNil(t, views[0].StateReason)
+		assert.Equal(t, "listed on a domain blocklist", *views[0].StateReason)
+
+		// A repeated listed write moves nothing: the since, by and reason of the hold
+		// the first listing made stay as they are.
+		since := views[0].StateSince
+		by := views[0].StateBy
+		require.NotNil(t, since)
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id":     workspaceID,
+			"domain":           "mail.example.com",
+			"blocklist_status": "listed",
+			"blocklist_since":  "2026-12-11T09:30:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views = f.list(t)
+		require.Equal(t, "held_blocklist", views[0].State)
+		assert.Equal(t, since, views[0].StateSince, "a repeated listing does not move state_since")
+		assert.Equal(t, by, views[0].StateBy)
+
+		// The delisting releases the hold the listing made, to active.
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id":         workspaceID,
+			"domain":               "mail.example.com",
+			"blocklist_status":     "clear",
+			"blocklist_checked_at": "2026-12-11T10:30:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views = f.list(t)
+		require.Equal(t, "active", views[0].State, "the hold the listing made is gone with it")
+
+		// A manual hold survives a listing and a delisting the same way: written after
+		// the last listing, a clear verdict leaves it exactly where it was, and its
+		// release while a later verdict says listed lands in held_blocklist.
+		f.asUser()
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "held_manual",
+			"state_reason": "manual hold: the domain's owner asked",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		f.asAPIKey()
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id":         workspaceID,
+			"domain":               "mail.example.com",
+			"blocklist_status":     "clear",
+			"blocklist_checked_at": "2026-12-11T11:00:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views = f.list(t)
+		require.Equal(t, "held_manual", views[0].State, "the manual hold is exactly where it was")
+		require.NotNil(t, views[0].StateReason)
+		assert.Equal(t, "manual hold: the domain's owner asked", *views[0].StateReason)
+
+		// A manual hold written while the verdict says listed, then released: the
+		// domain goes back to held_blocklist, not active.
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id":     workspaceID,
+			"domain":           "mail.example.com",
+			"blocklist_status": "listed",
+			"blocklist_since":  "2026-12-11T11:30:00Z",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views = f.list(t)
+		require.Equal(t, "held_manual", views[0].State, "the manual hold rides the listing out")
+		f.asUser()
+		status, body = f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "active",
+			"state_reason": "owner agreed",
+		})
+		require.Equal(t, http.StatusOK, status, fmt.Sprint(body))
+		views = f.list(t)
+		require.Equal(t, "held_blocklist", views[0].State, "the verdict still says listed, so the domain does not send")
+	})
+
+	t.Run("an unknown state is a 400", func(t *testing.T) {
+		f.asUser()
+		status, body := f.update(t, map[string]interface{}{
+			"workspace_id": workspaceID,
+			"domain":       "mail.example.com",
+			"state":        "paused",
+		})
+		assert.Equal(t, http.StatusBadRequest, status, fmt.Sprint(body))
+	})
+}

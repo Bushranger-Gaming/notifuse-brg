@@ -429,7 +429,13 @@ const EmailIntegration = ({
         <Descriptions.Item label={t`Name`}>{integration.name}</Descriptions.Item>
         <Descriptions.Item label={t`Senders`}>
           {provider.senders && provider.senders.length > 0 ? (
-            <SenderGroupsTable senders={provider.senders} />
+            <SenderGroupsTable
+              senders={provider.senders}
+              // Each sender's domain state, with a Hold/Release button of its own: a
+              // held domain does not send, whoever holds it.
+              workspaceId={workspace?.id}
+              canManage={isOwner}
+            />
           ) : (
             <span>{t`No senders configured`}</span>
           )}

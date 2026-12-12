@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strings"
 	"time"
 )
 
@@ -32,6 +33,91 @@ type SendingRules struct {
 	// DefaultIntegrationThrottle is what a new email integration starts with, and what
 	// "apply to all email integrations" writes to the existing ones.
 	DefaultIntegrationThrottle DefaultIntegrationThrottle `json:"default_integration_throttle"`
+	// CancelOnRelease cancels the queued emails of the contacts its checks block, inside
+	// the transaction of every release of held mail, before any of the held mail goes.
+	CancelOnRelease CancelOnReleaseRule `json:"cancel_on_release"`
+}
+
+// CancelOnReleaseRule is what a release of held mail cancels first: a player who
+// self-excluded, or whose account was disabled, after their email was queued would
+// otherwise be mailed the moment the hold comes off, because the flow's filter only ran
+// when the email was queued and the per-send check is gone (#50). Each release — a held
+// domain released to active, a cap raised from 0 — cancels the queue rows its two checks
+// block, once, before it lets anything go. The checks are read case-insensitively on the
+// contact's current custom fields, and a field that is empty or unset matches no block. The default is the CRM's own two flags,
+// custom_string_3 (self-excluded) and custom_string_5 (disabled), blocking on "true".
+type CancelOnReleaseRule struct {
+	// Checks holds exactly two checks, in the order the release's answer names them: the
+	// first is the self-exclusion the answer counts under cancelled_self_excluded, the
+	// second the disabled account it counts under cancelled_disabled. The rule cannot be
+	// emptied out: an empty or one-check rule is refused, so a workspace that never saved
+	// its rules runs on the default and a document that tried to switch the cancelling off
+	// by leaving it empty does not validate.
+	Checks []CancelOnReleaseCheck `json:"rules,omitempty"`
+}
+
+// DefaultCancelOnReleaseRule is the two checks a workspace runs on until its owners change
+// them: the CRM's self-exclusion and disabled-account flags, blocking on "true" (in any
+// case). A fresh value on every call.
+func DefaultCancelOnReleaseRule() CancelOnReleaseRule {
+	return CancelOnReleaseRule{Checks: []CancelOnReleaseCheck{
+		{Field: "custom_string_3", BlockIfEquals: []string{"true"}},
+		{Field: "custom_string_5", BlockIfEquals: []string{"true"}},
+	}}
+}
+
+// Clone returns a copy that shares nothing with the original.
+func (r CancelOnReleaseRule) Clone() CancelOnReleaseRule {
+	cloned := CancelOnReleaseRule{Checks: cloneCancelChecks(r.Checks)}
+	if cloned.Checks == nil {
+		cloned.Checks = DefaultCancelOnReleaseRule().Checks
+	}
+	return cloned
+}
+
+// UnmarshalJSON decodes a document over the defaults the way SendingRules does, with one
+// difference the slice of checks needs: a rules array in the document replaces the default
+// one whole. Decoded element by element, a check that named only its field would keep the
+// default check's values — a document swapping the self-exclusion field would silently keep
+// blocking on "true" under whatever field it named — so the defaults are dropped before the
+// document's checks are read, and every check stands on what it says. A check the document
+// half-names is then one validation refuses, not one that blocks the wrong contacts.
+func (r *CancelOnReleaseRule) UnmarshalJSON(data []byte) error {
+	type wire CancelOnReleaseRule // sheds this method, so the decode does not recurse
+	var probe struct {
+		Rules json.RawMessage `json:"rules"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return err
+	}
+	decoded := wire(DefaultCancelOnReleaseRule())
+	if len(probe.Rules) > 0 {
+		decoded.Checks = nil
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = CancelOnReleaseRule(decoded)
+	return nil
+}
+
+// CancelOnReleaseCheck is one custom field of the contact and the values of it that block:
+// BlockIfEquals compares case-insensitively, and a field that is unset matches nothing.
+type CancelOnReleaseCheck struct {
+	Field         string   `json:"field"`
+	BlockIfEquals []string `json:"block_if_equals,omitempty"`
+}
+
+// cloneCancelChecks copies the checks and their values; nil stays nil.
+func cloneCancelChecks(checks []CancelOnReleaseCheck) []CancelOnReleaseCheck {
+	if checks == nil {
+		return nil
+	}
+	cloned := make([]CancelOnReleaseCheck, len(checks))
+	for i, check := range checks {
+		cloned[i] = CancelOnReleaseCheck{Field: check.Field, BlockIfEquals: append([]string(nil), check.BlockIfEquals...)}
+	}
+	return cloned
 }
 
 // DeliverabilityThresholds are the rates, in percent of the emails sent, at which the
@@ -129,12 +215,14 @@ func DefaultSendingRules() SendingRules {
 				},
 			},
 		},
+		CancelOnRelease: DefaultCancelOnReleaseRule(),
 	}
 }
 
 // Clone returns a copy that shares nothing with the original.
 func (r SendingRules) Clone() SendingRules {
 	r.DefaultIntegrationThrottle.Throttle = cloneThrottle(r.DefaultIntegrationThrottle.Throttle)
+	r.CancelOnRelease = r.CancelOnRelease.Clone()
 	return r
 }
 
@@ -230,6 +318,34 @@ func (r *SendingRules) Validate() error {
 	}
 	if err := r.DefaultIntegrationThrottle.validate(); err != nil {
 		return fmt.Errorf("default_integration_throttle: %w", err)
+	}
+	if err := r.CancelOnRelease.validate(); err != nil {
+		return fmt.Errorf("cancel_on_release: %w", err)
+	}
+	return nil
+}
+
+// validate holds the rule to its two checks: the cancelling has no off switch, so a rule that
+// is empty, half-written or checks one field twice is refused whenever the rules are saved.
+func (r CancelOnReleaseRule) validate() error {
+	if len(r.Checks) != 2 {
+		return fmt.Errorf("exactly two rules are required: the self-exclusion check first, the disabled-account check second")
+	}
+	if r.Checks[0].Field == r.Checks[1].Field {
+		return fmt.Errorf("rules[1].field: %q is checked twice", r.Checks[1].Field)
+	}
+	for i, check := range r.Checks {
+		if !IsCustomFieldColumn(check.Field) {
+			return fmt.Errorf("rules[%d].field: %q is not a custom field of the contact model", i, check.Field)
+		}
+		if len(check.BlockIfEquals) == 0 {
+			return fmt.Errorf("rules[%d]: block_if_equals is required", i)
+		}
+		for j, value := range check.BlockIfEquals {
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("rules[%d]: a value that is only whitespace matches nothing; entry %d", i, j)
+			}
+		}
 	}
 	return nil
 }

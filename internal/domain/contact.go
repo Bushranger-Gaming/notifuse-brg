@@ -141,6 +141,17 @@ const (
 	CustomJSONSlotCount     = 5
 )
 
+// IsCustomFieldColumn reports whether column is one of the custom field columns the
+// contact model has, as CustomFieldColumnNames lists them.
+func IsCustomFieldColumn(column string) bool {
+	for _, name := range CustomFieldColumnNames() {
+		if name == column {
+			return true
+		}
+	}
+	return false
+}
+
 // CustomFieldColumnNames returns every custom field column name in table
 // order: custom_string_1..15, custom_number_1..15, custom_datetime_1..15,
 // custom_json_1..5. One source of the list, so the repository column list,

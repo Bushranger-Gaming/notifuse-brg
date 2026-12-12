@@ -21,6 +21,14 @@ type Factory struct {
 	apiEndpoint        string
 	eventBus           domain.EventBus
 	useQueueSender     bool
+	senderDomainRepo   domain.SenderDomainRepository
+}
+
+// SetSenderDomainRepo gives the queue sender the sender domain records: the senders of a broadcast's
+// pools whose domain is held are left out of the pick. Without it the pools are what they always
+// were.
+func (f *Factory) SetSenderDomainRepo(repo domain.SenderDomainRepository) {
+	f.senderDomainRepo = repo
 }
 
 // NewFactory creates a new factory for broadcast components
@@ -67,7 +75,7 @@ func NewFactory(
 // for processing by the queue worker. Otherwise, it creates a direct sender.
 func (f *Factory) CreateMessageSender() MessageSender {
 	if f.useQueueSender && f.emailQueueRepo != nil {
-		return NewQueueMessageSender(
+		sender := NewQueueMessageSender(
 			f.emailQueueRepo,
 			f.broadcastRepo,
 			f.messageHistoryRepo,
@@ -77,6 +85,10 @@ func (f *Factory) CreateMessageSender() MessageSender {
 			f.config,
 			f.apiEndpoint,
 		)
+		if queued, ok := sender.(*queueMessageSender); ok {
+			queued.senderDomainRepo = f.senderDomainRepo
+		}
+		return sender
 	}
 
 	return NewMessageSender(

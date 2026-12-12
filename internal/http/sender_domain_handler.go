@@ -73,7 +73,9 @@ func (h *SenderDomainHandler) handleList(w http.ResponseWriter, r *http.Request)
 }
 
 // POST /api/senderDomains.update writes the fields the request names of one domain's
-// record. The blocklist fields and vendor_info are written by API keys only.
+// record. The blocklist fields and vendor_info are written by API keys only. A write that
+// releases held mail answers, under release, the numbers of the cancelling it did first;
+// a preview request answers the same numbers and writes nothing.
 func (h *SenderDomainHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -90,13 +92,14 @@ func (h *SenderDomainHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	record, err := h.service.Update(r.Context(), req)
+	record, release, err := h.service.Update(r.Context(), req)
 	if err != nil {
 		h.writeError(w, err, req.WorkspaceID, "Failed to update the sender domain")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"sender_domain": record,
+		"release":       release,
 	})
 }
 

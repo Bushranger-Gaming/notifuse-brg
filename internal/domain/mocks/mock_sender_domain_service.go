@@ -51,12 +51,13 @@ func (mr *MockSenderDomainServiceMockRecorder) List(arg0, arg1 interface{}) *gom
 }
 
 // Update mocks base method.
-func (m *MockSenderDomainService) Update(arg0 context.Context, arg1 domain.UpdateSenderDomainRequest) (*domain.SenderDomain, error) {
+func (m *MockSenderDomainService) Update(arg0 context.Context, arg1 domain.UpdateSenderDomainRequest) (*domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Update", arg0, arg1)
 	ret0, _ := ret[0].(*domain.SenderDomain)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret1, _ := ret[1].(domain.SenderDomainReleaseCounts)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
 }
 
 // Update indicates an expected call of Update.
