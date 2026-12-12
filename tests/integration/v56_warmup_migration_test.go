@@ -1,0 +1,127 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"testing"
+
+	"github.com/Notifuse/notifuse/config"
+	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/internal/migrations"
+	"github.com/Notifuse/notifuse/tests/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// columnsOf lists the shape of a table's columns as information_schema reports them.
+func columnsOf(t *testing.T, db *sql.DB, table string) map[string]string {
+	t.Helper()
+	rows, err := db.Query(`SELECT column_name, data_type || '|' || is_nullable || '|' || COALESCE(column_default, '')
+		FROM information_schema.columns WHERE table_name = $1`, table)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	columns := map[string]string{}
+	for rows.Next() {
+		var name, shape string
+		require.NoError(t, rows.Scan(&name, &shape))
+		columns[name] = shape
+	}
+	require.NoError(t, rows.Err())
+	return columns
+}
+
+// Day one of v56 on a workspace that already has sender domains: the warm-up is off for
+// every row, no cap changes, the new columns default as the brief says, the migration is
+// idempotent, and a fresh workspace's table (init.go) is the same shape as the migrated one.
+func TestV56WarmupMigrationChangesNoCap(t *testing.T) {
+	testutil.SkipIfShort(t)
+	testutil.SetupTestEnvironment()
+	defer testutil.CleanupTestEnvironment()
+
+	suite := testutil.NewIntegrationTestSuite(t, appFactory)
+	defer suite.Cleanup()
+	ctx := context.Background()
+	factory := suite.DataFactory
+
+	workspace, err := factory.CreateWorkspace()
+	require.NoError(t, err)
+	db, err := factory.GetWorkspaceDB(workspace.ID)
+	require.NoError(t, err)
+
+	// A fresh workspace's table, as init.go made it, is the shape to match.
+	fresh := columnsOf(t, db, "sender_domains")
+	freshLog := columnsOf(t, db, "sender_domain_log")
+	require.NotEmpty(t, freshLog, "init.go creates the log of the days")
+
+	// Take the workspace back to 55: the nine columns and the log are not there yet, and
+	// the rows it has are the ones of v52 and v54 (caps 480 and 976, one mid-ramp, one held).
+	for _, column := range []string{"warmup_enabled", "warmup_start_cap", "warmup_growth_pct", "warmup_days",
+		"feedback_source", "bounce_stop_enabled", "bounce_stop_threshold_pct", "bounce_stop_today_rate", "bounce_stop_at"} {
+		_, err := db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE sender_domains DROP COLUMN IF EXISTS %s`, column))
+		require.NoError(t, err)
+	}
+	_, err = db.ExecContext(ctx, `DROP TABLE IF EXISTS sender_domain_log`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `DELETE FROM sender_domains`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO sender_domains (domain, daily_cap, warmup_day, warmup_status, state, state_reason, state_by)
+		VALUES ('plain.example.com', 480, NULL, NULL, 'active', NULL, ''),
+		       ('mid.example.com', 976, 4, 'warming', 'active', NULL, ''),
+		       ('held.example.com', 480, NULL, NULL, 'held_manual', 'Bird refusing logins', 'ops')`)
+	require.NoError(t, err)
+
+	migration := &migrations.V56Migration{}
+	asSeen := &domain.Workspace{ID: workspace.ID}
+	require.NoError(t, migration.UpdateWorkspace(ctx, &config.Config{}, asSeen, db))
+	require.NoError(t, migration.UpdateWorkspace(ctx, &config.Config{}, asSeen, db), "idempotent: a second run changes nothing")
+
+	rows, err := db.QueryContext(ctx, `SELECT domain, daily_cap, warmup_day, warmup_enabled, warmup_start_cap, warmup_growth_pct::float8,
+			warmup_days, feedback_source, bounce_stop_enabled, bounce_stop_threshold_pct::float8, bounce_stop_today_rate, bounce_stop_at, state
+		FROM sender_domains ORDER BY domain`)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	caps := map[string]int{}
+	for rows.Next() {
+		var name, state string
+		var cap, startCap, days int
+		var day sql.NullInt64
+		var enabled, stopEnabled bool
+		var growth, threshold float64
+		var feedback sql.NullString
+		var todayRate sql.NullFloat64
+		var stopAt sql.NullTime
+		require.NoError(t, rows.Scan(&name, &cap, &day, &enabled, &startCap, &growth, &days, &feedback, &stopEnabled, &threshold, &todayRate, &stopAt, &state))
+		caps[name] = cap
+		assert.False(t, enabled, "%s: the warm-up is off", name)
+		assert.Equal(t, 500, startCap)
+		assert.Equal(t, 25.0, growth)
+		assert.Equal(t, 14, days)
+		assert.False(t, feedback.Valid, "no feedback source until a person declares one")
+		assert.True(t, stopEnabled)
+		assert.Equal(t, 5.0, threshold)
+		assert.False(t, todayRate.Valid)
+		assert.False(t, stopAt.Valid)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, map[string]int{"plain.example.com": 480, "mid.example.com": 976, "held.example.com": 480}, caps,
+		"no cap changed: the cap of every domain is still its daily_cap")
+
+	var state string
+	var midDay int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT state FROM sender_domains WHERE domain = 'held.example.com'`).Scan(&state))
+	assert.Equal(t, "held_manual", state, "a hold is not touched")
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT warmup_day FROM sender_domains WHERE domain = 'mid.example.com'`).Scan(&midDay))
+	assert.Equal(t, 4, midDay, "v52's warm-up day is kept")
+
+	assert.Equal(t, fresh, columnsOf(t, db, "sender_domains"), "a migrated workspace and a fresh one have the same sender_domains columns")
+	assert.Equal(t, freshLog, columnsOf(t, db, "sender_domain_log"), "and the same log")
+
+	// The feedback source is held to its three words.
+	_, err = db.ExecContext(ctx, `UPDATE sender_domains SET feedback_source = 'a csv' WHERE domain = 'plain.example.com'`)
+	assert.Error(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE sender_domains SET feedback_source = 'unione_events' WHERE domain = 'plain.example.com'`)
+	assert.NoError(t, err)
+}

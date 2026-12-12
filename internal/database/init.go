@@ -678,8 +678,33 @@ func workspaceSchemaGroups(now time.Time) []workspaceSchemaGroup {
 			state_reason TEXT,
 			state_since TIMESTAMPTZ,
 			state_by TEXT NOT NULL DEFAULT '',
+			warmup_enabled BOOLEAN NOT NULL DEFAULT false,
+			warmup_start_cap INTEGER NOT NULL DEFAULT 500,
+			warmup_growth_pct NUMERIC NOT NULL DEFAULT 25,
+			warmup_days INTEGER NOT NULL DEFAULT 14,
+			feedback_source TEXT
+				CONSTRAINT sender_domains_feedback_source_check
+				CHECK (feedback_source IS NULL OR feedback_source IN ('unione_events', 'provider_events', 'message_history')),
+			bounce_stop_enabled BOOLEAN NOT NULL DEFAULT true,
+			bounce_stop_threshold_pct NUMERIC NOT NULL DEFAULT 5,
+			bounce_stop_today_rate NUMERIC,
+			bounce_stop_at TIMESTAMPTZ,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_by TEXT NOT NULL DEFAULT ''
+		)`,
+		// What happened to a sender domain on each Brisbane day: its judgement, its stop, its
+		// resume (V56 migration). (domain, day, kind) is the key: a day is judged once.
+		`CREATE TABLE IF NOT EXISTS sender_domain_log (
+			domain TEXT NOT NULL,
+			day DATE NOT NULL,
+			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume')),
+			outcome TEXT NOT NULL DEFAULT '',
+			detail TEXT NOT NULL DEFAULT '',
+			day_before INTEGER,
+			day_after INTEGER,
+			cap_after INTEGER,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (domain, day, kind)
 		)`,
 	}
 

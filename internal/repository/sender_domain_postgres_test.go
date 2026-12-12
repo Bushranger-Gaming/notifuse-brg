@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -34,8 +35,15 @@ func setupSenderDomainRepo(t *testing.T) (*SenderDomainRepository, sqlmock.Sqlmo
 var senderDomainTestColumns = []string{
 	"domain", "daily_cap", "warmup_day", "warmup_status", "warmup_gates_enabled", "warmup_hold",
 	"warmup_start_date", "last_reason", "blocklist_status", "blocklist_since", "blocklist_checked_at",
-	"vendor_info", "state", "state_reason", "state_since", "state_by", "updated_at", "updated_by",
+	"vendor_info", "state", "state_reason", "state_since", "state_by",
+	"warmup_enabled", "warmup_start_cap", "warmup_growth_pct", "warmup_days", "feedback_source",
+	"bounce_stop_enabled", "bounce_stop_threshold_pct", "bounce_stop_today_rate", "bounce_stop_at",
+	"updated_at", "updated_by",
 }
+
+// senderDomainWarmupDefaults are the values of the warm-up columns of a row nobody has set up:
+// the warm-up off, the curve and the bounce stop at their defaults, no feedback source.
+var senderDomainWarmupDefaults = []driver.Value{false, 500, 25.0, 14, nil, true, 5.0, nil, nil}
 
 func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 	ctx := context.Background()
@@ -46,7 +54,7 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
 		mock.ExpectQuery(`SELECT domain, daily_cap.+FROM sender_domains ORDER BY domain`).
 			WillReturnRows(sqlmock.NewRows(senderDomainTestColumns).
-				AddRow("mail.example.com", 480, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, "active", nil, nil, "", now, "migration"))
+				AddRow(append(append([]driver.Value{"mail.example.com", 480, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, "active", nil, nil, ""}, senderDomainWarmupDefaults...), now, "migration")...))
 
 		records, err := repo.List(ctx, "ws-1")
 
@@ -70,7 +78,8 @@ func TestSenderDomainRepository_ListAndGet(t *testing.T) {
 		mock.ExpectQuery(`FROM sender_domains WHERE domain = \$1`).WithArgs("mail.example.com").
 			WillReturnRows(sqlmock.NewRows(senderDomainTestColumns).
 				AddRow("mail.example.com", 976, 5, "warming", true, false, now, "clean day", "listed", now, now,
-					[]byte(`{"daily_limit":2000}`), "held_manual", "Bird refusing logins, 11 Dec", earlier, "user-7", now, "apikey-1"))
+					[]byte(`{"daily_limit":2000}`), "held_manual", "Bird refusing logins, 11 Dec", earlier, "user-7",
+					false, 500, 25.0, 14, nil, true, 5.0, nil, nil, now, "apikey-1"))
 
 		record, err := repo.Get(ctx, "ws-1", "mail.example.com")
 
@@ -130,7 +139,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 	held := func(cap int) *sqlmock.Rows {
 		day, status := 4, "warming"
 		return sqlmock.NewRows(senderDomainTestColumns).
-			AddRow("mail.example.com", cap, day, status, true, false, earlier, "clean day", nil, nil, nil, nil, "active", nil, nil, "", earlier, "controller")
+			AddRow(append(append([]driver.Value{"mail.example.com", cap, day, status, true, false, earlier, "clean day", nil, nil, nil, nil, "active", nil, nil, ""}, senderDomainWarmupDefaults...), earlier, "controller")...)
 	}
 
 	t.Run("names only the request's fields, under a lock taken first, and commits once", func(t *testing.T) {

@@ -29,6 +29,8 @@ func NewSenderDomainRepository(workspaceRepo domain.WorkspaceRepository) *Sender
 const senderDomainColumns = `domain, daily_cap, warmup_day, warmup_status, warmup_gates_enabled,
 	warmup_hold, warmup_start_date, last_reason, blocklist_status, blocklist_since,
 	blocklist_checked_at, vendor_info, state, state_reason, state_since, state_by,
+	warmup_enabled, warmup_start_cap, warmup_growth_pct, warmup_days, feedback_source,
+	bounce_stop_enabled, bounce_stop_threshold_pct, bounce_stop_today_rate, bounce_stop_at,
 	updated_at, updated_by`
 
 func scanSenderDomain(scanner interface {
@@ -55,6 +57,15 @@ func scanSenderDomain(scanner interface {
 		&record.StateReason,
 		&record.StateSince,
 		&record.StateBy,
+		&record.WarmupEnabled,
+		&record.WarmupStartCap,
+		&record.WarmupGrowthPct,
+		&record.WarmupDays,
+		&record.FeedbackSource,
+		&record.BounceStopEnabled,
+		&record.BounceStopThresholdPct,
+		&record.BounceStopTodayRate,
+		&record.BounceStopAt,
 		&record.UpdatedAt,
 		&record.UpdatedBy,
 	)
@@ -183,6 +194,43 @@ func patchedColumns(req *domain.UpdateSenderDomainRequest, candidate *domain.Sen
 		set("state_reason", candidate.StateReason)
 		set("state_since", candidate.StateSince)
 		set("state_by", candidate.StateBy)
+	}
+	if req.WarmupStartCap != nil {
+		set("warmup_start_cap", *req.WarmupStartCap)
+	}
+	if req.WarmupGrowthPct != nil {
+		set("warmup_growth_pct", *req.WarmupGrowthPct)
+	}
+	if req.WarmupDays != nil {
+		set("warmup_days", *req.WarmupDays)
+	}
+	if req.FeedbackSource != nil {
+		set("feedback_source", *req.FeedbackSource)
+	}
+	if req.BounceStopEnabled != nil {
+		set("bounce_stop_enabled", *req.BounceStopEnabled)
+	}
+	if req.BounceStopThresholdPct != nil {
+		set("bounce_stop_threshold_pct", *req.BounceStopThresholdPct)
+	}
+	if req.WarmupEnabled != nil {
+		// Switching the warm-up on or off moves the day, the status and the start date with
+		// it (AppliedTo): those columns are written from the candidate, unless the request
+		// named them itself above.
+		set("warmup_enabled", *req.WarmupEnabled)
+		named := make(map[string]bool, len(columns))
+		for _, column := range columns {
+			named[column] = true
+		}
+		if !named["warmup_day"] {
+			set("warmup_day", candidate.WarmupDay)
+		}
+		if !named["warmup_status"] {
+			set("warmup_status", candidate.WarmupStatus)
+		}
+		if !named["warmup_start_date"] {
+			set("warmup_start_date", candidate.WarmupStartDate)
+		}
 	}
 	if len(req.VendorInfo) > 0 {
 		set("vendor_info", []byte(req.VendorInfo))

@@ -1,0 +1,104 @@
+package migrations
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/Notifuse/notifuse/config"
+	"github.com/Notifuse/notifuse/internal/domain"
+)
+
+// V56Migration gives sender_domains the settings of its warm-up and of its bounce stop, and a
+// log of what happened to a domain on each Brisbane day (12 Dec 2026).
+//
+// Until 56 the warm-up lived outside the engine: a controller on the CRM box judged each
+// integration's day and rewrote its throttle (max_per_window and group_limits), and a
+// second script held a domain through the blocklist trigger tables. From 56 the engine owns
+// both. While `warmup_enabled` is on the domain's cap is today's point of the curve
+// (`warmup_start_cap` grown `warmup_growth_pct` a day over `warmup_days` days) and
+// `daily_cap` is ignored; the domain's day is judged once a Brisbane day on the day before
+// from the feedback source the domain declares (`feedback_source`); and a domain whose hard
+// bounces of the day reach `bounce_stop_threshold_pct` stops for the rest of the day
+// (`held_gate`, v54's state, with the reason in plain words) and is sending again from Brisbane
+// midnight. `bounce_stop_today_rate` and `bounce_stop_at` are the engine's own writes.
+//
+// Every column is added IF NOT EXISTS with a default, and none writes a row's cap: the
+// warm-up is off for every row that exists (`warmup_enabled` false), so `daily_cap` stays the
+// cap of every domain on the day the migration runs. The bounce stop is on by default, which
+// changes no cap; it holds a domain only on a day whose bounces reach the threshold.
+//
+// `sender_domain_log` holds one row for each thing that happened to a domain on a day: its
+// judgement, its stop, its resume. (domain, day, kind) is the key, so a day's judgement is
+// claimed by the first worker that inserts it and never made twice, and the page's small
+// history reads what happened from it.
+//
+// No column of contacts, lists, contact_lists, custom_events or contact_timeline is touched, so
+// no automation trigger function needs regenerating. New workspaces get the columns and the
+// table from internal/database/init.go.
+type V56Migration struct{}
+
+func (m *V56Migration) GetMajorVersion() float64  { return 56.0 }
+func (m *V56Migration) HasSystemUpdate() bool     { return false }
+func (m *V56Migration) HasWorkspaceUpdate() bool  { return true }
+func (m *V56Migration) ShouldRestartServer() bool { return false }
+
+func (m *V56Migration) UpdateSystem(ctx context.Context, cfg *config.Config, db DBExecutor) error {
+	return nil
+}
+
+// v56WorkspaceStatements is every statement the workspace update runs, in order. All are
+// idempotent, and none writes a row.
+func v56WorkspaceStatements() []string {
+	return []string{
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_enabled BOOLEAN NOT NULL DEFAULT false`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_start_cap INTEGER NOT NULL DEFAULT 500`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_growth_pct NUMERIC NOT NULL DEFAULT 25`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS warmup_days INTEGER NOT NULL DEFAULT 14`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS feedback_source TEXT`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_enabled BOOLEAN NOT NULL DEFAULT true`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_threshold_pct NUMERIC NOT NULL DEFAULT 5`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_today_rate NUMERIC`,
+		`ALTER TABLE sender_domains ADD COLUMN IF NOT EXISTS bounce_stop_at TIMESTAMPTZ`,
+		`DO $$
+		BEGIN
+			IF NOT EXISTS (
+				SELECT 1 FROM pg_constraint
+				WHERE conname = 'sender_domains_feedback_source_check'
+					AND conrelid = 'sender_domains'::regclass
+			) THEN
+				ALTER TABLE sender_domains ADD CONSTRAINT sender_domains_feedback_source_check
+					CHECK (feedback_source IS NULL OR feedback_source IN ('unione_events', 'provider_events', 'message_history'));
+			END IF;
+		END $$`,
+		v56SenderDomainLogDDL,
+	}
+}
+
+// v56SenderDomainLogDDL creates the log of what happened to a sender domain on a day. It is the
+// statement internal/database/init.go runs too, so a fresh workspace and a migrated one get the
+// same table.
+const v56SenderDomainLogDDL = `CREATE TABLE IF NOT EXISTS sender_domain_log (
+			domain TEXT NOT NULL,
+			day DATE NOT NULL,
+			kind TEXT NOT NULL CHECK (kind IN ('judgement', 'stop', 'resume')),
+			outcome TEXT NOT NULL DEFAULT '',
+			detail TEXT NOT NULL DEFAULT '',
+			day_before INTEGER,
+			day_after INTEGER,
+			cap_after INTEGER,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (domain, day, kind)
+		)`
+
+func (m *V56Migration) UpdateWorkspace(ctx context.Context, cfg *config.Config, workspace *domain.Workspace, db DBExecutor) error {
+	for _, statement := range v56WorkspaceStatements() {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("v56: failed to add the warm-up settings to the sender domains of workspace %s: %w", workspace.ID, err)
+		}
+	}
+	return nil
+}
+
+func init() {
+	Register(&V56Migration{})
+}

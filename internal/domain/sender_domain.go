@@ -137,6 +137,24 @@ type SenderDomain struct {
 	StateReason *string    `json:"state_reason,omitempty"`
 	StateSince  *time.Time `json:"state_since,omitempty"`
 	StateBy     string     `json:"state_by"`
+	// WarmupEnabled says the warm-up owns the cap: while it is on, the domain's cap is today's
+	// point of the curve (WarmupStartCap grown WarmupGrowthPct a day over WarmupDays days) and
+	// DailyCap is ignored; when it is off, the cap is DailyCap.
+	WarmupEnabled   bool    `json:"warmup_enabled"`
+	WarmupStartCap  int     `json:"warmup_start_cap"`
+	WarmupGrowthPct float64 `json:"warmup_growth_pct"`
+	WarmupDays      int     `json:"warmup_days"`
+	// FeedbackSource is where the day's deferrals and block codes are read from: one of
+	// SenderFeedbackSources. Nil means none is declared, and a day cannot be judged.
+	FeedbackSource *string `json:"feedback_source,omitempty"`
+	// BounceStopEnabled, BounceStopThresholdPct: the domain stops for the rest of the Brisbane
+	// day (state held_gate) when its hard bounces of the day reach the threshold with at least
+	// SenderWarmupMinSent messages sent. BounceStopTodayRate is the last rate the engine read
+	// for today; BounceStopAt is when the domain last stopped.
+	BounceStopEnabled      bool       `json:"bounce_stop_enabled"`
+	BounceStopThresholdPct float64    `json:"bounce_stop_threshold_pct"`
+	BounceStopTodayRate    *float64   `json:"bounce_stop_today_rate,omitempty"`
+	BounceStopAt           *time.Time `json:"bounce_stop_at,omitempty"`
 	// VendorInfo is what the provider's own API says about the domain (UniOne's limits,
 	// for example), refreshed by the sync. Read-only everywhere in this app.
 	VendorInfo json.RawMessage `json:"vendor_info,omitempty"`
@@ -268,6 +286,16 @@ type UpdateSenderDomainRequest struct {
 	WarmupStartDate    *time.Time `json:"warmup_start_date,omitempty"`
 	LastReason         *string    `json:"last_reason,omitempty"`
 
+	// The warm-up's own settings, the curve and where its feedback is read from, and the
+	// bounce stop's. Every one is a person's to write.
+	WarmupEnabled          *bool    `json:"warmup_enabled,omitempty"`
+	WarmupStartCap         *int     `json:"warmup_start_cap,omitempty"`
+	WarmupGrowthPct        *float64 `json:"warmup_growth_pct,omitempty"`
+	WarmupDays             *int     `json:"warmup_days,omitempty"`
+	FeedbackSource         *string  `json:"feedback_source,omitempty"`
+	BounceStopEnabled      *bool    `json:"bounce_stop_enabled,omitempty"`
+	BounceStopThresholdPct *float64 `json:"bounce_stop_threshold_pct,omitempty"`
+
 	// State and StateReason hold the domain: held_manual with a reason, or active to
 	// release it. The console's Hold button answers these two; held_gate and
 	// held_blocklist are the controllers' words, refused to every caller but an API key
@@ -322,6 +350,21 @@ func (r *UpdateSenderDomainRequest) Validate() error {
 	if r.WarmupTargetCap != nil && *r.WarmupTargetCap < 0 {
 		return fmt.Errorf("warmup_target_cap must be at least 0")
 	}
+	if r.WarmupStartCap != nil && *r.WarmupStartCap < 1 {
+		return fmt.Errorf("warmup_start_cap must be at least 1")
+	}
+	if r.WarmupGrowthPct != nil && (*r.WarmupGrowthPct < 1 || *r.WarmupGrowthPct > SenderWarmupMaxGrowthPct) {
+		return fmt.Errorf("warmup_growth_pct must be between 1 and %d", int(SenderWarmupMaxGrowthPct))
+	}
+	if r.WarmupDays != nil && (*r.WarmupDays < 1 || *r.WarmupDays > SenderWarmupMaxDays) {
+		return fmt.Errorf("warmup_days must be between 1 and %d", SenderWarmupMaxDays)
+	}
+	if r.BounceStopThresholdPct != nil && (*r.BounceStopThresholdPct < 1 || *r.BounceStopThresholdPct > SenderBounceStopMaxThresholdPct) {
+		return fmt.Errorf("bounce_stop_threshold_pct must be between 1 and %d", int(SenderBounceStopMaxThresholdPct))
+	}
+	if r.FeedbackSource != nil && !knownSenderFeedbackSource(*r.FeedbackSource) {
+		return fmt.Errorf("feedback_source must be one of %s", strings.Join(SenderFeedbackSources, ", "))
+	}
 	if r.WarmupStatus != nil && !knownSenderWarmupStatus(*r.WarmupStatus) {
 		return fmt.Errorf("warmup_status must be one of %s", strings.Join(SenderWarmupStatuses, ", "))
 	}
@@ -373,11 +416,25 @@ func knownSenderBlocklistStatus(status string) bool {
 // changes its pace by accident.
 func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.Time, updatedBy string) SenderDomain {
 	record := SenderDomain{
-		Domain:   NormalizeSenderDomain(r.Domain),
-		DailyCap: SenderDomainSeedDailyCap,
+		Domain:                 NormalizeSenderDomain(r.Domain),
+		DailyCap:               SenderDomainSeedDailyCap,
+		WarmupStartCap:         SenderWarmupDefaultStartCap,
+		WarmupGrowthPct:        SenderWarmupDefaultGrowthPct,
+		WarmupDays:             SenderWarmupDefaultDays,
+		BounceStopEnabled:      true,
+		BounceStopThresholdPct: SenderBounceStopDefaultPct,
 	}
 	if existing != nil {
 		record.DailyCap = existing.DailyCap
+		record.WarmupEnabled = existing.WarmupEnabled
+		record.WarmupStartCap = existing.WarmupStartCap
+		record.WarmupGrowthPct = existing.WarmupGrowthPct
+		record.WarmupDays = existing.WarmupDays
+		record.FeedbackSource = existing.FeedbackSource
+		record.BounceStopEnabled = existing.BounceStopEnabled
+		record.BounceStopThresholdPct = existing.BounceStopThresholdPct
+		record.BounceStopTodayRate = existing.BounceStopTodayRate
+		record.BounceStopAt = existing.BounceStopAt
 		record.WarmupDay = existing.WarmupDay
 		record.WarmupStatus = existing.WarmupStatus
 		record.WarmupGatesEnabled = existing.WarmupGatesEnabled
@@ -401,6 +458,45 @@ func (r *UpdateSenderDomainRequest) AppliedTo(existing *SenderDomain, now time.T
 	}
 	if r.DailyCap != nil {
 		record.DailyCap = *r.DailyCap
+	}
+	if r.WarmupStartCap != nil {
+		record.WarmupStartCap = *r.WarmupStartCap
+	}
+	if r.WarmupGrowthPct != nil {
+		record.WarmupGrowthPct = *r.WarmupGrowthPct
+	}
+	if r.WarmupDays != nil {
+		record.WarmupDays = *r.WarmupDays
+	}
+	if r.FeedbackSource != nil {
+		record.FeedbackSource = r.FeedbackSource
+	}
+	if r.BounceStopEnabled != nil {
+		record.BounceStopEnabled = *r.BounceStopEnabled
+	}
+	if r.BounceStopThresholdPct != nil {
+		record.BounceStopThresholdPct = *r.BounceStopThresholdPct
+	}
+	if r.WarmupEnabled != nil {
+		was := record.WarmupEnabled
+		record.WarmupEnabled = *r.WarmupEnabled
+		if record.WarmupEnabled && !was {
+			// Switching the warm-up on starts the ramp today, on day 1 and the start cap,
+			// unless the request names the day and the date itself (a ramp moved in from
+			// the controller it replaces).
+			day := 1
+			record.WarmupDay = &day
+			start := now
+			record.WarmupStartDate = &start
+			status := SenderWarmupStatusWarming
+			if record.warmupDays() <= 1 {
+				status = SenderWarmupStatusWarm
+			}
+			record.WarmupStatus = &status
+		} else if !record.WarmupEnabled && was {
+			status := SenderWarmupStatusOff
+			record.WarmupStatus = &status
+		}
 	}
 	if r.WarmupDay != nil {
 		record.WarmupDay = r.WarmupDay
