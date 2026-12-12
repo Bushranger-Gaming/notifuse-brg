@@ -1212,7 +1212,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	}
 	// The contacts, every list and the rows' own state are written on this one transaction: if
 	// insert fails, or the commit does, nothing of it is kept and every row stays approved.
-	outcomes, err := insert(tx, claimed)
+	outcomes, err := insertApproved(ctx, tx, claimed, insert)
 	if err != nil {
 		// A database refusal is named by its code, never by the values it was given (an address).
 		return 0, dbCause(err)
@@ -1227,6 +1227,8 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 				d.State, d.ReasonCode, d.Reason, d.ClearResult = domain.EmailValidationRowSkipped, domain.EmailValidationReasonAlreadyContact, outcome.Reason, true
 			case domain.EmailValidationInsertSuppressed:
 				d.State, d.ReasonCode, d.Reason, d.ClearResult = domain.EmailValidationRowSkipped, domain.EmailValidationReasonSuppressed, outcome.Reason, true
+			case domain.EmailValidationInsertRefused:
+				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonInsertFailed, outcome.Reason
 			default:
 				d.State, d.ReasonCode, d.Reason = domain.EmailValidationRowRejected, domain.EmailValidationReasonNotImported, outcome.Reason
 			}
@@ -1244,6 +1246,77 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 		return 0, dbCause(err)
 	}
 	return len(claimed), nil
+}
+
+// rowFault reports a database refusal that is about the values of ONE row: a data exception
+// (class 22: a value too long for its column, out of range, not text the type can hold), a null
+// or check violation, or a unique violation of a value the row carries. A lost connection, a
+// missing table or list (a foreign key), a deadlock or a full disk is a fault of the batch, not of
+// a row, and is never read as one.
+func rowFault(err error) bool {
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) {
+		return false
+	}
+	code := string(pqErr.Code)
+	return strings.HasPrefix(code, "22") || code == "23502" || code == "23514" || code == "23505"
+}
+
+// insertApproved writes a batch of approved rows' contacts on the claiming transaction. One
+// contact the database refuses must not hold the rest, so on a refusal that is about a row's own
+// values the batch is written again row by row, each under a savepoint: the refused row is told
+// apart (EmailValidationInsertRefused, the code of the refusal and no value), the others go in. A
+// fault that is not about a row, and a batch in which every row is refused (that is the batch's
+// fault, not theirs), is returned as it is: nothing is kept and every row stays approved.
+func insertApproved(ctx context.Context, tx *sql.Tx, claimed []domain.EmailValidationClaimedRow, insert func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (map[int64]domain.EmailValidationInsertOutcome, error) {
+	if _, err := tx.ExecContext(ctx, `SAVEPOINT ev_batch`); err != nil {
+		return nil, err
+	}
+	outcomes, err := insert(tx, claimed)
+	if err == nil {
+		_, _ = tx.ExecContext(ctx, `RELEASE SAVEPOINT ev_batch`)
+		return outcomes, nil
+	}
+	if !rowFault(err) {
+		return nil, err
+	}
+	if _, rollbackErr := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT ev_batch`); rollbackErr != nil {
+		return nil, err
+	}
+	refused := func(cause error) domain.EmailValidationInsertOutcome {
+		return domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertRefused, Reason: "The contact could not be stored: " + dbCause(cause).Error()}
+	}
+	if len(claimed) == 1 {
+		return map[int64]domain.EmailValidationInsertOutcome{claimed[0].ID: refused(err)}, nil
+	}
+	merged := map[int64]domain.EmailValidationInsertOutcome{}
+	failed := 0
+	for _, row := range claimed {
+		if _, err := tx.ExecContext(ctx, `SAVEPOINT ev_row`); err != nil {
+			return nil, err
+		}
+		one, rowErr := insert(tx, []domain.EmailValidationClaimedRow{row})
+		if rowErr == nil {
+			_, _ = tx.ExecContext(ctx, `RELEASE SAVEPOINT ev_row`)
+			for id, outcome := range one {
+				merged[id] = outcome
+			}
+			continue
+		}
+		if !rowFault(rowErr) {
+			return nil, rowErr
+		}
+		if _, err := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT ev_row`); err != nil {
+			return nil, rowErr
+		}
+		_, _ = tx.ExecContext(ctx, `RELEASE SAVEPOINT ev_row`)
+		merged[row.ID] = refused(rowErr)
+		failed++
+	}
+	if failed == len(claimed) {
+		return nil, err
+	}
+	return merged, nil
 }
 
 // emailValidationProbeRow is the shape of a row that may be probed next: a row waiting for a

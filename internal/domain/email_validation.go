@@ -187,6 +187,10 @@ const (
 	EmailValidationReasonSuppressed = "suppressed"
 	// EmailValidationReasonNotImported: the address passed, and its contact could not be written.
 	EmailValidationReasonNotImported = "not_imported"
+	// EmailValidationReasonInsertFailed: the address passed, and the database refused its contact
+	// (a value no column can hold) when the batch was written again row by row. The reason says
+	// the code of the refusal, never a value of the contact.
+	EmailValidationReasonInsertFailed = "insert_failed"
 	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
 	EmailValidationReasonInvalidContact = "invalid_contact"
 )
@@ -671,6 +675,9 @@ type EmailValidationClaimedRow struct {
 const (
 	// EmailValidationInsertFailed: the contact could not be written (Reason says why).
 	EmailValidationInsertFailed = "failed"
+	// EmailValidationInsertRefused: the database refused this one contact when the batch was
+	// written again row by row (Reason names the refusal's code, never a value).
+	EmailValidationInsertRefused = "refused"
 	// EmailValidationInsertAlreadyContact: the address became a contact since it was staged.
 	EmailValidationInsertAlreadyContact = "already_contact"
 	// EmailValidationInsertSuppressed: the address is on the suppression list.

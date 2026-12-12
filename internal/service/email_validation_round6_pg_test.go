@@ -6,11 +6,15 @@ package service_test
 
 import (
 	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/service"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -350,4 +354,67 @@ func TestEmailValidationD1_ADoubtedInvalidWaitsOnATimeAndLetsTheNextRowGo(t *tes
 	b.clock.Advance(7 * time.Hour)
 	b.run(6, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	assert.Equal(t, domain.EmailValidationRowRejected, b.rowState(res.JobID, "invalid1@example.test").State)
+}
+
+// D6: one contact of 500 that the database refuses (a field longer than its column, which
+// contact.Validate() lets through) must not hold the other 499. The batch is written again row by
+// row under savepoints: the bad one ends rejected with reason code insert_failed, the rest go in,
+// every one of them on every list of the job.
+func TestEmailValidationD6_OneContactTheDatabaseRefusesDoesNotHoldTheBatch(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.realContacts()
+	contacts := make([]*domain.Contact, 500)
+	for i := range contacts {
+		contacts[i] = &domain.Contact{Email: fmt.Sprintf("delivered-%03d@example.test", i), FirstName: &domain.NullableString{String: "Fine"}}
+	}
+	long := strings.Repeat("x", 300)
+	contacts[137].FirstName = &domain.NullableString{String: long}
+	probe := *contacts[137]
+	require.NoError(t, probe.Validate(), "contact.Validate() lets the long name through")
+
+	res := b.stage(service.VerifiedStageInput{Name: "one bad", ListIDs: []string{"newsletter", "crosssell"}, Contacts: contacts})
+	b.run(30, 10*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	job := b.job(res.JobID)
+	require.Equal(t, domain.EmailValidationJobFinished, job.State, "the batch is not held by the bad contact: %+v", job.Counts())
+	counts := job.Counts()
+	assert.Equal(t, 499, counts.Inserted)
+	assert.Equal(t, 1, counts.Rejected)
+	assert.Equal(t, 500, counts.Total)
+	bad := b.rowState(res.JobID, "delivered-137@example.test")
+	assert.Equal(t, domain.EmailValidationRowRejected, bad.State)
+	assert.Equal(t, domain.EmailValidationReasonInsertFailed, bad.ReasonCode)
+	assert.NotContains(t, bad.Reason, long)
+	assert.Equal(t, 499, b.count(`SELECT COUNT(*) FROM contacts`))
+	assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM contacts WHERE email = 'delivered-137@example.test'`))
+	assert.Equal(t, 499*2, b.count(`SELECT COUNT(*) FROM contact_lists WHERE list_id IN ('newsletter', 'crosssell')`), "everyone inserted is on every list")
+	assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM contact_lists WHERE email = 'delivered-137@example.test'`))
+	logs := b.log.text()
+	assert.NotContains(t, logs, "delivered-")
+	assert.NotContains(t, logs, long)
+}
+
+// D6: a fault that is not about a row (a lost connection, or a refusal of every row) still leaves
+// the whole batch approved, to be written again.
+func TestEmailValidationD6_AFaultThatIsNotAboutTheRowLeavesTheWholeBatchApproved(t *testing.T) {
+	for name, fault := range map[string]error{
+		"a lost connection":          &pq.Error{Code: "08006"},
+		"a plain error":              errors.New("the worker was killed"),
+		"every row refused the same": &pq.Error{Code: "22001"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newEvBed(t, "UTC", defaultEvSettings())
+			hook := b.realContacts()
+			hook.before = func(call int) {}
+			hook.fault = fault
+			res := b.stage(service.VerifiedStageInput{Name: "fault", ListIDs: []string{"newsletter"}, Contacts: evContacts("Fine", "delivered-a1@example.test", "delivered-a2@example.test", "delivered-a3@example.test")})
+			b.run(6, 10*time.Second, nil)
+			job := b.job(res.JobID)
+			assert.Equal(t, 3, job.Approved, "the whole batch stays approved")
+			assert.Equal(t, 0, job.Counts().Rejected)
+			assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM contacts`))
+			hook.fault = nil
+			b.finish(res.JobID)
+			assert.Equal(t, 3, b.count(`SELECT COUNT(*) FROM contacts`), "and goes in once the fault is over")
+		})
+	}
 }

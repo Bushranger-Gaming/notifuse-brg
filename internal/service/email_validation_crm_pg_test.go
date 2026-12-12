@@ -32,12 +32,17 @@ type evHookImporter struct {
 	// failFrom, when set, fails every call from that call number on (a worker that was killed).
 	failFrom int
 	calls    int32
+	// fault, when set, is returned by every call (a fault of the database that is not about a row).
+	fault error
 }
 
 func (h *evHookImporter) ImportVerified(ctx context.Context, tx *sql.Tx, workspaceID string, rows []service.VerifiedRow, listIDs []string, skipExisting bool, at time.Time) (*service.VerifiedImportOutcome, error) {
 	n := int(atomic.AddInt32(&h.calls, 1))
 	if h.before != nil {
 		h.before(n)
+	}
+	if h.fault != nil {
+		return nil, h.fault
 	}
 	if h.failFrom != 0 && n >= h.failFrom {
 		return nil, errors.New("the worker was killed")
