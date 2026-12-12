@@ -32,11 +32,11 @@ func TestWorkspaceHandler_HandleIntegrationHealth(t *testing.T) {
 		_, workspaceSvc, mux, secretKey, _ := setupTest(t)
 		sent := time.Date(2026, 12, 12, 3, 36, 12, 0, time.UTC)
 		errAt := time.Date(2026, 12, 12, 3, 31, 40, 0, time.UTC)
-		errors4, text, class := 4, "535 login refused for [address]", "provider"
+		errors4, recipients2, text, class := 4, 2, "535 login refused for [address]", "provider"
 		workspaceSvc.EXPECT().GetIntegrationHealth(gomock.Any(), "workspace-123").Return(&domain.IntegrationHealthResponse{
 			Since: time.Date(2026, 12, 12, 3, 0, 2, 0, time.UTC),
 			Integrations: map[string]domain.IntegrationHealth{
-				"busy":  {LastSentAt: &sent, ErrorsLastHour: &errors4, LastError: &text, LastErrorClass: &class, LastErrorAt: &errAt, Waiting: 41},
+				"busy":  {LastSentAt: &sent, ErrorsLastHour: &errors4, RecipientErrorsLastHour: &recipients2, LastError: &text, LastErrorClass: &class, LastErrorAt: &errAt, Waiting: 41},
 				"quiet": {Waiting: 0},
 			},
 		}, nil)
@@ -51,21 +51,23 @@ func TestWorkspaceHandler_HandleIntegrationHealth(t *testing.T) {
 		var integrations map[string]map[string]interface{}
 		require.NoError(t, json.Unmarshal(raw["integrations"], &integrations))
 		assert.Equal(t, map[string]interface{}{
-			"last_sent_at":     "2026-12-12T03:36:12Z",
-			"errors_last_hour": float64(4),
-			"last_error":       "535 login refused for [address]",
-			"last_error_class": "provider",
-			"last_error_at":    "2026-12-12T03:31:40Z",
-			"waiting":          float64(41),
+			"last_sent_at":               "2026-12-12T03:36:12Z",
+			"errors_last_hour":           float64(4),
+			"recipient_errors_last_hour": float64(2),
+			"last_error":                 "535 login refused for [address]",
+			"last_error_class":           "provider",
+			"last_error_at":              "2026-12-12T03:31:40Z",
+			"waiting":                    float64(41),
 		}, integrations["busy"])
 		// Present and null: never missing, never a zero that reads as OK.
 		assert.Equal(t, map[string]interface{}{
-			"last_sent_at":     nil,
-			"errors_last_hour": nil,
-			"last_error":       nil,
-			"last_error_class": nil,
-			"last_error_at":    nil,
-			"waiting":          float64(0),
+			"last_sent_at":               nil,
+			"errors_last_hour":           nil,
+			"recipient_errors_last_hour": nil,
+			"last_error":                 nil,
+			"last_error_class":           nil,
+			"last_error_at":              nil,
+			"waiting":                    float64(0),
 		}, integrations["quiet"])
 	})
 

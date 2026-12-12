@@ -52,6 +52,36 @@ func TestClassesAreTheWordsOfEmailerror(t *testing.T) {
 	}, domain.IntegrationErrorClasses)
 }
 
+func TestBadAddressesAreCountedApart(t *testing.T) {
+	c := newClock()
+	r := NewWithClock(c.now)
+	for i := 0; i < 4; i++ {
+		r.RecordRefused("ws", "intg", "recipient", errors.New("550 no such user"))
+	}
+	h := one(t, r, "ws", "intg")
+	require.NotNil(t, h.ErrorsLastHour, "a refused address proves the provider was reached")
+	assert.Equal(t, 0, *h.ErrorsLastHour)
+	assert.Equal(t, 4, *h.RecipientErrorsLastHour)
+	assert.Nil(t, h.LastError)
+	assert.Nil(t, h.LastErrorClass)
+	assert.Nil(t, h.LastErrorAt)
+	assert.Nil(t, h.LastSentAt, "a refused address is not a sent email")
+
+	for i := 0; i < 10; i++ {
+		r.RecordRefused("ws", "intg", "provider", errors.New("401 login refused"))
+	}
+	r.RecordRefused("ws", "intg", "recipient", errors.New("550 no such user"))
+	h = one(t, r, "ws", "intg")
+	assert.Equal(t, 10, *h.ErrorsLastHour)
+	assert.Equal(t, 5, *h.RecipientErrorsLastHour)
+	assert.Equal(t, "401 login refused", *h.LastError, "a bad address after refused logins does not hide them")
+	assert.Equal(t, "provider", *h.LastErrorClass)
+
+	c.advance(61 * time.Minute)
+	h = one(t, r, "ws", "intg")
+	assert.Equal(t, 0, *h.RecipientErrorsLastHour, "they age out too")
+}
+
 func TestNothingRecordedIsNulls(t *testing.T) {
 	r := NewWithClock(newClock().now)
 	h := one(t, r, "ws", "intg")
@@ -143,11 +173,11 @@ func TestIntegrationsAndWorkspacesAreSeparate(t *testing.T) {
 	r := NewWithClock(newClock().now)
 	r.RecordRefused("ws1", "a", "provider", errors.New("x"))
 	r.RecordAccepted("ws1", "b")
-	r.RecordRefused("ws2", "a", "recipient", errors.New("y"))
+	r.RecordRefused("ws2", "a", "provider", errors.New("y"))
 
 	assert.Equal(t, 1, *one(t, r, "ws1", "a").ErrorsLastHour)
 	assert.Equal(t, 0, *one(t, r, "ws1", "b").ErrorsLastHour)
-	assert.Equal(t, "recipient", *one(t, r, "ws2", "a").LastErrorClass)
+	assert.Equal(t, "provider", *one(t, r, "ws2", "a").LastErrorClass)
 	assert.Nil(t, one(t, r, "ws2", "b").ErrorsLastHour)
 }
 
@@ -183,7 +213,7 @@ func TestAnAddressNeverAppears(t *testing.T) {
 			assert.Contains(t, got, "[address]")
 
 			r := NewWithClock(newClock().now)
-			r.RecordRefused("ws", "intg", "recipient", errors.New(c))
+			r.RecordRefused("ws", "intg", "provider", errors.New(c))
 			assert.NotRegexp(t, `@|%40|&#64;`, *one(t, r, "ws", "intg").LastError)
 		})
 	}

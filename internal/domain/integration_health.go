@@ -15,7 +15,8 @@ const (
 	IntegrationErrorClassUnknown   = "unknown"
 )
 
-// IntegrationErrorClasses is every value last_error_class can take, for the OpenAPI enum.
+// IntegrationErrorClasses is every class a refusal can be reported with. last_error_class is never
+// recipient: those refusals are counted apart.
 var IntegrationErrorClasses = []string{
 	IntegrationErrorClassRecipient,
 	IntegrationErrorClassProvider,
@@ -36,7 +37,10 @@ const IntegrationHealthAddressMask = "[address]"
 //   - LastSentAt, LastError, LastErrorClass and LastErrorAt are null until there is such
 //     an event since the server started.
 //   - ErrorsLastHour is null until a send has reached the provider since the server
-//     started; from then on it is a number, 0 included.
+//     started; from then on it is a number, 0 included. RecipientErrorsLastHour is null
+//     exactly when it is.
+//   - A refusal of class recipient (a bad address) counts in RecipientErrorsLastHour only: it
+//     proves the provider was reached, and says nothing bad of it.
 //   - Waiting is always a number: the queue's emails of this integration that are pending,
 //     or failed with a retry to come.
 //
@@ -45,12 +49,15 @@ const IntegrationHealthAddressMask = "[address]"
 type IntegrationHealth struct {
 	// LastSentAt is when the provider last accepted an email of this integration.
 	LastSentAt *time.Time `json:"last_sent_at"`
-	// ErrorsLastHour is how many sends the provider refused in the last 60 minutes.
+	// ErrorsLastHour is how many sends the provider refused in the last 60 minutes, bad
+	// addresses (class recipient) left out.
 	ErrorsLastHour *int `json:"errors_last_hour"`
-	// LastError is the provider's text for its last refusal, cut to 200 characters, with
+	// RecipientErrorsLastHour is how many it refused in that time for the address.
+	RecipientErrorsLastHour *int `json:"recipient_errors_last_hour"`
+	// LastError is the provider's text for its last refusal (class recipient left out), cut to 200 characters, with
 	// every email address in it replaced by "[address]".
 	LastError *string `json:"last_error"`
-	// LastErrorClass is the class pkg/emailerror gave that refusal: recipient, provider or unknown.
+	// LastErrorClass is the class pkg/emailerror gave that refusal: provider or unknown.
 	LastErrorClass *string `json:"last_error_class"`
 	// LastErrorAt is when that refusal happened.
 	LastErrorAt *time.Time `json:"last_error_at"`

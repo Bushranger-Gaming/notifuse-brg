@@ -42,7 +42,7 @@ func TestEmailQueueWorker_ReportsOutcomesToIntegrationHealth(t *testing.T) {
 		assert.Nil(t, h.LastError)
 	})
 
-	t.Run("a refusal is counted with the class the classifier gave it and its text without the address", func(t *testing.T) {
+	t.Run("a refused address is counted apart, by the class the classifier gave it, and is no error of the provider", func(t *testing.T) {
 		lt := newLaneTest(t, DefaultWorkerConfig(), queuedRows("ses-1", 1)...)
 		r := withRecorder(lt)
 		sendErr := errors.New("MessageRejected: Email address is not verified: ses-1-row-000@example.com")
@@ -52,16 +52,13 @@ func TestEmailQueueWorker_ReportsOutcomesToIntegrationHealth(t *testing.T) {
 
 		h := healthOf(r, "ses-1")
 		require.NotNil(t, h.ErrorsLastHour)
-		assert.Equal(t, 1, *h.ErrorsLastHour)
+		assert.Equal(t, 0, *h.ErrorsLastHour, "a bad address is counted apart")
+		assert.Equal(t, 1, *h.RecipientErrorsLastHour)
 		assert.Nil(t, h.LastSentAt, "nothing was accepted")
-		require.NotNil(t, h.LastErrorClass)
-		assert.Equal(t, string(lt.w.errorClassifier.Classify(sendErr, domain.EmailProviderKindSES).Type), *h.LastErrorClass)
-		assert.Equal(t, "recipient", *h.LastErrorClass)
-		require.NotNil(t, h.LastError)
-		assert.NotContains(t, *h.LastError, "@")
-		assert.NotContains(t, *h.LastError, "example.com")
-		assert.Contains(t, *h.LastError, "[address]")
-		assert.NotNil(t, h.LastErrorAt)
+		assert.Nil(t, h.LastErrorClass)
+		assert.Nil(t, h.LastError)
+		assert.Equal(t, "recipient", string(lt.w.errorClassifier.Classify(sendErr, domain.EmailProviderKindSES).Type))
+		assert.Nil(t, h.LastErrorAt)
 	})
 
 	t.Run("a provider refusal reads as the provider's", func(t *testing.T) {

@@ -45,7 +45,32 @@ type state struct {
 	lastErrorAt time.Time
 	lastError   string
 	lastClass   string
-	errors      [windowMinutes]bucket
+	// errors counts the refusals that say something of the provider, recipientErrors the bad
+	// addresses (class recipient), which say something of the list.
+	errors          counter
+	recipientErrors counter
+}
+
+// counter counts events per minute over the last windowMinutes.
+type counter [windowMinutes]bucket
+
+func (c *counter) add(minute int64) {
+	b := &c[minute%windowMinutes]
+	if b.minute != minute {
+		*b = bucket{minute: minute}
+	}
+	b.count++
+}
+
+// lastHour is the count of the windowMinutes up to nowMinute.
+func (c *counter) lastHour(nowMinute int64) int {
+	n := 0
+	for _, b := range c {
+		if b.minute != 0 && b.minute > nowMinute-windowMinutes && b.minute <= nowMinute {
+			n += b.count
+		}
+	}
+	return n
 }
 
 // Recorder is the in-memory record. It is safe for concurrent use; a call is a lock, a map
@@ -106,7 +131,9 @@ func (r *Recorder) RecordAccepted(workspaceID, integrationID string) {
 }
 
 // RecordRefused notes that the provider refused an email: the class pkg/emailerror gave the
-// error, and its text, which is kept cut to 200 characters with every email address masked.
+// error, and its text, which is kept cut to 200 characters with every email address masked. A
+// refusal of class recipient is counted apart and never becomes the last error: a few bad
+// addresses in a list do not make the provider look broken, nor hide that it is.
 func (r *Recorder) RecordRefused(workspaceID, integrationID, class string, cause error) {
 	if r == nil || integrationID == "" {
 		return
@@ -130,14 +157,14 @@ func (r *Recorder) RecordRefused(workspaceID, integrationID, class string, cause
 		return
 	}
 	s.reached = true
+	if class == domain.IntegrationErrorClassRecipient {
+		s.recipientErrors.add(minute)
+		return
+	}
 	s.lastErrorAt = now
 	s.lastError = text
 	s.lastClass = class
-	b := &s.errors[minute%windowMinutes]
-	if b.minute != minute {
-		*b = bucket{minute: minute}
-	}
-	b.count++
+	s.errors.add(minute)
 }
 
 // Health answers the integrations asked for: a key for each, all nulls for one that has
@@ -166,13 +193,8 @@ func (r *Recorder) Health(workspaceID string, integrationIDs []string) map[strin
 			h.LastSentAt = &at
 		}
 		if s.reached {
-			n := 0
-			for _, b := range s.errors {
-				if b.minute != 0 && b.minute > nowMinute-windowMinutes && b.minute <= nowMinute {
-					n += b.count
-				}
-			}
-			h.ErrorsLastHour = &n
+			errors, recipients := s.errors.lastHour(nowMinute), s.recipientErrors.lastHour(nowMinute)
+			h.ErrorsLastHour, h.RecipientErrorsLastHour = &errors, &recipients
 		}
 		if !s.lastErrorAt.IsZero() {
 			at, text, class := s.lastErrorAt.Truncate(time.Second), s.lastError, s.lastClass
