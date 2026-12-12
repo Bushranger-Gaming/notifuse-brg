@@ -6,15 +6,13 @@ import { plural } from '@lingui/core/macro'
 import { CircleX, File as FileIcon } from 'lucide-react'
 import { UploadOutlined } from '@ant-design/icons'
 import { useDebounce } from 'use-debounce'
-import type { EmailValidationJobRef } from '../../services/api/emailValidation'
 import { checkEmailList } from '../../services/api/emailValidationChecks'
-import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
-import { formatInTimezone } from '../../lib/workspaceTimezone'
 import { Notice } from './Notice'
 import { StatusDot } from './ValidatorStatusChip'
 import { ProblemDetails } from './ProblemDetails'
 import { usePlainProblem } from './validatorProblem'
 import { SettingsLink } from './SettingsLink'
+import { joinNames } from './job/labels'
 import { checkQueryKeys } from './checkHooks'
 import {
   fileSizeText,
@@ -103,9 +101,8 @@ interface NewCheckProps {
  * that stages nothing), then start. Nothing is added to any contact list, and the page says so.
  */
 export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
-  const { t } = useLingui()
+  const { t, i18n } = useLingui()
   const queryClient = useQueryClient()
-  const timezone = useWorkspaceTimezone(workspaceId)
   const problemBox = useProblemBox()
 
   const statusQuery = useValidatorStatus(workspaceId)
@@ -209,12 +206,21 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
     // People the server leaves alone still make a check (a report of who was left alone): only a list with
     // nothing at all for the server to stage cannot start. The two lines say it in part 1's words.
     startDisabled = true
-    startHint = t`There is no new address to check.`
+    // The real reasons, from the counts the dry run gave, also for a mix of them.
+    const reasons: string[] = []
+    if (split.unusable > 0) {
+      reasons.push(
+        t`${plural(split.unusable, { one: '# line has no usable address', other: '# lines have no usable address' })}`
+      )
+    }
+    if (split.duplicates_in_file > 0) {
+      reasons.push(
+        t`${plural(split.duplicates_in_file, { one: '# line repeats an earlier one', other: '# lines repeat earlier ones' })}`
+      )
+    }
+    const named = joinNames(reasons, i18n.locale)
+    startHint = named ? t`Nothing to check: ${named}.` : t`There is no new address to check.`
   }
-
-  const same: EmailValidationJobRef | undefined = split?.same_file_job
-  const sameName = same?.name ?? ''
-  const sameWhen = same ? formatInTimezone(same.created_at, timezone, 'ddd D MMM') : ''
 
   let validatorTitle: string
   let validatorDetail: string | null = null
@@ -338,21 +344,6 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
               data-testid="check-name"
             />
           </div>
-
-          {same ? (
-            <Notice
-              tone="info"
-              title={t`This list was already checked`}
-              data-testid="notice-check-same-file"
-              actions={
-                <Button onClick={() => onOpen(same.id)} data-testid="open-same-check">
-                  {t`Open that check`}
-                </Button>
-              }
-            >
-              {t`${sameName} has the same content as a check started on ${sameWhen}. You can check it again.`}
-            </Notice>
-          ) : null}
         </div>
 
         <aside
@@ -375,7 +366,9 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
 
           {validatorBlocked ? (
             <Notice tone="warn" title={t`The validator is not available now`} data-testid="notice-check-validator">
-              {t`The free rules still decide what they can. A mailbox check waits, and starts by itself when the validator answers.`}
+              {validator === 'unreachable' || validator === 'test_failed'
+                ? t`The free rules still decide what they can. A mailbox check waits, and starts by itself when the validator answers.`
+                : t`Nothing is checked while the validator is switched off or not set up, not even by the free rules. The check waits, and starts by itself when the validator is on.`}
             </Notice>
           ) : null}
 
@@ -397,10 +390,15 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
               <>
                 <span className="text-sm leading-[22px] text-[#1e1e1e]" data-testid="check-new-count">
                   {t`${plural(rowCount, {
-                    one: '# address will be checked',
-                    other: '# addresses will be checked'
+                    one: '# address goes into this check',
+                    other: '# addresses go into this check'
                   })}`}
                 </span>
+                {rowCount > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="check-not-checked-note">
+                    {t`At Yahoo, and at Microsoft while its checks are switched off (the default), addresses cannot be checked: they end as "Not checked", neither passed nor rejected.`}
+                  </span>
+                ) : null}
                 {split.duplicates_in_file > 0 ? (
                   <span className="text-xs leading-[18px] text-[#4b5563]">
                     {t`${plural(split.duplicates_in_file, {
@@ -422,14 +420,6 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
                     {t`${plural(split.already_in_crm ?? 0, {
                       one: '# person is already in the CRM and is skipped.',
                       other: '# people are already in the CRM and are skipped.'
-                    })}`}
-                  </span>
-                ) : null}
-                {split.already_in_job > 0 ? (
-                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="check-already-in-job">
-                    {t`${plural(split.already_in_job, {
-                      one: '# address is already being checked and is left out.',
-                      other: '# addresses are already being checked and are left out.'
                     })}`}
                   </span>
                 ) : null}
@@ -472,7 +462,7 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
             data-testid="start-check"
           >
             {split && !startDisabled && rowCount > 0
-              ? t`${plural(rowCount, { one: 'Check # address', other: 'Check # addresses' })}`
+              ? t`${plural(rowCount, { one: 'Start check (# address)', other: 'Start check (# addresses)' })}`
               : t`Start check`}
           </Button>
           <p className="!m-0 text-xs leading-[18px] text-[#5f6775]" data-testid="start-check-hint">

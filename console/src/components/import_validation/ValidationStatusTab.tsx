@@ -388,7 +388,7 @@ function TotalsCard({ workspaceId }: { workspaceId: string }) {
               <Figure
                 label={t`Not checked`}
                 value={formatCount(notChecked)}
-                sub={t`Their mail provider cannot be checked`}
+                sub={t`The provider cannot be checked, its checks were off, or no answer twice`}
                 dot={SEGMENT.notChecked}
                 testId="totals-not-checked"
               />

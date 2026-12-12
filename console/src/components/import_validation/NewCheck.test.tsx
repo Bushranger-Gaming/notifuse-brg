@@ -106,16 +106,16 @@ describe('NewCheck: the form before anything is read', () => {
 })
 
 describe('NewCheck: a pasted list', () => {
-  it('asks the server for the split as a dry run, which stages nothing, and says how many will be checked', async () => {
+  it('asks the server for the split as a dry run, which stages nothing, and says how many addresses go into the check', async () => {
     check.mockResolvedValue(stageResult({ new_rows: 8, duplicates_in_file: 0, total_rows: 8 }))
     renderCheck()
     await paste()
 
     expect(check).toHaveBeenCalledTimes(1)
     expect(check).toHaveBeenCalledWith({ workspace_id: 'ws1', csv: LIST, dry_run: true })
-    expect(screen.getByTestId('check-new-count')).toHaveTextContent('8 addresses will be checked')
+    expect(screen.getByTestId('check-new-count')).toHaveTextContent('8 addresses go into this check')
     expect(screen.getByTestId('start-check')).toBeEnabled()
-    expect(screen.getByTestId('start-check')).toHaveTextContent('Check 8 addresses')
+    expect(screen.getByTestId('start-check')).toHaveTextContent('Start check (8 addresses)')
   })
 
   it('says how many are repeated in the list and how many lines are left out', async () => {
@@ -128,14 +128,6 @@ describe('NewCheck: a pasted list', () => {
     expect(split).toHaveTextContent('1 line has no address and is left out.')
   })
 
-  it('says how many are already being checked, when the server says so', async () => {
-    check.mockResolvedValue(stageResult({ new_rows: 5, already_in_job: 3 }))
-    renderCheck()
-    await paste()
-
-    expect(screen.getByTestId('check-already-in-job')).toHaveTextContent('3 addresses are already being checked and are left out.')
-  })
-
   it('counts the people the server leaves alone in the dry run: on the suppression list, already contacts', async () => {
     check.mockResolvedValue(stageResult({ new_rows: 6, total_rows: 9, suppressed: 2, already_in_crm: 1 }))
     renderCheck()
@@ -143,11 +135,11 @@ describe('NewCheck: a pasted list', () => {
 
     const split = screen.getByTestId('check-split')
     // Only the 6 are checked; the others are left alone and said so.
-    expect(screen.getByTestId('check-new-count')).toHaveTextContent('6 addresses will be checked')
+    expect(screen.getByTestId('check-new-count')).toHaveTextContent('6 addresses go into this check')
     expect(screen.getByTestId('check-suppressed')).toHaveTextContent('2 people are suppressed and are refused before any check.')
     expect(screen.getByTestId('check-already-in-crm')).toHaveTextContent('1 person is already in the CRM and is skipped.')
     expect(split).toBeInTheDocument()
-    expect(screen.getByTestId('start-check')).toHaveTextContent('Check 6 addresses')
+    expect(screen.getByTestId('start-check')).toHaveTextContent('Start check (6 addresses)')
   })
 
   it('says nothing about people left alone when there are none', async () => {
@@ -164,34 +156,54 @@ describe('NewCheck: a pasted list', () => {
     renderCheck()
     await paste()
 
-    expect(screen.getByTestId('check-new-count')).toHaveTextContent('0 addresses will be checked')
+    expect(screen.getByTestId('check-new-count')).toHaveTextContent('0 addresses go into this check')
     expect(screen.getByTestId('check-suppressed')).toHaveTextContent('3 people are suppressed and are refused before any check.')
     expect(screen.getByTestId('start-check')).toBeEnabled()
     expect(screen.getByTestId('start-check')).toHaveTextContent('Start check')
   })
 
-  it('names an earlier check with the same content, offers to open it, and still lets the list be checked again', async () => {
-    check.mockResolvedValue(
-      stageResult({ same_file_job: { id: 'earlier', name: 'judge-leads-dec.csv', state: 'finished', created_at: '2026-12-08T11:40:00Z' } })
-    )
+  it('says that people at Yahoo and at Microsoft, while its checks are off, end as not checked, without a number per provider', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 8, total_rows: 8 }))
     renderCheck()
     await paste()
 
-    const notice = screen.getByTestId('notice-check-same-file')
-    expect(notice).toHaveTextContent('This list was already checked')
-    // 11:40 UTC on 8 Dec is 21:40 in Brisbane, the workspace's zone: still Tue 8 Dec.
-    expect(notice).toHaveTextContent('judge-leads-dec.csv has the same content as a check started on Tue 8 Dec. You can check it again.')
-    await userEvent.click(screen.getByTestId('open-same-check'))
-    expect(onOpen).toHaveBeenCalledWith('earlier')
-    expect(screen.getByTestId('start-check')).toBeEnabled()
+    const note = screen.getByTestId('check-not-checked-note')
+    expect(note).toHaveTextContent('At Yahoo, and at Microsoft while its checks are switched off (the default), addresses cannot be checked: they end as "Not checked", neither passed nor rejected.')
+    // The count says what goes into the check, never that all of it will be checked.
+    expect(screen.getByTestId('check-new-count').textContent).not.toMatch(/will be checked/)
+    expect(note.textContent).not.toMatch(/\d/)
   })
 
-  it('cannot start when no address is new, and says so', async () => {
-    check.mockResolvedValue(stageResult({ new_rows: 0, total_rows: 0, duplicates_in_file: 0 }))
+  it('says nothing about not-checked people when no address goes into the check', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 0, total_rows: 2, suppressed: 2 }))
+    renderCheck()
+    await paste()
+
+    expect(screen.queryByTestId('check-not-checked-note')).not.toBeInTheDocument()
+  })
+
+  it('cannot start when nothing can be staged, and names the lines with no usable address', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 0, total_rows: 0, duplicates_in_file: 0, unusable: 3 }))
     renderCheck()
     await paste()
 
     expect(screen.getByTestId('start-check')).toBeDisabled()
+    expect(screen.getByTestId('start-check-hint')).toHaveTextContent('Nothing to check: 3 lines have no usable address.')
+  })
+
+  it('names each reason when there are several, in one sentence', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 0, total_rows: 1, unusable: 1, duplicates_in_file: 2 }))
+    renderCheck()
+    await paste()
+
+    expect(screen.getByTestId('start-check-hint')).toHaveTextContent('Nothing to check: 1 line has no usable address and 2 lines repeat earlier ones.')
+  })
+
+  it('falls back to a plain sentence when the dry run names no reason', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 0, total_rows: 0, duplicates_in_file: 0, unusable: 0 }))
+    renderCheck()
+    await paste()
+
     expect(screen.getByTestId('start-check-hint')).toHaveTextContent('There is no new address to check.')
   })
 
@@ -280,17 +292,28 @@ describe('NewCheck: an uploaded file', () => {
 describe('NewCheck: the validator', () => {
   it.each([
     ['switched off', status({ on: false }), 'Switched off'],
-    ['not set up', status({ configured: false, on: false }), 'Not set up'],
-    ['not answering', status({ reachable: false, reachable_error: 'the probe could not be reached' }), 'Not answering']
-  ])('warns when it is %s, and still lets a check start: it waits', async (_name, block, title) => {
+    ['not set up', status({ configured: false, on: false }), 'Not set up']
+  ])('warns when it is %s that nothing moves, not even the free rules, and still lets a check start: it waits', async (_name, block, title) => {
     check.mockResolvedValue(stageResult())
     renderCheck(block)
     await screen.findByText(title)
     await paste()
 
-    expect(screen.getByTestId('notice-check-validator')).toHaveTextContent('The free rules still decide what they can')
+    const notice = screen.getByTestId('notice-check-validator')
+    expect(notice).toHaveTextContent('Nothing is checked while the validator is switched off or not set up, not even by the free rules.')
+    expect(notice).not.toHaveTextContent('The free rules still decide what they can')
     expect(screen.getByTestId('start-check')).toBeEnabled()
     expect(screen.getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
+  })
+
+  it('warns when it is not answering that the free rules still decide what they can, and still lets a check start', async () => {
+    check.mockResolvedValue(stageResult())
+    renderCheck(status({ reachable: false, reachable_error: 'the probe could not be reached' }))
+    await screen.findByText('Not answering')
+    await paste()
+
+    expect(screen.getByTestId('notice-check-validator')).toHaveTextContent('The free rules still decide what they can. A mailbox check waits')
+    expect(screen.getByTestId('start-check')).toBeEnabled()
   })
 
   it('says why it is not answering in plain words, with the server words behind Details', async () => {

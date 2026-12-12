@@ -375,7 +375,8 @@ async function main() {
       await page.waitForSelector('[data-testid=check-new-count]', { timeout: 20000 })
       const dry = await api('POST', '/api/emailValidation.check', { workspace_id: WS, csv: PASTED.join('\n'), dry_run: true })
       const split = await textOf(page, 'check-split')
-      check(`[${width}] the dry run on the page is the server's answer: ${dry.new_rows} to check, ${dry.duplicates_in_file} repeated`, split.includes(`${dry.new_rows} addresses will be checked`) && split.includes(`${dry.duplicates_in_file} address is repeated`), split.slice(0, 160))
+      check(`[${width}] the dry run on the page is the server's answer: ${dry.new_rows} to check, ${dry.duplicates_in_file} repeated`, split.includes(`${dry.new_rows} addresses go into this check`) && split.includes(`${dry.duplicates_in_file} address is repeated`), split.slice(0, 160))
+      check(`[${width}] the page says before Start that people at Yahoo, and at Microsoft while its checks are off, end as Not checked`, (await textOf(page, 'check-not-checked-note')).includes('they end as "Not checked", neither passed nor rejected'))
       check(`[${width}] the dry run staged nothing`, !(await checks()).some((j) => j.counts.total === dry.new_rows && j.state === 'running'))
       const panelText = await page.getByTestId('check-validator').innerText()
       const panelDetails = (await page.getByTestId('check-validator-details').count()) === 1 ? await page.getByTestId('check-validator-details').locator('code').textContent() : ''
@@ -389,7 +390,7 @@ async function main() {
       await page.setInputFiles('input[type=file]', { name: 'judge-leads-dec-new.csv', mimeType: 'text/csv', buffer: Buffer.from(csvText) })
       await page.waitForSelector('[data-testid=check-file-chosen]')
       await page.waitForFunction(() => document.querySelector('[data-testid=check-new-count]')?.textContent?.includes('5 addresses'), null, { timeout: 20000 })
-      check(`[${width}] a CSV with a header and other columns is read from its first column`, (await textOf(page, 'check-split')).includes('5 addresses will be checked'))
+      check(`[${width}] a CSV with a header and other columns is read from its first column`, (await textOf(page, 'check-split')).includes('5 addresses go into this check'))
       await shot(page, '04-check-file-dry-run', width, { settle: 800 })
       // The problems a file can have, said in the page.
       await page.getByRole('button', { name: 'Replace file' }).waitFor()

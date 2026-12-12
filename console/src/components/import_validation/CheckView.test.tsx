@@ -39,7 +39,8 @@ vi.mock('../../hooks/useIsNarrow', () => ({ useIsNarrow: () => narrow }))
 vi.mock('../../services/api/emailValidation', () => ({
   downloadEmailValidationReport: (...args: unknown[]) => downloadReport(...args),
   listEmailValidationJobs: vi.fn(),
-  getEmailValidationStatus: vi.fn()
+  getEmailValidationStatus: vi.fn(),
+  testEmailValidationConnection: vi.fn()
 }))
 vi.mock('../../services/api/emailValidationJob', () => ({
   getEmailValidationJob: (...args: unknown[]) => getJob(...args),
@@ -138,7 +139,11 @@ describe('CheckView: a finished check', () => {
     const figure = await screen.findByTestId('figure-not-checked')
     expect(figure).toHaveTextContent('Not checked')
     expect(figure).toHaveTextContent('5')
-    expect(screen.getByTestId('not-checked-why')).toHaveTextContent('does not allow a mailbox check')
+    const why = screen.getByTestId('not-checked-why')
+    // Three causes, none of them "the provider does not allow it", which is true of Yahoo only.
+    expect(why).toHaveTextContent('Not checked means neither passed nor rejected: the provider cannot be checked (Yahoo), its checks were off (Microsoft, by default), or the checker gave no answer twice.')
+    expect(why).not.toHaveTextContent('does not allow')
+    expect(why).not.toHaveTextContent('added')
   })
 
   it('shows Already in CRM and Suppressed only above 0, as the import page does', async () => {
@@ -309,6 +314,13 @@ describe('CheckView: the results', () => {
     await waitFor(() => expect(listRows).toHaveBeenLastCalledWith('ws1', 'check-1', { afterId: 0, limit: 100, states: ['rejected'] }))
   })
 
+  it('calls the Passed group Passed and not checked while the check has people who were not checked: the server keeps them as passed', async () => {
+    renderView(jobPoll({ counts: counts({ total: 10, checked: 10, passed_safe: 4, rejected: 1, not_checked: 5 }) }))
+
+    await screen.findByTestId('rows-table')
+    expect(Array.from(document.querySelectorAll('.ant-segmented-item-label')).map((node) => node.textContent)).toEqual(['All', 'Passed and not checked', 'Rejected'])
+  })
+
   it('offers only the groups that have something: no Waiting or Cancelled for a clean finish', async () => {
     renderView(jobPoll())
 
@@ -464,6 +476,15 @@ describe('CheckView: a check that runs', () => {
     expect(change).not.toHaveBeenCalled()
   })
 
+  it('asks to keep a paused check paused, not running', async () => {
+    renderView(jobPoll({}, runningCheck({ state: 'paused', eta: undefined })))
+
+    await userEvent.click(await screen.findByTestId('cancel-check'))
+
+    expect(await screen.findByRole('button', { name: 'Keep it paused' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Keep running' })).not.toBeInTheDocument()
+  })
+
   it('says so when the server refuses the change, and reads the check again', async () => {
     change.mockRejectedValue(new Error('The job is not in a state this applies to'))
     renderView(jobPoll({}, runningCheck()))
@@ -498,10 +519,10 @@ describe('CheckView: a check that runs', () => {
 
 describe('CheckView: a check that waits', () => {
   it.each([
-    ['validator_off', 'Waiting: validator off', 'The validator is switched off', 'starts by itself when the validator is switched on'],
+    ['validator_off', 'Waiting: validator off', 'The validator is switched off', 'Nothing is checked while the validator is switched off, not even by the free rules. The check waits, and starts by itself when the validator is switched on.'],
     ['validator_unreachable', 'Waiting: validator not answering', 'The validator is not answering', 'tries again by itself when the validator answers'],
     ['queued', 'Queued behind earlier work', 'Queued behind earlier work', 'Earlier checks and imports are checked first.'],
-    ['daily_cap', 'Waiting for the daily cap', 'The daily limit is reached', 'Checking goes on when the daily count starts again']
+    ['daily_cap', 'Waiting for the daily cap', 'The daily limit is reached', 'Checking continues when the day turns over. Nothing is lost.']
   ])('says why when the reason is %s', async (reason, chip, title, body) => {
     renderView(jobPoll({}, runningCheck({ waiting_reason: reason, eta: undefined })))
 
@@ -518,12 +539,38 @@ describe('CheckView: a check that waits', () => {
     expect(within(notice).getByRole('link', { name: /Email validation settings/ })).toBeInTheDocument()
   })
 
+  it('does not claim the free rules decide anything while the validator is off: nothing moves', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'validator_off', eta: undefined })))
+
+    const notice = await screen.findByTestId('check-waiting')
+    expect(notice).not.toHaveTextContent('The free rules decide what they can')
+  })
+
+  it('does not say a blocked check tries again by itself: only a passing test clears it, and the notice has the Test button', async () => {
+    renderView(
+      jobPoll({}, runningCheck({ waiting_reason: 'validator_unreachable', eta: undefined }), { blocked: 'the checker answered by a method that was not chosen' })
+    )
+
+    const notice = await screen.findByTestId('notice-validator-unreachable')
+    expect(within(notice).getByTestId('test-connection')).toBeInTheDocument()
+    expect(notice).toHaveTextContent('The validator answered by a method other than the one chosen in its settings')
+    expect(notice).not.toHaveTextContent('tries again by itself')
+    expect(screen.queryByTestId('check-waiting')).not.toBeInTheDocument()
+  })
+
+  it('still says it tries again by itself when the validator just does not answer', async () => {
+    renderView(jobPoll({}, runningCheck({ waiting_reason: 'validator_unreachable', eta: undefined }), { last_error: 'the probe could not be reached' }))
+
+    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('tries again by itself when the validator answers')
+    expect(screen.queryByTestId('notice-validator-unreachable')).not.toBeInTheDocument()
+  })
+
   it("names the server's time when the daily cap starts again, in the workspace's zone", async () => {
     renderView(
       jobPoll({}, runningCheck({ waiting_reason: 'daily_cap', eta: { rows_ahead: 0, seconds_per_probe: 15, cap_resets_at: '2026-12-12T14:00:00Z' } }))
     )
 
-    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('Checking goes on at Sun 13 Dec, 00:00. Nothing is lost.')
+    expect(await screen.findByTestId('check-waiting')).toHaveTextContent('Checking continues at Sun 13 Dec, 00:00 (Australia/Brisbane). Nothing is lost.')
   })
 
   it('says how many addresses of earlier work come first when it is queued', async () => {
@@ -610,6 +657,21 @@ describe('CheckView: what holds a check, in the import page\'s own notices', () 
     expect(screen.queryByTestId('restart-microsoft')).not.toBeInTheDocument()
     // The check's own state says why it waits, in the import page's words.
     expect(screen.getByTestId('check-state')).toHaveTextContent('Waiting: Microsoft stopped')
+  })
+
+  it('says the server\'s finish does not count the second tries, when some are still to come', async () => {
+    renderView(jobPoll({}, runningCheck({ counts: counts({ total: 100, checked: 60, staged: 30, unknown_retrying: 10, passed_safe: 50, rejected: 10 }), eta: { rows_ahead: 0, seconds_per_probe: 15, finish_at: '2026-12-12T22:00:00Z' } })))
+
+    expect(await screen.findByTestId('check-estimate')).toHaveTextContent('Estimated finish Sun 13 Dec, 08:00')
+    expect(screen.getByTestId('check-estimate').textContent).not.toMatch(/at the latest/i)
+    expect(screen.getByTestId('check-estimate-retries')).toHaveTextContent('Second tries are not counted in it.')
+  })
+
+  it('has no such note when nothing waits for a second try', async () => {
+    renderView(jobPoll({}, runningCheck({ counts: counts({ total: 100, checked: 60, staged: 40, passed_safe: 50, rejected: 10 }), eta: { rows_ahead: 0, seconds_per_probe: 15, finish_at: '2026-12-12T22:00:00Z' } })))
+
+    await screen.findByTestId('check-estimate')
+    expect(screen.queryByTestId('check-estimate-retries')).not.toBeInTheDocument()
   })
 
   it('says the estimate covers the other providers while the Microsoft checks are stopped and others go on', async () => {

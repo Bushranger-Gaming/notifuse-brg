@@ -99,7 +99,7 @@ function CheckWaitingNotice({
           data-testid="check-waiting"
           actions={<SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>}
         >
-          {t`The free rules decide what they can. A mailbox check waits, and starts by itself when the validator is switched on.`}
+          {t`Nothing is checked while the validator is switched off, not even by the free rules. The check waits, and starts by itself when the validator is switched on.`}
         </Notice>
       )
     case 'validator_unreachable':
@@ -115,12 +115,13 @@ function CheckWaitingNotice({
       )
     case 'daily_cap': {
       const capResetsAt = jobEstimate(job).capResetsAt
-      const resets = capResetsAt ? formatDayAndClock(capResetsAt, timezone) : ''
+      // The names of the two variables are the import page's: the same message, translated once.
+      const at = capResetsAt ? formatDayAndClock(capResetsAt, timezone) : ''
       return (
         <Notice tone="info" title={t`The daily limit is reached`} data-testid="check-waiting">
-          {resets
-            ? t`Checking goes on at ${resets}. Nothing is lost.`
-            : t`Checking goes on when the daily count starts again. Nothing is lost.`}
+          {at
+            ? t`Checking continues at ${at} (${timezone}). Nothing is lost.`
+            : t`Checking continues when the day turns over. Nothing is lost.`}
         </Notice>
       )
     }
@@ -273,7 +274,9 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
 
   const filterOptions: Array<{ value: RowFilter; label: string }> = [
     { value: 'all', label: t`All` },
-    { value: 'passed', label: t`Passed` },
+    // The server keeps a not-checked address as passed (its result says it was not checked): while the check has some,
+    // the group says both.
+    { value: 'passed', label: figures.notChecked > 0 ? t`Passed and not checked` : t`Passed` },
     { value: 'rejected', label: t`Rejected` }
   ]
   if (leftAlone > 0) filterOptions.push({ value: 'leftAlone', label: t`Left alone` })
@@ -299,6 +302,12 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
         <span className="flex items-center gap-1.5" data-testid="check-estimate">
           <Clock aria-hidden size={14} strokeWidth={2} className="shrink-0 text-[#6b7280]" />
           {otherProvidersOnly ? t`Estimated finish for the other providers ${estimate}` : t`Estimated finish ${estimate}`}
+        </span>
+      ) : null}
+      {estimate && figures.retrying > 0 ? (
+        // The server's finish counts the first tries; the addresses that get a second try are not in it.
+        <span className="flex items-center gap-1.5" data-testid="check-estimate-retries">
+          {t`Second tries are not counted in it.`}
         </span>
       ) : null}
     </div>
@@ -341,7 +350,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
                 title={t`Cancel this check?`}
                 description={t`Addresses not checked yet will never be checked. The results so far and the report stay.`}
                 okText={t`Cancel check`}
-                cancelText={t`Keep running`}
+                cancelText={status.kind === 'paused' ? t`Keep it paused` : t`Keep running`}
                 okButtonProps={{ danger: true }}
                 onConfirm={() => act('cancel')}
               >
@@ -379,9 +388,10 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
       ) : null}
 
       <div className="flex flex-col gap-3 empty:hidden" data-testid="check-notices">
-        {SHARED_REASONS.has(job.waiting_reason ?? '') ? (
+        {SHARED_REASONS.has(job.waiting_reason ?? '') || (job.waiting_reason === 'validator_unreachable' && Boolean(data?.validator?.blocked)) ? (
           // The reasons the import page words too (the validator's server on a block list, its own test failing, every
-          // address waiting for its next try): one notice, which reads the job's kind.
+          // address waiting for its next try, and a worker that stopped on purpose, which only a passing test clears,
+          // so it comes with the Test button): one notice.
           <WaitingNotice workspaceId={workspaceId} job={job} validator={data?.validator} timezone={timezone} />
         ) : (
           <CheckWaitingNotice
@@ -468,7 +478,7 @@ export function CheckView({ workspaceId, jobId }: CheckViewProps) {
         </div>
         {figures.notChecked > 0 ? (
           <p className="!m-0 text-xs leading-[18px] text-[#4b5563]" data-testid="not-checked-why">
-            {t`Not checked: the mail provider of these addresses does not allow a mailbox check, so they were neither passed nor rejected.`}
+            {t`Not checked means neither passed nor rejected: the provider cannot be checked (Yahoo), its checks were off (Microsoft, by default), or the checker gave no answer twice.`}
           </p>
         ) : null}
         <div className="h-px w-full bg-[#f0f0f0]" />
