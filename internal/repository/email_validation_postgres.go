@@ -1677,6 +1677,7 @@ func (r *emailValidationRepository) RecordTest(ctx context.Context, workspaceID 
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO email_validation_state (id, last_test_at, last_test_ok, last_test_status, last_test_error) VALUES (1, $1, $2, $3, $4)
 		ON CONFLICT (id) DO UPDATE SET last_test_at = EXCLUDED.last_test_at, last_test_ok = EXCLUDED.last_test_ok,
+			last_success_at = CASE WHEN EXCLUDED.last_test_ok THEN GREATEST(COALESCE(email_validation_state.last_success_at, EXCLUDED.last_test_at), EXCLUDED.last_test_at) ELSE email_validation_state.last_success_at END,
 			last_test_status = EXCLUDED.last_test_status, last_test_error = EXCLUDED.last_test_error,
 			blocked_reason = CASE WHEN EXCLUDED.last_test_ok THEN NULL ELSE email_validation_state.blocked_reason END,
 			blocked_at = CASE WHEN EXCLUDED.last_test_ok THEN NULL ELSE email_validation_state.blocked_at END`,

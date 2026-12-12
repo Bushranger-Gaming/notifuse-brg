@@ -327,6 +327,9 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 		result.ReacherVersion = probed.ReacherVersion
 		test.OK = true
 		test.Status = result.Status
+		// A working validator is known at once: the job pages and the status stop saying
+		// unreachable without waiting for the cache to expire.
+		s.noteReachability(req.WorkspaceID, settings, true, "")
 	}
 	if recordErr := s.repo.RecordTest(ctx, req.WorkspaceID, test); recordErr != nil {
 		s.logger.WithField("workspace_id", req.WorkspaceID).Warn("Failed to record the connection test")
@@ -780,16 +783,45 @@ func reachKey(workspaceID string, settings *domain.EmailValidationSettings) stri
 	return workspaceID + "|" + settings.EndpointURL + "|" + settings.AccessClientID
 }
 
-// unreachable: the last probe or reachability call failed more recently than anything worked.
-func (v *validatorView) unreachable() bool {
-	if v.reachable != nil && !v.reachable.ok && v.now.Sub(v.reachable.at) < 15*time.Minute {
-		return true
+// lastSuccess is the latest time anything showed the validator answering: a probe of the worker,
+// a successful Test connection, or a successful reachability call.
+func (v *validatorView) lastSuccess() *time.Time {
+	var best *time.Time
+	take := func(t *time.Time) {
+		if t != nil && (best == nil || t.After(*best)) {
+			c := *t
+			best = &c
+		}
 	}
-	g := v.gate
-	if g.LastErrorAt == nil || v.now.Sub(*g.LastErrorAt) > 15*time.Minute {
+	take(v.gate.LastSuccessAt)
+	if v.gate.LastTest != nil && v.gate.LastTest.OK {
+		at := v.gate.LastTest.At
+		take(&at)
+	}
+	if v.reachable != nil && v.reachable.ok {
+		at := v.reachable.at
+		take(&at)
+	}
+	return best
+}
+
+// unreachable: a probe or reachability call failed within the last 15 minutes and nothing has
+// answered since. Any success at or after the failure (the worker's probe, a Test connection)
+// clears it at once; the 15 minutes only bound how old a failure may be and still count.
+func (v *validatorView) unreachable() bool {
+	var failedAt *time.Time
+	if v.reachable != nil && !v.reachable.ok {
+		at := v.reachable.at
+		failedAt = &at
+	}
+	if g := v.gate; g.LastErrorAt != nil && (failedAt == nil || g.LastErrorAt.After(*failedAt)) {
+		failedAt = g.LastErrorAt
+	}
+	if failedAt == nil || v.now.Sub(*failedAt) > 15*time.Minute {
 		return false
 	}
-	return g.LastSuccessAt == nil || g.LastSuccessAt.Before(*g.LastErrorAt)
+	success := v.lastSuccess()
+	return success == nil || success.Before(*failedAt)
 }
 
 // paceOf is the group's pace in force; nil settings and a group whose method is off answer 0
@@ -1052,12 +1084,17 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 		ok, at := v.reachable.ok, v.reachable.at
 		summary.Reachable, summary.CheckedAt = &ok, &at
 		if !ok {
-			summary.LastError = v.reachable.errText
+			// A failed call counts only until something answers after it.
+			if success := v.lastSuccess(); success == nil || success.Before(at) {
+				summary.LastError = v.reachable.errText
+			}
 		}
 	}
 	g := v.gate
-	if summary.LastError == "" && g.LastError != "" && g.LastErrorAt != nil && (g.LastSuccessAt == nil || g.LastSuccessAt.Before(*g.LastErrorAt)) {
-		summary.LastError = g.LastError
+	if summary.LastError == "" && g.LastError != "" && g.LastErrorAt != nil {
+		if success := v.lastSuccess(); success == nil || success.Before(*g.LastErrorAt) {
+			summary.LastError = g.LastError
+		}
 	}
 	summary.Blocked = g.BlockedReason
 	summary.LastTest = g.LastTest
