@@ -438,6 +438,7 @@ export function WebAnalyticsAIAssistant(props: {
         customDimensionLabels: context.customDimensionLabels,
         query: (query) => assistantAnalyticsClient.query(query, context.workspaceId),
         applyUiState,
+        setTimezone: context.setTimezone,
         // The `current*` fields above are a render-time snapshot; this is the
         // escape hatch for the state a sibling tool of the same round has already
         // changed but the router has not committed.

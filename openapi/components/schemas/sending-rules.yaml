@@ -178,6 +178,45 @@ SendingRules:
           type: string
           format: date-time
           description: "When the new reset takes over: the next reset of the previous one."
+    cancel_on_release:
+      $ref: '#/CancelOnReleaseRule'
+
+CancelOnReleaseRule:
+  type: object
+  description: |
+    What a release of held mail cancels first: a player who self-excluded, or whose account was disabled, after their email was queued
+    would otherwise be mailed the moment the hold comes off, because the flow's filter only ran when the email was queued. Every release —
+    a held domain released to `active`, a cap raised from 0 — cancels the queue rows these two checks block, once, before it lets anything
+    go. The checks are read case-insensitively on the contact's current custom fields; a field that is empty or unset matches no block.
+    The rule cannot be emptied out: fewer or more than two checks is refused, so a workspace that never saved its rules runs on the
+    default and a document that tried to switch the cancelling off by leaving it empty does not validate.
+  properties:
+    rules:
+      type: array
+      minItems: 2
+      maxItems: 2
+      description: |
+        Exactly two checks, in the order the release's answer names them: the first is counted under `cancelled_self_excluded`, the second
+        under `cancelled_disabled`.
+      items:
+        type: object
+        required: [field, block_if_equals]
+        properties:
+          field:
+            type: string
+            description: A custom field column of the contact model.
+            example: custom_string_3
+          block_if_equals:
+            type: array
+            items:
+              type: string
+            description: The field's current value blocks the queued email when it is one of these (case-insensitive).
+            example: ['true']
+      default:
+        - field: custom_string_3
+          block_if_equals: ['true']
+        - field: custom_string_5
+          block_if_equals: ['true']
 
 GetSendingRulesResponse:
   type: object

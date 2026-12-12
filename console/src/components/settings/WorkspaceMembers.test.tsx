@@ -27,6 +27,11 @@ const api = vi.hoisted(() => ({
 
 vi.mock('../../services/api/workspace', () => ({ workspaceService: api }))
 
+// The page reads the workspace list for its timezone; no auth flows are under test here.
+vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [] })
+}))
+
 i18n.loadAndActivate({ locale: 'en', messages: {} })
 
 beforeEach(() => {

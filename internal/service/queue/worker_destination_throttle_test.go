@@ -316,7 +316,11 @@ func TestEmailQueueWorker_DestinationThrottle(t *testing.T) {
 			}),
 		} {
 			t.Run(name, func(t *testing.T) {
-				l := newThrottleLane(t, batchOf(50), 0, mailRows("intg-1", emails...)...)
+				// One send at a time: with several in flight, two emails a few milliseconds apart can
+				// reach the provider in either order on a busy machine, which is not what is asked.
+				cfg := batchOf(50)
+				cfg.SendConcurrency = 1
+				l := newThrottleLane(t, cfg, 0, mailRows("intg-1", emails...)...)
 
 				l.round(t, workspace)
 

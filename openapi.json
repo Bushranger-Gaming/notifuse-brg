@@ -7858,7 +7858,7 @@
     "/api/senderDomains.update": {
       "post": {
         "summary": "Write the cap and the warm-up state of a sending domain",
-        "description": "Writes the fields the request names of one domain's record and answers the record now in force. Needs write access to broadcasts, as\nthe slowdown API does, so that the warm-up controller can call it with an API key that is not an owner. A daily cap and a warm-up day\nare at least 0; a cap over `warmup_target_cap` is refused while the domain is warming up. The blocklist fields and `vendor_info` are\nrefused (403) to every caller but an API key. Every write is recorded in the audit log, with the record before and after.\n",
+        "description": "Writes the fields the request names of one domain's record and answers the record now in force. Needs write access to broadcasts, as\nthe slowdown API does, so that the warm-up controller can call it with an API key that is not an owner. A daily cap and a warm-up day\nare at least 0; a cap over `warmup_target_cap` is refused while the domain is warming up. The blocklist fields and `vendor_info` are\nrefused (403) to every caller but an API key. Every write is recorded in the audit log, with the record before and after.\n\nA write that releases held mail — any `held_*` state to `active`, or a cap raised from 0 — first cancels, in the same transaction, the\nqueued emails of the contacts the workspace's `cancel_on_release` sending rule blocks (the whole queue, not only the released\ndomain's rows; `pending` and `failed` rows, never `processing`), and the answer carries the numbers under `release`. A cancelling\nthat fails fails the release: the hold stands. `preview: true` answers the same numbers and writes nothing.\n",
         "operationId": "updateSenderDomain",
         "tags": [
           "Sender domains"
@@ -15042,6 +15042,10 @@
             "type": "number",
             "minimum": 1,
             "description": "Today's exact limit, for a takeover with `warmup_day` or a correction by hand."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Ask what a release would do, not do it: the same numbers a release answers under `release` are\nreturned and nothing is written — not the record, not the cancelling, not an audit row. A request\nthat is not a release answers zeroes.\n"
           }
         }
       },
@@ -15050,6 +15054,9 @@
         "properties": {
           "sender_domain": {
             "$ref": "#/components/schemas/SenderDomain"
+          },
+          "release": {
+            "$ref": "#/components/schemas/SenderDomainReleaseCounts"
           }
         }
       },
@@ -15098,6 +15105,9 @@
                 "description": "When the new reset takes over: the next reset of the previous one."
               }
             }
+          },
+          "cancel_on_release": {
+            "$ref": "#/components/schemas/CancelOnReleaseRule"
           }
         }
       },
@@ -15345,6 +15355,87 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CancelOnReleaseRule": {
+        "type": "object",
+        "description": "What a release of held mail cancels first: a player who self-excluded, or whose account was disabled, after their email was queued\nwould otherwise be mailed the moment the hold comes off, because the flow's filter only ran when the email was queued. Every release —\na held domain released to `active`, a cap raised from 0 — cancels the queue rows these two checks block, once, before it lets anything\ngo. The checks are read case-insensitively on the contact's current custom fields; a field that is empty or unset matches no block.\nThe rule cannot be emptied out: fewer or more than two checks is refused, so a workspace that never saved its rules runs on the\ndefault and a document that tried to switch the cancelling off by leaving it empty does not validate.\n",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Exactly two checks, in the order the release's answer names them: the first is counted under `cancelled_self_excluded`, the second\nunder `cancelled_disabled`.\n",
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "block_if_equals"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "A custom field column of the contact model.",
+                  "example": "custom_string_3"
+                },
+                "block_if_equals": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The field's current value blocks the queued email when it is one of these (case-insensitive).",
+                  "example": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "default": [
+              {
+                "field": "custom_string_3",
+                "block_if_equals": [
+                  "true"
+                ]
+              },
+              {
+                "field": "custom_string_5",
+                "block_if_equals": [
+                  "true"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "SenderDomainReleaseCounts": {
+        "type": "object",
+        "description": "What a release of held mail did before any of it went: the cancelling a release runs first, inside\nits own transaction, over the queued emails of the contacts the workspace's `cancel_on_release`\nsending rule blocks. Numbers only, never an address — in the answer, the audit row and the logs\nalike. All are zero for a write that is not a release.\n",
+        "properties": {
+          "released_waiting": {
+            "type": "integer",
+            "description": "How many of the domain's queued emails may now go — its waiting rows (pending or failed) the rule does not block.",
+            "example": 7
+          },
+          "cancelled": {
+            "type": "integer",
+            "description": "How many queued emails the release cancelled in all. A player who is both self-excluded and disabled counts once here and once in each of the two numbers below, so don't add those up.",
+            "example": 4
+          },
+          "cancelled_self_excluded": {
+            "type": "integer",
+            "description": "How many queued emails the release cancelled on the rule's first check — the self-exclusion flag by default — across the whole queue, not only the domain's rows.",
+            "example": 3
+          },
+          "cancelled_disabled": {
+            "type": "integer",
+            "description": "How many the rule's second check cancelled — the disabled-account flag by default. A row both checks block is counted here and above.",
+            "example": 2
+          },
+          "already_going_out": {
+            "type": "integer",
+            "description": "How many of the blocked contacts' queued emails were mid-send when the release came — processing rows are never touched.",
+            "example": 1
           }
         }
       }

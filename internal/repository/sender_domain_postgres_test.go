@@ -155,9 +155,9 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 			WillReturnRows(held(1300))
 		mock.ExpectCommit()
 
-		before, after, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		before, after, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "Mail.Example.com", DailyCap: intPtr(1300),
-		}, now, "user-1")
+		}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		require.NoError(t, err)
 		require.NotNil(t, before)
@@ -184,14 +184,15 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 			WillReturnRows(held(976))
 		mock.ExpectCommit()
 
-		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		_, _, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "mail.example.com",
 			DailyCap: intPtr(976), WarmupDay: intPtr(5), WarmupStatus: strPtr("held"),
 			WarmupGatesEnabled: boolPtr(false), WarmupHold: boolPtr(true), WarmupStartDate: &earlier,
 			LastReason: strPtr("  bounce rate 3% "), BlocklistStatus: strPtr("listed"),
 			BlocklistSince: &earlier, BlocklistCheckedAt: &now, VendorInfo: json.RawMessage(`{"a":1}`),
 			State: strPtr("held_manual"), StateReason: strPtr(" Bird refusing logins "),
-		}, now, "key-1")
+		}, domain.DefaultCancelOnReleaseRule(),
+			now, "key-1")
 
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -205,7 +206,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 			WithArgs("mail.example.com", now, "user-1").WillReturnRows(held(1200))
 		mock.ExpectCommit()
 
-		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "mail.example.com"}, now, "user-1")
+		_, _, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "mail.example.com"}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -221,9 +222,9 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 			WithArgs("mail.example.com", true, now, "user-1").WillReturnRows(held(480))
 		mock.ExpectCommit()
 
-		before, after, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		before, after, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "mail.example.com", WarmupHold: boolPtr(true),
-		}, now, "user-1")
+		}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		require.NoError(t, err)
 		assert.Nil(t, before, "there was no record before: the audit says so")
@@ -240,9 +241,9 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 		mock.ExpectQuery(`UPDATE sender_domains SET daily_cap = \$2`).WillReturnRows(held(1300))
 		mock.ExpectCommit()
 
-		before, after, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		before, after, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(1300),
-		}, now, "user-1")
+		}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		require.NoError(t, err)
 		require.NotNil(t, before, "the record the other writer committed")
@@ -258,10 +259,10 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 		mock.ExpectExec(`INSERT INTO sender_domains`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectRollback()
 
-		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		_, _, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "mail.example.com",
 			DailyCap: intPtr(9096), WarmupStatus: strPtr("warming"), WarmupTargetCap: intPtr(9095),
-		}, now, "user-1")
+		}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		var validation domain.ValidationError
 		require.ErrorAs(t, err, &validation, "the caller's error, not a failure of the write")
@@ -275,9 +276,9 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 		mock.ExpectQuery(lockRead).WillReturnRows(held(1200)) // already warming
 		mock.ExpectRollback()
 
-		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		_, _, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(9096), WarmupTargetCap: intPtr(9095),
-		}, now, "user-1")
+		}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		assert.ErrorContains(t, err, "warm-up target 9095")
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -290,9 +291,9 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 		mock.ExpectQuery(`UPDATE sender_domains`).WillReturnError(errors.New("boom"))
 		mock.ExpectRollback()
 
-		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		_, _, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(1300),
-		}, now, "user-1")
+		}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		assert.ErrorContains(t, err, "failed to update the sender domain")
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -304,7 +305,7 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 		mock.ExpectQuery(lockRead).WillReturnError(errors.New("boom"))
 		mock.ExpectRollback()
 
-		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "mail.example.com"}, now, "user-1")
+		_, _, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{WorkspaceID: "ws-1", Domain: "mail.example.com"}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		assert.ErrorContains(t, err, "failed to read the sender domain for update")
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -317,9 +318,9 @@ func TestSenderDomainRepository_Patch(t *testing.T) {
 		mock.ExpectQuery(`UPDATE sender_domains`).WillReturnRows(held(1300))
 		mock.ExpectCommit().WillReturnError(errors.New("boom"))
 
-		_, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
+		_, _, _, err := repo.Patch(ctx, "ws-1", &domain.UpdateSenderDomainRequest{
 			WorkspaceID: "ws-1", Domain: "mail.example.com", DailyCap: intPtr(1300),
-		}, now, "user-1")
+		}, domain.DefaultCancelOnReleaseRule(), now, "user-1")
 
 		assert.ErrorContains(t, err, "failed to commit the sender domain update")
 	})

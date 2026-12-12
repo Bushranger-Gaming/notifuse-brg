@@ -137,7 +137,7 @@ func (r *warmupRig) setUp(name string, mutate func(*domain.UpdateSenderDomainReq
 		mutate(&req)
 	}
 	req.ByAPIKey = true
-	_, _, err := r.domains.Patch(context.Background(), senderDomainPGWorkspace, &req, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "setup")
+	_, _, _, err := r.domains.Patch(context.Background(), senderDomainPGWorkspace, &req, domain.DefaultCancelOnReleaseRule(), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "setup")
 	require.NoError(r.t, err)
 }
 

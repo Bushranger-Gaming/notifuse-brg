@@ -358,32 +358,45 @@ func viewOf(views []domain.SenderDomainView, domainName string) *domain.SenderDo
 }
 
 // Update writes the fields the request names of one domain's record and answers the record
-// now in force. An absent field is kept; a domain with no record starts from the seed cap,
-// so the first edit of a domain never changes its pace by accident. The blocklist fields
-// and vendor_info are refused to every caller but an API key.
-func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, error) {
+// now in force, and what a release of held mail did before it let anything go. An absent
+// field is kept; a domain with no record starts from the seed cap, so the first edit of a
+// domain never changes its pace by accident. The blocklist fields and vendor_info are
+// refused to every caller but an API key. A write that releases held mail cancels, inside
+// the same transaction, the queued emails the workspace's cancel_on_release rule blocks and
+// answers the numbers under release; a preview request (req.Preview) answers the same
+// numbers and writes nothing — not even an audit row.
+func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSenderDomainRequest) (*domain.SenderDomain, domain.SenderDomainReleaseCounts, error) {
 	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, req.WorkspaceID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+		return nil, domain.SenderDomainReleaseCounts{}, fmt.Errorf("failed to authenticate user: %w", err)
 	}
 	if !userWorkspace.HasPermission(senderDomainResource, senderDomainPermission) {
-		return nil, domain.NewPermissionError(
+		return nil, domain.SenderDomainReleaseCounts{}, domain.NewPermissionError(
 			senderDomainResource,
 			senderDomainPermission,
 			"Insufficient permissions: write access to broadcasts required",
 		)
 	}
 	if err := req.Validate(); err != nil {
-		return nil, domain.NewValidationError(err.Error())
+		return nil, domain.SenderDomainReleaseCounts{}, domain.NewValidationError(err.Error())
 	}
 	byAPIKey := ctx.Value(domain.UserTypeKey) == string(domain.UserTypeAPIKey)
 	if req.WritableOnlyByAPIKey() && !byAPIKey {
-		return nil, domain.NewPermissionError(
+		return nil, domain.SenderDomainReleaseCounts{}, domain.NewPermissionError(
 			senderDomainResource,
 			senderDomainPermission,
 			"The blocklist verdicts and vendor info of a sender domain are written by the domain check and the sync, not from the console, and the gate and blocklist hold states are written by the controllers",
 		)
 	}
+
+	// The rule a release cancels under is the workspace's own, and the defaults' where its
+	// owners never saved one: read before the write, because the cancelling itself runs
+	// inside the write's transaction, under the domain's lock.
+	workspace, err := s.workspaceRepo.GetByID(ctx, req.WorkspaceID)
+	if err != nil {
+		return nil, domain.SenderDomainReleaseCounts{}, err
+	}
+	rules := workspace.Settings.EffectiveSendingRules().CancelOnRelease
 
 	// The write itself is one transaction under the row's lock (Patch): the fields the request
 	// names are written on top of whatever is committed at that moment, so that a writer of
@@ -393,7 +406,7 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 	// Whether the caller is a controller's API key is the service's word, never the body's: the
 	// repository judges who may write the state on the record it holds under the lock.
 	req.ByAPIKey = byAPIKey
-	before, after, err := s.repo.Patch(ctx, req.WorkspaceID, &req, s.now(), user.ID)
+	before, after, release, err := s.repo.Patch(ctx, req.WorkspaceID, &req, rules, s.now(), user.ID)
 	if err != nil {
 		// A refusal the caller can read (a validation, a permission) is not a fault of the server.
 		var validation domain.ValidationError
@@ -402,18 +415,39 @@ func (s *SenderDomainService) Update(ctx context.Context, req domain.UpdateSende
 			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("domain", req.Domain).
 				WithField("error", err.Error()).Error("Failed to write the sender domain")
 		}
-		return nil, err
+		return nil, domain.SenderDomainReleaseCounts{}, err
 	}
 
-	s.audit(ctx, before, after, req.State, req.StateReason)
-	return after, nil
+	if req.Preview {
+		// A preview changes nothing, and an audit row is a change the log keeps: there is
+		// nothing to record but the asking.
+		return after, release, nil
+	}
+	var releaseMeta *domain.SenderDomainReleaseCounts
+	if domain.ReleasesHeldMail(before, after) {
+		releaseMeta = &release
+		// What the release did, in numbers only — never an address — in the log as in the
+		// answer and the audit row.
+		s.logger.WithFields(map[string]interface{}{
+			"workspace_id":            req.WorkspaceID,
+			"domain":                  req.Domain,
+			"released_waiting":        release.ReleasedWaiting,
+			"cancelled":               release.Cancelled,
+			"cancelled_self_excluded": release.CancelledSelfExcluded,
+			"cancelled_disabled":      release.CancelledDisabled,
+			"already_going_out":       release.AlreadyGoingOut,
+		}).Info("Released a held sender domain: cancelled the queued emails of blocked contacts first")
+	}
+	s.audit(ctx, before, after, req.State, req.StateReason, releaseMeta)
+	return after, release, nil
 }
 
 // audit names what the request changed: the domain, and the record before and after. A hold or
 // a release carries the reason its writer gave as the row's metadata too: the record keeps a
 // hold's reason while the hold stands, and drops it with the release, so the release's own
-// reason is only in the audit row.
-func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain, state, reason *string) {
+// reason is only in the audit row. A release also carries the numbers of the cancelling it
+// did first, so the log answers what a release let go and what it stopped.
+func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.SenderDomain, state, reason *string, release *domain.SenderDomainReleaseCounts) {
 	record := domain.AuditFromContext(ctx)
 	if record == nil {
 		return
@@ -422,6 +456,9 @@ func (s *SenderDomainService) audit(ctx context.Context, before, after *domain.S
 	record.SetChanges(domain.AuditDiff(senderDomainAuditMap(before), senderDomainAuditMap(after)))
 	if state != nil && reason != nil && strings.TrimSpace(*reason) != "" {
 		record.AddMetadata("state_change_reason", strings.TrimSpace(*reason))
+	}
+	if release != nil {
+		record.AddMetadata("release", release)
 	}
 }
 

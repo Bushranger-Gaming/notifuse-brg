@@ -310,7 +310,7 @@ func TestWarmResumeOfAListedDomainLandsInTheBlocklistHold(t *testing.T) {
 	// The listing lands while the stop is on (the gate's hold stands: a listing never lifts another holder's).
 	listed := domain.SenderDomainBlocklistListed
 	req := domain.UpdateSenderDomainRequest{WorkspaceID: senderDomainPGWorkspace, Domain: name, BlocklistStatus: &listed, ByAPIKey: true}
-	_, _, err := rig.domains.Patch(context.Background(), senderDomainPGWorkspace, &req, time.Now(), "check")
+	_, _, _, err := rig.domains.Patch(context.Background(), senderDomainPGWorkspace, &req, domain.DefaultCancelOnReleaseRule(), time.Now(), "check")
 	require.NoError(t, err)
 
 	rig.run(utc(2026, 12, 13, 0, 5))

@@ -362,9 +362,46 @@ UpdateSenderDomainRequest:
       type: number
       minimum: 1
       maximum: 50
+    preview:
+      type: boolean
+      description: |
+        Ask what a release would do, not do it: the same numbers a release answers under `release` are
+        returned and nothing is written — not the record, not the cancelling, not an audit row. A request
+        that is not a release answers zeroes.
 
 UpdateSenderDomainResponse:
   type: object
   properties:
     sender_domain:
       $ref: '#/SenderDomain'
+    release:
+      $ref: '#/SenderDomainReleaseCounts'
+
+SenderDomainReleaseCounts:
+  type: object
+  description: |
+    What a release of held mail did before any of it went: the cancelling a release runs first, inside
+    its own transaction, over the queued emails of the contacts the workspace's `cancel_on_release`
+    sending rule blocks. Numbers only, never an address — in the answer, the audit row and the logs
+    alike. All are zero for a write that is not a release.
+  properties:
+    released_waiting:
+      type: integer
+      description: How many of the domain's queued emails may now go — its waiting rows (pending or failed) the rule does not block.
+      example: 7
+    cancelled:
+      type: integer
+      description: How many queued emails the release cancelled in all. A player who is both self-excluded and disabled counts once here and once in each of the two numbers below, so don't add those up.
+      example: 4
+    cancelled_self_excluded:
+      type: integer
+      description: How many queued emails the release cancelled on the rule's first check — the self-exclusion flag by default — across the whole queue, not only the domain's rows.
+      example: 3
+    cancelled_disabled:
+      type: integer
+      description: How many the rule's second check cancelled — the disabled-account flag by default. A row both checks block is counted here and above.
+      example: 2
+    already_going_out:
+      type: integer
+      description: How many of the blocked contacts' queued emails were mid-send when the release came — processing rows are never touched.
+      example: 1

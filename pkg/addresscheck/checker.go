@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Notifuse/notifuse/pkg/disposable_emails"
+	emailverifier "github.com/AfterShip/email-verifier"
 )
 
 const (
@@ -28,6 +28,22 @@ type Checker struct {
 	cache    *mxCache
 	timeout  time.Duration
 	parallel int
+	// verifier is AfterShip's email-verifier, used for its parser, its disposable list, its role
+	// list and its free-provider list only. Typos stay with typo.go: AfterShip knows no Australian
+	// provider, answers gmail.com.au with kmail.com.au, and lists gmial.com and its like as
+	// disposable, which loses the correction. Its SMTP check is off and its
+	// list auto-update is off: it never opens a connection of its own, and the DNS rules below
+	// (implicit MX, null MX, the cache) stay this package's.
+	verifier *emailverifier.Verifier
+}
+
+// Options switch rules of the check off for a caller whose workspace chose so. The zero value
+// runs every rule.
+type Options struct {
+	// SkipDisposable leaves the disposable-domain rule out.
+	SkipDisposable bool
+	// SkipTypo leaves the domain typo rule out (no suggestion, no typo rejection).
+	SkipTypo bool
 }
 
 // New returns a Checker over the given resolver, or the system resolver when nil.
@@ -52,6 +68,7 @@ func newChecker(resolver Resolver, now func() time.Time) *Checker {
 		cache:    newMXCache(now),
 		timeout:  lookupTimeout,
 		parallel: maxParallelLookups,
+		verifier: emailverifier.NewVerifier().DisableSMTPCheck().DisableCatchAllCheck().DisableAutoUpdateDisposable(),
 	}
 }
 
@@ -60,20 +77,27 @@ func (c *Checker) Check(ctx context.Context, email string, known Known) Result {
 	return c.CheckBatch(ctx, []string{email}, known)[0]
 }
 
-// CheckBatch checks addresses, returning one Result per input, in order. Each distinct domain
+// CheckBatch checks addresses with every rule on. See CheckBatchWith.
+func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) []Result {
+	return c.CheckBatchWith(ctx, emails, known, Options{})
+}
+
+// CheckBatchWith checks addresses, returning one Result per input, in order. Each distinct domain
 // is looked up at most once for the whole batch, at most maxParallelLookups at a time, and only
 // for the addresses that reach the DNS rule: an address already decided by an earlier rule
 // costs no lookup.
-func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) []Result {
+func (c *Checker) CheckBatchWith(ctx context.Context, emails []string, known Known, opts Options) []Result {
 	results := make([]Result, len(emails))
 	// Addresses that passed every rule before the DNS one, by index, and their domain.
 	type pending struct {
 		index  int
 		local  string
 		domain string
-		// fuzzy is the popular domain a distance-1 match found (never a reviewed misspelling,
-		// which is decided before DNS): it is a typo only when DNS says the domain cannot receive mail.
-		fuzzy string
+		// suggested is the popular domain one edit away (suggestDomain). That match is
+		// fuzzy (a real company's domain can sit one edit from a popular one), so it is a typo
+		// only when DNS says the domain cannot receive mail; with a mail server the address is
+		// risky and the suggestion is carried for the report.
+		suggested string
 	}
 	var queue []pending
 	domains := make(map[string]struct{})
@@ -82,12 +106,13 @@ func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) 
 		email := strings.ToLower(strings.TrimSpace(raw))
 		results[i] = Result{Email: email, Source: SourceImportRules}
 
-		local, domain, ok := splitAddress(email)
+		local, domain, ok := c.splitAddress(email)
 		if !ok {
 			results[i].decide(StatusInvalid, ReasonSyntax,
 				"The email address is not valid: it needs one @, a name before it and a real domain after it", "")
 			continue
 		}
+		results[i].Free = c.verifier.IsFreeDomain(domain)
 		if cause, suppressed := known.Suppressed[email]; suppressed {
 			if cause == CauseComplained {
 				results[i].decide(StatusInvalid, ReasonSuppressedComplaint,
@@ -104,47 +129,75 @@ func (c *Checker) CheckBatch(ctx context.Context, emails []string, known Known) 
 			results[i].Source = SourceDeliveryHistory
 			continue
 		}
-		fixed, reviewed := suggestDomain(domain)
-		if fixed != "" && reviewed {
-			results[i].decide(StatusInvalid, ReasonTypoDomain,
-				fmt.Sprintf("The domain %s looks like a typo of %s", domain, fixed), local+"@"+fixed)
-			continue
+		suggested := ""
+		if !opts.SkipTypo {
+			var reviewed bool
+			suggested, reviewed = suggestDomain(domain)
+			if reviewed {
+				// A misspelling a person reviewed is a typo whatever DNS or the disposable list say:
+				// the address carries its correction instead of being called disposable.
+				results[i].decide(StatusInvalid, ReasonTypoDomain,
+					fmt.Sprintf("The domain %s looks like a typo of %s", domain, suggested), local+"@"+suggested)
+				continue
+			}
 		}
-		if disposable_emails.IsDisposableEmail(domain) {
+		if !opts.SkipDisposable && c.verifier.IsDisposable(domain) {
+			suggestion := ""
+			if suggested != "" {
+				suggestion = local + "@" + suggested
+			}
 			results[i].decide(StatusInvalid, ReasonDisposable,
-				fmt.Sprintf("The domain %s is a disposable email service", domain), "")
+				fmt.Sprintf("The domain %s is a disposable email service", domain), suggestion)
 			continue
 		}
-		queue = append(queue, pending{index: i, local: local, domain: domain, fuzzy: fixed})
+		queue = append(queue, pending{index: i, local: local, domain: domain, suggested: suggested})
 		domains[domain] = struct{}{}
 	}
 
 	states := c.lookupDomains(ctx, domains)
 	for _, p := range queue {
+		suggestion := ""
+		if p.suggested != "" {
+			suggestion = p.local + "@" + p.suggested
+		}
 		switch states[p.domain] {
 		case domainNoMail:
-			if p.fuzzy != "" {
+			if p.suggested != "" {
 				// One edit from a popular domain, and no mail server: a slip of the finger.
 				results[p.index].decide(StatusInvalid, ReasonTypoDomain,
-					fmt.Sprintf("The domain %s looks like a typo of %s", p.domain, p.fuzzy), p.local+"@"+p.fuzzy)
+					fmt.Sprintf("The domain %s looks like a typo of %s", p.domain, p.suggested), suggestion)
 				continue
 			}
 			results[p.index].decide(StatusInvalid, ReasonNoMailDomain,
 				fmt.Sprintf("The domain %s cannot receive email", p.domain), "")
 		case domainUnknown:
 			results[p.index].decide(StatusRisky, ReasonDNSUnavailable,
-				fmt.Sprintf("The domain %s could not be checked right now (DNS did not answer)", p.domain), "")
+				fmt.Sprintf("The domain %s could not be checked right now (DNS did not answer)", p.domain), suggestion)
 		default:
-			if isRoleLocal(p.local) {
+			switch {
+			case c.isRole(p.local):
 				results[p.index].decide(StatusRisky, ReasonRole,
-					fmt.Sprintf("%s@ is a shared role address, not a person", p.local), "")
-			} else {
+					fmt.Sprintf("%s@ is a shared role address, not a person", p.local), suggestion)
+			case p.suggested != "":
+				results[p.index].decide(StatusRisky, ReasonMailboxUnknown,
+					fmt.Sprintf("The domain %s looks like a typo of %s but accepts email, and nobody has confirmed that this mailbox exists", p.domain, p.suggested), suggestion)
+			default:
 				results[p.index].decide(StatusRisky, ReasonMailboxUnknown,
 					"The domain accepts email but nobody has confirmed that this mailbox exists", "")
 			}
 		}
 	}
 	return results
+}
+
+// isRole reports whether the local part is a role name. A '+tag' suffix does not hide it:
+// info+promo@ is still info@.
+func (c *Checker) isRole(local string) bool {
+	local = strings.ToLower(local)
+	if plus := strings.IndexByte(local, '+'); plus > 0 {
+		local = local[:plus]
+	}
+	return c.verifier.IsRoleAccount(local)
 }
 
 // lookupDomains resolves every domain once: from the cache when it holds a definite answer,

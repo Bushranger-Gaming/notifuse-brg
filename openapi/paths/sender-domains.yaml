@@ -51,6 +51,11 @@
       the slowdown API does, so that the warm-up controller can call it with an API key that is not an owner. A daily cap and a warm-up day
       are at least 0; a cap over `warmup_target_cap` is refused while the domain is warming up. The blocklist fields and `vendor_info` are
       refused (403) to every caller but an API key. Every write is recorded in the audit log, with the record before and after.
+
+      A write that releases held mail — any `held_*` state to `active`, or a cap raised from 0 — first cancels, in the same transaction, the
+      queued emails of the contacts the workspace's `cancel_on_release` sending rule blocks (the whole queue, not only the released
+      domain's rows; `pending` and `failed` rows, never `processing`), and the answer carries the numbers under `release`. A cancelling
+      that fails fails the release: the hold stands. `preview: true` answers the same numbers and writes nothing.
     operationId: updateSenderDomain
     tags: [Sender domains]
     security:

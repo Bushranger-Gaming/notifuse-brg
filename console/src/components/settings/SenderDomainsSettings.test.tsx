@@ -8,6 +8,7 @@ import { I18nProvider } from '@lingui/react'
 import { SenderDomainsSettings } from './SenderDomainsSettings'
 import { senderDomainService } from '../../services/api/senderDomains'
 import type { SenderDomainView } from '../../services/api/senderDomains'
+import type { WorkspaceMember } from '../../services/api/workspace'
 
 i18n.loadAndActivate({ locale: 'en', messages: {} })
 
@@ -17,6 +18,31 @@ vi.mock('../../services/api/senderDomains', () => ({
     update: vi.fn()
   }
 }))
+
+// The workspace's clock, ahead of the test runner's UTC, so a date read on the wrong one shows.
+vi.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ workspaces: [{ id: 'ws1', settings: { timezone: 'Australia/Brisbane' } }] })
+}))
+
+const members = [
+  { user_id: 'u-adrian', email: 'adrian@example.com', type: 'user' }
+] as WorkspaceMember[]
+
+const setViewportNarrow = (narrow: boolean) => {
+  vi.mocked(window.matchMedia).mockImplementation(
+    (query: string) =>
+      ({
+        matches: narrow && query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }) as unknown as MediaQueryList
+  )
+}
 
 const makeView = (overrides: Partial<SenderDomainView> = {}): SenderDomainView => ({
   domain: 'mail.example.com',
@@ -41,7 +67,7 @@ const renderPage = ({ canManage = true }: { canManage?: boolean } = {}) => {
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <App>
-          <SenderDomainsSettings workspaceId="ws1" canManage={canManage} />
+          <SenderDomainsSettings workspaceId="ws1" members={members} canManage={canManage} />
         </App>
       </I18nProvider>
     </QueryClientProvider>
@@ -50,6 +76,7 @@ const renderPage = ({ canManage = true }: { canManage?: boolean } = {}) => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setViewportNarrow(false)
 })
 
 describe('SenderDomainsSettings — the page', () => {
@@ -88,15 +115,21 @@ describe('SenderDomainsSettings — the page', () => {
 
     // The cap of a stored record; the tag of a domain no record holds.
     expect(screen.getByText('480')).toBeInTheDocument()
-    expect(screen.getByText('Not held')).toBeInTheDocument()
+    expect(screen.getByText('No cap set')).toBeInTheDocument()
     // Warm-up day and status.
     expect(screen.getByText('Day 4')).toBeInTheDocument()
-    expect(screen.getByText('Warming')).toBeInTheDocument()
+    expect(screen.getByText('warming')).toBeInTheDocument()
     // Blocklist verdicts.
     expect(screen.getByText('Listed')).toBeInTheDocument()
-    expect(screen.getByText('Clear')).toBeInTheDocument()
+    expect(screen.getByText('Clean')).toBeInTheDocument()
+    expect(screen.getByText('checked 11 Dec')).toBeInTheDocument()
+    expect(screen.getByText('Not checked')).toBeInTheDocument()
     // Last 24 hours.
-    expect(screen.getByText('412 sent, 410 delivered, 1 deferred, 1 bounced')).toBeInTheDocument()
+    const row = screen.getByText('mail.example.com').closest('tr') as HTMLElement
+    expect(within(row).getByText('412')).toBeInTheDocument()
+    expect(within(row).getByText('410')).toBeInTheDocument()
+    expect(within(row).getByText('0.2%')).toBeInTheDocument()
+    expect(screen.getByText('No sends')).toBeInTheDocument()
     // What sends from it, and what does not.
     expect(screen.getByText('Postal (1)')).toBeInTheDocument()
     expect(screen.getByText('Nothing sends from it')).toBeInTheDocument()
@@ -121,7 +154,7 @@ describe('SenderDomainsSettings — the page', () => {
 
     await user.click(screen.getByText('mail.example.com'))
     expect(
-      await screen.findByText(/Broadcast December newsletter, Automation Welcome series/)
+      await screen.findByText('Broadcast December newsletter, Automation Welcome series')
     ).toBeInTheDocument()
   })
 
@@ -161,12 +194,96 @@ describe('SenderDomainsSettings — the drawer', () => {
       expect(senderDomainService.update).toHaveBeenCalledWith({
         workspace_id: 'ws1',
         domain: 'mail.example.com',
-        daily_cap: 600,
-        warmup_day: undefined,
-        warmup_status: undefined,
-        warmup_gates_enabled: undefined,
-        warmup_hold: undefined
+        daily_cap: 600
       })
+    )
+  })
+
+  it('sends only what was changed, so the warm-up written meanwhile is not put back', async () => {
+    const warming = { warmup_day: 4, warmup_status: 'warming', warmup_gates_enabled: true }
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView(warming)] })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(warming) })
+    const user = await openDrawer()
+
+    const cap = screen.getByLabelText('Cap per day')
+    await user.clear(cap)
+    await user.type(cap, '600')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(senderDomainService.update).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(senderDomainService.update).mock.calls[0][0]).toStrictEqual({
+      workspace_id: 'ws1',
+      domain: 'mail.example.com',
+      daily_cap: 600
+    })
+  })
+
+  it('sends each warm-up field a person changes, as the server takes it', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView() })
+    const user = await openDrawer()
+    const choose = async (label: string, option: string) => {
+      fireEvent.mouseDown(screen.getByLabelText(label))
+      const options = await screen.findAllByText(option, { selector: '.ant-select-item-option-content' })
+      await user.click(options[options.length - 1])
+    }
+
+    await user.type(screen.getByLabelText('Warm-up day'), '3')
+    await choose('Warm-up status', 'Warming up')
+    await choose('Health gates', 'On')
+    await choose('Hold the cap', 'Off')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(senderDomainService.update).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(senderDomainService.update).mock.calls[0][0]).toStrictEqual({
+      workspace_id: 'ws1',
+      domain: 'mail.example.com',
+      warmup_day: 3,
+      warmup_status: 'warming',
+      warmup_gates_enabled: true,
+      warmup_hold: false
+    })
+  })
+
+  it('writes nothing when nothing was changed, and the shown cap when the domain has none yet', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView(), makeView({ domain: 'new.example.com', has_record: false })]
+    })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView() })
+    const user = await openDrawer()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Edit new.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(senderDomainService.update).toHaveBeenCalledWith({
+        workspace_id: 'ws1',
+        domain: 'new.example.com',
+        daily_cap: 480
+      })
+    )
+  })
+
+  it('says the old and the new cap before a change is saved, and nothing while it is the same', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView({ daily_cap: 1500 }), makeView({ domain: 'new.example.com', has_record: false })]
+    })
+    const user = await openDrawer()
+    expect(screen.queryByTestId('cap-change')).not.toBeInTheDocument()
+
+    const cap = screen.getByLabelText('Cap per day')
+    await user.clear(cap)
+    await user.type(cap, '15000')
+    expect(await screen.findByTestId('cap-change')).toHaveTextContent(
+      'Now 1,500 emails a day. After saving: 15,000.'
+    )
+    expect(senderDomainService.update).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Edit new.example.com' }))
+    expect(await screen.findByTestId('cap-change')).toHaveTextContent(
+      'Now no cap. After saving: 480 emails a day.'
     )
   })
 
@@ -197,9 +314,10 @@ describe('SenderDomainsSettings — the drawer', () => {
     })
     await openDrawer()
 
-    const readonly = screen.getByText(/Blocklist:/).closest('div') as HTMLElement
-    expect(within(readonly).getByText(/Listed since/)).toBeInTheDocument()
-    expect(screen.getByText(/held: 12% deferred/)).toBeInTheDocument()
+    const facts = screen.getByTestId('sender-domain-facts')
+    expect(within(facts).getByText('Listed')).toBeInTheDocument()
+    expect(within(facts).getByText('since 1 Dec')).toBeInTheDocument()
+    expect(within(facts).getByText('held: 12% deferred')).toBeInTheDocument()
     // The console cannot write the verdict: there is no field for it, and the block it is
     // shown in says it is read only.
     expect(screen.queryByLabelText('Blocklist status')).not.toBeInTheDocument()
@@ -219,7 +337,8 @@ describe('SenderDomainsSettings — the drawer', () => {
       fireEvent.mouseDown(screen.getByLabelText('Warm-up status'))
 
       for (const label of labels) {
-        expect(await screen.findByText(`xx ${label}`)).toBeInTheDocument()
+        // "Off" is in the row behind the drawer too.
+        expect((await screen.findAllByText(`xx ${label}`)).length).toBeGreaterThan(0)
       }
       expect(screen.queryByText('Warming up')).not.toBeInTheDocument()
     } finally {
@@ -256,18 +375,18 @@ describe('SenderDomainsSettings — the sender state', () => {
 
     const tags = await screen.findAllByTestId('sender-domain-state')
     expect(tags).toHaveLength(3)
-    expect(tags[0]).toHaveTextContent('Held')
-    expect(tags[1]).toHaveTextContent('Held')
-    expect(tags[2]).toHaveTextContent('Active')
+    expect(tags[0]).toHaveTextContent('held: manual')
+    expect(tags[1]).toHaveTextContent('held: blocklist')
+    expect(tags[2]).toHaveTextContent('active')
   })
 
   it('says the binding rule in plain words, and that transactional mail is not held', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
     renderPage()
 
-    expect(await screen.findByText(/A held domain's senders send nothing/)).toBeInTheDocument()
-    expect(screen.getByText(/waits until one is released/)).toBeInTheDocument()
-    expect(screen.getByText(/Transactional mail is not held/)).toBeInTheDocument()
+    expect(await screen.findByText(/A held domain sends no broadcasts or automations/)).toBeInTheDocument()
+    expect(screen.getByText(/wait until one is released/)).toBeInTheDocument()
+    expect(screen.getByText(/Transactional emails are not held/)).toBeInTheDocument()
   })
 
   it('names the order things are judged in, in a help line', async () => {
@@ -285,10 +404,12 @@ describe('SenderDomainsSettings — the sender state', () => {
     const user = userEvent.setup()
     renderPage()
 
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
     await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
-    const modal = await screen.findByRole('dialog')
+    const modal = (await screen.findByTestId('hold-reason')).closest('.ant-modal') as HTMLElement
+    expect(within(modal).getByText('Hold this domain?')).toBeInTheDocument()
     await user.type(within(modal).getByTestId('hold-reason'), 'Bird refusing logins, 11 Dec')
-    await user.click(within(modal).getByRole('button', { name: 'Hold' }))
+    await user.click(within(modal).getByRole('button', { name: 'Hold domain' }))
 
     await waitFor(() =>
       expect(senderDomainService.update).toHaveBeenCalledWith({
@@ -305,10 +426,12 @@ describe('SenderDomainsSettings — the sender state', () => {
     const user = userEvent.setup()
     renderPage()
 
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
     await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
-    const modal = await screen.findByRole('dialog')
+    const modal = (await screen.findByTestId('hold-reason')).closest('.ant-modal') as HTMLElement
+    expect(within(modal).getByText('Hold this domain?')).toBeInTheDocument()
 
-    expect(within(modal).getByRole('button', { name: 'Hold' })).toBeDisabled()
+    expect(within(modal).getByRole('button', { name: 'Hold domain' })).toBeDisabled()
     expect(senderDomainService.update).not.toHaveBeenCalled()
   })
 
@@ -320,8 +443,11 @@ describe('SenderDomainsSettings — the sender state', () => {
     const user = userEvent.setup()
     renderPage()
 
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
     await user.click(await screen.findByRole('button', { name: 'Release' }))
-    const modal = await screen.findByRole('dialog')
+    const modal = (await screen.findByTestId('hold-reason')).closest('.ant-modal') as HTMLElement
+    expect(within(modal).getByText('Release this domain?')).toBeInTheDocument()
+    expect(within(modal).getByRole('button', { name: 'Release' })).toBeDisabled()
     await user.type(within(modal).getByTestId('hold-reason'), 'Bird accepted the logins again')
     await user.click(within(modal).getByRole('button', { name: 'Release' }))
 
@@ -338,22 +464,161 @@ describe('SenderDomainsSettings — the sender state', () => {
   it('shows no Release for the gate\'s or a listing\'s hold, and says who releases it', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({
       sender_domains: [
-        makeView({ state: 'held_gate', state_reason: 'the gate\'s own words' }),
+        makeView({
+          state: 'held_gate',
+          state_reason: 'the gate\'s own words',
+          state_resumes_at: '2026-12-13T00:00:00Z'
+        }),
         makeView({ domain: 'shop.example.org', state: 'held_blocklist', state_reason: 'listed' })
       ]
     })
+    const user = userEvent.setup()
     renderPage()
 
-    expect(await screen.findByText('Released by the warm-up gate')).toBeInTheDocument()
-    expect(screen.getByText('Released when the domain is delisted')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    const block = await screen.findByTestId('sender-domain-hold-block')
+    expect(within(block).getByText('Starts again by itself at 10:00 (00:00 UTC)')).toBeInTheDocument()
+    expect(within(block).getByText(/the gate's own words/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Edit shop.example.org' }))
+    expect(await screen.findByText(/off the blocklist/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument()
   })
 
   it('a member who cannot manage sees the state but no button', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    const user = userEvent.setup()
     renderPage({ canManage: false })
 
-    expect(await screen.findByTestId('sender-domain-state')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Details of mail.example.com' }))
+    expect(await screen.findByTestId('sender-domain-hold-block')).toHaveTextContent('active')
     expect(screen.queryByRole('button', { name: 'Hold this domain' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SenderDomainsSettings: what the rows add up to', () => {
+  const sends = (sent: number, bounced: number) => ({
+    last_24h: { sent, delivered: sent - bounced, deferred: 0, bounced }
+  })
+
+  it('counts the held domains and the ones above the bounce gate, 5% itself and a handful of sends not being above', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [
+        makeView({ domain: 'a.example.com', state: 'held_gate', ...sends(764, 47) }),
+        makeView({ domain: 'b.example.com', ...sends(100, 5) }),
+        makeView({ domain: 'c.example.com', ...sends(0, 0) }),
+        // Too few sends for the gate to judge.
+        makeView({ domain: 'd.example.com', ...sends(99, 33) })
+      ]
+    })
+    renderPage()
+
+    const summary = await screen.findByTestId('sender-domains-summary')
+    expect(summary).toHaveTextContent('4 domains·1 held·1 above the 5% bounce gate')
+    expect(screen.getByText('6.2%').closest('.ant-tag')).not.toBeNull()
+    expect(screen.getByText('5.0%').closest('.ant-tag')).toBeNull()
+    expect(screen.getByText('33.3%').closest('.ant-tag')).toBeNull()
+  })
+
+  it("says who holds a domain by name and since when on the workspace's clock", async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [
+        // 20:00 UTC on the 1st is the 2nd in Brisbane.
+        makeView({ state: 'held_manual', state_by: 'u-adrian', state_since: '2026-12-01T20:00:00Z' }),
+        makeView({
+          domain: 'left.example.com',
+          state: 'held_manual',
+          state_by: 'u-gone',
+          state_since: '2026-12-01T20:00:00Z'
+        })
+      ]
+    })
+    renderPage()
+
+    expect(await screen.findByText('by adrian · 2 Dec')).toBeInTheDocument()
+    expect(screen.getByText('since 2 Dec')).toBeInTheDocument()
+    expect(screen.queryByText(/u-gone/)).not.toBeInTheDocument()
+  })
+
+  it('never shows a bare dash for a domain nothing has been written about', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView({ has_record: false, integrations: [], ...sends(0, 0) })]
+    })
+    const user = userEvent.setup()
+    const { baseElement } = renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await screen.findByTestId('sender-domain-facts')
+    expect(baseElement.textContent).not.toContain('\u2014')
+  })
+
+  it('says there is no domain yet instead of showing an empty table', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [] })
+    renderPage()
+    expect(await screen.findByText(/No sending domain yet/)).toBeInTheDocument()
+  })
+
+  it('is cards on a phone, the held domains first', async () => {
+    setViewportNarrow(true)
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [
+        makeView({ domain: 'free.example.com' }),
+        makeView({ domain: 'held.example.com', state: 'held_manual', state_reason: 'x' })
+      ]
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    const cards = await screen.findAllByTestId('sender-domain-card')
+    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
+      'held.example.com',
+      'free.example.com'
+    ])
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    await user.click(within(cards[0]).getByRole('button', { name: 'Edit' }))
+    expect(await screen.findByTestId('sender-domain-hold-block')).toBeInTheDocument()
+  })
+
+  it('warns that releasing a listed domain does not make it send', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [
+        makeView({ state: 'held_manual', state_reason: 'x', blocklist_status: 'listed' })
+      ]
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Release' }))
+    expect(await screen.findByText(/stays held until it is off the list/)).toBeInTheDocument()
+  })
+
+  it('shows why a hold was refused, and keeps the reason typed', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    vi.mocked(senderDomainService.update).mockRejectedValue(new Error('This domain is held by the gate'))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    await user.type(await screen.findByTestId('hold-reason'), 'logins refused')
+    await user.click(screen.getByRole('button', { name: 'Hold domain' }))
+
+    expect(await screen.findByText('This domain is held by the gate')).toBeInTheDocument()
+    expect(screen.getByTestId('hold-reason')).toHaveValue('logins refused')
+  })
+
+  it('says that holding a domain without a cap gives it one, and only then', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView({ domain: 'new.example.com', has_record: false }), makeView()]
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit new.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    expect(await screen.findByText(/gives it one: 480 emails a day/)).toBeInTheDocument()
   })
 })

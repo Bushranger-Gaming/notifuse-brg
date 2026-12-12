@@ -47,6 +47,7 @@ func TestSenderDomainServiceListDescribesTheDomain(t *testing.T) {
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 		f.holdWorkspace()
 		f.holdRecords()
+	f.holdWorkspace()
 		views, err := f.service.List(context.Background(), senderDomainWorkspaceID)
 		require.NoError(t, err)
 		return views
@@ -241,7 +242,7 @@ func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
 	until := 8
 	steps := []domain.WarmupStep{{UntilDay: &until, GrowthPct: 20}, {UntilDay: nil, GrowthPct: 3}}
 	source := domain.SenderFeedbackUnioneEvents
-	record, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
+	record, _, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
 		WorkspaceID: senderDomainWorkspaceID, Domain: "mail.example.com",
 		WarmupEnabled: &enabled, WarmupStartCap: &start, WarmupSteps: steps,
 		WarmupBadDayCutPct: &cut, WarmupMinUsePct: &minUse,
@@ -261,7 +262,7 @@ func TestSenderDomainServiceUpdateWritesTheWarmupSettings(t *testing.T) {
 	t.Run("a value out of range is refused as a validation error", func(t *testing.T) {
 		f.authenticate(context.Background(), member("owner"), domain.UserTypeUser)
 		zero := 0
-		_, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
+		_, _, err := f.service.Update(context.Background(), domain.UpdateSenderDomainRequest{
 			WorkspaceID: senderDomainWorkspaceID, Domain: "mail.example.com", WarmupStartCap: &zero,
 		})
 		require.Error(t, err)

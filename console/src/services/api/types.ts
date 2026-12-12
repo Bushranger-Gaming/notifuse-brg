@@ -34,8 +34,6 @@ export type {
   AutoSlowdownRule,
   DefaultIntegrationThrottle,
   SendingRules,
-  SendTimeEligibilityRule,
-  SendTimeEligibilityCheck,
   GetSendingRulesResponse,
   UpdateSendingRulesRequest,
   UpdateSendingRulesResponse,

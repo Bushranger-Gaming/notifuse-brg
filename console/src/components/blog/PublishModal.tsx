@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { t } from '@lingui/core/macro'
 import { useLingui } from '@lingui/react/macro'
 import { Modal, Button, Form, Radio, DatePicker, Select, Row, Col, Space, message } from 'antd'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -6,6 +7,7 @@ import { blogPostsApi, BlogPost } from '../../services/api/blog'
 import type { Workspace } from '../../services/api/types'
 import dayjs from '../../lib/dayjs'
 import { TIMEZONE_OPTIONS } from '../../lib/timezones'
+import { localWallTimeExists, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 
 interface PublishModalProps {
   post: BlogPost | null
@@ -17,9 +19,47 @@ interface PublishModalProps {
 
 type PublishMode = 'now' | 'custom'
 
+interface PublicationFormValues {
+  publication_date?: dayjs.Dayjs | null
+  publication_time?: string
+  timezone?: string
+}
+
+/**
+ * What a custom publication time saves: `{payload}` with the ISO 8601 instant and the zone,
+ * or `{problem}` — a translated refusal — when the wall time does not exist. A zone that
+ * springs forward skips its wall times whole (New York's 02:30 on the change morning never
+ * happens) and serialising it anyway would save 03:30 an hour later without anyone choosing
+ * that; a repeated fall-back time is accepted and read as its later, standard-time
+ * occurrence.
+ */
+export function publicationPayload(values: PublicationFormValues):
+  | { payload: { published_at: string; timezone: string } }
+  | { problem: string } {
+  const date = dayjs(values.publication_date).format('YYYY-MM-DD')
+  const time = values.publication_time ?? ''
+  const timezone = values.timezone ?? ''
+
+  if (!localWallTimeExists(date, time, timezone)) {
+    return {
+      problem: t`"${time}" on ${date} does not exist in ${timezone}: the clocks change then. Pick another time.`
+    }
+  }
+  return {
+    payload: {
+      published_at: dayjs.tz(`${date} ${time}`, timezone).toISOString(),
+      timezone
+    }
+  }
+}
+
 export function PublishModal({ post, visible, onClose, workspaceId, workspace }: PublishModalProps) {
   const { t } = useLingui()
   const [form] = Form.useForm()
+  // The zone a publication time is read in: starts as the workspace's own, and the form names it
+  const workspaceTimezone = resolveWorkspaceTimezone(workspace?.settings?.timezone)
+  const selectedTimezone: string | undefined = Form.useWatch('timezone', form)
+  const scheduleTimezone = selectedTimezone || workspaceTimezone
   const [publishMode, setPublishMode] = useState<PublishMode>('now')
   const queryClient = useQueryClient()
 
@@ -42,20 +82,18 @@ export function PublishModal({ post, visible, onClose, workspaceId, workspace }:
   // Reset form when modal opens
   useEffect(() => {
     if (visible) {
-      const defaultTimezone = workspace?.settings?.timezone || 'UTC'
-
       form.setFieldsValue({
         publish_mode: 'now',
         publication_date: null,
         publication_time: '12:00',
-        timezone: defaultTimezone
+        timezone: workspaceTimezone
       })
     }
     // Reset publish mode to 'now' when modal opens - this is intentional initial state setup
     if (visible) {
       setPublishMode('now')
     }
-  }, [visible, form, workspace])
+  }, [visible, form, workspaceTimezone])
 
   const handleSubmit = async () => {
     if (!post) return
@@ -70,22 +108,15 @@ export function PublishModal({ post, visible, onClose, workspaceId, workspace }:
         // Validate fields for custom publication date
         await form.validateFields()
 
-        // Combine date, time, and timezone into ISO 8601 timestamp
-        const date = dayjs(values.publication_date).format('YYYY-MM-DD')
-        const time = values.publication_time
-        const timezone = values.timezone
-
-        // Create a dayjs object in the selected timezone
-        const dateTimeStr = `${date} ${time}`
-        const dateTimeInTz = dayjs.tz(dateTimeStr, timezone)
-
-        // Convert to ISO 8601 format with timezone offset
-        const publishedAt = dateTimeInTz.toISOString()
+        const saved = publicationPayload(values)
+        if ('problem' in saved) {
+          message.error(saved.problem)
+          return
+        }
 
         await publishMutation.mutateAsync({
           id: post.id,
-          published_at: publishedAt,
-          timezone: timezone
+          ...saved.payload
         })
       }
     } catch (error) {
@@ -146,7 +177,7 @@ export function PublishModal({ post, visible, onClose, workspaceId, workspace }:
               <Col span={12}>
                 <Form.Item
                   name="publication_time"
-                  label={t`Time`}
+                  label={t`Time (${scheduleTimezone})`}
                   rules={[
                     {
                       required: publishMode === 'custom',

@@ -260,6 +260,7 @@ export type IntegrationType =
   | 'llm'
   | 'firecrawl'
   | 'zapier'
+  | 'email_validation'
 
 // LLM Provider types
 export type LLMProviderKind = 'anthropic' | 'openai' | 'gemini'
@@ -296,6 +297,38 @@ export interface FirecrawlSettings {
   api_key?: string
   encrypted_api_key?: string
   base_url?: string
+}
+
+/**
+ * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
+ * list" ask before a contact is inserted. One per workspace.
+ *
+ * The secret is write-only: the server never returns `access_client_secret` or its encrypted
+ * form, only the last characters in Integration.credential_hints. A blank secret on update keeps
+ * the stored one; clearing the client id as well removes the secret.
+ */
+export interface EmailValidationSettings {
+  /** The only provider is "reacher", which is also what an empty value means. */
+  provider?: 'reacher'
+  /** The probe's base URL, e.g. https://validator-api.brgdesk.com */
+  endpoint_url: string
+  /** Cloudflare Access service token id (not a secret). */
+  access_client_id?: string
+  /** Cloudflare Access service token secret. Send it only when it was typed. */
+  access_client_secret?: string
+  encrypted_access_client_secret?: string
+  /** Off, verified uploads wait and nothing is inserted unchecked. */
+  enabled: boolean
+  /** Probes started per minute, one at a time; 1 to 60 (0 on the wire means the default, 4). */
+  pace_per_minute: number
+  /** Probes started per UTC day; 0 means only the pace limits. */
+  daily_cap: number
+  /** Minutes an address the probe could not judge waits before its one retry; 30 to 1440. */
+  unknown_retry_minutes: number
+  /** Domain typo check of the rules stage; absent means on. */
+  typo_suggestions?: boolean
+  /** Disposable-domain check of the rules stage; absent means on. */
+  disposable_check?: boolean
 }
 
 /**
@@ -336,6 +369,7 @@ export interface Integration {
   supabase_settings?: SupabaseIntegrationSettings
   llm_provider?: LLMProvider
   firecrawl_settings?: FirecrawlSettings
+  email_validation_settings?: EmailValidationSettings
   zapier_settings?: ZapierSettings
   /**
    * Last few characters of each configured credential, keyed like
@@ -429,6 +463,7 @@ export interface CreateIntegrationRequest {
   supabase_settings?: SupabaseIntegrationSettings
   llm_provider?: LLMProvider
   firecrawl_settings?: FirecrawlSettings
+  email_validation_settings?: EmailValidationSettings
 }
 
 export interface UpdateIntegrationRequest {
@@ -439,6 +474,7 @@ export interface UpdateIntegrationRequest {
   supabase_settings?: SupabaseIntegrationSettings
   llm_provider?: LLMProvider
   firecrawl_settings?: FirecrawlSettings
+  email_validation_settings?: EmailValidationSettings
   // No zapier_settings, deliberately. The server rebuilds the integration from scratch on every
   // update and refills the settings from the stored record, so a field here could only express a
   // wipe of the minted address. Renaming a card is the whole of what an update does to one.
@@ -520,24 +556,6 @@ export interface DefaultIntegrationThrottle {
   throttle: ThrottleSettings
 }
 
-/** One field the send-time check reads, and what its current value must or must not be. */
-export interface SendTimeEligibilityCheck {
-  field: string
-  block_if_equals?: string[]
-  require_equals?: string[]
-}
-
-/**
- * Re-checks the contact's current custom fields at the moment a queued email is sent, and
- * blocks the send when a check fails. Off by default; the checks themselves are written
- * through the API, the page only switches the block on and off.
- */
-export interface SendTimeEligibilityRule {
-  enabled: boolean
-  sources?: string[]
-  rules?: SendTimeEligibilityCheck[]
-}
-
 /** How the workspace sends and what watches it. The server fills in the default of every absent field. */
 export interface SendingRules {
   deliverability_thresholds: DeliverabilityThresholds
@@ -546,7 +564,6 @@ export interface SendingRules {
   signup_alert: SignupAlertRule
   auto_slowdown: AutoSlowdownRule
   default_integration_throttle: DefaultIntegrationThrottle
-  send_time_eligibility: SendTimeEligibilityRule
 }
 
 export interface GetSendingRulesResponse {

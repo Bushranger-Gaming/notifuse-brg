@@ -2,7 +2,7 @@ package addresscheck
 
 import "strings"
 
-// RFC 5321 limits: local part 64, domain 255 (and 63 per label), whole address 254.
+// RFC 5321 limits: local part 64, domain 255, whole address 254.
 const (
 	maxLocalLen   = 64
 	maxDomainLen  = 255
@@ -10,17 +10,18 @@ const (
 	maxAddressLen = 254
 )
 
-// splitAddress cuts an address at its single @ and reports whether the syntax holds:
-// exactly one @, a dot-atom local part, a domain of LDH labels with an alphabetic top-level
-// label, no spaces or control characters, and the RFC 5321 lengths. Quoted local parts and
-// non-ASCII addresses are refused: mail systems downstream do not reliably carry them.
-func splitAddress(address string) (local, domain string, ok bool) {
+// splitAddress cuts an address into its local part and domain and reports whether the syntax
+// holds. The verdict is AfterShip's address parser (its ParseAddress); on top of it the package
+// keeps the guards that downstream senders and the database rely on and the parser does not
+// give: the RFC 5321 lengths, no space or control character, no non-ASCII and no quoted local
+// part, which mail systems downstream do not reliably carry.
+func (c *Checker) splitAddress(address string) (local, domain string, ok bool) {
 	if address == "" || len(address) > maxAddressLen {
 		return "", "", false
 	}
 	for i := 0; i < len(address); i++ {
-		c := address[i]
-		if c <= 0x20 || c >= 0x7f {
+		ch := address[i]
+		if ch <= 0x20 || ch >= 0x7f {
 			return "", "", false
 		}
 	}
@@ -28,67 +29,23 @@ func splitAddress(address string) (local, domain string, ok bool) {
 	if at < 0 || at != strings.LastIndexByte(address, '@') {
 		return "", "", false
 	}
-	local, domain = address[:at], address[at+1:]
-	if !validLocal(local) || !validDomain(domain) {
+	if at > maxLocalLen || len(address)-at-1 > maxDomainLen || strings.ContainsRune(address[:at], '"') {
 		return "", "", false
 	}
-	return local, domain, true
-}
-
-func validLocal(local string) bool {
-	if local == "" || len(local) > maxLocalLen {
-		return false
-	}
-	if local[0] == '.' || local[len(local)-1] == '.' || strings.Contains(local, "..") {
-		return false
-	}
-	for i := 0; i < len(local); i++ {
-		c := local[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case strings.IndexByte("!#$%&'*+-/=?^_`{|}~.", c) >= 0:
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func validDomain(domain string) bool {
-	if domain == "" || len(domain) > maxDomainLen {
-		return false
-	}
-	labels := strings.Split(domain, ".")
-	if len(labels) < 2 {
-		return false
-	}
+	labels := strings.Split(address[at+1:], ".")
 	for _, label := range labels {
-		if label == "" || len(label) > maxLabelLen {
-			return false
-		}
-		if label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for i := 0; i < len(label); i++ {
-			c := label[i]
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
-				return false
-			}
+		if len(label) > maxLabelLen {
+			return "", "", false
 		}
 	}
-	// The top-level label is alphabetic (or a punycode label): 'user@host.123' is not an address.
-	tld := labels[len(labels)-1]
-	if len(tld) < 2 {
-		return false
+	// A trailing dot (a rooted name) and a one-letter top-level label are valid to the parser and
+	// to no mailbox provider.
+	if last := labels[len(labels)-1]; len(last) < 2 {
+		return "", "", false
 	}
-	if strings.HasPrefix(strings.ToLower(tld), "xn--") {
-		return true
+	syntax := c.verifier.ParseAddress(address)
+	if !syntax.Valid {
+		return "", "", false
 	}
-	for i := 0; i < len(tld); i++ {
-		c := tld[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
-			return false
-		}
-	}
-	return true
+	return address[:at], syntax.Domain, true
 }
