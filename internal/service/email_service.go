@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
+	"github.com/Notifuse/notifuse/pkg/emailerror"
 	"github.com/Notifuse/notifuse/pkg/logger"
 	"github.com/Notifuse/notifuse/pkg/notifuse_mjml"
 	"github.com/Notifuse/notifuse/pkg/tracing"
@@ -35,6 +36,12 @@ type EmailService struct {
 	mailgunService   domain.EmailProviderService
 	mailjetService   domain.EmailProviderService
 	sendGridService  domain.EmailProviderService
+
+	// health is told the outcome of the sends this service makes for a template (the
+	// transactional API and the double opt-in confirmation), the same recorder the queue
+	// worker reports to. Optional.
+	health          domain.IntegrationHealthRecorder
+	errorClassifier *emailerror.Classifier
 }
 
 // NewEmailService creates a new EmailService instance
@@ -83,6 +90,30 @@ func NewEmailService(
 		mailjetService:   mailjetService,
 		sendGridService:  sendGridService,
 	}
+}
+
+// SetIntegrationHealth registers where the outcome of a template send that reached the provider is
+// reported: the provider accepted it, or refused it. The queue worker reports to the same one.
+func (s *EmailService) SetIntegrationHealth(recorder domain.IntegrationHealthRecorder) {
+	s.health = recorder
+	s.errorClassifier = emailerror.NewClassifier()
+}
+
+// reportToHealth tells the recorder what the provider did with a send. A send the caller gave
+// up on (its context ended) says nothing of the provider and is not reported; neither is the demo.
+func (s *EmailService) reportToHealth(ctx context.Context, request domain.SendEmailProviderRequest, sendErr error) {
+	if s.health == nil || s.isDemo || request.Provider == nil {
+		return
+	}
+	if sendErr == nil {
+		s.health.RecordAccepted(request.WorkspaceID, request.IntegrationID)
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	classified := s.errorClassifier.Classify(sendErr, request.Provider.Kind)
+	s.health.RecordRefused(request.WorkspaceID, request.IntegrationID, string(classified.Type), sendErr)
 }
 
 // TestEmailProvider sends a test email to verify the provider configuration works
@@ -720,6 +751,7 @@ func (s *EmailService) SendEmailForTemplate(ctx context.Context, request domain.
 	}
 
 	err = s.SendEmail(ctx, providerRequest, false)
+	s.reportToHealth(ctx, providerRequest, err)
 
 	if err != nil {
 		// Record the failure with a targeted status write, not a whole-row update.

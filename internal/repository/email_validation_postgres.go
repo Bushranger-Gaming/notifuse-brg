@@ -1612,7 +1612,9 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
 		return slot, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM email_validation_pace_starts WHERE started_at < $1`, req.Now.Add(-5*time.Minute)); err != nil {
+	// Kept as long as the longest gap a group may have: forgotten earlier, a slow group would be
+	// asked too soon.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_validation_pace_starts WHERE started_at < $1`, req.Now.Add(-domain.EmailValidationMaxPaceWindow-time.Minute)); err != nil {
 		return slot, err
 	}
 	previous, err := readGate(ctx, tx, true)
@@ -1635,12 +1637,17 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	if inFlight != nil && inFlight.After(req.Now) {
 		return slot, nil
 	}
-	// The rolling minute: the group's own pace, and the port-25 lane's shared ceiling.
+	// The rolling windows: the group's own pace in its own window, and the port-25 lane's shared
+	// ceiling in a minute.
+	groupWindow := req.GroupWindow
+	if groupWindow <= 0 {
+		groupWindow = time.Minute
+	}
 	var groupStarts, laneStarts int
 	if err := tx.QueryRowContext(ctx, `
-		SELECT COUNT(*) FILTER (WHERE provider_group = $2), COUNT(*) FILTER (WHERE lane = $3)
-		FROM email_validation_pace_starts WHERE started_at > $1`,
-		req.Now.Add(-time.Minute), req.Group, lane).Scan(&groupStarts, &laneStarts); err != nil {
+		SELECT COUNT(*) FILTER (WHERE provider_group = $2 AND started_at > $4), COUNT(*) FILTER (WHERE lane = $3 AND started_at > $1)
+		FROM email_validation_pace_starts WHERE started_at > LEAST($1::timestamptz, $4::timestamptz)`,
+		req.Now.Add(-time.Minute), req.Group, lane, req.Now.Add(-groupWindow)).Scan(&groupStarts, &laneStarts); err != nil {
 		return slot, fmt.Errorf("failed to read the pace windows: %w", err)
 	}
 	if req.GroupPace <= 0 || groupStarts >= req.GroupPace {
@@ -1738,7 +1745,7 @@ func (r *emailValidationRepository) HoldProbeSlot(ctx context.Context, workspace
 
 // ---- the pace windows and the trust guard --------------------------------------------------------
 
-func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceID string, now time.Time) (domain.EmailValidationPace, error) {
+func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceID string, now time.Time, windows map[string]time.Duration) (domain.EmailValidationPace, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return domain.EmailValidationPace{}, err
@@ -1759,35 +1766,43 @@ func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceI
 		free := *gate.WebInFlightUntil
 		snapshot.WebFreeAt = &free
 	}
+	// Every start of the last hour (a few hundred at the paces in use), oldest first: each group is counted in its own
+	// window, the same one AcquireProbeSlot counts in, and the lanes in the last minute.
 	rows, err := db.QueryContext(ctx, `
-		SELECT lane, COALESCE(provider_group, 'other'), COUNT(*), MIN(started_at)
-		FROM email_validation_pace_starts WHERE started_at > $1 GROUP BY 1, 2`, now.Add(-time.Minute))
+		SELECT lane, COALESCE(provider_group, 'other'), started_at
+		FROM email_validation_pace_starts WHERE started_at > $1 ORDER BY started_at`, now.Add(-domain.EmailValidationMaxPaceWindow))
 	if err != nil {
 		return snapshot, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var lane, group string
-		var n int
-		var oldest sql.NullTime
-		if err := rows.Scan(&lane, &group, &n, &oldest); err != nil {
+		var started time.Time
+		if err := rows.Scan(&lane, &group, &started); err != nil {
 			return snapshot, err
 		}
-		snapshot.GroupStarts[group] += n
+		window := windows[group]
+		if window <= 0 {
+			window = time.Minute
+		}
+		if started.After(now.Add(-window)) {
+			if snapshot.GroupStarts[group] == 0 {
+				snapshot.OldestStartAt[group] = started
+			}
+			snapshot.GroupStarts[group]++
+		}
+		if !started.After(now.Add(-time.Minute)) {
+			continue
+		}
 		if lane == domain.EmailValidationLaneWeb {
-			snapshot.WebStarts += n
-		} else {
-			snapshot.Port25Starts += n
-			if oldest.Valid && (snapshot.Port25OldestStart == nil || oldest.Time.Before(*snapshot.Port25OldestStart)) {
-				t := oldest.Time
-				snapshot.Port25OldestStart = &t
-			}
+			snapshot.WebStarts++
+			continue
 		}
-		if oldest.Valid {
-			if _, seen := snapshot.OldestStartAt[group]; !seen || oldest.Time.Before(snapshot.OldestStartAt[group]) {
-				snapshot.OldestStartAt[group] = oldest.Time
-			}
+		if snapshot.Port25Starts == 0 {
+			oldest := started
+			snapshot.Port25OldestStart = &oldest
 		}
+		snapshot.Port25Starts++
 	}
 	return snapshot, snapshotErr(rows)
 }

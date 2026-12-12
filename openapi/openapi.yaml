@@ -184,6 +184,8 @@ paths:
     $ref: './paths/integrations.yaml#/~1api~1integrations.clearDestinationSlowdown'
   /api/workspaces.setIntegrationEnabled:
     $ref: './paths/integrations.yaml#/~1api~1workspaces.setIntegrationEnabled'
+  /api/workspaces.integrationHealth:
+    $ref: './paths/integrations.yaml#/~1api~1workspaces.integrationHealth'
   /api/senderDomains.list:
     $ref: './paths/sender-domains.yaml#/~1api~1senderDomains.list'
   /api/senderDomains.update:

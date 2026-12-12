@@ -2,6 +2,7 @@ package domain
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -133,4 +134,37 @@ func TestEmailValidationGroupSettings_AGroupSwitchedOnAlwaysHasAPace(t *testing.
 	}
 	off := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: EmailValidationMethodOff}}}
 	assert.Equal(t, 0, off.GroupPaceOf(EmailValidationGroupYahoo))
+}
+
+// A group may be asked less than once a minute: seconds_between_checks then decides its pace.
+func TestEmailValidationGroupSettings_SecondsBetweenChecks(t *testing.T) {
+	seconds := func(n int) *int { return &n }
+	settings := func(n *int) *EmailValidationSettings {
+		return &EmailValidationSettings{EndpointURL: "https://checker.test", Groups: map[string]*EmailValidationGroupSettings{
+			EmailValidationGroupMicrosoft: {Method: EmailValidationMethodBrowser, PacePerMinute: 4, SecondsBetweenChecks: n}}}
+	}
+	s := settings(seconds(180))
+	assert.Equal(t, 1, s.GroupPaceOf(EmailValidationGroupMicrosoft), "one check")
+	assert.Equal(t, 3*time.Minute, s.GroupWindowOf(EmailValidationGroupMicrosoft), "in three minutes; the 4 a minute are ignored")
+	assert.Equal(t, time.Minute, s.GroupWindowOf(EmailValidationGroupGmail))
+	assert.Equal(t, 3*time.Minute, s.GroupWindows()[EmailValidationGroupMicrosoft])
+
+	for _, none := range []*int{nil, seconds(0)} {
+		s = settings(none)
+		assert.Equal(t, 4, s.GroupPaceOf(EmailValidationGroupMicrosoft), "old settings keep their meaning")
+		assert.Equal(t, time.Minute, s.GroupWindowOf(EmailValidationGroupMicrosoft))
+	}
+	off := settings(seconds(180))
+	off.Groups[EmailValidationGroupMicrosoft].Method = EmailValidationMethodOff
+	off.Groups[EmailValidationGroupYahoo] = &EmailValidationGroupSettings{SecondsBetweenChecks: seconds(180)}
+	assert.Equal(t, 0, off.GroupPaceOf(EmailValidationGroupYahoo), "a slow pace does not switch a group on")
+
+	for n, ok := range map[int]bool{0: true, 59: false, 60: true, 180: true, 3600: true, 3601: false, -1: false} {
+		err := settings(seconds(n)).ValidateForUpdate()
+		if ok {
+			assert.NoError(t, err, "%d", n)
+		} else {
+			assert.ErrorContains(t, err, "must be between 60 and 3600", "%d", n)
+		}
+	}
 }

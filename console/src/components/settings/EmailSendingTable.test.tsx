@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { EmailSendingTable } from './EmailSendingTable'
 import type { EmailProvider, Integration, Workspace } from '../../services/api/types'
 import type { WorkspaceMember } from '../../services/api/workspace'
-import { workspaceService } from '../../services/api/workspace'
+import { workspaceService, type IntegrationHealthEntry } from '../../services/api/workspace'
 import { senderDomainService } from '../../services/api/senderDomains'
 import type { SenderDomainView } from '../../services/api/senderDomains'
 import {
@@ -31,6 +31,11 @@ vi.mock('../../services/api/webhook_registration', () => ({
 }))
 vi.mock('../../services/api/workspace', () => ({
   workspaceService: {
+    // A server without the route, as it was before: the tests of the route name an answer.
+    integrationHealth: vi.fn(async () => {
+      const { ApiError } = await import('../../services/api/errors')
+      throw new ApiError('Not found', 404)
+    }),
     get: vi.fn(),
     setIntegrationEnabled: vi.fn()
   }
@@ -341,6 +346,74 @@ describe('EmailSendingTable — the sender state', () => {
 })
 
 describe('EmailSendingTable — health and slowdowns', () => {
+  const answer = (entry: Partial<IntegrationHealthEntry>) =>
+    vi.mocked(workspaceService.integrationHealth).mockResolvedValueOnce({
+      since: '2026-12-01T14:00:00Z',
+      integrations: {
+        int_send_1: {
+          last_sent_at: null,
+          errors_last_hour: null,
+          recipient_errors_last_hour: null,
+          last_error: null,
+          last_error_class: null,
+          last_error_at: null,
+          waiting: 0,
+          ...entry
+        }
+      }
+    })
+
+  it('says OK with the last send, on the clock of the workspace', async () => {
+    answer({ last_sent_at: '2026-12-01T14:36:00Z', errors_last_hour: 0 })
+    renderTable()
+
+    expect(await screen.findByText('OK')).toBeInTheDocument()
+    expect(screen.getByText('last send 1 Dec 14:36')).toBeInTheDocument()
+    expect(workspaceService.integrationHealth).toHaveBeenCalledTimes(1)
+  })
+
+  it('says that nothing was sent since the server started, and never OK', async () => {
+    answer({})
+    renderTable()
+
+    expect(await screen.findByText('No sends since 1 Dec 14:00')).toBeInTheDocument()
+    expect(screen.queryByText('OK')).not.toBeInTheDocument()
+  })
+
+  it('keeps bad addresses out of the errors', async () => {
+    answer({ errors_last_hour: 0, recipient_errors_last_hour: 1 })
+    renderTable()
+
+    expect(await screen.findByText('No sends since 1 Dec 14:00')).toBeInTheDocument()
+    expect(screen.getByText('1 bad address in 1 h')).toBeInTheDocument()
+    expect(screen.getByTestId('email-sending-summary')).not.toHaveTextContent('with an error')
+  })
+
+  it('says in red that sends are failing, counts the row, and gives the words of the provider', async () => {
+    answer({
+      last_sent_at: '2026-12-01T14:36:00Z',
+      errors_last_hour: 4,
+      last_error: '401 Unauthorized',
+      last_error_at: '2026-12-01T14:31:00Z'
+    })
+    renderTable()
+
+    const cell = await screen.findByTestId('health-errors')
+    expect(cell).toHaveTextContent('Sends are failing')
+    expect(cell).toHaveTextContent('1 Dec 14:31 · 4 errors in 1 h')
+    expect(screen.getByTestId('email-sending-summary')).toHaveTextContent('1 with an error')
+    await userEvent.hover(cell)
+    expect(await screen.findByText('401 Unauthorized')).toBeInTheDocument()
+  })
+
+  it('says Could not read when the sends could not be read', async () => {
+    vi.mocked(workspaceService.integrationHealth).mockRejectedValueOnce(new Error('boom'))
+    renderTable()
+
+    expect(await screen.findByText('Could not read')).toBeInTheDocument()
+    expect(screen.queryByText('Reports bounces')).not.toBeInTheDocument()
+  })
+
   it('says the provider reports bounces once its webhooks are registered', async () => {
     renderTable()
 
@@ -448,6 +521,7 @@ describe('EmailSendingTable — the switch', () => {
 
     await user.click(switchOf())
     const modal = (await screen.findByTestId('switch-reason')).closest('.ant-modal') as HTMLElement
+    expect(within(modal).getByLabelText("Reason (required, shown while it's off)")).toBeInTheDocument()
     expect(within(modal).getByText('Switch off Cold sends?')).toBeInTheDocument()
     expect(
       within(modal).getByText(/Nothing is sent through Cold sends until it is switched on again/)
@@ -517,6 +591,8 @@ describe('EmailSendingTable — the switch', () => {
 
     await user.click(switchOf())
     const modal = (await screen.findByTestId('switch-reason')).closest('.ant-modal') as HTMLElement
+    // The reason of switching on is shown nowhere afterwards, so the label promises nothing.
+    expect(within(modal).getByLabelText('Reason (required)')).toBeInTheDocument()
     expect(within(modal).getByText('Switch on Cold sends?')).toBeInTheDocument()
     expect(
       within(modal).getByText(/Waiting emails start going out at once/)

@@ -197,6 +197,9 @@ export function WorkspaceLayout() {
     selectedKey = 'templates'
   } else if (currentPath.includes('/blog')) {
     selectedKey = 'blog'
+  } else if (currentPath.includes('/contacts/import')) {
+    // Before '/contacts', which it also contains.
+    selectedKey = 'contacts-import'
   } else if (currentPath.includes('/contacts')) {
     selectedKey = 'contacts'
   } else if (currentPath.includes('/file-manager')) {
@@ -400,6 +403,32 @@ export function WorkspaceLayout() {
       label: (
         <Link to="/console/workspace/$workspaceId/contacts" params={{ workspaceId }}>
           {t`Contacts`}
+        </Link>
+      )
+    },
+    hasAccess('contacts') && {
+      key: 'contacts-import',
+      icon: (
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="lucide lucide-user-round-check-icon lucide-user-round-check opacity-70"
+        >
+          <path d="M2 21a8 8 0 0 1 13.292-6" />
+          <circle cx="10" cy="8" r="5" />
+          <path d="m16 19 2 2 4-4" />
+        </svg>
+      ),
+      label: (
+        <Link to="/console/workspace/$workspaceId/contacts/import" params={{ workspaceId }}>
+          {t`Import and validation`}
         </Link>
       )
     },

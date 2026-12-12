@@ -106,6 +106,11 @@ describe('NodeConfigPanel sender of an email node', () => {
     expect(lastConfig(onNodeUpdate)).toEqual({ template_id: 'tmpl-1' })
   })
 
+  it('offers an email step the choice of providers for each sender of its pool', () => {
+    render(panel(poolNode))
+    expect(screen.getAllByRole('combobox', { name: /^Providers .* sends to$/ })).toHaveLength(2)
+  })
+
   it('shows the control of the selected node', () => {
     const { rerender } = render(panel(poolNode))
     const field = () => screen.getByText('Sender').closest('.ant-form-item') as HTMLElement

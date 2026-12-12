@@ -3,12 +3,18 @@
 // automation email node config; when present it takes precedence over `sender_id`.
 // The shape is the back end's contract, field for field.
 
+import type { DestinationGroup } from './workspace'
+
 export type SenderPoolMode = 'sequential' | 'random' | 'sticky'
 
 export interface SenderPoolMember {
   sender_id: string
   // Integer percent, 1..100; the weights of one pool add up to exactly 100
   weight: number
+  // The mailbox providers the sender is limited to, for a flow's email step only: the only
+  // ones it sends to, or the ones it does not. At most one of the two; neither is all of them.
+  only_groups?: DestinationGroup[]
+  except_groups?: DestinationGroup[]
 }
 
 export interface SenderPool {
