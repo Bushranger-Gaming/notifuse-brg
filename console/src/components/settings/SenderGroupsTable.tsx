@@ -157,7 +157,7 @@ function SenderDomainStateCell({
             <span className="break-all text-xs text-gray-500">{sender.email}</span>
             {view ? (
               <>
-                <SenderDomainStateTag view={view} />
+                <SenderDomainStateTag view={view} workspaceId={workspaceId} />
                 <SenderHoldButton view={view} workspaceId={workspaceId} canManage={canManage} />
               </>
             ) : (

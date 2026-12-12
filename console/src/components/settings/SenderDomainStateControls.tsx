@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { Button, Input, Modal, Tag, Tooltip } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { useUpdateSenderDomain } from '../../hooks/useSenderDomains'
+import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
+import { formatDateInTimezone } from '../../lib/workspaceTimezone'
 import type { SenderDomainView } from '../../services/api/senderDomains'
 
 /** Shown where a date has not been written. */
 const EM_DASH = '—'
 
-const dateOf = (raw: string | undefined): string =>
-  raw ? new Date(raw).toLocaleDateString() : EM_DASH
+const dateOf = (raw: string | undefined, timezone: string): string =>
+  raw ? formatDateInTimezone(raw, timezone) : EM_DASH
 
 /** The state a person's hold writes, and the one only a person may release from the console. */
 const HELD_MANUAL = 'held_manual'
@@ -22,8 +24,16 @@ const HELD_BLOCKLIST = 'held_blocklist'
  * the state began, and who wrote it. Shown wherever a sender's state matters: the Sender
  * domains page's rows and the integration card's senders.
  */
-export function SenderDomainStateTag({ view }: { view: SenderDomainView }) {
+export function SenderDomainStateTag({
+  view,
+  workspaceId
+}: {
+  view: SenderDomainView
+  workspaceId: string
+}) {
   const { t } = useLingui()
+  // Dates read on the workspace's clock, never the browser's
+  const timezone = useWorkspaceTimezone(workspaceId)
   const held = view.state.startsWith('held_')
   const reason = view.state_reason ?? t`No reason given`
   return (
@@ -31,7 +41,7 @@ export function SenderDomainStateTag({ view }: { view: SenderDomainView }) {
       title={
         <span data-testid="sender-domain-state-detail">
           {held
-            ? t`${reason} — since ${dateOf(view.state_since)} by ${view.state_by || EM_DASH}`
+            ? t`${reason} — since ${dateOf(view.state_since, timezone)} by ${view.state_by || EM_DASH}`
             : t`Sends as it always did`}
         </span>
       }

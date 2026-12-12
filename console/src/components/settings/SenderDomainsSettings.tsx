@@ -117,7 +117,7 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
         width: 170,
         render: (_: unknown, view: SenderDomainView) => (
           <div className="flex items-center gap-2" onClick={(event) => event.stopPropagation()}>
-            <SenderDomainStateTag view={view} />
+            <SenderDomainStateTag view={view} workspaceId={workspaceId} />
             <SenderHoldButton view={view} workspaceId={workspaceId} canManage={canManage} />
           </div>
         )
@@ -350,7 +350,7 @@ export function SenderDomainsSettings({ workspaceId, canManage }: SenderDomainsS
               </div>
               <div className="flex items-center gap-2">
                 {t`State`}:
-                <SenderDomainStateTag view={editing} />
+                <SenderDomainStateTag view={editing} workspaceId={workspaceId} />
                 <SenderHoldButton view={editing} workspaceId={workspaceId} canManage={canManage} />
               </div>
               <div>
