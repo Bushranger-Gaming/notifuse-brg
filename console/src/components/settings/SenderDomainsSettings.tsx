@@ -184,7 +184,10 @@ function StateCell({
 function CapCell({ view }: { view: SenderDomainView }) {
   const { t } = useLingui()
   return view.has_record ? (
-    <span className="font-semibold">{view.daily_cap.toLocaleString()}</span>
+    <span className="font-semibold">
+      {/* A domain in warm-up sends by the warm-up's limit; its own cap waits. */}
+      {((view.warmup_enabled && view.todays_cap) || view.daily_cap).toLocaleString()}
+    </span>
   ) : (
     <span className={`whitespace-nowrap ${MUTED}`}>{t`No cap set`}</span>
   )

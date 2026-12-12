@@ -269,15 +269,18 @@ describe('the warm-up card: past the scale', () => {
 describe('the warm-up card: off', () => {
   const off = () => makeView({ warmup_enabled: false, bounce_stop_enabled: false })
 
-  it('hides the steps, says the domain cap applies and shows the cap field', async () => {
+  it('greys the steps, says the domain cap applies and shows the cap field', async () => {
     await openDrawer(off())
     const card = await screen.findByTestId('warmup-card')
 
     expect(within(card).getByTestId('warmup-off')).toHaveTextContent(
       "Warm-up is off. The domain's own daily cap applies."
     )
-    expect(within(card).queryByText('How the limit grows')).not.toBeInTheDocument()
-    expect(within(card).queryByTestId('warmup-step')).not.toBeInTheDocument()
+    expect(within(card).getAllByTestId('warmup-step')).toHaveLength(4)
+    expect(within(card).getByLabelText('Start limit')).toBeDisabled()
+    expect(within(card).getByLabelText('Growth of step 1')).toBeDisabled()
+    expect(within(card).getByLabelText('Cut after a bad day')).toBeDisabled()
+    expect(within(card).getByLabelText('Cap per day')).toBeEnabled()
     expect(within(card).queryByTestId('warmup-numbers')).not.toBeInTheDocument()
     expect(within(card).getByLabelText('Cap per day')).toHaveValue('3000')
   })
@@ -356,16 +359,17 @@ describe('the warm-up card: a day that stayed the same', () => {
         history: historyOf([140, 28], {
           0: {
             outcome: 'held',
-            happened: 'Stayed at 500: only 28 emails were sent yesterday, less than half of the limit.'
+            happened: 'held at day 1'
           }
-        })
+        }),
+        last_reason: '28 of 500 sent; the limit grows once 50% of it is used'
       })
     )
     const note = await screen.findByTestId('tomorrow-note')
     expect(note).toHaveTextContent(
-      'Stayed at 500: only 28 emails were sent yesterday, less than half of the limit.'
+      'Stayed at 500: 28 of 500 sent; the limit grows once 50% of it is used'
     )
-    expect(note).not.toHaveTextContent('if today goes well')
+    expect(note).toHaveTextContent('if today goes well')
     expect(screen.getByTestId('warmup-progress')).toHaveTextContent('Day 1 of 14')
   })
 })
@@ -781,6 +785,23 @@ describe('the two confirmations of the warm-up', () => {
     )
   })
 
+  it('drops an unsaved change to the scale when the warm-up is switched off', async () => {
+    const { user } = await openDrawer(makeView())
+    await screen.findByTestId('warmup-card')
+    await retype(user, 'Start limit', '0')
+    await user.click(warmupSwitch())
+    const question = await dialogOf('Switch warm-up off?')
+    await user.click(within(question).getByRole('button', { name: 'Switch off' }))
+    await waitFor(() => expect(warmupSwitch()).not.toBeChecked())
+
+    // An impossible limit behind a greyed box would otherwise stop the save with no way to mend it.
+    expect(screen.getByLabelText('Start limit')).toHaveValue('500')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(saved()).toEqual([{ workspace_id: 'ws1', domain: DOMAIN, warmup_enabled: false }])
+    )
+  })
+
   it('keeps the warm-up on when the question is cancelled', async () => {
     const { user } = await openDrawer(makeView())
     await screen.findByTestId('warmup-card')
@@ -949,6 +970,14 @@ describe('the confirmation of the stop', () => {
 })
 
 describe('the table and the old drawer', () => {
+  it('shows the limit a warming domain sends by, not its own cap', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    renderPage()
+    const row = (await screen.findByText(DOMAIN)).closest('tr')!
+    expect(within(row).getByText('2,971')).toBeInTheDocument()
+    expect(within(row).queryByText('3,000')).not.toBeInTheDocument()
+  })
+
   it('says the day and the growth in the Warm-up column', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({
       sender_domains: [

@@ -283,435 +283,435 @@ msgstr "Bounce % wird ab {BOUNCE_GATE_PERCENT}% rot, sobald eine Domain {BOUNCE_
 
 #: src/components/settings/WarmupPanel.tsx:300
 msgid ": grow"
-msgstr ""
+msgstr ": wächst"
 
 #. placeholder {0}: stop.label
 #: src/components/settings/WarmupPanel.tsx:683
 msgid "{0} at {percent}%"
-msgstr ""
+msgstr "{0} bei {percent}%"
 
 #. placeholder {0}: counts.bounced
 #. placeholder {1}: counts.sent
 #: src/components/settings/WarmupPanel.tsx:487
 msgid "{0} of {1} emails bounced."
-msgstr ""
+msgstr "{0} von {1} E-Mails kamen als Rückläufer zurück."
 
 #. placeholder {0}: summary.count
 #: src/components/settings/WarmupPanel.tsx:679
 msgid "{0} times"
-msgstr ""
+msgstr "{0}-mal"
 
 #. placeholder {0}: bar.label
 #: src/components/settings/WarmupPanel.tsx:693
 msgid "{0}: {sent} sent"
-msgstr ""
+msgstr "{0}: {sent} gesendet"
 
 #: src/components/settings/WarmupPanel.tsx:745
 msgid "{lastLabel} (today)"
-msgstr ""
+msgstr "{lastLabel} (heute)"
 
 #: src/components/settings/WarmupPanel.tsx:466
 #: src/components/settings/WarmupPanel.tsx:698
 msgid "{percent}% bounced"
-msgstr ""
+msgstr "{percent}% Rückläufer"
 
 #. placeholder {0}: counts.bounced
 #. placeholder {1}: counts.sent
 #: src/components/settings/WarmupPanel.tsx:530
 msgid "{percent}% bounced so far today ({0} of {1})."
-msgstr ""
+msgstr "{percent}% Rückläufer bisher heute ({0} von {1})."
 
 #: src/components/settings/WarmupPanel.tsx:531
 msgid "{percent}% bounced so far today."
-msgstr ""
+msgstr "{percent}% Rückläufer bisher heute."
 
 #: src/components/settings/WarmupPanel.tsx:614
 msgid "{threshold}% stop"
-msgstr ""
+msgstr "{threshold}% Stopp"
 
 #: src/components/settings/WarmupPanel.tsx:313
 msgid "% a day"
-msgstr ""
+msgstr "% pro Tag"
 
 #: src/components/settings/WarmupPanel.tsx:313
 msgid "% a day, with no end"
-msgstr ""
+msgstr "% pro Tag, ohne Ende"
 
 #: src/components/settings/WarmupPanel.tsx:587
 msgid "% of emails bounced today. This only counts once the domain has sent {BOUNCE_GATE_MIN_SENDS} emails that day."
-msgstr ""
+msgstr "% Rückläufer heute. Das zählt erst, wenn die Domain an dem Tag {BOUNCE_GATE_MIN_SENDS} E-Mails gesendet hat."
 
 #: src/components/settings/WarmupPanel.tsx:345
 msgid "% of the limit was used that day."
-msgstr ""
+msgstr "% des Limits an diesem Tag genutzt wurden."
 
 #: src/components/settings/WarmupPanel.tsx:332
 msgid "%, never below the start limit."
-msgstr ""
+msgstr "%, nie unter das Startlimit."
 
 #: src/components/settings/WarmupPanel.tsx:351
 msgid "A bad day: the {threshold}% stop was reached, or too many emails were delayed, blocked or marked as spam."
-msgstr ""
+msgstr "Ein schlechter Tag: Der {threshold}%-Stopp wurde erreicht, oder zu viele E-Mails wurden verzögert, blockiert oder als Spam markiert."
 
 #: src/components/settings/WarmupPanel.tsx:251
 msgid "a day"
-msgstr ""
+msgstr "pro Tag"
 
 #. placeholder {0}: day.time
 #. placeholder {1}: day.time
 #. placeholder {2}: day.city
 #: src/components/settings/WarmupPanel.tsx:358
 msgid "A sending day runs from {0} to {1} {2} time."
-msgstr ""
+msgstr "Ein Sendetag läuft von {0} bis {1}, {2}-Zeit."
 
 #: src/components/settings/WarmupPanel.tsx:323
 msgid "After a bad day: cut the next day's limit by"
-msgstr ""
+msgstr "Nach einem schlechten Tag: Limit des nächsten Tages senken um"
 
 #: src/components/settings/WarmupPanel.tsx:354
 msgid "After a near miss, or with too few emails to judge, the limit stays the same."
-msgstr ""
+msgstr "Wurde der Stopp knapp verfehlt oder sind zu wenige E-Mails zur Beurteilung da, bleibt das Limit gleich."
 
 #: src/components/settings/WarmupPanel.tsx:594
 msgid "Bounces today against the stop"
-msgstr ""
+msgstr "Heutige Rückläufer im Vergleich zum Stopp"
 
 #: src/components/settings/WarmupPanel.tsx:356
 msgid "Changes here count from tomorrow. Today's limit stays as it is."
-msgstr ""
+msgstr "Änderungen hier gelten ab morgen. Das heutige Limit bleibt, wie es ist."
 
 #: src/components/settings/WarmupPanel.tsx:328
 msgid "Cut after a bad day"
-msgstr ""
+msgstr "Senkung nach einem schlechten Tag"
 
 #: src/components/settings/WarmupPanel.tsx:193
 #: src/components/settings/WarmupPanel.tsx:195
 msgid "Daily limit and warm-up"
-msgstr ""
+msgstr "Tageslimit und Warm-up"
 
 #: src/components/settings/WarmupPanel.tsx:557
 msgid "Daily stop"
-msgstr ""
+msgstr "Tagesstopp"
 
 #: src/components/settings/WarmupPanel.tsx:129
 msgid "Day {current} of {total}"
-msgstr ""
+msgstr "Tag {current} von {total}"
 
 #: src/components/settings/WarmupPanel.tsx:132
 msgid "Day {current}, growing {growthPct}% a day"
-msgstr ""
+msgstr "Tag {current}, wächst {growthPct}% pro Tag"
 
 #: src/components/settings/SenderDomainsSettings.tsx:228
 msgid "Day {day}"
-msgstr ""
+msgstr "Tag {day}"
 
 #: src/components/settings/WarmupPanel.tsx:165
 msgid "Enter the last day"
-msgstr ""
+msgstr "Letzten Tag eingeben"
 
 #: src/components/settings/WarmupPanel.tsx:653
 msgid "For example: running a one-off test with a clean list."
-msgstr ""
+msgstr "Zum Beispiel: ein einmaliger Test mit einer sauberen Liste."
 
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
-msgstr ""
+msgstr "Ab Tag"
 
 #: src/components/settings/WarmupPanel.tsx:336
 msgid "Grow only when at least"
-msgstr ""
+msgstr "Nur wachsen, wenn mindestens"
 
 #: src/components/settings/SenderDomainsSettings.tsx:223
 msgid "growing"
-msgstr ""
+msgstr "wächst"
 
 #: src/components/settings/SenderDomainsSettings.tsx:224
 msgid "growing {growthPct}% a day"
-msgstr ""
+msgstr "wächst {growthPct}% pro Tag"
 
 #: src/components/settings/WarmupPanel.tsx:309
 msgid "Growth of step {position}"
-msgstr ""
+msgstr "Wachstum von Schritt {position}"
 
 #: src/components/settings/WarmupPanel.tsx:236
 msgid "Held by hand: the limit does not move."
-msgstr ""
+msgstr "Von Hand gehalten: Das Limit bewegt sich nicht."
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"
-msgstr ""
+msgstr "Wie das Limit wächst"
 
 #: src/components/settings/WarmupPanel.tsx:514
 msgid "If many emails bounce, this domain keeps sending. Gmail and Microsoft can then block it."
-msgstr ""
+msgstr "Wenn viele E-Mails als Rückläufer zurückkommen, sendet diese Domain weiter. Gmail und Microsoft können sie dann blockieren."
 
 #: src/components/settings/WarmupPanel.tsx:628
 msgid "Keep it on"
-msgstr ""
+msgstr "Eingeschaltet lassen"
 
 #: src/components/settings/WarmupPanel.tsx:711
 #: src/components/settings/WarmupPanel.tsx:712
 msgid "Last 14 days"
-msgstr ""
+msgstr "Letzte 14 Tage"
 
 #: src/components/settings/WarmupPanel.tsx:294
 msgid "Last day of step {position}"
-msgstr ""
+msgstr "Letzter Tag von Schritt {position}"
 
 #: src/components/settings/WarmupPanel.tsx:696
 msgid "limit {limit}"
-msgstr ""
+msgstr "Limit {limit}"
 
 #: src/components/settings/SenderDomainsSettings.tsx:221
 msgid "limit cut"
-msgstr ""
+msgstr "Limit gesenkt"
 
 #: src/components/settings/SenderDomainsSettings.tsx:219
 msgid "limit stayed"
-msgstr ""
+msgstr "Limit gleich geblieben"
 
 #: src/components/settings/WarmupPanel.tsx:761
 msgid "No emails"
-msgstr ""
+msgstr "Keine E-Mails"
 
 #: src/components/settings/WarmupPanel.tsx:526
 msgid "No emails sent yet today."
-msgstr ""
+msgstr "Heute noch keine E-Mails gesendet."
 
 #: src/components/settings/WarmupPanel.tsx:677
 msgid "No stops in the last 14 days."
-msgstr ""
+msgstr "Keine Stopps in den letzten 14 Tagen."
 
 #: src/components/settings/WarmupPanel.tsx:676
 msgid "No stops in the last 14 days. With the stop off, none could happen."
-msgstr ""
+msgstr "Keine Stopps in den letzten 14 Tagen. Bei ausgeschaltetem Stopp könnte keiner passieren."
 
 #: src/components/settings/WarmupPanel.tsx:542
 msgid "Not stopped by bounces"
-msgstr ""
+msgstr "Nicht durch Rückläufer gestoppt"
 
 #: src/components/settings/WarmupPanel.tsx:679
 msgid "once"
-msgstr ""
+msgstr "einmal"
 
 #: src/components/settings/WarmupPanel.tsx:647
 msgid "Reason (required)"
-msgstr ""
+msgstr "Grund (erforderlich)"
 
 #: src/components/settings/WarmupPanel.tsx:643
 msgid "Saved in the audit log"
-msgstr ""
+msgstr "Im Audit-Log gespeichert"
 
 #: src/components/settings/WarmupPanel.tsx:657
 msgid "Saved with your name. At least {MIN_REASON_LENGTH} characters."
-msgstr ""
+msgstr "Wird mit Ihrem Namen gespeichert. Mindestens {MIN_REASON_LENGTH} Zeichen."
 
 #: src/components/settings/SenderDomainsSettings.tsx:785
 msgid "Sending normally."
-msgstr ""
+msgstr "Sendet normal."
 
 #: src/components/settings/WarmupPanel.tsx:511
 msgid "Sending, with no daily stop"
-msgstr ""
+msgstr "Sendet, ohne Tagesstopp"
 
 #: src/components/settings/WarmupPanel.tsx:386
 msgid "Sent so far today"
-msgstr ""
+msgstr "Heute bisher gesendet"
 
 #: src/components/settings/WarmupPanel.tsx:341
 msgid "Share of the limit used"
-msgstr ""
+msgstr "Genutzter Anteil des Limits"
 
 #: src/components/settings/WarmupPanel.tsx:472
 msgid "since {since}"
-msgstr ""
+msgstr "seit {since}"
 
 #: src/components/settings/WarmupPanel.tsx:241
 #: src/components/settings/WarmupPanel.tsx:247
 msgid "Start limit"
-msgstr ""
+msgstr "Startlimit"
 
 #: src/components/settings/WarmupPanel.tsx:485
 msgid "Starts again at {at} {city} ({utc} UTC)."
-msgstr ""
+msgstr "Sendet wieder um {at} {city} ({utc} UTC)."
 
 #: src/components/settings/WarmupPanel.tsx:759
 msgid "Stayed the same"
-msgstr ""
+msgstr "Gleich geblieben"
 
 #: src/components/settings/WarmupPanel.tsx:566
 #: src/components/settings/WarmupPanel.tsx:580
 msgid "Stop at"
-msgstr ""
+msgstr "Stopp bei"
 
 #: src/components/settings/WarmupPanel.tsx:553
 #: src/components/settings/WarmupPanel.tsx:555
 msgid "Stop for the day when bounces are high"
-msgstr ""
+msgstr "Für den Tag stoppen, wenn viele Rückläufer auftreten"
 
 #: src/components/settings/WarmupPanel.tsx:751
 msgid "Stopped (a bad day)"
-msgstr ""
+msgstr "Gestoppt (ein schlechter Tag)"
 
 #: src/components/settings/WarmupPanel.tsx:686
 msgid "Stopped {times} in the last 14 days: {list}."
-msgstr ""
+msgstr "In den letzten 14 Tagen {times} gestoppt: {list}."
 
 #: src/components/settings/WarmupPanel.tsx:474
 msgid "Stopped until {dayWord} {at}"
-msgstr ""
+msgstr "Gestoppt bis {dayWord} {at}"
 
 #: src/components/settings/WarmupPanel.tsx:155
 msgid "Switch off"
-msgstr ""
+msgstr "Ausschalten"
 
 #: src/components/settings/WarmupPanel.tsx:146
 msgid "Switch on"
-msgstr ""
+msgstr "Einschalten"
 
 #: src/components/settings/WarmupPanel.tsx:153
 msgid "Switch warm-up off?"
-msgstr ""
+msgstr "Warm-up ausschalten?"
 
 #: src/components/settings/WarmupPanel.tsx:141
 msgid "Switch warm-up on?"
-msgstr ""
+msgstr "Warm-up einschalten?"
 
 #: src/components/settings/WarmupPanel.tsx:499
 msgid "Switched off on {on} by {by}: {why}"
-msgstr ""
+msgstr "Am {on} von {by} ausgeschaltet: {why}"
 
 #: src/components/settings/WarmupPanel.tsx:501
 msgid "Switched off on {on}: {why}"
-msgstr ""
+msgstr "Am {on} ausgeschaltet: {why}"
 
 #: src/components/settings/WarmupPanel.tsx:502
 msgid "Switched off: {why}"
-msgstr ""
+msgstr "Ausgeschaltet: {why}"
 
 #: src/components/settings/WarmupPanel.tsx:534
 msgid "That is under the {threshold}% stop."
-msgstr ""
+msgstr "Das liegt unter dem {threshold}%-Stopp."
 
 #: src/components/settings/WarmupPanel.tsx:644
 msgid "The change is recorded with your name and the time, and shown on the domain."
-msgstr ""
+msgstr "Die Änderung wird mit Ihrem Namen und der Uhrzeit festgehalten und an der Domain angezeigt."
 
 #: src/components/settings/WarmupPanel.tsx:189
 msgid "The cut is a number from 0 to {MAX_BAD_DAY_CUT_PCT}"
-msgstr ""
+msgstr "Die Senkung ist eine Zahl von 0 bis {MAX_BAD_DAY_CUT_PCT}"
 
 #: src/components/settings/WarmupPanel.tsx:154
 msgid "The domain's own cap of {own} emails a day applies from now on."
-msgstr ""
+msgstr "Ab jetzt gilt das eigene Limit der Domain von {own} E-Mails pro Tag."
 
 #: src/components/settings/WarmupPanel.tsx:180
 #: src/components/settings/WarmupPanel.tsx:304
 msgid "The growth is a number from 0 to 100"
-msgstr ""
+msgstr "Das Wachstum ist eine Zahl von 0 bis 100"
 
 #: src/components/settings/WarmupPanel.tsx:171
 msgid "The last day comes after day {before}"
-msgstr ""
+msgstr "Der letzte Tag kommt nach Tag {before}"
 
 #: src/components/settings/WarmupPanel.tsx:167
 msgid "The last day is a whole number"
-msgstr ""
+msgstr "Der letzte Tag ist eine ganze Zahl"
 
 #: src/components/settings/WarmupPanel.tsx:169
 msgid "The last day is day {FIRST_STEP_DAY} or later"
-msgstr ""
+msgstr "Der letzte Tag ist Tag {FIRST_STEP_DAY} oder später"
 
 #: src/components/settings/WarmupPanel.tsx:173
 msgid "The last step has no last day"
-msgstr ""
+msgstr "Der letzte Schritt hat keinen letzten Tag"
 
 #: src/components/settings/WarmupPanel.tsx:145
 msgid "The limit starts at {startText} emails a day and grows from there. The domain's own cap of {own} does not apply while warm-up is on."
-msgstr ""
+msgstr "Das Limit beginnt bei {startText} E-Mails pro Tag und wächst von da an. Das eigene Limit der Domain von {own} gilt nicht, solange Warm-up eingeschaltet ist."
 
 #: src/components/settings/WarmupPanel.tsx:144
 msgid "The limit starts at the start limit and grows from there. The domain's own cap of {own} does not apply while warm-up is on."
-msgstr ""
+msgstr "Das Limit beginnt beim Startlimit und wächst von da an. Das eigene Limit der Domain von {own} gilt nicht, solange Warm-up eingeschaltet ist."
 
 #: src/components/settings/WarmupPanel.tsx:190
 msgid "The share is a number from 0 to {MAX_MIN_USE_PCT}"
-msgstr ""
+msgstr "Der Anteil ist eine Zahl von 0 bis {MAX_MIN_USE_PCT}"
 
 #: src/components/settings/WarmupPanel.tsx:188
 msgid "The start limit is a whole number from 1"
-msgstr ""
+msgstr "Das Startlimit ist eine ganze Zahl ab 1"
 
 #: src/components/settings/WarmupPanel.tsx:432
 msgid "The stop is a number from {MIN_STOP_THRESHOLD_PCT} to {MAX_STOP_THRESHOLD_PCT}"
-msgstr ""
+msgstr "Der Stopp ist eine Zahl von {MIN_STOP_THRESHOLD_PCT} bis {MAX_STOP_THRESHOLD_PCT}"
 
 #: src/components/settings/WarmupPanel.tsx:535
 msgid "The stop only counts once the domain has sent {BOUNCE_GATE_MIN_SENDS} emails that day."
-msgstr ""
+msgstr "Der Stopp zählt erst, wenn die Domain an dem Tag {BOUNCE_GATE_MIN_SENDS} E-Mails gesendet hat."
 
 #: src/components/settings/WarmupPanel.tsx:276
 msgid "to"
-msgstr ""
+msgstr "bis"
 
 #: src/components/settings/WarmupPanel.tsx:462
 msgid "today"
-msgstr ""
+msgstr "heute"
 
 #: src/components/settings/WarmupPanel.tsx:385
 msgid "Today's limit"
-msgstr ""
+msgstr "Limit für heute"
 
 #: src/components/settings/WarmupPanel.tsx:462
 msgid "tomorrow"
-msgstr ""
+msgstr "morgen"
 
 #. placeholder {0}: note.clean.toLocaleString()
 #. placeholder {1}: note.bad.toLocaleString()
 #: src/components/settings/WarmupPanel.tsx:391
 msgid "Tomorrow: {0} if today goes well, {1} after a bad day."
-msgstr ""
+msgstr "Morgen: {0}, wenn heute alles gut läuft, {1} nach einem schlechten Tag."
 
 #. placeholder {0}: note.limit.toLocaleString()
 #: src/components/settings/WarmupPanel.tsx:396
 msgid "Tomorrow: {0}, because today was a bad day."
-msgstr ""
+msgstr "Morgen: {0}, weil heute ein schlechter Tag war."
 
 #: src/components/settings/WarmupPanel.tsx:387
 msgid "Tomorrow's limit"
-msgstr ""
+msgstr "Limit für morgen"
 
 #: src/components/settings/WarmupPanel.tsx:631
 msgid "Turn it off"
-msgstr ""
+msgstr "Ausschalten"
 
 #: src/components/settings/WarmupPanel.tsx:624
 msgid "Turn off the daily stop for {domain}?"
-msgstr ""
+msgstr "Tagesstopp für {domain} ausschalten?"
 
 #: src/components/settings/WarmupPanel.tsx:679
 msgid "twice"
-msgstr ""
+msgstr "zweimal"
 
 #: src/components/settings/WarmupPanel.tsx:214
 msgid "Warm-up is off. The domain's own daily cap applies."
-msgstr ""
+msgstr "Warm-up ist ausgeschaltet. Es gilt das eigene Tageslimit der Domain."
 
 #: src/components/settings/WarmupPanel.tsx:365
 msgid "Warm-up progress"
-msgstr ""
+msgstr "Warm-up-Fortschritt"
 
 #: src/components/settings/WarmupPanel.tsx:208
 msgid "Warm-up raises the daily limit step by step, so mail providers learn to trust a domain."
-msgstr ""
+msgstr "Warm-up erhöht das Tageslimit Schritt für Schritt, damit Mailanbieter einer Domain vertrauen lernen."
 
 #: src/components/settings/WarmupPanel.tsx:227
 msgid "We don't receive delivery results for this domain yet, so its limit stays the same. Check the delivery webhook of its integration."
-msgstr ""
+msgstr "Für diese Domain kommen noch keine Zustellergebnisse an, daher bleibt ihr Limit gleich. Prüfen Sie den Zustell-Webhook ihrer Integration."
 
 #: src/components/settings/WarmupPanel.tsx:637
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
-msgstr ""
+msgstr "Ohne ihn sendet diese Domain weiter, auch wenn {threshold}% oder mehr ihrer E-Mails als Rückläufer zurückkommen. Gmail und Microsoft können die Domain dann blockieren, und damit alles, was darüber sendet."
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

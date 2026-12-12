@@ -283,435 +283,435 @@ msgstr "バウンス率 % は、ドメインが {BOUNCE_GATE_MIN_SENDS} 通を�
 
 #: src/components/settings/WarmupPanel.tsx:300
 msgid ": grow"
-msgstr ""
+msgstr ": 1日あたり"
 
 #. placeholder {0}: stop.label
 #: src/components/settings/WarmupPanel.tsx:683
 msgid "{0} at {percent}%"
-msgstr ""
+msgstr "{0} ({percent}%)"
 
 #. placeholder {0}: counts.bounced
 #. placeholder {1}: counts.sent
 #: src/components/settings/WarmupPanel.tsx:487
 msgid "{0} of {1} emails bounced."
-msgstr ""
+msgstr "{1} 通中 {0} 通のメールがバウンスしました。"
 
 #. placeholder {0}: summary.count
 #: src/components/settings/WarmupPanel.tsx:679
 msgid "{0} times"
-msgstr ""
+msgstr "{0} 回"
 
 #. placeholder {0}: bar.label
 #: src/components/settings/WarmupPanel.tsx:693
 msgid "{0}: {sent} sent"
-msgstr ""
+msgstr "{0}: {sent} 通送信"
 
 #: src/components/settings/WarmupPanel.tsx:745
 msgid "{lastLabel} (today)"
-msgstr ""
+msgstr "{lastLabel} (今日)"
 
 #: src/components/settings/WarmupPanel.tsx:466
 #: src/components/settings/WarmupPanel.tsx:698
 msgid "{percent}% bounced"
-msgstr ""
+msgstr "バウンス {percent}%"
 
 #. placeholder {0}: counts.bounced
 #. placeholder {1}: counts.sent
 #: src/components/settings/WarmupPanel.tsx:530
 msgid "{percent}% bounced so far today ({0} of {1})."
-msgstr ""
+msgstr "今日これまでのバウンス {percent}% ({1} 通中 {0} 通)。"
 
 #: src/components/settings/WarmupPanel.tsx:531
 msgid "{percent}% bounced so far today."
-msgstr ""
+msgstr "今日これまでのバウンス {percent}%。"
 
 #: src/components/settings/WarmupPanel.tsx:614
 msgid "{threshold}% stop"
-msgstr ""
+msgstr "{threshold}% で停止"
 
 #: src/components/settings/WarmupPanel.tsx:313
 msgid "% a day"
-msgstr ""
+msgstr "% 増加"
 
 #: src/components/settings/WarmupPanel.tsx:313
 msgid "% a day, with no end"
-msgstr ""
+msgstr "% 増加、終了なし"
 
 #: src/components/settings/WarmupPanel.tsx:587
 msgid "% of emails bounced today. This only counts once the domain has sent {BOUNCE_GATE_MIN_SENDS} emails that day."
-msgstr ""
+msgstr "% (今日バウンスしたメールの割合)。この割合は、ドメインがその日に {BOUNCE_GATE_MIN_SENDS} 通送信してから数えます。"
 
 #: src/components/settings/WarmupPanel.tsx:345
 msgid "% of the limit was used that day."
-msgstr ""
+msgstr "% 以上を使った場合だけ増やします。"
 
 #: src/components/settings/WarmupPanel.tsx:332
 msgid "%, never below the start limit."
-msgstr ""
+msgstr "% 減らします。開始上限より下にはなりません。"
 
 #: src/components/settings/WarmupPanel.tsx:351
 msgid "A bad day: the {threshold}% stop was reached, or too many emails were delayed, blocked or marked as spam."
-msgstr ""
+msgstr "問題のあった日: {threshold}% の停止に達したか、遅延・ブロック・迷惑メール扱いのメールが多すぎた日です。"
 
 #: src/components/settings/WarmupPanel.tsx:251
 msgid "a day"
-msgstr ""
+msgstr "/ 日"
 
 #. placeholder {0}: day.time
 #. placeholder {1}: day.time
 #. placeholder {2}: day.city
 #: src/components/settings/WarmupPanel.tsx:358
 msgid "A sending day runs from {0} to {1} {2} time."
-msgstr ""
+msgstr "{2} の時刻で、{0} から {1} までが送信日です。"
 
 #: src/components/settings/WarmupPanel.tsx:323
 msgid "After a bad day: cut the next day's limit by"
-msgstr ""
+msgstr "問題のあった日の後: 翌日の上限を"
 
 #: src/components/settings/WarmupPanel.tsx:354
 msgid "After a near miss, or with too few emails to judge, the limit stays the same."
-msgstr ""
+msgstr "停止の基準にわずかに届かなかった場合や、判断するにはメールが少なすぎる場合は、上限は変わりません。"
 
 #: src/components/settings/WarmupPanel.tsx:594
 msgid "Bounces today against the stop"
-msgstr ""
+msgstr "今日のバウンスと停止の基準"
 
 #: src/components/settings/WarmupPanel.tsx:356
 msgid "Changes here count from tomorrow. Today's limit stays as it is."
-msgstr ""
+msgstr "ここでの変更は明日から反映されます。今日の上限はそのままです。"
 
 #: src/components/settings/WarmupPanel.tsx:328
 msgid "Cut after a bad day"
-msgstr ""
+msgstr "問題のあった日の後の減少率"
 
 #: src/components/settings/WarmupPanel.tsx:193
 #: src/components/settings/WarmupPanel.tsx:195
 msgid "Daily limit and warm-up"
-msgstr ""
+msgstr "1日の上限とウォームアップ"
 
 #: src/components/settings/WarmupPanel.tsx:557
 msgid "Daily stop"
-msgstr ""
+msgstr "1日の停止"
 
 #: src/components/settings/WarmupPanel.tsx:129
 msgid "Day {current} of {total}"
-msgstr ""
+msgstr "{total} 日中 {current} 日目"
 
 #: src/components/settings/WarmupPanel.tsx:132
 msgid "Day {current}, growing {growthPct}% a day"
-msgstr ""
+msgstr "{current} 日目、1日 {growthPct}% 増加中"
 
 #: src/components/settings/SenderDomainsSettings.tsx:228
 msgid "Day {day}"
-msgstr ""
+msgstr "{day} 日目"
 
 #: src/components/settings/WarmupPanel.tsx:165
 msgid "Enter the last day"
-msgstr ""
+msgstr "最終日を入力してください"
 
 #: src/components/settings/WarmupPanel.tsx:653
 msgid "For example: running a one-off test with a clean list."
-msgstr ""
+msgstr "例: きれいなリストでの1回限りのテスト。"
 
 #: src/components/settings/WarmupPanel.tsx:267
 msgid "From day"
-msgstr ""
+msgstr "開始日"
 
 #: src/components/settings/WarmupPanel.tsx:336
 msgid "Grow only when at least"
-msgstr ""
+msgstr "その日に上限の"
 
 #: src/components/settings/SenderDomainsSettings.tsx:223
 msgid "growing"
-msgstr ""
+msgstr "増加中"
 
 #: src/components/settings/SenderDomainsSettings.tsx:224
 msgid "growing {growthPct}% a day"
-msgstr ""
+msgstr "1日 {growthPct}% 増加中"
 
 #: src/components/settings/WarmupPanel.tsx:309
 msgid "Growth of step {position}"
-msgstr ""
+msgstr "ステップ {position} の増加率"
 
 #: src/components/settings/WarmupPanel.tsx:236
 msgid "Held by hand: the limit does not move."
-msgstr ""
+msgstr "手動で保留中: 上限は変わりません。"
 
 #: src/components/settings/WarmupPanel.tsx:256
 msgid "How the limit grows"
-msgstr ""
+msgstr "上限の増やし方"
 
 #: src/components/settings/WarmupPanel.tsx:514
 msgid "If many emails bounce, this domain keeps sending. Gmail and Microsoft can then block it."
-msgstr ""
+msgstr "多くのメールがバウンスしても、このドメインは送信を続けます。Gmail や Microsoft にブロックされる可能性があります。"
 
 #: src/components/settings/WarmupPanel.tsx:628
 msgid "Keep it on"
-msgstr ""
+msgstr "オンのままにする"
 
 #: src/components/settings/WarmupPanel.tsx:711
 #: src/components/settings/WarmupPanel.tsx:712
 msgid "Last 14 days"
-msgstr ""
+msgstr "過去14日間"
 
 #: src/components/settings/WarmupPanel.tsx:294
 msgid "Last day of step {position}"
-msgstr ""
+msgstr "ステップ {position} の最終日"
 
 #: src/components/settings/WarmupPanel.tsx:696
 msgid "limit {limit}"
-msgstr ""
+msgstr "上限 {limit}"
 
 #: src/components/settings/SenderDomainsSettings.tsx:221
 msgid "limit cut"
-msgstr ""
+msgstr "上限を減らした"
 
 #: src/components/settings/SenderDomainsSettings.tsx:219
 msgid "limit stayed"
-msgstr ""
+msgstr "上限は変わらず"
 
 #: src/components/settings/WarmupPanel.tsx:761
 msgid "No emails"
-msgstr ""
+msgstr "メールなし"
 
 #: src/components/settings/WarmupPanel.tsx:526
 msgid "No emails sent yet today."
-msgstr ""
+msgstr "今日はまだメールを送信していません。"
 
 #: src/components/settings/WarmupPanel.tsx:677
 msgid "No stops in the last 14 days."
-msgstr ""
+msgstr "過去14日間に停止はありません。"
 
 #: src/components/settings/WarmupPanel.tsx:676
 msgid "No stops in the last 14 days. With the stop off, none could happen."
-msgstr ""
+msgstr "過去14日間に停止はありません。停止がオフのため、停止は起こりえませんでした。"
 
 #: src/components/settings/WarmupPanel.tsx:542
 msgid "Not stopped by bounces"
-msgstr ""
+msgstr "バウンスでは停止していません"
 
 #: src/components/settings/WarmupPanel.tsx:679
 msgid "once"
-msgstr ""
+msgstr "1回"
 
 #: src/components/settings/WarmupPanel.tsx:647
 msgid "Reason (required)"
-msgstr ""
+msgstr "理由 (必須)"
 
 #: src/components/settings/WarmupPanel.tsx:643
 msgid "Saved in the audit log"
-msgstr ""
+msgstr "監査ログに保存されます"
 
 #: src/components/settings/WarmupPanel.tsx:657
 msgid "Saved with your name. At least {MIN_REASON_LENGTH} characters."
-msgstr ""
+msgstr "名前付きで保存されます。{MIN_REASON_LENGTH} 文字以上で入力してください。"
 
 #: src/components/settings/SenderDomainsSettings.tsx:785
 msgid "Sending normally."
-msgstr ""
+msgstr "通常どおり送信中です。"
 
 #: src/components/settings/WarmupPanel.tsx:511
 msgid "Sending, with no daily stop"
-msgstr ""
+msgstr "送信中 (1日の停止なし)"
 
 #: src/components/settings/WarmupPanel.tsx:386
 msgid "Sent so far today"
-msgstr ""
+msgstr "今日これまでの送信数"
 
 #: src/components/settings/WarmupPanel.tsx:341
 msgid "Share of the limit used"
-msgstr ""
+msgstr "使用した上限の割合"
 
 #: src/components/settings/WarmupPanel.tsx:472
 msgid "since {since}"
-msgstr ""
+msgstr "{since} から"
 
 #: src/components/settings/WarmupPanel.tsx:241
 #: src/components/settings/WarmupPanel.tsx:247
 msgid "Start limit"
-msgstr ""
+msgstr "開始上限"
 
 #: src/components/settings/WarmupPanel.tsx:485
 msgid "Starts again at {at} {city} ({utc} UTC)."
-msgstr ""
+msgstr "{at} {city} に再開します ({utc} UTC)。"
 
 #: src/components/settings/WarmupPanel.tsx:759
 msgid "Stayed the same"
-msgstr ""
+msgstr "変わらず"
 
 #: src/components/settings/WarmupPanel.tsx:566
 #: src/components/settings/WarmupPanel.tsx:580
 msgid "Stop at"
-msgstr ""
+msgstr "停止の基準"
 
 #: src/components/settings/WarmupPanel.tsx:553
 #: src/components/settings/WarmupPanel.tsx:555
 msgid "Stop for the day when bounces are high"
-msgstr ""
+msgstr "バウンスが多い日は1日停止する"
 
 #: src/components/settings/WarmupPanel.tsx:751
 msgid "Stopped (a bad day)"
-msgstr ""
+msgstr "停止 (問題のあった日)"
 
 #: src/components/settings/WarmupPanel.tsx:686
 msgid "Stopped {times} in the last 14 days: {list}."
-msgstr ""
+msgstr "過去14日間に {times} 停止: {list}。"
 
 #: src/components/settings/WarmupPanel.tsx:474
 msgid "Stopped until {dayWord} {at}"
-msgstr ""
+msgstr "{dayWord} {at} まで停止"
 
 #: src/components/settings/WarmupPanel.tsx:155
 msgid "Switch off"
-msgstr ""
+msgstr "オフにする"
 
 #: src/components/settings/WarmupPanel.tsx:146
 msgid "Switch on"
-msgstr ""
+msgstr "オンにする"
 
 #: src/components/settings/WarmupPanel.tsx:153
 msgid "Switch warm-up off?"
-msgstr ""
+msgstr "ウォームアップをオフにしますか？"
 
 #: src/components/settings/WarmupPanel.tsx:141
 msgid "Switch warm-up on?"
-msgstr ""
+msgstr "ウォームアップをオンにしますか？"
 
 #: src/components/settings/WarmupPanel.tsx:499
 msgid "Switched off on {on} by {by}: {why}"
-msgstr ""
+msgstr "{on} に {by} がオフにしました: {why}"
 
 #: src/components/settings/WarmupPanel.tsx:501
 msgid "Switched off on {on}: {why}"
-msgstr ""
+msgstr "{on} にオフにしました: {why}"
 
 #: src/components/settings/WarmupPanel.tsx:502
 msgid "Switched off: {why}"
-msgstr ""
+msgstr "オフ: {why}"
 
 #: src/components/settings/WarmupPanel.tsx:534
 msgid "That is under the {threshold}% stop."
-msgstr ""
+msgstr "{threshold}% の停止基準を下回っています。"
 
 #: src/components/settings/WarmupPanel.tsx:644
 msgid "The change is recorded with your name and the time, and shown on the domain."
-msgstr ""
+msgstr "この変更は、あなたの名前と時刻とともに記録され、ドメインに表示されます。"
 
 #: src/components/settings/WarmupPanel.tsx:189
 msgid "The cut is a number from 0 to {MAX_BAD_DAY_CUT_PCT}"
-msgstr ""
+msgstr "減少率は 0 から {MAX_BAD_DAY_CUT_PCT} の数値で入力してください"
 
 #: src/components/settings/WarmupPanel.tsx:154
 msgid "The domain's own cap of {own} emails a day applies from now on."
-msgstr ""
+msgstr "今後は、ドメイン自体の上限である1日 {own} 通が適用されます。"
 
 #: src/components/settings/WarmupPanel.tsx:180
 #: src/components/settings/WarmupPanel.tsx:304
 msgid "The growth is a number from 0 to 100"
-msgstr ""
+msgstr "増加率は 0 から 100 の数値で入力してください"
 
 #: src/components/settings/WarmupPanel.tsx:171
 msgid "The last day comes after day {before}"
-msgstr ""
+msgstr "最終日は {before} 日目より後にしてください"
 
 #: src/components/settings/WarmupPanel.tsx:167
 msgid "The last day is a whole number"
-msgstr ""
+msgstr "最終日は整数で入力してください"
 
 #: src/components/settings/WarmupPanel.tsx:169
 msgid "The last day is day {FIRST_STEP_DAY} or later"
-msgstr ""
+msgstr "最終日は {FIRST_STEP_DAY} 日目以降にしてください"
 
 #: src/components/settings/WarmupPanel.tsx:173
 msgid "The last step has no last day"
-msgstr ""
+msgstr "最後のステップには最終日がありません"
 
 #: src/components/settings/WarmupPanel.tsx:145
 msgid "The limit starts at {startText} emails a day and grows from there. The domain's own cap of {own} does not apply while warm-up is on."
-msgstr ""
+msgstr "上限は1日 {startText} 通から始まり、そこから増えていきます。ウォームアップがオンの間は、ドメイン自体の上限 {own} は適用されません。"
 
 #: src/components/settings/WarmupPanel.tsx:144
 msgid "The limit starts at the start limit and grows from there. The domain's own cap of {own} does not apply while warm-up is on."
-msgstr ""
+msgstr "上限は開始上限から始まり、そこから増えていきます。ウォームアップがオンの間は、ドメイン自体の上限 {own} は適用されません。"
 
 #: src/components/settings/WarmupPanel.tsx:190
 msgid "The share is a number from 0 to {MAX_MIN_USE_PCT}"
-msgstr ""
+msgstr "割合は 0 から {MAX_MIN_USE_PCT} の数値で入力してください"
 
 #: src/components/settings/WarmupPanel.tsx:188
 msgid "The start limit is a whole number from 1"
-msgstr ""
+msgstr "開始上限は 1 以上の整数で入力してください"
 
 #: src/components/settings/WarmupPanel.tsx:432
 msgid "The stop is a number from {MIN_STOP_THRESHOLD_PCT} to {MAX_STOP_THRESHOLD_PCT}"
-msgstr ""
+msgstr "停止基準は {MIN_STOP_THRESHOLD_PCT} から {MAX_STOP_THRESHOLD_PCT} の数値で入力してください"
 
 #: src/components/settings/WarmupPanel.tsx:535
 msgid "The stop only counts once the domain has sent {BOUNCE_GATE_MIN_SENDS} emails that day."
-msgstr ""
+msgstr "停止は、ドメインがその日に {BOUNCE_GATE_MIN_SENDS} 通送信してから集計されます。"
 
 #: src/components/settings/WarmupPanel.tsx:276
 msgid "to"
-msgstr ""
+msgstr "〜"
 
 #: src/components/settings/WarmupPanel.tsx:462
 msgid "today"
-msgstr ""
+msgstr "今日"
 
 #: src/components/settings/WarmupPanel.tsx:385
 msgid "Today's limit"
-msgstr ""
+msgstr "今日の上限"
 
 #: src/components/settings/WarmupPanel.tsx:462
 msgid "tomorrow"
-msgstr ""
+msgstr "明日"
 
 #. placeholder {0}: note.clean.toLocaleString()
 #. placeholder {1}: note.bad.toLocaleString()
 #: src/components/settings/WarmupPanel.tsx:391
 msgid "Tomorrow: {0} if today goes well, {1} after a bad day."
-msgstr ""
+msgstr "明日: 今日が順調なら {0}、問題のあった日の後は {1}。"
 
 #. placeholder {0}: note.limit.toLocaleString()
 #: src/components/settings/WarmupPanel.tsx:396
 msgid "Tomorrow: {0}, because today was a bad day."
-msgstr ""
+msgstr "明日: 今日は問題のあった日だったため {0}。"
 
 #: src/components/settings/WarmupPanel.tsx:387
 msgid "Tomorrow's limit"
-msgstr ""
+msgstr "明日の上限"
 
 #: src/components/settings/WarmupPanel.tsx:631
 msgid "Turn it off"
-msgstr ""
+msgstr "オフにする"
 
 #: src/components/settings/WarmupPanel.tsx:624
 msgid "Turn off the daily stop for {domain}?"
-msgstr ""
+msgstr "{domain} の1日の停止をオフにしますか？"
 
 #: src/components/settings/WarmupPanel.tsx:679
 msgid "twice"
-msgstr ""
+msgstr "2回"
 
 #: src/components/settings/WarmupPanel.tsx:214
 msgid "Warm-up is off. The domain's own daily cap applies."
-msgstr ""
+msgstr "ウォームアップはオフです。ドメイン自体の1日の上限が適用されます。"
 
 #: src/components/settings/WarmupPanel.tsx:365
 msgid "Warm-up progress"
-msgstr ""
+msgstr "ウォームアップの進捗"
 
 #: src/components/settings/WarmupPanel.tsx:208
 msgid "Warm-up raises the daily limit step by step, so mail providers learn to trust a domain."
-msgstr ""
+msgstr "ウォームアップは、メールプロバイダーがドメインを信頼できるように、1日の上限を段階的に引き上げます。"
 
 #: src/components/settings/WarmupPanel.tsx:227
 msgid "We don't receive delivery results for this domain yet, so its limit stays the same. Check the delivery webhook of its integration."
-msgstr ""
+msgstr "このドメインの配信結果をまだ受信していないため、上限は変わりません。連携の配信 Webhook を確認してください。"
 
 #: src/components/settings/WarmupPanel.tsx:637
 msgid "Without it, this domain keeps sending even when {threshold}% or more of its emails bounce. Gmail and Microsoft can then block the domain, and every flow that sends from it."
-msgstr ""
+msgstr "これをオフにすると、メールの {threshold}% 以上がバウンスしても、このドメインは送信を続けます。Gmail や Microsoft にドメインがブロックされ、そこから送信するすべてのフローも止まる可能性があります。"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

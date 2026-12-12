@@ -203,18 +203,18 @@ export function tomorrowsLimit(
 
 export type TomorrowNote =
   | { kind: 'bad_day'; limit: number }
-  | { kind: 'held'; reason: string }
+  | { kind: 'held'; reason: string; clean?: number; bad?: number }
   | { kind: 'both'; clean: number; bad: number }
 
 /**
  * The sentence under the three numbers. A domain stopped today says tomorrow's limit follows
- * from the bad day. Otherwise, when the newest judged day held the limit, the reason the
- * server gave for it. Otherwise both numbers. Undefined when the server did not answer them.
+ * from the bad day. Otherwise both numbers, after the reason the server gave when the newest
+ * judged day held the limit. Undefined when the server did not answer them.
  */
 export function tomorrowNote(
   view: Pick<
     SenderDomainView,
-    'state' | 'state_resumes_at' | 'tomorrows_cap_if_clean' | 'tomorrows_cap_if_bad' | 'history'
+    'state' | 'state_resumes_at' | 'tomorrows_cap_if_clean' | 'tomorrows_cap_if_bad' | 'history' | 'last_reason'
   >
 ): TomorrowNote | undefined {
   if (isStoppedToday(view)) {
@@ -223,8 +223,10 @@ export function tomorrowNote(
       : { kind: 'bad_day', limit: view.tomorrows_cap_if_bad }
   }
   const judged = lastJudgedDay(view.history)
-  if (judged?.outcome === 'held' && judged.happened) {
-    return { kind: 'held', reason: judged.happened }
+  // The log of the day only says "held at day 1"; why is the engine's last reason.
+  const reason = view.last_reason || judged?.happened
+  if (judged?.outcome === 'held' && reason) {
+    return { kind: 'held', reason, clean: view.tomorrows_cap_if_clean, bad: view.tomorrows_cap_if_bad }
   }
   if (view.tomorrows_cap_if_clean === undefined || view.tomorrows_cap_if_bad === undefined) {
     return undefined

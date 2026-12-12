@@ -258,9 +258,15 @@ describe('tomorrow', () => {
       tomorrowNote({
         state: 'active',
         ...clean,
-        history: [day('2026-12-12', 140, { outcome: 'held', happened: 'Stayed at 500: only 28 emails were sent yesterday' })]
+        last_reason: '28 of 500 sent; the limit grows once 50% of it is used',
+        history: [day('2026-12-12', 140, { outcome: 'held', happened: 'held at day 1' })]
       })
-    ).toEqual({ kind: 'held', reason: 'Stayed at 500: only 28 emails were sent yesterday' })
+    ).toEqual({
+      kind: 'held',
+      reason: '28 of 500 sent; the limit grows once 50% of it is used',
+      clean: 3268,
+      bad: 2228
+    })
   })
 
   it('ignores a held day that a later day has overtaken', () => {

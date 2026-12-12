@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Switch, Tooltip } from 'antd'
+import { Alert, App, Button, ConfigProvider, Form, Input, InputNumber, Modal, Switch, Tooltip } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { calendarDaysUntil, formatInTimezone, resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
@@ -47,7 +47,7 @@ const TITLE = 'm-0 text-base font-medium'
 const HELP = 'text-gray-500'
 const FAULT = 'mt-1 text-[#cf1322]'
 /** The box of a number a person types: narrow, as the design draws it. */
-const NUMBER = '!w-11 [&_input]:!h-[26px] [&_input]:!px-1 [&_input]:!text-center [&_input]:!text-xs'
+const NUMBER = '!w-11 !px-0 [&_input]:!h-[26px] [&_input]:!px-0 [&_input]:!text-center [&_input]:!text-xs'
 
 /** The words a reason must have before a stop is switched off. */
 const MIN_REASON_LENGTH = 10
@@ -154,7 +154,19 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
       content: t`The domain's own cap of ${own} emails a day applies from now on.`,
       okText: t`Switch off`,
       cancelText: t`Cancel`,
-      onOk: commit
+      onOk: () => {
+        // The scale is greyed from here on, so an unsaved change to it is not kept behind it.
+        form.setFieldsValue({
+          warmup_start_cap: view.warmup_start_cap ?? null,
+          warmup_steps: view.warmup_steps?.map((step) => ({
+            until_day: step.until_day ?? null,
+            growth_pct: step.growth_pct
+          })),
+          warmup_bad_day_cut_pct: view.warmup_bad_day_cut_pct ?? null,
+          warmup_min_use_pct: view.warmup_min_use_pct ?? null
+        })
+        commit()
+      }
     })
   }
 
@@ -208,18 +220,10 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
         {t`Warm-up raises the daily limit step by step, so mail providers learn to trust a domain.`}
       </p>
 
-      {!switchedOn && (
-        <>
-          <p className="!mb-3 font-medium" data-testid="warmup-off">
-            {t`Warm-up is off. The domain's own daily cap applies.`}
-          </p>
-          {capField}
-        </>
-      )}
-
-      {switchedOn && (
-        <>
-          {view.warmup_enabled && view.feedback_missing && (
+      {/* Off, the scale stays in sight, greyed: what switching it on would do. */}
+      <ConfigProvider componentDisabled={!switchedOn || !canManage}>
+        <div className={switchedOn ? undefined : 'opacity-50'} data-testid="warmup-scale">
+          {showNumbers && view.feedback_missing && (
             <div
               className="mb-3 rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2 text-[#ad4e00]"
               data-testid="warmup-cannot-judge"
@@ -228,7 +232,7 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
             </div>
           )}
 
-          {view.warmup_enabled && view.warmup_hold && (
+          {showNumbers && view.warmup_hold && (
             <div
               className="mb-3 rounded border border-[#ffd591] bg-[#fff7e6] px-3 py-2 text-[#ad4e00]"
               data-testid="warmup-held-by-hand"
@@ -359,6 +363,20 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
             </p>
           </div>
 
+        </div>
+      </ConfigProvider>
+
+      {!switchedOn && (
+        <>
+          <p className="!mb-3 !mt-0 font-medium" data-testid="warmup-off">
+            {t`Warm-up is off. The domain's own daily cap applies.`}
+          </p>
+          {capField}
+        </>
+      )}
+
+      {switchedOn && (
+        <>
           {progress?.kind === 'inside' && (
             <div
               role="progressbar"
@@ -387,19 +405,28 @@ function WarmupCard({ view, timezone, canManage, capField }: WarmupPanelProps) {
                 <Stat label={t`Tomorrow's limit`} value={tomorrow} />
               </div>
               {note?.kind === 'both' && (
-                <p className={`!mb-0 mt-3 ${HELP}`} data-testid="tomorrow-note">
+                <p className={`!mb-0 !mt-3 ${HELP}`} data-testid="tomorrow-note">
                   {t`Tomorrow: ${note.clean.toLocaleString()} if today goes well, ${note.bad.toLocaleString()} after a bad day.`}
                 </p>
               )}
               {note?.kind === 'bad_day' && (
-                <p className={`!mb-0 mt-3 ${HELP}`} data-testid="tomorrow-note">
+                <p className={`!mb-0 !mt-3 ${HELP}`} data-testid="tomorrow-note">
                   {t`Tomorrow: ${note.limit.toLocaleString()}, because today was a bad day.`}
                 </p>
               )}
               {note?.kind === 'held' && (
-                <p className={`!mb-0 mt-3 ${HELP}`} data-testid="tomorrow-note">
-                  {note.reason}
-                </p>
+                <div className={`mt-3 ${HELP}`} data-testid="tomorrow-note">
+                  <p className="!m-0">
+                    {view.todays_cap === undefined
+                      ? note.reason
+                      : t`Stayed at ${view.todays_cap.toLocaleString()}: ${note.reason}`}
+                  </p>
+                  {note.clean !== undefined && note.bad !== undefined && (
+                    <p className="!m-0">
+                      {t`Tomorrow: ${note.clean.toLocaleString()} if today goes well, ${note.bad.toLocaleString()} after a bad day.`}
+                    </p>
+                  )}
+                </div>
               )}
             </>
           )}
@@ -589,31 +616,36 @@ function BounceStopCard({ view, timezone, canManage, members }: WarmupPanelProps
       </div>
       {!thresholdOk && <div className={`-mt-2 mb-3 ${FAULT}`}>{thresholdMessage}</div>}
 
-      <div
-        role="progressbar"
-        aria-label={t`Bounces today against the stop`}
-        aria-valuemin={0}
-        aria-valuemax={threshold * 2}
-        aria-valuenow={rate ?? 0}
-        className="relative mb-1 h-2 rounded-full bg-gray-100"
-      >
-        <div
-          data-testid="bounce-fill"
-          data-over={bar.over}
-          className="h-2 rounded-full"
-          style={{ width: `${bar.fillPercent}%`, backgroundColor: bar.over ? RED : GREEN }}
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -top-1 h-4 w-0.5 bg-gray-900"
-          style={{ left: `${bar.markPercent}%` }}
-        />
-      </div>
-      <div className={`mb-3 flex justify-between ${HELP}`}>
-        <span>0%</span>
-        <span>{t`${threshold}% stop`}</span>
-        <span>{`${threshold * 2}%`}</span>
-      </div>
+      {/* With the stop off there is nothing to measure against. */}
+      {switchedOn && (
+        <>
+          <div
+            role="progressbar"
+            aria-label={t`Bounces today against the stop`}
+            aria-valuemin={0}
+            aria-valuemax={threshold * 2}
+            aria-valuenow={rate ?? 0}
+            className="relative mb-1 h-2 rounded-full bg-gray-100"
+          >
+            <div
+              data-testid="bounce-fill"
+              data-over={bar.over}
+              className="h-2 rounded-full"
+              style={{ width: `${bar.fillPercent}%`, backgroundColor: bar.over ? RED : GREEN }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute -top-1 h-4 w-0.5 bg-gray-900"
+              style={{ left: `${bar.markPercent}%` }}
+            />
+          </div>
+          <div className={`mb-3 flex justify-between ${HELP}`}>
+            <span>0%</span>
+            <span>{t`${threshold}% stop`}</span>
+            <span>{`${threshold * 2}%`}</span>
+          </div>
+        </>
+      )}
 
       {status()}
 
@@ -761,7 +793,7 @@ function HistoryCard({ view }: { view: SenderDomainView }) {
         {key(<span aria-hidden="true" className="h-0.5 w-2 bg-gray-300" />, t`No emails`)}
       </div>
       {stops && (
-        <p className={`!mb-0 mt-2 ${HELP}`} data-testid="history-stops">
+        <p className={`!mb-0 !mt-2 ${HELP}`} data-testid="history-stops">
           {stops}
         </p>
       )}
