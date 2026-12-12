@@ -118,7 +118,7 @@ func TestVerifiedUpload_StockReacher(t *testing.T) {
 	e := newAddressCheckEnv(t, func(cfg *config.Config) testutil.AppInterface { return app.NewApp(cfg) })
 
 	// What the probe says to a reserved address on its own: invalid, from DNS, no SMTP attempt: nothing left the test bed.
-	direct, err := (&reacher.Client{BaseURL: reacherURL}).Check(context.Background(), e.addr("probe", "example.test"))
+	direct, err := (&reacher.Client{BaseURL: reacherURL}).Check(context.Background(), e.addr("probe", "example.test"), reacher.SMTPMethods())
 	require.NoError(t, err)
 	require.Equal(t, reacher.OutcomeInvalid, direct.Outcome)
 	require.False(t, direct.SMTPAttempted, "the probe decided from DNS: no port 25 traffic")

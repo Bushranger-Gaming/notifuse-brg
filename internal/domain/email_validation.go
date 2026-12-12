@@ -142,6 +142,10 @@ const (
 	EmailValidationResultSafe      = "safe"
 	EmailValidationResultRisky     = "risky"
 	EmailValidationResultDelivered = "delivered"
+	// EmailValidationResultNotChecked: the address was inserted (an upload) without a mailbox
+	// check - its provider's method is off, or its group's unknown policy adds it as not
+	// checked. Its own result and reason code are both "not_checked".
+	EmailValidationResultNotChecked = "not_checked"
 )
 
 // Stages that decide a row.
@@ -156,6 +160,12 @@ const (
 	EmailValidationReasonInvalid = "invalid"
 	// EmailValidationReasonUnknown: the probe could not tell, twice.
 	EmailValidationReasonUnknown = "unknown"
+	// EmailValidationReasonNotChecked: the address was added without a mailbox check, and the
+	// reason says why in words ("we can't check Yahoo mailboxes").
+	EmailValidationReasonNotChecked = "not_checked"
+	// EmailValidationReasonAcceptsAll: the provider's mail server accepts every address, so a
+	// "safe" answer proves nothing; the address passed as risky.
+	EmailValidationReasonAcceptsAll = "accepts_all"
 	// EmailValidationReasonNotImported: the address passed, and its contact could not be written.
 	EmailValidationReasonNotImported = "not_imported"
 	// EmailValidationReasonInvalidContact: the row's contact fields are not valid.
@@ -195,6 +205,7 @@ type EmailValidationJob struct {
 	PassedSafe    int
 	PassedRisky   int
 	Skipped       int
+	NotChecked    int
 	Rejected      int
 	Cancelled     int
 	RejectReasons map[string]int
@@ -212,22 +223,26 @@ type EmailValidationCounts struct {
 	Total int `json:"total"`
 	// Staged: waiting for a check (the rules or a probe slot), unknown retries not included.
 	Staged int `json:"staged"`
-	// Checked: decided, passed or rejected.
+	// Checked: decided - passed, not checked or rejected.
 	Checked int `json:"checked"`
-	// Passed is PassedSafe + PassedRisky + SkippedDelivered.
+	// Passed is PassedSafe + PassedRisky + SkippedDelivered. NotChecked is NOT part of it.
 	Passed int `json:"passed"`
 	// PassedSafe: the probe said safe.
 	PassedSafe int `json:"passed_safe"`
-	// PassedRisky: passed with a caveat (catch-all domain, mailbox unconfirmed).
+	// PassedRisky: passed with a caveat (catch-all domain, mailbox unconfirmed, a server that
+	// accepts every address).
 	PassedRisky int `json:"passed_risky"`
 	// SkippedDelivered: passed without a probe because an earlier email to the address was delivered.
 	SkippedDelivered int `json:"skipped_delivered"`
-	Rejected         int `json:"rejected"`
+	// NotChecked: added without a mailbox check (their provider's method is off, or their
+	// group's unknown policy adds them). Part of Inserted, never of Passed.
+	NotChecked int `json:"not_checked"`
+	Rejected   int `json:"rejected"`
 	// UnknownRetrying: the probe could not tell once; waiting for the one retry.
 	UnknownRetrying int `json:"unknown_retrying"`
 	// Cancelled: left undecided by a cancelled job.
 	Cancelled int `json:"cancelled"`
-	// Inserted: passed rows already written to the contacts (uploads).
+	// Inserted: passed and not-checked rows already written to the contacts (uploads).
 	Inserted int `json:"inserted"`
 }
 
@@ -237,25 +252,31 @@ func (j *EmailValidationJob) Counts() EmailValidationCounts {
 	return EmailValidationCounts{
 		Total:            j.Total,
 		Staged:           j.Staged + j.Waiting,
-		Checked:          passed + j.Rejected,
+		Checked:          passed + j.NotChecked + j.Rejected,
 		Passed:           passed,
 		PassedSafe:       j.PassedSafe,
 		PassedRisky:      j.PassedRisky,
 		SkippedDelivered: j.Skipped,
+		NotChecked:       j.NotChecked,
 		Rejected:         j.Rejected,
 		UnknownRetrying:  j.Retry,
 		Cancelled:        j.Cancelled,
-		Inserted:         passed - j.Approved,
+		Inserted:         passed + j.NotChecked - j.Approved,
 	}
 }
 
-// EmailValidationETA says when the job's probes can start and finish at the current pace, the
-// daily cap and the jobs ahead of it (first in, first out).
+// EmailValidationETA says when the job's probes can start and finish, computed from the paces
+// in force: each provider group drains at its own pace, everything over port 25 shares that
+// lane's ceiling, and the daily cap and the jobs ahead (first in, first out) push it back.
 type EmailValidationETA struct {
 	// RowsAhead is the addresses of earlier jobs that will be probed first.
 	RowsAhead int `json:"rows_ahead"`
-	// SecondsPerProbe is the gap the pace imposes between two probe starts.
+	// SecondsPerProbe is the gap the port-25 lane's ceiling imposes between two starts.
 	SecondsPerProbe int `json:"seconds_per_probe"`
+	// PacePerGroup is the pace in force per provider group (0: the group is not asked).
+	PacePerGroup map[string]int `json:"pace_per_group"`
+	// PendingByGroup is this job's own undecided addresses per group (the rows ahead not included).
+	PendingByGroup map[string]int `json:"pending_by_group"`
 	// NextStartAt is when the job's next probe can start; empty when nothing is waiting for one
 	// or the validator cannot run.
 	NextStartAt *time.Time `json:"next_start_at,omitempty"`
@@ -296,6 +317,9 @@ type EmailValidationValidatorSummary struct {
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
 	// LastError is the last failure of a probe or of the reachability call, in words, with no address.
 	LastError string `json:"last_error,omitempty"`
+	// Blocked says the worker stopped asking on purpose and why (an answer came back by a
+	// method that was not chosen): only a person's successful Test connection clears it.
+	Blocked string `json:"blocked,omitempty"`
 	// LastTest is the last Test connection.
 	LastTest *EmailValidationLastTest `json:"last_test,omitempty"`
 	// ProbesToday counts the probes started today (the workspace's day) against DailyCapacity.
@@ -323,25 +347,30 @@ type EmailValidationJobStatus struct {
 // EmailValidationRowView is one address of a job as the API serves it (only through the
 // authenticated routes: addresses are in no log).
 type EmailValidationRowView struct {
-	ID         int64      `json:"id"`
-	Row        int        `json:"row"`
-	Email      string     `json:"email"`
-	State      string     `json:"state"`
-	Outcome    string     `json:"outcome"`
-	Result     string     `json:"result,omitempty"`
-	ReasonCode string     `json:"reason_code,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
-	Detail     string     `json:"detail,omitempty"`
-	Suggestion string     `json:"suggestion,omitempty"`
-	Stage      string     `json:"stage,omitempty"`
-	Attempts   int        `json:"attempts,omitempty"`
-	LastError  string     `json:"last_error,omitempty"`
-	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+	ID         int64  `json:"id"`
+	Row        int    `json:"row"`
+	Email      string `json:"email"`
+	State      string `json:"state"`
+	Outcome    string `json:"outcome"`
+	Result     string `json:"result,omitempty"`
+	ReasonCode string `json:"reason_code,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Detail     string `json:"detail,omitempty"`
+	Suggestion string `json:"suggestion,omitempty"`
+	Stage      string `json:"stage,omitempty"`
+	// ProviderGroup is the address's provider group (gmail, apple, microsoft, yahoo, other).
+	ProviderGroup string     `json:"provider_group,omitempty"`
+	Attempts      int        `json:"attempts,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
+	CheckedAt     *time.Time `json:"checked_at,omitempty"`
 }
 
-// OutcomeOf is the outcome word of a row state in the report and the feed: passed, rejected, or
-// pending / cancelled while it is undecided.
-func EmailValidationOutcomeOf(state string) string {
+// OutcomeOf is the outcome word of a row in the report and the feed: passed, rejected, or
+// pending / cancelled while it is undecided; a row added without a check is "added, not checked".
+func EmailValidationOutcomeOf(state, result string) string {
+	if (state == EmailValidationRowPassed || state == EmailValidationRowApproved) && result == EmailValidationResultNotChecked {
+		return "added, not checked"
+	}
 	switch state {
 	case EmailValidationRowPassed, EmailValidationRowApproved:
 		return "passed"
@@ -411,11 +440,12 @@ type EmailValidationFeedEntry = EmailValidationRowView
 // EmailValidationTotals are the day-by-day roll-up of the last N days.
 type EmailValidationTotals struct {
 	Days int `json:"days"`
-	// Passed is PassedSafe + PassedRisky + SkippedDelivered.
+	// Passed is PassedSafe + PassedRisky + SkippedDelivered (NotChecked is not part of it).
 	Passed           int `json:"passed"`
 	PassedSafe       int `json:"passed_safe"`
 	PassedRisky      int `json:"passed_risky"`
 	SkippedDelivered int `json:"skipped_delivered"`
+	NotChecked       int `json:"not_checked"`
 	Rejected         int `json:"rejected"`
 	// RejectsByReason maps a reason code to its count.
 	RejectsByReason map[string]int `json:"rejects_by_reason"`
@@ -429,6 +459,7 @@ type EmailValidationDayTotals struct {
 	PassedSafe       int    `json:"passed_safe"`
 	PassedRisky      int    `json:"passed_risky"`
 	SkippedDelivered int    `json:"skipped_delivered"`
+	NotChecked       int    `json:"not_checked"`
 	Rejected         int    `json:"rejected"`
 }
 
@@ -465,7 +496,10 @@ type EmailValidationStatus struct {
 	DailyCap      int                      `json:"daily_cap"`
 	CapResetsAt   *time.Time               `json:"cap_resets_at,omitempty"`
 	LastError     string                   `json:"last_error,omitempty"`
-	LastErrorAt   *time.Time               `json:"last_error_at,omitempty"`
+	// Blocked says the worker stopped asking on purpose and why (an answer came back by a
+	// method that was not chosen): only a person's successful Test connection clears it.
+	Blocked     string     `json:"blocked,omitempty"`
+	LastErrorAt *time.Time `json:"last_error_at,omitempty"`
 	LastSuccessAt *time.Time               `json:"last_success_at,omitempty"`
 	LastTest      *EmailValidationLastTest `json:"last_test,omitempty"`
 	// Timezone is the workspace's, the one the daily count resets in.
@@ -505,8 +539,11 @@ type EmailValidationClaimedRow struct {
 	Email     string
 	Contact   json.RawMessage
 	State     string
-	// Result is the pass result an approved row carries (safe, risky or delivered), and ReasonCode
-	// the caveat of a risky one.
+	// ProviderGroup and Lane are the address's provider group and the lane its probe runs in.
+	ProviderGroup string
+	Lane          string
+	// Result is the pass result an approved row carries (safe, risky, delivered or not checked),
+	// and ReasonCode the caveat of a risky one.
 	Result     string
 	ReasonCode string
 	Attempts   int
@@ -525,39 +562,62 @@ type EmailValidationDecision struct {
 	Detail     string
 	Suggestion string
 	Stage      string
-	Attempts   int
-	RetryAt    *time.Time
-	LastError  string
-	CheckedAt  time.Time
+	// ProviderGroup and Lane are written when the rules stage sends a row on to the probe.
+	ProviderGroup string
+	Lane          string
+	Attempts      int
+	RetryAt       *time.Time
+	LastError     string
+	CheckedAt     time.Time
 	// Day is the workspace-timezone day the decision is rolled up under (YYYY-MM-DD).
 	Day string
 }
 
-// EmailValidationGate is the pace gate's state.
+// EmailValidationGate is the pace gate's state: the shared day counter, the two lanes' leases,
+// the trust guard's memory (the control inbox, the streak without an answer) and the fault that
+// stops the worker until a person's Test connection clears it.
 type EmailValidationGate struct {
 	Day           string
 	ProbesToday   int
 	LastStartedAt *time.Time
-	InFlightUntil *time.Time
-	LastSuccessAt *time.Time
-	LastError     string
-	LastErrorAt   *time.Time
-	LastTest      *EmailValidationLastTest
+	// InFlightUntil is the port-25 lane's lease; WebInFlightUntil the web lane's.
+	InFlightUntil    *time.Time
+	WebInFlightUntil *time.Time
+	LastSuccessAt    *time.Time
+	LastError        string
+	LastErrorAt      *time.Time
+	LastTest         *EmailValidationLastTest
+	// BlockedReason, set, stops every probe until a successful Test connection clears it.
+	BlockedReason string
+	BlockedAt     *time.Time
+	// CanaryAt/CanaryOK: when the control inbox last answered and what it said.
+	CanaryAt *time.Time
+	CanaryOK *bool
+	// NoAnswerStreak is the probe attempts in a row that gave no answer (Build B's STREAK rule:
+	// after five, the control inbox is asked before anything else is).
+	NoAnswerStreak int
 }
 
-// EmailValidationSlotRequest asks for the next probe slot.
+// EmailValidationSlotRequest asks for the next probe slot of one lane.
 type EmailValidationSlotRequest struct {
 	Now time.Time
-	// Gap is the least time between two probe starts (60s / pace).
-	Gap time.Duration
-	// Lease is how long the probe in flight holds the gate: its timeout plus a margin. A worker
-	// that dies mid-probe frees the gate when the lease runs out.
+	// Lane is the lane the probe runs in (port25 or web); the group's own pace and the lane's
+	// shared ceiling both apply on top of it.
+	Lane string
+	// Group is the address's provider group, for its own pace.
+	Group string
+	// GroupPace is the group's pace in force (checks per minute); 0 means the group may not ask.
+	GroupPace int
+	// Lease is how long the probe in flight holds its lane: its timeout plus a margin. A worker
+	// that dies mid-probe frees the lane when the lease runs out.
 	Lease time.Duration
 	// Day is the workspace-timezone day; the count restarts when it changes.
 	Day string
-	// DailyCap is the most probes started in a day; zero means only the pace limits.
+	// DailyCap is the most probes started in a day; zero means only the paces limit.
 	DailyCap int
-	Token    string
+	// DontCount leaves the day's count alone (the control inbox's own check: paced, not counted).
+	DontCount bool
+	Token     string
 }
 
 // EmailValidationSlot is the answer to a slot request.
@@ -605,16 +665,34 @@ type EmailValidationRepository interface {
 	// returns the rows that could not be written (id to reason) and an error for a failure that
 	// leaves every row approved to be tried again. at and day (the workspace's) stamp the outcome.
 	ProcessApproved(ctx context.Context, workspaceID string, limit int, at time.Time, day string, insert func([]EmailValidationClaimedRow) (map[int64]string, error)) (int, error)
-	// ProcessNextProbe claims the next row that needs a probe (first job first, a retry only when
-	// due), hands it to probe and applies the decision, in one transaction. It returns false when
-	// there was no row to claim.
-	ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, probe func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
-	// HasProbeWork reports whether a row waits for a probe (a retry only when due).
-	HasProbeWork(ctx context.Context, workspaceID string, now time.Time) (bool, error)
+	// ProcessNextProbe claims the next due row of one lane (first job first, the order staged
+	// holding within a group, a retry only when due, groups at their pace limit skipped), hands it
+	// to probe and applies the decision, in one transaction. It returns false when there was no
+	// row to claim.
+	ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string, probe func(EmailValidationClaimedRow) (EmailValidationDecision, error)) (bool, error)
+	// HasProbeWork reports whether a row of one lane waits for a probe (a retry only when due).
+	HasProbeWork(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (bool, error)
+
+	// PaceSnapshot is the starts of the rolling minute, per group and per lane, and when each
+	// lane is free: what picks the next address to ask and computes the ETA.
+	PaceSnapshot(ctx context.Context, workspaceID string, now time.Time) (EmailValidationPace, error)
+	// GroupAnswerWindow is the group's last real answers (safe, risky, invalid): how many and
+	// how many of them were invalid - the share brake reads.
+	GroupAnswerWindow(ctx context.Context, workspaceID, group string, window int) (answers, invalid int, err error)
+	// PendingByGroup is a job's undecided addresses per provider group.
+	PendingByGroup(ctx context.Context, workspaceID, jobID string) (map[string]int, error)
+	// SetBlocked records the fault that stops the worker; a successful Test connection clears it.
+	SetBlocked(ctx context.Context, workspaceID, reason string, at time.Time) error
+	// RecordCanary writes what the control inbox answered and when.
+	RecordCanary(ctx context.Context, workspaceID string, at time.Time, ok bool) error
+	// NoteNoAnswer records that a probe attempt ended without an answer, and answers the streak.
+	NoteNoAnswer(ctx context.Context, workspaceID string, at time.Time) (int, error)
+	// NoteAnswered resets the streak without an answer.
+	NoteAnswered(ctx context.Context, workspaceID string, at time.Time) error
 
 	AcquireProbeSlot(ctx context.Context, workspaceID string, req EmailValidationSlotRequest) (EmailValidationSlot, error)
-	// ReleaseProbeSlot frees the gate if the token still holds it. refund takes the probe back off
-	// the day's count (a call that never reached a mail server).
+	// ReleaseProbeSlot frees the lane the token holds. refund takes the probe back off the day's
+	// count (a call that never reached a mail server).
 	ReleaseProbeSlot(ctx context.Context, workspaceID, token string, refund bool) error
 	// AbortProbeSlot returns a slot that found no row to probe, leaving the pace and the count as they were.
 	AbortProbeSlot(ctx context.Context, workspaceID, token string, previous EmailValidationGate) error
@@ -637,4 +715,24 @@ type EmailValidationDailyTotal struct {
 	Outcome string
 	Code    string
 	N       int
+}
+
+// EmailValidationPace is the state of the two lanes' rolling windows: what was started in the
+// last minute, per group and per lane, and when each lane's lease runs out.
+type EmailValidationPace struct {
+	// GroupStarts is the starts of the last minute per provider group.
+	GroupStarts map[string]int
+	// Port25Starts and WebStarts are the starts of the last minute per lane.
+	Port25Starts int
+	WebStarts    int
+	// Port25OldestStart is the oldest start of the port-25 lane's window (when the lane is at
+	// its ceiling, its next slot opens as that start leaves the minute).
+	Port25OldestStart *time.Time
+	// OldestStartAt is when the oldest start of the window began, per group (when a group is at
+	// its limit, its next slot opens as that start leaves the minute).
+	OldestStartAt map[string]time.Time
+	// Port25FreeAt and WebFreeAt are when the lane's lease runs out (the earliest a new probe of
+	// the lane may start).
+	Port25FreeAt *time.Time
+	WebFreeAt    *time.Time
 }

@@ -135,7 +135,7 @@ func classifyProbeError(err error) (code, message string, status int) {
 		return domain.EmailValidationErrorBadEndpoint, "The endpoint URL is not valid", 0
 	case errors.As(err, &statusErr):
 		return domain.EmailValidationErrorHTTPStatus, fmt.Sprintf("The endpoint answered HTTP %d", statusErr.Code), statusErr.Code
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, reacher.ErrTimedOut):
 		return domain.EmailValidationErrorUnreachable, "The endpoint did not answer in time", 0
 	default:
 		return domain.EmailValidationErrorUnreachable, err.Error(), 0
@@ -268,10 +268,11 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 
 	result := &domain.TestEmailValidationResult{TestAddress: s.testAddress}
 
-	// The probe slot: the same gate as the worker's, so a test never starts within a gap of another probe.
-	pace := domain.EmailValidationDefaultPacePerMinute
-	if stored != nil {
-		pace = stored.EffectivePacePerMinute()
+	// The probe slot: the same gate as the worker's, so a test never starts within a pace window
+	// of another probe. The test address is a Gmail inbox: the shared port-25 lane.
+	settings2 := stored
+	if settings2 == nil {
+		settings2 = &domain.EmailValidationSettings{}
 	}
 	token := s.newToken()
 	acquired := false
@@ -279,7 +280,9 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	deadline := time.Now().Add(emailValidationTestWait)
 	for {
 		slot, err := s.repo.AcquireProbeSlot(ctx, req.WorkspaceID, domain.EmailValidationSlotRequest{
-			Now: s.now(), Gap: probeGap(pace), Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), Token: token,
+			Now: s.now(), Lane: domain.EmailValidationLanePort25,
+			Group:    domain.EmailValidationGroupOf(s.testAddress, nil), GroupPace: settings2.GroupPaceOf(domain.EmailValidationGroupOf(s.testAddress, nil)),
+			Lease: reacher.DefaultTimeout + 15*time.Second, Day: vc.day(s.now()), DailyCap: settings2.DailyCap, Token: token,
 		})
 		if err != nil {
 			s.logger.WithField("workspace_id", req.WorkspaceID).WithField("error", err.Error()).Warn("Failed to take a probe slot for the connection test")
@@ -302,7 +305,8 @@ func (s *EmailValidationService) TestConnection(ctx context.Context, req domain.
 	}
 
 	started := s.now()
-	probed, err := s.reacherClient(settings).Check(ctx, s.testAddress)
+	testGroup := domain.EmailValidationGroupOf(s.testAddress, nil)
+	probed, err := s.reacherClient(settings).Check(ctx, s.testAddress, reacherMethodsFor(settings2, testGroup))
 	result.DurationMS = s.now().Sub(started).Milliseconds()
 	if acquired {
 		// A call that never reached a mail server does not count against the day.
@@ -625,6 +629,7 @@ func (s *EmailValidationService) jobView(job *domain.EmailValidationJob, timing 
 type validatorView struct {
 	vc        *validationContext
 	gate      domain.EmailValidationGate
+	pace      domain.EmailValidationPace
 	now       time.Time
 	reachable *reachEntry
 }
@@ -635,7 +640,11 @@ func (s *EmailValidationService) validatorView(ctx context.Context, vc *validati
 	if err != nil {
 		return nil, err
 	}
-	view := &validatorView{vc: vc, gate: gate, now: now}
+	pace, err := s.repo.PaceSnapshot(ctx, vc.workspace.ID, now)
+	if err != nil {
+		return nil, err
+	}
+	view := &validatorView{vc: vc, gate: gate, pace: pace, now: now}
 	if vc.settings != nil {
 		s.cacheMu.Lock()
 		if entry, ok := s.reachCache[reachKey(vc.workspace.ID, vc.settings)]; ok {
@@ -663,59 +672,138 @@ func (v *validatorView) unreachable() bool {
 	return g.LastSuccessAt == nil || g.LastSuccessAt.Before(*g.LastErrorAt)
 }
 
-// slotTime is the time the k-th probe (0 is the next) can start, under the pace, the daily cap and
-// the workspace's midnight: probes are spaced by the gap, and a day's count never passes the cap.
-func (v *validatorView) slotTime(k int) time.Time {
-	settings := v.vc.settings
-	gap := probeGap(settings.EffectivePacePerMinute())
+// paceOf is the group's pace in force; nil settings answer 0 (nothing runs then).
+func (v *validatorView) paceOf(group string) int {
+	if v.vc.settings == nil {
+		return 0
+	}
+	return v.vc.settings.GroupPaceOf(group)
+}
+
+// nextStart is the earliest a probe of the job's own pending groups may start: the lane's lease,
+// the port-25 ceiling and the groups' own windows all push it back.
+func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	t := v.now
-	if v.gate.LastStartedAt != nil {
-		if earliest := v.gate.LastStartedAt.Add(gap); earliest.After(t) {
-			t = earliest
+	// A day whose cap is spent opens again at the workspace's midnight.
+	if settings := v.vc.settings; settings != nil && settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap {
+		if midnight := v.vc.nextMidnight(v.now); midnight.After(t) {
+			t = midnight
 		}
 	}
 	if v.gate.InFlightUntil != nil && v.gate.InFlightUntil.After(t) {
 		t = *v.gate.InFlightUntil
 	}
-	used := v.gate.ProbesToday
-	remaining := k + 1
-	for guard := 0; guard < 4000 && remaining > 0; guard++ {
-		dayEnd := v.vc.nextMidnight(t)
-		byTime := 0
-		if dayEnd.Sub(t) > 0 {
-			byTime = int((dayEnd.Sub(t)-1)/gap) + 1
+	if v.gate.WebInFlightUntil != nil && v.gate.WebInFlightUntil.After(t) {
+		t = *v.gate.WebInFlightUntil
+	}
+	if v.pace.Port25Starts >= domain.EmailValidationPort25LanePerMinute && v.pace.Port25OldestStart != nil {
+		if open := v.pace.Port25OldestStart.Add(time.Minute); open.After(t) {
+			t = open
 		}
-		byCap := remaining
-		if settings.DailyCap > 0 {
-			byCap = settings.DailyCap - used
-			if byCap < 0 {
-				byCap = 0
+	}
+	for group, n := range pending {
+		if n <= 0 {
+			continue
+		}
+		pace := v.paceOf(group)
+		if pace <= 0 || v.pace.GroupStarts[group] < pace {
+			continue
+		}
+		if oldest, ok := v.pace.OldestStartAt[group]; ok {
+			if open := oldest.Add(time.Minute); open.After(t) {
+				t = open
 			}
 		}
-		n := remaining
-		if byTime < n {
-			n = byTime
-		}
-		if byCap < n {
-			n = byCap
-		}
-		if n == remaining {
-			return t.Add(time.Duration(remaining-1) * gap)
-		}
-		remaining -= n
-		next := t.Add(time.Duration(n) * gap)
-		if dayEnd.After(next) || n == byCap {
-			next = dayEnd
-		}
-		t, used = next, 0
 	}
 	return t
+}
+
+// finishTime is when the job's last probe is expected to start: each provider group drains at
+// its own pace (the rows ahead spread over the job's own group mix), everything over port 25
+// shares that lane's ceiling, and a spent daily cap moves the rest past the workspace's midnight.
+func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time {
+	settings := v.vc.settings
+	total := 0
+	for _, n := range pending {
+		total += n
+	}
+	if total == 0 {
+		return v.now
+	}
+	start := v.nextStart(pending)
+	finish := start
+	port25Total := 0
+	_ = ahead // the rows ahead are folded into each group's count below
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		n := pending[group]
+		if n <= 0 {
+			continue
+		}
+		if ahead > 0 {
+			n += ahead * n / total
+		}
+		pace := v.paceOf(group)
+		if pace <= 0 {
+			continue // never asked: the rules stage decides these without a probe
+		}
+		groupFinish := start.Add(time.Duration(n) * time.Minute / time.Duration(pace))
+		if groupFinish.After(finish) {
+			finish = groupFinish
+		}
+		if settings.LaneOf(group) == domain.EmailValidationLanePort25 {
+			port25Total += n
+		}
+	}
+	if port25Total > 0 {
+		laneFinish := start.Add(time.Duration(port25Total) * time.Minute / domain.EmailValidationPort25LanePerMinute)
+		if laneFinish.After(finish) {
+			finish = laneFinish
+		}
+	}
+	if settings.DailyCap > 0 {
+		used := v.gate.ProbesToday
+		if v.gate.Day != "" && v.gate.Day != v.vc.day(v.now) {
+			used = 0
+		}
+		whole := 0
+		for _, n := range pending {
+			whole += n
+		}
+		whole += ahead
+		if over := used + whole - settings.DailyCap; over > 0 {
+			// The day's rest runs from the workspace's midnight, at the same rates.
+			midnight := v.vc.nextMidnight(v.now)
+			extra := v.spreadTime(over, pending, ahead)
+			if at := midnight.Add(extra); at.After(finish) {
+				finish = at
+			}
+		}
+	}
+	return finish
+}
+
+// spreadTime is how long n addresses take at the groups' rates (the ETA's overflow past a cap).
+func (v *validatorView) spreadTime(n int, pending map[string]int, ahead int) time.Duration {
+	total := 0
+	for _, count := range pending {
+		total += count
+	}
+	rate := 0
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		if pace := v.paceOf(group); pace > 0 && (pending[group] > 0 || total == 0) {
+			rate += pace
+		}
+	}
+	if rate <= 0 {
+		rate = domain.EmailValidationDefaultGroupPacePerMinute
+	}
+	return time.Duration(n) * time.Minute / time.Duration(rate)
 }
 
 // timing is a job's ETA and why it waits. The estimate counts every undecided address as one
 // probe, which is the most it can take: the rules and the delivery history decide some of them
 // without one.
-func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int) *jobTiming {
+func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int, pending map[string]int) *jobTiming {
 	timing := &jobTiming{}
 	settings := v.vc.settings
 	if job.State == domain.EmailValidationJobPaused {
@@ -728,6 +816,8 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int) *jobTi
 	switch {
 	case settings == nil || !settings.Ready():
 		timing.waiting = domain.EmailValidationWaitingValidatorOff
+	case v.gate.BlockedReason != "":
+		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
 	case v.unreachable():
 		timing.waiting = domain.EmailValidationWaitingValidatorUnreachable
 	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && job.NeedProbe() > 0:
@@ -740,14 +830,26 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, ahead int) *jobTi
 	}
 	eta := &domain.EmailValidationETA{
 		RowsAhead:       ahead,
-		SecondsPerProbe: int(probeGap(settings.EffectivePacePerMinute()) / time.Second),
+		SecondsPerProbe: int(time.Minute / domain.EmailValidationPort25LanePerMinute / time.Second),
+		PacePerGroup:    map[string]int{},
+		PendingByGroup:  map[string]int{},
+	}
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		eta.PacePerGroup[group] = settings.GroupPaceOf(group)
+		if n := pending[group]; n > 0 {
+			eta.PendingByGroup[group] = n
+		}
 	}
 	resets := v.vc.nextMidnight(v.now)
 	eta.CapResetsAt = &resets
 	if need := job.NeedProbe(); need > 0 && timing.waiting != domain.EmailValidationWaitingValidatorOff {
-		next := v.slotTime(ahead)
-		finish := v.slotTime(ahead + need - 1)
-		eta.NextStartAt, eta.FinishAt = &next, &finish
+		next := v.nextStart(pending)
+		eta.NextStartAt = &next
+		if finish := v.finishTime(ahead, pending); finish.After(next) || need == 1 {
+			eta.FinishAt = &finish
+		} else {
+			eta.FinishAt = &next
+		}
 	}
 	timing.eta = eta
 	return timing
@@ -772,6 +874,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 	if summary.LastError == "" && g.LastError != "" && g.LastErrorAt != nil && (g.LastSuccessAt == nil || g.LastSuccessAt.Before(*g.LastErrorAt)) {
 		summary.LastError = g.LastError
 	}
+	summary.Blocked = g.BlockedReason
 	summary.LastTest = g.LastTest
 	return summary
 }
@@ -799,12 +902,16 @@ func (s *EmailValidationService) ListJobs(ctx context.Context, workspaceID, kind
 		var timing *jobTiming
 		if job.State == domain.EmailValidationJobRunning || job.State == domain.EmailValidationJobPaused {
 			ahead := 0
+			pending := map[string]int{}
 			if job.State == domain.EmailValidationJobRunning {
 				if ahead, err = s.repo.RowsAhead(ctx, workspaceID, job); err != nil {
 					return nil, err
 				}
+				if pending, err = s.repo.PendingByGroup(ctx, workspaceID, job.ID); err != nil {
+					return nil, err
+				}
 			}
-			timing = view.timing(job, ahead)
+			timing = view.timing(job, ahead, pending)
 		}
 		out = append(out, s.jobView(job, timing))
 	}
@@ -832,12 +939,16 @@ func (s *EmailValidationService) GetJob(ctx context.Context, workspaceID, jobID 
 		return nil, err
 	}
 	ahead := 0
+	pending := map[string]int{}
 	if job.State == domain.EmailValidationJobRunning {
 		if ahead, err = s.repo.RowsAhead(ctx, workspaceID, job); err != nil {
 			return nil, err
 		}
+		if pending, err = s.repo.PendingByGroup(ctx, workspaceID, job.ID); err != nil {
+			return nil, err
+		}
 	}
-	return &domain.EmailValidationJobStatus{Job: s.jobView(job, view.timing(job, ahead)), Validator: view.summary()}, nil
+	return &domain.EmailValidationJobStatus{Job: s.jobView(job, view.timing(job, ahead, pending)), Validator: view.summary()}, nil
 }
 
 // JobRows pages the rows of a job in order (the live results of "check a list").
@@ -985,6 +1096,9 @@ func (s *EmailValidationService) Totals(ctx context.Context, workspaceID string,
 		case "skipped":
 			totals.SkippedDelivered += cell.N
 			day.SkippedDelivered += cell.N
+		case "not_checked":
+			totals.NotChecked += cell.N
+			day.NotChecked += cell.N
 		case "rejected":
 			totals.Rejected += cell.N
 			day.Rejected += cell.N
@@ -1026,6 +1140,12 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	status.CapResetsAt = &resets
 	if gate.LastError != "" {
 		status.LastError, status.LastErrorAt = gate.LastError, gate.LastErrorAt
+	}
+	if gate.BlockedReason != "" {
+		status.Blocked = gate.BlockedReason
+		if status.LastError == "" {
+			status.LastError, status.LastErrorAt = gate.BlockedReason, gate.BlockedAt
+		}
 	}
 	if vc.settings == nil {
 		return status, nil
@@ -1129,6 +1249,17 @@ func listedAnswer(addrs []string) (listed bool, refused bool) {
 		listed = true
 	}
 	return listed, refused && !listed
+}
+
+// zenVerdict is the Spamhaus answer about the probe's IP, with the canary the guard needs: a
+// definite not-listed, a definite listed, or can't tell (the resolver refused or stayed silent).
+func (s *EmailValidationService) zenVerdict(ctx context.Context, ip string) domain.DNSBLVerdict {
+	for _, verdict := range s.blocklists(ctx, ip) {
+		if verdict.Zone == "zen.spamhaus.org" {
+			return verdict
+		}
+	}
+	return domain.DNSBLVerdict{Zone: "zen.spamhaus.org", CantTell: true, Detail: "the list was not asked"}
 }
 
 func (s *EmailValidationService) checkBlocklist(ctx context.Context, zone, ip string) domain.DNSBLVerdict {

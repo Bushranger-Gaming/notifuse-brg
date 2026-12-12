@@ -115,6 +115,11 @@ func (s *ContactService) ImportVerified(ctx context.Context, workspaceID string,
 			result.ReasonCode = row.ReasonCode
 		case domain.EmailValidationResultDelivered:
 			result.Source = addresscheck.SourceDeliveryHistory
+		case domain.EmailValidationResultNotChecked:
+			// Added without a mailbox check (its provider's method is off): the contact carries
+			// the normal unchecked status and the reason in words.
+			result.Status = addresscheck.StatusUnchecked
+			result.ReasonCode = row.ReasonCode
 		}
 		checked[contact.Email] = result
 		contacts = append(contacts, contact)

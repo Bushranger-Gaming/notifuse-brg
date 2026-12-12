@@ -103,5 +103,28 @@ func EmailValidationTableDefinitions() []string {
 	n INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (day, kind, outcome, code)
 )`,
+		// The pace of the two lanes: every probe start of the last minutes is one row, so the
+		// rolling windows (a group's own pace, the port-25 lane's shared ceiling) are exact and
+		// survive a restart. Rows older than a few minutes are pruned as the gate is taken.
+		`CREATE TABLE IF NOT EXISTS email_validation_pace_starts (
+	started_at TIMESTAMPTZ NOT NULL,
+	lane TEXT NOT NULL,
+	provider_group TEXT NOT NULL DEFAULT 'other'
+)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_pace_starts_at ON email_validation_pace_starts (started_at)`,
+		// The columns the probe rules of round 3 added. v55 never shipped (this branch is the only
+		// place it exists; trunk is at 53), so they are part of v55 itself: ALTER ... IF NOT EXISTS
+		// keeps a database that ran an earlier state of this branch identical to a fresh one, and
+		// a fresh install runs them right after its CREATEs for the same result.
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS provider_group TEXT NOT NULL DEFAULT 'other'`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS lane TEXT NOT NULL DEFAULT 'port25'`,
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_not_checked INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_in_flight_until TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_in_flight_token TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS blocked_reason TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_ok BOOLEAN`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS no_answer_streak INTEGER NOT NULL DEFAULT 0`,
 	}
 }

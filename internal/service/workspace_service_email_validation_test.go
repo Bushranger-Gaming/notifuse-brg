@@ -92,21 +92,21 @@ func TestWorkspaceService_UpdateEmailValidationIntegration(t *testing.T) {
 		}}}
 	}
 
-	t.Run("a blank secret keeps the stored one", func(t *testing.T) {
+	t.Run("a blank secret keeps the stored one at the same address", func(t *testing.T) {
 		svc, repo, auth := newWorkspaceServiceForEmailValidation(t)
 		asOwner(auth)
 		repo.EXPECT().GetByID(gomock.Any(), "ws1").Return(existing(), nil)
 		repo.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, ws *domain.Workspace) error {
 			got := ws.Integrations[0].EmailValidationSettings
 			assert.Equal(t, "encrypted-existing", got.EncryptedAccessClientSecret)
-			assert.Equal(t, "https://new.test", got.EndpointURL)
+			assert.Equal(t, "https://old.test", got.EndpointURL)
 			assert.Equal(t, 6, got.PacePerMinute)
 			assert.False(t, got.Enabled)
 			return nil
 		})
 		require.NoError(t, svc.UpdateIntegration(context.Background(), domain.UpdateIntegrationRequest{
 			WorkspaceID: "ws1", IntegrationID: "ev1", Name: "Email validation",
-			EmailValidationSettings: &domain.EmailValidationSettings{EndpointURL: "https://new.test", AccessClientID: "id.access", PacePerMinute: 6},
+			EmailValidationSettings: &domain.EmailValidationSettings{EndpointURL: "https://old.test", AccessClientID: "id.access", PacePerMinute: 6},
 		}))
 	})
 

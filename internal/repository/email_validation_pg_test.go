@@ -158,7 +158,7 @@ func TestEmailValidationRepo_CountersStayTheRowsOwnNumbers(t *testing.T) {
 	}
 	for i, v := range verdicts {
 		v.Stage, v.CheckedAt, v.Day = domain.EmailValidationStageProbe, now, day
-		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) { return v, nil })
+		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, domain.EmailValidationLanePort25, nil, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) { return v, nil })
 		require.NoError(t, err)
 		require.True(t, had, "probe %d", i)
 		assertCountersMatchRows(t, repo, job.ID)
@@ -166,7 +166,7 @@ func TestEmailValidationRepo_CountersStayTheRowsOwnNumbers(t *testing.T) {
 	// Two waiting rows remain and the retry is not due: the next two probes take the waiting ones.
 	var probed int
 	for {
-		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, domain.EmailValidationLanePort25, nil, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 			probed++
 			return domain.EmailValidationDecision{State: domain.EmailValidationRowApproved, Result: domain.EmailValidationResultSafe, Stage: domain.EmailValidationStageProbe, CheckedAt: now, Day: day}, nil
 		})
@@ -180,7 +180,7 @@ func TestEmailValidationRepo_CountersStayTheRowsOwnNumbers(t *testing.T) {
 	assert.Equal(t, 1, stored.Retry)
 
 	due := now.Add(31 * time.Minute)
-	had, err := repo.ProcessNextProbe(ctx, evWorkspace, due, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+	had, err := repo.ProcessNextProbe(ctx, evWorkspace, due, domain.EmailValidationLanePort25, nil, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		assert.Equal(t, 1, c.Attempts)
 		return domain.EmailValidationDecision{State: domain.EmailValidationRowRejected, ReasonCode: domain.EmailValidationReasonUnknown, Stage: domain.EmailValidationStageProbe, Attempts: 2, CheckedAt: due, Day: day}, nil
 	})
@@ -244,7 +244,7 @@ func TestEmailValidationRepo_CancelKeepsDecidedRowsAndStopsTheRest(t *testing.T)
 		return out, nil
 	})
 	require.NoError(t, err)
-	_, err = repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+	_, err = repo.ProcessNextProbe(ctx, evWorkspace, now, domain.EmailValidationLanePort25, nil, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		return domain.EmailValidationDecision{State: domain.EmailValidationRowApproved, Result: domain.EmailValidationResultSafe, Stage: domain.EmailValidationStageProbe, CheckedAt: now}, nil
 	})
 	require.NoError(t, err)
@@ -255,7 +255,7 @@ func TestEmailValidationRepo_CancelKeepsDecidedRowsAndStopsTheRest(t *testing.T)
 	assert.Equal(t, 5, stored.Cancelled, "the three staged and two waiting rows")
 	assert.Equal(t, 1, stored.PassedSafe, "the passed row keeps its outcome")
 
-	had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+	had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, domain.EmailValidationLanePort25, nil, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 		t.Fatal("a cancelled job's rows are never probed")
 		return domain.EmailValidationDecision{}, nil
 	})
@@ -330,7 +330,7 @@ func TestEmailValidationRepo_JobsAreServedFirstInFirstOut(t *testing.T) {
 
 	var order []string
 	for {
-		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
+		had, err := repo.ProcessNextProbe(ctx, evWorkspace, now, domain.EmailValidationLanePort25, nil, func(c domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error) {
 			order = append(order, c.JobID)
 			return domain.EmailValidationDecision{State: domain.EmailValidationRowRejected, ReasonCode: "invalid", CheckedAt: now, Day: now.Format("2006-01-02")}, nil
 		})
@@ -397,7 +397,8 @@ func TestEmailValidationRepo_TheGateLetsOneProbeThroughAtATime(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	req := func(at time.Time, token string, cap int, day string) domain.EmailValidationSlotRequest {
-		return domain.EmailValidationSlotRequest{Now: at, Gap: 15 * time.Second, Lease: 105 * time.Second, Day: day, DailyCap: cap, Token: token}
+		return domain.EmailValidationSlotRequest{Now: at, Lane: domain.EmailValidationLanePort25, Group: domain.EmailValidationGroupOther,
+			GroupPace: domain.EmailValidationMaxGroupPacePerMinute, Lease: 105 * time.Second, Day: day, DailyCap: cap, Token: token}
 	}
 
 	// Sixteen workers ask at the same instant: one gets the slot.
@@ -422,23 +423,76 @@ func TestEmailValidationRepo_TheGateLetsOneProbeThroughAtATime(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, slot.Acquired, "the probe in flight holds the gate until its lease runs out")
 
-	// Releasing it still leaves the gap: the next start is >= 15 s after the last one.
+	// Released, the lane takes the next start at once (the rolling window had only that one).
 	gate, err := repo.GateState(ctx, evWorkspace, "2026-12-12")
 	require.NoError(t, err)
 	require.NotNil(t, gate.InFlightUntil)
 	var holder string
 	require.NoError(t, db.QueryRow(`SELECT in_flight_token FROM email_validation_state WHERE id = 1`).Scan(&holder))
 	require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, holder, false))
-	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(14*time.Second), "a", 0, "2026-12-12"))
-	assert.False(t, slot.Acquired, "14 s after the last start is inside the gap")
-	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(15*time.Second), "b", 0, "2026-12-12"))
-	assert.True(t, slot.Acquired, "15 s after is not")
-
-	// A worker that died mid-probe frees the gate when its lease runs out.
-	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(15*time.Second+104*time.Second), "c", 0, "2026-12-12"))
-	assert.False(t, slot.Acquired)
-	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(15*time.Second+106*time.Second), "d", 0, "2026-12-12"))
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(5*time.Second), "b", 0, "2026-12-12"))
 	assert.True(t, slot.Acquired)
+
+	// A worker that died mid-probe frees the lane when its lease runs out (105 s from the start).
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(5*time.Second+104*time.Second), "c", 0, "2026-12-12"))
+	assert.False(t, slot.Acquired)
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, req(now.Add(5*time.Second+106*time.Second), "d", 0, "2026-12-12"))
+	assert.True(t, slot.Acquired)
+}
+
+// The rolling minute, exactly: never more than four port-25 starts in any minute, never more
+// than the group's own pace, and the web lane runs beside the port-25 lane, one at a time.
+func TestEmailValidationRepo_ThePaceWindows(t *testing.T) {
+	repo, _ := newEmailValidationPG(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	ask := func(at time.Time, token, lane, group string, pace int) bool {
+		slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{
+			Now: at, Lane: lane, Group: group, GroupPace: pace, Lease: time.Second, Day: "2026-12-12", Token: token,
+		})
+		require.NoError(t, err)
+		if slot.Acquired {
+			require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, token, false))
+		}
+		return slot.Acquired
+	}
+
+	// The port-25 ceiling: four starts in the rolling minute, the fifth waits for the first to
+	// leave it. The starts land at 0, 20, 40 and 50 seconds - a window that slides, not fixed.
+	assert.True(t, ask(now, "p1", domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 60))
+	assert.True(t, ask(now.Add(20*time.Second), "p2", domain.EmailValidationLanePort25, domain.EmailValidationGroupApple, 60))
+	assert.True(t, ask(now.Add(40*time.Second), "p3", domain.EmailValidationLanePort25, domain.EmailValidationGroupOther, 60))
+	assert.True(t, ask(now.Add(50*time.Second), "p4", domain.EmailValidationLanePort25, domain.EmailValidationGroupOther, 60))
+	assert.False(t, ask(now.Add(59*time.Second), "p5", domain.EmailValidationLanePort25, domain.EmailValidationGroupOther, 60),
+		"a fifth start inside the same rolling minute is refused")
+	assert.True(t, ask(now.Add(61*time.Second), "p5", domain.EmailValidationLanePort25, domain.EmailValidationGroupOther, 60),
+		"the first start left the minute: the lane has a place again")
+
+	// A group's own pace, judged separately from the lane: three gmail starts in a minute are
+	// refused at a pace of two, whatever the lane still allows.
+	assert.True(t, ask(now.Add(2*time.Minute), "g1", domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 2))
+	assert.True(t, ask(now.Add(2*time.Minute+20*time.Second), "g2", domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 2))
+	assert.False(t, ask(now.Add(2*time.Minute+40*time.Second), "g3", domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 2),
+		"the group's own pace is spent")
+	assert.True(t, ask(now.Add(2*time.Minute+40*time.Second), "a3", domain.EmailValidationLanePort25, domain.EmailValidationGroupApple, 2),
+		"another group's address goes through")
+	assert.True(t, ask(now.Add(2*time.Minute+61*time.Second), "g3", domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 2),
+		"the group's window opens again")
+
+	// The web lane beside the port-25 lane: one at a time, and its starts do not count against
+	// the port-25 ceiling.
+	assert.True(t, ask(now.Add(4*time.Minute), "w1", domain.EmailValidationLaneWeb, domain.EmailValidationGroupMicrosoft, 60))
+	assert.True(t, ask(now.Add(4*time.Minute), "p1", domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 60),
+		"the web lane does not block the port-25 lane")
+
+	// A group whose pace is zero (switched off) may not ask at all.
+	assert.False(t, ask(now.Add(5*time.Minute), "y1", domain.EmailValidationLanePort25, domain.EmailValidationGroupYahoo, 0))
+
+	// The control inbox's check is paced but not counted against the day.
+	ask(now.Add(6*time.Minute), "c1", domain.EmailValidationLanePort25, domain.EmailValidationGroupGmail, 60)
+	gate, err := repo.GateState(ctx, evWorkspace, "2026-12-12")
+	require.NoError(t, err)
+	assert.Equal(t, 12, gate.ProbesToday, "every start above that went through is counted (the refused ones are not)")
 }
 
 func TestEmailValidationRepo_TheDailyCapIsSharedAndResetsWithTheDay(t *testing.T) {
@@ -446,7 +500,9 @@ func TestEmailValidationRepo_TheDailyCapIsSharedAndResetsWithTheDay(t *testing.T
 	ctx := context.Background()
 	start := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
 	ask := func(at time.Time, day string, cap int) bool {
-		slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: at, Gap: 15 * time.Second, Lease: time.Minute, Day: day, DailyCap: cap, Token: at.String()})
+		slot, err := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{
+			Now: at, Lane: domain.EmailValidationLanePort25, Group: domain.EmailValidationGroupOther,
+			GroupPace: domain.EmailValidationMaxGroupPacePerMinute, Lease: time.Minute, Day: day, DailyCap: cap, Token: at.String()})
 		require.NoError(t, err)
 		if slot.Acquired {
 			require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, at.String(), false))
@@ -463,12 +519,14 @@ func TestEmailValidationRepo_TheDailyCapIsSharedAndResetsWithTheDay(t *testing.T
 	assert.Equal(t, 1, gate.ProbesToday)
 
 	// A refunded probe (one that never reached a mail server) does not count; an aborted one leaves everything as it was.
-	slot, _ := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(15 * time.Hour), Gap: 15 * time.Second, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "refund"})
+	slot, _ := repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(15 * time.Hour), Lane: domain.EmailValidationLanePort25,
+		Group: domain.EmailValidationGroupOther, GroupPace: domain.EmailValidationMaxGroupPacePerMinute, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "refund"})
 	require.True(t, slot.Acquired)
 	require.NoError(t, repo.ReleaseProbeSlot(ctx, evWorkspace, "refund", true))
 	gate, _ = repo.GateState(ctx, evWorkspace, "2026-12-13")
 	assert.Equal(t, 1, gate.ProbesToday)
-	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(16 * time.Hour), Gap: 15 * time.Second, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "abort"})
+	slot, _ = repo.AcquireProbeSlot(ctx, evWorkspace, domain.EmailValidationSlotRequest{Now: start.Add(16 * time.Hour), Lane: domain.EmailValidationLanePort25,
+		Group: domain.EmailValidationGroupOther, GroupPace: domain.EmailValidationMaxGroupPacePerMinute, Lease: time.Minute, Day: "2026-12-13", DailyCap: 2, Token: "abort"})
 	require.True(t, slot.Acquired)
 	require.NoError(t, repo.AbortProbeSlot(ctx, evWorkspace, "abort", slot.Previous))
 	gate, _ = repo.GateState(ctx, evWorkspace, "2026-12-13")
@@ -524,7 +582,7 @@ func TestEmailValidationRepo_TheSchemaIsIdempotent(t *testing.T) {
 	}
 	var tables int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'email_validation_%'`).Scan(&tables))
-	assert.Equal(t, 4, tables)
+	assert.Equal(t, 5, tables)
 }
 
 // The queries a page polls read the small tables and indexes, whatever the number of rows: this

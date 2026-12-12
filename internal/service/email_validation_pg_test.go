@@ -215,7 +215,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 	risky := evReply(t, "risky", func(v map[string]any) { v["smtp"].(map[string]any)["is_catch_all"] = true })
 	invalidData, err := os.ReadFile("../../pkg/reacher/testdata/invalid-skipped.json")
 	require.NoError(t, err)
-	unknown := evReply(t, "unknown", func(v map[string]any) { v["smtp"].(map[string]any)["can_connect_smtp"] = false })
+	// The recorded invalid is "Skipped" (a reserved domain, no mail server); a mailbox that WAS
+	// asked and refused is the same answer with the method named.
+	invalidAsked := evReply(t, "invalid", func(v map[string]any) {
+		v["mx"].(map[string]any)["accepts_mail"] = true
+		v["debug"].(map[string]any)["smtp"].(map[string]any)["verif_method"].(map[string]any)["type"] = "Smtp"
+		v["smtp"].(map[string]any)["can_connect_smtp"] = true
+	})
+	unknown := evReply(t, "unknown", func(v map[string]any) { v["smtp"].(map[string]any)["can_connect_smtp"] = true })
 
 	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/version" {
@@ -248,7 +255,11 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		case strings.HasPrefix(local, "risky"):
 			_, _ = w.Write(risky)
 		case strings.HasPrefix(local, "invalid"):
-			_, _ = w.Write(invalidData)
+			if local == "invalidskipped" {
+				_, _ = w.Write(invalidData)
+				break
+			}
+			_, _ = w.Write(invalidAsked)
 		case strings.HasPrefix(local, "unknown"):
 			_, _ = w.Write(unknown)
 		case strings.HasPrefix(local, "forbidden"):
@@ -287,6 +298,20 @@ func (p *evProbe) times() []time.Time {
 		out[i] = a.at
 	}
 	return out
+}
+
+// evDNSBL answers the block lists the way a clean probe box sees them: the canary entry is
+// listed (so the resolver's answers mean something) and the probe's own IP is not.
+type evDNSBL struct{ ip string }
+
+func (d *evDNSBL) LookupHost(_ context.Context, host string) ([]string, error) {
+	if strings.HasSuffix(host, ".zen.spamhaus.org") || strings.HasSuffix(host, ".b.barracudacentral.org") {
+		if strings.HasPrefix(host, "2.0.0.127.") {
+			return []string{"127.0.0.2"}, nil
+		}
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 }
 
 // ---- the bed ---------------------------------------------------------------------------------------
@@ -352,6 +377,7 @@ func newEvBed(t *testing.T, tz string, settings domain.EmailValidationSettings) 
 
 	bed.repo = repository.NewEmailValidationRepository(workspaceRepo)
 	bed.svc = service.NewEmailValidationService(auth, workspaceRepo, bed.repo, nil, bed.log)
+	bed.svc.SetDNSBLResolver(&evDNSBL{ip: settings.ProbeIP})
 	bed.worker = service.NewEmailValidationWorker(bed.svc, bed.checker, bed.importer, bed.log)
 	bed.worker.SetClock(clock.Now)
 	return bed
@@ -418,7 +444,7 @@ func defaultEvSettings() domain.EmailValidationSettings {
 // asked ONCE more after the retry delay and then rejected as unknown.
 func TestEmailValidationWorker_EachAnswerMapsToItsOutcome(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
-	res := b.upload("mapping", "safe1@example.test", "risky1@example.test", "invalid1@example.test", "unknown1@example.test")
+	res := b.upload("mapping", "safeproven@gmail.com", "risky1@example.test", "invalid1@example.test", "unknown1@example.test")
 	require.Equal(t, 4, res.NewRows)
 
 	done := func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished }
@@ -426,17 +452,20 @@ func TestEmailValidationWorker_EachAnswerMapsToItsOutcome(t *testing.T) {
 	job := b.job(res.JobID)
 	require.Equal(t, domain.EmailValidationJobFinished, job.State, "%+v", job.Counts())
 
-	safe := b.rowState(res.JobID, "safe1@example.test")
+	// A safe answer proves the mailbox at Gmail; at a server that accepts every address (any
+	// other domain) it is recorded as risky, accepts_all.
+	safe := b.rowState(res.JobID, "safeproven@gmail.com")
 	assert.Equal(t, "passed", safe.Outcome)
 	assert.Equal(t, domain.EmailValidationResultSafe, safe.Result)
 	assert.Equal(t, domain.EmailValidationStageProbe, safe.Stage)
+	assert.Equal(t, domain.EmailValidationGroupGmail, safe.ProviderGroup)
 	risky := b.rowState(res.JobID, "risky1@example.test")
 	assert.Equal(t, domain.EmailValidationResultRisky, risky.Result)
 	assert.Equal(t, "catch_all", risky.ReasonCode)
 	invalid := b.rowState(res.JobID, "invalid1@example.test")
 	assert.Equal(t, "rejected", invalid.Outcome)
 	assert.Equal(t, domain.EmailValidationReasonInvalid, invalid.ReasonCode)
-	assert.Equal(t, "no_mx", invalid.Detail)
+	assert.Empty(t, invalid.Detail, "a mailbox was asked and refused: no DNS sub-reason")
 	assert.NotEmpty(t, invalid.Reason)
 	unknown := b.rowState(res.JobID, "unknown1@example.test")
 	assert.Equal(t, "rejected", unknown.Outcome)
@@ -444,7 +473,7 @@ func TestEmailValidationWorker_EachAnswerMapsToItsOutcome(t *testing.T) {
 	assert.Equal(t, 2, unknown.Attempts)
 
 	// Only the passing rows were inserted, with what the contact is stored with.
-	assert.Equal(t, []string{"risky1@example.test", "safe1@example.test"}, b.importer.emails())
+	assert.Equal(t, []string{"risky1@example.test", "safeproven@gmail.com"}, b.importer.emails())
 	got, _ := b.importer.find("risky1@example.test")
 	assert.Equal(t, domain.EmailValidationResultRisky, got.row.Result)
 	assert.Equal(t, "catch_all", got.row.ReasonCode)
@@ -452,7 +481,7 @@ func TestEmailValidationWorker_EachAnswerMapsToItsOutcome(t *testing.T) {
 
 	// The unknown was asked exactly twice, the others once: retried ONCE, then rejected.
 	assert.Equal(t, 2, b.probe.askedFor("unknown1@example.test"))
-	assert.Equal(t, 1, b.probe.askedFor("safe1@example.test"))
+	assert.Equal(t, 1, b.probe.askedFor("safeproven@gmail.com"))
 	// And not before the retry delay (30 minutes) had passed.
 	times := b.probe.times()
 	var first, second time.Time
@@ -476,6 +505,12 @@ func TestEmailValidationWorker_EachAnswerMapsToItsOutcome(t *testing.T) {
 	assert.Equal(t, 1, counts.PassedRisky)
 	assert.Equal(t, 2, counts.Rejected)
 	assert.Equal(t, 2, counts.Inserted)
+	// The guard of the invalid answer asked the control inbox, and it answered safe once.
+	gate, err := b.repo.GateState(b.ctx, evWS, "2026-12-12")
+	require.NoError(t, err)
+	require.NotNil(t, gate.CanaryAt)
+	require.NotNil(t, gate.CanaryOK)
+	assert.True(t, *gate.CanaryOK)
 	assert.Equal(t, map[string]int{domain.EmailValidationReasonInvalid: 1, domain.EmailValidationReasonUnknown: 1}, job.RejectReasons)
 
 	// The token travelled in the Access headers of every probe call.
@@ -523,15 +558,16 @@ func TestEmailValidationWorker_PassesTheIntegrationsRuleOptions(t *testing.T) {
 	assert.Equal(t, addresscheck.Options{SkipDisposable: true, SkipTypo: true}, b.checker.opts[0])
 }
 
-// One probe at a time, at most four a minute: with two uploads and a check-a-list sharing the
-// gate, no two probe starts are less than 15 seconds apart, and the jobs are served first in, first out.
+// The pace of a provider group (two a minute by default) holds across two uploads and a
+// check-a-list sharing the gate, the jobs are served first in, first out, and the port-25 lane
+// runs one probe at a time.
 func TestEmailValidationWorker_PaceHoldsAcrossJobsAndChecks(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
-	first := b.upload("first", "safe1@example.test", "safe2@example.test", "safe3@example.test")
+	first := b.upload("first", "safe1@gmail.com", "safe2@gmail.com", "safe3@gmail.com")
 	time.Sleep(5 * time.Millisecond)
-	second := b.upload("second", "safe4@example.test", "safe5@example.test")
+	second := b.upload("second", "safe4@gmail.com", "safe5@gmail.com")
 	time.Sleep(5 * time.Millisecond)
-	checked := b.check("checklist", "safe6@example.test", "safe7@example.test")
+	checked := b.check("checklist", "safe6@gmail.com", "safe7@gmail.com")
 
 	allDone := func() bool {
 		for _, id := range []string{first.JobID, second.JobID, checked.JobID} {
@@ -546,8 +582,15 @@ func TestEmailValidationWorker_PaceHoldsAcrossJobsAndChecks(t *testing.T) {
 
 	times := b.probe.times()
 	require.Len(t, times, 7)
-	for i := 1; i < len(times); i++ {
-		assert.GreaterOrEqual(t, times[i].Sub(times[i-1]), 15*time.Second, "probes %d and %d started %v apart", i-1, i, times[i].Sub(times[i-1]))
+	// Never more than two starts of the group in any rolling minute.
+	for i := range times {
+		within := 0
+		for j := range times {
+			if times[j].After(times[i].Add(-time.Minute)) && !times[j].After(times[i]) {
+				within++
+			}
+		}
+		assert.LessOrEqual(t, within, 2, "more than two gmail probes in a minute around %v", times[i])
 	}
 	b.probe.mu.Lock()
 	var order []string
@@ -555,11 +598,11 @@ func TestEmailValidationWorker_PaceHoldsAcrossJobsAndChecks(t *testing.T) {
 		order = append(order, a.email)
 	}
 	b.probe.mu.Unlock()
-	assert.Equal(t, []string{"safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test", "safe5@example.test", "safe6@example.test", "safe7@example.test"}, order, "first in, first out")
-	assert.Equal(t, int32(1), atomic.LoadInt32(&b.probe.maxLive))
+	assert.Equal(t, []string{"safe1@gmail.com", "safe2@gmail.com", "safe3@gmail.com", "safe4@gmail.com", "safe5@gmail.com", "safe6@gmail.com", "safe7@gmail.com"}, order, "first in, first out")
+	assert.Equal(t, int32(1), atomic.LoadInt32(&b.probe.maxLive), "the port-25 lane runs one probe at a time")
 
 	// A check inserts nothing; an upload inserts its passes.
-	assert.Equal(t, []string{"safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test", "safe5@example.test"}, b.importer.emails())
+	assert.Equal(t, []string{"safe1@gmail.com", "safe2@gmail.com", "safe3@gmail.com", "safe4@gmail.com", "safe5@gmail.com"}, b.importer.emails())
 	assert.Equal(t, 2, b.job(checked.JobID).Counts().PassedSafe)
 }
 
@@ -683,11 +726,16 @@ func TestEmailValidationWorker_OffOrUnreachableMeansWaitingAndNeverInsertedUnche
 	})
 }
 
-// Two workers on one database: one probe at a time and at least a gap between starts, every row
-// probed once, and no row decided twice.
+// Two workers on one database: the port-25 lane runs one probe at a time and never more than
+// four starts in any rolling minute, every row is probed once, and no row is decided twice.
 func TestEmailValidationWorker_TwoWorkersAreSingleFlight(t *testing.T) {
 	settings := defaultEvSettings()
-	settings.PacePerMinute = 60 // one start a second
+	// The groups' own pace is opened wide, so the lane's shared ceiling is what is left to test.
+	// Gmail addresses, where a safe answer proves the mailbox.
+	sixty := 60
+	settings.Groups = map[string]*domain.EmailValidationGroupSettings{
+		domain.EmailValidationGroupGmail: {PacePerMinute: sixty},
+	}
 	b := newEvBed(t, "UTC", settings)
 	b.probe.delay = 200 * time.Millisecond
 	real := func() time.Time { return time.Now() }
@@ -696,10 +744,12 @@ func TestEmailValidationWorker_TwoWorkersAreSingleFlight(t *testing.T) {
 	second := service.NewEmailValidationWorker(b.svc, b.checker, b.importer, b.log)
 	second.SetClock(real)
 
-	emails := []string{"safe1@example.test", "safe2@example.test", "safe3@example.test", "safe4@example.test", "safe5@example.test"}
+	emails := []string{"safe1@gmail.com", "safe2@gmail.com", "safe3@gmail.com", "safe4@gmail.com", "safe5@gmail.com"}
 	res := b.upload("single flight", emails...)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	// The lane's ceiling of four a minute means the fifth start waits for the first to leave the
+	// rolling minute: the run needs just over a minute of wall time.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
 	for _, w := range []*service.EmailValidationWorker{b.worker, second} {
@@ -718,11 +768,17 @@ func TestEmailValidationWorker_TwoWorkersAreSingleFlight(t *testing.T) {
 	wg.Wait()
 
 	require.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
-	assert.Equal(t, int32(1), atomic.LoadInt32(&b.probe.maxLive), "never two probes in flight")
+	assert.Equal(t, int32(1), atomic.LoadInt32(&b.probe.maxLive), "never two port-25 probes in flight")
 	times := b.probe.times()
 	require.Len(t, times, 5, "each row probed exactly once")
-	for i := 1; i < len(times); i++ {
-		assert.GreaterOrEqual(t, times[i].Sub(times[i-1]), time.Second-100*time.Millisecond, "starts %d and %d", i-1, i)
+	for i := range times {
+		within := 0
+		for j := range times {
+			if times[j].After(times[i].Add(-time.Minute)) && !times[j].After(times[i]) {
+				within++
+			}
+		}
+		assert.LessOrEqual(t, within, domain.EmailValidationPort25LanePerMinute, "more than four lane starts in a minute around %v", times[i])
 	}
 	for _, e := range emails {
 		assert.Equal(t, 1, b.probe.askedFor(e), e)
@@ -963,17 +1019,20 @@ func TestEmailValidationWorker_InsertFailuresRetryOrReject(t *testing.T) {
 // The 30-day totals: what passed (safe, risky, skipped) and what was rejected, by reason.
 func TestEmailValidationService_Totals(t *testing.T) {
 	b := newEvBed(t, "UTC", defaultEvSettings())
-	res := b.upload("totals", "safe1@example.test", "risky1@example.test", "invalid1@example.test", "delivered1@example.test", "bad1@example.test")
+	res := b.upload("totals", "safeproven@gmail.com", "risky1@example.test", "acceptsall@example.test", "invalid1@example.test", "delivered1@example.test", "bad1@example.test")
 	b.run(200, 20*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	totals, err := b.svc.Totals(b.ctx, evWS, 30)
 	require.NoError(t, err)
-	assert.Equal(t, 3, totals.Passed)
+	assert.Equal(t, 4, totals.Passed)
 	assert.Equal(t, 1, totals.PassedSafe)
-	assert.Equal(t, 1, totals.PassedRisky)
+	assert.Equal(t, 2, totals.PassedRisky)
 	assert.Equal(t, 1, totals.SkippedDelivered)
 	assert.Equal(t, 2, totals.Rejected)
 	assert.Equal(t, map[string]int{"invalid": 1, "disposable": 1}, totals.RejectsByReason)
 	require.Len(t, totals.ByDay, 1)
+	// A safe answer at a server that accepts every address counts as risky, never as safe.
+	assert.Equal(t, domain.EmailValidationResultRisky, b.rowState(res.JobID, "acceptsall@example.test").Result)
+	assert.Equal(t, domain.EmailValidationReasonAcceptsAll, b.rowState(res.JobID, "acceptsall@example.test").ReasonCode)
 }
 
 // The status block: reachable through the integration (kept five minutes), the probe IP on the
@@ -1057,13 +1116,19 @@ func TestEmailValidationService_TestConnectionKeepsThePace(t *testing.T) {
 	assert.True(t, gate.LastTest.OK)
 	assert.Equal(t, "safe", gate.LastTest.Status)
 
-	// 15 seconds is the gap at four a minute, and the test waits at most 20: a second test right
-	// after the first waits for the gap and goes through.
-	started := time.Now()
+	// The test address is a Gmail inbox, and its group's pace is two a minute: a second test
+	// right after the first still fits the window and goes through at once.
 	result, err = b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
 	require.NoError(t, err)
 	assert.True(t, result.Reachable)
-	assert.GreaterOrEqual(t, time.Since(started), 14*time.Second, "the second test waited for the gap")
+	// The third inside the same minute does not: it waits (at most 20 s, less than the window)
+	// and then says the validator is busy, without asking anything.
+	busy, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
+	require.NoError(t, err)
+	assert.False(t, busy.Reachable)
+	assert.Equal(t, domain.EmailValidationErrorBusy, busy.ErrorCode)
+	gate, _ = b.repo.GateState(b.ctx, evWS, time.Now().UTC().Format("2006-01-02"))
+	assert.Equal(t, 2, gate.ProbesToday, "the refused test asked nothing and counted nothing")
 }
 
 // A changed endpoint ADDRESS never receives the stored access secret. Test connection with a
@@ -1096,7 +1161,7 @@ func TestEmailValidationService_TestConnectionChangedAddressNeedsTheSecretAgain(
 	})
 
 	t.Run("the same address with a blank secret still uses the stored secret", func(t *testing.T) {
-		b.clock.Advance(16 * time.Second) // past the pace gap of the slot the last test took
+		b.clock.Advance(31 * time.Second) // past the group pace window (two a minute)
 		result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{WorkspaceID: evWS, IntegrationID: "ev1"})
 		require.NoError(t, err)
 		assert.True(t, result.Reachable)
@@ -1106,7 +1171,7 @@ func TestEmailValidationService_TestConnectionChangedAddressNeedsTheSecretAgain(
 	})
 
 	t.Run("a changed path alone still uses the stored secret: the server is the same", func(t *testing.T) {
-		b.clock.Advance(16 * time.Second)
+		b.clock.Advance(31 * time.Second)
 		result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{
 			WorkspaceID: evWS, IntegrationID: "ev1", EndpointURL: b.probe.server.URL + "/probe",
 		})
@@ -1116,7 +1181,7 @@ func TestEmailValidationService_TestConnectionChangedAddressNeedsTheSecretAgain(
 	})
 
 	t.Run("a changed host with the secret typed uses the typed secret", func(t *testing.T) {
-		b.clock.Advance(16 * time.Second)
+		b.clock.Advance(31 * time.Second)
 		result, err := b.svc.TestConnection(b.ctx, domain.TestEmailValidationRequest{
 			WorkspaceID: evWS, IntegrationID: "ev1", EndpointURL: other.URL, AccessClientSecret: "a-new-secret",
 		})

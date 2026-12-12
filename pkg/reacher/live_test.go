@@ -40,7 +40,7 @@ func TestLive_RealProbe(t *testing.T) {
 	require.NoError(t, err, "the reachability call through the Access token")
 	t.Logf("reachable: Reacher %s", version)
 
-	known, err := client.Check(ctx, "emilyypondd@gmail.com")
+	known, err := client.Check(ctx, "emilyypondd@gmail.com", reacher.SMTPMethods())
 	require.NoError(t, err)
 	t.Logf("QA inbox: %s (sub-reasons: %v, SMTP attempted: %v)", known.Outcome, known.SubReasons, known.SMTPAttempted)
 	assert.Equal(t, OutcomeSafe, known.Outcome)
@@ -50,7 +50,7 @@ func TestLive_RealProbe(t *testing.T) {
 	random := make([]byte, 6)
 	_, err = rand.Read(random)
 	require.NoError(t, err)
-	made, err := client.Check(ctx, "nobody-qa-"+hex.EncodeToString(random)+"@gmail.com")
+	made, err := client.Check(ctx, "nobody-qa-"+hex.EncodeToString(random)+"@gmail.com", reacher.SMTPMethods())
 	require.NoError(t, err)
 	t.Logf("made-up gmail address: %s (sub-reasons: %v, SMTP attempted: %v)", made.Outcome, made.SubReasons, made.SMTPAttempted)
 	assert.Equal(t, OutcomeInvalid, made.Outcome)

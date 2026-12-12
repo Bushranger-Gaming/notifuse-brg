@@ -72,11 +72,19 @@ func TestV55Migration_IsIdempotentAndTouchesNothingThatExists(t *testing.T) {
 	for _, index := range []string{"idx_email_validation_rows_staged", "idx_email_validation_rows_probe", "idx_email_validation_rows_approved", "idx_email_validation_rows_decided", "idx_email_validation_rows_email"} {
 		assert.Contains(t, joined, "CREATE INDEX IF NOT EXISTS "+index)
 	}
-	// New tables only: no existing table is altered, no trigger function is regenerated.
-	assert.NotContains(t, joined, "ALTER TABLE")
+	// No table that existed before v55 is touched, and no trigger function is regenerated: an
+	// ALTER may only add a column of the pipeline's OWN tables (v55 never shipped, so its
+	// columns are part of v55 itself, added this way so an earlier state of this branch and a
+	// fresh install end identical).
 	assert.NotContains(t, joined, "CREATE TRIGGER")
 	assert.NotContains(t, joined, "CREATE OR REPLACE FUNCTION")
 	assert.NotContains(t, joined, "DROP ")
+	for _, statement := range statements {
+		if strings.HasPrefix(statement, "ALTER TABLE ") {
+			assert.Regexp(t, `^ALTER TABLE email_validation_(rows|jobs|state) ADD COLUMN IF NOT EXISTS`, statement,
+				"only the pipeline's own tables gain columns, additively: %s", statement)
+		}
+	}
 }
 
 func TestV55Migration_UpdateWorkspaceStopsOnError(t *testing.T) {

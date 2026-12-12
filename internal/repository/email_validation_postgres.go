@@ -39,7 +39,7 @@ func (r *emailValidationRepository) db(ctx context.Context, workspaceID string) 
 const emailValidationInsertChunk = 2000
 
 const emailValidationJobColumns = `id, kind, name, content_hash, list_ids, state, created_by, created_at, updated_at, finished_at,
-	total, n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_rejected, n_cancelled, rejects`
+	total, n_staged, n_waiting, n_retry, n_approved, n_passed_safe, n_passed_risky, n_skipped, n_not_checked, n_rejected, n_cancelled, rejects`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -50,7 +50,7 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 	if err := s.Scan(&job.ID, &job.Kind, &job.Name, &job.ContentHash, pq.Array(&job.ListIDs), &job.State, &job.CreatedBy,
 		&job.CreatedAt, &job.UpdatedAt, &finished,
 		&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky,
-		&job.Skipped, &job.Rejected, &job.Cancelled, &rejects); err != nil {
+		&job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled, &rejects); err != nil {
 		return nil, err
 	}
 	if finished.Valid {
@@ -382,20 +382,20 @@ func (r *emailValidationRepository) RunningToDo(ctx context.Context, workspaceID
 }
 
 const emailValidationRowColumns = `id, row_number, email, state, COALESCE(result, ''), COALESCE(reason_code, ''), COALESCE(reason, ''),
-	COALESCE(detail, ''), COALESCE(suggestion, ''), COALESCE(stage, ''), attempts, COALESCE(last_error, ''), checked_at`
+	COALESCE(detail, ''), COALESCE(suggestion, ''), COALESCE(stage, ''), COALESCE(provider_group, ''), attempts, COALESCE(last_error, ''), checked_at`
 
 func scanEmailValidationRow(s rowScanner) (domain.EmailValidationRowView, error) {
 	var v domain.EmailValidationRowView
 	var checked sql.NullTime
 	if err := s.Scan(&v.ID, &v.Row, &v.Email, &v.State, &v.Result, &v.ReasonCode, &v.Reason, &v.Detail, &v.Suggestion,
-		&v.Stage, &v.Attempts, &v.LastError, &checked); err != nil {
+		&v.Stage, &v.ProviderGroup, &v.Attempts, &v.LastError, &checked); err != nil {
 		return v, err
 	}
 	if checked.Valid {
 		t := checked.Time.UTC()
 		v.CheckedAt = &t
 	}
-	v.Outcome = domain.EmailValidationOutcomeOf(v.State)
+	v.Outcome = domain.EmailValidationOutcomeOf(v.State, v.Result)
 	return v, nil
 }
 
@@ -590,6 +590,7 @@ func (r *emailValidationRepository) CancelJob(ctx context.Context, workspaceID, 
 type jobDeltas struct {
 	staged, waiting, retry, approved int
 	passedSafe, passedRisky, skipped int
+	notChecked                       int
 	rejected, cancelled              int
 	rejects                          map[string]int
 }
@@ -600,6 +601,8 @@ func (d *jobDeltas) passed(result string, by int) {
 		d.passedSafe += by
 	case domain.EmailValidationResultRisky:
 		d.passedRisky += by
+	case domain.EmailValidationResultNotChecked:
+		d.notChecked += by
 	default:
 		d.skipped += by
 	}
@@ -630,12 +633,12 @@ func (d *jobDeltas) enter(state string) {
 // rollupKey is one cell of the day roll-up.
 type rollupKey struct{ day, kind, outcome, code string }
 
-const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, r.row_number, r.email, r.contact, r.state, COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, COALESCE(r.suggestion, '')`
+const claimedColumns = `r.id, r.job_id, j.kind, j.list_ids, r.row_number, r.email, r.contact, r.state, COALESCE(r.provider_group, 'other'), COALESCE(r.lane, 'port25'), COALESCE(r.result, ''), COALESCE(r.reason_code, ''), r.attempts, COALESCE(r.suggestion, '')`
 
 func scanClaimed(s rowScanner) (domain.EmailValidationClaimedRow, error) {
 	var c domain.EmailValidationClaimedRow
 	var contact []byte
-	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.RowNumber, &c.Email, &contact, &c.State, &c.Result, &c.ReasonCode, &c.Attempts, &c.Suggestion); err != nil {
+	if err := s.Scan(&c.ID, &c.JobID, &c.JobKind, pq.Array(&c.ListIDs), &c.RowNumber, &c.Email, &contact, &c.State, &c.ProviderGroup, &c.Lane, &c.Result, &c.ReasonCode, &c.Attempts, &c.Suggestion); err != nil {
 		return c, err
 	}
 	c.Contact = contact
@@ -734,9 +737,11 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				state = $2, result = COALESCE(NULLIF($3, ''), result), reason_code = COALESCE(NULLIF($4, ''), reason_code),
 				reason = COALESCE(NULLIF($5, ''), reason), detail = COALESCE(NULLIF($6, ''), detail),
 				suggestion = COALESCE(NULLIF($7, ''), suggestion), stage = COALESCE(NULLIF($8, ''), stage), attempts = $9, retry_at = $10,
-				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at)`+contactClause+`
+				last_error = NULLIF($11, ''), checked_at = COALESCE($12::timestamptz, checked_at),
+				provider_group = COALESCE(NULLIF($13, ''), provider_group), lane = COALESCE(NULLIF($14, ''), lane)`+contactClause+`
 			WHERE id = $1`,
-			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt); err != nil {
+			d.RowID, newState, d.Result, d.ReasonCode, d.Reason, d.Detail, d.Suggestion, d.Stage, d.Attempts, retryAt, d.LastError, checkedAt,
+			nullable(d.ProviderGroup), nullable(d.Lane)); err != nil {
 			return fmt.Errorf("failed to write a decision: %w", err)
 		}
 
@@ -786,10 +791,10 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 			UPDATE email_validation_jobs SET
 				n_staged = n_staged + $2, n_waiting = n_waiting + $3, n_retry = n_retry + $4, n_approved = n_approved + $6,
 				n_passed_safe = n_passed_safe + $7, n_passed_risky = n_passed_risky + $8, n_skipped = n_skipped + $9,
-				n_rejected = n_rejected + $10, n_cancelled = n_cancelled + $11,
+				n_not_checked = n_not_checked + $12, n_rejected = n_rejected + $10, n_cancelled = n_cancelled + $11,
 				rejects = `+mergeRejectsSQL4+`, updated_at = NOW()
 			WHERE id = $1`,
-			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled); err != nil {
+			jobID, d.staged, d.waiting, d.retry, string(rejects), d.approved, d.passedSafe, d.passedRisky, d.skipped, d.rejected, d.cancelled, d.notChecked); err != nil {
 			return fmt.Errorf("failed to move the job counters: %w", err)
 		}
 	}
@@ -817,6 +822,8 @@ func passedOutcome(result string) string {
 		return "safe"
 	case domain.EmailValidationResultRisky:
 		return "risky"
+	case domain.EmailValidationResultNotChecked:
+		return "not_checked"
 	default:
 		return "skipped"
 	}
@@ -964,25 +971,43 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	return len(claimed), nil
 }
 
-func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceID string, now time.Time) (bool, error) {
+// emailValidationProbeRow is the shape of a row that may be probed next: a row waiting for a
+// probe, or a retry whose time has come.
+const emailValidationProbeRow = `(r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $1)) AND r.lane = $2`
+
+func (r *emailValidationRepository) HasProbeWork(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string) (bool, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return false, err
 	}
+	groupClause := emailValidationGroupClause(skipGroups)
 	var has bool
 	err = db.QueryRowContext(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM email_validation_jobs j
 			WHERE j.state = 'running' AND j.n_waiting + j.n_retry > 0
 			  AND EXISTS (SELECT 1 FROM email_validation_rows r WHERE r.job_id = j.id
-			              AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $1))))`, now).Scan(&has)
+			              AND `+emailValidationProbeRow+groupClause+`))`, now, lane).Scan(&has)
 	if err != nil {
 		return false, fmt.Errorf("failed to look for probe work: %w", err)
 	}
 	return has, nil
 }
 
-func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, probe func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
+// emailValidationGroupClause leaves out the groups at their pace limit (or switched off), so the
+// claim takes the next address of another group instead and the order holds within each.
+func emailValidationGroupClause(skipGroups []string) string {
+	if len(skipGroups) == 0 {
+		return ""
+	}
+	quoted := make([]string, 0, len(skipGroups))
+	for _, group := range skipGroups {
+		quoted = append(quoted, "'"+strings.ReplaceAll(group, "'", "''")+"'")
+	}
+	return " AND COALESCE(r.provider_group, 'other') NOT IN (" + strings.Join(quoted, ",") + ")"
+}
+
+func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, workspaceID string, now time.Time, lane string, skipGroups []string, probe func(domain.EmailValidationClaimedRow) (domain.EmailValidationDecision, error)) (bool, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return false, err
@@ -997,12 +1022,13 @@ func (r *emailValidationRepository) ProcessNextProbe(ctx context.Context, worksp
 	if err != nil {
 		return false, err
 	}
+	groupClause := emailValidationGroupClause(skipGroups)
 	var claimed *domain.EmailValidationClaimedRow
 	for _, jobID := range jobIDs {
 		row := tx.QueryRowContext(ctx, `
 			SELECT `+claimedColumns+` FROM email_validation_rows r JOIN email_validation_jobs j ON j.id = r.job_id
-			WHERE r.job_id = $1 AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $2))
-			ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, jobID, now)
+			WHERE r.job_id = $1 AND (r.state = 'waiting' OR (r.state = 'retry' AND r.retry_at <= $2)) AND r.lane = $3`+groupClause+`
+			ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, jobID, now, lane)
 		c, err := scanClaimed(row)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -1036,15 +1062,17 @@ func readGate(ctx context.Context, q interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }, forUpdate bool) (domain.EmailValidationGate, error) {
 	var g domain.EmailValidationGate
-	var day, lastErr, testStatus, testErr sql.NullString
-	var started, inFlight, success, errAt, testAt sql.NullTime
-	var testOK sql.NullBool
-	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, last_success_at, last_error, last_error_at,
-		last_test_at, last_test_ok, last_test_status, last_test_error FROM email_validation_state WHERE id = 1`
+	var day, lastErr, testStatus, testErr, blocked sql.NullString
+	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt sql.NullTime
+	var testOK, canaryOK sql.NullBool
+	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, web_in_flight_until, last_success_at,
+		last_error, last_error_at, last_test_at, last_test_ok, last_test_status, last_test_error,
+		blocked_reason, blocked_at, canary_at, canary_ok, no_answer_streak FROM email_validation_state WHERE id = 1`
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
-	if err := q.QueryRowContext(ctx, query).Scan(&day, &g.ProbesToday, &started, &inFlight, &success, &lastErr, &errAt, &testAt, &testOK, &testStatus, &testErr); err != nil {
+	if err := q.QueryRowContext(ctx, query).Scan(&day, &g.ProbesToday, &started, &inFlight, &webInFlight, &success, &lastErr, &errAt,
+		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak); err != nil {
 		return g, err
 	}
 	g.Day = day.String
@@ -1055,6 +1083,10 @@ func readGate(ctx context.Context, q interface {
 	if inFlight.Valid {
 		t := inFlight.Time
 		g.InFlightUntil = &t
+	}
+	if webInFlight.Valid {
+		t := webInFlight.Time
+		g.WebInFlightUntil = &t
 	}
 	if success.Valid {
 		t := success.Time
@@ -1067,6 +1099,19 @@ func readGate(ctx context.Context, q interface {
 	}
 	if testAt.Valid {
 		g.LastTest = &domain.EmailValidationLastTest{At: testAt.Time, OK: testOK.Bool, Status: testStatus.String, Error: testErr.String}
+	}
+	g.BlockedReason = blocked.String
+	if blockedAt.Valid {
+		t := blockedAt.Time
+		g.BlockedAt = &t
+	}
+	if canaryAt.Valid {
+		t := canaryAt.Time
+		g.CanaryAt = &t
+	}
+	if canaryOK.Valid {
+		v := canaryOK.Bool
+		g.CanaryOK = &v
 	}
 	return g, nil
 }
@@ -1083,8 +1128,16 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// The row lock is the single flight: two workers asking at once are served one after the other.
+	lane := req.Lane
+	if lane == "" {
+		lane = domain.EmailValidationLanePort25
+	}
+	// The row lock is the single flight of both lanes: two workers asking at once are served one
+	// after the other, whatever lane they ask for.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
+		return slot, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_validation_pace_starts WHERE started_at < $1`, req.Now.Add(-5*time.Minute)); err != nil {
 		return slot, err
 	}
 	previous, err := readGate(ctx, tx, true)
@@ -1094,34 +1147,70 @@ func (r *emailValidationRepository) AcquireProbeSlot(ctx context.Context, worksp
 	slot.Previous = previous
 	slot.Current = previous
 
-	freeAt := req.Now
-	if previous.InFlightUntil != nil && previous.InFlightUntil.After(freeAt) {
+	// The lane's single flight: one probe of the lane at a time.
+	inFlight := previous.InFlightUntil
+	if lane == domain.EmailValidationLaneWeb {
+		inFlight = previous.WebInFlightUntil
+	}
+	if inFlight != nil && inFlight.After(req.Now) {
 		return slot, nil
 	}
-	if previous.LastStartedAt != nil && previous.LastStartedAt.Add(req.Gap).After(req.Now) {
+	// The rolling minute: the group's own pace, and the port-25 lane's shared ceiling.
+	var groupStarts, laneStarts int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*) FILTER (WHERE provider_group = $2), COUNT(*) FILTER (WHERE lane = $3)
+		FROM email_validation_pace_starts WHERE started_at > $1`,
+		req.Now.Add(-time.Minute), req.Group, lane).Scan(&groupStarts, &laneStarts); err != nil {
+		return slot, fmt.Errorf("failed to read the pace windows: %w", err)
+	}
+	if req.GroupPace <= 0 || groupStarts >= req.GroupPace {
+		return slot, nil
+	}
+	if lane == domain.EmailValidationLanePort25 && laneStarts >= domain.EmailValidationPort25LanePerMinute {
 		return slot, nil
 	}
 	today := previous.ProbesToday
 	if previous.Day != req.Day {
 		today = 0
 	}
-	if req.DailyCap > 0 && today >= req.DailyCap {
-		return slot, nil
+	if !req.DontCount {
+		if req.DailyCap > 0 && today >= req.DailyCap {
+			return slot, nil
+		}
+		today++
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE email_validation_state SET day = $1::date, probes_today = $2, last_started_at = $3,
-			in_flight_until = $4, in_flight_token = $5 WHERE id = 1`,
-		req.Day, today+1, req.Now, req.Now.Add(req.Lease), req.Token); err != nil {
+	until := req.Now.Add(req.Lease)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_pace_starts (started_at, lane, provider_group) VALUES ($1, $2, $3)`,
+		req.Now, lane, req.Group); err != nil {
 		return slot, err
+	}
+	if lane == domain.EmailValidationLaneWeb {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_state SET day = $1::date, probes_today = $2, last_started_at = $3,
+				web_in_flight_until = $4, web_in_flight_token = $5 WHERE id = 1`,
+			req.Day, today, req.Now, until, req.Token); err != nil {
+			return slot, err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE email_validation_state SET day = $1::date, probes_today = $2, last_started_at = $3,
+				in_flight_until = $4, in_flight_token = $5 WHERE id = 1`,
+			req.Day, today, req.Now, until, req.Token); err != nil {
+			return slot, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return slot, err
 	}
 	slot.Acquired = true
-	started := req.Now
-	until := req.Now.Add(req.Lease)
-	slot.Current = domain.EmailValidationGate{Day: req.Day, ProbesToday: today + 1, LastStartedAt: &started, InFlightUntil: &until,
+	slot.Current = domain.EmailValidationGate{Day: req.Day, ProbesToday: today, LastStartedAt: previous.LastStartedAt,
+		InFlightUntil: previous.InFlightUntil, WebInFlightUntil: previous.WebInFlightUntil,
 		LastSuccessAt: previous.LastSuccessAt, LastError: previous.LastError, LastErrorAt: previous.LastErrorAt, LastTest: previous.LastTest}
+	if lane == domain.EmailValidationLaneWeb {
+		slot.Current.WebInFlightUntil = &until
+	} else {
+		slot.Current.InFlightUntil = &until
+	}
 	return slot, nil
 }
 
@@ -1134,9 +1223,15 @@ func (r *emailValidationRepository) ReleaseProbeSlot(ctx context.Context, worksp
 	if refund {
 		refundBy = 1
 	}
+	// The token names the lane it holds; the other lane's lease is never touched.
 	_, err = db.ExecContext(ctx, `
-		UPDATE email_validation_state SET in_flight_until = NULL, in_flight_token = NULL,
-			probes_today = GREATEST(probes_today - $2, 0) WHERE id = 1 AND in_flight_token = $1`, token, refundBy)
+		UPDATE email_validation_state SET
+			in_flight_until = CASE WHEN in_flight_token = $1 THEN NULL ELSE in_flight_until END,
+			in_flight_token = CASE WHEN in_flight_token = $1 THEN NULL ELSE in_flight_token END,
+			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_until END,
+			web_in_flight_token = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_token END,
+			probes_today = probes_today - (CASE WHEN in_flight_token = $1 OR web_in_flight_token = $1 THEN $2 ELSE 0 END)
+		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`, token, refundBy)
 	return err
 }
 
@@ -1151,8 +1246,162 @@ func (r *emailValidationRepository) AbortProbeSlot(ctx context.Context, workspac
 	}
 	_, err = db.ExecContext(ctx, `
 		UPDATE email_validation_state SET day = $2::date, probes_today = $3, last_started_at = $4,
-			in_flight_until = NULL, in_flight_token = NULL WHERE id = 1 AND in_flight_token = $1`,
+			in_flight_until = CASE WHEN in_flight_token = $1 THEN NULL ELSE in_flight_until END,
+			in_flight_token = CASE WHEN in_flight_token = $1 THEN NULL ELSE in_flight_token END,
+			web_in_flight_until = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_until END,
+			web_in_flight_token = CASE WHEN web_in_flight_token = $1 THEN NULL ELSE web_in_flight_token END
+		WHERE id = 1 AND (in_flight_token = $1 OR web_in_flight_token = $1)`,
 		token, day, previous.ProbesToday, previous.LastStartedAt)
+	return err
+}
+
+// ---- the pace windows and the trust guard --------------------------------------------------------
+
+func (r *emailValidationRepository) PaceSnapshot(ctx context.Context, workspaceID string, now time.Time) (domain.EmailValidationPace, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return domain.EmailValidationPace{}, err
+	}
+	snapshot := domain.EmailValidationPace{GroupStarts: map[string]int{}, OldestStartAt: map[string]time.Time{}}
+	gate, err := readGate(ctx, db, false)
+	if errors.Is(err, sql.ErrNoRows) {
+		return snapshot, nil
+	}
+	if err != nil {
+		return snapshot, fmt.Errorf("failed to read the pace gate: %w", err)
+	}
+	if gate.InFlightUntil != nil && gate.InFlightUntil.After(now) {
+		free := *gate.InFlightUntil
+		snapshot.Port25FreeAt = &free
+	}
+	if gate.WebInFlightUntil != nil && gate.WebInFlightUntil.After(now) {
+		free := *gate.WebInFlightUntil
+		snapshot.WebFreeAt = &free
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT lane, COALESCE(provider_group, 'other'), COUNT(*), MIN(started_at)
+		FROM email_validation_pace_starts WHERE started_at > $1 GROUP BY 1, 2`, now.Add(-time.Minute))
+	if err != nil {
+		return snapshot, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var lane, group string
+		var n int
+		var oldest sql.NullTime
+		if err := rows.Scan(&lane, &group, &n, &oldest); err != nil {
+			return snapshot, err
+		}
+		snapshot.GroupStarts[group] += n
+		if lane == domain.EmailValidationLaneWeb {
+			snapshot.WebStarts += n
+		} else {
+			snapshot.Port25Starts += n
+			if oldest.Valid && (snapshot.Port25OldestStart == nil || oldest.Time.Before(*snapshot.Port25OldestStart)) {
+				t := oldest.Time
+				snapshot.Port25OldestStart = &t
+			}
+		}
+		if oldest.Valid {
+			if _, seen := snapshot.OldestStartAt[group]; !seen || oldest.Time.Before(snapshot.OldestStartAt[group]) {
+				snapshot.OldestStartAt[group] = oldest.Time
+			}
+		}
+	}
+	return snapshot, snapshotErr(rows)
+}
+
+func snapshotErr(rows *sql.Rows) error { return rows.Err() }
+
+// GroupAnswerWindow answers the group's last real probe answers and how many were invalid: the
+// share brake of the trust guard (Build B's BRAKE_WINDOW, crm_smtp_probe.py line 81).
+func (r *emailValidationRepository) GroupAnswerWindow(ctx context.Context, workspaceID, group string, window int) (int, int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, 0, err
+	}
+	var answers, invalid int
+	err = db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE result = 'invalid') FROM (
+			SELECT result FROM email_validation_rows WHERE provider_group = $1 AND stage = 'probe'
+				AND result IN ('safe', 'risky', 'invalid') AND state IN ('approved', 'passed', 'rejected')
+			ORDER BY checked_at DESC LIMIT $2) recent`, group, window).Scan(&answers, &invalid)
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to read the group's answer window: %w", err)
+	}
+	return answers, invalid, nil
+}
+
+// PendingByGroup is a job's undecided addresses per provider group.
+func (r *emailValidationRepository) PendingByGroup(ctx context.Context, workspaceID, jobID string) (map[string]int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT COALESCE(provider_group, 'other'), COUNT(*) FROM email_validation_rows
+		WHERE job_id = $1 AND state IN ('staged', 'waiting', 'retry') GROUP BY 1`, jobID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var group string
+		var n int
+		if err := rows.Scan(&group, &n); err != nil {
+			return nil, err
+		}
+		out[group] = n
+	}
+	return out, rows.Err()
+}
+
+// SetBlocked records the fault that stops the worker; an empty reason clears it.
+func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID, reason string, at time.Time) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	var reasonArg interface{}
+	var atArg interface{}
+	if reason != "" {
+		reasonArg, atArg = reason, at
+	}
+	_, err = db.ExecContext(ctx, `
+		UPDATE email_validation_state SET blocked_reason = $2, blocked_at = $3 WHERE id = 1`, reasonArg, atArg)
+	return err
+}
+
+// RecordCanary writes what the control inbox answered and when.
+func (r *emailValidationRepository) RecordCanary(ctx context.Context, workspaceID string, at time.Time, ok bool) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET canary_at = $1, canary_ok = $2 WHERE id = 1`, at, ok)
+	return err
+}
+
+// NoteNoAnswer records a probe attempt that ended without an answer and answers the streak.
+func (r *emailValidationRepository) NoteNoAnswer(ctx context.Context, workspaceID string, at time.Time) (int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	var streak int
+	err = db.QueryRowContext(ctx, `
+		UPDATE email_validation_state SET no_answer_streak = no_answer_streak + 1 WHERE id = 1 RETURNING no_answer_streak`).Scan(&streak)
+	return streak, err
+}
+
+// NoteAnswered resets the streak without an answer.
+func (r *emailValidationRepository) NoteAnswered(ctx context.Context, workspaceID string, at time.Time) error {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `UPDATE email_validation_state SET no_answer_streak = 0 WHERE id = 1`)
 	return err
 }
 
@@ -1196,7 +1445,9 @@ func (r *emailValidationRepository) RecordTest(ctx context.Context, workspaceID 
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO email_validation_state (id, last_test_at, last_test_ok, last_test_status, last_test_error) VALUES (1, $1, $2, $3, $4)
 		ON CONFLICT (id) DO UPDATE SET last_test_at = EXCLUDED.last_test_at, last_test_ok = EXCLUDED.last_test_ok,
-			last_test_status = EXCLUDED.last_test_status, last_test_error = EXCLUDED.last_test_error`,
+			last_test_status = EXCLUDED.last_test_status, last_test_error = EXCLUDED.last_test_error,
+			blocked_reason = CASE WHEN EXCLUDED.last_test_ok THEN NULL ELSE email_validation_state.blocked_reason END,
+			blocked_at = CASE WHEN EXCLUDED.last_test_ok THEN NULL ELSE email_validation_state.blocked_at END`,
 		test.At, test.OK, nullable(test.Status), nullable(test.Error))
 	return err
 }
@@ -1234,9 +1485,10 @@ func (r *emailValidationRepository) RecountJob(ctx context.Context, workspaceID,
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'safe'),
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'risky'),
 		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'delivered'),
+		       COUNT(*) FILTER (WHERE state IN ('approved', 'passed') AND result = 'not_checked'),
 		       COUNT(*) FILTER (WHERE state = 'rejected'), COUNT(*) FILTER (WHERE state = 'cancelled')
 		FROM email_validation_rows WHERE job_id = $1`, jobID).
-		Scan(&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky, &job.Skipped, &job.Rejected, &job.Cancelled)
+		Scan(&job.Total, &job.Staged, &job.Waiting, &job.Retry, &job.Approved, &job.PassedSafe, &job.PassedRisky, &job.Skipped, &job.NotChecked, &job.Rejected, &job.Cancelled)
 	if err != nil {
 		return nil, fmt.Errorf("failed to recount the job: %w", err)
 	}
