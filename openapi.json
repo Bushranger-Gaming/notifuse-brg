@@ -11051,6 +11051,10 @@
           "kept_stricter": {
             "type": "integer",
             "description": "How many existing contacts kept a stricter protection than their row carried. An import a signed-in person makes may fill\nthe fields that protect somebody (self-excluded, account disabled, marketing allowed) or make them stricter, never looser.\nAn API key is not bound by this: it writes the values it sends. Left out when nobody kept one.\n"
+          },
+          "left_off_lists": {
+            "type": "integer",
+            "description": "How many of the people written joined none of the lists in `subscribe_to_lists`, because they are self-excluded, disabled or\nnot to be sent marketing after the write. Nobody is taken off a list they are on. An API key is not bound by this. Left out\nwhen it is nobody.\n"
           }
         }
       },
@@ -16703,6 +16707,10 @@
           "kept_stricter": {
             "type": "integer",
             "description": "People already in the CRM who kept a stricter protection (self-excluded, account disabled, no marketing) than the file carried. They are counted as inserted."
+          },
+          "left_off_lists": {
+            "type": "integer",
+            "description": "People inserted who joined none of the lists of the job, because the CRM holds them as self-excluded, disabled or not to be sent marketing."
           }
         }
       },

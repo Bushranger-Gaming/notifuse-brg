@@ -71,14 +71,20 @@ func scanEmailValidationJob(s rowScanner) (*domain.EmailValidationJob, error) {
 		}
 	}
 	job.KeptStricter = job.RejectReasons[keptStricterKey]
+	job.LeftOffLists = job.RejectReasons[leftOffListsKey]
 	delete(job.RejectReasons, keptStricterKey)
+	delete(job.RejectReasons, leftOffListsKey)
 	return &job, nil
 }
 
-// keptStricterKey is where the job's counters keep how many people kept a stricter protection. It
-// sits beside the reject reasons, which are the job's one open set of counters, and is no reason:
-// the job is read without it.
-const keptStricterKey = "kept_stricter"
+// keptStricterKey and leftOffListsKey are where the job's counters keep how many people kept a
+// stricter protection, and how many joined no list because they are protected. They sit beside the
+// reject reasons, which are the job's one open set of counters, and are no reasons: the job is read
+// without them.
+const (
+	keptStricterKey = "kept_stricter"
+	leftOffListsKey = "left_off_lists"
+)
 
 // TightenJobRows: see the interface. The rows come first: one the worker is inserting is waited for
 // and is then found inserted, so its contact is written by the second step.
@@ -1161,6 +1167,9 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 				if d.KeptStricter {
 					job.rejects[keptStricterKey]++
 				}
+				if d.LeftOffLists {
+					job.rejects[leftOffListsKey]++
+				}
 			case domain.EmailValidationRowSkipped:
 				// Passed, then found to be a contact already (or on the suppression list) when it was
 				// inserted: it moves from passed to skipped, and nothing was written for it. The -1
@@ -1467,7 +1476,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 	now := at.UTC()
 	decisions := make([]domain.EmailValidationDecision, 0, len(claimed))
 	for _, c := range claimed {
-		if outcome, special := outcomes[c.ID]; special && outcome.Kind != domain.EmailValidationInsertKeptStricter {
+		if outcome, special := outcomes[c.ID]; special && outcome.Kind != "" {
 			d := domain.EmailValidationDecision{RowID: c.ID, Stage: domain.EmailValidationStageRules, Attempts: c.Attempts, CheckedAt: now, Day: day}
 			switch outcome.Kind {
 			case domain.EmailValidationInsertAlreadyContact:
@@ -1484,7 +1493,7 @@ func (r *emailValidationRepository) ProcessApproved(ctx context.Context, workspa
 		}
 		decisions = append(decisions, domain.EmailValidationDecision{
 			RowID: c.ID, State: domain.EmailValidationRowPassed, Result: c.Result, Attempts: c.Attempts, CheckedAt: now,
-			KeptStricter: outcomes[c.ID].Kind == domain.EmailValidationInsertKeptStricter,
+			KeptStricter: outcomes[c.ID].KeptStricter, LeftOffLists: outcomes[c.ID].LeftOffLists,
 		})
 	}
 	if err := applyEmailValidationDecisions(ctx, tx, claimedMap(claimed), decisions, dayOf); err != nil {

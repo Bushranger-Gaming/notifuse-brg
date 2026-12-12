@@ -297,8 +297,10 @@ type EmailValidationJob struct {
 	// Suppressed is the addresses on the suppression list (row state skipped, reason suppressed).
 	Suppressed    int
 	RejectReasons map[string]int
-	// KeptStricter is how many existing contacts kept a stricter protection than their row had.
+	// KeptStricter is how many existing contacts kept a stricter protection than their row had,
+	// LeftOffLists how many people written joined no list because they are protected.
 	KeptStricter int
+	LeftOffLists int
 	// PendingGroups is the job's undecided addresses (staged, waiting, retry) per provider group.
 	PendingGroups map[string]int
 	// ExistingContacts is what an upload does with an address that is already a contact: "skip"
@@ -439,7 +441,10 @@ type EmailValidationJobView struct {
 	Rejects map[string]int `json:"rejects"`
 	// KeptStricter is how many people already in the CRM kept a stricter protection (self-excluded,
 	// account disabled, no marketing) than the file carried. They are inserted like the others.
-	KeptStricter int                 `json:"kept_stricter"`
+	KeptStricter int `json:"kept_stricter"`
+	// LeftOffLists is how many of the people inserted joined none of the job's lists, because the
+	// CRM holds them as self-excluded, disabled or not to be sent marketing.
+	LeftOffLists int                 `json:"left_off_lists"`
 	ETA          *EmailValidationETA `json:"eta,omitempty"`
 }
 
@@ -907,15 +912,17 @@ const (
 	EmailValidationInsertAlreadyContact = "already_contact"
 	// EmailValidationInsertSuppressed: the address is on the suppression list.
 	EmailValidationInsertSuppressed = "suppressed"
-	// EmailValidationInsertKeptStricter: written, and the contact kept a stricter protection than
-	// the row had.
-	EmailValidationInsertKeptStricter = "kept_stricter"
 )
 
 // EmailValidationInsertOutcome is what became of an approved row at its insert.
+//
+// An empty Kind is a row that was written. KeptStricter and LeftOffLists then say that the contact
+// kept a stricter protection than the row had, and that it joined none of the job's lists.
 type EmailValidationInsertOutcome struct {
-	Kind   string
-	Reason string
+	Kind         string
+	Reason       string
+	KeptStricter bool
+	LeftOffLists bool
 }
 
 // EmailValidationDecision is what a worker decided about a claimed row.
@@ -942,8 +949,10 @@ type EmailValidationDecision struct {
 	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
 	ClearResult bool
 	CheckedAt   time.Time
-	// KeptStricter marks an inserted row whose contact kept a stricter protection.
+	// KeptStricter marks an inserted row whose contact kept a stricter protection, LeftOffLists one
+	// whose contact joined none of the job's lists because it is protected.
 	KeptStricter bool
+	LeftOffLists bool
 	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
 	Day string
 }

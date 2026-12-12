@@ -814,6 +814,9 @@ type VerifiedContactsOutcome struct {
 	Suppressed []string
 	// KeptStricter are the written addresses that kept a stricter protection than the row had.
 	KeptStricter []string
+	// LeftOffLists are the written addresses that joined no list: after the write the contact is
+	// self-excluded, disabled or not to be sent marketing.
+	LeftOffLists []string
 }
 
 // ExistingContacts says what an upload does with an address that is already a contact.
@@ -847,6 +850,9 @@ type BatchImportContactsResponse struct {
 	// account disabled, no marketing) than their row carried.
 	KeptStricter int    `json:"kept_stricter,omitempty"`
 	Error        string `json:"error,omitempty"`
+	// LeftOffLists is how many of the people written joined none of the lists asked for, because
+	// they are self-excluded, disabled or not to be sent marketing. Nobody is taken off a list.
+	LeftOffLists int `json:"left_off_lists,omitempty"`
 	// Verified is the answer of a verified (cold) import: the job the rows were staged in and the
 	// new / already-in-a-job split. Operations and Rejected are empty then: nothing is inserted
 	// until the address passes.
@@ -950,6 +956,9 @@ type BulkUpsertResult struct {
 	IsNew bool // true if inserted, false if updated
 	// KeptStricter: the contact kept a stricter protection than its row carried.
 	KeptStricter bool
+	// Protected: a protecting field of the contact holds a strict word after the write. Only told
+	// by a write that was given a protection.
+	Protected bool
 }
 
 type ContactRepository interface {

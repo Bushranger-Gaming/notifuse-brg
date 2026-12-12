@@ -1358,6 +1358,12 @@ BatchImportContactsResponse:
         How many existing contacts kept a stricter protection than their row carried. An import a signed-in person makes may fill
         the fields that protect somebody (self-excluded, account disabled, marketing allowed) or make them stricter, never looser.
         An API key is not bound by this: it writes the values it sends. Left out when nobody kept one.
+    left_off_lists:
+      type: integer
+      description: |
+        How many of the people written joined none of the lists in `subscribe_to_lists`, because they are self-excluded, disabled or
+        not to be sent marketing after the write. Nobody is taken off a list they are on. An API key is not bound by this. Left out
+        when it is nobody.
     rejected:
       type: array
       description: |

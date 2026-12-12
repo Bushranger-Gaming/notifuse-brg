@@ -128,3 +128,74 @@ func TestUploadSettlesTheSpellingOfRowsStagedBefore(t *testing.T) {
 	b.run(60, 10*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
 	assert.Equal(t, "true false true", b.flags("delivered1@example.test"))
 }
+
+// Somebody who may not be mailed joins none of the upload's lists, judged on what the CRM holds after
+// the write: the file's word, the casino's, or the one the casino set while the upload ran. They are
+// updated like the others, and nobody is taken off a list.
+func TestUploadLeavesProtectedPeopleOffItsLists(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.exec(`INSERT INTO lists (id, name, is_double_optin, is_public) VALUES ('newsletter', 'News', false, false), ('vip', 'VIP', false, false)`)
+	hook := b.realContacts()
+	b.exec(`INSERT INTO contacts (email, custom_string_3, custom_string_4, custom_string_5) VALUES
+		('delivered1@example.test', 'true', NULL, NULL), ('delivered2@example.test', NULL, 'false', NULL), ('delivered3@example.test', NULL, NULL, 'true'),
+		('delivered4@example.test', 'false', 'true', 'false'), ('delivered5@example.test', 'false', 'true', 'false')`)
+	b.exec(`INSERT INTO contact_lists (email, list_id, status) VALUES ('delivered1@example.test', 'vip', 'active')`)
+	named := func(contact *domain.Contact) *domain.Contact {
+		contact.FirstName = &domain.NullableString{String: "New"}
+		return contact
+	}
+	res := b.stage(service.VerifiedStageInput{Name: "update", ListIDs: []string{"newsletter", "vip"}, ExistingContacts: domain.ExistingContactsUpdate, Contacts: []*domain.Contact{
+		named(flagged("delivered1@example.test", "false", "true", "false")), named(flagged("delivered2@example.test", "", "", "")),
+		named(flagged("delivered3@example.test", "", "", "")), named(flagged("delivered4@example.test", "", "", "")),
+		named(flagged("delivered5@example.test", "", "", "")), named(flagged("delivered6@example.test", "yes", "", "")),
+		named(flagged("delivered7@example.test", "", "", "")),
+	}})
+	hook.before = func(call int) {
+		if call == 1 {
+			b.exec(`UPDATE contacts SET custom_string_5 = 'true' WHERE email = 'delivered5@example.test'`)
+		}
+	}
+
+	b.run(60, 10*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+
+	lists := func(email string) int { return b.memberships(email) }
+	assert.Equal(t, 1, lists("delivered1@example.test"), "self-excluded: joins none, and stays on the one they were on")
+	assert.Equal(t, 0, lists("delivered2@example.test"), "marketing not allowed")
+	assert.Equal(t, 0, lists("delivered3@example.test"), "account disabled")
+	assert.Equal(t, 2, lists("delivered4@example.test"), "nothing protects them: both lists")
+	assert.Equal(t, 0, lists("delivered5@example.test"), "disabled while the upload ran")
+	assert.Equal(t, 0, lists("delivered6@example.test"), "a new person the file itself calls self-excluded")
+	assert.Equal(t, 2, lists("delivered7@example.test"), "a new person nobody protects")
+	assert.Equal(t, 0, b.subscribedEvents("delivered3@example.test", "newsletter"), "nothing a flow could start on")
+	assert.Equal(t, 7, b.count(`SELECT COUNT(*) FROM contacts WHERE first_name = 'New'`), "they are all updated")
+
+	view, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, 5, view.Job.LeftOffLists)
+	assert.Equal(t, 1, view.Job.KeptStricter)
+	assert.Equal(t, 7, view.Job.Counts.Inserted)
+	assert.Empty(t, view.Job.Rejects)
+}
+
+// The default upload leaves existing contacts alone: the new ones are judged by the file alone.
+func TestUploadThatSkipsContactsLeavesANewProtectedPersonOff(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.newsletter()
+	b.realContacts()
+	res := b.stage(service.VerifiedStageInput{Name: "new", ListIDs: []string{"newsletter"}, Contacts: []*domain.Contact{
+		flagged("delivered1@example.test", "", "no", ""), flagged("delivered2@example.test", "false", "true", "false")}})
+	b.run(60, 10*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, 0, b.memberships("delivered1@example.test"))
+	assert.Equal(t, 1, b.memberships("delivered2@example.test"))
+	assert.Equal(t, 1, b.job(res.JobID).LeftOffLists)
+}
+
+// An upload with no list has none to be left off.
+func TestUploadWithNoListLeavesNobodyOff(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.realContacts()
+	res := b.stage(service.VerifiedStageInput{Name: "no list", Contacts: []*domain.Contact{flagged("delivered1@example.test", "true", "", "")}})
+	b.run(60, 10*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, 1, b.job(res.JobID).Counts().Inserted)
+	assert.Zero(t, b.job(res.JobID).LeftOffLists)
+}

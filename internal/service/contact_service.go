@@ -574,6 +574,11 @@ func (s *ContactService) importValidContacts(
 				if _, invalid := keepOffLists[result.Email]; invalid {
 					continue
 				}
+				if result.Protected {
+					// Somebody who may not be mailed joins no list: joining one can start a flow.
+					response.LeftOffLists++
+					continue
+				}
 				emails = append(emails, result.Email)
 			}
 

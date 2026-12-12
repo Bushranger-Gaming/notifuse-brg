@@ -101,6 +101,8 @@ type VerifiedImportOutcome struct {
 	Suppressed map[string]struct{}
 	// KeptStricter holds the written addresses that kept a stricter protection than their row had.
 	KeptStricter map[string]struct{}
+	// LeftOffLists holds the written addresses that joined no list because they are protected.
+	LeftOffLists map[string]struct{}
 }
 
 // ImportVerified inserts contacts that passed the verified pipeline on the caller's transaction:
@@ -110,7 +112,7 @@ type VerifiedImportOutcome struct {
 // every import, with no signed-in user: the user asked for it when they staged the rows. In skip
 // mode an address that is a contact by now is left exactly as it is.
 func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspaceID string, rows []VerifiedRow, listIDs []string, skipExisting bool, at time.Time) (*VerifiedImportOutcome, error) {
-	outcome := &VerifiedImportOutcome{Failed: map[string]string{}, AlreadyContact: map[string]struct{}{}, Suppressed: map[string]struct{}{}, KeptStricter: map[string]struct{}{}}
+	outcome := &VerifiedImportOutcome{Failed: map[string]string{}, AlreadyContact: map[string]struct{}{}, Suppressed: map[string]struct{}{}, KeptStricter: map[string]struct{}{}, LeftOffLists: map[string]struct{}{}}
 	// Always, whoever made the upload: it runs later, with nobody signed in. Read now and not at the
 	// staging, for the upload can run for days.
 	protection, err := s.contactProtection(ctx, workspaceID)
@@ -157,6 +159,9 @@ func (s *ContactService) ImportVerified(ctx context.Context, tx *sql.Tx, workspa
 	}
 	for _, email := range written.KeptStricter {
 		outcome.KeptStricter[email] = struct{}{}
+	}
+	for _, email := range written.LeftOffLists {
+		outcome.LeftOffLists[email] = struct{}{}
 	}
 	for _, email := range written.Suppressed {
 		outcome.Suppressed[email] = struct{}{}

@@ -72,6 +72,9 @@ func (r *contactRepository) WriteVerifiedContacts(ctx context.Context, tx *sql.T
 		}
 		for _, result := range results {
 			written[result.Email] = struct{}{}
+			if result.Protected && len(write.ListIDs) > 0 {
+				outcome.LeftOffLists = append(outcome.LeftOffLists, result.Email)
+			}
 			if result.KeptStricter {
 				outcome.KeptStricter = append(outcome.KeptStricter, result.Email)
 			}
@@ -88,7 +91,22 @@ func (r *contactRepository) WriteVerifiedContacts(ctx context.Context, tx *sql.T
 	}
 	outcome.Written = writtenEmails
 
-	if err := bulkAddContactsToListsOn(ctx, tx, writtenEmails, write.ListIDs, domain.ContactListStatusActive); err != nil {
+	// Somebody who may not be mailed joins no list: joining one can start a flow. Nobody is taken
+	// off a list they are on.
+	joining := writtenEmails
+	if len(outcome.LeftOffLists) > 0 {
+		off := make(map[string]struct{}, len(outcome.LeftOffLists))
+		for _, email := range outcome.LeftOffLists {
+			off[email] = struct{}{}
+		}
+		joining = make([]string, 0, len(writtenEmails))
+		for _, email := range writtenEmails {
+			if _, left := off[email]; !left {
+				joining = append(joining, email)
+			}
+		}
+	}
+	if err := bulkAddContactsToListsOn(ctx, tx, joining, write.ListIDs, domain.ContactListStatusActive); err != nil {
 		return nil, err
 	}
 	return outcome, nil

@@ -1075,9 +1075,10 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 			args = append(args, pq.Array(field.Spellings))
 		}
 		writeBulkUpsertMerge(&queryBuilder, suppliedCreatedAtParam, merges)
-		for _, field := range protection {
-			queryBuilder.WriteString(", COALESCE(contacts." + field.Field + "::text, '')")
-		}
+	}
+	// What the contact holds after the write, whoever put it there.
+	for _, field := range protection {
+		queryBuilder.WriteString(", COALESCE(contacts." + field.Field + "::text, '')")
 	}
 
 	query := queryBuilder.String()
@@ -1094,12 +1095,9 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 	for rows.Next() {
 		var result domain.BulkUpsertResult
 		into := []interface{}{&result.Email, &result.IsNew}
-		var now []string
-		if !skipExisting {
-			now = make([]string, len(protection))
-			for i := range now {
-				into = append(into, &now[i])
-			}
+		now := make([]string, len(protection))
+		for i := range now {
+			into = append(into, &now[i])
 		}
 		if err := rows.Scan(into...); err != nil {
 			return nil, fmt.Errorf("failed to scan result: %w", err)
@@ -1107,6 +1105,7 @@ func bulkUpsertContactsTx(ctx context.Context, tx *sql.Tx, contacts []*domain.Co
 		// What the contact holds now is strict, and what its row said was not: it was kept.
 		for i, value := range now {
 			field := protection[i]
+			result.Protected = result.Protected || field.IsStrict(value)
 			if said := field.Value(byEmail[result.Email]); said != "" && !field.IsStrict(said) && field.IsStrict(value) {
 				result.KeptStricter = true
 			}
