@@ -59,36 +59,43 @@ func DefaultNightPauseRule() NightPauseRule {
 	return NightPauseRule{Mode: NightPauseModeHours, From: "01:00", To: "08:00", TimeZone: "Australia/Brisbane"}
 }
 
-// parseClockTime reads "HH:MM" as hours and minutes of a day, 00:00 to 23:59.
+// parseClockTime reads "HH:MM" as hours and minutes of a day, 00:00 to 23:59. Anything but
+// two digits, a colon and two digits that make a real time of day is refused, the way
+// ParseSendingDayResetUTC refuses it: "01:0" and "1:00" must not pass for "01:00", or two
+// texts would name one time and slip past the check that from and to differ.
 func parseClockTime(v string) (int, int, error) {
-	var hours, minutes int
-	if n, err := fmt.Sscanf(v, "%d:%d", &hours, &minutes); n != 2 || err != nil {
+	if len(v) != 5 || v[2] != ':' {
 		return 0, 0, fmt.Errorf("%q is not a time of day written as HH:MM", v)
 	}
-	if len(v) < 4 || v[2] != ':' || hours < 0 || hours > 23 || minutes < 0 || minutes > 59 {
+	parsed, err := time.Parse("15:04", v)
+	if err != nil {
 		return 0, 0, fmt.Errorf("%q is not a time of day written as HH:MM", v)
 	}
-	return hours, minutes, nil
+	return parsed.Hour(), parsed.Minute(), nil
 }
 
 // Validate holds the rule to what can be stored. "never" needs no hours; "hours" needs two
-// times of day that are not the same, and a known time zone.
+// times of day that are not the same. The time zone is required and checked in both modes:
+// a sender's and a campaign's own hours are read in it, so a rule without one cannot say
+// what its windows are even while it pauses nothing. A document that leaves the zone out
+// gets the default through the defaults (SendingRules.UnmarshalJSON), never through here.
 func (r NightPauseRule) Validate() error {
 	switch r.Mode {
 	case NightPauseModeNever:
-		return nil
 	case NightPauseModeHours:
 	default:
 		return fmt.Errorf("mode must be %q or %q", NightPauseModeHours, NightPauseModeNever)
 	}
-	if _, _, err := parseClockTime(r.From); err != nil {
-		return fmt.Errorf("from: %w", err)
-	}
-	if _, _, err := parseClockTime(r.To); err != nil {
-		return fmt.Errorf("to: %w", err)
-	}
-	if r.From == r.To {
-		return fmt.Errorf("The pause must end at another time than it starts")
+	if r.Mode == NightPauseModeHours {
+		if _, _, err := parseClockTime(r.From); err != nil {
+			return fmt.Errorf("from: %w", err)
+		}
+		if _, _, err := parseClockTime(r.To); err != nil {
+			return fmt.Errorf("to: %w", err)
+		}
+		if r.From == r.To {
+			return fmt.Errorf("The pause must end at another time than it starts")
+		}
 	}
 	if !IsValidTimezone(r.TimeZone) {
 		return fmt.Errorf("time_zone: %q is not a known time zone", r.TimeZone)

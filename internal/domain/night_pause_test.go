@@ -34,8 +34,12 @@ func TestNightPauseRule_Validate(t *testing.T) {
 		assert.Equal(t, "The pause must end at another time than it starts", err.Error())
 	})
 
-	t.Run("never needs no hours and no zone", func(t *testing.T) {
-		require.NoError(t, NightPauseRule{Mode: NightPauseModeNever}.Validate())
+	t.Run("never skips the hours but not the zone", func(t *testing.T) {
+		require.NoError(t, NightPauseRule{Mode: NightPauseModeNever, TimeZone: "UTC"}.Validate())
+		require.Error(t, NightPauseRule{Mode: NightPauseModeNever}.Validate(), "a rule without a zone cannot say where its hours are read")
+		err := NightPauseRule{Mode: NightPauseModeNever, TimeZone: "Mars/Olympus"}.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a known time zone")
 	})
 
 	t.Run("an unknown mode is refused", func(t *testing.T) {
@@ -47,12 +51,23 @@ func TestNightPauseRule_Validate(t *testing.T) {
 	t.Run("a time that is not a time of day is refused", func(t *testing.T) {
 		for _, rule := range []NightPauseRule{
 			{Mode: NightPauseModeHours, From: "1:00", To: "08:00", TimeZone: "Australia/Brisbane"},
+			{Mode: NightPauseModeHours, From: "01:0", To: "08:00", TimeZone: "Australia/Brisbane"},
+			{Mode: NightPauseModeHours, From: "01:00", To: "08:0", TimeZone: "Australia/Brisbane"},
 			{Mode: NightPauseModeHours, From: "01:00", To: "24:00", TimeZone: "Australia/Brisbane"},
 			{Mode: NightPauseModeHours, From: "01:60", To: "08:00", TimeZone: "Australia/Brisbane"},
 			{Mode: NightPauseModeHours, From: "", To: "08:00", TimeZone: "Australia/Brisbane"},
 		} {
 			require.Error(t, rule.Validate(), "%v", rule)
 		}
+	})
+
+	t.Run("one time in two texts is refused, not read as equal times", func(t *testing.T) {
+		// "01:0" and "01:00" are the same time written two ways; the check that from and to
+		// differ must not be the one that catches it, because a text like this stored in a row
+		// would answer every window question as unread.
+		err := NightPauseRule{Mode: NightPauseModeHours, From: "01:0", To: "01:00", TimeZone: "Australia/Brisbane"}.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a time of day", "the parse refuses it, not the equal-times check")
 	})
 
 	t.Run("an unknown time zone is refused", func(t *testing.T) {
@@ -317,6 +332,13 @@ func TestSetNightPauseRequest_Validate(t *testing.T) {
 		err := req.Validate()
 		require.Error(t, err)
 		assert.Equal(t, "The pause must end at another time than it starts", err.Error())
+	})
+	t.Run("one time in two texts is refused", func(t *testing.T) {
+		req := base()
+		req.From, req.To = "01:0", "01:00"
+		err := req.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not a time of day", "the parse refuses it, not the equal-times check")
 	})
 	t.Run("the workspace_id, the kind and the id are required", func(t *testing.T) {
 		req := base()
