@@ -656,6 +656,29 @@ describe('Providers: the question Save asks', () => {
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement))
   })
 
+  it('keeps Tab and Shift+Tab inside the question, round and round', async () => {
+    const { user } = await open({ integration: stored({ microsoft: { method: 'browser' } }) })
+    await user.click(radio('Microsoft', 'Off'))
+    await user.click(saveButton())
+    const dialog = await screen.findByRole('dialog', { name: 'Switch Microsoft off?' })
+    await waitFor(() => expect(dialog).toHaveTextContent('5400 waiting people'))
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    const pause = within(dialog).getByRole('button', { name: 'Pause instead' })
+
+    pause.focus()
+    await user.tab()
+    expect(cancel).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(pause).toHaveFocus()
+    // From the dialog itself, which is where the focus starts, either way in.
+    dialog.focus()
+    await user.tab()
+    expect(cancel).toHaveFocus()
+    dialog.focus()
+    await user.tab({ shift: true })
+    expect(pause).toHaveFocus()
+  })
+
   it('Pause instead saves Pause, with the form\'s other changes', async () => {
     const { user, save } = await open({ integration: stored({ microsoft: { method: 'browser' } }) })
     await user.click(radio('Microsoft', 'Off'))
@@ -805,3 +828,167 @@ describe('Providers: one save, and a failed one', () => {
     expect(choiceOf('Microsoft')).toEqual(['Pause'])
   })
 })
+
+describe('Providers: the pace of Microsoft', () => {
+  const PACE = 'Minutes between two checks at Microsoft'
+  const field = () => screen.getByLabelText(PACE)
+  const withPace = (seconds: number | undefined, extra: EmailValidationGroupSettings = {}) =>
+    stored({ microsoft: { method: 'browser', ...(seconds === undefined ? {} : { seconds_between_checks: seconds }), ...extra } })
+
+  it('shows "1 check every [3] minutes" under Check for a stored 180 seconds, and 1.5 for 90', async () => {
+    await open({ integration: withPace(180) })
+    expect(field()).toHaveValue('3')
+    expect(screen.queryByTestId('microsoft-no-pace')).not.toBeInTheDocument()
+    cleanup()
+
+    await open({ integration: withPace(90) })
+    expect(field()).toHaveValue('1.5')
+  })
+
+  it('is empty when nothing is stored, and says what applies: the group pace, else the server default of two a minute', async () => {
+    await open({ integration: withPace(undefined) })
+    expect(field()).toHaveValue('')
+    expect(screen.getByTestId('microsoft-no-pace')).toHaveTextContent('No own pace: up to 2 checks a minute.')
+    cleanup()
+
+    await open({ integration: withPace(0, { pace_per_minute: 5 }) })
+    expect(field()).toHaveValue('')
+    expect(screen.getByTestId('microsoft-no-pace')).toHaveTextContent('No own pace: up to 5 checks a minute.')
+    cleanup()
+
+    await open({ integration: withPace(undefined, { pace_per_minute: 1 }) })
+    expect(screen.getByTestId('microsoft-no-pace')).toHaveTextContent('No own pace: up to 1 check a minute.')
+  })
+
+  it('says what the pace means for the people waiting, in the units of the history', async () => {
+    await open({ integration: withPace(180) })
+    // 5,400 people, one check every 3 minutes: 972,000 seconds.
+    expect(await screen.findByTestId('microsoft-pace-takes')).toHaveTextContent('5400 waiting people take about 11 d 6 h at this pace.')
+    cleanup()
+
+    // No pace of its own: 5,400 people at 2 a minute.
+    await open({ integration: withPace(undefined) })
+    expect(await screen.findByTestId('microsoft-pace-takes')).toHaveTextContent('5400 waiting people take about 1 d 21 h at this pace.')
+  })
+
+  it('says one person in the singular', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 1 }))
+    await open({ integration: withPace(180) })
+    expect(await screen.findByTestId('microsoft-pace-takes')).toHaveTextContent('1 waiting person takes about 3 min at this pace.')
+  })
+
+  it('says nothing about the time when nobody waits, or the number is not known', async () => {
+    statusCall.mockResolvedValue(status({ microsoft: 0 }))
+    await open({ integration: withPace(180) })
+    await waitFor(() => expect(statusCall).toHaveBeenCalled())
+    expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
+    cleanup()
+
+    statusCall.mockReturnValue(new Promise(() => {}))
+    await open({ integration: withPace(180) })
+    expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
+    cleanup()
+
+    statusCall.mockRejectedValue(new Error('Failed to fetch'))
+    await open({ integration: withPace(180) })
+    expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
+  })
+
+  it('follows the field: another pace, another time', async () => {
+    const { user } = await open({ integration: withPace(180) })
+    await screen.findByTestId('microsoft-pace-takes')
+
+    await user.clear(field())
+    await user.type(field(), '2')
+
+    // 5,400 people, one check every 2 minutes: 648,000 seconds.
+    expect(screen.getByTestId('microsoft-pace-takes')).toHaveTextContent('about 7 d 12 h')
+  })
+
+  it('is under Microsoft only, and only while Check is chosen', async () => {
+    const { user } = await open({ integration: stored({ microsoft: { method: 'browser', seconds_between_checks: 180 }, yahoo: { method: 'off' } }) })
+    expect(screen.getAllByLabelText(PACE)).toHaveLength(1)
+    expect(within(screen.getByTestId('provider-yahoo')).queryByLabelText(PACE)).not.toBeInTheDocument()
+
+    await user.click(radio('Microsoft', 'Pause'))
+    expect(screen.queryByLabelText(PACE)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('microsoft-pace-takes')).not.toBeInTheDocument()
+    await user.click(radio('Microsoft', 'Off'))
+    expect(screen.queryByLabelText(PACE)).not.toBeInTheDocument()
+    await user.click(radio('Microsoft', 'Check'))
+    expect(field()).toHaveValue('3')
+  })
+
+  it('is a sentence for a member, with no field', async () => {
+    await open({ integration: withPace(180), isOwner: false })
+    expect(screen.queryByLabelText(PACE)).not.toBeInTheDocument()
+    expect(screen.getByTestId('microsoft-pace')).toHaveTextContent('1 check every 3 minutes')
+    cleanup()
+
+    await open({ integration: withPace(undefined), isOwner: false })
+    expect(screen.queryByTestId('microsoft-pace')).not.toBeInTheDocument()
+    expect(screen.getByTestId('microsoft-no-pace')).toHaveTextContent('No own pace: up to 2 checks a minute.')
+  })
+
+  it.each([[180], [100], [90]])('sends nothing about it when the form is opened and saved with a stored %s seconds', async (seconds) => {
+    const { user, save } = await open({ integration: withPace(seconds, { pace_per_minute: 3 }) })
+    await user.click(screen.getByRole('switch', { name: 'Typo suggestions' }))
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0][0].email_validation_settings).not.toHaveProperty('groups')
+  })
+
+  it('sends the changed pace in seconds and nothing else of the group', async () => {
+    const { user, save } = await open({ integration: withPace(180, { pace_per_minute: 3, unknown_policy: 'not_checked' }) })
+    await user.clear(field())
+    await user.type(field(), '2')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedGroups(save)).toEqual({ microsoft: { seconds_between_checks: 120 } })
+  })
+
+  it('sends half minutes as seconds, rounds anything between, and keeps it inside 1 to 60 minutes', async () => {
+    const run = async (typed: string, expected: number) => {
+      const { user, save } = await open({ integration: withPace(180) })
+      await user.clear(field())
+      await user.type(field(), typed)
+      await user.tab()
+      await user.click(saveButton())
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+      expect(savedGroups(save)).toEqual({ microsoft: { seconds_between_checks: expected } })
+      cleanup()
+    }
+    await run('1.5', 90)
+    await run('1.3', 90)
+    await run('0.2', 60)
+    await run('100', 3600)
+  })
+
+  it('goes back to none as 0 when the field is emptied', async () => {
+    const { user, save } = await open({ integration: withPace(180) })
+    await user.clear(field())
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedGroups(save)).toEqual({ microsoft: { seconds_between_checks: 0 } })
+  })
+
+  it('is not sent with Pause: what was typed is dropped from the save and the stored pace is kept', async () => {
+    const { user, save } = await open({ integration: withPace(180) })
+    await user.clear(field())
+    await user.type(field(), '5')
+    await user.click(radio('Microsoft', 'Pause'))
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedGroups(save)).toEqual({ microsoft: { paused: true } })
+  })
+
+  it('goes with the choice: Off to Check with a pace is one group of method, paused and seconds', async () => {
+    const { user, save } = await open({ integration: stored({ microsoft: { method: 'off' } }) })
+    await user.click(radio('Microsoft', 'Check'))
+    await user.type(field(), '4')
+    await user.click(saveButton())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(savedGroups(save)).toEqual({ microsoft: { method: 'browser', paused: false, seconds_between_checks: 240 } })
+  })
+})
+

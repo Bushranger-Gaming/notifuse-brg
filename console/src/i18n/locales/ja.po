@@ -21428,3 +21428,23 @@ msgstr "ワークスペースのオーナーがメール検証の設定で「オ
 #: src/components/import_validation/job/labels.ts:32
 msgid "Waiting: provider paused"
 msgstr "待機中：プロバイダー一時停止"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {独自のペースなし：1分あたり最大#件の検証。} other {独自のペースなし：1分あたり最大#件の検証。}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1分に1回の検証} other {#分に1回の検証}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {待機中の#人は、このペースで約{taken}かかります。} other {待機中の#人は、このペースで約{taken}かかります。}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "<0/>分に1回の検証"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Microsoftの検証の間隔（分）"

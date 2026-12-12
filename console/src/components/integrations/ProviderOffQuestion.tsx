@@ -1,10 +1,31 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { Button, Modal } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
 import { joinNames, useProviderName } from '../import_validation/job/labels'
 import type { Provider } from './providerChoices'
 import { waitingAt, type Waiting } from './useWaitingPeople'
+
+/** What can take the focus inside the question: its buttons that are not disabled. */
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * Tab and Shift+Tab walk round inside the question and never leave it for the page behind. Written here because the
+ * trap of the modal does not hold when the question opens over a drawer: the first Tab left it in a real browser.
+ */
+function keepFocusInside(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Tab') return
+  const inside = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE))
+  const first = inside[0]
+  const last = inside[inside.length - 1]
+  if (!first || !last) return
+  const active = document.activeElement
+  const onTheEdge = event.shiftKey ? active === first : active === last
+  if (onTheEdge || !inside.includes(active as HTMLElement)) {
+    event.preventDefault()
+    ;(event.shiftKey ? last : first).focus()
+  }
+}
 
 interface ProviderOffQuestionProps {
   /** The providers whose people would be added: Off newly chosen, and somebody waiting or the number not known. */
@@ -42,6 +63,7 @@ export function ProviderOffQuestion({ providers, waiting, onCancel, onSwitchOff,
       width={480}
       centered
       closable={false}
+      modalRender={(dialog) => <div onKeyDown={keepFocusInside}>{dialog}</div>}
       destroyOnHidden
       footer={
         // The same order for the keyboard everywhere; on a narrow screen Pause instead stands on top and Cancel last.

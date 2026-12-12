@@ -454,6 +454,13 @@ const saveButton = (page) => page.locator('.ant-drawer-footer .ant-btn-primary')
 /** The question Save asks (the drawer is a dialog as well). */
 const dialog = (page) => page.locator('.ant-modal[role=dialog]')
 const comma = (n) => n.toLocaleString('en-US')
+const PACE = 'Minutes between two checks at Microsoft'
+const paceField = (page) => page.getByLabel(PACE)
+/** Types a pace into the field and leaves it, as a person does. */
+const typePace = async (page, minutes) => {
+  await paceField(page).fill(minutes)
+  await paceField(page).blur()
+}
 
 /** The groups a save sent, or undefined; the other fields of the request are not the card's business. */
 const sentGroups = (seen) => seen.saves.map((s) => s.email_validation_settings?.groups)
@@ -591,6 +598,9 @@ async function main() {
         check(`[${width}] G1: the card holds the head, both providers and the number of people who wait, as the server counts them`,
           text.includes('Providers') && text.includes('What happens to Microsoft and Yahoo addresses in an upload. The other providers are always checked.') &&
             text.includes(`${comma(WAITING.microsoft)} people are waiting for their check.`) && text.includes('Yahoo says yes to every address, so a check tells us nothing.'), text.slice(0, 240))
+        check(`[${width}] G1: Microsoft's pace is the stored 180 seconds, as 3 minutes, and says what the 5,400 waiting people take at it`,
+          (await paceField(page).inputValue()) === '3' && (await textOf(page.getByTestId('microsoft-pace-takes'))).includes(`${comma(WAITING.microsoft)} waiting people take about 11 d 6 h at this pace.`), await textOf(page.getByTestId('provider-microsoft')))
+        check(`[${width}] G1: the pace is under Microsoft's first line, and Yahoo has none`, (await page.getByLabel(PACE).count()) === 1 && (await page.getByTestId('provider-yahoo').getByLabel(PACE).count()) === 0)
         check(`[${width}] G1: Yahoo's Check cannot be chosen and is announced as unavailable with its reason`,
           (await radio(page, 'Yahoo', 'Check').isDisabled()) && (await radio(page, 'Yahoo', 'Check').getAttribute('aria-describedby')) !== null)
         const described = await radio(page, 'Yahoo', 'Check').evaluate((el) => document.getElementById(el.getAttribute('aria-describedby'))?.textContent)
@@ -725,6 +735,7 @@ async function main() {
         await settled(page)
         await shot(page, 'G7-member', width, { element: CARD })
         const text = await textOf(card(page))
+        check(`[${width}] G7: a member reads the pace as a sentence, with no field`, (await page.getByLabel(PACE).count()) === 0 && (await textOf(page.getByTestId('microsoft-pace'))).includes('1 check every 3 minutes'))
         check(`[${width}] G7: a member is told that only owners can change this, and every choice is disabled`,
           text.includes('Only workspace owners can change this.') &&
             (await card(page).getByRole('radio').evaluateAll((els) => els.every((e) => e.disabled))), text.slice(0, 160))
@@ -818,6 +829,45 @@ async function main() {
     await transition(browser, 'Microsoft Off to Pause, no question', {
       start: { ms: 'off' }, act: async (page) => { await choose(page, 'Microsoft', 'Pause'); await saveButton(page).click() },
       body: { microsoft: { paused: true } }, stored: { ms: 'pause', yahoo: 'off' }, paths: ['groups.microsoft.paused']
+    })
+    // The pace between Microsoft's checks
+    await transition(browser, 'Pace 3 to 2 minutes', {
+      start: { ms: 'check' }, act: async (page) => { await typePace(page, '2'); await saveButton(page).click() },
+      body: { microsoft: { seconds_between_checks: 120 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
+    })
+    await transition(browser, 'Pace 1.5 minutes is 90 seconds', {
+      start: { ms: 'check' }, act: async (page) => { await typePace(page, '1.5'); await saveButton(page).click() },
+      body: { microsoft: { seconds_between_checks: 90 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
+    })
+    await transition(browser, 'Pace 1.3 is rounded to the half minute, 90 seconds', {
+      start: { ms: 'check' }, act: async (page) => { await typePace(page, '1.3'); await saveButton(page).click() },
+      body: { microsoft: { seconds_between_checks: 90 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
+    })
+    await transition(browser, 'Pace 0.2 and 100 stay inside 1 to 60 minutes (60 seconds)', {
+      start: { ms: 'check' }, act: async (page) => { await typePace(page, '0.2'); await saveButton(page).click() },
+      body: { microsoft: { seconds_between_checks: 60 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
+    })
+    await transition(browser, 'Pace 100 minutes is 60 minutes, 3600 seconds', {
+      start: { ms: 'check' }, act: async (page) => { await typePace(page, '100'); await saveButton(page).click() },
+      body: { microsoft: { seconds_between_checks: 3600 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
+    })
+    await transition(browser, 'Pace emptied: 0, and the group pace per minute applies again', {
+      start: { ms: 'check' },
+      act: async (page) => {
+        await paceField(page).fill('')
+        await paceField(page).blur()
+        check('an empty pace says what applies now: up to 3 checks a minute (the group\'s own pace per minute)', (await textOf(page.getByTestId('microsoft-no-pace'))).includes('No own pace: up to 3 checks a minute.'), await textOf(page.getByTestId('microsoft-no-pace')))
+        await saveButton(page).click()
+      },
+      body: { microsoft: { seconds_between_checks: 0 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.seconds_between_checks']
+    })
+    await transition(browser, 'Pace typed, then Pause: the pace is not sent and the stored one is kept', {
+      start: { ms: 'check' }, act: async (page) => { await typePace(page, '5'); await choose(page, 'Microsoft', 'Pause'); check('the pace is not shown under Pause', (await paceField(page).count()) === 0); await saveButton(page).click() },
+      body: { microsoft: { paused: true } }, stored: { ms: 'pause', yahoo: 'off' }, paths: ['groups.microsoft.paused']
+    })
+    await transition(browser, 'Pace typed with Off to Check: one group of method, paused and seconds', {
+      start: { ms: 'off' }, act: async (page) => { await choose(page, 'Microsoft', 'Check'); await typePace(page, '4'); await saveButton(page).click() },
+      body: { microsoft: { method: 'browser', paused: false, seconds_between_checks: 240 } }, stored: { ms: 'check', yahoo: 'off' }, paths: ['groups.microsoft.method', 'groups.microsoft.seconds_between_checks']
     })
     // Yahoo
     await transition(browser, 'Yahoo Off to Pause', {

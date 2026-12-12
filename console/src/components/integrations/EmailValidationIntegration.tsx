@@ -14,9 +14,13 @@ import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
 import { ProviderChoices } from './ProviderChoices'
 import { ProviderOffQuestion } from './ProviderOffQuestion'
 import {
+  fallbackPerMinute,
   groupsToSave,
+  MAX_PACE_MINUTES,
+  MIN_PACE_MINUTES,
   newlyOff,
   readChoices,
+  storedPaceMinutes,
   type Choice,
   type Choices,
   type Provider
@@ -104,6 +108,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   // What Microsoft and Yahoo are set to. It counts from Save, so it is the form's own and not part of the Form's values.
   const storedChoices = readChoices(integration?.email_validation_settings?.groups)
   const [choices, setChoices] = useState<Choices>(storedChoices)
+  // The pace between Microsoft's checks, in minutes: what the form shows, and sent only when it was changed.
+  const storedMicrosoft = integration?.email_validation_settings?.groups?.microsoft
+  const [paceMinutes, setPaceMinutes] = useState<number | null>(storedPaceMinutes(storedMicrosoft))
   const { waiting, read } = useWaitingPeople(workspace.id, Boolean(integration))
   // The question Save asks when Off is newly chosen. `attempt` numbers every Save, so that an answer to the question
   // (or a number that comes back after Cancel) counts once and only for the attempt it belongs to.
@@ -152,6 +159,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       })
     }
     setChoices(readChoices(settings?.groups))
+    setPaceMinutes(storedPaceMinutes(settings?.groups?.microsoft))
   }, [integration, form])
 
   const storedClientId = integration?.email_validation_settings?.access_client_id?.trim() ?? ''
@@ -174,7 +182,7 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       const stored = integration?.email_validation_settings
       const clientId = filled(values.access_client_id)
       const secret = filled(values.access_client_secret)
-      const groups = groupsToSave(stored?.groups, picked)
+      const groups = groupsToSave(stored?.groups, picked, paceMinutes)
 
       const settings: EmailValidationSettings = {
         ...(stored?.provider ? { provider: stored.provider } : {}),
@@ -247,6 +255,14 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     setChoices((current) => ({ ...current, [provider]: choice }))
     if (choice === 'off' && storedChoices[provider] !== 'off') void read()
   }
+
+  // A pace that was typed is rounded to the half minute when the field is left, and kept inside the bounds.
+  const settlePace = () =>
+    setPaceMinutes((current) =>
+      current === null || current === storedPaceMinutes(storedMicrosoft)
+        ? current
+        : Math.min(MAX_PACE_MINUTES, Math.max(MIN_PACE_MINUTES, Math.round(current * 2) / 2))
+    )
 
   // The providers the question names: Off newly chosen, and somebody waits or how many is not known.
   const named = newlyOff(storedChoices, choices).filter((provider) => waitingAt(waiting, provider) !== 0)
@@ -485,6 +501,12 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         timezone={resolveWorkspaceTimezone(workspace.settings?.timezone)}
         onChoose={choose}
         onRetry={() => void read()}
+        pace={{
+          minutes: paceMinutes,
+          onChange: setPaceMinutes,
+          onBlur: settlePace,
+          fallbackPerMinute: fallbackPerMinute(storedMicrosoft)
+        }}
       />
       {asking && named.length > 0 ? (
         <ProviderOffQuestion

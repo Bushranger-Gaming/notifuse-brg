@@ -21428,3 +21428,23 @@ msgstr "Esperan hasta que un propietario del espacio de trabajo elija Desactivad
 #: src/components/import_validation/job/labels.ts:32
 msgid "Waiting: provider paused"
 msgstr "En espera: proveedor en pausa"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {Sin ritmo propio: hasta # comprobación por minuto.} other {Sin ritmo propio: hasta # comprobaciones por minuto.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1 comprobación por minuto} other {1 comprobación cada # minutos}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {# persona en espera tarda unos {taken} a este ritmo.} other {# personas en espera tardan unos {taken} a este ritmo.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "1 comprobación cada <0/> minutos"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Minutos entre dos comprobaciones de Microsoft"

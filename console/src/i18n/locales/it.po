@@ -21428,3 +21428,23 @@ msgstr "Restano in attesa finché un proprietario del workspace non sceglie Disa
 #: src/components/import_validation/job/labels.ts:32
 msgid "Waiting: provider paused"
 msgstr "In attesa: provider in pausa"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {Nessun ritmo proprio: fino a # controllo al minuto.} other {Nessun ritmo proprio: fino a # controlli al minuto.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1 controllo al minuto} other {1 controllo ogni # minuti}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {# persona in attesa impiega circa {taken} a questo ritmo.} other {# persone in attesa impiegano circa {taken} a questo ritmo.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "1 controllo ogni <0/> minuti"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Minuti tra due controlli di Microsoft"

@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { Fragment, useId, type ReactNode } from 'react'
 import { Button, Radio } from 'antd'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
@@ -6,6 +6,7 @@ import { Notice } from '../import_validation/Notice'
 import { useProviderName } from '../import_validation/job/labels'
 import { formatDayAndClock } from '../import_validation/time'
 import { canCheck, PROVIDERS, type Choice, type Choices, type Provider } from './providerChoices'
+import { MicrosoftPace, type MicrosoftPaceProps } from './MicrosoftPace'
 import { waitingAt, type Waiting } from './useWaitingPeople'
 
 const CHOICES: readonly Choice[] = ['check', 'pause', 'off']
@@ -21,6 +22,8 @@ interface ProviderChoicesProps {
   timezone: string
   onChoose: (provider: Provider, choice: Choice) => void
   onRetry: () => void
+  /** Microsoft's pace between two checks, shown while its choice is Check. */
+  pace: Pick<MicrosoftPaceProps, 'minutes' | 'onChange' | 'onBlur' | 'fallbackPerMinute'>
 }
 
 interface ProviderRowProps extends Omit<ProviderChoicesProps, 'stored' | 'choices'> {
@@ -30,7 +33,7 @@ interface ProviderRowProps extends Omit<ProviderChoicesProps, 'stored' | 'choice
   switchingOff: boolean
 }
 
-function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezone, onChoose, onRetry }: ProviderRowProps) {
+function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezone, onChoose, onRetry, pace }: ProviderRowProps) {
   const { t } = useLingui()
   const nameOf = useProviderName()
   const nameId = useId()
@@ -124,10 +127,16 @@ function ProviderRow({ provider, choice, switchingOff, isOwner, waiting, timezon
         </Radio.Group>
       </div>
 
-      {lines.map((line) => (
-        <p key={line} id={line === reason ? reasonId : undefined} className={LINE}>
-          {line}
-        </p>
+      {lines.map((line, index) => (
+        <Fragment key={line}>
+          <p id={line === reason ? reasonId : undefined} className={LINE}>
+            {line}
+          </p>
+          {/* Under the first line of Check: how slowly Microsoft is asked. */}
+          {index === 0 && choice === 'check' && provider === 'microsoft' ? (
+            <MicrosoftPace isOwner={isOwner} people={people} {...pace} />
+          ) : null}
+        </Fragment>
       ))}
 
       {stopped ? (

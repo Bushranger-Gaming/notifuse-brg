@@ -21428,3 +21428,23 @@ msgstr "Sie warten, bis ein Arbeitsbereich-Inhaber in den Einstellungen der E-Ma
 #: src/components/import_validation/job/labels.ts:32
 msgid "Waiting: provider paused"
 msgstr "Wartet: Anbieter pausiert"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {Kein eigenes Tempo: bis zu # Prüfung pro Minute.} other {Kein eigenes Tempo: bis zu # Prüfungen pro Minute.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1 Prüfung pro Minute} other {1 Prüfung alle # Minuten}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {# wartende Person braucht bei diesem Tempo etwa {taken}.} other {# wartende Personen brauchen bei diesem Tempo etwa {taken}.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "1 Prüfung alle <0/> Minuten"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Minuten zwischen zwei Prüfungen bei Microsoft"

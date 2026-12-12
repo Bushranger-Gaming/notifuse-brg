@@ -21428,3 +21428,23 @@ msgstr "Esperen fins que un propietari de l'espai de treball triï Desactivat al
 #: src/components/import_validation/job/labels.ts:32
 msgid "Waiting: provider paused"
 msgstr "En espera: proveïdor en pausa"
+
+#: src/components/integrations/MicrosoftPace.tsx:64
+msgid "{fallbackPerMinute, plural, one {No own pace: up to # check a minute.} other {No own pace: up to # checks a minute.}}"
+msgstr "{fallbackPerMinute, plural, one {Sense ritme propi: fins a # comprovació per minut.} other {Sense ritme propi: fins a # comprovacions per minut.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:59
+msgid "{minutes, plural, one {1 check every minute} other {1 check every # minutes}}"
+msgstr "{minutes, plural, one {1 comprovació cada minut} other {1 comprovació cada # minuts}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:72
+msgid "{people, plural, one {# waiting person takes about {taken} at this pace.} other {# waiting people take about {taken} at this pace.}}"
+msgstr "{people, plural, one {# persona en espera triga uns {taken} a aquest ritme.} other {# persones en espera triguen uns {taken} a aquest ritme.}}"
+
+#: src/components/integrations/MicrosoftPace.tsx:40
+msgid "1 check every <0/> minutes"
+msgstr "1 comprovació cada <0/> minuts"
+
+#: src/components/integrations/MicrosoftPace.tsx:51
+msgid "Minutes between two checks at Microsoft"
+msgstr "Minuts entre dues comprovacions de Microsoft"

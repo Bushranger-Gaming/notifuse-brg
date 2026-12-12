@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupsToSave, newlyOff, readChoice, readChoices, type Choices } from './providerChoices'
+import { fallbackPerMinute, groupsToSave, newlyOff, readChoice, readChoices, storedPaceMinutes, type Choices } from './providerChoices'
 
 const allOff: Choices = { microsoft: 'off', yahoo: 'off' }
 
@@ -100,5 +100,55 @@ describe('what a save sends in groups', () => {
     expect(groupsToSave({ yahoo: { method: 'smtp', paused: true } }, allOff)).toEqual({
       yahoo: { method: 'off', paused: false }
     })
+  })
+})
+
+describe('the pace between two Microsoft checks', () => {
+  const check: Choices = { microsoft: 'check', yahoo: 'off' }
+
+  it('reads a stored pace in minutes, and none for 0 or absent', () => {
+    expect(storedPaceMinutes({ seconds_between_checks: 180 })).toBe(3)
+    expect(storedPaceMinutes({ seconds_between_checks: 90 })).toBe(1.5)
+    expect(storedPaceMinutes({ seconds_between_checks: 0 })).toBeNull()
+    expect(storedPaceMinutes({})).toBeNull()
+    expect(storedPaceMinutes(undefined)).toBeNull()
+  })
+
+  it('reads what applies with no pace of its own: the group pace per minute, else the server default of 2', () => {
+    expect(fallbackPerMinute({ pace_per_minute: 5 })).toBe(5)
+    expect(fallbackPerMinute({ pace_per_minute: 0 })).toBe(2)
+    expect(fallbackPerMinute(undefined)).toBe(2)
+  })
+
+  it('is sent only when it was changed, and alone, while Check stays Check', () => {
+    const stored = { microsoft: { method: 'browser' as const, seconds_between_checks: 180, pace_per_minute: 3 } }
+    expect(groupsToSave(stored, check, 3)).toBeUndefined()
+    expect(groupsToSave(stored, check, 2)).toEqual({ microsoft: { seconds_between_checks: 120 } })
+    expect(groupsToSave(stored, check, 1.5)).toEqual({ microsoft: { seconds_between_checks: 90 } })
+    // Never an unchanged value: a stored 100 seconds shows as 1.6666 minutes and is not rewritten as 100.0000001.
+    expect(groupsToSave({ microsoft: { method: 'browser', seconds_between_checks: 100 } }, check, 100 / 60)).toBeUndefined()
+  })
+
+  it('goes back to none as 0, and is kept inside 60 to 3600 seconds', () => {
+    const stored = { microsoft: { method: 'browser' as const, seconds_between_checks: 180 } }
+    expect(groupsToSave(stored, check, null)).toEqual({ microsoft: { seconds_between_checks: 0 } })
+    expect(groupsToSave(stored, check, 0.2)).toEqual({ microsoft: { seconds_between_checks: 60 } })
+    expect(groupsToSave(stored, check, 500)).toEqual({ microsoft: { seconds_between_checks: 3600 } })
+  })
+
+  it('is not sent with Pause or Off, whatever was typed: it is kept', () => {
+    const stored = { microsoft: { method: 'browser' as const, seconds_between_checks: 180 } }
+    expect(groupsToSave(stored, { microsoft: 'pause', yahoo: 'off' }, 2)).toEqual({ microsoft: { paused: true } })
+    expect(groupsToSave(stored, { microsoft: 'off', yahoo: 'off' }, 2)).toEqual({ microsoft: { method: 'off', paused: false } })
+  })
+
+  it('goes with the choice when both change: Off to Check with a pace', () => {
+    expect(groupsToSave({ microsoft: { method: 'off' } }, check, 4)).toEqual({
+      microsoft: { method: 'browser', paused: false, seconds_between_checks: 240 }
+    })
+  })
+
+  it('is not sent when it is not asked about at all (a caller that does not know it)', () => {
+    expect(groupsToSave({ microsoft: { method: 'browser', seconds_between_checks: 180 } }, check)).toBeUndefined()
   })
 })
