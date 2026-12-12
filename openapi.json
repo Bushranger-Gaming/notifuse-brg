@@ -7855,10 +7855,84 @@
         }
       }
     },
+    "/api/workspaces.setIntegrationEnabled": {
+      "post": {
+        "summary": "Switch an email integration on or off",
+        "description": "Flips the on/off switch of one email integration. The switch is on unless it has been\nswitched off: an integration that never named it — every one stored before the switch\nexisted — is on. Switched off, the whole provider stops: the queue gives it no lane and\nits queued emails wait, never fail and never move; a sender pool leaves its senders out\nas a held domain's; transactional sends and test emails through it are refused at once,\nby no other provider. Receiving keeps working: webhooks and the bounce and delivery sync\nof a switched-off integration are untouched.\n\nThe reason is required both ways — switching off and back on — and each change is\nrecorded in the audit log with the switch's old and new value and that reason. Setting\nwhat is already set succeeds and changes and audits nothing. An integration of another\ntype is refused (the mailbox probe's own enabled lives in its settings). The permission\nis workspaces.updateIntegration's: an owner of the workspace. The switch is not\nworkspaces.updateIntegration's to change, whatever that request's body says or leaves\nout.\n",
+        "operationId": "setIntegrationEnabled",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetIntegrationEnabledRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch was set (or already stood there)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetIntegrationEnabledResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - validation failed, the integration is not an email one, or it is not there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - invalid or missing authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - the caller is not an owner of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/senderDomains.update": {
       "post": {
         "summary": "Write the cap and the warm-up state of a sending domain",
-        "description": "Writes the fields the request names of one domain's record and answers the record now in force. Needs write access to broadcasts, as\nthe slowdown API does, so that the warm-up controller can call it with an API key that is not an owner. A daily cap and a warm-up day\nare at least 0; a cap over `warmup_target_cap` is refused while the domain is warming up. The blocklist fields and `vendor_info` are\nrefused (403) to every caller but an API key. Every write is recorded in the audit log, with the record before and after.\n",
+        "description": "Writes the fields the request names of one domain's record and answers the record now in force. Needs write access to broadcasts, as\nthe slowdown API does, so that the warm-up controller can call it with an API key that is not an owner. A daily cap and a warm-up day\nare at least 0; a cap over `warmup_target_cap` is refused while the domain is warming up. The blocklist fields and `vendor_info` are\nrefused (403) to every caller but an API key. Every write is recorded in the audit log, with the record before and after.\n\nA write that releases held mail — any `held_*` state to `active`, or a cap raised from 0 — first cancels, in the same transaction, the\nqueued emails of the contacts the workspace's `cancel_on_release` sending rule blocks (the whole queue, not only the released\ndomain's rows; `pending` and `failed` rows, never `processing`), and the answer carries the numbers under `release`. A cancelling\nthat fails fails the release: the hold stands. `preview: true` answers the same numbers and writes nothing.\n",
         "operationId": "updateSenderDomain",
         "tags": [
           "Sender domains"
@@ -15496,6 +15570,31 @@
             "description": "What the provider's own API says about the domain. Written by API keys only; read-only in the console.",
             "additionalProperties": true
           },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "held_gate",
+              "held_blocklist",
+              "held_manual"
+            ],
+            "description": "Whether the domain may send: `active`, or held by whoever the word after `held_` names. Any held word holds the domain's senders\nout of every send path — the pool pick and the queue worker both — until the domain is released.\n",
+            "example": "active"
+          },
+          "state_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why the domain is held, in the holder's own words. Required for a manual hold; empty while active."
+          },
+          "state_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the current state began."
+          },
+          "state_by": {
+            "type": "string",
+            "description": "The user or API key that wrote the state."
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
@@ -15614,7 +15713,7 @@
       },
       "UpdateSenderDomainRequest": {
         "type": "object",
-        "description": "Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed\ncap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain\ncheck and the sync write them, and the console never does.\n",
+        "description": "Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed\ncap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain\ncheck and the sync write them, and the console never does. `state` names the sender domain's hold: the console holds with `held_manual`\n(which requires `state_reason`) and releases a `held_manual` with `active` (which requires a `state_reason` too, kept in the audit row);\n`held_gate` and `held_blocklist` are the controllers' holds, written, released and overwritten by an API key only (a person is refused\nwith a 403 that says who holds it). A `blocklist_status` of `listed` holds an active domain as `held_blocklist` through this route anyway\nand never lifts another holder's hold, while `clear` releases only the hold a listing made.\n",
         "required": [
           "workspace_id",
           "domain"
@@ -15683,6 +15782,24 @@
           "vendor_info": {
             "type": "object",
             "additionalProperties": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "held_gate",
+              "held_blocklist",
+              "held_manual"
+            ]
+          },
+          "state_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required with a `state` of `held_manual`, and to release a held domain with `active`."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Ask what a release would do, not do it: the same numbers a release answers under `release` are\nreturned and nothing is written — not the record, not the cancelling, not an audit row. A request\nthat is not a release answers zeroes.\n"
           }
         }
       },
@@ -15691,6 +15808,9 @@
         "properties": {
           "sender_domain": {
             "$ref": "#/components/schemas/SenderDomain"
+          },
+          "release": {
+            "$ref": "#/components/schemas/SenderDomainReleaseCounts"
           }
         }
       },
@@ -15715,6 +15835,9 @@
           },
           "default_integration_throttle": {
             "$ref": "#/components/schemas/DefaultIntegrationThrottle"
+          },
+          "cancel_on_release": {
+            "$ref": "#/components/schemas/CancelOnReleaseRule"
           }
         }
       },
@@ -16284,6 +16407,181 @@
           },
           "job": {
             "$ref": "#/components/schemas/EmailValidationJob"
+          }
+        }
+      },
+      "CancelOnReleaseRule": {
+        "type": "object",
+        "description": "What a release of held mail cancels first: a player who self-excluded, or whose account was disabled, after their email was queued\nwould otherwise be mailed the moment the hold comes off, because the flow's filter only ran when the email was queued. Every release —\na held domain released to `active`, a cap raised from 0 — cancels the queue rows these two checks block, once, before it lets anything\ngo. The checks are read case-insensitively on the contact's current custom fields; a field that is empty or unset matches no block.\nThe rule cannot be emptied out: fewer or more than two checks is refused, so a workspace that never saved its rules runs on the\ndefault and a document that tried to switch the cancelling off by leaving it empty does not validate.\n",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Exactly two checks, in the order the release's answer names them: the first is counted under `cancelled_self_excluded`, the second\nunder `cancelled_disabled`.\n",
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "block_if_equals"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "A custom field column of the contact model.",
+                  "example": "custom_string_3"
+                },
+                "block_if_equals": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The field's current value blocks the queued email when it is one of these (case-insensitive).",
+                  "example": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "default": [
+              {
+                "field": "custom_string_3",
+                "block_if_equals": [
+                  "true"
+                ]
+              },
+              {
+                "field": "custom_string_5",
+                "block_if_equals": [
+                  "true"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "SetIntegrationEnabledRequest": {
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "integration_id",
+          "enabled"
+        ],
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "description": "The ID of the workspace",
+            "example": "ws_1234567890"
+          },
+          "integration_id": {
+            "type": "string",
+            "description": "The ID of the email integration",
+            "example": "7d1c2f2a-5b1e-4a38-9d06-3a1d0b6f2e11"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "The switch's new state. Required: a body that names it not at all is refused.",
+            "example": false
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the switch moves, required both ways unless `preview` is true, for the audit row either writes.",
+            "maxLength": 500,
+            "example": "Bird rejecting the API, 12 Dec"
+          },
+          "preview": {
+            "type": "boolean",
+            "default": false,
+            "description": "Answers what the switch would do and writes nothing: no switch, no cancelling, no audit row. Needs no reason."
+          }
+        }
+      },
+      "SetIntegrationEnabledResponse": {
+        "type": "object",
+        "required": [
+          "integration",
+          "waiting",
+          "release"
+        ],
+        "properties": {
+          "integration": {
+            "type": "object",
+            "description": "The integration as workspaces.get shows it, without secrets.",
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "example": "email"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "The switch as it now stands. Absent means on."
+              },
+              "disabled_reason": {
+                "type": "string",
+                "description": "Why the integration was switched off; empty once it is back on."
+              },
+              "disabled_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the integration was switched off."
+              },
+              "disabled_by": {
+                "type": "string",
+                "description": "The ID of the user who switched it off."
+              }
+            }
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "How many of the integration's emails are waiting in the queue — pending, or failed with a retry still to come.",
+            "format": "int64",
+            "example": 41
+          },
+          "release": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SenderDomainReleaseCounts"
+              }
+            ],
+            "description": "Switching on only: what was cancelled before the integration's waiting emails could go. All zero otherwise."
+          }
+        }
+      },
+      "SenderDomainReleaseCounts": {
+        "type": "object",
+        "description": "What a release of held mail did before any of it went: the cancelling a release runs first, inside\nits own transaction, over the queued emails of the contacts the workspace's `cancel_on_release`\nsending rule blocks. Numbers only, never an address — in the answer, the audit row and the logs\nalike. All are zero for a write that is not a release.\n",
+        "properties": {
+          "released_waiting": {
+            "type": "integer",
+            "description": "How many of the domain's queued emails may now go — its waiting rows (pending or failed) the rule does not block.",
+            "example": 7
+          },
+          "cancelled": {
+            "type": "integer",
+            "description": "How many queued emails the release cancelled in all. A player who is both self-excluded and disabled counts once here and once in each of the two numbers below, so don't add those up.",
+            "example": 4
+          },
+          "cancelled_self_excluded": {
+            "type": "integer",
+            "description": "How many queued emails the release cancelled on the rule's first check — the self-exclusion flag by default — across the whole queue, not only the domain's rows.",
+            "example": 3
+          },
+          "cancelled_disabled": {
+            "type": "integer",
+            "description": "How many the rule's second check cancelled — the disabled-account flag by default. A row both checks block is counted here and above.",
+            "example": 2
+          },
+          "already_going_out": {
+            "type": "integer",
+            "description": "How many of the blocked contacts' queued emails were mid-send when the release came — processing rows are never touched.",
+            "example": 1
           }
         }
       }

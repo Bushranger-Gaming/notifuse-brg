@@ -377,6 +377,17 @@ export interface Integration {
    * on every read and never stores it. The credentials themselves are not returned.
    */
   credential_hints?: Record<string, string>
+  /**
+   * The on/off switch, email integrations only. Absent means on: an integration
+   * stored before the switch existed never names it. Switched off, the whole
+   * provider stops — its queued emails wait — and these three say why, when and
+   * who. Not part of workspaces.updateIntegration: the switch moves only through
+   * workspaces.setIntegrationEnabled, which demands a reason.
+   */
+  enabled?: boolean
+  disabled_reason?: string
+  disabled_at?: string
+  disabled_by?: string
   created_at: string
   updated_at: string
 }
@@ -497,6 +508,16 @@ export interface DeleteIntegrationRequest {
   integration_id: string
 }
 
+export interface SetIntegrationEnabledRequest {
+  workspace_id: string
+  integration_id: string
+  enabled: boolean
+  /** Required both ways, for the audit row each writes; a preview needs none. */
+  reason?: string
+  /** Answers the same numbers and writes nothing. */
+  preview?: boolean
+}
+
 // Integration responses
 export interface CreateIntegrationResponse {
   integration_id: string
@@ -504,6 +525,25 @@ export interface CreateIntegrationResponse {
 
 export interface UpdateIntegrationResponse {
   status: string
+}
+
+export interface SetIntegrationEnabledResponse {
+  /** The integration as workspaces.get shows it, without secrets. */
+  integration: Integration
+  /** How many of the integration's emails are waiting in the queue. */
+  waiting: number
+  /**
+   * Switching on only: what was cancelled before the waiting emails could go (the same block
+   * senderDomains.update answers on a release). All zero otherwise. `cancelled` is the total; the
+   * two causes overlap for a player who is both, so don't add them up.
+   */
+  release: {
+    released_waiting: number
+    cancelled: number
+    cancelled_self_excluded: number
+    cancelled_disabled: number
+    already_going_out: number
+  }
 }
 
 export interface DeleteIntegrationResponse {
@@ -556,24 +596,6 @@ export interface DefaultIntegrationThrottle {
   throttle: ThrottleSettings
 }
 
-/** One field the send-time check reads, and what its current value must or must not be. */
-export interface SendTimeEligibilityCheck {
-  field: string
-  block_if_equals?: string[]
-  require_equals?: string[]
-}
-
-/**
- * Re-checks the contact's current custom fields at the moment a queued email is sent, and
- * blocks the send when a check fails. Off by default; the checks themselves are written
- * through the API, the page only switches the block on and off.
- */
-export interface SendTimeEligibilityRule {
-  enabled: boolean
-  sources?: string[]
-  rules?: SendTimeEligibilityCheck[]
-}
-
 /** How the workspace sends and what watches it. The server fills in the default of every absent field. */
 export interface SendingRules {
   deliverability_thresholds: DeliverabilityThresholds
@@ -582,7 +604,6 @@ export interface SendingRules {
   signup_alert: SignupAlertRule
   auto_slowdown: AutoSlowdownRule
   default_integration_throttle: DefaultIntegrationThrottle
-  send_time_eligibility: SendTimeEligibilityRule
 }
 
 export interface GetSendingRulesResponse {
@@ -814,6 +835,9 @@ export const workspaceService = {
 
   updateIntegration: (data: UpdateIntegrationRequest) =>
     api.post<UpdateIntegrationResponse>('/api/workspaces.updateIntegration', data),
+
+  setIntegrationEnabled: (data: SetIntegrationEnabledRequest) =>
+    api.post<SetIntegrationEnabledResponse>('/api/workspaces.setIntegrationEnabled', data),
 
   deleteIntegration: (data: DeleteIntegrationRequest) =>
     api.post<DeleteIntegrationResponse>('/api/workspaces.deleteIntegration', data),

@@ -137,8 +137,10 @@ var AuditedActions = map[string]AuditActionSpec{
 	"workspaces.createIntegration": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration},
 	"workspaces.updateIntegration": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 	"workspaces.deleteIntegration": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
-	"ses.enableTenantIsolation":    {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
-	"webhooks.register":            {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+	// the on/off switch of one email integration, audited with the reason its writer gave
+	"workspaces.setIntegrationEnabled": {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+	"ses.enableTenantIsolation":        {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
+	"webhooks.register":                {Category: AuditCategoryIntegrations, TargetType: AuditTargetIntegration, TargetKey: "integration_id"},
 
 	// applying the default throttle of the sending rules rewrites the pace of every email integration
 	"workspaces.applyDefaultThrottle": {Category: AuditCategoryIntegrations, TargetType: AuditTargetWorkspace, TargetKey: "workspace_id"},

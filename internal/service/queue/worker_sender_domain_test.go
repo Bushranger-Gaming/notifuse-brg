@@ -69,6 +69,13 @@ func capsLaneWithHistory(t *testing.T, cfg *EmailQueueWorkerConfig, caps map[str
 	reads := &sendsReads{}
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockSenderDomainRepository(ctrl)
+	// The records the round reads for each domain's state: every one active, so nothing
+	// here is held out of the fetch.
+	records := make([]domain.SenderDomain, 0, len(caps))
+	for name, cap := range caps {
+		records = append(records, domain.SenderDomain{Domain: name, DailyCap: cap, State: domain.SenderDomainStateActive})
+	}
+	repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, domains []string, since time.Time) (map[string][]time.Time, error) {
@@ -132,6 +139,7 @@ func TestEmailQueueWorker_SenderDomainCaps(t *testing.T) {
 
 		ctrl := gomock.NewController(t)
 		repo := mocks.NewMockSenderDomainRepository(ctrl)
+		repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, errors.New("database is down")).AnyTimes()
 		repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, errors.New("database is down")).AnyTimes()
 		repo.EXPECT().SendTimesSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 		failing := newThrottleLane(t, batchOf(10), 0, []*domain.EmailQueueEntry{

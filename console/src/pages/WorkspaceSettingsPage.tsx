@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { Button, Drawer, Layout } from 'antd'
+import { Button, Drawer, Layout, Skeleton } from 'antd'
 import { MenuOutlined } from '@ant-design/icons'
 import { useLingui } from '@lingui/react/macro'
 import { workspaceService } from '../services/api/workspace'
@@ -10,7 +10,6 @@ import { GeneralSettings } from '../components/settings/GeneralSettings'
 import { SMTPBridgeSettings } from '../components/settings/SMTPBridgeSettings'
 import { Integrations } from '../components/settings/Integrations'
 import { SendingRulesSettings } from '../components/settings/SendingRulesSettings'
-import { SenderDomainsSettings } from '../components/settings/SenderDomainsSettings'
 import { CustomFieldsConfiguration } from '../components/settings/CustomFieldsConfiguration'
 import { BlogSettings } from '../components/settings/BlogSettings'
 import { WebAnalyticsSettings } from '../components/settings/WebAnalyticsSettings'
@@ -29,6 +28,15 @@ import {
 } from '../components/settings/SettingsSidebar'
 
 const { Sider, Content } = Layout
+
+const SenderDomainsSettings = lazy(() =>
+  import('../components/settings/SenderDomainsSettings').then((module) => ({
+    default: module.SenderDomainsSettings
+  }))
+)
+
+/** The sections that are a table use the whole width; forms keep a 700px column. */
+const FULL_WIDTH_SECTIONS: readonly SettingsSection[] = ['sender-domains']
 
 export function WorkspaceSettingsPage() {
   const { t } = useLingui()
@@ -174,6 +182,7 @@ export function WorkspaceSettingsPage() {
         return (
           <SenderDomainsSettings
             workspaceId={workspaceId}
+            members={members}
             canManage={isOwner || canManageSenderDomains}
           />
         )
@@ -271,8 +280,13 @@ export function WorkspaceSettingsPage() {
               <span className="text-base font-medium">{t`Settings`}</span>
             </div>
           )}
-          <div style={{ maxWidth: '700px', padding: isNarrow ? '16px' : '24px' }}>
-            {renderSection()}
+          <div
+            style={{
+              maxWidth: FULL_WIDTH_SECTIONS.includes(activeSection) ? undefined : '700px',
+              padding: isNarrow ? '16px' : '24px'
+            }}
+          >
+            <Suspense fallback={<Skeleton active />}>{renderSection()}</Suspense>
           </div>
         </Content>
       </Layout>

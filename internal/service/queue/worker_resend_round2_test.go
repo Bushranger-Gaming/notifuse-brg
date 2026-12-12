@@ -249,7 +249,7 @@ func TestEmailQueueWorker_SendCancelledWhileItWaitsForItsTurnWritesNoHistory(t *
 	integration := f.workspace.GetIntegrationByID("mg-1")
 	f.w.rateLimiter.EffectivePerMinute(integration.ID, integrationRate(integration))
 	within(t, 5*time.Second, func() {
-		f.w.processReservedEntry(f.workspace, integration, rows[0], nil, f.w.rateLimiter.CurrentGeneration(integration.ID), place)
+		f.w.processReservedEntry(f.workspace, integration, rows[0], nil, nil, f.w.rateLimiter.CurrentGeneration(integration.ID), place)
 	})
 
 	assert.Empty(t, f.events.list(), "no mark, no stop-on-reply row, no send: nothing about the message was written")

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -142,6 +141,17 @@ const (
 	CustomJSONSlotCount     = 5
 )
 
+// IsCustomFieldColumn reports whether column is one of the custom field columns the
+// contact model has, as CustomFieldColumnNames lists them.
+func IsCustomFieldColumn(column string) bool {
+	for _, name := range CustomFieldColumnNames() {
+		if name == column {
+			return true
+		}
+	}
+	return false
+}
+
 // CustomFieldColumnNames returns every custom field column name in table
 // order: custom_string_1..15, custom_number_1..15, custom_datetime_1..15,
 // custom_json_1..5. One source of the list, so the repository column list,
@@ -201,63 +211,6 @@ func (c *Contact) CustomJSONSlots() []**NullableJSON {
 	return []**NullableJSON{
 		&c.CustomJSON1, &c.CustomJSON2, &c.CustomJSON3, &c.CustomJSON4, &c.CustomJSON5,
 	}
-}
-
-// IsCustomFieldColumn reports whether column is one of the custom field columns the
-// contact model has, as CustomFieldColumnNames lists them.
-func IsCustomFieldColumn(column string) bool {
-	return slices.Contains(CustomFieldColumnNames(), column)
-}
-
-// CustomFieldText is the string form of one custom field column, for the send-time
-// eligibility comparison: a string as it is stored, a number in its plain decimal form
-// (1, 1.5, 1000000 — never an exponent), a datetime as RFC 3339 UTC, JSON as its compact
-// encoding. A field that is unset, or a column that is not a custom field, reads as "".
-func (c *Contact) CustomFieldText(column string) string {
-	if !IsCustomFieldColumn(column) {
-		return ""
-	}
-	parts := strings.Split(column, "_")
-	if len(parts) != 3 {
-		return ""
-	}
-	slot, err := strconv.Atoi(parts[2])
-	if err != nil || slot < 1 {
-		return ""
-	}
-	switch parts[0] + "_" + parts[1] {
-	case "custom_string":
-		if slot > CustomStringSlotCount {
-			return ""
-		}
-		if v := *c.CustomStringSlots()[slot-1]; v != nil && !v.IsNull {
-			return v.String
-		}
-	case "custom_number":
-		if slot > CustomNumberSlotCount {
-			return ""
-		}
-		if v := *c.CustomNumberSlots()[slot-1]; v != nil && !v.IsNull {
-			return strconv.FormatFloat(v.Float64, 'f', -1, 64)
-		}
-	case "custom_datetime":
-		if slot > CustomDatetimeSlotCount {
-			return ""
-		}
-		if v := *c.CustomDatetimeSlots()[slot-1]; v != nil && !v.IsNull {
-			return v.Time.UTC().Format(time.RFC3339)
-		}
-	case "custom_json":
-		if slot > CustomJSONSlotCount {
-			return ""
-		}
-		if v := *c.CustomJSONSlots()[slot-1]; v != nil && !v.IsNull && v.Data != nil {
-			if encoded, err := json.Marshal(v.Data); err == nil {
-				return string(encoded)
-			}
-		}
-	}
-	return ""
 }
 
 // Validate ensures that the contact has all required fields

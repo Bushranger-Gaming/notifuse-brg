@@ -36,6 +36,7 @@ func NewAutomationExecutor(
 	emailQueueRepo domain.EmailQueueRepository,
 	timelineRepo domain.ContactTimelineRepository,
 	messageHistoryRepo domain.MessageHistoryRepository,
+	senderDomainRepo domain.SenderDomainRepository,
 	log logger.Logger,
 	apiEndpoint string,
 	webhookHTTPClient *http.Client,
@@ -43,10 +44,16 @@ func NewAutomationExecutor(
 ) *AutomationExecutor {
 	qb := NewQueryBuilder()
 
+	// The email step's pool pick asks the state of each sender's domain through the same
+	// repository the queue worker asks (SetSenderDomainRepo), so a hold stops the mail
+	// both would have sent, at once.
+	emailExecutor := NewEmailNodeExecutor(emailQueueRepo, templateRepo, workspaceRepo, listRepo, contactListRepo, apiEndpoint, log)
+	emailExecutor.SetSenderDomainRepo(senderDomainRepo)
+
 	executors := map[domain.NodeType]NodeExecutor{
 		domain.NodeTypeTrigger:          NewTriggerNodeExecutor(),
 		domain.NodeTypeDelay:            NewDelayNodeExecutor(messageHistoryRepo, emailQueueRepo, log),
-		domain.NodeTypeEmail:            NewEmailNodeExecutor(emailQueueRepo, templateRepo, workspaceRepo, listRepo, contactListRepo, apiEndpoint, log),
+		domain.NodeTypeEmail:            emailExecutor,
 		domain.NodeTypeBranch:           NewBranchNodeExecutor(qb, workspaceRepo),
 		domain.NodeTypeFilter:           NewFilterNodeExecutor(qb, workspaceRepo),
 		domain.NodeTypeAddToList:        NewAddToListNodeExecutor(contactListRepo),
