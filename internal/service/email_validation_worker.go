@@ -456,6 +456,9 @@ func (w *EmailValidationWorker) probeLane(ctx context.Context, workspaceID strin
 	if gate.BlockedReason != "" {
 		return nil // a fault that stops the worker; the status says why, the rows wait
 	}
+	if lane == domain.EmailValidationLaneWeb && gate.WebStopped {
+		return nil // the Microsoft lane stopped itself and stays stopped until an owner starts it again
+	}
 	// A control check that failed less than five minutes ago: an "invalid" could not be acted on,
 	// so no new address is asked until they are over. The status says why.
 	if gate.ControlFailedUntil(now) != nil {
@@ -646,6 +649,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
 	}
+	w.noteLaneCheck(ctx, workspaceID, lane, true)
 
 	at := w.now()
 	d := domain.EmailValidationDecision{
@@ -770,8 +774,29 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 		return domain.EmailValidationDecision{LastError: what + "; the control inbox did not answer safe, so the checker is not trusted just now"}, nil
 	}
 	w.noteNoAnswer(ctx, workspaceID, vc)
+	w.noteLaneCheck(ctx, workspaceID, lane, false)
 	at := w.now()
 	return w.noAnswerDecision(vc.settings, row, group, lane, at, vc.day(at), "The checker gave no answer about this address"), nil
+}
+
+// noteLaneCheck records one check of the Microsoft (web) lane, answered or not, and stops the lane
+// when more than 3 of its last 30 checks got no answer (the box script's brake, brg-crm #94). A
+// 429 and a checker that is down are never recorded here: they say nothing about the lane's
+// mailboxes. A stopped lane stays stopped, also after a restart of the server, until a workspace
+// owner starts it again by hand; port 25 goes on and nothing about the Microsoft rows is decided.
+func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID, lane string, answered bool) {
+	if lane != domain.EmailValidationLaneWeb {
+		return
+	}
+	stopped, silent, of, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, w.now(), answered)
+	if err != nil {
+		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a check of the Microsoft lane")
+		return
+	}
+	if stopped {
+		w.logger.WithField("workspace_id", workspaceID).Error(fmt.Sprintf(
+			"Email validation stopped the Microsoft lane: %d of its last %d checks got no answer; it stays stopped until a workspace owner starts it again", silent, of))
+	}
 }
 
 // noteNoAnswer records a probe attempt without an answer; the streak it answers is what asks

@@ -48,6 +48,7 @@ func (h *EmailValidationHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/emailValidation.totals", requireAuth(http.HandlerFunc(h.handleTotals)))
 	mux.Handle("/api/emailValidation.pauseJob", restrictedInDemo(requireAuth(http.HandlerFunc(h.jobAction("pause")))))
 	mux.Handle("/api/emailValidation.resumeJob", restrictedInDemo(requireAuth(http.HandlerFunc(h.jobAction("resume")))))
+	mux.Handle("/api/emailValidation.restartMicrosoftLane", restrictedInDemo(requireAuth(http.HandlerFunc(h.handleRestartMicrosoftLane))))
 	mux.Handle("/api/emailValidation.cancelJob", restrictedInDemo(requireAuth(http.HandlerFunc(h.jobAction("cancel")))))
 }
 
@@ -58,6 +59,9 @@ func writeVerifiedError(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.Is(err, domain.ErrEmailValidationJobNotFound):
 		WriteJSONError(w, "Job not found", http.StatusNotFound)
+		return true
+	case errors.Is(err, domain.ErrEmailValidationLaneNotStopped):
+		WriteJSONError(w, "The Microsoft lane is not stopped", http.StatusConflict)
 		return true
 	case errors.Is(err, domain.ErrEmailValidationJobState):
 		WriteJSONError(w, "The job is not in a state this applies to", http.StatusConflict)
@@ -95,6 +99,33 @@ func workspaceAndJob(w http.ResponseWriter, r *http.Request, needJob bool) (work
 		return "", "", false
 	}
 	return workspaceID, jobID, true
+}
+
+// POST /api/emailValidation.restartMicrosoftLane starts the Microsoft lane again after it stopped
+// itself (too many checks without an answer). Only a workspace owner may, with a reason of at least
+// ten characters; an API key may not. Who and when are kept; only checks after it count.
+func (h *EmailValidationHandler) handleRestartMicrosoftLane(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		WorkspaceID string `json:"workspace_id"`
+		Reason      string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	if req.WorkspaceID == "" {
+		WriteJSONError(w, "workspace_id is required", http.StatusBadRequest)
+		return
+	}
+	if err := h.service.RestartMicrosoftLane(r.Context(), req.WorkspaceID, req.Reason); err != nil {
+		h.fail(w, err, "start the Microsoft lane again")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 // POST /api/emailValidation.testConnection checks the fixed test address through the endpoint and

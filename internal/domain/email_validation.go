@@ -43,6 +43,10 @@ type EmailValidationService interface {
 	ReportOnly(ctx context.Context, workspaceID, jobID, only string, w io.Writer) (string, error)
 	// Totals is the roll-up of the last N days.
 	Totals(ctx context.Context, workspaceID string, days int) (*EmailValidationTotals, error)
+	// RestartMicrosoftLane starts the Microsoft lane again after it stopped itself. Only a
+	// workspace owner may (an API key may not), with a reason of at least ten characters; who and
+	// when are kept on the stop's own record, and only checks after it count.
+	RestartMicrosoftLane(ctx context.Context, workspaceID, reason string) error
 }
 
 // TestEmailValidationRequest is the body of emailValidation.testConnection. The form may test
@@ -208,6 +212,11 @@ const (
 	// EmailValidationWaitingCheckingRules: the free rules of the job are still running (nothing
 	// waits on the validator yet).
 	EmailValidationWaitingCheckingRules = "checking_rules"
+	// EmailValidationWaitingMicrosoftStopped: everything still to check is Microsoft's and the
+	// Microsoft lane stopped itself (too many checks without an answer); nothing about those
+	// addresses is decided, and a workspace owner starts the lane again.
+	EmailValidationWaitingMicrosoftStopped = "microsoft_stopped"
+
 	// EmailValidationWaitingRetry: every address still to check waits for its time (a retry, or
 	// an answer the trust guard doubted); the job's next start says when.
 	EmailValidationWaitingRetry = "waiting_for_retry"
@@ -399,6 +408,8 @@ type EmailValidationValidatorSummary struct {
 	// failed). HoldUntil is when the control inbox is tried again.
 	Hold      string     `json:"hold,omitempty"`
 	HoldUntil *time.Time `json:"hold_until,omitempty"`
+	// MicrosoftLane is the brake of the Microsoft (web) lane; absent while it never stopped.
+	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
 	// LastTest is the last Test connection.
 	LastTest *EmailValidationLastTest `json:"last_test,omitempty"`
 	// ProbesToday counts the probes started today (the workspace's day) against DailyCapacity.
@@ -611,6 +622,8 @@ type EmailValidationStatus struct {
 	LastErrorAt *time.Time `json:"last_error_at,omitempty"`
 	LastSuccessAt *time.Time               `json:"last_success_at,omitempty"`
 	LastTest      *EmailValidationLastTest `json:"last_test,omitempty"`
+	// MicrosoftLane is the brake of the Microsoft (web) lane; absent while it never stopped.
+	MicrosoftLane *EmailValidationLaneStop `json:"microsoft_lane,omitempty"`
 	// Timezone is the workspace's, the one the daily count resets in.
 	Timezone string `json:"timezone"`
 }
@@ -621,6 +634,35 @@ type EmailValidationStatus struct {
 
 // ErrEmailValidationJobNotFound is returned when a job does not exist.
 var ErrEmailValidationJobNotFound = errors.New("email validation job not found")
+
+// ErrEmailValidationLaneNotStopped is returned when the lane asked to start again is not stopped.
+var ErrEmailValidationLaneNotStopped = errors.New("the Microsoft lane is not stopped")
+
+// The Microsoft lane's brake: it stops when more than EmailValidationLaneSilentMax of its last
+// EmailValidationLaneWindow checks got no answer (a timeout, a browser crash, an unreachable mail
+// server). The same numbers as the box script's (brg-crm #94, MS_SILENT_MAX and MS_SILENT_OF).
+const (
+	EmailValidationLaneWindow    = 30
+	EmailValidationLaneSilentMax = 3
+	// EmailValidationRestartReasonMin is the least a reason for starting the lane again may be.
+	EmailValidationRestartReasonMin = 10
+)
+
+// EmailValidationLaneStop is the status of the Microsoft lane's brake.
+type EmailValidationLaneStop struct {
+	// Stopped: the lane is stopped and stays so until a workspace owner starts it again.
+	Stopped bool `json:"stopped"`
+	// Since is when it stopped; Silent of Of the count it stopped with ("4 of the last 22").
+	Since  *time.Time `json:"since,omitempty"`
+	Silent int        `json:"silent,omitempty"`
+	Of     int        `json:"of,omitempty"`
+	// Text says the count in words, "4 of the last 22 checks got no answer".
+	Text string `json:"text,omitempty"`
+	// RestartedAt, RestartedBy and RestartReason are the last time a workspace owner started it again.
+	RestartedAt   *time.Time `json:"restarted_at,omitempty"`
+	RestartedBy   string     `json:"restarted_by,omitempty"`
+	RestartReason string     `json:"restart_reason,omitempty"`
+}
 
 // ErrEmailValidationJobState is returned when a job is not in a state the action applies to.
 var ErrEmailValidationJobState = errors.New("email validation job is not in a state this applies to")
@@ -738,6 +780,17 @@ type EmailValidationGate struct {
 	// CanaryAt/CanaryOK: when the control inbox last answered and what it said.
 	CanaryAt *time.Time
 	CanaryOK *bool
+	// WebStopped: the Microsoft (web) lane stopped itself and stays stopped, also after a restart
+	// of the server, until a workspace owner starts it again; the other fields are that stop's
+	// own record: when, with how many checks without an answer of how many, and who started the
+	// lane again last, when and why.
+	WebStopped       bool
+	WebStoppedAt     *time.Time
+	WebStoppedSilent int
+	WebStoppedOf     int
+	WebRestartedAt   *time.Time
+	WebRestartedBy   string
+	WebRestartReason string
 	// CanaryWanted: a control check is owed (an answer needed the control inbox and no slot was to
 	// be had), so the lane's next slot goes to it before any address.
 	CanaryWanted bool
@@ -859,6 +912,14 @@ type EmailValidationRepository interface {
 	// call back (when refund) to the day's count: the checker's own gate said "not now" (HTTP 429),
 	// so no second check may start in the lane before the wait is over. Nothing sleeps for it.
 	HoldProbeSlot(ctx context.Context, workspaceID, token string, until time.Time, refund bool) error
+	// RecordLaneCheck records one check of the lane (only the web lane keeps this) as answered
+	// or not, and stops the lane when more than EmailValidationLaneSilentMax of its last
+	// EmailValidationLaneWindow checks since its last restart got no answer. It answers whether
+	// this check stopped it, and the count it stopped with.
+	RecordLaneCheck(ctx context.Context, workspaceID, lane string, at time.Time, answered bool) (stopped bool, silent, of int, err error)
+	// RestartLane starts a stopped lane again: who, when and why are kept on the stop's record and
+	// only the lane's checks after this one count. ErrEmailValidationLaneNotStopped when it is not.
+	RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time) error
 	// SetCanaryWanted records that a control check is owed (or no longer).
 	SetCanaryWanted(ctx context.Context, workspaceID string, wanted bool) error
 	// ProbeTimes says whether a row of the job is due for a probe now (a waiting row with no time

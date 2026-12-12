@@ -172,3 +172,21 @@ func TestEmailValidationHandler_CheckAndJobActions(t *testing.T) {
 	assert.Equal(t, http.StatusOK, evPost(h.jobAction("cancel"), `{"workspace_id":"ws1","job_id":"j1"}`).Code)
 	assert.Equal(t, http.StatusBadRequest, evPost(h.jobAction("cancel"), `{"workspace_id":"ws1"}`).Code)
 }
+
+func TestEmailValidationHandler_RestartMicrosoftLane(t *testing.T) {
+	service, h := setupEmailValidationHandlerTest(t)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "Microsoft answers again").Return(nil)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "short").Return(domain.NewValidationError("a reason of at least 10 characters is required"))
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "not stopped now").Return(domain.ErrEmailValidationLaneNotStopped)
+	service.EXPECT().RestartMicrosoftLane(gomock.Any(), "ws1", "an api key tries").Return(&domain.ErrUnauthorized{Message: "only a workspace owner can start the Microsoft lane again"})
+
+	assert.Equal(t, http.StatusOK, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"Microsoft answers again"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"short"}`).Code)
+	assert.Equal(t, http.StatusConflict, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"not stopped now"}`).Code)
+	assert.Equal(t, http.StatusForbidden, evPost(h.handleRestartMicrosoftLane, `{"workspace_id":"ws1","reason":"an api key tries"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `{"reason":"no workspace here"}`).Code)
+	assert.Equal(t, http.StatusBadRequest, evPost(h.handleRestartMicrosoftLane, `nope`).Code)
+	get := httptest.NewRecorder()
+	h.handleRestartMicrosoftLane(get, httptest.NewRequest(http.MethodGet, "/api/emailValidation.restartMicrosoftLane", nil))
+	assert.Equal(t, http.StatusMethodNotAllowed, get.Code)
+}

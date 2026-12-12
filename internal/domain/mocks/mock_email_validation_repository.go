@@ -494,6 +494,37 @@ func (mr *MockEmailValidationRepositoryMockRecorder) ProbeTimes(arg0, arg1, arg2
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ProbeTimes", reflect.TypeOf((*MockEmailValidationRepository)(nil).ProbeTimes), arg0, arg1, arg2, arg3)
 }
 
+// RecordLaneCheck mocks base method.
+func (m *MockEmailValidationRepository) RecordLaneCheck(arg0 context.Context, arg1, arg2 string, arg3 time.Time, arg4 bool) (bool, int, int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecordLaneCheck", arg0, arg1, arg2, arg3, arg4)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(int)
+	ret2, _ := ret[2].(int)
+	ret3, _ := ret[3].(error)
+	return ret0, ret1, ret2, ret3
+}
+
+// RecordLaneCheck indicates an expected call of RecordLaneCheck.
+func (mr *MockEmailValidationRepositoryMockRecorder) RecordLaneCheck(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordLaneCheck", reflect.TypeOf((*MockEmailValidationRepository)(nil).RecordLaneCheck), arg0, arg1, arg2, arg3, arg4)
+}
+
+// RestartLane mocks base method.
+func (m *MockEmailValidationRepository) RestartLane(arg0 context.Context, arg1, arg2, arg3, arg4 string, arg5 time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RestartLane", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RestartLane indicates an expected call of RestartLane.
+func (mr *MockEmailValidationRepositoryMockRecorder) RestartLane(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RestartLane", reflect.TypeOf((*MockEmailValidationRepository)(nil).RestartLane), arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
 // ReleaseProbeSlot mocks base method.
 func (m *MockEmailValidationRepository) ReleaseProbeSlot(arg0 context.Context, arg1, arg2 string, arg3 bool) error {
 	m.ctrl.T.Helper()

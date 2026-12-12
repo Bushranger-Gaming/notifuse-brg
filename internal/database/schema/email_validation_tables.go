@@ -152,6 +152,27 @@ func EmailValidationTableDefinitions() []string {
 		// "invalid" or a check without an answer needed the control inbox and found no slot.
 		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS doubts INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_wanted BOOLEAN NOT NULL DEFAULT FALSE`,
+		// Round 6: the Microsoft (web) lane's brake, like the box script's: every check of the lane
+		// with or without an answer is a row, so "more than 3 of the last 30 without an answer" is
+		// counted from stored data across passes, jobs and restarts. The stop is columns on the
+		// gate's one row (the stop's own record, not a history): that it is on, since when and with
+		// what count, and who started the lane again, when and why; since_check_id is the last check
+		// before the restart, so only checks after it count.
+		`CREATE TABLE IF NOT EXISTS email_validation_lane_checks (
+	id BIGSERIAL PRIMARY KEY,
+	lane TEXT NOT NULL,
+	at TIMESTAMPTZ NOT NULL,
+	answered BOOLEAN NOT NULL
+)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_lane_checks_lane ON email_validation_lane_checks (lane, id DESC)`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_silent INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_of INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restarted_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restarted_by TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restart_reason TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_since_check_id BIGINT NOT NULL DEFAULT 0`,
 		// Round 4: what an upload does with an address that is already a contact (skip by default),
 		// the count of the ones it left alone, and the row state they end in (skipped). The rows'
 		// state CHECK of an earlier state of this branch is replaced once, only when it lacks the

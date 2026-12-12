@@ -285,7 +285,7 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 			_, _ = w.Write(invalidAsked)
 		case strings.HasPrefix(local, "unknown"):
 			_, _ = w.Write(unknown)
-		case strings.HasPrefix(local, "noanswer"):
+		case strings.HasPrefix(local, "noanswer"), strings.HasPrefix(local, "msnoanswer"):
 			// Cloudflare cut this address's check while the probe waited on its mail server.
 			w.WriteHeader(524)
 		case strings.HasPrefix(local, "forbidden"):

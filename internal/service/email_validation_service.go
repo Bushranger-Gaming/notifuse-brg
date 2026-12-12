@@ -1011,7 +1011,10 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	if job.State != domain.EmailValidationJobRunning {
 		return timing
 	}
-	pending, noCheck := v.checkable(job.PendingGroups)
+	shown, noCheck := v.checkable(job.PendingGroups)
+	// The addresses of a stopped Microsoft lane wait, decided by nothing: they are shown as
+	// pending, but they are in no start or finish time and never count as work to do.
+	pending, stoppedPending := v.withoutStoppedLane(shown)
 	need := 0
 	for _, n := range pending {
 		need += n
@@ -1019,6 +1022,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	ahead := 0
 	if settings != nil {
 		aheadChecked, _ := v.checkable(aheadByGroup)
+		aheadChecked, _ = v.withoutStoppedLane(aheadChecked)
 		for _, n := range aheadChecked {
 			ahead += n
 		}
@@ -1037,6 +1041,8 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		timing.waiting = v.holdReason()
 	case settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap && need > 0:
 		timing.waiting = domain.EmailValidationWaitingDailyCap
+	case stoppedPending > 0 && need == 0:
+		timing.waiting = domain.EmailValidationWaitingMicrosoftStopped
 	case need > 0 && times.gated():
 		timing.waiting = domain.EmailValidationWaitingRetry
 	case ahead > 0 && need > 0:
@@ -1049,7 +1055,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		RowsAhead:       ahead,
 		SecondsPerProbe: int(time.Minute / domain.EmailValidationPort25LanePerMinute / time.Second),
 		PacePerGroup:    map[string]int{},
-		PendingByGroup:  pending,
+		PendingByGroup:  shown,
 		NoCheck:         noCheck,
 		Groups:          map[string]domain.EmailValidationGroupETA{},
 	}
@@ -1058,7 +1064,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	}
 	resets := v.vc.nextMidnight(v.now)
 	eta.CapResetsAt = &resets
-	for group, n := range pending {
+	for group, n := range shown {
 		eta.Groups[group] = domain.EmailValidationGroupETA{Pending: n, PacePerMinute: v.paceOf(group)}
 	}
 	if need > 0 && !v.down() {
@@ -1084,6 +1090,49 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	}
 	timing.eta = eta
 	return timing
+}
+
+// webStopped reports that the Microsoft (web) lane stopped itself and has not been started again.
+func (v *validatorView) webStopped() bool {
+	return v.vc.settings != nil && v.gate.WebStopped
+}
+
+// withoutStoppedLane leaves out of a count per provider group the groups whose lane is stopped, and
+// says how many addresses that left out.
+func (v *validatorView) withoutStoppedLane(counts map[string]int) (map[string]int, int) {
+	if !v.webStopped() {
+		return counts, 0
+	}
+	out := map[string]int{}
+	left := 0
+	for group, n := range counts {
+		if v.vc.settings.LaneOf(group) == domain.EmailValidationLaneWeb {
+			left += n
+			continue
+		}
+		out[group] = n
+	}
+	return out, left
+}
+
+// laneStop is the Microsoft lane's brake as the status shows it: nil while it never stopped.
+func (v *validatorView) laneStop() *domain.EmailValidationLaneStop {
+	return laneStopOf(v.gate)
+}
+
+// laneStopOf reads the Microsoft lane's brake off the gate.
+func laneStopOf(g domain.EmailValidationGate) *domain.EmailValidationLaneStop {
+	if g.WebStoppedAt == nil && g.WebRestartedAt == nil {
+		return nil
+	}
+	stop := &domain.EmailValidationLaneStop{
+		Stopped: g.WebStopped, Since: g.WebStoppedAt, Silent: g.WebStoppedSilent, Of: g.WebStoppedOf,
+		RestartedAt: g.WebRestartedAt, RestartedBy: g.WebRestartedBy, RestartReason: g.WebRestartReason,
+	}
+	if g.WebStoppedOf > 0 {
+		stop.Text = fmt.Sprintf("%d of the last %d checks got no answer", g.WebStoppedSilent, g.WebStoppedOf)
+	}
+	return stop
 }
 
 // probeTimes is what a job's rows say about time: whether one is due for a probe now, and the
@@ -1146,6 +1195,7 @@ func (v *validatorView) summary() domain.EmailValidationValidatorSummary {
 	}
 	summary.Blocked = g.BlockedReason
 	summary.Hold, summary.HoldUntil = v.hold()
+	summary.MicrosoftLane = v.laneStop()
 	summary.LastTest = g.LastTest
 	return summary
 }
@@ -1284,6 +1334,33 @@ func (s *EmailValidationService) CancelJob(ctx context.Context, workspaceID, job
 		return err
 	}
 	return s.repo.CancelJob(ctx, workspaceID, jobID, s.now())
+}
+
+// RestartMicrosoftLane starts the Microsoft lane again after it stopped itself. Only a workspace
+// owner may: an API key may not, whatever its permissions, and neither does a successful Test
+// connection. The reason (at least ten characters), who and when are kept on the stop's own
+// record, and only the lane's checks after this moment count.
+func (s *EmailValidationService) RestartMicrosoftLane(ctx context.Context, workspaceID, reason string) error {
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if user.Type == domain.UserTypeAPIKey || userWorkspace.Role != "owner" {
+		return &domain.ErrUnauthorized{Message: "only a workspace owner can start the Microsoft lane again"}
+	}
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) < domain.EmailValidationRestartReasonMin {
+		return domain.NewValidationError(fmt.Sprintf("a reason of at least %d characters is required", domain.EmailValidationRestartReasonMin))
+	}
+	by := user.Email
+	if by == "" {
+		by = user.ID
+	}
+	if err := s.repo.RestartLane(ctx, workspaceID, domain.EmailValidationLaneWeb, by, reason, s.now()); err != nil {
+		return err
+	}
+	s.logger.WithField("workspace_id", workspaceID).WithField("user_id", user.ID).Info("Email validation: the Microsoft lane was started again by a workspace owner")
+	return nil
 }
 
 // ---- the report ----------------------------------------------------------------------------------
@@ -1442,6 +1519,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	if gate.LastError != "" {
 		status.LastError, status.LastErrorAt = gate.LastError, gate.LastErrorAt
 	}
+	status.MicrosoftLane = laneStopOf(gate)
 	if gate.BlockedReason != "" {
 		status.Blocked = gate.BlockedReason
 		if status.LastError == "" {
