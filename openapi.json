@@ -14607,6 +14607,31 @@
             "description": "What the provider's own API says about the domain. Written by API keys only; read-only in the console.",
             "additionalProperties": true
           },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "held_gate",
+              "held_blocklist",
+              "held_manual"
+            ],
+            "description": "Whether the domain may send: `active`, or held by whoever the word after `held_` names. Any held word holds the domain's senders\nout of every send path — the pool pick and the queue worker both — until the domain is released.\n",
+            "example": "active"
+          },
+          "state_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Why the domain is held, in the holder's own words. Required for a manual hold; empty while active."
+          },
+          "state_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the current state began."
+          },
+          "state_by": {
+            "type": "string",
+            "description": "The user or API key that wrote the state."
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
@@ -14725,7 +14750,7 @@
       },
       "UpdateSenderDomainRequest": {
         "type": "object",
-        "description": "Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed\ncap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain\ncheck and the sync write them, and the console never does.\n",
+        "description": "Writes the fields it names of one domain's record; a field left out is kept as it is. A domain with no record starts from the seed\ncap of 480. `blocklist_status`, `blocklist_since`, `blocklist_checked_at` and `vendor_info` are accepted from an API key only: the domain\ncheck and the sync write them, and the console never does. `state` names the sender domain's hold: the console holds with `held_manual`\n(which requires `state_reason`) and releases a `held_manual` with `active` (which requires a `state_reason` too, kept in the audit row);\n`held_gate` and `held_blocklist` are the controllers' holds, written, released and overwritten by an API key only (a person is refused\nwith a 403 that says who holds it). A `blocklist_status` of `listed` holds an active domain as `held_blocklist` through this route anyway\nand never lifts another holder's hold, while `clear` releases only the hold a listing made.\n",
         "required": [
           "workspace_id",
           "domain"
@@ -14794,6 +14819,20 @@
           "vendor_info": {
             "type": "object",
             "additionalProperties": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "held_gate",
+              "held_blocklist",
+              "held_manual"
+            ]
+          },
+          "state_reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required with a `state` of `held_manual`, and to release a held domain with `active`."
           }
         }
       },
