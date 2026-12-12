@@ -1341,7 +1341,7 @@ func TestEmailValidationWorker_MethodsAndLanesAndNotChecked(t *testing.T) {
 	assert.Equal(t, "passed", yahooRow.State)
 	assert.Equal(t, domain.EmailValidationResultNotChecked, yahooRow.Result)
 	assert.Equal(t, domain.EmailValidationReasonNotChecked, yahooRow.ReasonCode)
-	assert.Equal(t, "we can't check Yahoo mailboxes", yahooRow.Reason)
+	assert.Equal(t, "We can't check Yahoo mailboxes", yahooRow.Reason)
 
 	// Both lanes ran: the web lane beside port 25.
 	snapshot, err := b.repo.PaceSnapshot(b.ctx, evWS, b.clock.Now())

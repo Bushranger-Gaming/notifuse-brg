@@ -7,6 +7,7 @@ package service_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -14,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/domain/mocks"
@@ -760,4 +763,123 @@ func TestEmailValidationD21f_AContactThatCannotBeWrittenOutIsRefusedAtStaging(t 
 	assert.Equal(t, domain.EmailValidationReasonInvalidContact, row.ReasonCode)
 	assert.NotContains(t, row.Reason, "NaN")
 	assert.Equal(t, domain.EmailValidationRowStaged, b.rowState(res.JobID, "fine1@example.test").State)
+}
+
+// D22 (a): in a job of kind check an address of a provider the checker does not ask (Yahoo ships
+// off) has outcome "not checked" in the feed, the job's rows and the report; in an upload it stays
+// "added, not checked".
+func TestEmailValidationD22a_ACheckSaysNotCheckedAndAnUploadSaysAddedNotChecked(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	check := b.check("yahoo check", "someone@yahoo.com", "safe1@gmail.com")
+	upload := b.upload("yahoo upload", "someone@yahoo.com")
+	b.run(20, 30*time.Second, func() bool {
+		return b.job(check.JobID).State == domain.EmailValidationJobFinished && b.job(upload.JobID).State == domain.EmailValidationJobFinished
+	})
+	outcomeOf := func(rows []domain.EmailValidationRowView, email string) string {
+		for _, r := range rows {
+			if r.Email == email {
+				return r.Outcome
+			}
+		}
+		return "no such row"
+	}
+	feed, err := b.repo.Feed(b.ctx, evWS, check.JobID, 50)
+	require.NoError(t, err)
+	assert.Equal(t, "not checked", outcomeOf(feed, "someone@yahoo.com"))
+	rows, err := b.svc.JobRows(b.ctx, evWS, check.JobID, 0, 100, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "not checked", outcomeOf(rows, "someone@yahoo.com"))
+	assert.Equal(t, "passed", outcomeOf(rows, "safe1@gmail.com"))
+	var report strings.Builder
+	_, err = b.svc.Report(b.ctx, evWS, check.JobID, &report)
+	require.NoError(t, err)
+	assert.Contains(t, report.String(), `someone@yahoo.com,not checked,`)
+	assert.NotContains(t, report.String(), "added, not checked")
+
+	uploadRows, err := b.svc.JobRows(b.ctx, evWS, upload.JobID, 0, 100, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "added, not checked", outcomeOf(uploadRows, "someone@yahoo.com"))
+}
+
+// D22 (b): the dry run of a check counts suppressed people too (its staging asks the suppression
+// list like an upload's), and the real check leaves the same people alone, counted apart.
+func TestEmailValidationD22b_ACheckCountsSuppressedPeopleInItsDryRunAndItsJob(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.exec(`INSERT INTO email_suppressions (email, cause, source) VALUES ('gone1@example.test', 'bounced', 'test')`)
+	emails := []string{"gone1@example.test", "safe1@gmail.com", "safe2@gmail.com"}
+	dry, err := b.svc.Check(b.ctx, domain.EmailValidationStageRequest{WorkspaceID: evWS, Name: "dry", Emails: emails, DryRun: true})
+	require.NoError(t, err)
+	assert.Equal(t, 1, dry.Suppressed, "the dry run counts the suppressed person")
+	assert.Equal(t, 2, dry.NewRows)
+	real := b.check("real", emails...)
+	assert.Equal(t, 1, real.Suppressed)
+	assert.Equal(t, 2, real.NewRows)
+	b.run(20, 30*time.Second, func() bool { return b.job(real.JobID).State == domain.EmailValidationJobFinished })
+	counts := b.job(real.JobID).Counts()
+	assert.Equal(t, 1, counts.Suppressed)
+	assert.Equal(t, 3, counts.Total)
+	assert.Equal(t, 2, counts.Passed)
+	assert.Equal(t, 0, b.probe.askedFor("gone1@example.test"), "a suppressed person is not asked about")
+	row := b.rowState(real.JobID, "gone1@example.test")
+	assert.Equal(t, domain.EmailValidationRowSkipped, row.State)
+	assert.Equal(t, domain.EmailValidationReasonSuppressed, row.ReasonCode)
+	assertJobIdentity(t, b, real.JobID)
+}
+
+// D22 (e): daily_cap is null in BOTH answers (the status and a job's validator) when there is none,
+// the number when there is one.
+func TestEmailValidationD22e_DailyCapIsNullInBothAnswersWhenThereIsNone(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	res := b.upload("cap", "safe1@gmail.com")
+	capOf := func() (status, job string) {
+		st, err := b.svc.Status(b.ctx, evWS)
+		require.NoError(t, err)
+		raw, err := json.Marshal(st)
+		require.NoError(t, err)
+		js, err := b.svc.GetJob(b.ctx, evWS, res.JobID)
+		require.NoError(t, err)
+		rawJob, err := json.Marshal(js.Validator)
+		require.NoError(t, err)
+		pick := func(raw []byte) string {
+			var m map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(raw, &m))
+			v, present := m["daily_cap"]
+			require.True(t, present, "daily_cap is always there")
+			return string(v)
+		}
+		return pick(raw), pick(rawJob)
+	}
+	status, job := capOf()
+	assert.Equal(t, "null", status)
+	assert.Equal(t, "null", job)
+	b.ws.Integrations[0].EmailValidationSettings.DailyCap = 500
+	status, job = capOf()
+	assert.Equal(t, "500", status)
+	assert.Equal(t, "500", job)
+}
+
+// D22 (f): every reason a row carries starts with a capital.
+func TestEmailValidationD22f_ReasonsStartWithACapital(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.seedContact("known1@example.test", "Known", "oldlist")
+	b.exec(`INSERT INTO email_suppressions (email, cause, source) VALUES ('gone1@example.test', 'bounced', 'test')`)
+	bad := &domain.Contact{Email: "unwritable@example.test", CustomJSON1: &domain.NullableJSON{Data: math.NaN()}}
+	contacts := []*domain.Contact{bad}
+	for _, e := range []string{"someone@yahoo.com", "known1@example.test", "gone1@example.test", "invalid1@example.test", "risky1@example.test", "unknown1@example.test", "noanswer1@gmail.com", "nonsense"} {
+		contacts = append(contacts, &domain.Contact{Email: e})
+	}
+	res := b.stage(service.VerifiedStageInput{Name: "reasons", ListIDs: []string{"newsletter"}, Contacts: contacts})
+	b.run(60, time.Hour, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	rows, err := b.repo.ListRows(b.ctx, evWS, res.JobID, 0, 100, nil)
+	require.NoError(t, err)
+	seen := 0
+	for _, row := range rows {
+		if row.Reason == "" {
+			continue
+		}
+		seen++
+		first, _ := utf8.DecodeRuneInString(row.Reason)
+		assert.True(t, unicode.IsUpper(first), "the reason of %s starts with a capital: %q", row.ReasonCode, row.Reason)
+	}
+	assert.GreaterOrEqual(t, seen, 6, "the mix produced reasons of several kinds")
 }

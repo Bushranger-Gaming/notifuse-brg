@@ -624,6 +624,21 @@ func scanEmailValidationRow(s rowScanner) (domain.EmailValidationRowView, error)
 	return v, nil
 }
 
+// jobKind is the kind of a job (upload or check), empty when there is no such job: the outcome word
+// of a row depends on it (a check adds nobody, so "not checked" is not "added, not checked").
+func jobKind(ctx context.Context, db *sql.DB, jobID string) string {
+	var kind string
+	if err := db.QueryRowContext(ctx, `SELECT kind FROM email_validation_jobs WHERE id = $1`, jobID).Scan(&kind); err != nil {
+		return ""
+	}
+	return kind
+}
+
+// outcomeFor words a scanned row of a job of that kind.
+func outcomeFor(kind string, v *domain.EmailValidationRowView) {
+	v.Outcome = domain.EmailValidationOutcomeOfKind(kind, v.State, v.Result, v.ReasonCode)
+}
+
 func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
@@ -636,6 +651,7 @@ func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, j
 	if len(states) > 0 {
 		stateFilter = pq.Array(states)
 	}
+	kind := jobKind(ctx, db, jobID)
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
 		WHERE job_id = $1 AND id > $2 AND ($3::text[] IS NULL OR state = ANY($3))
@@ -650,6 +666,7 @@ func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, j
 		if err != nil {
 			return nil, err
 		}
+		outcomeFor(kind, &v)
 		out = append(out, v)
 	}
 	return out, rows.Err()
@@ -660,6 +677,7 @@ func (r *emailValidationRepository) Feed(ctx context.Context, workspaceID, jobID
 	if err != nil {
 		return nil, err
 	}
+	kind := jobKind(ctx, db, jobID)
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
 		WHERE job_id = $1 AND checked_at IS NOT NULL
@@ -674,6 +692,7 @@ func (r *emailValidationRepository) Feed(ctx context.Context, workspaceID, jobID
 		if err != nil {
 			return nil, err
 		}
+		outcomeFor(kind, &v)
 		out = append(out, v)
 	}
 	return out, rows.Err()
@@ -684,6 +703,7 @@ func (r *emailValidationRepository) StreamRows(ctx context.Context, workspaceID,
 	if err != nil {
 		return err
 	}
+	kind := jobKind(ctx, db, jobID)
 	rows, err := db.QueryContext(ctx, `SELECT `+emailValidationRowColumns+` FROM email_validation_rows WHERE job_id = $1 ORDER BY row_number, id`, jobID)
 	if err != nil {
 		return fmt.Errorf("failed to read the rows: %w", err)
@@ -694,6 +714,7 @@ func (r *emailValidationRepository) StreamRows(ctx context.Context, workspaceID,
 		if err != nil {
 			return err
 		}
+		outcomeFor(kind, &v)
 		if err := fn(v); err != nil {
 			return err
 		}

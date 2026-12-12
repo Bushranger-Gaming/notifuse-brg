@@ -204,7 +204,7 @@ const (
 	// checker itself proven good by the control inbox): the group's unknown policy ended it.
 	EmailValidationReasonNoAnswer = "no_answer"
 	// EmailValidationReasonNotChecked: the address was added without a mailbox check, and the
-	// reason says why in words ("we can't check Yahoo mailboxes").
+	// reason says why in words ("We can't check Yahoo mailboxes").
 	EmailValidationReasonNotChecked = "not_checked"
 	// EmailValidationReasonAcceptsAll: the provider's mail server accepts every address, so a
 	// "safe" answer proves nothing; the address passed as risky.
@@ -491,6 +491,17 @@ type EmailValidationRowView struct {
 	CheckedAt     *time.Time `json:"checked_at,omitempty"`
 }
 
+// EmailValidationOutcomeOfKind is the outcome word of a row of a job of the given kind. In a job of
+// kind check an address of a provider the checker does not ask is "not checked" (nothing is added
+// anywhere); in an upload it stays "added, not checked".
+func EmailValidationOutcomeOfKind(kind, state, result, reasonCode string) string {
+	word := EmailValidationOutcomeOf(state, result, reasonCode)
+	if kind == EmailValidationJobCheck && word == "added, not checked" {
+		return "not checked"
+	}
+	return word
+}
+
 // OutcomeOf is the outcome word of a row in the report and the feed: passed, rejected, or
 // pending / cancelled while it is undecided; a row added without a check is "added, not checked".
 func EmailValidationOutcomeOf(state, result, reasonCode string) string {
@@ -646,7 +657,9 @@ type EmailValidationStatus struct {
 	ProbesToday   int                      `json:"probes_today"`
 	DailyCapacity int                      `json:"daily_capacity"`
 	PacePerMinute int                      `json:"pace_per_minute"`
-	DailyCap      int                      `json:"daily_cap"`
+	// DailyCap is the integration's cap of probes a day; null when it has none (as in a job's
+	// validator summary).
+	DailyCap      *int                     `json:"daily_cap"`
 	CapResetsAt   *time.Time               `json:"cap_resets_at,omitempty"`
 	LastError     string                   `json:"last_error,omitempty"`
 	// Blocked says the worker stopped asking on purpose and why (an answer came back by a

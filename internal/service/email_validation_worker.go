@@ -300,7 +300,7 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 
 // notCheckedReason says, in words, why an address was added without a check.
 func notCheckedReason(group string) string {
-	return fmt.Sprintf("we can't check %s mailboxes", emailValidationGroupWord(group))
+	return fmt.Sprintf("We can't check %s mailboxes", emailValidationGroupWord(group))
 }
 
 // emailValidationGroupWord is a group's plain name.
@@ -333,7 +333,7 @@ func (w *EmailValidationWorker) insertStage(ctx context.Context, workspaceID str
 		for _, row := range rows {
 			contact, err := domain.FromJSON(gjson.ParseBytes(row.Contact))
 			if err != nil || contact == nil || len(row.Contact) == 0 {
-				outcomes[row.ID] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertFailed, Reason: "the staged contact could not be read"}
+				outcomes[row.ID] = domain.EmailValidationInsertOutcome{Kind: domain.EmailValidationInsertFailed, Reason: "The staged contact could not be read"}
 				continue
 			}
 			ids[contact.Email] = row.ID

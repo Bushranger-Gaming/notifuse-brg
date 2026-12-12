@@ -89,7 +89,7 @@
                 probes_today: {type: integer}
                 daily_capacity: {type: integer}
                 pace_per_minute: {type: integer}
-                daily_cap: {type: integer}
+                daily_cap: {type: integer, nullable: true, description: The integration's cap of probes a day; null when it has none}
                 cap_resets_at: {type: string, format: date-time}
                 timezone: {type: string}
                 last_error: {type: string}
@@ -224,7 +224,7 @@
       - {name: job_id, in: query, required: true, schema: {type: string}}
       - {name: after_id, in: query, schema: {type: integer}}
       - {name: limit, in: query, schema: {type: integer, default: 200, maximum: 1000}}
-      - {name: state, in: query, schema: {type: string}, description: 'staged, waiting, retry, approved, passed, rejected, cancelled'}
+      - {name: state, in: query, schema: {type: string}, description: 'staged, waiting, retry, approved, passed, rejected, skipped, cancelled (skipped is an address already in the CRM or on the suppression list)'}
     responses:
       '200':
         description: A page of rows
@@ -490,7 +490,7 @@ components:
       row: {type: integer}
       email: {type: string}
       state: {type: string}
-      outcome: {type: string, enum: [passed, 'added, not checked', rejected, 'already in CRM', suppressed, cancelled, pending], description: 'already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected'}
+      outcome: {type: string, enum: [passed, 'added, not checked', 'not checked', rejected, 'already in CRM', suppressed, cancelled, pending], description: 'not checked is the same address in a job of kind check (nothing is added anywhere); added, not checked stays for an upload. already in CRM is an address that was already a contact (row state skipped, reason_code already_contact); suppressed is an address on the suppression list (row state skipped, reason_code suppressed); neither is ever rejected'}
       result: {type: string, enum: [safe, risky, delivered, not_checked]}
       reason_code: {type: string, description: 'Among others: invalid, unknown, not_checked, accepts_all, suppressed (row state skipped), already_contact (row state skipped), not_imported, insert_failed (the database refused this one contact when its batch was written row by row), no_answer (the checker gave no answer about this address, twice), in_doubt (the checker said the mailbox does not exist but too many of its answers for the provider group did, six doubts in a row; rejected, never invalid; counted in `rejects` under its own name, and it does not hold its address: the person can be uploaded again and is checked afresh), invalid_contact, syntax'}
       reason: {type: string}
@@ -529,7 +529,7 @@ components:
           already_in_crm: {type: integer, description: Left alone because the address was already a contact; not part of checked or passed}
           unknown_retrying: {type: integer}
           cancelled: {type: integer}
-          inserted: {type: integer}
+          inserted: {type: integer, description: 'Contacts written (an upload). It includes the not_checked rows of the job. In a job of kind check nothing is inserted, yet `inserted` still counts its not_checked rows (the addresses of a provider the checker does not ask), so that total = inserted + rejected + already_in_crm + suppressed + cancelled + the rest holds for every job'}
       rejects: {type: object, additionalProperties: {type: integer}}
       eta:
         type: object

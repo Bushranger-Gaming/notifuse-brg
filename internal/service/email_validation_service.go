@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Notifuse/notifuse/internal/domain"
@@ -441,20 +442,20 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 				return
 			}
 			row.Email = email
-			row.RejectedCode, row.RejectedReason = "syntax", "the address holds a character that cannot be stored"
+			row.RejectedCode, row.RejectedReason = "syntax", "The address holds a character that cannot be stored"
 		} else if contact != nil {
 			if err := contact.Validate(); err != nil {
 				row.RejectedCode = domain.EmailValidationReasonInvalidContact
 				if strings.Count(email, "@") != 1 {
 					row.RejectedCode = "syntax"
 				}
-				row.RejectedReason = err.Error()
+				row.RejectedReason = capitalizeFirst(err.Error())
 			} else if raw, err := stagedContactJSON(contact); err != nil {
 				// A contact that cannot be turned into JSON (a value that cannot be written out) could
 				// never be inserted: it is refused here, with no value of it in the reason.
-				row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "a field holds a value that cannot be stored"
+				row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "A field holds a value that cannot be stored"
 			} else if hasNULEscape(raw) {
-				row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "a field holds a character that cannot be stored"
+				row.RejectedCode, row.RejectedReason = domain.EmailValidationReasonInvalidContact, "A field holds a character that cannot be stored"
 			} else {
 				row.Contact = raw
 			}
@@ -536,12 +537,12 @@ func (s *EmailValidationService) StageAuthorized(ctx context.Context, workspaceI
 	// query for the suppression list, one for the contacts): a suppressed address is refused
 	// before any check, whatever the mode says, and counts once even when it is also a contact; an
 	// address that is already a contact is left alone in skip mode.
+	// A check asks the suppression list too (so its dry run counts the same people a real check
+	// leaves alone), but never the contacts: it adds nobody.
 	var knownContacts map[string]struct{}
 	var suppressed map[string]string
-	if kind == domain.EmailValidationJobUpload {
-		if knownContacts, suppressed, err = s.repo.StagingFacts(ctx, workspaceID, emails, mode == domain.ExistingContactsSkip); err != nil {
-			return nil, err
-		}
+	if knownContacts, suppressed, err = s.repo.StagingFacts(ctx, workspaceID, emails, kind == domain.EmailValidationJobUpload && mode == domain.ExistingContactsSkip); err != nil {
+		return nil, err
 	}
 
 	var toStage []domain.EmailValidationNewRow
@@ -649,7 +650,16 @@ func hasNULEscape(raw []byte) bool {
 }
 
 // alreadyContactReason says, in words, why an address was left alone.
-const alreadyContactReason = "this address is already a contact, so it was not checked and nothing about it was changed"
+// capitalizeFirst starts a reason with a capital.
+func capitalizeFirst(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if first == utf8.RuneError || unicode.IsUpper(first) {
+		return text
+	}
+	return string(unicode.ToUpper(first)) + text[size:]
+}
+
+const alreadyContactReason = "This address is already a contact, so it was not checked and nothing about it was changed"
 
 // suppressionReason says, in words, why an address on the suppression list is refused.
 func suppressionReason(cause string) string {
@@ -1571,7 +1581,10 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	status.On = settings.Ready()
 	status.DailyCapacity = settings.DailyCapacity()
 	status.PacePerMinute = settings.EffectivePacePerMinute()
-	status.DailyCap = settings.DailyCap
+	if settings.DailyCap > 0 {
+		cap := settings.DailyCap
+		status.DailyCap = &cap
+	}
 	if settings.ProbeIP != "" {
 		status.ProbeIP = settings.ProbeIP
 	}

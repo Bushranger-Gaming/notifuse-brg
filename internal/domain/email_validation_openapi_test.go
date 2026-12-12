@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"os"
 	"sort"
 	"strings"
@@ -24,11 +25,18 @@ func TestOpenAPIEmailValidationOutcomeWordsMatchWhatIsAnswered(t *testing.T) {
 		{EmailValidationRowSkipped, "", EmailValidationReasonAlreadyContact},
 		{EmailValidationRowSkipped, "", EmailValidationReasonSuppressed},
 		{EmailValidationRowCancelled, "", ""},
+		// The word of a job of kind check (D22 a), asked below with its kind.
 		{EmailValidationRowWaiting, "", ""},
 		{EmailValidationRowRetry, "", ""},
 	} {
 		answered[EmailValidationOutcomeOf(c.state, c.result, c.reason)] = true
 	}
+	// A check adds nobody: its address of a provider we don't check is "not checked", an upload's
+	// stays "added, not checked".
+	answered[EmailValidationOutcomeOfKind(EmailValidationJobCheck, EmailValidationRowPassed, EmailValidationResultNotChecked, EmailValidationReasonNotChecked)] = true
+	assert.Equal(t, "not checked", EmailValidationOutcomeOfKind(EmailValidationJobCheck, EmailValidationRowPassed, EmailValidationResultNotChecked, EmailValidationReasonNotChecked))
+	assert.Equal(t, "added, not checked", EmailValidationOutcomeOfKind(EmailValidationJobUpload, EmailValidationRowPassed, EmailValidationResultNotChecked, EmailValidationReasonNotChecked))
+	assert.Equal(t, "passed", EmailValidationOutcomeOfKind(EmailValidationJobCheck, EmailValidationRowPassed, EmailValidationResultSafe, ""))
 	require.NotContains(t, answered, "skipped", "the server never answers the row state as the outcome")
 
 	spec := loadOpenAPIBundle(t)
@@ -64,4 +72,25 @@ func TestOpenAPIEmailValidationOutcomeWordsMatchWhatIsAnswered(t *testing.T) {
 		}
 		assert.NotContains(t, enum, "skipped", "the yaml's outcome words")
 	}
+}
+
+// D22 (c) and (d): openapi says that `inserted` of a check includes its not_checked rows although
+// nothing is inserted, and lists `skipped` among the states jobRows takes.
+func TestOpenAPIEmailValidationSaysWhatInsertedHoldsAndWhichStatesJobRowsTakes(t *testing.T) {
+	spec := loadOpenAPIBundle(t)
+	raw, err := json.Marshal(spec)
+	require.NoError(t, err)
+	text := string(raw)
+	assert.True(t, strings.Contains(text, "In a job of kind check nothing is inserted, yet `inserted` still counts its not_checked rows"), "openapi says what inserted holds for a check")
+
+	paths := spec["paths"].(map[string]interface{})
+	rows := paths["/api/emailValidation.jobRows"].(map[string]interface{})["get"].(map[string]interface{})
+	var stateDescription string
+	for _, p := range rows["parameters"].([]interface{}) {
+		param := p.(map[string]interface{})
+		if param["name"] == "state" {
+			stateDescription, _ = param["description"].(string)
+		}
+	}
+	assert.Contains(t, stateDescription, "skipped")
 }
