@@ -759,6 +759,38 @@ msgstr "Motif (obligatoire, affiché tant que c'est désactivé)"
 msgid "Reason (required)"
 msgstr "Motif (obligatoire)"
 
+#: src/components/senders/SenderControl.tsx:119
+msgid "All providers"
+msgstr "Tous les fournisseurs"
+
+#: src/components/senders/SenderControl.tsx:231
+msgid "Microsoft means Outlook, Hotmail, Live and MSN addresses."
+msgstr "Microsoft désigne les adresses Outlook, Hotmail, Live et MSN."
+
+#: src/components/senders/SenderControl.tsx:241
+msgid "No sender here is set for Microsoft addresses, so all of them will send to those people."
+msgstr "Aucun expéditeur ici n'est prévu pour les adresses Microsoft : tous écriront donc à ces personnes."
+
+#: src/components/senders/SenderControl.tsx:127
+msgid "Not {names}"
+msgstr "Sauf {names}"
+
+#: src/components/senders/SenderControl.tsx:121
+msgid "Not Microsoft"
+msgstr "Sauf Microsoft"
+
+#: src/components/senders/SenderControl.tsx:127
+msgid "Only {names}"
+msgstr "Uniquement {names}"
+
+#: src/components/senders/SenderControl.tsx:120
+msgid "Only Microsoft"
+msgstr "Uniquement Microsoft"
+
+#: src/components/senders/SenderControl.tsx:141
+msgid "Providers {label} sends to"
+msgstr "Fournisseurs auxquels {label} envoie"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
