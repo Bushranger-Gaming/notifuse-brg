@@ -227,8 +227,49 @@ type Integration struct {
 	// can tell which key is configured without the key being served. Computed by
 	// Redact at the API boundary and cleared by BeforeSave — never stored.
 	CredentialHints map[string]string `json:"credential_hints,omitempty"`
-	CreatedAt       time.Time         `json:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at"`
+	// Enabled is the integration's on/off switch. Only an email integration may
+	// carry it. A pointer, so that the JSON an integration stored before the
+	// switch existed — which never names it — reads as on, not off: absent is on.
+	// An email_validation integration's own enabled lives in its settings and is
+	// untouched by this one.
+	Enabled *bool `json:"enabled,omitempty"`
+	// DisabledReason, DisabledAt and DisabledBy say why and when an email
+	// integration was switched off, and who switched it. Set when off, cleared
+	// when on.
+	DisabledReason string     `json:"disabled_reason,omitempty"`
+	DisabledAt     *time.Time `json:"disabled_at,omitempty"`
+	DisabledBy     string     `json:"disabled_by,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+// SendingEnabled is the one answer to whether an integration's mail may go out:
+// asked by the queue worker before a lane is given, by the pool picks before a
+// sender is chosen, and by the transactional paths before a send. An
+// integration that never named the switch reads as on.
+func (i *Integration) SendingEnabled() bool {
+	return i.Enabled == nil || *i.Enabled
+}
+
+// IntegrationSwitch is one write of an integration's on/off switch. Reason, At and By are stored
+// while it is off and cleared when it is on.
+type IntegrationSwitch struct {
+	Enabled bool
+	Reason  string
+	At      time.Time
+	By      string
+}
+
+// SwitchedOffMessage is the refusal a send through a switched-off integration
+// answers: it names the switch and the reason its writer gave, so the caller
+// knows what stands between them and the send. There is no queue for a
+// transactional send to wait in, and nothing is sent by another provider instead.
+func (i *Integration) SwitchedOffMessage() string {
+	reason := strings.TrimSpace(i.DisabledReason)
+	if reason == "" {
+		reason = "no reason given"
+	}
+	return fmt.Sprintf("This integration is switched off: %s", reason)
 }
 
 // Validate validates the integration
@@ -959,6 +1000,12 @@ type SenderRoute struct {
 	// its connection, its rate limit, its circuit breaker lane.
 	Provider      *EmailProvider
 	IntegrationID string
+	// SendingEnabled says whether the integration the route names may send now
+	// (Integration.SendingEnabled). A route whose integration is switched off is
+	// still a route — the send that takes it waits rather than being sent by
+	// another provider — but a pool pick leaves the senders of a switched-off
+	// integration out, as it leaves a held domain's.
+	SendingEnabled bool
 	// Blocked says the chosen sender lives only on integrations that cannot
 	// serve marketing sends: the route stays on the integration the send had
 	// resolved to and uses its default sender, and the caller logs a warning.
@@ -998,6 +1045,12 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 	}
 
 	blocked := false
+	// The switch of the integration the send resolved to, read once for the two returns
+	// that stay on it. An integration that is not there reads as on: missing is not off.
+	boundSendingEnabled := true
+	if bound := w.GetIntegrationByID(integrationID); bound != nil {
+		boundSendingEnabled = bound.SendingEnabled()
+	}
 	// Routing to the integration that owns the sender starts from the marketing
 	// integration alone; a node-named integration is an explicit choice of where
 	// the send goes.
@@ -1020,7 +1073,7 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 			if err != nil {
 				return SenderRoute{}, err
 			}
-			return SenderRoute{Sender: sender, Provider: &integration.EmailProvider, IntegrationID: integration.ID}, nil
+			return SenderRoute{Sender: sender, Provider: &integration.EmailProvider, IntegrationID: integration.ID, SendingEnabled: integration.SendingEnabled()}, nil
 		}
 	}
 
@@ -1029,14 +1082,14 @@ func (w *Workspace) ResolveSenderRoute(provider *EmailProvider, integrationID, o
 		if sender == nil {
 			return SenderRoute{}, fmt.Errorf("no sender configured for email provider")
 		}
-		return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID, Blocked: true}, nil
+		return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID, SendingEnabled: boundSendingEnabled, Blocked: true}, nil
 	}
 
 	sender, err := provider.ResolveSender(overrideSenderID, templateSenderID)
 	if err != nil {
 		return SenderRoute{}, err
 	}
-	return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID}, nil
+	return SenderRoute{Sender: sender, Provider: provider, IntegrationID: integrationID, SendingEnabled: boundSendingEnabled}, nil
 }
 
 // SenderOwnerOfFrom finds the integration a queued email may go out through when the one it
@@ -1063,6 +1116,14 @@ func (w *Workspace) SenderOwnerOfFrom(boundIntegrationID, senderID, resolvedSend
 		integration := &w.Integrations[i]
 		if integration.ID == boundIntegrationID || integration.Type != IntegrationTypeEmail ||
 			integration.EmailProvider.Kind.IsTransactionalOnly() {
+			continue
+		}
+		// A switched-off integration is not an owner: a row is never moved onto an
+		// integration whose lane never runs, where it would wait unseen. It stays where
+		// it is — being switched off is not being gone, and the row is never moved OFF its
+		// integration for that reason either (the move below only happens when the sender
+		// or From left the integration, whoever switched it).
+		if !integration.SendingEnabled() {
 			continue
 		}
 		provider := &integration.EmailProvider
@@ -1422,6 +1483,11 @@ type WorkspaceRepository interface {
 	// integration.
 	UpdateIntegrationDestinationSlowdowns(ctx context.Context, workspaceID string, integrationID string, change func(current []DestinationSlowdown) ([]DestinationSlowdown, error)) ([]DestinationSlowdown, error)
 
+	// SetIntegrationSwitch writes the on/off switch of one email integration, on the row as it is
+	// stored at that moment and nothing else of it. It answers false when the switch already stood
+	// that way, and then writes nothing. Update never writes the switch: it keeps the stored one.
+	SetIntegrationSwitch(ctx context.Context, workspaceID string, integrationID string, change IntegrationSwitch) (changed bool, err error)
+
 	// ApplyDefaultIntegrationThrottle writes the default pace of the workspace's saved sending
 	// rules (the rate limit per minute and the throttle block) to every configured email
 	// integration that does not already have it, and nothing else. Like the slowdown update it
@@ -1575,6 +1641,16 @@ type WorkspaceServiceInterface interface {
 	CreateIntegration(ctx context.Context, req CreateIntegrationRequest) (string, error)
 	UpdateIntegration(ctx context.Context, req UpdateIntegrationRequest) error
 	DeleteIntegration(ctx context.Context, workspaceID, integrationID string) error
+
+	// SetIntegrationEnabled flips an email integration's on/off switch, auditing the
+	// change with the request's reason, and answers the integration as it now stands
+	// (unredacted — the handler redacts it) and how many of its emails are waiting in
+	// the queue. Switching an integration back on lets its waiting emails go, so it first
+	// cancels the queued emails the cancel_on_release rule blocks, as every release of held
+	// mail does, and answers what that did; a cancelling that fails leaves the integration off.
+	// A request that sets what is already set changes and audits nothing, and neither does a
+	// preview, which answers the same numbers.
+	SetIntegrationEnabled(ctx context.Context, req SetIntegrationEnabledRequest) (*Integration, int64, SenderDomainReleaseCounts, error)
 
 	// ConnectZapier mints an API key for a Zapier connection and records it as a zapier
 	// integration in one call. It returns the key's token — shown once and unrecoverable
@@ -1840,6 +1916,49 @@ func (r *DeleteIntegrationRequest) Validate() error {
 
 	if r.IntegrationID == "" {
 		return fmt.Errorf("integration ID is required")
+	}
+
+	return nil
+}
+
+// MaxIntegrationSwitchReason is the longest reason workspaces.setIntegrationEnabled
+// accepts: the same length a sender domain's state_reason allows.
+const MaxIntegrationSwitchReason = MaxSenderDomainReason
+
+// SetIntegrationEnabledRequest is the request of workspaces.setIntegrationEnabled:
+// the on/off switch of one email integration, with the reason its writer gives —
+// required to switch off AND to switch back on, for the audit row either way.
+type SetIntegrationEnabledRequest struct {
+	WorkspaceID   string `json:"workspace_id"`
+	IntegrationID string `json:"integration_id"`
+	// Enabled is the switch's new state. A pointer so that a body that names it
+	// not at all is refused, rather than read as on or off.
+	Enabled *bool  `json:"enabled"`
+	Reason  string `json:"reason"`
+	// Preview asks what the switch would do and writes nothing: no switch, no cancelling, no
+	// audit row. It needs no reason, because the console asks before the person has typed one.
+	Preview bool `json:"preview,omitempty"`
+}
+
+func (r *SetIntegrationEnabledRequest) Validate() error {
+	if r.WorkspaceID == "" {
+		return fmt.Errorf("workspace ID is required")
+	}
+
+	if r.IntegrationID == "" {
+		return fmt.Errorf("integration ID is required")
+	}
+
+	if r.Enabled == nil {
+		return fmt.Errorf("enabled is required")
+	}
+
+	reason := strings.TrimSpace(r.Reason)
+	if reason == "" && !r.Preview {
+		return fmt.Errorf("reason is required")
+	}
+	if utf8.RuneCountInString(reason) > MaxIntegrationSwitchReason {
+		return fmt.Errorf("reason must be at most %d characters", MaxIntegrationSwitchReason)
 	}
 
 	return nil
