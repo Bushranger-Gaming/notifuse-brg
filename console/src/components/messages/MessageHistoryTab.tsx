@@ -52,7 +52,8 @@ interface FilterOption {
 const filterKeys = [
   'is_sent',
   'is_delivered',
-  'is_failed',
+  'is_skipped',
+  'is_refused',
   'is_opened',
   'is_clicked',
   'is_bounced',
@@ -125,11 +126,23 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
         ]
       },
       {
-        key: 'is_failed',
+        key: 'is_skipped',
         label: (
-          <Tooltip title={t`Failed`}>
+          <Tooltip title={t`We stopped it before sending`}>
+            <FontAwesomeIcon className="!mr-1 opacity-70 text-gray-500" icon={faBan} /> {t`Not sent`}
+          </Tooltip>
+        ),
+        options: [
+          { value: 'true', label: t`Yes` },
+          { value: 'false', label: t`No` }
+        ]
+      },
+      {
+        key: 'is_refused',
+        label: (
+          <Tooltip title={t`The provider didn't take it`}>
             <FontAwesomeIcon className="!mr-1 opacity-70 text-red-500" icon={faCircleXmark} />{' '}
-            {t`Failed`}
+            {t`Not delivered to the provider`}
           </Tooltip>
         ),
         options: [
@@ -279,10 +292,13 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
         const { field, value } = filter
 
         if (field === 'is_sent') {
-          filters[field] = value === 'true'
+          // The server writes sent_at on every message; "Sent" is said of those a provider took.
+          filters['is_failed'] = value !== 'true'
         } else if (field === 'is_delivered') {
           filters[field] = value === 'true'
-        } else if (field === 'is_failed') {
+        } else if (field === 'is_skipped') {
+          filters[field] = value === 'true'
+        } else if (field === 'is_refused') {
           filters[field] = value === 'true'
         } else if (field === 'is_opened') {
           filters[field] = value === 'true'
@@ -346,6 +362,12 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
         })
       }
     })
+
+    // The dashboard's link, and one saved before the two kinds were told apart: every email not sent.
+    const failed = searchParams.get('is_failed')
+    if (failed && !searchParams.get('is_sent')) {
+      initialFilters.push({ field: 'is_sent', value: failed === 'true' ? 'false' : 'true', label: '' })
+    }
 
     if (initialFilters.length > 0) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -552,7 +574,8 @@ export const MessageHistoryTab: React.FC<MessageHistoryTabProps> = ({ workspaceI
           <Button type={isActive ? 'primary' : 'default'} size="small">
             {isActive ? (
               <span>
-                {option.label}: {activeFilter!.value}
+                {option.label}:{' '}
+                {option.options?.find((choice) => choice.value === activeFilter!.value)?.label ?? activeFilter!.value}
               </span>
             ) : (
               option.label

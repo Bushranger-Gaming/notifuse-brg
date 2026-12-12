@@ -377,6 +377,11 @@ type MessageHistoryService interface {
 	GetAutomationLinkStats(ctx context.Context, workspaceID, automationID, templateID string, from, to *time.Time) ([]LinkClickStats, error)
 }
 
+// MessageSkippedPrefix begins the status_info of a message a send-time check refused: we never
+// asked the provider. Every other message with a failed_at is one the provider did not take.
+// The console reads the same prefix (messages/sendOutcome.ts).
+const MessageSkippedPrefix = "skipped:"
+
 // MessageListParams contains parameters for listing messages with pagination and filtering
 type MessageListParams struct {
 	// Cursor-based pagination
@@ -394,6 +399,8 @@ type MessageListParams struct {
 	IsSent         *bool  `json:"is_sent,omitempty"`         // filter messages that are sent
 	IsDelivered    *bool  `json:"is_delivered,omitempty"`    // filter messages that are delivered
 	IsFailed       *bool  `json:"is_failed,omitempty"`       // filter messages that are failed
+	IsSkipped      *bool  `json:"is_skipped,omitempty"`      // filter messages we never tried to send (MessageSkippedPrefix)
+	IsRefused      *bool  `json:"is_refused,omitempty"`      // filter messages that failed at the provider: failed and not skipped
 	IsOpened       *bool  `json:"is_opened,omitempty"`       // filter messages that are opened
 	IsClicked      *bool  `json:"is_clicked,omitempty"`      // filter messages that are clicked
 	IsBounced      *bool  `json:"is_bounced,omitempty"`      // filter messages that are bounced
@@ -456,6 +463,22 @@ func (p *MessageListParams) FromQuery(query url.Values) error {
 			return fmt.Errorf("invalid is_failed value: %s", isFailedStr)
 		}
 		p.IsFailed = &isFailed
+	}
+	// Parse isSkipped if provided
+	if isSkippedStr := query.Get("is_skipped"); isSkippedStr != "" {
+		var isSkipped bool
+		if err := json.Unmarshal([]byte(isSkippedStr), &isSkipped); err != nil {
+			return fmt.Errorf("invalid is_skipped value: %s", isSkippedStr)
+		}
+		p.IsSkipped = &isSkipped
+	}
+	// Parse isRefused if provided
+	if isRefusedStr := query.Get("is_refused"); isRefusedStr != "" {
+		var isRefused bool
+		if err := json.Unmarshal([]byte(isRefusedStr), &isRefused); err != nil {
+			return fmt.Errorf("invalid is_refused value: %s", isRefusedStr)
+		}
+		p.IsRefused = &isRefused
 	}
 	// Parse isOpened if provided
 	if isOpenedStr := query.Get("is_opened"); isOpenedStr != "" {

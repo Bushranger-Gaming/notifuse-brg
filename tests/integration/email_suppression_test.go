@@ -358,4 +358,21 @@ func TestEmailSuppression_QueuedSendToASuppressedAddressIsNotSent(t *testing.T) 
 		assert.Contains(t, reason, "skipped: address suppressed (bounced)")
 	}
 	assert.NotContains(t, skipped, addresses[0])
+
+	// The list tells them apart from what a provider refused, and from what went out.
+	yes, no := true, false
+	listed := func(params domain.MessageListParams) []string {
+		params.BroadcastID, params.Limit = broadcast.ID, 100
+		found, _, err := messageHistoryRepo.ListMessages(ctx, e.ws.ID, e.ws.Settings.SecretKey, params)
+		require.NoError(t, err)
+		emails := make([]string, 0, len(found))
+		for _, m := range found {
+			emails = append(emails, m.ContactEmail)
+		}
+		return emails
+	}
+	assert.ElementsMatch(t, addresses[1:], listed(domain.MessageListParams{IsSkipped: &yes}))
+	assert.ElementsMatch(t, addresses[:1], listed(domain.MessageListParams{IsSkipped: &no}))
+	assert.Empty(t, listed(domain.MessageListParams{IsRefused: &yes}))
+	assert.ElementsMatch(t, addresses, listed(domain.MessageListParams{IsRefused: &no}))
 }
