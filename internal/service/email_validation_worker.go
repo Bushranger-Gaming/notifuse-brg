@@ -106,6 +106,9 @@ type EmailValidationWorker struct {
 type routedAs struct {
 	groups map[string]*providerRoute
 	at     time.Time
+	// moved: the lanes are done; only the rows of a provider switched off less than five minutes
+	// ago are still to come. It spares a look at every waiting row on each pass until then.
+	moved bool
 }
 
 // providerRoute is how one provider group is routed right now: the method in force (a stored smtp
@@ -156,7 +159,7 @@ func (w *EmailValidationWorker) routesFor(workspaceID string, settings *domain.E
 		last.groups[group] = route
 	}
 	if changed {
-		last.at = time.Time{}
+		last.at, last.moved = time.Time{}, false
 	}
 	w.routed[workspaceID] = last
 	w.mu.Unlock()
@@ -426,6 +429,9 @@ func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID 
 			addable = append(addable, group)
 		}
 	}
+	if last.moved && len(addable) == 0 {
+		return nil
+	}
 	done := false
 	for round := 0; round < emailValidationRoundsPerPass && !done; round++ {
 		n, err := w.repo.ProcessSwitchedOff(ctx, workspaceID, addable, emailValidationRuleBatch, func(rows []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
@@ -454,9 +460,12 @@ func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID 
 		}
 		done = done && n < emailValidationMoveBatch
 	}
-	if done && settledAll {
+	if done {
 		w.mu.Lock()
-		last.at = now
+		last.moved = true
+		if settledAll {
+			last.at = now
+		}
 		w.routed[workspaceID] = last
 		w.mu.Unlock()
 	}

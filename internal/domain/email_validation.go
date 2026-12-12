@@ -29,7 +29,7 @@ type EmailValidationService interface {
 	// GetJob is the small status of one job, cheap enough to poll every few seconds.
 	GetJob(ctx context.Context, workspaceID, jobID string) (*EmailValidationJobStatus, error)
 	// JobRows pages the rows of a job.
-	JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]EmailValidationRowView, error)
+	JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]EmailValidationRowView, error)
 	// Feed is the last 50 validations of a job that is still running.
 	Feed(ctx context.Context, workspaceID, jobID string) ([]EmailValidationFeedEntry, error)
 	PauseJob(ctx context.Context, workspaceID, jobID string) error
@@ -393,7 +393,7 @@ type EmailValidationETA struct {
 	NextStartAt *time.Time `json:"next_start_at,omitempty"`
 	// FinishAt is when the last probe of the job is expected to start.
 	FinishAt *time.Time `json:"finish_at,omitempty"`
-	// CapResetsAt is the next workspace-timezone midnight, when the daily count starts again.
+	// CapResetsAt is the next 00:00 UTC, when the daily count starts again.
 	CapResetsAt *time.Time `json:"cap_resets_at,omitempty"`
 }
 
@@ -849,7 +849,7 @@ type EmailValidationNewRow struct {
 	// ProviderGroup is the group the address's domain NAME tells (the MX answer refines it later).
 	ProviderGroup string
 	CheckedAt     time.Time
-	// Day is the workspace-timezone day (YYYY-MM-DD) the rows staged as decided are rolled up under.
+	// Day is the UTC day (YYYY-MM-DD) the rows staged as decided are rolled up under.
 	Day string
 }
 
@@ -925,7 +925,7 @@ type EmailValidationDecision struct {
 	// ClearResult empties the row's result (a row that passed, then turned out to be already a contact).
 	ClearResult bool
 	CheckedAt   time.Time
-	// Day is the workspace-timezone day the decision is rolled up under (YYYY-MM-DD).
+	// Day is the UTC day the decision is rolled up under (YYYY-MM-DD).
 	Day string
 }
 
@@ -993,7 +993,7 @@ type EmailValidationSlotRequest struct {
 	// Lease is how long the probe in flight holds its lane: its timeout plus a margin. A worker
 	// that dies mid-probe frees the lane when the lease runs out.
 	Lease time.Duration
-	// Day is the workspace-timezone day; the count restarts when it changes.
+	// Day is the UTC day; the count restarts when it changes.
 	Day string
 	// DailyCap is the most probes started in a day; zero means only the paces limit.
 	DailyCap int
@@ -1038,7 +1038,9 @@ type EmailValidationRepository interface {
 	PendingAhead(ctx context.Context, workspaceID string, job *EmailValidationJob) (map[string]int, error)
 	// RunningToDo is the undecided rows of every running job.
 	RunningToDo(ctx context.Context, workspaceID string) (int, error)
-	ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]EmailValidationRowView, error)
+	// results narrows the rows further by result (safe, risky, delivered, not_checked); both empty
+	// lists mean every row.
+	ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]EmailValidationRowView, error)
 	Feed(ctx context.Context, workspaceID, jobID string, limit int) ([]EmailValidationRowView, error)
 	StreamRows(ctx context.Context, workspaceID, jobID string, fn func(EmailValidationRowView) error) error
 	Totals(ctx context.Context, workspaceID, fromDay string) ([]EmailValidationDailyTotal, error)

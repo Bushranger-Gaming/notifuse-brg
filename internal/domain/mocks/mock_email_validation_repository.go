@@ -233,18 +233,18 @@ func (mr *MockEmailValidationRepositoryMockRecorder) ListJobs(arg0, arg1, arg2, 
 }
 
 // ListRows mocks base method.
-func (m *MockEmailValidationRepository) ListRows(arg0 context.Context, arg1, arg2 string, arg3 int64, arg4 int, arg5 []string) ([]domain.EmailValidationRowView, error) {
+func (m *MockEmailValidationRepository) ListRows(arg0 context.Context, arg1, arg2 string, arg3 int64, arg4 int, arg5, arg6 []string) ([]domain.EmailValidationRowView, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListRows", arg0, arg1, arg2, arg3, arg4, arg5)
+	ret := m.ctrl.Call(m, "ListRows", arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 	ret0, _ := ret[0].([]domain.EmailValidationRowView)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListRows indicates an expected call of ListRows.
-func (mr *MockEmailValidationRepositoryMockRecorder) ListRows(arg0, arg1, arg2, arg3, arg4, arg5 interface{}) *gomock.Call {
+func (mr *MockEmailValidationRepositoryMockRecorder) ListRows(arg0, arg1, arg2, arg3, arg4, arg5, arg6 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).ListRows), arg0, arg1, arg2, arg3, arg4, arg5)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRows", reflect.TypeOf((*MockEmailValidationRepository)(nil).ListRows), arg0, arg1, arg2, arg3, arg4, arg5, arg6)
 }
 
 // MoveToLane mocks base method.

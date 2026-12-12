@@ -179,13 +179,14 @@ func newValidationContext(workspace *domain.Workspace) *validationContext {
 	return vc
 }
 
-// day is the workspace-timezone day of an instant, the one the daily count lives in.
-func (vc *validationContext) day(t time.Time) string { return t.In(vc.loc).Format("2006-01-02") }
+// day is the UTC day of an instant, the one the daily count lives in: like every other daily limit of
+// the platform it turns at 00:00 UTC, whatever the workspace's time zone.
+func (vc *validationContext) day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
-// nextMidnight is the next workspace-timezone midnight after t, when the daily count restarts.
+// nextMidnight is the next 00:00 UTC after t, when the daily count restarts.
 func (vc *validationContext) nextMidnight(t time.Time) time.Time {
-	local := t.In(vc.loc)
-	return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, vc.loc)
+	utc := t.UTC()
+	return time.Date(utc.Year(), utc.Month(), utc.Day()+1, 0, 0, 0, 0, time.UTC)
 }
 
 func (s *EmailValidationService) authorize(ctx context.Context, workspaceID string, write bool) (context.Context, *domain.User, error) {
@@ -863,7 +864,7 @@ func (v *validatorView) paceOf(group string) int {
 // the port-25 ceiling and the groups' own windows all push it back.
 func (v *validatorView) nextStart(pending map[string]int) time.Time {
 	t := v.now
-	// A day whose cap is spent opens again at the workspace's midnight.
+	// A day whose cap is spent opens again at 00:00 UTC.
 	if settings := v.vc.settings; settings != nil && settings.DailyCap > 0 && v.gate.ProbesToday >= settings.DailyCap {
 		if midnight := v.vc.nextMidnight(v.now); midnight.After(t) {
 			t = midnight
@@ -899,7 +900,7 @@ func (v *validatorView) nextStart(pending map[string]int) time.Time {
 
 // finishTime is when the job's last probe is expected to start: each provider group drains at
 // its own pace (the rows ahead spread over the job's own group mix), everything over port 25
-// shares that lane's ceiling, and a spent daily cap moves the rest past the workspace's midnight.
+// shares that lane's ceiling, and a spent daily cap moves the rest past 00:00 UTC.
 func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time {
 	settings := v.vc.settings
 	total := 0
@@ -950,7 +951,7 @@ func (v *validatorView) finishTime(ahead int, pending map[string]int) time.Time 
 		}
 		whole += ahead
 		if over := used + whole - settings.DailyCap; over > 0 {
-			// The day's rest runs from the workspace's midnight, at the same rates.
+			// The day's rest runs from 00:00 UTC, at the same rates.
 			midnight := v.vc.nextMidnight(v.now)
 			extra := v.spreadTime(over, pending, ahead)
 			if at := midnight.Add(extra); at.After(finish) {
@@ -1341,7 +1342,7 @@ func (s *EmailValidationService) GetJob(ctx context.Context, workspaceID, jobID 
 }
 
 // JobRows pages the rows of a job in order (the live results of "check a list").
-func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
+func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]domain.EmailValidationRowView, error) {
 	ctx, _, err := s.authorize(ctx, workspaceID, false)
 	if err != nil {
 		return nil, err
@@ -1349,7 +1350,7 @@ func (s *EmailValidationService) JobRows(ctx context.Context, workspaceID, jobID
 	if _, err := s.repo.GetJob(ctx, workspaceID, jobID); err != nil {
 		return nil, err
 	}
-	return s.repo.ListRows(ctx, workspaceID, jobID, afterID, limit, states)
+	return s.repo.ListRows(ctx, workspaceID, jobID, afterID, limit, states, results)
 }
 
 // Feed is the last validations of a job that is still running. It is not kept afterwards: a
@@ -1572,7 +1573,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 		return nil, err
 	}
 	status := &domain.EmailValidationStatus{
-		DNSBL: []domain.DNSBLVerdict{}, ProbesToday: gate.ProbesToday, Timezone: vc.loc.String(), LastTest: gate.LastTest,
+		DNSBL: []domain.DNSBLVerdict{}, ProbesToday: gate.ProbesToday, Timezone: "UTC", LastTest: gate.LastTest,
 		LastSuccessAt: gate.LastSuccessAt, ProbeIP: DefaultProbeIP,
 	}
 	resets := vc.nextMidnight(now)

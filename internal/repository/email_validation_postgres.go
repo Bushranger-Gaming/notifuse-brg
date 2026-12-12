@@ -438,7 +438,7 @@ func (r *emailValidationRepository) appendRows(ctx context.Context, workspaceID,
 	return counts.staged + counts.rejected + counts.alreadyInCRM + counts.suppressed, nil
 }
 
-// stagingDay is the workspace day the rows of a staging batch are rolled up under.
+// stagingDay is the UTC day the rows of a staging batch are rolled up under.
 func stagingDay(rows []domain.EmailValidationNewRow) string {
 	for _, row := range rows {
 		if row.Day != "" {
@@ -640,7 +640,7 @@ func outcomeFor(kind string, v *domain.EmailValidationRowView) {
 	v.Outcome = domain.EmailValidationOutcomeOfKind(kind, v.State, v.Result, v.ReasonCode)
 }
 
-func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
+func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]domain.EmailValidationRowView, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -648,9 +648,12 @@ func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, j
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	var stateFilter interface{}
+	var stateFilter, resultFilter interface{}
 	if len(states) > 0 {
 		stateFilter = pq.Array(states)
+	}
+	if len(results) > 0 {
+		resultFilter = pq.Array(results)
 	}
 	kind, err := jobKind(ctx, db, jobID)
 	if err != nil {
@@ -658,8 +661,8 @@ func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, j
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
-		WHERE job_id = $1 AND id > $2 AND ($3::text[] IS NULL OR state = ANY($3))
-		ORDER BY id LIMIT $4`, jobID, afterID, stateFilter, limit)
+		WHERE job_id = $1 AND id > $2 AND ($3::text[] IS NULL OR state = ANY($3)) AND ($5::text[] IS NULL OR result = ANY($5))
+		ORDER BY id LIMIT $4`, jobID, afterID, stateFilter, limit, resultFilter)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the rows: %w", err)
 	}

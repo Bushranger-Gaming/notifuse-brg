@@ -493,3 +493,28 @@ func TestEmailValidationPause_TheControlInboxIsAskedWhateverItsProvidersPauseSay
 	assert.Equal(t, domain.EmailValidationRowRejected, row.State, "the guard held: the invalid was acted on")
 	assert.Zero(t, b.probe.askedFor("nothing-else@gmail.com"), "no Gmail row was asked")
 }
+
+// The rows of a job can be read by result too: everyone who passed a check, and everyone nobody checked,
+// though both end in the state passed.
+func TestEmailValidationRows_FilteredByResult(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	b.run(1, time.Second, nil)
+	b.clock.Advance(10 * time.Minute) // Yahoo has long been off
+	res := b.check("a list", "safe1@gmail.com", "risky1@example.test", "invalid1@example.test", "someone@yahoo.com")
+	b.run(40, 30*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	read := func(states, results []string) []string {
+		t.Helper()
+		rows, err := b.svc.JobRows(b.ctx, evWS, res.JobID, 0, 100, states, results)
+		require.NoError(t, err)
+		emails := []string{}
+		for _, row := range rows {
+			emails = append(emails, row.Email)
+		}
+		return emails
+	}
+	passed := []string{domain.EmailValidationRowPassed}
+	assert.Equal(t, []string{"safe1@gmail.com", "risky1@example.test", "someone@yahoo.com"}, read(passed, nil), "the state alone holds both")
+	assert.Equal(t, []string{"safe1@gmail.com", "risky1@example.test"}, read(passed, []string{"safe", "risky", "delivered"}))
+	assert.Equal(t, []string{"someone@yahoo.com"}, read(nil, []string{"not_checked"}))
+	assert.Len(t, read(nil, nil), 4)
+}

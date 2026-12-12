@@ -54,7 +54,7 @@
     description: |
       The one shared implementation behind the Email validation dashboard (and, later, crm-verify): whether the integration is on, whether the endpoint
       answers through it (a cheap `/version` call, cached five minutes), the probe's IP on zen.spamhaus.org and b.barracudacentral.org with a canary per
-      list (a list whose canary 127.0.0.2 does not answer as listed is `cant_tell`, never "not listed"), the probes started today (workspace day)
+      list (a list whose canary 127.0.0.2 does not answer as listed is `cant_tell`, never "not listed"), the probes started today (the UTC day)
       against the capacity the pace and the daily cap allow, the groups whose checks are stopped by the pause setting (`paused_groups`), the waiting people
       of the uploads per group (`waiting_by_group`), the last error and the last Test connection. Needs read access to contacts.
     operationId: getEmailValidationStatus
@@ -225,7 +225,7 @@
 /api/emailValidation.jobRows:
   get:
     summary: The rows of a job
-    description: Pages the job's rows in order (`after_id` is the `next_after_id` of the previous page). `state` filters (comma separated).
+    description: Pages the job's rows in order (`after_id` is the `next_after_id` of the previous page). `state` and `result` filter (comma separated); both apply together, so `state=passed&result=safe,risky,delivered` is everyone who passed a check and `result=not_checked` everyone nobody checked.
     operationId: listEmailValidationJobRows
     tags: [Email validation]
     security:
@@ -236,6 +236,7 @@
       - {name: after_id, in: query, schema: {type: integer}}
       - {name: limit, in: query, schema: {type: integer, default: 200, maximum: 1000}}
       - {name: state, in: query, schema: {type: string}, description: 'staged, waiting, retry, approved, passed, rejected, skipped, cancelled (skipped is an address already in the CRM or on the suppression list)'}
+      - {name: result, in: query, schema: {type: string}, description: 'Comma separated: safe, risky, delivered, not_checked'}
     responses:
       '200':
         description: A page of rows
@@ -304,7 +305,7 @@
 /api/emailValidation.totals:
   get:
     summary: The roll-up of the last days
-    description: What passed (safe, risky, skipped as already delivered) and what was rejected by reason, over the last `days` workspace days (30 by default).
+    description: What passed (safe, risky, skipped as already delivered) and what was rejected by reason, over the last `days` UTC days (30 by default).
     operationId: getEmailValidationTotals
     tags: [Email validation]
     security:
