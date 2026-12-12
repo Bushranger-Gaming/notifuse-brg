@@ -255,3 +255,23 @@ func TestEmailValidationSettings_WebStopLimits(t *testing.T) {
 		assert.NoError(t, set.ValidateForUpdate())
 	}
 }
+
+// Yahoo cannot be checked, for good: a save that names smtp or browser for it is refused with the
+// reason, whatever else it names; off (the default) and paused are the only choices left. A stored
+// smtp or browser of v55 reads as off everywhere.
+func TestEmailValidationSettings_YahooCannotBeAsked(t *testing.T) {
+	for _, method := range []string{EmailValidationMethodSMTP, EmailValidationMethodBrowser} {
+		set := validEmailValidationSettings()
+		set.Groups = map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: method}}
+		err := set.ValidateForUpdate()
+		require.Error(t, err, "yahoo by %s", method)
+		assert.Equal(t, EmailValidationYahooNotCheckableMessage, err.Error())
+	}
+	off := validEmailValidationSettings()
+	off.Groups = map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: EmailValidationMethodOff}}
+	assert.NoError(t, off.ValidateForUpdate())
+
+	old := validEmailValidationSettings()
+	require.NoError(t, json.Unmarshal([]byte(`{"endpoint_url":"https://v.example.test","groups":{"yahoo":{"method":"smtp"}}}`), old))
+	assert.Equal(t, EmailValidationMethodOff, old.MethodOf(EmailValidationGroupYahoo), "a stored smtp of v55 reads as off everywhere")
+}

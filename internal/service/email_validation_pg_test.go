@@ -49,6 +49,13 @@ type evChecker struct {
 	opts  []addresscheck.Options
 }
 
+// evMXHosts are the mail servers the fixture checker's DNS lookup answers for a domain: the
+// domains Yahoo hosts, whose group is told by the MX answer and not by the name.
+var evMXHosts = map[string][]string{
+	"btinternet.com":  {"mta5.am0.yahoodns.net"},
+	"regroup.example": {"mta7.am0.yahoodns.net"},
+}
+
 func (c *evChecker) CheckEmailsWith(_ context.Context, _ string, emails []string, opts addresscheck.Options) ([]addresscheck.Result, error) {
 	c.mu.Lock()
 	c.calls++
@@ -57,6 +64,9 @@ func (c *evChecker) CheckEmailsWith(_ context.Context, _ string, emails []string
 	out := make([]addresscheck.Result, len(emails))
 	for i, email := range emails {
 		r := addresscheck.Result{Email: email, Status: addresscheck.StatusRisky, ReasonCode: addresscheck.ReasonMailboxUnknown, Source: addresscheck.SourceImportRules}
+		if at := strings.LastIndex(email, "@"); at >= 0 {
+			r.MXHosts = evMXHosts[strings.ToLower(email[at+1:])]
+		}
 		switch {
 		case strings.HasPrefix(email, "delivered"):
 			r = addresscheck.Result{Email: email, Status: addresscheck.StatusValid, Source: addresscheck.SourceDeliveryHistory}

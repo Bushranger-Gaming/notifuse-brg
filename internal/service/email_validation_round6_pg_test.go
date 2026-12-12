@@ -209,10 +209,11 @@ func (b *evBed) rowRaw(jobID, email string) (state string, attempts, doubts int,
 	return state, attempts, doubts, retryAt, reason.String
 }
 
+// evAllGroupsSettings asks every group that can be asked. Yahoo cannot be asked at all any more
+// (over SMTP it says "exists" to made-up addresses, and a stored smtp of the old settings reads as
+// off): its people are added as not checked.
 func evAllGroupsSettings() domain.EmailValidationSettings {
-	settings := evBrowserSettings()
-	settings.Groups[domain.EmailValidationGroupYahoo] = &domain.EmailValidationGroupSettings{Method: domain.EmailValidationMethodSMTP, PacePerMinute: 2}
-	return settings
+	return evBrowserSettings()
 }
 
 // D1: ONE address that never gets an answer, first in the file, with people of every provider

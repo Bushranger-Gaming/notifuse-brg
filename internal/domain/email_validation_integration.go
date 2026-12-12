@@ -45,6 +45,10 @@ const (
 	// endpoint address changed and the access secret was left blank: the stored token belongs to
 	// the stored address and is never sent to a new one.
 	EmailValidationSecretRequiredMessage = "The address changed: enter the access secret again"
+	// EmailValidationYahooNotCheckableMessage is what a save that names smtp or browser for the
+	// yahoo group is refused with: over SMTP Yahoo says "exists" to made-up addresses, so its
+	// mailboxes cannot be checked, for good.
+	EmailValidationYahooNotCheckableMessage = "Yahoo says yes to made-up addresses, so its mailboxes can't be checked"
 )
 
 // The verification method a provider group is asked by (a setting per group; "off" means an
@@ -105,9 +109,10 @@ type EmailValidationGroupSettings struct {
 }
 
 // groupsEditable are the groups whose method is a real choice; every other group is always smtp.
+// Yahoo is not among them any more: it can only be off (the default) or paused - over SMTP it says
+// "exists" to made-up addresses, so its mailboxes cannot be checked, for good.
 var groupsEditable = map[string]bool{
 	EmailValidationGroupMicrosoft: true,
-	EmailValidationGroupYahoo:     true,
 }
 
 // groupsSafeProvesDefault: a safe answer proves the mailbox at these providers (Ops' control).
@@ -192,13 +197,16 @@ func (s *EmailValidationSettings) GroupSettings(group string) *EmailValidationGr
 	if stored == nil {
 		return out
 	}
+	// A method smtp or browser stored for Yahoo by v55 is ignored (only microsoft is editable):
+	// the group reads as off everywhere, asked by nothing but its own pause.
 	if groupsEditable[group] {
 		switch stored.Method {
 		case EmailValidationMethodOff, EmailValidationMethodSMTP, EmailValidationMethodBrowser:
 			out.Method = stored.Method
 		}
 	}
-	if stored.PacePerMinute > 0 {
+	if stored.PacePerMinute > 0 && !(group == EmailValidationGroupYahoo && out.Method == EmailValidationMethodOff) {
+		// A pace stored for Yahoo by v55, while it read as asked, is not kept: the group is off.
 		out.PacePerMinute = stored.PacePerMinute
 	}
 	if out.Method != EmailValidationMethodOff && out.PacePerMinute <= 0 {
@@ -528,7 +536,13 @@ func (s *EmailValidationSettings) validateShape() error {
 		default:
 			return fmt.Errorf("the method of provider group %s must be off, smtp or browser", group)
 		}
-		if !groupsEditable[group] && (stored.Method == EmailValidationMethodOff || stored.Method == EmailValidationMethodBrowser) {
+		if group == EmailValidationGroupYahoo && (stored.Method == EmailValidationMethodSMTP || stored.Method == EmailValidationMethodBrowser) {
+			// Only off (the default) and paused exist for Yahoo; a stored smtp or browser of v55 is
+			// written back as off by the save that keeps it (see KeepUnnamedFrom's caller).
+			return fmt.Errorf(EmailValidationYahooNotCheckableMessage)
+		}
+		if group != EmailValidationGroupYahoo && !groupsEditable[group] &&
+			(stored.Method == EmailValidationMethodOff || stored.Method == EmailValidationMethodBrowser) {
 			return fmt.Errorf("provider group %s is always asked by smtp", group)
 		}
 		if stored.PacePerMinute < 0 || stored.PacePerMinute > EmailValidationMaxGroupPacePerMinute {
