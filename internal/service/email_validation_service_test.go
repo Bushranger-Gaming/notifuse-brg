@@ -14,6 +14,7 @@ import (
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // probeCapture is the server side of the tests below: it records the requests that arrive and
@@ -57,6 +58,8 @@ type emailValidationTestKit struct {
 	svc           *EmailValidationService
 	auth          *mocks.MockAuthService
 	workspaceRepo *mocks.MockWorkspaceRepository
+	repo          *mocks.MockEmailValidationRepository
+	workspace     *domain.Workspace
 	ctx           context.Context
 }
 
@@ -71,13 +74,22 @@ func newEmailValidationTestKit(t *testing.T) *emailValidationTestKit {
 	logger.EXPECT().Error(gomock.Any()).AnyTimes()
 	logger.EXPECT().Debug(gomock.Any()).AnyTimes()
 	auth := mocks.NewMockAuthService(ctrl)
-	repo := mocks.NewMockWorkspaceRepository(ctrl)
-	return &emailValidationTestKit{
-		svc:           NewEmailValidationService(auth, repo, logger),
+	workspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	evRepo := mocks.NewMockEmailValidationRepository(ctrl)
+	kit := &emailValidationTestKit{
+		svc:           NewEmailValidationService(auth, workspaceRepo, evRepo, nil, logger),
 		auth:          auth,
-		workspaceRepo: repo,
+		workspaceRepo: workspaceRepo,
+		repo:          evRepo,
+		workspace:     &domain.Workspace{ID: "ws1"},
 		ctx:           context.Background(),
 	}
+	workspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").DoAndReturn(func(context.Context, string) (*domain.Workspace, error) { return kit.workspace, nil }).AnyTimes()
+	// The probe gate: a free slot, released, and the test recorded.
+	evRepo.EXPECT().AcquireProbeSlot(gomock.Any(), "ws1", gomock.Any()).Return(domain.EmailValidationSlot{Acquired: true}, nil).AnyTimes()
+	evRepo.EXPECT().ReleaseProbeSlot(gomock.Any(), "ws1", gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	evRepo.EXPECT().RecordTest(gomock.Any(), "ws1", gomock.Any()).Return(nil).AnyTimes()
+	return kit
 }
 
 func (k *emailValidationTestKit) asRole(role string) {
@@ -86,7 +98,7 @@ func (k *emailValidationTestKit) asRole(role string) {
 }
 
 func (k *emailValidationTestKit) storedIntegration(url string) {
-	k.workspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(&domain.Workspace{
+	k.workspace = &domain.Workspace{
 		ID: "ws1",
 		Integrations: []domain.Integration{{
 			ID: "ev1", Name: "Email validation", Type: domain.IntegrationTypeEmailValidation,
@@ -94,7 +106,7 @@ func (k *emailValidationTestKit) storedIntegration(url string) {
 				EndpointURL: url, AccessClientID: "stored-id.access", AccessClientSecret: "stored-secret", Enabled: true,
 			},
 		}},
-	}, nil)
+	}
 }
 
 // Test connection checks the ONE fixed address through the endpoint and sends the token headers
@@ -223,10 +235,10 @@ func TestEmailValidationService_TestConnection_OnlyOwnersAndKnownIntegrations(t 
 	t.Run("an integration of another type or an unknown id", func(t *testing.T) {
 		k := newEmailValidationTestKit(t)
 		k.asRole("owner")
-		k.workspaceRepo.EXPECT().GetByID(gomock.Any(), "ws1").Return(&domain.Workspace{
+		k.workspace = &domain.Workspace{
 			ID:           "ws1",
 			Integrations: []domain.Integration{{ID: "fc1", Name: "fc", Type: domain.IntegrationTypeFirecrawl, FirecrawlSettings: &domain.FirecrawlSettings{}}},
-		}, nil)
+		}
 		_, err := k.svc.TestConnection(k.ctx, domain.TestEmailValidationRequest{WorkspaceID: "ws1", IntegrationID: "fc1"})
 		assert.ErrorContains(t, err, "integration not found")
 	})
@@ -236,4 +248,34 @@ func TestEmailValidationService_TestConnection_OnlyOwnersAndKnownIntegrations(t 
 		_, err := k.svc.TestConnection(k.ctx, domain.TestEmailValidationRequest{WorkspaceID: "ws1"})
 		assert.Error(t, err)
 	})
+}
+
+// What is staged for an upload reads back as the row the caller sent, with every field it carried:
+// a zero timestamp is not written out, since the import's own reader refuses it.
+func TestStagedContactJSON_RoundTripsWhatTheImportReads(t *testing.T) {
+	contact, err := domain.FromJSON(gjson.Parse(`{"email":"Qa+Staged@Example.test","first_name":"Quinn","country":"AU","custom_string_1":"vip","custom_number_1":12.5,"custom_json_1":{"tier":"gold"}}`))
+	require.NoError(t, err)
+
+	staged, err := stagedContactJSON(contact)
+	require.NoError(t, err)
+	assert.NotContains(t, string(staged), "created_at", "a timestamp the row did not carry is not written out")
+	assert.NotContains(t, string(staged), "contact_lists")
+
+	read, err := domain.FromJSON(gjson.ParseBytes(staged))
+	require.NoError(t, err)
+	assert.Equal(t, "qa+staged@example.test", read.Email)
+	assert.Equal(t, contact.FirstName, read.FirstName)
+	assert.Equal(t, contact.Country, read.Country)
+	assert.Equal(t, contact.CustomString1, read.CustomString1)
+	assert.Equal(t, contact.CustomNumber1, read.CustomNumber1)
+	assert.Equal(t, contact.CustomJSON1, read.CustomJSON1)
+
+	// A row that did carry its dates keeps them.
+	dated, err := domain.FromJSON(gjson.Parse(`{"email":"dated@example.test","created_at":"2024-05-01T10:00:00Z"}`))
+	require.NoError(t, err)
+	staged, err = stagedContactJSON(dated)
+	require.NoError(t, err)
+	read, err = domain.FromJSON(gjson.ParseBytes(staged))
+	require.NoError(t, err)
+	assert.True(t, dated.CreatedAt.Equal(read.CreatedAt))
 }

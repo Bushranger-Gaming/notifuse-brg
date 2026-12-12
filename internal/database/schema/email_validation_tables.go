@@ -1,0 +1,220 @@
+package schema
+
+// The verified (cold) upload pipeline and the "check a list" page: what the fork stages, checks
+// and reports before an address becomes a contact.
+//
+//   - email_validation_jobs is one upload or one check. Its counters are kept on the row, updated
+//     in the transaction of every row decision, so a job's progress, ETA and history are served
+//     from this small table and never from a count over its rows (a job holds up to hundreds of
+//     thousands of them). The identity the counters keep is
+//     total = staged + waiting + retry + passed_safe + passed_risky + skipped + not_checked +
+//     rejected + already_in_crm + cancelled
+//     where approved is a gauge inside the passed counters (passed, not yet inserted).
+//   - email_validation_rows is one address of a job and what became of it. The staged contact
+//     (the whole import row) is kept only until the address is decided and inserted, then nulled.
+//     Partial indexes serve the worker's claims (rows still to do), the live feed (the latest
+//     decisions of a job) and the duplicate check at staging (an address already in a job).
+//   - email_validation_state is the one row that holds the pace gate shared by every job and
+//     "check a list": when the last probe started, the lease of the probe in flight, the probes
+//     started today (workspace day) and what the validator last said.
+//   - email_validation_daily is the day-by-day roll-up the 30-day totals read.
+
+// EmailValidationTableDefinitions returns the DDL of the verified upload pipeline. Shared
+// verbatim by internal/database/init.go and the v55 migration, so a fresh install and an
+// upgraded one cannot drift.
+func EmailValidationTableDefinitions() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS email_validation_jobs (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	kind TEXT NOT NULL CHECK (kind IN ('upload', 'check')),
+	name TEXT NOT NULL DEFAULT '',
+	content_hash TEXT NOT NULL DEFAULT '',
+	list_ids TEXT[] NOT NULL DEFAULT '{}',
+	state TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'paused', 'cancelled', 'finished')),
+	created_by TEXT NOT NULL DEFAULT '',
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	finished_at TIMESTAMPTZ,
+	total INTEGER NOT NULL DEFAULT 0,
+	n_staged INTEGER NOT NULL DEFAULT 0,
+	n_waiting INTEGER NOT NULL DEFAULT 0,
+	n_retry INTEGER NOT NULL DEFAULT 0,
+	n_approved INTEGER NOT NULL DEFAULT 0,
+	n_passed_safe INTEGER NOT NULL DEFAULT 0,
+	n_passed_risky INTEGER NOT NULL DEFAULT 0,
+	n_skipped INTEGER NOT NULL DEFAULT 0,
+	n_rejected INTEGER NOT NULL DEFAULT 0,
+	n_cancelled INTEGER NOT NULL DEFAULT 0,
+	rejects JSONB NOT NULL DEFAULT '{}'
+)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_jobs_created ON email_validation_jobs (created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_jobs_hash ON email_validation_jobs (content_hash) WHERE content_hash <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_jobs_running ON email_validation_jobs (created_at) WHERE state = 'running'`,
+		`CREATE TABLE IF NOT EXISTS email_validation_rows (
+	id BIGSERIAL PRIMARY KEY,
+	job_id UUID NOT NULL REFERENCES email_validation_jobs (id) ON DELETE CASCADE,
+	row_number INTEGER NOT NULL DEFAULT 0,
+	email TEXT NOT NULL,
+	contact JSONB,
+	state TEXT NOT NULL DEFAULT 'staged' CHECK (state IN ('staged', 'waiting', 'retry', 'approved', 'passed', 'rejected', 'skipped', 'cancelled')),
+	result TEXT,
+	reason_code TEXT,
+	reason TEXT,
+	detail TEXT,
+	suggestion TEXT,
+	stage TEXT,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	retry_at TIMESTAMPTZ,
+	last_error TEXT,
+	checked_at TIMESTAMPTZ,
+	UNIQUE (job_id, email)
+)`,
+		// The worker's claims, one small index per kind of work, each in FILE order (row_number, the
+		// line of the uploaded file; id breaks a tie): rows for the rules stage, rows waiting for a
+		// probe (or its retry), rows approved and waiting to be inserted. The earlier id-ordered
+		// versions of these indexes never shipped, but a database that ran an earlier state of this
+		// branch drops them here.
+		`DROP INDEX IF EXISTS idx_email_validation_rows_staged`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_probe`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_approved`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_staged_order ON email_validation_rows (job_id, row_number, id) WHERE state = 'staged'`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_probe_order ON email_validation_rows (job_id, row_number, id) WHERE state IN ('waiting', 'retry')`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_approved_order ON email_validation_rows (job_id, row_number, id) WHERE state = 'approved'`,
+		// A job's rows in file order (the rows page and the report).
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job ON email_validation_rows (job_id, id)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_job_order ON email_validation_rows (job_id, row_number, id)`,
+		// The live feed: a job's latest activity, newest first - the decided rows and the rows
+		// waiting for their retry (whose checked_at is the time of their first try). The index
+		// carries the id of the tie-break, so the 50 newest are read off its head, never sorted.
+		`DROP INDEX IF EXISTS idx_email_validation_rows_decided`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_feed ON email_validation_rows (job_id, checked_at DESC, id DESC) WHERE checked_at IS NOT NULL`,
+		// The duplicate check at staging: is this address already in a job. A row that was left
+		// alone because the address is already a contact (skipped) does not hold the address: it
+		// was never staged for a check. One refused because it is on the suppression list (also
+		// skipped, reason code suppressed) does hold it, so the same file sent twice leaves no
+		// second job.
+		// A row rejected as in_doubt (the checker said the mailbox does not exist, but too many of its
+		// answers did) does not hold its address either: the person can be uploaded again and is
+		// checked afresh.
+		`DROP INDEX IF EXISTS idx_email_validation_rows_email`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_email_held`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_email_hold`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_hold ON email_validation_rows (email)
+	WHERE (state NOT IN ('cancelled', 'skipped') AND NOT (state = 'rejected' AND reason_code = 'in_doubt')) OR reason_code = 'suppressed'`,
+		`CREATE TABLE IF NOT EXISTS email_validation_state (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	day DATE,
+	probes_today INTEGER NOT NULL DEFAULT 0,
+	last_started_at TIMESTAMPTZ,
+	in_flight_until TIMESTAMPTZ,
+	in_flight_token TEXT,
+	last_success_at TIMESTAMPTZ,
+	last_error TEXT,
+	last_error_at TIMESTAMPTZ,
+	last_test_at TIMESTAMPTZ,
+	last_test_ok BOOLEAN,
+	last_test_status TEXT,
+	last_test_error TEXT
+)`,
+		`INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`,
+		`CREATE TABLE IF NOT EXISTS email_validation_daily (
+	day DATE NOT NULL,
+	kind TEXT NOT NULL,
+	outcome TEXT NOT NULL,
+	code TEXT NOT NULL DEFAULT '',
+	n INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (day, kind, outcome, code)
+)`,
+		// The pace of the two lanes: every probe start of the last minutes is one row, so the
+		// rolling windows (a group's own pace, the port-25 lane's shared ceiling) are exact and
+		// survive a restart. Rows older than a few minutes are pruned as the gate is taken.
+		`CREATE TABLE IF NOT EXISTS email_validation_pace_starts (
+	started_at TIMESTAMPTZ NOT NULL,
+	lane TEXT NOT NULL,
+	provider_group TEXT NOT NULL DEFAULT 'other'
+)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_pace_starts_at ON email_validation_pace_starts (started_at)`,
+		// The columns the probe rules of round 3 added. v55 never shipped (this branch is the only
+		// place it exists; trunk is at 53), so they are part of v55 itself: ALTER ... IF NOT EXISTS
+		// keeps a database that ran an earlier state of this branch identical to a fresh one, and
+		// a fresh install runs them right after its CREATEs for the same result.
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS provider_group TEXT NOT NULL DEFAULT 'other'`,
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS lane TEXT NOT NULL DEFAULT 'port25'`,
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_not_checked INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_in_flight_until TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_in_flight_token TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS blocked_reason TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_ok BOOLEAN`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS no_answer_streak INTEGER NOT NULL DEFAULT 0`,
+		// Round 6: when the worker last saw the probe's IP listed (zen.spamhaus.org); empty while it is
+		// not. While it is set no new address is asked.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS ip_listed_at TIMESTAMPTZ`,
+		// Round 6: how many times the trust guard doubted this row's "invalid" (the time it waits
+		// before it is asked again doubles with each, from 15 minutes to at most 6 hours; the wait
+		// itself is retry_at, on a waiting row too), and a control check the worker owes: an
+		// "invalid" or a check without an answer needed the control inbox and found no slot.
+		`ALTER TABLE email_validation_rows ADD COLUMN IF NOT EXISTS doubts INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS canary_wanted BOOLEAN NOT NULL DEFAULT FALSE`,
+		// Round 6: the Microsoft (web) lane's brake, like the box script's: every check of the lane
+		// with or without an answer is a row, so "more than 3 of the last 30 without an answer" is
+		// counted from stored data across passes, jobs and restarts. The stop is columns on the
+		// gate's one row (the stop's own record, not a history): that it is on, since when and with
+		// what count, and who started the lane again, when and why; since_check_id is the last check
+		// before the restart, so only checks after it count.
+		`CREATE TABLE IF NOT EXISTS email_validation_lane_checks (
+	id BIGSERIAL PRIMARY KEY,
+	lane TEXT NOT NULL,
+	at TIMESTAMPTZ NOT NULL,
+	answered BOOLEAN NOT NULL
+)`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_lane_checks_lane ON email_validation_lane_checks (lane, id DESC)`,
+		// The stop is in two windows (D19): window a is every Microsoft domain except outlook.com,
+		// window b is outlook.com; the stop's own record says which one stopped the lane and keeps
+		// both windows' counts, so the status reads them without counting.
+		`ALTER TABLE email_validation_lane_checks ADD COLUMN IF NOT EXISTS lane_window TEXT NOT NULL DEFAULT 'a'`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_lane_checks_window ON email_validation_lane_checks (lane, lane_window, id DESC)`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_window TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_a_silent INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_a_of INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_b_silent INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_b_of INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped BOOLEAN NOT NULL DEFAULT FALSE`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_silent INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_of INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restarted_at TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restarted_by TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_restart_reason TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_since_check_id BIGINT NOT NULL DEFAULT 0`,
+		// Round 6: the provider groups whose trust brake holds right now ({group: {invalid, of,
+		// since}}), kept on the gate's row so the status reads it without counting rows; the worker
+		// moves it with every real answer it writes. The partial index serves that count: a group's
+		// last 50 real answers (safe, risky, rejected as invalid), newest first.
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS brakes JSONB NOT NULL DEFAULT '{}'`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_answers ON email_validation_rows (provider_group, checked_at DESC, id DESC)
+	WHERE stage = 'probe' AND ((state IN ('approved', 'passed') AND result IN ('safe', 'risky')) OR (state = 'rejected' AND reason_code = 'invalid'))`,
+		// Round 4: what an upload does with an address that is already a contact (skip by default),
+		// the count of the ones it left alone, and the row state they end in (skipped). The rows'
+		// state CHECK of an earlier state of this branch is replaced once, only when it lacks the
+		// new state.
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS existing_contacts TEXT NOT NULL DEFAULT 'skip'`,
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_already_in_crm INTEGER NOT NULL DEFAULT 0`,
+		// Round 5: the addresses on the suppression list are counted apart from rejected, like the
+		// contacts already in the CRM: row state skipped, reason code suppressed, this counter.
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS n_suppressed INTEGER NOT NULL DEFAULT 0`,
+		// The undecided addresses of the job per provider group (staged, waiting and retry rows),
+		// kept with the other counters so the ETA of a job is served from this row and never from
+		// a count over its rows. A staged row carries the group its domain name tells; the rules
+		// stage refines it with the MX answer.
+		`ALTER TABLE email_validation_jobs ADD COLUMN IF NOT EXISTS pending_groups JSONB NOT NULL DEFAULT '{}'`,
+		`DO $$ BEGIN
+	IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'email_validation_rows_state_check' AND pg_get_constraintdef(oid) NOT LIKE '%skipped%') THEN
+		ALTER TABLE email_validation_rows DROP CONSTRAINT email_validation_rows_state_check;
+		ALTER TABLE email_validation_rows ADD CONSTRAINT email_validation_rows_state_check
+			CHECK (state IN ('staged', 'waiting', 'retry', 'approved', 'passed', 'rejected', 'skipped', 'cancelled'));
+	END IF;
+END $$`,
+	}
+}

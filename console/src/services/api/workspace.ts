@@ -300,6 +300,18 @@ export interface FirecrawlSettings {
 }
 
 /**
+ * What the validator holds for one provider group (gmail, apple, microsoft, yahoo, other). Not on the integration
+ * screen: the server keeps it for a save that does not name it.
+ */
+export interface EmailValidationGroupSettings {
+  method?: 'off' | 'smtp' | 'browser'
+  pace_per_minute?: number
+  safe_proves_mailbox?: boolean
+  unknown_policy?: 'reject_after_retry' | 'not_checked'
+  unknown_page_policy?: 'no_answer' | 'not_checked'
+}
+
+/**
  * Email validation (Reacher) settings: the mailbox probe that verified uploads and "Check a
  * list" ask before a contact is inserted. One per workspace.
  *
@@ -329,6 +341,17 @@ export interface EmailValidationSettings {
   typo_suggestions?: boolean
   /** Disposable-domain check of the rules stage; absent means on. */
   disposable_check?: boolean
+  /**
+   * Not on the integration screen: the server keeps what a save does not name (the groups, the limits of the
+   * Microsoft stop, the control address, the probe's IP and the two checks of the rules stage), so the form sends only
+   * the fields it shows.
+   * Window A of the Microsoft stop: the most checks without an answer among the last 30 of every Microsoft domain except outlook.com.
+   */
+  web_stop_max?: number
+  /** Window B of the Microsoft stop: the same for outlook.com alone. */
+  web_stop_outlook_max?: number
+  /** By provider group. */
+  groups?: Record<string, EmailValidationGroupSettings>
 }
 
 /**
@@ -390,6 +413,29 @@ export interface Integration {
   disabled_by?: string
   created_at: string
   updated_at: string
+}
+
+/** What one email integration sent and failed to send since the server started. Times are UTC. */
+export interface IntegrationHealthEntry {
+  /** Every field but `waiting` is null until something reached the provider. */
+  last_sent_at: string | null
+  /** The sends the provider itself failed or refused; a bad address is counted apart. */
+  errors_last_hour: number | null
+  /** The sends refused for the address they went to: the list's fault, not the provider's. */
+  recipient_errors_last_hour: number | null
+  /** The provider's words, with every email address taken out by the server. */
+  last_error: string | null
+  last_error_class: string | null
+  last_error_at: string | null
+  /** The emails queued on the integration. */
+  waiting: number
+}
+
+export interface IntegrationHealthResponse {
+  /** When the server started: it counts in memory, so it knows nothing from before. */
+  since: string
+  /** By integration id; every email integration is there. */
+  integrations: Record<string, IntegrationHealthEntry>
 }
 
 export interface CreateWorkspaceRequest {
@@ -835,6 +881,11 @@ export const workspaceService = {
 
   updateIntegration: (data: UpdateIntegrationRequest) =>
     api.post<UpdateIntegrationResponse>('/api/workspaces.updateIntegration', data),
+
+  integrationHealth: (workspaceId: string) =>
+    api.get<IntegrationHealthResponse>(
+      `/api/workspaces.integrationHealth?workspace_id=${encodeURIComponent(workspaceId)}`
+    ),
 
   setIntegrationEnabled: (data: SetIntegrationEnabledRequest) =>
     api.post<SetIntegrationEnabledResponse>('/api/workspaces.setIntegrationEnabled', data),

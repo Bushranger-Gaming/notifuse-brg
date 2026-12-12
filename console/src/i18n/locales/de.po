@@ -746,6 +746,19 @@ msgstr "Webhooks unvollständig"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "Wird vom Anbieter nicht gemeldet. Registrieren Sie erneut, um es anzufordern."
 
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required, shown while it's held)"
+msgstr "Grund (Pflicht, wird angezeigt, solange angehalten)"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+msgid "Reason (required, shown while it's off)"
+msgstr "Grund (Pflicht, wird angezeigt, solange ausgeschaltet)"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required)"
+msgstr "Grund (erforderlich)"
+
 #: src/components/senders/SenderControl.tsx:119
 msgid "All providers"
 msgstr "Alle Anbieter"
@@ -16170,6 +16183,10 @@ msgstr "Der/Die/Das"
 #~ msgid "The address must already belong to a contact: identifying someone who is not one records nothing, by design. Visitors arriving from a tracked email link are identified automatically, with no code."
 #~ msgstr ""
 
+#: src/components/integrations/EmailValidationIntegration.tsx:354
+msgid "The address changed: enter the access secret again"
+msgstr "Die Adresse hat sich geändert: Geben Sie das Zugriffsgeheimnis erneut ein"
+
 #: src/components/contacts/EmailCheck.tsx:127
 msgid "The address will be mailed again. Say why, so the next person can see it."
 msgstr "Die Adresse wird wieder angeschrieben. Nennen Sie den Grund, damit die nächste Person ihn sieht."
@@ -18992,3 +19009,2252 @@ msgstr "{formatted} in {timezone}"
 #: src/components/broadcasts/SendOrScheduleModal.tsx:247
 msgid "Time ({scheduleTimezone})"
 msgstr "Zeit ({scheduleTimezone})"
+
+#. placeholder {0}: jobs.length
+#: src/components/import_validation/ImportsTab.tsx:495
+msgid "{0, plural, one {# import} other {# imports}}"
+msgstr "{0, plural, one {# Import} other {# Importe}}"
+
+#. placeholder {0}: split.already_in_crm ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:212
+msgid "{0, plural, one {# person is already in the CRM and is skipped.} other {# people are already in the CRM and are skipped.}}"
+msgstr "{0, plural, one {# Person ist bereits im CRM und wird übersprungen.} other {# Personen sind bereits im CRM und werden übersprungen.}}"
+
+#. placeholder {0}: split.already_in_crm ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:216
+msgid "{0, plural, one {# person is already in the CRM and is updated.} other {# people are already in the CRM and are updated.}}"
+msgstr "{0, plural, one {# Person ist bereits im CRM und wird aktualisiert.} other {# Personen sind bereits im CRM und werden aktualisiert.}}"
+
+#. placeholder {0}: split.suppressed ?? 0
+#: src/components/import_validation/BeforeYouStart.tsx:224
+msgid "{0, plural, one {# person is suppressed and is refused before any check.} other {# people are suppressed and are refused before any check.}}"
+msgstr "{0, plural, one {# Person ist gesperrt und wird vor jeder Prüfung abgelehnt.} other {# Personen sind gesperrt und werden vor jeder Prüfung abgelehnt.}}"
+
+#. placeholder {0}: split.unusable
+#: src/components/import_validation/BeforeYouStart.tsx:232
+msgid "{0, plural, one {# row has no usable address and is rejected.} other {# rows have no usable address and are rejected.}}"
+msgstr "{0, plural, one {# Zeile hat keine verwendbare Adresse und wird abgelehnt.} other {# Zeilen haben keine verwendbare Adresse und werden abgelehnt.}}"
+
+#. placeholder {0}: starts.length
+#: src/components/import_validation/FlowsPreview.tsx:101
+msgid "{0, plural, one {A live flow starts from this import} other {# live flows start from this import}}"
+msgstr "{0, plural, one {Eine Live-Automatisierung startet durch diesen Import} other {# Live-Automatisierungen starten durch diesen Import}}"
+
+#: src/components/import_validation/DuplicateNotices.tsx:88
+msgid "{alreadyText} of {totalText} addresses are already in an import"
+msgstr "{alreadyText} von {totalText} Adressen sind bereits in einem Import"
+
+#: src/components/import_validation/ImportsTab.tsx:77
+msgid "{days} d {hours} h"
+msgstr "{days} T {hours} Std."
+
+#: src/components/import_validation/ImportsTab.tsx:320
+#: src/components/import_validation/ImportsTab.tsx:373
+msgid "{elapsed} so far"
+msgstr "{elapsed} bisher"
+
+#: src/components/import_validation/MatchColumns.tsx:135
+msgid "{foldedCount, plural, one {# more column is not imported} other {# more columns are not imported}}"
+msgstr "{foldedCount, plural, one {# weitere Spalte wird nicht importiert} other {# weitere Spalten werden nicht importiert}}"
+
+#: src/components/import_validation/ImportsTab.tsx:80
+msgid "{hours} h {paddedMinutes} m"
+msgstr "{hours} Std. {paddedMinutes} Min."
+
+#: src/components/import_validation/DuplicateNotices.tsx:55
+msgid "{jobName} has the same content as an import started on {when} by {by} ({added} added to {list})."
+msgstr "{jobName} hat denselben Inhalt wie ein Import, den {by} am {when} gestartet hat ({added} zu {list} hinzugefügt)."
+
+#: src/components/import_validation/DuplicateNotices.tsx:56
+msgid "{jobName} has the same content as an import started on {when} by {by} ({added} added)."
+msgstr "{jobName} hat denselben Inhalt wie ein Import, den {by} am {when} gestartet hat ({added} hinzugefügt)."
+
+#: src/components/import_validation/DuplicateNotices.tsx:58
+msgid "{jobName} has the same content as an import started on {when}."
+msgstr "{jobName} hat denselben Inhalt wie ein Import, der am {when} gestartet wurde."
+
+#: src/components/import_validation/ImportsTab.tsx:137
+#: src/components/import_validation/ImportsTab.tsx:395
+msgid "{kept} kept in the list"
+msgstr "{kept} in der Liste behalten"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:63
+msgid "{label}. Open the Email validation settings in a new tab"
+msgstr "{label}. Die Einstellungen der E-Mail-Validierung in einem neuen Tab öffnen"
+
+#: src/components/import_validation/ImportsTab.tsx:82
+msgid "{minutes} min"
+msgstr "{minutes} Min."
+
+#: src/components/import_validation/FlowsPreview.tsx:150
+msgid "{name} is a draft: it starts nobody."
+msgstr "{name} ist ein Entwurf: Es startet für niemanden."
+
+#: src/components/import_validation/ImportFileStep.tsx:77
+msgid "{name} is an Excel file. Save it as CSV (comma separated) and upload it again."
+msgstr "{name} ist eine Excel-Datei. Speichere sie als CSV (durch Kommas getrennt) und lade sie erneut hoch."
+
+#: src/components/import_validation/ImportFileStep.tsx:84
+msgid "{name} is not a CSV file. Save the list as CSV (comma separated) and upload it again."
+msgstr "{name} ist keine CSV-Datei. Speichere die Liste als CSV (durch Kommas getrennt) und lade sie erneut hoch."
+
+#: src/components/import_validation/FlowsPreview.tsx:137
+msgid "{name} is paused: people added now won't get it."
+msgstr "{name} ist pausiert: Jetzt hinzugefügte Personen erhalten sie nicht."
+
+#: src/components/import_validation/ImportFileStep.tsx:108
+msgid "{rowCount, plural, one {# address read} other {# addresses read}}"
+msgstr "{rowCount, plural, one {# Adresse gelesen} other {# Adressen gelesen}}"
+
+#: src/components/import_validation/ImportFileStep.tsx:107
+msgid "{rowCount, plural, one {# row} other {# rows}}"
+msgstr "{rowCount, plural, one {# Zeile} other {# Zeilen}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:203
+msgid "{rowsAhead, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
+msgstr "{rowsAhead, plural, one {# Adresse eines früheren Imports wird zuerst geprüft.} other {# Adressen früherer Importe werden zuerst geprüft.}}"
+
+#: src/components/import_validation/ImportsTab.tsx:502
+msgid "{running} running"
+msgstr "{running} laufen"
+
+#: src/components/import_validation/NewImportPage.tsx:295
+msgid "{toStage, plural, one {Start import (# address)} other {Start import (# addresses)}}"
+msgstr "{toStage, plural, one {Import starten (# Adresse)} other {Import starten (# Adressen)}}"
+
+#: src/components/import_validation/ImportFileStep.tsx:70
+msgid "A CSV needs a header row and at least one address. Choose another file."
+msgstr "Eine CSV-Datei braucht eine Kopfzeile und mindestens eine Adresse. Wähle eine andere Datei."
+
+#: src/components/import_validation/ImportFileStep.tsx:168
+msgid "Addresses"
+msgstr "Adressen"
+
+#: src/components/import_validation/DuplicateNotices.tsx:93
+msgid "Addresses already in an import"
+msgstr "Adressen, die bereits in einem Import sind"
+
+#: src/components/import_validation/ImportsTab.tsx:532
+msgid "Addresses are never listed here. Totals and reasons only; the full report and the rejected file are downloads. A running import shows its addresses in its live feed."
+msgstr "Adressen werden hier nie aufgelistet. Nur Summen und Gründe; der vollständige Bericht und die Datei der abgelehnten Adressen sind Downloads. Ein laufender Import zeigt seine Adressen im Live-Feed."
+
+#: src/components/import_validation/ModeCards.tsx:107
+msgid "Adds every row as it does today, with no checks. Use it for people who signed up or already got mail from you."
+msgstr "Fügt jede Zeile wie bisher ohne Prüfung hinzu. Für Personen, die sich angemeldet oder bereits E-Mails von dir erhalten haben."
+
+#: src/components/import_validation/ModeCards.tsx:81
+msgid "Already delivered"
+msgstr "Bereits zugestellt"
+
+#: src/components/import_validation/ImportsTab.tsx:214
+#: src/components/import_validation/ImportsTab.tsx:418
+msgid "Already in CRM"
+msgstr "Bereits im CRM"
+
+#: src/components/import_validation/ModeCards.tsx:82
+msgid "An address with a past delivery skips the probe and passes."
+msgstr "Eine Adresse mit früherer Zustellung überspringt die Prüfung und besteht."
+
+#: src/components/import_validation/BeforeYouStart.tsx:162
+#: src/components/import_validation/BeforeYouStart.tsx:166
+msgid "Before you start"
+msgstr "Bevor du startest"
+
+#: src/components/import_validation/ImportsTab.tsx:261
+msgid "By"
+msgstr "Von"
+
+#: src/components/import_validation/ImportValidationLayout.tsx:88
+msgid "Check a list"
+msgstr "Liste prüfen"
+
+#: src/components/import_validation/BeforeYouStart.tsx:154
+msgid "Check its address in Email validation settings, or choose Warm / known to add the addresses without checks."
+msgstr "Prüfe seine Adresse in den Einstellungen der E-Mail-Validierung oder wähle Warm / bekannt, um die Adressen ohne Prüfung hinzuzufügen."
+
+#: src/components/import_validation/NewImportPage.tsx:275
+msgid "Checking the file against earlier imports."
+msgstr "Die Datei wird mit früheren Importen abgeglichen."
+
+#: src/components/import_validation/BeforeYouStart.tsx:114
+#: src/components/import_validation/ValidatorStatusChip.tsx:39
+msgid "Checking the validator"
+msgstr "Validator wird geprüft"
+
+#: src/components/import_validation/NewImportPage.tsx:272
+msgid "Checking the validator."
+msgstr "Validator wird geprüft."
+
+#: src/components/import_validation/NewImportPage.tsx:262
+msgid "Choose a file or paste addresses to start."
+msgstr "Wähle eine Datei oder füge Adressen ein, um zu starten."
+
+#: src/components/import_validation/NewImportPage.tsx:367
+msgid "Choose a list"
+msgstr "Liste wählen"
+
+#: src/components/import_validation/ImportsTab.tsx:309
+#: src/components/import_validation/ImportsTab.tsx:405
+#: src/components/import_validation/ModeCards.tsx:56
+msgid "Cold (verified)"
+msgstr "Kalt (verifiziert)"
+
+#: src/components/import_validation/BeforeYouStart.tsx:149
+msgid "Cold (verified) cannot start: no email validation is set up"
+msgstr "Kalt (verifiziert) kann nicht starten: Es ist keine E-Mail-Validierung eingerichtet"
+
+#: src/components/import_validation/BeforeYouStart.tsx:153
+msgid "Cold (verified) cannot start: Reacher did not answer the last test"
+msgstr "Kalt (verifiziert) kann nicht starten: Reacher hat den letzten Test nicht beantwortet"
+
+#: src/components/import_validation/BeforeYouStart.tsx:145
+msgid "Cold (verified) cannot start: the validator is switched off"
+msgstr "Kalt (verifiziert) kann nicht starten: Der Validator ist ausgeschaltet"
+
+#: src/components/import_validation/NewImportPage.tsx:290
+msgid "Confirm above that you want to start without seeing the flows."
+msgstr "Bestätige oben, dass du starten willst, ohne die Automatisierungen zu sehen."
+
+#: src/components/import_validation/NewImportPage.tsx:431
+msgid "Contacts that pass are added to the CRM only, to no list. Rejected addresses are not added anywhere."
+msgstr "Kontakte, die bestehen, werden nur zum CRM hinzugefügt, zu keiner Liste. Abgelehnte Adressen werden nirgends hinzugefügt."
+
+#: src/components/import_validation/NewImportPage.tsx:358
+msgid "Contacts that pass are added to these lists. Rejected addresses are not added anywhere."
+msgstr "Kontakte, die bestehen, werden zu diesen Listen hinzugefügt. Abgelehnte Adressen werden nirgends hinzugefügt."
+
+#: src/components/import_validation/NewImportPage.tsx:359
+msgid "Contacts that pass are added to this list. Rejected addresses are not added anywhere."
+msgstr "Kontakte, die bestehen, werden zu dieser Liste hinzugefügt. Abgelehnte Adressen werden nirgends hinzugefügt."
+
+#: src/components/import_validation/MatchColumns.tsx:74
+msgid "CSV column"
+msgstr "CSV-Spalte"
+
+#: src/components/import_validation/ImportsTab.tsx:163
+msgid "Download the partial report of {name}"
+msgstr "Den Teilbericht von {name} herunterladen"
+
+#: src/components/import_validation/ImportsTab.tsx:163
+msgid "Download the report of {name}"
+msgstr "Den Bericht von {name} herunterladen"
+
+#: src/components/import_validation/ImportsTab.tsx:273
+msgid "Duration"
+msgstr "Dauer"
+
+#: src/components/import_validation/BeforeYouStart.tsx:187
+msgid "Email validation settings"
+msgstr "Einstellungen der E-Mail-Validierung"
+
+#: src/components/import_validation/ImportsTab.tsx:48
+msgid "Finished"
+msgstr "Abgeschlossen"
+
+#: src/components/import_validation/MatchColumns.tsx:75
+msgid "First values"
+msgstr "Erste Werte"
+
+#: src/components/import_validation/NewImportPage.tsx:265
+msgid "Fix the file above to start."
+msgstr "Behebe das Problem mit der Datei oben, um zu starten."
+
+#: src/components/import_validation/FlowsPreview.tsx:79
+msgid "Flows may start from this import and this page cannot tell which. Check Automations before you start."
+msgstr "Durch diesen Import können Automatisierungen starten, und diese Seite kann nicht sagen, welche. Prüfe Automatisierungen, bevor du startest."
+
+#: src/components/import_validation/ModeCards.tsx:72
+msgid "Free rules"
+msgstr "Kostenlose Regeln"
+
+#: src/components/import_validation/MatchColumns.tsx:76
+msgid "Goes to"
+msgstr "Wird zugeordnet zu"
+
+#: src/components/import_validation/MatchColumns.tsx:81
+msgid "Goes to for the column {header}"
+msgstr "Zielfeld der Spalte {header}"
+
+#: src/components/import_validation/ImportFileStep.tsx:109
+msgid "header row found"
+msgstr "Kopfzeile gefunden"
+
+#: src/components/import_validation/ModeCards.tsx:39
+#: src/components/import_validation/NewImportPage.tsx:406
+msgid "How to check the addresses"
+msgstr "Wie die Adressen geprüft werden"
+
+#: src/components/import_validation/FlowsPreview.tsx:82
+msgid "I have checked Automations: start the import without seeing the flows."
+msgstr "Ich habe Automatisierungen geprüft: Import starten, ohne die Automatisierungen zu sehen."
+
+#: src/components/import_validation/ImportValidationLayout.tsx:38
+#: src/layouts/WorkspaceLayout.tsx:431
+msgid "Import and validation"
+msgstr "Import und Validierung"
+
+#: src/components/import_validation/ImportValidationLayout.tsx:61
+msgid "Import and validation sections"
+msgstr "Bereiche von Import und Validierung"
+
+#: src/components/import_validation/DuplicateNotices.tsx:74
+msgid "Import anyway"
+msgstr "Trotzdem importieren"
+
+#: src/components/import_validation/ImportValidationLayout.tsx:55
+msgid "Import contacts"
+msgstr "Kontakte importieren"
+
+#: src/components/import_validation/DuplicateNotices.tsx:104
+msgid "Import only the {newText} new addresses"
+msgstr "Nur die {newText} neuen Adressen importieren"
+
+#: src/components/import_validation/NewImportPage.tsx:216
+msgid "Import started: {name}"
+msgstr "Import gestartet: {name}"
+
+#: src/components/import_validation/ImportsTab.tsx:239
+#: src/components/import_validation/ImportValidationLayout.tsx:73
+#: src/components/import_validation/NewImportPage.tsx:311
+msgid "Imports"
+msgstr "Importe"
+
+#: src/components/import_validation/ModeCards.tsx:78
+msgid "Inserted or rejected"
+msgstr "Eingefügt oder abgelehnt"
+
+#: src/components/import_validation/BeforeYouStart.tsx:118
+msgid "Last test failed · {when}"
+msgstr "Letzter Test fehlgeschlagen · {when}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:118
+msgid "Last test OK · {when}"
+msgstr "Letzter Test erfolgreich · {when}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:130
+msgid "Last test: {reason} · {when}"
+msgstr "Letzter Test: {reason} · {when}"
+
+#: src/components/import_validation/NewImportPage.tsx:287
+msgid "Looking up the flows that start from these lists."
+msgstr "Die Automatisierungen, die von diesen Listen starten, werden gesucht."
+
+#: src/components/import_validation/NewImportPage.tsx:394
+msgid "Match columns"
+msgstr "Spalten zuordnen"
+
+#: src/components/import_validation/NewImportPage.tsx:397
+msgid "Match your CSV columns to contact fields. Email is required."
+msgstr "Ordne die Spalten deiner CSV-Datei den Kontaktfeldern zu. Die E-Mail ist erforderlich."
+
+#: src/components/import_validation/FlowsPreview.tsx:126
+#: src/components/import_validation/NewImportPage.tsx:246
+msgid "May also start: {names}. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly."
+msgstr "Könnten ebenfalls starten: {names}. Ob sie starten, hängt davon ab, wer schon im CRM ist und von Segmenten; das lässt sich nicht genau vorhersagen."
+
+#: src/components/import_validation/ImportsTab.tsx:263
+msgid "Mode"
+msgstr "Modus"
+
+#: src/components/import_validation/NewImportPage.tsx:313
+msgid "New import"
+msgstr "Neuer Import"
+
+#: src/components/import_validation/ImportsTab.tsx:132
+#: src/components/import_validation/ImportsTab.tsx:401
+msgid "Next check {nextCheck}"
+msgstr "Nächste Prüfung {nextCheck}"
+
+#: src/components/import_validation/ImportFileStep.tsx:100
+msgid "No column looks like an email address"
+msgstr "Keine Spalte sieht wie eine E-Mail-Adresse aus"
+
+#: src/components/import_validation/BeforeYouStart.tsx:125
+msgid "No email validation is set up in Email validation settings."
+msgstr "In den Einstellungen der E-Mail-Validierung ist keine E-Mail-Validierung eingerichtet."
+
+#: src/components/import_validation/FlowsPreview.tsx:159
+msgid "No flow starts from these lists."
+msgstr "Von diesen Listen startet keine Automatisierung."
+
+#: src/components/import_validation/ImportFileStep.tsx:109
+msgid "no header row"
+msgstr "keine Kopfzeile"
+
+#: src/components/import_validation/ImportsTab.tsx:510
+msgid "No imports yet. Use Import contacts to start one."
+msgstr "Noch keine Importe. Starte einen mit „Kontakte importieren“."
+
+#: src/components/import_validation/ImportFileStep.tsx:101
+msgid "None of the {columns} columns holds addresses. Pick the email column in Match columns, or check that the first row is the header."
+msgstr "Keine der {columns} Spalten enthält Adressen. Wähle die E-Mail-Spalte unter „Spalten zuordnen“ oder prüfe, ob die erste Zeile die Kopfzeile ist."
+
+#: src/components/import_validation/MatchColumns.tsx:112
+msgid "Not imported"
+msgstr "Nicht importiert"
+
+#: src/components/import_validation/ImportFileStep.tsx:169
+msgid "One address per line"
+msgstr "Eine Adresse pro Zeile"
+
+#: src/components/import_validation/DuplicateNotices.tsx:71
+msgid "Open that import"
+msgstr "Diesen Import öffnen"
+
+#: src/components/import_validation/ImportsTab.tsx:166
+msgid "Partial report (CSV)"
+msgstr "Teilbericht (CSV)"
+
+#: src/components/import_validation/ImportsTab.tsx:265
+#: src/components/import_validation/ImportsTab.tsx:411
+msgid "Passed"
+msgstr "Bestanden"
+
+#: src/components/import_validation/ImportFileStep.tsx:124
+msgid "Paste addresses"
+msgstr "Adressen einfügen"
+
+#: src/components/import_validation/NewImportPage.tsx:77
+msgid "Pasted addresses"
+msgstr "Eingefügte Adressen"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:34
+msgid "People already in the CRM"
+msgstr "Personen, die bereits im CRM sind"
+
+#: src/components/import_validation/FlowsPreview.tsx:119
+msgid "People join as the file is read, so people will get emails because of this import. A flow can have its own conditions, so not everyone added will get it."
+msgstr "Personen kommen hinzu, während die Datei gelesen wird, daher erhalten Personen wegen dieses Imports E-Mails. Eine Automatisierung kann eigene Bedingungen haben, deshalb erhält sie nicht jede hinzugefügte Person."
+
+#: src/components/import_validation/FlowsPreview.tsx:118
+msgid "People join as they're checked, so people will get emails because of this import. A flow can have its own conditions, so not everyone added will get it."
+msgstr "Personen kommen hinzu, sobald sie geprüft sind, daher erhalten Personen wegen dieses Imports E-Mails. Eine Automatisierung kann eigene Bedingungen haben, deshalb erhält sie nicht jede hinzugefügte Person."
+
+#: src/components/import_validation/ImportsTab.tsx:129
+#: src/components/import_validation/ImportsTab.tsx:391
+msgid "Progress of {name}"
+msgstr "Fortschritt von {name}"
+
+#: src/components/import_validation/ImportsTab.tsx:64
+msgid "Queued behind another import"
+msgstr "Wartet hinter einem anderen Import"
+
+#: src/components/import_validation/BeforeYouStart.tsx:127
+msgid "Reacher is not answering"
+msgstr "Reacher antwortet nicht"
+
+#: src/components/import_validation/BeforeYouStart.tsx:124
+msgid "Reacher is not set up"
+msgstr "Reacher ist nicht eingerichtet"
+
+#: src/components/import_validation/BeforeYouStart.tsx:116
+msgid "Reacher is on and reachable"
+msgstr "Reacher ist eingeschaltet und erreichbar"
+
+#: src/components/import_validation/BeforeYouStart.tsx:121
+msgid "Reacher is switched off"
+msgstr "Reacher ist ausgeschaltet"
+
+#: src/components/import_validation/ImportsTab.tsx:266
+#: src/components/import_validation/ImportsTab.tsx:412
+msgid "Rejected"
+msgstr "Abgelehnt"
+
+#: src/components/import_validation/ImportFileStep.tsx:143
+msgid "Replace file"
+msgstr "Datei ersetzen"
+
+#: src/components/import_validation/ImportsTab.tsx:166
+#: src/components/import_validation/ImportsTab.tsx:275
+msgid "Report (CSV)"
+msgstr "Bericht (CSV)"
+
+#: src/components/import_validation/MatchColumns.tsx:94
+msgid "required"
+msgstr "erforderlich"
+
+#: src/components/import_validation/BeforeYouStart.tsx:150
+msgid "Set it up in Email validation settings, or choose Warm / known to add the addresses without checks."
+msgstr "Richte ihn in den Einstellungen der E-Mail-Validierung ein oder wähle Warm / bekannt, um die Adressen ohne Prüfung hinzuzufügen."
+
+#: src/components/import_validation/MatchColumns.tsx:142
+msgid "Show all columns"
+msgstr "Alle Spalten anzeigen"
+
+#: src/components/import_validation/MatchColumns.tsx:152
+msgid "Show fewer columns"
+msgstr "Weniger Spalten anzeigen"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:39
+msgid "Skip them (recommended)"
+msgstr "Überspringen (empfohlen)"
+
+#: src/components/import_validation/ImportsTab.tsx:264
+#: src/components/import_validation/ImportsTab.tsx:410
+msgid "Staged"
+msgstr "Bereitgestellt"
+
+#: src/components/import_validation/NewImportPage.tsx:251
+#: src/components/import_validation/NewImportPage.tsx:299
+msgid "Start import"
+msgstr "Import starten"
+
+#: src/components/import_validation/NewImportPage.tsx:235
+msgid "Start this import?"
+msgstr "Diesen Import starten?"
+
+#: src/components/import_validation/BeforeYouStart.tsx:155
+msgid "Start unlocks as soon as a test connection succeeds."
+msgstr "Starten wird freigegeben, sobald ein Verbindungstest erfolgreich ist."
+
+#: src/components/import_validation/BeforeYouStart.tsx:147
+msgid "Start unlocks as soon as the validator is on and a test succeeds."
+msgstr "Starten wird freigegeben, sobald der Validator eingeschaltet ist und ein Test erfolgreich war."
+
+#: src/components/import_validation/BeforeYouStart.tsx:151
+msgid "Start unlocks as soon as the validator is set up and a test succeeds."
+msgstr "Starten wird freigegeben, sobald der Validator eingerichtet ist und ein Test erfolgreich war."
+
+#: src/components/import_validation/ImportsTab.tsx:215
+#: src/components/import_validation/ImportsTab.tsx:421
+msgid "Suppressed"
+msgstr "Gesperrt"
+
+#: src/components/import_validation/BeforeYouStart.tsx:146
+msgid "Switch it on in Email validation settings, or choose Warm / known to add the addresses without checks."
+msgstr "Schalte ihn in den Einstellungen der E-Mail-Validierung ein oder wähle Warm / bekannt, um die Adressen ohne Prüfung hinzuzufügen."
+
+#: src/components/import_validation/BeforeYouStart.tsx:122
+msgid "Switched off in Email validation settings."
+msgstr "In den Einstellungen der E-Mail-Validierung ausgeschaltet."
+
+#: src/components/import_validation/ModeCards.tsx:73
+msgid "Syntax, disposable, role address, typo, no mail server. Invalid addresses stop here."
+msgstr "Syntax, Wegwerfadresse, Funktionsadresse, Tippfehler, kein Mailserver. Ungültige Adressen enden hier."
+
+#: src/components/import_validation/DuplicateNotices.tsx:107
+msgid "The {alreadyText} that are already in an import are left out."
+msgstr "Die {alreadyText}, die bereits in einem Import sind, werden ausgelassen."
+
+#: src/components/import_validation/NewImportPage.tsx:347
+msgid "The file could not be checked against earlier imports: {dryRunMessage}"
+msgstr "Die Datei konnte nicht mit früheren Importen abgeglichen werden: {dryRunMessage}"
+
+#: src/components/import_validation/NewImportPage.tsx:278
+msgid "The file could not be checked against earlier imports."
+msgstr "Die Datei konnte nicht mit früheren Importen abgeglichen werden."
+
+#: src/components/import_validation/FlowsPreview.tsx:72
+msgid "The flows could not be loaded"
+msgstr "Die Automatisierungen konnten nicht geladen werden"
+
+#: src/components/import_validation/BeforeYouStart.tsx:264
+msgid "The import could not be started"
+msgstr "Der Import konnte nicht gestartet werden"
+
+#: src/components/import_validation/ImportsTab.tsx:477
+msgid "The imports could not be loaded"
+msgstr "Die Importe konnten nicht geladen werden"
+
+#: src/components/import_validation/ImportsTab.tsx:459
+msgid "The report could not be downloaded"
+msgstr "Der Bericht konnte nicht heruntergeladen werden"
+
+#: src/components/import_validation/NewImportPage.tsx:219
+msgid "The server did not accept the import."
+msgstr "Der Server hat den Import nicht angenommen."
+
+#: src/components/import_validation/NewImportPage.tsx:181
+msgid "The test could not be run."
+msgstr "Der Test konnte nicht ausgeführt werden."
+
+#: src/components/import_validation/NewImportPage.tsx:175
+msgid "The validator answered."
+msgstr "Der Validator hat geantwortet."
+
+#: src/components/import_validation/BeforeYouStart.tsx:103
+#: src/components/import_validation/NewImportPage.tsx:160
+msgid "The validator did not answer"
+msgstr "Der Validator hat nicht geantwortet"
+
+#: src/components/import_validation/BeforeYouStart.tsx:101
+#: src/components/import_validation/NewImportPage.tsx:158
+msgid "The validator refused the access token"
+msgstr "Der Validator hat das Zugriffstoken abgelehnt"
+
+#: src/components/import_validation/BeforeYouStart.tsx:99
+#: src/components/import_validation/NewImportPage.tsx:156
+msgid "The validator's address can't be reached"
+msgstr "Die Adresse des Validators ist nicht erreichbar"
+
+#: src/components/import_validation/BeforeYouStart.tsx:112
+msgid "The validator's status could not be read"
+msgstr "Der Status des Validators konnte nicht gelesen werden"
+
+#: src/components/import_validation/NewImportPage.tsx:269
+msgid "The validator's status could not be read."
+msgstr "Der Status des Validators konnte nicht gelesen werden."
+
+#: src/components/import_validation/NewImportPage.tsx:241
+msgid "These live flows start for the people this import adds: {starts}. People will get emails because of it."
+msgstr "Diese Live-Automatisierungen starten für die Personen, die dieser Import hinzufügt: {starts}. Personen erhalten deswegen E-Mails."
+
+#: src/components/import_validation/ImportFileStep.tsx:91
+msgid "This file could not be read"
+msgstr "Diese Datei konnte nicht gelesen werden"
+
+#: src/components/import_validation/ImportFileStep.tsx:69
+msgid "This file has no rows"
+msgstr "Diese Datei hat keine Zeilen"
+
+#: src/components/import_validation/DuplicateNotices.tsx:67
+msgid "This file was already imported"
+msgstr "Diese Datei wurde bereits importiert"
+
+#: src/components/import_validation/BeforeYouStart.tsx:194
+msgid "This import"
+msgstr "Dieser Import"
+
+#: src/components/import_validation/BeforeYouStart.tsx:287
+msgid "This import runs in this browser tab. Keep it open until it finishes."
+msgstr "Dieser Import läuft in diesem Browser-Tab. Lass ihn offen, bis er fertig ist."
+
+#: src/components/import_validation/ImportFileStep.tsx:76
+#: src/components/import_validation/ImportFileStep.tsx:83
+msgid "This is not a CSV file"
+msgstr "Das ist keine CSV-Datei"
+
+#: src/components/import_validation/BeforeYouStart.tsx:92
+msgid "today {clock}"
+msgstr "heute {clock}"
+
+#: src/components/import_validation/ImportsTab.tsx:252
+msgid "Totals"
+msgstr "Summen"
+
+#: src/components/import_validation/ImportsTab.tsx:83
+msgid "Under 1 min"
+msgstr "Unter 1 Min."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:46
+msgid "Update them"
+msgstr "Aktualisieren"
+
+#: src/components/import_validation/NewImportPage.tsx:315
+msgid "Upload a CSV or paste addresses, choose the list, match the columns and decide how the addresses are checked."
+msgstr "Lade eine CSV-Datei hoch oder füge Adressen ein, wähle die Liste, ordne die Spalten zu und lege fest, wie die Adressen geprüft werden."
+
+#: src/components/import_validation/ImportFileStep.tsx:123
+msgid "Upload CSV"
+msgstr "CSV hochladen"
+
+#: src/components/import_validation/ImportValidationLayout.tsx:98
+msgid "Validation status"
+msgstr "Validierungsstatus"
+
+#: src/components/import_validation/BeforeYouStart.tsx:171
+msgid "Validator"
+msgstr "Validator"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:49
+msgid "Validator not answering"
+msgstr "Validator antwortet nicht"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:53
+msgid "Validator not set up"
+msgstr "Validator nicht eingerichtet"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:51
+msgid "Validator off"
+msgstr "Validator aus"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:45
+msgid "Validator on"
+msgstr "Validator an"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:44
+#: src/components/import_validation/ValidatorStatusChip.tsx:47
+msgid "Validator on · last test failed {lastTest}"
+msgstr "Validator an · letzter Test fehlgeschlagen {lastTest}"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:43
+msgid "Validator on · last test OK {lastTest}"
+msgstr "Validator an · letzter Test erfolgreich {lastTest}"
+
+#: src/components/import_validation/ValidatorStatusChip.tsx:36
+msgid "Validator status unavailable"
+msgstr "Validator-Status nicht verfügbar"
+
+#: src/components/import_validation/ImportsTab.tsx:66
+msgid "Waiting"
+msgstr "Wartet"
+
+#: src/components/import_validation/ImportsTab.tsx:62
+msgid "Waiting for the daily cap"
+msgstr "Wartet auf das Tageslimit"
+
+#: src/components/import_validation/ImportsTab.tsx:60
+msgid "Waiting: validator not answering"
+msgstr "Wartet: Validator antwortet nicht"
+
+#: src/components/import_validation/ImportsTab.tsx:58
+msgid "Waiting: validator off"
+msgstr "Wartet: Validator aus"
+
+#: src/components/import_validation/ModeCards.tsx:105
+msgid "Warm / known"
+msgstr "Warm / bekannt"
+
+#: src/components/import_validation/BeforeYouStart.tsx:244
+msgid "Warm / known adds the rows as they are read, in this browser, with no checks. Keep this tab open until it finishes."
+msgstr "Warm / bekannt fügt die Zeilen beim Lesen in diesem Browser ohne Prüfung hinzu. Lass diesen Tab offen, bis es fertig ist."
+
+#: src/components/import_validation/ModeCards.tsx:69
+msgid "What happens to each address"
+msgstr "Was mit jeder Adresse passiert"
+
+#: src/components/import_validation/FlowsPreview.tsx:169
+msgid "What this import starts"
+msgstr "Was dieser Import startet"
+
+#: src/components/import_validation/FlowsPreview.tsx:36
+msgid "when a contact is created"
+msgstr "wenn ein Kontakt erstellt wird"
+
+#: src/components/import_validation/FlowsPreview.tsx:38
+msgid "when someone joins {list}"
+msgstr "wenn jemand {list} beitritt"
+
+#: src/components/import_validation/ImportFileStep.tsx:119
+msgid "Where the addresses come from"
+msgstr "Woher die Adressen kommen"
+
+#: src/components/import_validation/BeforeYouStart.tsx:286
+msgid "You can close this page. The import keeps running and shows under Imports."
+msgstr "Du kannst diese Seite schließen. Der Import läuft weiter und erscheint unter Importe."
+
+#: src/components/import_validation/job/JobSummary.tsx:86
+msgid "{addedText} of {total} added"
+msgstr "{addedText} von {total} hinzugefügt"
+
+#: src/components/import_validation/job/JobSummary.tsx:84
+msgid "{addedText} of {total} added before it was cancelled"
+msgstr "{addedText} von {total} vor dem Abbruch hinzugefügt"
+
+#: src/components/import_validation/job/JobSummary.tsx:85
+msgid "{addedText} of {total} added to {listsText}"
+msgstr "{addedText} von {total} zu {listsText} hinzugefügt"
+
+#: src/components/import_validation/job/JobSummary.tsx:83
+msgid "{addedText} of {total} passed"
+msgstr "{addedText} von {total} bestanden"
+
+#: src/components/import_validation/job/JobNotices.tsx:181
+msgid "Before it asks about anyone new, the validator is tested with an address of ours, and that test failed. Nothing new is asked until it passes."
+msgstr "Bevor der Validator nach jemand Neuem fragt, wird er mit einer eigenen Adresse von uns getestet, und dieser Test ist fehlgeschlagen. Bis er bestanden ist, wird nichts Neues abgefragt."
+
+#: src/components/import_validation/job/JobNotices.tsx:161
+msgid "Checking continues at {at} ({timezone}). Nothing is lost."
+msgstr "Die Prüfung geht am {at} ({timezone}) weiter. Nichts geht verloren."
+
+#: src/components/import_validation/job/JobNotices.tsx:161
+msgid "Checking continues when the day turns over. Nothing is lost."
+msgstr "Die Prüfung geht beim Tageswechsel weiter. Nichts geht verloren."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:295
+msgid "Reason given: {reason}"
+msgstr "Angegebener Grund: {reason}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:111
+msgid "The checks go on from where they stopped. If Microsoft still does not answer, they stop again. Nobody is lost or rejected either way."
+msgstr "Die Prüfungen laufen dort weiter, wo sie angehalten haben. Antwortet Microsoft weiterhin nicht, halten sie wieder an. In keinem Fall geht jemand verloren oder wird abgelehnt."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:255
+msgid "The checks stay stopped until a workspace owner starts them again."
+msgstr "Die Prüfungen bleiben angehalten, bis ein Eigentümer des Arbeitsbereichs sie wieder startet."
+
+#. placeholder {0}: figures.undecided
+#: src/components/import_validation/job/JobSummary.tsx:213
+msgid "{0, plural, one {# address is still waiting for its check.} other {# addresses are still waiting for their check.}}"
+msgstr "{0, plural, one {# Adresse wartet noch auf ihre Prüfung.} other {# Adressen warten noch auf ihre Prüfung.}}"
+
+#. placeholder {0}: estimate.rowsAhead
+#: src/components/import_validation/job/JobNotices.tsx:170
+msgid "{0, plural, one {# address of an earlier import is checked first.} other {# addresses of earlier imports are checked first.}}"
+msgstr "{0, plural, one {# Adresse eines früheren Imports wird zuerst geprüft.} other {# Adressen früherer Importe werden zuerst geprüft.}}"
+
+#: src/components/import_validation/job/JobSummary.tsx:109
+msgid "{approvedText} not added yet"
+msgstr "{approvedText} noch nicht hinzugefügt"
+
+#: src/components/import_validation/job/Brakes.tsx:32
+msgid "{invalid} of the last {of} {name} answers said invalid."
+msgstr "{invalid} der letzten {of} Antworten von {name} lauteten „ungültig“."
+
+#: src/components/import_validation/job/Brakes.tsx:31
+msgid "{invalid} of the last {of} answers for other providers said invalid."
+msgstr "{invalid} der letzten {of} Antworten anderer Anbieter lauteten „ungültig“."
+
+#: src/components/import_validation/job/Downloads.tsx:77
+msgid "{rejected, plural, one {The # rejected address, with its reason and, for a typo such as gmial.com, the suggested fix. Correct it and import the file again.} other {The # rejected addresses, with their reasons and, for typos such as gmial.com, the suggested fixes. Correct them and import the file again.}}"
+msgstr "{rejected, plural, one {# abgelehnte Adresse mit ihrem Grund und, bei einem Tippfehler wie gmial.com, dem Korrekturvorschlag. Korrigieren Sie sie und importieren Sie die Datei erneut.} other {# abgelehnte Adressen mit ihren Gründen und, bei Tippfehlern wie gmial.com, den Korrekturvorschlägen. Korrigieren Sie sie und importieren Sie die Datei erneut.}}"
+
+#: src/components/import_validation/job/RejectsByReason.tsx:31
+msgid "{rejected} of {total} rejected"
+msgstr "{rejected} von {total} abgelehnt"
+
+#: src/components/import_validation/job/RejectsByReason.tsx:31
+msgid "{rejected} of {total} rejected so far"
+msgstr "{rejected} von {total} bisher abgelehnt"
+
+#: src/components/import_validation/job/JobSummary.tsx:91
+msgid "{safeText} safe · {riskyText} risky"
+msgstr "{safeText} sicher · {riskyText} riskant"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:199
+msgid "{silent} of the last {of} checks at outlook.com got no answer (the limit is {max})."
+msgstr "{silent} der letzten {of} Prüfungen bei outlook.com blieben ohne Antwort (das Limit ist {max})."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:201
+msgid "{silent} of the last {of} checks at the other Microsoft domains got no answer (the limit is {max})."
+msgstr "{silent} der letzten {of} Prüfungen bei den anderen Microsoft-Domains blieben ohne Antwort (das Limit ist {max})."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:203
+msgid "{silent} of the last {of} Microsoft checks got no answer."
+msgstr "{silent} der letzten {of} Microsoft-Prüfungen blieben ohne Antwort."
+
+#: src/components/import_validation/job/reasons.ts:75
+msgid "{text} (did you mean {suggestion}?)"
+msgstr "{text} (meinten Sie {suggestion}?)"
+
+#: src/components/import_validation/job/JobSettings.tsx:30
+msgid "{used} of {cap}, all imports together"
+msgstr "{used} von {cap}, alle Importe zusammen"
+
+#: src/components/import_validation/job/JobSettings.tsx:30
+msgid "{used} used, all imports together"
+msgstr "{used} verbraucht, alle Importe zusammen"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:248
+msgid "{waiting, plural, one {# person of this check is waiting for Microsoft.} other {# people of this check are waiting for Microsoft.}}"
+msgstr "{waiting, plural, one {# Person dieser Prüfung wartet auf Microsoft.} other {# Personen dieser Prüfung warten auf Microsoft.}}"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:244
+msgid "{waiting, plural, one {# person of this import is waiting for Microsoft.} other {# people of this import are waiting for Microsoft.}}"
+msgstr "{waiting, plural, one {# Person dieses Imports wartet auf Microsoft.} other {# Personen dieses Imports warten auf Microsoft.}}"
+
+#: src/components/import_validation/job/JobNotices.tsx:182
+msgid "A block list names the validator's server, so nothing new is asked while it stays there. The check goes on by itself when it is taken off. Nobody is rejected because of it."
+msgstr "Eine Sperrliste führt den Server des Validators, daher wird nichts Neues abgefragt, solange er darauf steht. Die Prüfung läuft von selbst weiter, sobald er entfernt wurde. Deswegen wird niemand abgelehnt."
+
+#: src/components/import_validation/job/JobNotices.tsx:174
+msgid "A block list names the validator's server, so nothing new is asked while it stays there. The import goes on by itself when it is taken off. Nobody is rejected because of it."
+msgstr "Eine Sperrliste führt den Server des Validators, daher wird nichts Neues abgefragt, solange er darauf steht. Der Import läuft von selbst weiter, sobald er entfernt wurde. Deswegen wird niemand abgelehnt."
+
+#: src/components/import_validation/job/JobSummary.tsx:114
+#: src/components/import_validation/job/reasons.ts:32
+msgid "Added without a mailbox check"
+msgstr "Ohne Postfachprüfung hinzugefügt"
+
+#: src/components/import_validation/job/LiveFeed.tsx:43
+msgid "Added, not checked"
+msgstr "Hinzugefügt, nicht geprüft"
+
+#: src/components/import_validation/job/LiveFeed.tsx:96
+msgid "Addresses are shown only here and in the report. The last 50 validations, newest first."
+msgstr "Adressen werden nur hier und im Bericht angezeigt. Die letzten 50 Validierungen, neueste zuerst."
+
+#: src/components/import_validation/job/CancelConfirm.tsx:62
+msgid "Addresses not checked yet ({undecidedText}) are never checked."
+msgstr "Noch nicht geprüfte Adressen ({undecidedText}) werden nie geprüft."
+
+#: src/components/import_validation/job/reasons.ts:67
+msgid "Already delivered, passes without a probe"
+msgstr "Bereits zugestellt, besteht ohne Prüfung"
+
+#: src/components/import_validation/job/reasons.ts:34
+msgid "Already in the CRM, left alone"
+msgstr "Bereits im CRM, unverändert gelassen"
+
+#: src/components/import_validation/job/JobPage.tsx:73
+msgid "Ask a workspace owner for read access to contacts."
+msgstr "Bitten Sie einen Eigentümer des Arbeitsbereichs um Lesezugriff auf Kontakte."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:128
+msgid "At least {min} characters. It is kept with the stop. {length} so far."
+msgstr "Mindestens {min} Zeichen. Es wird mit dem Stopp gespeichert. Bisher: {length}."
+
+#: src/components/import_validation/job/RejectsByReason.tsx:52
+msgid "can be uploaded again"
+msgstr "erneut hochladbar"
+
+#: src/components/import_validation/job/CancelConfirm.tsx:72
+#: src/components/import_validation/job/JobHeader.tsx:165
+msgid "Cancel import"
+msgstr "Import abbrechen"
+
+#: src/components/import_validation/job/CancelConfirm.tsx:59
+msgid "Cancel this import?"
+msgstr "Diesen Import abbrechen?"
+
+#: src/components/import_validation/job/JobHeader.tsx:79
+msgid "cancelled {ended}"
+msgstr "abgebrochen {ended}"
+
+#: src/components/import_validation/job/JobHeader.tsx:79
+msgid "cancelled {ended} ({took})"
+msgstr "abgebrochen {ended} ({took})"
+
+#: src/components/import_validation/job/reasons.ts:28
+msgid "Catch-all domain, mailbox cannot be confirmed"
+msgstr "Catch-all-Domain, das Postfach lässt sich nicht bestätigen"
+
+#: src/components/import_validation/job/JobSummary.tsx:97
+msgid "Checked"
+msgstr "Geprüft"
+
+#: src/components/import_validation/job/JobNotices.tsx:98
+msgid "Checking the free rules first"
+msgstr "Zuerst werden die kostenlosen Regeln geprüft"
+
+#: src/components/import_validation/job/JobSettings.tsx:29
+msgid "Checks today"
+msgstr "Prüfungen heute"
+
+#: src/components/import_validation/job/JobSummary.tsx:161
+msgid "Counted in rejected"
+msgstr "In „Abgelehnt“ mitgezählt"
+
+#: src/components/import_validation/job/JobNotices.tsx:157
+msgid "Daily cap reached: {used} checks used today"
+msgstr "Tageslimit erreicht: heute {used} Prüfungen verbraucht"
+
+#: src/components/import_validation/job/Downloads.tsx:60
+msgid "Download full report"
+msgstr "Vollständigen Bericht herunterladen"
+
+#: src/components/import_validation/job/Downloads.tsx:92
+msgid "Download rejected file"
+msgstr "Datei der Abgelehnten herunterladen"
+
+#: src/components/import_validation/job/Downloads.tsx:42
+msgid "Downloads"
+msgstr "Downloads"
+
+#: src/components/import_validation/job/JobSummary.tsx:172
+msgid "Dropped when the import was cancelled"
+msgstr "Beim Abbruch des Imports verworfen"
+
+#: src/components/import_validation/job/JobNotices.tsx:174
+msgid "Earlier imports are checked first."
+msgstr "Frühere Importe werden zuerst geprüft."
+
+#: src/components/import_validation/job/JobNotices.tsx:190
+msgid "Every address left is waiting for its turn: a second try, or an answer we doubted and ask again later. Nothing is lost."
+msgstr "Alle verbleibenden Adressen warten auf ihren Zeitpunkt: ein zweiter Versuch oder eine Antwort, an der wir gezweifelt haben und die später erneut abgefragt wird. Nichts geht verloren."
+
+#: src/components/import_validation/job/CancelConfirm.tsx:39
+msgid "Everyone already added ({addedText}) stays in the list."
+msgstr "Alle bereits hinzugefügten Kontakte ({addedText}) bleiben in der Liste."
+
+#: src/components/import_validation/job/CancelConfirm.tsx:38
+msgid "Everyone already added to {lists} ({addedText}) stays there."
+msgstr "Alle bereits zu {lists} hinzugefügten Kontakte ({addedText}) bleiben dort."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:259
+msgid "Everything left to check is Microsoft's, so the check waits."
+msgstr "Alles, was noch zu prüfen ist, gehört zu Microsoft, daher wartet die Prüfung."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:250
+msgid "Everything left to check is Microsoft's, so the import waits."
+msgstr "Alles, was noch zu prüfen ist, gehört zu Microsoft, daher wartet der Import."
+
+#: src/components/import_validation/job/LiveFeed.tsx:101
+msgid "Filter the live feed"
+msgstr "Live-Feed filtern"
+
+#: src/components/import_validation/job/JobHeader.tsx:81
+msgid "finished {ended}"
+msgstr "abgeschlossen {ended}"
+
+#: src/components/import_validation/job/JobHeader.tsx:81
+msgid "finished {ended} ({took})"
+msgstr "abgeschlossen {ended} ({took})"
+
+#: src/components/import_validation/job/RejectsByReason.tsx:47
+msgid "fixable"
+msgstr "behebbar"
+
+#: src/components/import_validation/job/Downloads.tsx:48
+msgid "Full report (CSV)"
+msgstr "Vollständiger Bericht (CSV)"
+
+#: src/components/import_validation/job/JobHeader.tsx:72
+msgid "into {listsText}"
+msgstr "in {listsText}"
+
+#: src/components/import_validation/job/JobNotices.tsx:182
+msgid "It is tried again at {until} ({timezone})."
+msgstr "Der nächste Versuch ist am {until} ({timezone})."
+
+#: src/components/import_validation/job/JobNotices.tsx:182
+msgid "It is tried again soon."
+msgstr "Der nächste Versuch folgt bald."
+
+#: src/components/import_validation/job/JobPage.tsx:67
+msgid "It may have been removed, or the link is wrong. Go back to Imports to find the one you want."
+msgstr "Er wurde möglicherweise entfernt, oder der Link ist falsch. Gehen Sie zurück zu Importe, um den gewünschten zu finden."
+
+#: src/components/import_validation/job/JobPage.tsx:203
+msgid "It tries again every few seconds."
+msgstr "Es wird alle paar Sekunden erneut versucht."
+
+#: src/components/import_validation/job/CancelConfirm.tsx:69
+msgid "Keep it paused"
+msgstr "Pausiert lassen"
+
+#: src/components/import_validation/job/CancelConfirm.tsx:69
+msgid "Keep running"
+msgstr "Weiterlaufen lassen"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:141
+msgid "Keep them stopped"
+msgstr "Angehalten lassen"
+
+#: src/components/import_validation/job/JobNotices.tsx:137
+msgid "Last test at {when}."
+msgstr "Letzter Test um {when}."
+
+#: src/components/import_validation/job/JobSummary.tsx:126
+#: src/components/import_validation/job/LiveFeed.tsx:37
+msgid "Left alone"
+msgstr "Unverändert gelassen"
+
+#: src/components/import_validation/job/LiveFeed.tsx:93
+msgid "Live feed"
+msgstr "Live-Feed"
+
+#: src/components/import_validation/job/reasons.ts:64
+msgid "Mailbox exists"
+msgstr "Postfach existiert"
+
+#: src/components/import_validation/job/JobSummary.tsx:170
+msgid "Never checked"
+msgstr "Nie geprüft"
+
+#: src/components/import_validation/job/Downloads.tsx:66
+msgid "No addresses are shown on this page. They are in the report. The live feed only runs while an import is running."
+msgstr "Auf dieser Seite werden keine Adressen angezeigt. Sie stehen im Bericht. Der Live-Feed läuft nur, solange ein Import läuft."
+
+#: src/components/import_validation/job/reasons.ts:39
+msgid "No answer, asked twice"
+msgstr "Keine Antwort, zweimal abgefragt"
+
+#: src/components/import_validation/job/LiveFeed.tsx:134
+msgid "No validation here matches this filter."
+msgstr "Keine Validierung hier entspricht diesem Filter."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:254
+msgid "Nobody is lost or rejected because of this."
+msgstr "Deswegen geht niemand verloren und niemand wird abgelehnt."
+
+#: src/components/import_validation/job/JobSummary.tsx:150
+msgid "Not added to any list"
+msgstr "Keiner Liste hinzugefügt"
+
+#: src/components/import_validation/job/reasons.ts:70
+msgid "Not answered yet; it is asked once more later"
+msgstr "Noch keine Antwort; es wird später noch einmal gefragt"
+
+#: src/components/import_validation/job/JobSummary.tsx:138
+msgid "Not to be mailed"
+msgstr "Nicht anzuschreiben"
+
+#: src/components/import_validation/job/reasons.ts:36
+msgid "Not to be mailed (unsubscribed, complained or bounced)"
+msgstr "Nicht anzuschreiben (abgemeldet, beschwert oder Bounce)"
+
+#: src/components/import_validation/job/LiveFeed.tsx:134
+msgid "Nothing has been checked yet."
+msgstr "Es wurde noch nichts geprüft."
+
+#: src/components/import_validation/job/RejectsByReason.tsx:36
+msgid "Nothing has been rejected."
+msgstr "Es wurde nichts abgelehnt."
+
+#: src/components/import_validation/job/JobNotices.tsx:144
+msgid "Nothing is asked until a test of the connection passes. The people already added stay in the list."
+msgstr "Bis ein Verbindungstest bestanden ist, wird nichts abgefragt. Die bereits hinzugefügten Personen bleiben in der Liste."
+
+#: src/components/import_validation/job/JobNotices.tsx:114
+msgid "Nothing is checked until it is switched on again. The import goes on by itself when it is."
+msgstr "Bis zur Wiedereinschaltung wird nichts geprüft. Danach läuft der Import von selbst weiter."
+
+#: src/components/import_validation/job/JobNotices.tsx:92
+msgid "Nothing is checked until you resume. The people already added stay in the list."
+msgstr "Bis zur Fortsetzung wird nichts geprüft. Die bereits hinzugefügten Kontakte bleiben in der Liste."
+
+#: src/components/import_validation/job/Downloads.tsx:56
+msgid "One line per address: the address, what became of it, the reason in words, when it was checked, the result, a suggested fix for typos and the stage. {lines} lines."
+msgstr "Eine Zeile pro Adresse: die Adresse, was daraus wurde, der Grund in Worten, wann geprüft wurde, das Ergebnis, ein Korrekturvorschlag bei Tippfehlern und die Stufe. {lines} Zeilen."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:81
+msgid "Only a workspace owner can start the Microsoft checks again."
+msgstr "Nur ein Eigentümer des Arbeitsbereichs kann die Microsoft-Prüfungen wieder starten."
+
+#: src/components/import_validation/job/JobPage.tsx:109
+msgid "Open {name}"
+msgstr "{name} öffnen"
+
+#: src/components/import_validation/job/JobPage.tsx:109
+msgid "Open list"
+msgstr "Liste öffnen"
+
+#: src/components/import_validation/job/labels.ts:58
+msgid "Other providers"
+msgstr "Andere Anbieter"
+
+#: src/components/import_validation/job/LiveFeed.tsx:33
+msgid "Passed · risky"
+msgstr "Bestanden · riskant"
+
+#: src/components/import_validation/job/LiveFeed.tsx:31
+msgid "Passed · safe"
+msgstr "Bestanden · sicher"
+
+#: src/components/import_validation/job/JobSummary.tsx:88
+msgid "Passed (inserted)"
+msgstr "Bestanden (eingefügt)"
+
+#: src/components/import_validation/job/JobSummary.tsx:104
+msgid "Passed without a probe"
+msgstr "Ohne Prüfung bestanden"
+
+#: src/components/import_validation/job/reasons.ts:24
+msgid "Passed, but could not be added to the list"
+msgstr "Bestanden, konnte aber nicht zur Liste hinzugefügt werden"
+
+#: src/components/import_validation/job/CancelConfirm.tsx:65
+msgid "People approved but not added yet ({approvedText}) are added too."
+msgstr "Genehmigte, noch nicht hinzugefügte Kontakte ({approvedText}) werden ebenfalls hinzugefügt."
+
+#: src/components/import_validation/job/LiveFeed.tsx:131
+msgid "Reading the live feed…"
+msgstr "Live-Feed wird gelesen …"
+
+#: src/components/import_validation/job/Downloads.tsx:75
+msgid "Rejected file to fix (CSV)"
+msgstr "Zu korrigierende Datei der Abgelehnten (CSV)"
+
+#: src/components/import_validation/job/RejectsByReason.tsx:28
+msgid "Rejects by reason"
+msgstr "Abgelehnte nach Grund"
+
+#: src/components/import_validation/job/LiveFeed.tsx:175
+msgid "Result"
+msgstr "Ergebnis"
+
+#: src/components/import_validation/job/LiveFeed.tsx:110
+msgid "Retrying"
+msgstr "Neuer Versuch"
+
+#: src/components/import_validation/job/JobSettings.tsx:38
+msgid "Settings of this import"
+msgstr "Einstellungen dieses Imports"
+
+#: src/components/import_validation/job/LiveFeed.tsx:210
+msgid "Show all {count} validations"
+msgstr "Alle {count} Validierungen anzeigen"
+
+#: src/components/import_validation/job/LiveFeed.tsx:209
+msgid "Show fewer"
+msgstr "Weniger anzeigen"
+
+#: src/components/import_validation/job/JobPage.tsx:202
+msgid "Showing the numbers from {lastRead}."
+msgstr "Angezeigt werden die Zahlen von {lastRead}."
+
+#: src/components/import_validation/job/JobSummary.tsx:101
+#: src/components/import_validation/job/JobSummary.tsx:104
+msgid "Skipped (already delivered)"
+msgstr "Übersprungen (bereits zugestellt)"
+
+#: src/components/import_validation/job/Brakes.tsx:22
+msgid "Some answers are not trusted for now"
+msgstr "Einigen Antworten wird vorerst nicht vertraut"
+
+#: src/components/import_validation/job/LiveFeed.tsx:172
+msgid "Stage"
+msgstr "Stufe"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:236
+msgid "Start the Microsoft checks again"
+msgstr "Microsoft-Prüfungen wieder starten"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:108
+msgid "Start the Microsoft checks again?"
+msgstr "Microsoft-Prüfungen wieder starten?"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:151
+msgid "Start them again"
+msgstr "Wieder starten"
+
+#: src/components/import_validation/job/JobHeader.tsx:73
+msgid "started {started}"
+msgstr "gestartet {started}"
+
+#: src/components/import_validation/job/JobHeader.tsx:73
+msgid "started {started} by {by}"
+msgstr "gestartet {started} von {by}"
+
+#: src/components/import_validation/job/Brakes.tsx:41
+msgid "That is more than is normal, so we don't trust them now: these addresses are asked again later, and nobody is rejected on them alone."
+msgstr "Das ist mehr als normal, deshalb vertrauen wir diesen Antworten jetzt nicht: Diese Adressen werden später erneut abgefragt, und niemand wird allein aufgrund dieser Antworten abgelehnt."
+
+#: src/components/import_validation/job/JobNotices.tsx:162
+msgid "The cap is set in Email validation settings."
+msgstr "Das Limit wird in den Einstellungen der E-Mail-Validierung festgelegt."
+
+#: src/components/import_validation/job/reasons.ts:26
+msgid "The contact's details are not valid"
+msgstr "Die Angaben des Kontakts sind ungültig"
+
+#: src/components/import_validation/job/reasons.ts:41
+msgid "The CRM could not save this contact"
+msgstr "Das CRM konnte diesen Kontakt nicht speichern"
+
+#: src/components/import_validation/job/JobNotices.tsx:99
+msgid "The free rules need no mailbox check, so they run first. The mailbox checks follow."
+msgstr "Die kostenlosen Regeln brauchen keine Postfachprüfung und laufen deshalb zuerst. Danach folgen die Postfachprüfungen."
+
+#: src/components/import_validation/job/JobHeader.tsx:182
+msgid "The import could not be changed"
+msgstr "Der Import konnte nicht geändert werden"
+
+#: src/components/import_validation/job/JobPage.tsx:78
+msgid "The import could not be loaded"
+msgstr "Der Import konnte nicht geladen werden"
+
+#: src/components/import_validation/job/JobNotices.tsx:136
+msgid "The import goes on by itself as soon as the validator answers. The people already added stay in the list."
+msgstr "Der Import läuft von selbst weiter, sobald der Validator antwortet. Die bereits hinzugefügten Kontakte bleiben in der Liste."
+
+#: src/components/import_validation/job/JobPage.tsx:152
+msgid "The import is not in a state where that applies any more. The page now shows where it stands."
+msgstr "Der Import befindet sich nicht mehr in einem Zustand, in dem das möglich ist. Die Seite zeigt jetzt den aktuellen Stand."
+
+#: src/components/import_validation/job/JobPage.tsx:194
+msgid "The latest numbers could not be read"
+msgstr "Die neuesten Zahlen konnten nicht gelesen werden"
+
+#: src/components/import_validation/job/LiveFeed.tsx:119
+msgid "The live feed could not be read"
+msgstr "Der Live-Feed konnte nicht gelesen werden"
+
+#: src/components/import_validation/job/reasons.ts:20
+msgid "The mailbox does not exist"
+msgstr "Das Postfach existiert nicht"
+
+#: src/components/import_validation/job/reasons.ts:30
+msgid "The mailbox is full"
+msgstr "Das Postfach ist voll"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:72
+msgid "The Microsoft checks are not stopped any more. The page now shows where they stand."
+msgstr "Die Microsoft-Prüfungen sind nicht mehr angehalten. Die Seite zeigt jetzt den aktuellen Stand."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:62
+msgid "The Microsoft checks are started again."
+msgstr "Die Microsoft-Prüfungen wurden wieder gestartet."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:224
+msgid "The Microsoft checks stopped"
+msgstr "Die Microsoft-Prüfungen wurden angehalten"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:208
+msgid "The Microsoft checks stopped themselves on {since} ({timezone})."
+msgstr "Die Microsoft-Prüfungen haben sich am {since} ({timezone}) selbst angehalten."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:209
+msgid "The Microsoft checks stopped themselves."
+msgstr "Die Microsoft-Prüfungen haben sich selbst angehalten."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:286
+msgid "The Microsoft checks were started again by {by} on {when} ({timezone})."
+msgstr "Die Microsoft-Prüfungen wurden von {by} am {when} ({timezone}) wieder gestartet."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:287
+msgid "The Microsoft checks were started again on {when} ({timezone})."
+msgstr "Die Microsoft-Prüfungen wurden am {when} ({timezone}) wieder gestartet."
+
+#: src/components/import_validation/job/JobSummary.tsx:209
+msgid "The next check can start at {at} ({timezone})."
+msgstr "Die nächste Prüfung kann am {at} ({timezone}) beginnen."
+
+#: src/components/import_validation/job/JobSummary.tsx:236
+msgid "The next check for the other providers can start at {at} ({timezone})."
+msgstr "Die nächste Prüfung für die anderen Anbieter kann am {at} ({timezone}) beginnen."
+
+#: src/components/import_validation/job/JobNotices.tsx:191
+msgid "The next one is asked at {at} ({timezone})."
+msgstr "Die nächste wird am {at} ({timezone}) abgefragt."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:251
+msgid "The other providers go on."
+msgstr "Die anderen Anbieter laufen weiter."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:79
+msgid "The reason needs at least {min} characters."
+msgstr "Der Grund braucht mindestens {min} Zeichen."
+
+#: src/components/import_validation/job/CancelConfirm.tsx:63
+msgid "The report stays available."
+msgstr "Der Bericht bleibt verfügbar."
+
+#: src/components/import_validation/job/JobPage.tsx:155
+msgid "The server did not accept it."
+msgstr "Der Server hat es nicht akzeptiert."
+
+#: src/components/import_validation/job/JobPage.tsx:208
+msgid "The server did not answer."
+msgstr "Der Server hat nicht geantwortet."
+
+#: src/components/import_validation/job/JobNotices.tsx:180
+msgid "The server reports this import as waiting."
+msgstr "Der Server meldet diesen Import als wartend."
+
+#: src/components/import_validation/job/JobNotices.tsx:126
+msgid "The validator answered by a method other than the one chosen in its settings"
+msgstr "Der Validator hat mit einer anderen Methode geantwortet als der in seinen Einstellungen gewählten"
+
+#: src/components/import_validation/job/JobNotices.tsx:77
+msgid "The validator answered. The import goes on by itself."
+msgstr "Der Validator hat geantwortet. Der Import läuft von selbst weiter."
+
+#: src/components/import_validation/job/reasons.ts:43
+msgid "The validator said invalid, but we could not confirm it"
+msgstr "Der Validator meldete ungültig, wir konnten das aber nicht bestätigen"
+
+#: src/components/import_validation/job/JobPage.tsx:66
+msgid "This import does not exist"
+msgstr "Dieser Import existiert nicht"
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:205
+msgid "Too many Microsoft checks got no answer."
+msgstr "Zu viele Microsoft-Prüfungen blieben ohne Antwort."
+
+#: src/components/import_validation/job/JobSummary.tsx:158
+#: src/components/import_validation/job/reasons.ts:22
+msgid "Unknown after one retry"
+msgstr "Unbekannt nach einem erneuten Versuch"
+
+#: src/components/import_validation/job/JobSummary.tsx:100
+#: src/components/import_validation/job/LiveFeed.tsx:41
+msgid "Unknown, retrying"
+msgstr "Unbekannt, neuer Versuch"
+
+#: src/components/import_validation/ImportsTab.tsx:83
+#: src/components/import_validation/job/JobNotices.tsx:189
+#: src/components/import_validation/job/labels.ts:32
+msgid "Waiting for the next try"
+msgstr "Wartet auf den nächsten Versuch"
+
+#: src/components/import_validation/ImportsTab.tsx:81
+#: src/components/import_validation/job/labels.ts:30
+msgid "Waiting: Microsoft stopped"
+msgstr "Wartet: Microsoft angehalten"
+
+#: src/components/import_validation/job/JobNotices.tsx:180
+msgid "Waiting: the validator failed our own test address"
+msgstr "Wartet: Der Validator hat unsere eigene Testadresse nicht bestanden"
+
+#: src/components/import_validation/job/JobNotices.tsx:125
+msgid "Waiting: the validator is not answering"
+msgstr "Wartet: Der Validator antwortet nicht"
+
+#: src/components/import_validation/job/JobNotices.tsx:110
+msgid "Waiting: the validator is switched off"
+msgstr "Wartet: Der Validator ist ausgeschaltet"
+
+#: src/components/import_validation/job/JobNotices.tsx:173
+msgid "Waiting: the validator's server is on a block list"
+msgstr "Wartet: Der Server des Validators steht auf einer Sperrliste"
+
+#: src/components/import_validation/ImportsTab.tsx:85
+#: src/components/import_validation/job/labels.ts:34
+msgid "Waiting: validator on a block list"
+msgstr "Wartet: Validator auf Sperrliste"
+
+#: src/components/import_validation/ImportsTab.tsx:87
+#: src/components/import_validation/job/labels.ts:36
+msgid "Waiting: validator test failed"
+msgstr "Wartet: Validator-Test fehlgeschlagen"
+
+#: src/components/import_validation/job/Brakes.tsx:35
+msgid "We have not trusted them since {since} ({timezone})."
+msgstr "Seit {since} ({timezone}) vertrauen wir ihnen nicht."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx:114
+msgid "Why are you starting them again?"
+msgstr "Warum starten Sie sie wieder?"
+
+#: src/components/import_validation/job/JobPage.tsx:70
+msgid "You cannot see this import"
+msgstr "Sie können diesen Import nicht sehen"
+
+#: src/components/import_validation/job/JobSummary.tsx:84
+msgid "{doneText} of {total} done"
+msgstr "{doneText} von {total} erledigt"
+
+#: src/components/import_validation/job/JobSummary.tsx:306
+msgid "{percent} percent done"
+msgstr "{percent} Prozent erledigt"
+
+#: src/components/import_validation/ImportValidationLayout.tsx:41
+msgid "Add contacts from a file. Cold imports check addresses before they go into a list, except at a provider whose checks are off."
+msgstr "Füge Kontakte aus einer Datei hinzu. Kalte Importe prüfen Adressen, bevor sie in eine Liste kommen, außer bei einem Anbieter, dessen Prüfungen ausgeschaltet sind."
+
+#: src/components/import_validation/job/JobSummary.tsx:216
+msgid "Already in CRM: {count, plural, one {# person was already a contact.} other {# people were already contacts.}} They were left alone: not checked, not changed and not added."
+msgstr "Bereits im CRM: {count, plural, one {# Person war bereits ein Kontakt.} other {# Personen waren bereits Kontakte.}} Sie wurden unverändert gelassen: nicht geprüft, nicht geändert und nicht hinzugefügt."
+
+#: src/components/import_validation/job/JobSummary.tsx:242
+msgid "Expected to finish by {at} ({timezone}) for the other providers."
+msgstr "Für die anderen Anbieter voraussichtlich am {at} ({timezone}) fertig."
+
+#: src/components/import_validation/job/JobSummary.tsx:243
+msgid "Expected to finish by {at} ({timezone})."
+msgstr "Voraussichtlich am {at} ({timezone}) fertig."
+
+#: src/components/import_validation/job/JobSummary.tsx:129
+#: src/components/import_validation/job/reasons.ts:67
+msgid "No mailbox check was made"
+msgstr "Die Mailbox wurde nicht geprüft"
+
+#: src/components/import_validation/job/JobSummary.tsx:206
+msgid "Not checked: {count, plural, one {# person was added without a check.} other {# people were added without a check.}} Their provider can't be checked, its checks were off, or it gave no answer twice. They don't count as passed."
+msgstr "Nicht geprüft: {count, plural, one {# Person wurde ohne Prüfung hinzugefügt.} other {# Personen wurden ohne Prüfung hinzugefügt.}} Ihr Anbieter kann nicht geprüft werden, seine Prüfungen waren ausgeschaltet oder er hat zweimal nicht geantwortet. Sie zählen nicht als bestanden."
+
+#: src/components/import_validation/job/JobSummary.tsx:202
+msgid "Not checked: {count, plural, one {# person was not checked.} other {# people were not checked.}} Their provider can't be checked, its checks were off, or it gave no answer twice. They don't count as passed."
+msgstr "Nicht geprüft: {count, plural, one {# Person wurde nicht geprüft.} other {# Personen wurden nicht geprüft.}} Ihr Anbieter kann nicht geprüft werden, seine Prüfungen waren ausgeschaltet oder er hat zweimal nicht geantwortet. Sie zählen nicht als bestanden."
+
+#: src/components/import_validation/job/JobNotices.tsx:149
+msgid "Nothing is asked until a test of the connection passes. The results so far stay."
+msgstr "Bis ein Verbindungstest bestanden ist, wird nichts abgefragt. Die bisherigen Ergebnisse bleiben erhalten."
+
+#: src/components/import_validation/job/JobNotices.tsx:119
+msgid "Nothing is checked until it is switched on again. The check goes on by itself when it is."
+msgstr "Bis zur Wiedereinschaltung wird nichts geprüft. Danach läuft die Prüfung von selbst weiter."
+
+#: src/components/import_validation/job/JobNotices.tsx:95
+msgid "Nothing is checked until you resume. The results so far stay."
+msgstr "Bis zur Fortsetzung wird nichts geprüft. Die bisherigen Ergebnisse bleiben erhalten."
+
+#: src/components/import_validation/job/JobSummary.tsx:226
+msgid "Suppressed: {count, plural, one {# person must not be mailed again.} other {# people must not be mailed again.}} They unsubscribed, complained or bounced, and were refused before any check."
+msgstr "Gesperrt: {count, plural, one {# Person darf nicht erneut angeschrieben werden.} other {# Personen dürfen nicht erneut angeschrieben werden.}} Sie haben sich abgemeldet, sich beschwert oder ihre Adresse hat Bounces verursacht und wurden vor jeder Prüfung abgelehnt."
+
+#: src/components/import_validation/job/JobNotices.tsx:152
+msgid "The check goes on by itself as soon as the validator answers. The results so far stay."
+msgstr "Die Prüfung läuft von selbst weiter, sobald der Validator antwortet. Die bisherigen Ergebnisse bleiben erhalten."
+
+#: src/components/import_validation/NewImportPage.tsx:365
+msgid "{inCrm, plural, one {# person is already in the CRM.} other {# people are already in the CRM.}}"
+msgstr "{inCrm, plural, one {# Person ist bereits im CRM.} other {# Personen sind bereits im CRM.}}"
+
+#: src/components/import_validation/NewImportPage.tsx:362
+msgid "{inJob, plural, one {# address is already in an import.} other {# addresses are already in an import.}}"
+msgstr "{inJob, plural, one {# Adresse ist bereits in einem Import.} other {# Adressen sind bereits in einem Import.}}"
+
+#: src/components/import_validation/NewImportPage.tsx:368
+msgid "{refused, plural, one {# person is suppressed.} other {# people are suppressed.}}"
+msgstr "{refused, plural, one {# Person ist gesperrt.} other {# Personen sind gesperrt.}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:204
+msgid "{toStage, plural, one {# person is new.} other {# people are new.}}"
+msgstr "{toStage, plural, one {# Person ist neu.} other {# Personen sind neu.}}"
+
+#: src/components/import_validation/BeforeYouStart.tsx:200
+msgid "{toStage, plural, one {# person will be imported, those already in an import included.} other {# people will be imported, those already in an import included.}}"
+msgstr "{toStage, plural, one {# Person wird importiert, auch wenn sie schon in einem Import ist.} other {# Personen werden importiert, auch die, die schon in einem Import sind.}}"
+
+#: src/components/import_validation/NewImportPage.tsx:371
+msgid "{unusable, plural, one {# row has no usable address.} other {# rows have no usable address.}}"
+msgstr "{unusable, plural, one {# Zeile hat keine verwendbare Adresse.} other {# Zeilen haben keine verwendbare Adresse.}}"
+
+#: src/components/import_validation/ModeCards.tsx:61
+msgid "Addresses are checked before they are added to the CRM, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace."
+msgstr "Adressen werden geprüft, bevor sie dem CRM hinzugefügt werden, außer bei einem Anbieter, dessen Prüfungen ausgeschaltet sind: Diese Personen werden hinzugefügt und als nicht geprüft markiert. Langsamer: Der Import läuft im Tempo des Validators."
+
+#: src/components/import_validation/ModeCards.tsx:64
+msgid "Addresses are checked before they go into the list, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace."
+msgstr "Adressen werden geprüft, bevor sie in die Liste kommen, außer bei einem Anbieter, dessen Prüfungen ausgeschaltet sind: Diese Personen werden hinzugefügt und als nicht geprüft markiert. Langsamer: Der Import läuft im Tempo des Validators."
+
+#: src/components/import_validation/ModeCards.tsx:63
+msgid "Addresses are checked before they go into the lists, except at a provider whose checks are off: those people are added and marked not checked. Slower: it runs at the validator's pace."
+msgstr "Adressen werden geprüft, bevor sie in die Listen kommen, außer bei einem Anbieter, dessen Prüfungen ausgeschaltet sind: Diese Personen werden hinzugefügt und als nicht geprüft markiert. Langsamer: Der Import läuft im Tempo des Validators."
+
+#: src/components/import_validation/NewImportPage.tsx:373
+msgid "Choose Import all anyway to send them through again."
+msgstr "Wähle „Trotzdem alle importieren“, um sie erneut durchlaufen zu lassen."
+
+#: src/components/import_validation/NewImportPage.tsx:374
+msgid "Choose Update them to import the people already in the CRM."
+msgstr "Wähle „Aktualisieren“, um die Personen zu importieren, die schon im CRM sind."
+
+#: src/components/import_validation/NewImportPage.tsx:402
+msgid "Counting everyone for Import all anyway."
+msgstr "Alle werden für „Trotzdem alle importieren“ gezählt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:121
+msgid "Import all anyway"
+msgstr "Trotzdem alle importieren"
+
+#: src/components/import_validation/NewImportPage.tsx:480
+msgid "Import all anyway could not be counted: {dryRunAllMessage}"
+msgstr "„Trotzdem alle importieren“ konnte nicht gezählt werden: {dryRunAllMessage}"
+
+#: src/components/import_validation/NewImportPage.tsx:405
+msgid "Import all anyway could not be counted."
+msgstr "„Trotzdem alle importieren“ konnte nicht gezählt werden."
+
+#: src/components/import_validation/NewImportPage.tsx:360
+msgid "Nobody is left to import."
+msgstr "Es bleibt niemand zum Importieren übrig."
+
+#: src/components/import_validation/BeforeYouStart.tsx:212
+msgid "People at a provider whose checks are off are added without a check. Yahoo and Microsoft start with their checks off."
+msgstr "Personen bei einem Anbieter, dessen Prüfungen ausgeschaltet sind, werden ohne Prüfung hinzugefügt. Yahoo und Microsoft starten mit ausgeschalteten Prüfungen."
+
+#: src/components/import_validation/BeforeYouStart.tsx:215
+msgid "People we already delivered to need no check."
+msgstr "Personen, denen wir schon zugestellt haben, brauchen keine Prüfung."
+
+#: src/components/import_validation/ModeCards.tsx:80
+msgid "Reacher asks the mail server, within the limits set in Email validation settings. Yahoo and Microsoft start with their checks off."
+msgstr "Reacher fragt den Mailserver ab, innerhalb der Grenzen aus den Einstellungen der E-Mail-Validierung. Yahoo und Microsoft starten mit ausgeschalteten Prüfungen."
+
+#: src/components/import_validation/ModeCards.tsx:83
+msgid "Safe and risky addresses are inserted. Invalid ones are rejected with the reason. An unknown answer is asked once more. If it is still unknown, the person is rejected or, at some providers, added as not checked. At a provider whose checks are off, everybody is added as not checked."
+msgstr "Sichere und riskante Adressen werden eingefügt. Ungültige werden mit Begründung abgelehnt. Eine unbekannte Antwort wird einmal erneut abgefragt. Bleibt sie unbekannt, wird die Person abgelehnt oder bei manchen Anbietern als nicht geprüft hinzugefügt. Bei einem Anbieter, dessen Prüfungen ausgeschaltet sind, werden alle als nicht geprüft hinzugefügt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:91
+msgid "They are in a running import or went through an earlier one. Sending them through again would only use up the validator's time."
+msgstr "Sie sind in einem laufenden Import oder durchliefen einen früheren. Sie erneut durchlaufen zu lassen würde nur Zeit des Validators verbrauchen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:43
+msgid "They are left alone: not checked and not changed. Only new people go through the checks."
+msgstr "Sie bleiben unberührt: nicht geprüft und nicht geändert. Nur neue Personen durchlaufen die Prüfungen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:46
+msgid "They are left alone: not checked, not changed and not added to the list. Only new people go through the checks."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zur Liste hinzugefügt. Nur neue Personen durchlaufen die Prüfungen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:45
+msgid "They are left alone: not checked, not changed and not added to the lists. Only new people go through the checks."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zu den Listen hinzugefügt. Nur neue Personen durchlaufen die Prüfungen."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "They go through the same steps as new people and are updated from the file."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen und werden aus der Datei aktualisiert."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:55
+msgid "They go through the same steps as new people, are updated from the file and added to the list."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen, werden aus der Datei aktualisiert und zur Liste hinzugefügt."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:54
+msgid "They go through the same steps as new people, are updated from the file and added to the lists."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen, werden aus der Datei aktualisiert und zu den Listen hinzugefügt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:124
+msgid "They go through the same steps as new people. People we already delivered to need no check."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen. Personen, denen wir schon zugestellt haben, brauchen keine Prüfung."
+
+#: src/components/import_validation/BeforeYouStart.tsx:196
+msgid "{toStage, plural, one {# address will be checked} other {# addresses will be checked}}"
+msgstr "{toStage, plural, one {# Adresse wird geprüft} other {# Adressen werden geprüft}}"
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:43
+msgid "They are left alone: not checked and not changed. Only new people are checked."
+msgstr "Sie bleiben unberührt: nicht geprüft und nicht geändert. Nur neue Personen werden geprüft."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:42
+msgid "They are left alone: not checked, not changed and not added to the list. Only new people are checked."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zur Liste hinzugefügt. Nur neue Personen werden geprüft."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:41
+msgid "They are left alone: not checked, not changed and not added to the lists. Only new people are checked."
+msgstr "Sie bleiben unberührt: nicht geprüft, nicht geändert und nicht zu den Listen hinzugefügt. Nur neue Personen werden geprüft."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:52
+msgid "They go through the same steps as new people: checked and updated from the file."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft und aus der Datei aktualisiert."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:49
+msgid "They go through the same steps as new people: checked, updated from the file and added to the list."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft, aus der Datei aktualisiert und zur Liste hinzugefügt."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:48
+msgid "They go through the same steps as new people: checked, updated from the file and added to the lists."
+msgstr "Sie durchlaufen dieselben Schritte wie neue Personen: geprüft, aus der Datei aktualisiert und zu den Listen hinzugefügt."
+
+#: src/components/import_validation/ImportValidationLayout.tsx:41
+msgid "Add contacts from a file. Cold imports check every address before it goes into a list."
+msgstr "Füge Kontakte aus einer Datei hinzu. Kalte Importe prüfen jede Adresse, bevor sie in eine Liste kommt."
+
+#: src/components/import_validation/job/JobSummary.tsx:82
+msgid "{checkedText} of {total} checked"
+msgstr "{checkedText} von {total} geprüft"
+
+#: src/components/import_validation/job/JobSummary.tsx:257
+msgid "{percent} percent checked"
+msgstr "{percent} Prozent geprüft"
+
+#: src/components/import_validation/job/JobSummary.tsx:222
+msgid "Expected to finish by {at} ({timezone}) for the other providers, at the latest."
+msgstr "Für die anderen Anbieter voraussichtlich spätestens am {at} ({timezone}) fertig."
+
+#: src/components/import_validation/job/JobSummary.tsx:205
+msgid "Expected to finish by {at} ({timezone}), at the latest."
+msgstr "Voraussichtlich spätestens am {at} ({timezone}) fertig."
+
+#: src/components/import_validation/job/JobSummary.tsx:194
+msgid "These people must not be mailed again: they unsubscribed, complained or bounced. They were refused before any check."
+msgstr "Diese Personen dürfen nicht erneut angeschrieben werden: Sie haben sich abgemeldet, sich beschwert oder ihre Adresse hat Bounces verursacht. Sie wurden vor jeder Prüfung abgelehnt."
+
+#: src/components/import_validation/job/JobSummary.tsx:185
+msgid "These people use a mail provider whose mailboxes cannot be checked. They are added to the list and marked \"not checked\", and they are not counted as passed."
+msgstr "Diese Personen nutzen einen Mailanbieter, dessen Postfächer sich nicht prüfen lassen. Sie werden der Liste hinzugefügt und als „nicht geprüft“ markiert und nicht als bestanden gezählt."
+
+#: src/components/import_validation/job/JobSummary.tsx:184
+msgid "These people use a mail provider whose mailboxes cannot be checked. They are marked \"not checked\", and they are not counted as passed."
+msgstr "Diese Personen nutzen einen Mailanbieter, dessen Postfächer sich nicht prüfen lassen. Sie werden als „nicht geprüft“ markiert und nicht als bestanden gezählt."
+
+#: src/components/import_validation/job/JobSummary.tsx:189
+msgid "These people were already contacts. They were left alone: not checked, not changed and not added."
+msgstr "Diese Personen waren bereits Kontakte. Sie wurden unverändert gelassen: nicht geprüft, nicht geändert und nicht hinzugefügt."
+
+#. placeholder {0}: split.duplicates_in_file
+#: src/components/import_validation/NewCheck.tsx:406
+msgid "{0, plural, one {# address is repeated in your list and is checked once.} other {# addresses are repeated in your list and are checked once.}}"
+msgstr "{0, plural, one {# Adresse kommt in Ihrer Liste mehrfach vor und wird einmal geprüft.} other {# Adressen kommen in Ihrer Liste mehrfach vor und werden einmal geprüft.}}"
+
+#. placeholder {0}: jobs.length
+#: src/components/import_validation/EarlierChecks.tsx:279
+msgid "{0, plural, one {# check} other {# checks}}"
+msgstr "{0, plural, one {# Prüfung} other {# Prüfungen}}"
+
+#. placeholder {0}: split.unusable
+#: src/components/import_validation/NewCheck.tsx:438
+msgid "{0, plural, one {# line has no address and is left out.} other {# lines have no address and are left out.}}"
+msgstr "{0, plural, one {# Zeile enthält keine Adresse und bleibt außen vor.} other {# Zeilen enthalten keine Adresse und bleiben außen vor.}}"
+
+#: src/components/import_validation/CheckView.tsx:132
+msgid "{ahead, plural, one {# address of earlier checks and imports is checked first.} other {# addresses of earlier checks and imports are checked first.}}"
+msgstr "{ahead, plural, one {# Adresse früherer Prüfungen und Importe wird zuerst geprüft.} other {# Adressen früherer Prüfungen und Importe werden zuerst geprüft.}}"
+
+#: src/components/import_validation/NewCheck.tsx:79
+msgid "{name} is over 30 MB. Split the list and check the parts one by one."
+msgstr "{name} ist größer als 30 MB. Teilen Sie die Liste auf und prüfen Sie die Teile nacheinander."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:383
+msgid "{safeText} safe · {riskyText} risky · {deliveredText} already delivered"
+msgstr "{safeText} sicher · {riskyText} riskant · {deliveredText} bereits zugestellt"
+
+#: src/components/import_validation/CheckRowsTable.tsx:139
+msgid "{shown, plural, one {Showing # address} other {Showing # addresses}}"
+msgstr "{shown, plural, one {# Adresse wird angezeigt} other {# Adressen werden angezeigt}}"
+
+#: src/components/import_validation/NewCheck.tsx:451
+msgid "A check only reads the addresses and reports what it found. To add people, use Import contacts."
+msgstr "Eine Prüfung liest nur die Adressen und meldet, was sie gefunden hat. Um Personen hinzuzufügen, verwenden Sie „Kontakte importieren“."
+
+#: src/components/import_validation/CheckView.tsx:342
+msgid "Addresses not checked yet will never be checked. The results so far and the report stay."
+msgstr "Noch nicht geprüfte Adressen werden nie geprüft. Die bisherigen Ergebnisse und der Bericht bleiben erhalten."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:109
+msgid "Asked"
+msgstr "Abgefragt"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:156
+msgid "Can't tell"
+msgstr "Nicht feststellbar"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:196
+msgid "Can't tell means the list gave no answer we can trust. It does not mean the server is not listed."
+msgstr "Nicht feststellbar bedeutet, dass die Liste keine verlässliche Antwort gegeben hat. Es heißt nicht, dass der Server nicht gelistet ist."
+
+#: src/components/import_validation/CheckView.tsx:343
+#: src/components/import_validation/CheckView.tsx:348
+msgid "Cancel check"
+msgstr "Prüfung abbrechen"
+
+#: src/components/import_validation/CheckView.tsx:341
+msgid "Cancel this check?"
+msgstr "Diese Prüfung abbrechen?"
+
+#: src/components/import_validation/CheckView.tsx:264
+msgid "Check of a list · started {started}"
+msgstr "Prüfung einer Liste · gestartet {started}"
+
+#: src/components/import_validation/CheckView.tsx:264
+msgid "Check of a list · started {started} by {by}"
+msgstr "Prüfung einer Liste · gestartet {started} von {by}"
+
+#: src/components/import_validation/NewCheck.tsx:183
+msgid "Check started: {started}"
+msgstr "Prüfung gestartet: {started}"
+
+#: src/components/import_validation/job/JobPage.tsx:243
+msgid "Checks have their own page, with their results and report. This page is for imports."
+msgstr "Prüfungen haben eine eigene Seite mit Ergebnissen und Bericht. Diese Seite ist für Importe."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:232
+msgid "Checks used today"
+msgstr "Heute genutzte Prüfungen"
+
+#: src/components/import_validation/EarlierChecks.tsx:135
+#: src/components/import_validation/EarlierChecks.tsx:274
+msgid "Earlier checks"
+msgstr "Frühere Prüfungen"
+
+#: src/components/import_validation/CheckView.tsx:136
+msgid "Earlier checks and imports are checked first."
+msgstr "Frühere Prüfungen und Importe werden zuerst geprüft."
+
+#: src/components/import_validation/CheckView.tsx:301
+msgid "Estimated finish {estimate}"
+msgstr "Voraussichtliches Ende {estimate}"
+
+#: src/components/import_validation/CheckView.tsx:301
+msgid "Estimated finish for the other providers {estimate}"
+msgstr "Voraussichtliches Ende für die anderen Anbieter {estimate}"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:305
+msgid "Failed: {problem}"
+msgstr "Fehlgeschlagen: {problem}"
+
+#: src/components/import_validation/CheckView.tsx:265
+msgid "finished {finished}"
+msgstr "beendet {finished}"
+
+#: src/components/import_validation/NewCheck.tsx:199
+msgid "Fix the list above to start."
+msgstr "Behebe das Problem mit der Liste oben, um zu starten."
+
+#: src/components/import_validation/CheckView.tsx:239
+msgid "Imports have their own page. Check a list only shows checks."
+msgstr "Importe haben eine eigene Seite. Liste prüfen zeigt nur Prüfungen."
+
+#: src/components/import_validation/CheckView.tsx:201
+msgid "It may have been removed, or the address is not right. Open one of the earlier checks from the list."
+msgstr "Sie wurde möglicherweise entfernt, oder die Adresse stimmt nicht. Öffnen Sie eine der früheren Prüfungen aus der Liste."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:328
+msgid "Last {days} days"
+msgstr "Letzte {days} Tage"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:296
+msgid "Last connection test"
+msgstr "Letzter Verbindungstest"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:281
+msgid "Last error"
+msgstr "Letzter Fehler"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:280
+msgid "Last error and last test"
+msgstr "Letzter Fehler und letzter Test"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:110
+msgid "Last successful check"
+msgstr "Letzte erfolgreiche Prüfung"
+
+#: src/components/import_validation/NewCheck.tsx:261
+msgid "List to check"
+msgstr "Zu prüfende Liste"
+
+#: src/components/import_validation/job/feedLook.ts:60
+#: src/components/import_validation/ModeCards.tsx:79
+msgid "Mailbox check"
+msgstr "Postfachprüfung"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:220
+msgid "Mailbox checks started today, against what today allows."
+msgstr "Heute gestartete Postfachprüfungen im Verhältnis zu dem, was heute möglich ist."
+
+#: src/components/import_validation/NewCheck.tsx:330
+msgid "Name (optional)"
+msgstr "Name (optional)"
+
+#: src/components/import_validation/CheckView.tsx:429
+msgid "Neither passed nor rejected"
+msgstr "Weder bestanden noch abgelehnt"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:313
+msgid "Never run"
+msgstr "Noch nie ausgeführt"
+
+#: src/components/import_validation/CheckView.tsx:295
+msgid "Next check for the other providers {nextCheck}"
+msgstr "Nächste Prüfung für die anderen Anbieter {nextCheck}"
+
+#: src/components/import_validation/CheckRowsTable.tsx:79
+msgid "No addresses in this group yet."
+msgstr "In dieser Gruppe sind noch keine Adressen."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:172
+msgid "No block list has been asked yet."
+msgstr "Es wurde noch keine Sperrliste abgefragt."
+
+#: src/components/import_validation/EarlierChecks.tsx:292
+msgid "No checks yet. Paste a list or choose a file above to run one."
+msgstr "Noch keine Prüfungen. Fügen Sie oben eine Liste ein oder wählen Sie eine Datei, um eine zu starten."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:291
+msgid "No error recorded"
+msgstr "Kein Fehler aufgezeichnet"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:111
+msgid "None yet"
+msgstr "Noch keine"
+
+#: src/components/import_validation/NewCheck.tsx:236
+#: src/components/import_validation/ValidationStatusTab.tsx:80
+msgid "Not answering"
+msgstr "Antwortet nicht"
+
+#: src/components/import_validation/CheckView.tsx:463
+msgid "Not decided yet"
+msgstr "Noch nicht entschieden"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:154
+msgid "Not listed"
+msgstr "Nicht gelistet"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:414
+msgid "Not safe to send to"
+msgstr "Versand nicht sicher"
+
+#: src/components/import_validation/NewCheck.tsx:450
+msgid "Nothing is added to any contact list"
+msgstr "Es wird nichts zu einer Kontaktliste hinzugefügt"
+
+#: src/components/import_validation/NewCheck.tsx:387
+msgid "Nothing read yet."
+msgstr "Noch nichts gelesen."
+
+#: src/components/import_validation/CheckView.tsx:290
+msgid "Nothing was added to any contact list."
+msgstr "Es wurde nichts zu einer Kontaktliste hinzugefügt."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:376
+msgid "Nothing was checked in this time."
+msgstr "In diesem Zeitraum wurde nichts geprüft."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:224
+msgid "of {capacityText} today"
+msgstr "von {capacityText} heute"
+
+#: src/components/import_validation/NewCheck.tsx:228
+#: src/components/import_validation/ValidationStatusTab.tsx:68
+msgid "On and answering"
+msgstr "Eingeschaltet und antwortet"
+
+#: src/components/import_validation/NewCheck.tsx:288
+msgid "One address per line. A comma, semicolon or tab separated list works too: the first column is read."
+msgstr "Eine Adresse pro Zeile. Eine durch Komma, Semikolon oder Tabulator getrennte Liste geht auch: Die erste Spalte wird gelesen."
+
+#: src/components/import_validation/EarlierChecks.tsx:149
+msgid "Open and download"
+msgstr "Öffnen und herunterladen"
+
+#: src/components/import_validation/job/JobPage.tsx:239
+#: src/components/import_validation/NewCheck.tsx:349
+msgid "Open that check"
+msgstr "Diese Prüfung öffnen"
+
+#: src/components/import_validation/EarlierChecks.tsx:49
+msgid "Open the results of {name}"
+msgstr "Ergebnisse von {name} öffnen"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:303
+msgid "Passed · {testStatus}"
+msgstr "Bestanden · {testStatus}"
+
+#: src/components/import_validation/NewCheck.tsx:201
+msgid "Paste addresses or choose a file to start."
+msgstr "Fügen Sie Adressen ein oder wählen Sie eine Datei, um zu starten."
+
+#: src/components/import_validation/NewCheck.tsx:57
+msgid "Put one address on each line, or the addresses in the first column. Choose another file."
+msgstr "Setzen Sie eine Adresse in jede Zeile oder die Adressen in die erste Spalte. Wählen Sie eine andere Datei."
+
+#: src/components/import_validation/CheckView.tsx:130
+#: src/components/import_validation/checkWords.ts:47
+msgid "Queued behind earlier work"
+msgstr "Wartet hinter früheren Aufgaben"
+
+#: src/components/import_validation/NewCheck.tsx:204
+msgid "Reading your list."
+msgstr "Ihre Liste wird gelesen."
+
+#: src/components/import_validation/NewCheck.tsx:390
+msgid "Reading your list…"
+msgstr "Ihre Liste wird gelesen…"
+
+#: src/components/import_validation/CheckView.tsx:511
+msgid "Refresh results"
+msgstr "Ergebnisse aktualisieren"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:418
+msgid "Rejected by reason"
+msgstr "Abgelehnt nach Grund"
+
+#: src/components/import_validation/NewCheck.tsx:254
+msgid "Run a list through the validator without importing it. Nothing is added to any contact list."
+msgstr "Lassen Sie eine Liste vom Validator prüfen, ohne sie zu importieren. Es wird nichts zu einer Kontaktliste hinzugefügt."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:166
+msgid "Server address"
+msgstr "Serveradresse"
+
+#: src/components/import_validation/CheckRowsTable.tsx:143
+msgid "Show more"
+msgstr "Mehr anzeigen"
+
+#: src/components/import_validation/CheckView.tsx:521
+msgid "Show results so far"
+msgstr "Bisherige Ergebnisse anzeigen"
+
+#: src/components/import_validation/NewCheck.tsx:336
+msgid "Shown in Earlier checks"
+msgstr "Wird unter Frühere Prüfungen angezeigt"
+
+#: src/components/import_validation/NewCheck.tsx:476
+msgid "Start check"
+msgstr "Prüfung starten"
+
+#: src/components/import_validation/CheckView.tsx:461
+msgid "Still to check"
+msgstr "Noch zu prüfen"
+
+#: src/components/import_validation/NewCheck.tsx:230
+#: src/components/import_validation/ValidationStatusTab.tsx:71
+msgid "Switched off"
+msgstr "Ausgeschaltet"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:317
+msgid "Test the connection in Email validation settings"
+msgstr "Verbindung in den Einstellungen der E-Mail-Validierung testen"
+
+#: src/components/import_validation/NewCheck.tsx:321
+msgid "The addresses are read from the first column."
+msgstr "Die Adressen werden aus der ersten Spalte gelesen."
+
+#: src/components/import_validation/EarlierChecks.tsx:275
+msgid "The addresses of a check are in its results and its report, never in this list."
+msgstr "Die Adressen einer Prüfung stehen in ihren Ergebnissen und im Bericht, nie in dieser Liste."
+
+#: src/components/import_validation/CheckView.tsx:491
+msgid "The addresses of this check and what became of each. They are here and in the report only."
+msgstr "Die Adressen dieser Prüfung und was aus jeder geworden ist. Sie stehen nur hier und im Bericht."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:140
+msgid "The button is on the page of an import or a check that waits for them."
+msgstr "Die Schaltfläche befindet sich auf der Seite eines Imports oder einer Prüfung, die darauf wartet."
+
+#: src/components/import_validation/CheckView.tsx:180
+msgid "The check could not be changed"
+msgstr "Die Prüfung konnte nicht geändert werden"
+
+#: src/components/import_validation/CheckView.tsx:206
+msgid "The check could not be loaded"
+msgstr "Die Prüfung konnte nicht geladen werden"
+
+#: src/components/import_validation/NewCheck.tsx:455
+msgid "The check could not be started"
+msgstr "Die Prüfung konnte nicht gestartet werden"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:250
+msgid "The count starts again"
+msgstr "Die Zählung beginnt neu"
+
+#: src/components/import_validation/EarlierChecks.tsx:256
+msgid "The earlier checks could not be loaded"
+msgstr "Die früheren Prüfungen konnten nicht geladen werden"
+
+#: src/components/import_validation/NewCheck.tsx:378
+msgid "The free rules still decide what they can. A mailbox check waits, and starts by itself when the validator answers."
+msgstr "Die kostenlosen Regeln entscheiden weiterhin, was sie können. Eine Postfachprüfung wartet und startet von selbst, sobald der Validator antwortet."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:77
+msgid "The last connection test failed"
+msgstr "Der letzte Verbindungstest ist fehlgeschlagen"
+
+#: src/components/import_validation/NewCheck.tsx:394
+msgid "The list could not be read: {dryRunMessage}"
+msgstr "Die Liste konnte nicht gelesen werden: {dryRunMessage}"
+
+#: src/components/import_validation/NewCheck.tsx:207
+msgid "The list could not be read."
+msgstr "Die Liste konnte nicht gelesen werden."
+
+#: src/components/import_validation/CheckView.tsx:369
+msgid "The numbers could not be refreshed"
+msgstr "Die Zahlen konnten nicht aktualisiert werden"
+
+#: src/components/import_validation/NewCheck.tsx:75
+msgid "The pasted list is over 30 MB. Split the list and check the parts one by one."
+msgstr "Die eingefügte Liste ist größer als 30 MB. Teilen Sie die Liste auf und prüfen Sie die Teile nacheinander."
+
+#: src/components/import_validation/CheckRowsTable.tsx:62
+msgid "The results could not be loaded"
+msgstr "Die Ergebnisse konnten nicht geladen werden"
+
+#: src/components/import_validation/NewCheck.tsx:188
+msgid "The server did not accept the check."
+msgstr "Der Server hat die Prüfung nicht akzeptiert."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:345
+msgid "The totals could not be loaded"
+msgstr "Die Summen konnten nicht geladen werden"
+
+#: src/components/import_validation/checkWords.ts:23
+msgid "The validator cannot judge this mail provider"
+msgstr "Der Validator kann diesen E-Mail-Anbieter nicht beurteilen"
+
+#: src/components/import_validation/NewCheck.tsx:377
+msgid "The validator is not available now"
+msgstr "Der Validator ist derzeit nicht verfügbar"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:92
+msgid "The validator that every check and every cold import asks."
+msgstr "Der Validator, den jede Prüfung und jeder Kaltimport befragt."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:161
+msgid "The validator's server on block lists"
+msgstr "Server des Validators auf Sperrlisten"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:242
+msgid "There is no capacity to measure against: the validator is not set up or is switched off."
+msgstr "Es gibt keine Kapazität zum Vergleich: Der Validator ist nicht eingerichtet oder ausgeschaltet."
+
+#: src/components/import_validation/NewCheck.tsx:212
+msgid "There is no new address to check."
+msgstr "Es gibt keine neue Adresse zu prüfen."
+
+#: src/components/import_validation/NewCheck.tsx:179
+msgid "There was no address to check."
+msgstr "Es gab keine Adresse zu prüfen."
+
+#: src/components/import_validation/CheckView.tsx:377
+msgid "These are the last numbers that came in."
+msgstr "Das sind die zuletzt eingegangenen Zahlen."
+
+#: src/components/import_validation/NewCheck.tsx:359
+#: src/components/import_validation/NewCheck.tsx:363
+msgid "This check"
+msgstr "Diese Prüfung"
+
+#: src/components/import_validation/CheckView.tsx:200
+msgid "This check does not exist"
+msgstr "Diese Prüfung gibt es nicht"
+
+#: src/components/import_validation/CheckView.tsx:80
+msgid "This check is paused"
+msgstr "Diese Prüfung ist pausiert"
+
+#: src/components/import_validation/NewCheck.tsx:56
+msgid "This file has no addresses"
+msgstr "Diese Datei enthält keine Adressen"
+
+#: src/components/import_validation/NewCheck.tsx:78
+msgid "This file is too big"
+msgstr "Diese Datei ist zu groß"
+
+#: src/components/import_validation/job/JobPage.tsx:229
+msgid "This is a check, not an import"
+msgstr "Das ist eine Prüfung, kein Import"
+
+#: src/components/import_validation/CheckView.tsx:227
+msgid "This is an import, not a check"
+msgstr "Das ist ein Import, keine Prüfung"
+
+#: src/components/import_validation/NewCheck.tsx:385
+msgid "This list"
+msgstr "Diese Liste"
+
+#: src/components/import_validation/NewCheck.tsx:74
+msgid "This list is too big"
+msgstr "Diese Liste ist zu groß"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:226
+msgid "today"
+msgstr "heute"
+
+#: src/components/import_validation/checkWords.ts:25
+msgid "Waiting for its turn"
+msgstr "Wartet auf seine Reihe"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:329
+msgid "What the validator decided for checks and imports together. Counts only: no address is kept here."
+msgstr "Was der Validator für Prüfungen und Importe zusammen entschieden hat. Nur Zahlen: Hier wird keine Adresse gespeichert."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:280
+msgid "What went wrong most recently, and how the last connection test ended."
+msgstr "Was zuletzt schiefgelaufen ist und wie der letzte Verbindungstest ausging."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:162
+msgid "Whether the server the validator connects from is on a public block list."
+msgstr "Ob der Server, von dem aus sich der Validator verbindet, auf einer öffentlichen Sperrliste steht."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:475
+msgid "Whether the validator is on and answering, how much of today it has used, and what it decided in the last 30 days."
+msgstr "Ob der Validator eingeschaltet ist und antwortet, wie viel er heute genutzt hat und was er in den letzten 30 Tagen entschieden hat."
+
+#: src/components/import_validation/CheckView.tsx:518
+msgid "While the check runs, the counts above update by themselves. The addresses are read when you ask, and when the check ends."
+msgstr "Solange die Prüfung läuft, aktualisieren sich die Zahlen oben von selbst. Die Adressen werden auf Anfrage und nach Ende der Prüfung gelesen."
+
+#: src/components/import_validation/CheckView.tsx:455
+msgid "Would not be added"
+msgstr "Würden nicht hinzugefügt"
+
+#: src/components/import_validation/NewCheck.tsx:479
+msgid "You can leave this page. The check keeps running and shows under Earlier checks."
+msgstr "Sie können diese Seite verlassen. Die Prüfung läuft weiter und erscheint unter Frühere Prüfungen."
+
+#: src/components/import_validation/NewCheck.tsx:213
+msgid "{0, plural, one {# line has no usable address} other {# lines have no usable address}}"
+msgstr "{0, plural, one {# Zeile hat keine verwendbare Adresse} other {# Zeilen haben keine verwendbare Adresse}}"
+
+#: src/components/import_validation/NewCheck.tsx:218
+msgid "{0, plural, one {# line repeats an earlier one} other {# lines repeat earlier ones}}"
+msgstr "{0, plural, one {# Zeile wiederholt eine frühere} other {# Zeilen wiederholen frühere}}"
+
+#: src/components/import_validation/NewCheck.tsx:393
+msgid "{rowCount, plural, one {# address goes into this check} other {# addresses go into this check}}"
+msgstr "{rowCount, plural, one {# Adresse kommt in diese Prüfung} other {# Adressen kommen in diese Prüfung}}"
+
+msgid "{rowCount, plural, one {Start check (# address)} other {Start check (# addresses)}}"
+msgstr "{rowCount, plural, one {Prüfung starten (# Adresse)} other {Prüfung starten (# Adressen)}}"
+
+#: src/components/import_validation/NewCheck.tsx:371
+msgid "Nothing is checked while the validator is switched off or not set up, not even by the free rules. The check waits, and starts by itself when the validator is on."
+msgstr "Solange der Validator ausgeschaltet oder nicht eingerichtet ist, wird nichts geprüft, nicht einmal von den kostenlosen Regeln. Die Prüfung wartet und startet von selbst, sobald der Validator eingeschaltet ist."
+
+#: src/components/import_validation/NewCheck.tsx:222
+msgid "Nothing to check: {named}."
+msgstr "Nichts zu prüfen: {named}."
+
+#: src/components/import_validation/CheckView.tsx:250
+msgid "Passed and not checked"
+msgstr "Bestanden und nicht geprüft"
+
+#: src/components/import_validation/CheckView.tsx:281
+msgid "Second tries are not counted in it."
+msgstr "Zweite Versuche sind darin nicht enthalten."
+
+#: src/components/import_validation/CheckView.tsx:446
+msgid "Not checked: neither passed nor rejected. Their provider can't be checked, its checks were off, or it gave no answer twice."
+msgstr "Nicht geprüft: weder bestanden noch abgelehnt. Ihr Anbieter kann nicht geprüft werden, seine Prüfungen waren ausgeschaltet oder er hat zweimal nicht geantwortet."
+
+#: src/components/import_validation/CheckView.tsx:446
+#: src/components/import_validation/ValidationStatusTab.tsx:391
+#: src/components/import_validation/job/JobSummary.tsx:196
+msgid "Their provider can't be checked, its checks were off, or it gave no answer twice"
+msgstr "Ihr Anbieter kann nicht geprüft werden, seine Prüfungen waren ausgeschaltet oder er hat zweimal nicht geantwortet"
+
+#: src/components/import_validation/NewCheck.tsx:399
+msgid "Yahoo and Microsoft start with their checks off. At a provider whose checks are off, addresses end as \"Not checked\", neither passed nor rejected."
+msgstr "Yahoo und Microsoft starten mit ausgeschalteten Prüfungen. Bei einem Anbieter mit ausgeschalteten Prüfungen enden Adressen als „Nicht geprüft“, weder bestanden noch abgelehnt."
+
+#: src/components/import_validation/DuplicateNotices.tsx:49
+msgid "{alreadyText} of {totalText} addresses is already in an import"
+msgstr "{alreadyText} von {totalText} Adressen ist bereits in einem Import"
+
+#: src/components/import_validation/DuplicateNotices.tsx:112
+msgid "Import only the {newText} new address"
+msgstr "Nur die {newText} neue Adresse importieren"
+
+#: src/components/import_validation/DuplicateNotices.tsx:115
+msgid "The {alreadyText} that is already in an import is left out."
+msgstr "Die {alreadyText}, die bereits in einem Import ist, wird ausgelassen."
+
+#: src/components/import_validation/DuplicateNotices.tsx:43
+msgid "The address is already in an import"
+msgstr "Die Adresse ist bereits in einem Import"
+
+#. placeholder {0}: row.count
+#: src/components/settings/SendingHealth.tsx:54
+msgid "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+msgstr "{0, plural, one {# Fehler in 1 Std.} other {# Fehler in 1 Std.}}"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "{at} · {errors}"
+msgstr "{at} · {errors}"
+
+#: src/components/settings/EmailSendingTable.tsx:425
+msgid "{withErrors} with an error"
+msgstr "{withErrors} mit einem Fehler"
+
+#: src/components/settings/SendingHealth.tsx:145
+msgid "Bounces"
+msgstr "Bounces"
+
+#: src/components/settings/SendingHealth.tsx:157
+msgid "Counted since the server last started, {started}."
+msgstr "Gezählt seit dem letzten Start des Servers, {started}."
+
+#: src/components/settings/SendingHealth.tsx:133
+msgid "Emails waiting"
+msgstr "Wartende E-Mails"
+
+#: src/components/settings/SendingHealth.tsx:130
+msgid "Errors in the last hour"
+msgstr "Fehler in der letzten Stunde"
+
+#: src/components/settings/SendingHealth.tsx:128
+msgid "Last send"
+msgstr "Letzter Versand"
+
+#: src/components/settings/SendingHealth.tsx:80
+#: src/components/settings/SendingHealth.tsx:98
+msgid "last send {at}"
+msgstr "letzter Versand {at}"
+
+#: src/components/settings/SendingHealth.tsx:80
+msgid "no sends since {since}"
+msgstr "kein Versand seit {since}"
+
+#: src/components/settings/SendingHealth.tsx:102
+msgid "No sends since {since}"
+msgstr "Kein Versand seit {since}"
+
+#: src/components/settings/SendingHealth.tsx:128
+#: src/components/settings/SendingHealth.tsx:131
+msgid "None since {started}"
+msgstr "Keine seit {started}"
+
+#: src/components/settings/SendingHealth.tsx:79
+msgid "Webhooks could not be read"
+msgstr "Webhooks nicht lesbar"
+
+#: src/components/settings/SendingHealth.tsx:106
+msgid "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
+msgstr "{bad, plural, one {# ungültige Adresse in 1 Std.} other {# ungültige Adressen in 1 Std.}}"
+
+#: src/components/settings/SendingHealth.tsx:140
+msgid "Bad addresses in the last hour"
+msgstr "Ungültige Adressen in der letzten Stunde"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last send failed"
+msgstr "Letzter Versand fehlgeschlagen"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Sends are failing"
+msgstr "Versand schlägt fehl"

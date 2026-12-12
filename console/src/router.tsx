@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import {
   createRootRoute,
   createRoute,
+  lazyRouteComponent,
   redirect,
   useParams,
   useNavigate,
@@ -497,6 +498,68 @@ const workspaceDeliverabilityRoute = createRoute({
   component: DeliverabilityPage,
 });
 
+// Contacts > Import and validation. The whole area loads on demand, so the console's own bundle
+// does not carry it: a layout with the header and the three tabs, and a page under each tab. The
+// start page of an import sits beside the layout, without its header and tabs.
+const workspaceImportAreaRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  id: "import-validation",
+  component: lazyRouteComponent(
+    () => import("./components/import_validation/ImportValidationLayout"),
+    "ImportValidationLayout",
+  ),
+});
+
+const workspaceImportsRoute = createRoute({
+  getParentRoute: () => workspaceImportAreaRoute,
+  path: "/contacts/import",
+  component: lazyRouteComponent(
+    () => import("./components/import_validation/ImportsTab"),
+    "ImportsTab",
+  ),
+});
+
+// A check chosen from the list or just started is `?job=<id>`: a job id, never an address.
+const workspaceImportCheckRoute = createRoute({
+  getParentRoute: () => workspaceImportAreaRoute,
+  path: "/contacts/import/check",
+  validateSearch: (search: Record<string, unknown>): { job?: string } => ({
+    job: typeof search.job === "string" && search.job !== "" ? search.job : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import("./components/import_validation/CheckListTab"),
+    "CheckListTab",
+  ),
+});
+
+const workspaceImportStatusRoute = createRoute({
+  getParentRoute: () => workspaceImportAreaRoute,
+  path: "/contacts/import/status",
+  component: lazyRouteComponent(
+    () => import("./components/import_validation/ValidationStatusTab"),
+    "ValidationStatusTab",
+  ),
+});
+
+const workspaceImportNewRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "/contacts/import/new",
+  component: lazyRouteComponent(
+    () => import("./components/import_validation/NewImportPage"),
+    "NewImportPage",
+  ),
+});
+
+// One import: the page of a running or finished job. Beside the area's layout, like the start page.
+const workspaceImportJobRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "/contacts/import/jobs/$jobId",
+  component: lazyRouteComponent(
+    () => import("./components/import_validation/job/JobPage"),
+    "JobPage",
+  ),
+});
+
 // Create the router
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -510,6 +573,13 @@ const routeTree = rootRoute.addChildren([
     workspaceBroadcastsRoute,
     workspaceAutomationsRoute,
     workspaceContactsRoute,
+    workspaceImportAreaRoute.addChildren([
+      workspaceImportsRoute,
+      workspaceImportCheckRoute,
+      workspaceImportStatusRoute,
+    ]),
+    workspaceImportNewRoute,
+    workspaceImportJobRoute,
     workspaceListsRoute,
     workspaceTransactionalNotificationsRoute,
     workspaceLogsRoute,

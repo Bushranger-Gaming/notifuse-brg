@@ -1652,6 +1652,11 @@ type WorkspaceServiceInterface interface {
 	// preview, which answers the same numbers.
 	SetIntegrationEnabled(ctx context.Context, req SetIntegrationEnabledRequest) (*Integration, int64, SenderDomainReleaseCounts, error)
 
+	// GetIntegrationHealth answers what the sends of each of the workspace's email
+	// integrations did since the server started, and how many emails each has waiting.
+	// It asks for the permission workspaces.get does, which is what the integrations page has.
+	GetIntegrationHealth(ctx context.Context, workspaceID string) (*IntegrationHealthResponse, error)
+
 	// ConnectZapier mints an API key for a Zapier connection and records it as a zapier
 	// integration in one call. It returns the key's token — shown once and unrecoverable
 	// afterwards — the address the key answers to, and the id of the integration written.
