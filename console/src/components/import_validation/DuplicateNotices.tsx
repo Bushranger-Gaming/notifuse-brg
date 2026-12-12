@@ -40,6 +40,14 @@ export function DuplicateNotices({
   const totalText = formatCount(total)
   const alreadyText = formatCount(split.already_in_job)
   const newText = formatCount(split.new_rows)
+  // One address says it in the singular: "The address is already in an import", "1 of 5 addresses is", "the 1 that is".
+  const oneAlready = split.already_in_job === 1
+  const alreadyTitle =
+    total === 1
+      ? t`The address is already in an import`
+      : oneAlready
+        ? t`${alreadyText} of ${totalText} addresses is already in an import`
+        : t`${alreadyText} of ${totalText} addresses are already in an import`
   const same = split.same_file_job
   const earlier = same ? jobs?.find((job) => job.id === same.id) : undefined
 
@@ -85,7 +93,7 @@ export function DuplicateNotices({
         <>
           <Notice
             tone="warn"
-            title={t`${alreadyText} of ${totalText} addresses are already in an import`}
+            title={alreadyTitle}
             data-testid="notice-already-in-job"
           >
             {t`They are in a running import or went through an earlier one. Sending them through again would only use up the validator's time.`}
@@ -101,10 +109,10 @@ export function DuplicateNotices({
               />
               <span className="flex flex-col gap-0.5">
                 <span className="text-sm leading-[22px] text-[#1e1e1e]">
-                  {t`Import only the ${newText} new addresses`}
+                  {split.new_rows === 1 ? t`Import only the ${newText} new address` : t`Import only the ${newText} new addresses`}
                 </span>
                 <span className="text-xs leading-[18px] text-[#5f6775]">
-                  {t`The ${alreadyText} that are already in an import are left out.`}
+                  {oneAlready ? t`The ${alreadyText} that is already in an import is left out.` : t`The ${alreadyText} that are already in an import are left out.`}
                 </span>
               </span>
             </label>

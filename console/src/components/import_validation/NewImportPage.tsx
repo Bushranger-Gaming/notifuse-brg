@@ -410,7 +410,7 @@ export function NewImportPage() {
     }
   }
   const startLabel =
-    mode === 'cold' && split && split.already_in_job > 0 && toStage !== null
+    mode === 'cold' && split && split.already_in_job > 0 && toStage !== null && toStage > 0
       ? t`${plural(toStage, {
           one: 'Start import (# address)',
           other: 'Start import (# addresses)'
