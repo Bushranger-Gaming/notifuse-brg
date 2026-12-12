@@ -63,7 +63,7 @@ const renderPage = ({ canManage = true }: { canManage?: boolean } = {}) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   })
-  return render(
+  const utils = render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <App>
@@ -72,6 +72,7 @@ const renderPage = ({ canManage = true }: { canManage?: boolean } = {}) => {
       </I18nProvider>
     </QueryClientProvider>
   )
+  return { ...utils, queryClient }
 }
 
 beforeEach(() => {
@@ -671,6 +672,25 @@ describe('SenderDomainsSettings: what a release will do, said before it', () => 
         state_reason: 'logins work'
       })
     )
+  })
+
+  it('stays a release when somebody else released the domain meanwhile, and asks again after a cancel', async () => {
+    const heldView = makeView({ state: 'held_manual', state_reason: 'x' })
+    vi.mocked(senderDomainService.update).mockResolvedValue({ sender_domain: makeView(), release: counts })
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [heldView] })
+    const user = userEvent.setup()
+    const { queryClient } = renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Release' }))
+    await screen.findByTestId('release-numbers')
+
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    await queryClient.invalidateQueries()
+    await waitFor(() =>
+      expect(screen.getByTestId('sender-domain-hold-block')).toHaveTextContent('active')
+    )
+    expect(screen.getByText('Release this domain?')).toBeInTheDocument()
+    expect(screen.queryByText('Hold this domain?')).not.toBeInTheDocument()
   })
 
   it('cannot be confirmed before the numbers are there', async () => {
