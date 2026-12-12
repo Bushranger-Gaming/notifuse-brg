@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Form, Input, InputNumber, Switch, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { Integration, Workspace } from '../../services/api/types'
@@ -9,6 +9,23 @@ import {
   type TestEmailValidationRequest,
   type TestEmailValidationResult
 } from '../../services/api/emailValidation'
+import { ApiError } from '../../services/api/errors'
+import { resolveWorkspaceTimezone } from '../../lib/workspaceTimezone'
+import { ProviderChoices } from './ProviderChoices'
+import { ProviderOffQuestion } from './ProviderOffQuestion'
+import {
+  fallbackPerMinute,
+  groupsToSave,
+  MAX_PACE_MINUTES,
+  MIN_PACE_MINUTES,
+  newlyOff,
+  readChoices,
+  storedPaceMinutes,
+  type Choice,
+  type Choices,
+  type Provider
+} from './providerChoices'
+import { useWaitingPeople, waitingAt } from './useWaitingPeople'
 
 interface EmailValidationIntegrationProps {
   integration?: Integration
@@ -88,6 +105,18 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
   const { t } = useLingui()
   const [form] = Form.useForm<FormValues>()
   const [test, setTest] = useState<TestState>({ kind: 'idle' })
+  // What Microsoft and Yahoo are set to. It counts from Save, so it is the form's own and not part of the Form's values.
+  const storedChoices = readChoices(integration?.email_validation_settings?.groups)
+  const [choices, setChoices] = useState<Choices>(storedChoices)
+  // The pace between Microsoft's checks, in minutes: what the form shows, and sent only when it was changed.
+  const storedMicrosoft = integration?.email_validation_settings?.groups?.microsoft
+  const [paceMinutes, setPaceMinutes] = useState<number | null>(storedPaceMinutes(storedMicrosoft))
+  const { waiting, read } = useWaitingPeople(workspace.id, Boolean(integration))
+  // The question Save asks when Off is newly chosen. `attempt` numbers every Save, so that an answer to the question
+  // (or a number that comes back after Cancel) counts once and only for the attempt it belongs to.
+  const [asking, setAsking] = useState<{ values: FormValues; id: number } | null>(null)
+  const attempt = useRef(0)
+  const busy = useRef(false)
 
   // Expose form instance to parent via ref
   useEffect(() => {
@@ -129,6 +158,8 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         disposable_check: true
       })
     }
+    setChoices(readChoices(settings?.groups))
+    setPaceMinutes(storedPaceMinutes(settings?.groups?.microsoft))
   }, [integration, form])
 
   const storedClientId = integration?.email_validation_settings?.access_client_id?.trim() ?? ''
@@ -146,16 +177,12 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
     hasStoredSecret && filled(endpoint) !== undefined && !filled(secret) &&
     endpointAddressChanged(storedEndpoint, endpoint)
 
-  const handleSave = async (values: FormValues) => {
-    if (!isOwner) {
-      message.error(t`Only workspace owners can modify integrations`)
-      return
-    }
-
+  const save = async (values: FormValues, picked: Choices) => {
     try {
       const stored = integration?.email_validation_settings
       const clientId = filled(values.access_client_id)
       const secret = filled(values.access_client_secret)
+      const groups = groupsToSave(stored?.groups, picked, paceMinutes)
 
       const settings: EmailValidationSettings = {
         ...(stored?.provider ? { provider: stored.provider } : {}),
@@ -169,7 +196,9 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
         daily_cap: values.daily_cap ?? DEFAULT_DAILY_CAP,
         unknown_retry_minutes: values.unknown_retry_minutes ?? DEFAULT_UNKNOWN_RETRY_MINUTES,
         typo_suggestions: values.typo_suggestions ?? true,
-        disposable_check: values.disposable_check ?? true
+        disposable_check: values.disposable_check ?? true,
+        // Only the providers whose choice changed: the server keeps everything a save does not name.
+        ...(groups ? { groups } : {})
       }
 
       const integrationData: Integration = {
@@ -184,8 +213,85 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       await onSave(integrationData)
     } catch (error) {
       console.error('Failed to save email validation integration:', error)
-      message.error(t`Failed to save integration`)
+      message.error(
+        error instanceof ApiError && error.status === 403
+          ? t`Only workspace owners can change this.`
+          : t`Failed to save integration`
+      )
+    } finally {
+      busy.current = false
     }
+  }
+
+  const handleSave = async (values: FormValues) => {
+    if (!isOwner) {
+      message.error(t`Only workspace owners can modify integrations`)
+      return
+    }
+    // A second press while the first is still deciding or saving does nothing.
+    if (busy.current) return
+    busy.current = true
+
+    const off = newlyOff(storedChoices, choices)
+    if (off.length === 0) {
+      await save(values, choices)
+      return
+    }
+    // Off is newly chosen. The number is read afresh now; the question opens at once when the form already shows a
+    // warning (somebody waits, or the number is not known), and it only opens at all when somebody waits.
+    const id = ++attempt.current
+    if (off.some((provider) => waitingAt(waiting, provider) !== 0)) setAsking({ values, id })
+    const answer = await read()
+    if (id !== attempt.current) return
+    if (off.every((provider) => waitingAt(answer, provider) === 0)) {
+      setAsking(null)
+      await save(values, choices)
+      return
+    }
+    setAsking({ values, id })
+  }
+
+  const choose = (provider: Provider, choice: Choice) => {
+    setChoices((current) => ({ ...current, [provider]: choice }))
+    if (choice === 'off' && storedChoices[provider] !== 'off') void read()
+  }
+
+  // A pace that was typed is rounded to the half minute when the field is left, and kept inside the bounds. An emptied
+  // field goes back to the saved pace: nobody makes Microsoft faster by deleting a number.
+  const settlePace = () =>
+    setPaceMinutes((current) =>
+      current === null || current === storedPaceMinutes(storedMicrosoft)
+        ? storedPaceMinutes(storedMicrosoft)
+        : Math.min(MAX_PACE_MINUTES, Math.max(MIN_PACE_MINUTES, Math.round(current * 2) / 2))
+    )
+
+  // The providers the question names: Off newly chosen, and somebody waits or how many is not known.
+  const named = newlyOff(storedChoices, choices).filter((provider) => waitingAt(waiting, provider) !== 0)
+
+  /** An answer to the question counts once, for the Save it belongs to. Returns the form's values, or null when it was answered. */
+  const answerQuestion = (): FormValues | null => {
+    if (!asking || asking.id !== attempt.current) return null
+    attempt.current++
+    setAsking(null)
+    return asking.values
+  }
+
+  const cancelQuestion = () => {
+    if (answerQuestion()) busy.current = false
+  }
+
+  const switchOff = () => {
+    const values = answerQuestion()
+    if (values) void save(values, choices)
+  }
+
+  const pauseInstead = () => {
+    const values = answerQuestion()
+    if (!values) return
+    const picked = { ...choices }
+    for (const provider of named) picked[provider] = 'pause'
+    setChoices(picked)
+    void save(values, picked)
   }
 
   const handleTestConnection = async () => {
@@ -387,6 +493,32 @@ export const EmailValidationIntegration: React.FC<EmailValidationIntegrationProp
       <Form.Item label={t`Enabled`} name="enabled" valuePropName="checked">
         <Switch />
       </Form.Item>
+
+      <ProviderChoices
+        isOwner={isOwner}
+        stored={storedChoices}
+        choices={choices}
+        waiting={waiting}
+        timezone={resolveWorkspaceTimezone(workspace.settings?.timezone)}
+        onChoose={choose}
+        onRetry={() => void read()}
+        pace={{
+          minutes: paceMinutes,
+          stored: storedPaceMinutes(storedMicrosoft),
+          onChange: setPaceMinutes,
+          onBlur: settlePace,
+          fallbackPerMinute: fallbackPerMinute(storedMicrosoft)
+        }}
+      />
+      {asking && named.length > 0 ? (
+        <ProviderOffQuestion
+          providers={named}
+          waiting={waiting}
+          onCancel={cancelQuestion}
+          onSwitchOff={switchOff}
+          onPause={pauseInstead}
+        />
+      ) : null}
 
       <Form.Item
         label={t`Pace per minute`}

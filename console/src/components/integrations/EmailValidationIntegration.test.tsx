@@ -14,6 +14,8 @@ import type { EmailValidationSettings } from '../../services/api/workspace'
 
 vi.mock('../../services/api/emailValidation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api/emailValidation')>()),
+  // The Providers card reads the people who wait; nobody does here (its own tests are in the providers file).
+  getEmailValidationStatus: vi.fn().mockResolvedValue({ waiting_by_group: {} }),
   testEmailValidationConnection: vi.fn()
 }))
 

@@ -188,9 +188,10 @@ export function BeforeYouStart({
                 ) : null}
                 {rowsAhead > 0 ? (
                   <span className="text-xs leading-[18px] text-[#4b5563]">
+                    {/* The dry run does not say which providers the new people are at, so no promise of an order. */}
                     {t`${plural(rowsAhead, {
-                      one: '# address of an earlier import is checked first.',
-                      other: '# addresses of earlier imports are checked first.'
+                      one: '# person of an earlier import is still waiting. People at the same provider are checked in that order.',
+                      other: '# people of earlier imports are still waiting. People at the same provider are checked in that order.'
                     })}`}
                   </span>
                 ) : null}
