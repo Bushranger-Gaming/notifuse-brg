@@ -7463,8 +7463,8 @@
     },
     "/api/workspaces.updateSendingRules": {
       "post": {
-        "summary": "Replace the sending rules of a workspace",
-        "description": "Owners only. The document replaces the saved rules whole; a field it leaves out takes its default. Every number is checked, whether\nor not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the\nautomatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the\ndefault throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled. Recorded in the audit log.\n",
+        "summary": "Save the sending rules of a workspace",
+        "description": "Owners only. A rule the document names (`bounce_alert`, `bounce_stop_scope`, ...) replaces the saved one whole; a rule it leaves out\nstays as it is saved. To go back to a default, send the default. Every number is checked, whether\nor not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the\nautomatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the\ndefault throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled.\n",
         "operationId": "updateSendingRules",
         "tags": [
           "Sending rules"
@@ -16327,7 +16327,7 @@
       },
       "SendingRules": {
         "type": "object",
-        "description": "How the workspace sends and what watches it, kept in the workspace settings under `sending_rules`. A workspace that never saved\nthem runs on the defaults shown here, and so does any field a saved document lacks. A document sent to\n`workspaces.updateSendingRules` is read the same way: a field it leaves out is that field's default, not what is saved now.\n`default_integration_throttle.throttle.group_limits`, when sent, replaces the default limits whole.\n",
+        "description": "How the workspace sends and what watches it, kept in the workspace settings under `sending_rules`. A workspace that never saved\nthem runs on the defaults shown here, and so does any field a saved document lacks. In a document sent to\n`workspaces.updateSendingRules` a rule that is left out keeps its saved value; a rule that is sent replaces the saved one whole, and\na field it lacks takes that field's default.\n`default_integration_throttle.throttle.group_limits`, when sent, replaces the default limits whole.\n",
         "properties": {
           "deliverability_thresholds": {
             "$ref": "#/components/schemas/DeliverabilityThresholds"

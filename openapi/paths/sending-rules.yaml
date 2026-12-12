@@ -50,12 +50,13 @@
 
 /api/workspaces.updateSendingRules:
   post:
-    summary: Replace the sending rules of a workspace
+    summary: Save the sending rules of a workspace
     description: |
-      Owners only. The document replaces the saved rules whole; a field it leaves out takes its default. Every number is checked, whether
+      Owners only. A rule the document names (`bounce_alert`, `bounce_stop_scope`, ...) replaces the saved one whole; a rule it leaves out
+      stays as it is saved. To go back to a default, send the default. Every number is checked, whether
       or not its rule is switched on: for each deliverability pair `0 < amber < red <= 100`, percentages are above 0 and at most 100, the
       automatic slowdown's `factor` is between 0.05 and 1 and its duration at most 1440 minutes (what the slowdown API accepts), and the
-      default throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled. Recorded in the audit log.
+      default throttle follows the rules of an integration's throttle block and is checked whether or not it is enabled.
     operationId: updateSendingRules
     tags: [Sending rules]
     security:

@@ -1416,6 +1416,8 @@ func (s *WorkspaceService) UpdateSendingRules(ctx context.Context, workspaceID s
 	}
 
 	before := existingWorkspace.Settings.EffectiveSendingRules()
+	// What the update did not name stays as it is stored.
+	rules.PreserveOmitted(before)
 	// A change of the sending day's reset counts from the next reset of the one in force:
 	// the server records it, whatever the document carries (see SendingRules.WithChange).
 	saved, err := before.WithChange(rules.Clone(), time.Now().UTC())

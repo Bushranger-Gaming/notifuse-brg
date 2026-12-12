@@ -100,7 +100,8 @@ func TestWarmStopScopeAllAlsoStopsADomainWithoutARecord(t *testing.T) {
 
 func TestWarmStopScopeListedLeavesADomainWithoutARecordAlone(t *testing.T) {
 	bare := "bare.example.com"
-	rig := newWarmupRig(t) // the default scope is "listed"
+	rig := newWarmupRig(t)
+	rig.setScope(domain.BounceStopScopeListed)
 	rig.senders = []string{"news@" + bare}
 	rig.sends(bare, 100, 6, dec(12, 9, 0, 0))
 
@@ -126,7 +127,6 @@ func TestWarmStopSwitchOffReasonThroughThePatch(t *testing.T) {
 
 	t.Run("true to false without a reason is refused and writes nothing", func(t *testing.T) {
 		rig := newWarmupRig(t)
-	rig.setScope(domain.BounceStopScopeListed)
 		rig.withWord(name, &yes)
 		_, err := patch(rig, false, domain.UpdateSenderDomainRequest{BounceStopEnabled: &no})
 		var validation domain.ValidationError

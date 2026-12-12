@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -183,6 +184,39 @@ func TestWorkspaceService_UpdateSendingRules(t *testing.T) {
 		assert.Equal(t, "https://example.com", updated.Settings.WebsiteURL)
 		assert.True(t, updated.Settings.EmailTrackingEnabled)
 		assert.Equal(t, *updated.Settings.SendingRules, *answer)
+	})
+
+	t.Run("a rule the request does not name stays as it is stored", func(t *testing.T) {
+		// The console's page knows six of the rules; the others must survive its save.
+		stored := domain.DefaultSendingRules()
+		stored.BounceStopScope = domain.BounceStopScopeListed
+		stored.BounceStopSkipPlatforms = []string{domain.MailPlatformPostal}
+		stored.SendingDayResetUTC = "06:30"
+		stored.CancelOnRelease.Checks[0].Field = "custom_string_9"
+		stored.BounceAlert.RatePct = 4
+		save := func(t *testing.T, body string) *domain.SendingRules {
+			t.Helper()
+			f := newWorkspaceAuditFixture(t)
+			rulesAuthenticateAs(f, rulesOwner)
+			kept := stored.Clone()
+			f.repo.EXPECT().GetByID(gomock.Any(), sendingRulesWorkspaceID).Return(&domain.Workspace{ID: sendingRulesWorkspaceID, Settings: domain.WorkspaceSettings{SendingRules: &kept}}, nil)
+			f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+			var req domain.UpdateSendingRulesRequest
+			require.NoError(t, json.Unmarshal([]byte(`{"workspace_id": "w", "sending_rules": `+body+`}`), &req))
+			got, err := f.service.UpdateSendingRules(context.Background(), sendingRulesWorkspaceID, req.SendingRules)
+			require.NoError(t, err)
+			return got
+		}
+
+		want := stored.Clone()
+		want.SoftBounceRule.Count = 7
+		assert.Equal(t, want, *save(t, `{"soft_bounce_rule": {"enabled": true, "count": 7, "window_days": 30}}`))
+
+		got := save(t, `{"bounce_stop_scope": "all", "bounce_stop_skip_platforms": []}`)
+		assert.Equal(t, domain.BounceStopScopeAll, got.BounceStopScope, "a default that is named is saved")
+		assert.Empty(t, got.BounceStopSkipPlatforms)
+		assert.Equal(t, "06:30", got.SendingDayResetUTC)
+		assert.Equal(t, 4.0, got.BounceAlert.RatePct)
 	})
 
 	t.Run("a new sending day reset counts from the next reset, and the server records it", func(t *testing.T) {

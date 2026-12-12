@@ -189,12 +189,13 @@ func TestWorkspaceHandler_UpdateSendingRules(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rec.Code)
 	})
 
-	t.Run("hands the service the whole document, defaults filled in for what was left out", func(t *testing.T) {
+	t.Run("hands the service the document, and what it left out is kept as stored", func(t *testing.T) {
 		handler, workspaceSvc, _, _, _ := setupTest(t)
 		workspaceSvc.EXPECT().UpdateSendingRules(gomock.Any(), "ws1", gomock.Any()).DoAndReturn(
 			func(_ interface{}, _ string, rules *domain.SendingRules) (*domain.SendingRules, error) {
 				expected := domain.DefaultSendingRules()
 				expected.SoftBounceRule.Count = 7
+				rules.PreserveOmitted(domain.DefaultSendingRules()) // the service fills in what is stored
 				assert.Equal(t, expected, *rules)
 				return rules, nil
 			})

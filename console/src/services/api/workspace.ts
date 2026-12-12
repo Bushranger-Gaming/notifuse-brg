@@ -613,13 +613,13 @@ export interface SendingRules {
   /**
    * Where the 5% stop applies: 'all' (the default) every sender domain not set to false, also one
    * without a record; 'listed' only the domains whose own bounce_stop_enabled is true. The form
-   * does not edit this field; whatever a loaded document carries is sent back unchanged.
+   * does not edit this field and leaves it out of a save: the server keeps the stored one.
    */
   bounce_stop_scope?: 'listed' | 'all'
   /**
    * The mail platforms whose mail the 5% stop leaves out (the integrations whose platform is one
    * of these words). The default is an empty list: the stop covers every sender.
-   * The form does not edit this field; whatever a loaded document carries is sent back unchanged.
+   * The form does not edit this field and leaves it out of a save: the server keeps the stored one.
    */
   bounce_stop_skip_platforms?: string[]
 }

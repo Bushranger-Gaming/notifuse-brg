@@ -56,6 +56,33 @@ type SendingRules struct {
 	// CancelOnRelease cancels the queued emails of the contacts its checks block, inside
 	// the transaction of every release of held mail, before any of the held mail goes.
 	CancelOnRelease CancelOnReleaseRule `json:"cancel_on_release"`
+
+	// omittedKeys are the rules an update's body did not name (UpdateSendingRulesRequest), so the
+	// save can keep the stored ones. Nil for rules assembled in Go: they are applied whole.
+	omittedKeys map[string]struct{}
+}
+
+// PreserveOmitted restores, from the rules in force, every rule the update's body did not name. The
+// console's page knows only some of them: without this a save of one number put the others back to
+// their defaults. To go back to a default, send the default.
+func (r *SendingRules) PreserveOmitted(stored SendingRules) {
+	if len(r.omittedKeys) == 0 {
+		return
+	}
+	kept := stored.Clone()
+	to, from := reflect.ValueOf(r).Elem(), reflect.ValueOf(kept)
+	for i := 0; i < to.NumField(); i++ {
+		if _, omitted := r.omittedKeys[sendingRuleKey(to.Type().Field(i))]; omitted {
+			to.Field(i).Set(from.Field(i))
+		}
+	}
+	r.omittedKeys = nil
+}
+
+// sendingRuleKey is a rule's name in the JSON document, "" for a field that is not in it.
+func sendingRuleKey(field reflect.StructField) string {
+	key, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+	return key
 }
 
 // CancelOnReleaseRule is what a release of held mail cancels first: a player who
@@ -251,6 +278,7 @@ func (r SendingRules) Clone() SendingRules {
 		r.SendingDayResetChange = &change
 	}
 	r.BounceStopSkipPlatforms = append([]string{}, r.BounceStopSkipPlatforms...)
+	r.omittedKeys = nil
 	r.CancelOnRelease = r.CancelOnRelease.Clone()
 	return r
 }
@@ -588,6 +616,38 @@ func normalizedThrottle(t ThrottleSettings) ThrottleSettings {
 type UpdateSendingRulesRequest struct {
 	WorkspaceID  string        `json:"workspace_id"`
 	SendingRules *SendingRules `json:"sending_rules"`
+}
+
+// UnmarshalJSON decodes the request and records which rules the body left out, on the decoded rules:
+// they are all the service is given. A rule that is named and null counts as named.
+func (r *UpdateSendingRulesRequest) UnmarshalJSON(data []byte) error {
+	type wire UpdateSendingRulesRequest // sheds this method, so the decode does not recurse
+	var decoded wire
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = UpdateSendingRulesRequest(decoded)
+	if r.SendingRules == nil {
+		return nil
+	}
+	var body struct {
+		SendingRules map[string]json.RawMessage `json:"sending_rules"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		return err
+	}
+	rules := reflect.TypeOf(SendingRules{})
+	for i := 0; i < rules.NumField(); i++ {
+		key := sendingRuleKey(rules.Field(i))
+		if _, named := body.SendingRules[key]; named || key == "" {
+			continue
+		}
+		if r.SendingRules.omittedKeys == nil {
+			r.SendingRules.omittedKeys = map[string]struct{}{}
+		}
+		r.SendingRules.omittedKeys[key] = struct{}{}
+	}
+	return nil
 }
 
 // Validate checks the request and the rules in it.

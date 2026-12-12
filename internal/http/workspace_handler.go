@@ -599,7 +599,8 @@ func (h *WorkspaceHandler) handleGetSendingRules(w http.ResponseWriter, r *http.
 	})
 }
 
-// POST /api/workspaces.updateSendingRules replaces the workspace's sending rules. Owners only.
+// POST /api/workspaces.updateSendingRules saves the workspace's sending rules: a rule the body names is
+// replaced whole, one it leaves out stays as it is. Owners only.
 func (h *WorkspaceHandler) handleUpdateSendingRules(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)

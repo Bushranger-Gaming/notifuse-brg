@@ -137,8 +137,9 @@ SendingRules:
   type: object
   description: |
     How the workspace sends and what watches it, kept in the workspace settings under `sending_rules`. A workspace that never saved
-    them runs on the defaults shown here, and so does any field a saved document lacks. A document sent to
-    `workspaces.updateSendingRules` is read the same way: a field it leaves out is that field's default, not what is saved now.
+    them runs on the defaults shown here, and so does any field a saved document lacks. In a document sent to
+    `workspaces.updateSendingRules` a rule that is left out keeps its saved value; a rule that is sent replaces the saved one whole, and
+    a field it lacks takes that field's default.
     `default_integration_throttle.throttle.group_limits`, when sent, replaces the default limits whole.
   properties:
     deliverability_thresholds:
