@@ -7,14 +7,14 @@
 // mailbox (Mailpit) for the sign-in code. It signs in as QA_ROOT (default qa+root@example.test),
 // creates the workspace QA_WORKSPACE (default qademo, zone Australia/Brisbane) when the server has
 // none, puts the workspace's email validation integration in each state the server can really be in
-// without a mailbox checker (none, switched off, enabled but unreachable), and drives the console in
+// without a mailbox validator (none, switched off, enabled but unreachable), and drives the console in
 // Chromium at 1440, 1728 and 390 wide. Every screenshot is written to QA_OUT; a line
 // "@@FILE <name> <base64>@@" is printed for each when QA_EMIT=1, so a run in a throwaway container can
 // bring them back. Test data: only made-up addresses at example.test. Never a player.
 //
-// Real or seeded. No mailbox checker is connected, on purpose: a check that needs a probe stays
+// Real or seeded. No mailbox validator is connected, on purpose: a check that needs a probe stays
 // waiting. So this script starts real checks through the page (they decide what the free rules decide,
-// and then wait for the checker), and it puts FINISHED checks with real numbers into the throwaway
+// and then wait for the validator), and it puts FINISHED checks with real numbers into the throwaway
 // database directly (job rows and counters, the daily totals, today's count), when it can reach
 // Postgres with psql (PGHOST, PGPORT, PGUSER, PGPASSWORD in the environment). Everything the page
 // shows about them is read from the real server's API all the same. Without psql those scenarios are
@@ -101,7 +101,7 @@ async function ensureWorkspace() {
   })
 }
 
-/** The workspace's email validation integration, in a state the real server can be in without a checker. */
+/** The workspace's email validation integration, in a state the real server can be in without a validator. */
 async function setValidator(mode) {
   const workspace = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace
   const existing = (workspace.integrations || []).find((i) => i.type === 'email_validation')
@@ -339,31 +339,31 @@ async function main() {
       check(`[${width}] Check a list is the active tab, with the chip and the Import contacts button in the shared header`, (await page.getByTestId('tab-check').getAttribute('aria-current')) === 'page' && (await page.getByTestId('validator-chip').count()) === 1 && (await page.getByTestId('import-contacts-button').count()) === 1)
       check(`[${width}] the page says nothing is added to any contact list`, (await textOf(page, 'new-check')).includes('Nothing is added to any contact list'))
       check(`[${width}] Start is disabled and says what to do`, (await page.getByTestId('start-check').isDisabled()) && (await textOf(page, 'start-check-hint')).includes('Paste addresses or choose a file'))
-      check(`[${width}] the validator that is not set up is said, and the check is not blocked by a mock`, (await textOf(page, 'check-validator')).includes('Reacher is not set up') && (await page.getByTestId('notice-check-validator').count()) === 1)
+      check(`[${width}] the validator that is not set up is said, and the check is not blocked by a mock`, (await textOf(page, 'check-validator')).includes('Not set up') && (await page.getByTestId('notice-check-validator').count()) === 1)
       check(`[${width}] the empty list of earlier checks says so`, (await textOf(page, 'checks-empty')).includes('No checks yet'))
       const label = await page.getByRole('textbox', { name: 'Addresses' }).count()
       check(`[${width}] the paste box has a label`, label === 1)
 
       await page.getByTestId('tab-status').click()
       await page.waitForSelector('[data-testid=validation-status-tab]')
-      await page.waitForSelector('[data-testid=status-checker]', { timeout: 20000 })
+      await page.waitForSelector('[data-testid=status-validator]', { timeout: 20000 })
       await page.waitForSelector('[data-testid=totals-empty], [data-testid=status-totals]')
       await shot(page, '02-status-not-set-up', width, { settle: 800 })
       const status = await api('GET', `/api/emailValidation.status?workspace_id=${WS}`)
-      check(`[${width}] the status page says the checker is not set up, as the server's own status does`, (await textOf(page, 'checker-state')).includes('Not set up') && status.configured === false, JSON.stringify({ configured: status.configured, on: status.on }))
+      check(`[${width}] the status page says the validator is not set up, as the server's own status does`, (await textOf(page, 'validator-state')).includes('Not set up') && status.configured === false, JSON.stringify({ configured: status.configured, on: status.on }))
       check(`[${width}] with nothing checked the last 30 days say so`, (await page.getByTestId('totals-empty').count()) === 1 || (await textOf(page, 'status-totals')).includes('Nothing was checked'))
-      check(`[${width}] today's capacity has nothing to measure against while there is no checker`, (await page.getByTestId('today-no-capacity').count()) === 1)
+      check(`[${width}] today's capacity has nothing to measure against while there is no validator`, (await page.getByTestId('today-no-capacity').count()) === 1)
       await context.close()
       allErrors.push(...seen.errors)
     }
 
     // ===========================================================================================
-    // Phase 2: a real check, started through the page, against a checker that cannot be reached.
+    // Phase 2: a real check, started through the page, against a validator that cannot be reached.
     // ===========================================================================================
     await setValidator('unreachable')
     const integration = ((await api('GET', `/api/workspaces.get?id=${WS}`)).workspace.integrations || []).find((i) => i.type === 'email_validation')
     const test = await raw('POST', '/api/emailValidation.testConnection', { workspace_id: WS, integration_id: integration?.id })
-    check('the real connection test answers, and says the checker cannot be reached', test.status === 200 && test.json.reachable === false, JSON.stringify({ code: test.json.error_code, error: test.json.error }))
+    check('the real connection test answers, and says the validator cannot be reached', test.status === 200 && test.json.reachable === false, JSON.stringify({ code: test.json.error_code, error: test.json.error }))
 
     for (const width of WIDTHS) {
       const { context, page, seen } = await newPage(browser, width)
@@ -377,6 +377,9 @@ async function main() {
       const split = await textOf(page, 'check-split')
       check(`[${width}] the dry run on the page is the server's answer: ${dry.new_rows} to check, ${dry.duplicates_in_file} repeated`, split.includes(`${dry.new_rows} addresses will be checked`) && split.includes(`${dry.duplicates_in_file} address is repeated`), split.slice(0, 160))
       check(`[${width}] the dry run staged nothing`, !(await checks()).some((j) => j.counts.total === dry.new_rows && j.state === 'running'))
+      const panelText = await page.getByTestId('check-validator').innerText()
+      const panelDetails = (await page.getByTestId('check-validator-details').count()) === 1 ? await page.getByTestId('check-validator-details').locator('code').textContent() : ''
+      check(`[${width}] the unreachable validator is said in a plain sentence, and the server's words are behind Details only`, panelText.includes("The validator's address can't be reached") && !/dial tcp|no such host/.test(panelText) && /dial tcp|no such host/.test(panelDetails || ''), panelText.replace(/\s+/g, ' ').slice(0, 140))
       check(`[${width}] the unreachable validator is said, and does not block the check`, (await textOf(page, 'notice-check-validator')).includes('The free rules still decide') && (await page.getByTestId('start-check').isEnabled()))
       await shot(page, '03-check-pasted-dry-run', width, { settle: 800 })
 
@@ -415,14 +418,20 @@ async function main() {
         check(`[${width}] Start can be reached with the keyboard`, (await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'start-check')
         await page.keyboard.press('Enter')
       } else {
-        await page.getByTestId('start-check').click()
+        // Two clicks in the same moment: one check must start.
+        await page.getByTestId('start-check').dblclick()
       }
       await page.waitForSelector('[data-testid=check-view]', { timeout: 30000 })
       check(`[${width}] the address after Start holds a job id and no address of a person`, /\/contacts\/import\/check\?job=[0-9a-f-]{36}$/.test(page.url()) && !/@|example\.test/.test(decodeURIComponent(page.url())), page.url().replace(BASE, ''))
       await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'check-name-heading', null, { timeout: 5000 }).catch(() => undefined)
       check(`[${width}] focus lands on the name of the check`, (await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'check-name-heading')
       const jobId = new URL(page.url()).searchParams.get('job')
-      // The free rules decide what they can; the rest waits for a checker that is not there. The real worker
+      if (!first) {
+        await sleep(1500)
+        const same = (await checks()).filter((j) => j.name === `qa-live-check-${width}.csv`)
+        check(`[${width}] a double click on Start started one check, not two`, same.length === 1, `${same.length} checks named qa-live-check-${width}.csv`)
+      }
+      // The free rules decide what they can; the rest waits for a validator that is not there. The real worker
       // takes its time over the rules stage (it ticks every so often), so wait for it and say how long it took.
       await page.waitForFunction(() => /Waiting: validator not answering/.test(document.querySelector('[data-testid=check-state]')?.textContent || ''), null, { timeout: 60000 })
       const startedAt = Date.now()
@@ -661,22 +670,28 @@ async function main() {
         for (const width of WIDTHS) {
           const { context, page, seen } = await newPage(browser, width)
           await open(page, areaUrl('/status'), '[data-testid=validation-status-tab]')
-          await page.waitForSelector('[data-testid=status-checker]', { timeout: 20000 })
+          await page.waitForSelector('[data-testid=status-validator]', { timeout: 20000 })
           await page.waitForSelector('[data-testid=totals-passed]', { timeout: 20000 })
           const status = await api('GET', `/api/emailValidation.status?workspace_id=${WS}`)
           const totals = await api('GET', `/api/emailValidation.totals?workspace_id=${WS}&days=30`)
           const words = { unreachable: 'Not answering', off: 'Switched off', none: 'Not set up' }[mode]
           if (mode === 'unreachable') await shot(page, '16-status-not-answering', width, { settle: 800 })
           if (mode === 'off' && width === WIDTHS[0]) await shot(page, '17-status-switched-off', width, { settle: 800 })
-          check(`[${width}] ${mode}: the checker line is the server's (${words})`, (await textOf(page, 'checker-state')).includes(words) && (mode !== 'unreachable' || status.reachable === false), JSON.stringify({ configured: status.configured, on: status.on, reachable: status.reachable }))
+          check(`[${width}] ${mode}: the validator line is the server's (${words})`, (await textOf(page, 'validator-state')).includes(words) && (mode !== 'unreachable' || status.reachable === false), JSON.stringify({ configured: status.configured, on: status.on, reachable: status.reachable }))
           if (mode === 'unreachable') {
             const dnsbl = status.dnsbl || []
             const verdicts = await page.getByTestId('blocklist-verdict').allInnerTexts()
             check(`[${width}] the block lists show what the server answered: ${dnsbl.map((d) => `${d.zone}=${d.cant_tell ? "can't tell" : d.listed ? 'listed' : 'not listed'}`).join(', ')}`, dnsbl.length === verdicts.length && dnsbl.every((d, i) => (d.cant_tell ? verdicts[i].includes("Can't tell") : d.listed === true ? verdicts[i].trim() === 'Listed' : d.listed === false ? verdicts[i].includes('Not listed') : verdicts[i].includes("Can't tell"))), verdicts.join(' | '))
             check(`[${width}] today's count is the server's: ${status.probes_today} of ${status.daily_capacity}`, (await textOf(page, 'today-figure')).includes(String(status.probes_today)) && (await textOf(page, 'today-figure')).includes(status.daily_capacity.toLocaleString('en-US')), await textOf(page, 'today-figure'))
             check(`[${width}] the reset of the daily count is on the workspace clock`, status.cap_resets_at ? (await textOf(page, 'cap-resets')).includes(brisbaneClock(status.cap_resets_at)) && (await textOf(page, 'cap-resets')).includes(ZONE) : true, await textOf(page, 'cap-resets').catch(() => ''))
-            check(`[${width}] the last error is the real one the worker recorded`, status.last_error ? (await textOf(page, 'last-error')).includes(status.last_error.slice(0, 40)) : (await textOf(page, 'last-error')).includes('No error recorded'), String(status.last_error || '').slice(0, 80))
-            check(`[${width}] the last connection test is the real one the server recorded`, status.last_test ? (await textOf(page, 'last-test')).includes(status.last_test.ok ? 'Passed' : 'Failed') : (await textOf(page, 'last-test')).includes('Never run'), JSON.stringify(status.last_test))
+            // The server's words are behind Details; the page says the problem plainly.
+            const lastErrorText = await page.getByTestId('last-error').innerText()
+            const lastErrorRaw = (await page.getByTestId('last-error-details').count()) === 1 ? await page.getByTestId('last-error-details').locator('code').textContent() : ''
+            check(`[${width}] the last error is the real one the worker recorded: plain on the page, its words behind Details`, status.last_error ? !lastErrorText.includes(status.last_error.slice(0, 20)) && lastErrorText.includes("The validator's address can't be reached") && (lastErrorRaw || '').trim() === status.last_error.trim() : lastErrorText.includes('No error recorded'), String(status.last_error || '').slice(0, 80))
+            const problemRaw = (await page.getByTestId('validator-problem-details').count()) === 1 ? await page.getByTestId('validator-problem-details').locator('code').textContent() : ''
+            const problemText = (await page.getByTestId('validator-problem').count()) === 1 ? await page.getByTestId('validator-problem').innerText() : ''
+            check(`[${width}] why the validator does not answer is plain, with the server's words behind Details`, status.reachable_error ? problemText.includes("The validator's address can't be reached") && !/dial tcp|no such host/.test(problemText) && (problemRaw || '').trim() === status.reachable_error.trim() : true, problemText.replace(/\s+/g, ' ').slice(0, 120))
+            check(`[${width}] the last connection test is the real one the server recorded`, status.last_test ? (await textOf(page, 'last-test')).includes(status.last_test.ok ? 'Passed' : 'Failed') && (status.last_test.ok || !/dial tcp|no such host/.test(await page.getByTestId('last-test').innerText())) : (await textOf(page, 'last-test')).includes('Never run'), JSON.stringify(status.last_test))
             const passedText = await textOf(page, 'totals-passed')
             check(`[${width}] the last 30 days are the server's: ${totals.passed} passed (${totals.passed_safe} safe, ${totals.passed_risky} risky, ${totals.skipped_delivered} already delivered), ${totals.rejected} rejected`, passedText.includes(totals.passed.toLocaleString('en-US')) && passedText.includes(`${totals.passed_safe.toLocaleString('en-US')} safe`) && (await textOf(page, 'totals-rejected')).includes(totals.rejected.toLocaleString('en-US')), passedText)
             const lines = await page.getByTestId('totals-reject-line').allInnerTexts()
