@@ -746,6 +746,19 @@ msgstr "Webhooks unvollständig"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "Wird vom Anbieter nicht gemeldet. Registrieren Sie erneut, um es anzufordern."
 
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required, shown while it's held)"
+msgstr "Grund (Pflicht, wird angezeigt, solange angehalten)"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+msgid "Reason (required, shown while it's off)"
+msgstr "Grund (Pflicht, wird angezeigt, solange ausgeschaltet)"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required)"
+msgstr "Grund (erforderlich)"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
