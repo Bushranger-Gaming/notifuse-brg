@@ -3,6 +3,12 @@ import type { EmailValidationJobStatus, EmailValidationRow } from '../../service
 import type { EmailValidationTotals } from '../../services/api/emailValidationChecks'
 import { counts, job, status } from './fixtures'
 
+/**
+ * A check's outcome word for an address nobody could check is "not checked" (an upload's is "added, not checked"). The row
+ * type of the import page lists the words of the first rounds; the cast goes when it lists this one.
+ */
+const NOT_CHECKED = 'not checked' as string as EmailValidationRow['outcome']
+
 /** A check as the server serves it. Only made-up names: a check's job carries no address. */
 export function checkJob(overrides: Partial<EmailValidationJob> = {}): EmailValidationJob {
   return job({
@@ -111,10 +117,10 @@ export function sampleRows(): EmailValidationRow[] {
       row: 6,
       email: 'qa+yahoo0006@example.test',
       state: 'passed',
-      outcome: 'added, not checked',
+      outcome: NOT_CHECKED,
       result: 'not_checked',
       reason_code: 'not_checked',
-      reason: 'The validator cannot judge this provider',
+      reason: "We can't check Yahoo mailboxes",
       stage: 'rules'
     }),
     row({ id: 7, row: 7, email: 'qa+wait0007@example.test', state: 'waiting', outcome: 'pending', result: undefined, stage: undefined, checked_at: undefined }),
@@ -124,15 +130,14 @@ export function sampleRows(): EmailValidationRow[] {
 }
 
 /**
- * The three kinds of skipped row the server will send: already a contact, not to be mailed, and a
- * skipped row with neither reason (an address delivered to before).
+ * The two kinds of skipped row the server sends: already a contact, and not to be mailed. (An address delivered to before
+ * is not a skipped row: it passes, with the result "delivered".)
  */
 export function skippedRows(): EmailValidationRow[] {
   const skipped = { state: 'skipped', result: undefined, stage: 'rules' as const }
   return [
     row({ id: 21, row: 21, email: 'qa+crm0021@example.test', ...skipped, outcome: 'already in CRM', reason_code: 'already_contact' }),
-    row({ id: 22, row: 22, email: 'qa+mute0022@example.test', ...skipped, outcome: 'suppressed', reason_code: 'suppressed' }),
-    row({ id: 23, row: 23, email: 'qa+sent0023@example.test', ...skipped, outcome: 'skipped' })
+    row({ id: 22, row: 22, email: 'qa+mute0022@example.test', ...skipped, outcome: 'suppressed', reason_code: 'suppressed' })
   ]
 }
 

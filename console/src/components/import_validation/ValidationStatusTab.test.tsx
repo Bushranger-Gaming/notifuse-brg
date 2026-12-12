@@ -212,9 +212,18 @@ describe("ValidationStatusTab: today's checks", () => {
     expect(screen.getByTestId('status-today').textContent).not.toMatch(/per minute|a minute/i)
   })
 
-  it('says there is no daily cap when it is 0', async () => {
-    renderStatus(status({ probes_today: 5, daily_capacity: 5760, daily_cap: 0 }))
+  it('says there is no daily cap when the server sends null, as it does for an integration with none', async () => {
+    renderStatus(status({ probes_today: 5, daily_capacity: 5760, daily_cap: null }))
 
+    expect(await screen.findByTestId('daily-cap')).toHaveTextContent('No daily cap')
+  })
+
+  it('says there is no daily cap when it is 0 (an older server) or not sent at all', async () => {
+    const { unmount } = renderStatus(status({ probes_today: 5, daily_capacity: 5760, daily_cap: 0 }))
+    expect(await screen.findByTestId('daily-cap')).toHaveTextContent('No daily cap')
+    unmount()
+
+    renderStatus(status({ probes_today: 5, daily_capacity: 5760, daily_cap: undefined }))
     expect(await screen.findByTestId('daily-cap')).toHaveTextContent('No daily cap')
   })
 

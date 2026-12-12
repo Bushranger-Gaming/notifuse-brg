@@ -227,7 +227,7 @@ describe('CheckView: the results', () => {
     expect(text(2)).toBe('11 Dec, 22:03qa+delivered0003@example.testDelivery historySkippedAlready delivered, passes without a probe')
     // The reason is in the console's words for a code it knows, as in the live feed.
     expect(text(3)).toContain('not-an-address-4Free rulesRejectedNot a valid email address')
-    expect(text(5)).toBe('11 Dec, 22:03qa+yahoo0006@example.testFree rulesNot checkedThe validator cannot judge this provider')
+    expect(text(5)).toBe("11 Dec, 22:03qa+yahoo0006@example.testFree rulesNot checkedWe can't check Yahoo mailboxes")
     expect(text(6)).toBe('–qa+wait0007@example.test–WaitingWaiting for its turn')
     expect(text(7)).toContain('qa+retry0008@example.testMailbox checkUnknown, retryingNot answered yet; it is asked once more later')
     expect(text(8)).toBe('–qa+gone0009@example.test–Cancelled–')
@@ -238,23 +238,13 @@ describe('CheckView: the results', () => {
     renderView(jobPoll(), skippedRows())
 
     const rows = await screen.findAllByTestId('check-result-row')
-    expect(rows).toHaveLength(3)
+    expect(rows).toHaveLength(2)
     expect(rows[0].textContent).toContain('qa+crm0021@example.testFree rulesLeft aloneAlready in the CRM, left alone')
     expect(rows[0].textContent).not.toContain('delivered')
     expect(dotOf(rows[0], 'b37feb')).toBe(true)
     expect(rows[1].textContent).toContain('qa+mute0022@example.testFree rulesLeft aloneNot to be mailed (unsubscribed, complained or bounced)')
     expect(rows[1].textContent).not.toContain('delivered')
     expect(dotOf(rows[1], 'b37feb')).toBe(true)
-  })
-
-  it('calls only a skipped row with neither reason an address that was delivered to before', async () => {
-    renderView(jobPoll(), skippedRows())
-
-    const rows = await screen.findAllByTestId('check-result-row')
-    expect(rows[2].textContent).toContain('qa+sent0023@example.test')
-    expect(rows[2].textContent).toContain('SkippedAlready delivered, passes without a probe')
-    expect(rows[2].textContent).toContain('Delivery history')
-    expect(dotOf(rows[2], 'bfbfbf')).toBe(true)
   })
 
   it('says the same on a narrow screen', async () => {
@@ -265,7 +255,6 @@ describe('CheckView: the results', () => {
     expect(cards[0]).toHaveTextContent('Left alone')
     expect(cards[0]).toHaveTextContent('Already in the CRM, left alone')
     expect(cards[1]).toHaveTextContent('Not to be mailed (unsubscribed, complained or bounced)')
-    expect(cards[2]).toHaveTextContent('Already delivered, passes without a probe')
   })
 
   it('shows an address on the suppression list as the server sends it: left alone, no time, the reason in words', async () => {

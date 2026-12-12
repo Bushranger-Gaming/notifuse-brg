@@ -106,6 +106,40 @@ describe('NewCheck: a pasted list', () => {
     expect(screen.getByTestId('check-already-in-job')).toHaveTextContent('3 addresses are already being checked and are left out.')
   })
 
+  it('counts the people the server leaves alone in the dry run: on the suppression list, already contacts', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 6, total_rows: 9, suppressed: 2, already_in_crm: 1 }))
+    renderCheck()
+    await paste()
+
+    const split = screen.getByTestId('check-split')
+    // Only the 6 are checked; the others are left alone and said so.
+    expect(screen.getByTestId('check-new-count')).toHaveTextContent('6 addresses will be checked')
+    expect(screen.getByTestId('check-suppressed')).toHaveTextContent('2 people are suppressed and are refused before any check.')
+    expect(screen.getByTestId('check-already-in-crm')).toHaveTextContent('1 person is already in the CRM and is skipped.')
+    expect(split).toBeInTheDocument()
+    expect(screen.getByTestId('start-check')).toHaveTextContent('Check 6 addresses')
+  })
+
+  it('says nothing about people left alone when there are none', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 8, total_rows: 8 }))
+    renderCheck()
+    await paste()
+
+    expect(screen.queryByTestId('check-suppressed')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('check-already-in-crm')).not.toBeInTheDocument()
+  })
+
+  it('still starts a check of a list whose addresses are all left alone: the report says who and why', async () => {
+    check.mockResolvedValue(stageResult({ new_rows: 0, total_rows: 3, suppressed: 3 }))
+    renderCheck()
+    await paste()
+
+    expect(screen.getByTestId('check-new-count')).toHaveTextContent('0 addresses will be checked')
+    expect(screen.getByTestId('check-suppressed')).toHaveTextContent('3 people are suppressed and are refused before any check.')
+    expect(screen.getByTestId('start-check')).toBeEnabled()
+    expect(screen.getByTestId('start-check')).toHaveTextContent('Start check')
+  })
+
   it('names an earlier check with the same content, offers to open it, and still lets the list be checked again', async () => {
     check.mockResolvedValue(
       stageResult({ same_file_job: { id: 'earlier', name: 'judge-leads-dec.csv', state: 'finished', created_at: '2026-12-08T11:40:00Z' } })

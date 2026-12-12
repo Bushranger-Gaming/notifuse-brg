@@ -193,7 +193,9 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
   } else if (dryRun.isError) {
     startDisabled = true
     startHint = t`The list could not be read.`
-  } else if (split && split.new_rows === 0) {
+  } else if (split && split.new_rows + (split.suppressed ?? 0) + (split.already_in_crm ?? 0) === 0) {
+    // People the server leaves alone still make a check (a report of who was left alone): only a list with
+    // nothing at all for the server to stage cannot start. The two lines say it in part 1's words.
     startDisabled = true
     startHint = t`There is no new address to check.`
   }
@@ -395,6 +397,22 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
                     })}`}
                   </span>
                 ) : null}
+                {(split.suppressed ?? 0) > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="check-suppressed">
+                    {t`${plural(split.suppressed ?? 0, {
+                      one: '# person is suppressed and is refused before any check.',
+                      other: '# people are suppressed and are refused before any check.'
+                    })}`}
+                  </span>
+                ) : null}
+                {(split.already_in_crm ?? 0) > 0 ? (
+                  <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="check-already-in-crm">
+                    {t`${plural(split.already_in_crm ?? 0, {
+                      one: '# person is already in the CRM and is skipped.',
+                      other: '# people are already in the CRM and are skipped.'
+                    })}`}
+                  </span>
+                ) : null}
                 {split.already_in_job > 0 ? (
                   <span className="text-xs leading-[18px] text-[#4b5563]" data-testid="check-already-in-job">
                     {t`${plural(split.already_in_job, {
@@ -441,7 +459,7 @@ export function NewCheck({ workspaceId, onOpen }: NewCheckProps) {
             className="disabled:!bg-[#7763f1] disabled:!text-white disabled:opacity-50"
             data-testid="start-check"
           >
-            {split && !startDisabled
+            {split && !startDisabled && rowCount > 0
               ? t`${plural(rowCount, { one: 'Check # address', other: 'Check # addresses' })}`
               : t`Start check`}
           </Button>

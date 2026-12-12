@@ -177,8 +177,8 @@ export interface EmailValidationStatusBlock {
   probes_today: number
   daily_capacity: number
   pace_per_minute: number
-  /** 0 means no daily cap: only the pace limits. */
-  daily_cap: number
+  /** The integration's cap of probes a day; null (older servers: 0) when it has none, and only the pace limits. */
+  daily_cap?: number | null
   cap_resets_at?: string
   last_error?: string
   last_error_at?: string
