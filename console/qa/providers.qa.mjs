@@ -40,9 +40,12 @@ const HEIGHT = 900
 if (!BASE || !MAIL) throw new Error('QA_BASE and QA_MAIL are required')
 fs.mkdirSync(OUT, { recursive: true })
 
-// Inter, the console's font, is not in the container: fetched once from its npm package and put into every page, so that
-// a line breaks where it does for people (the drawing is set in Inter too).
+// The drawing is set in Inter and the console is not (its Ant Design theme names the system fonts), so lines break in
+// other places in a picture of the console than in the drawing. With QA_FORCE_INTER=1 Inter, which is not in the
+// container, is fetched once from its npm package and forced on every page, to compare the pictures line by line. Without
+// it the pages are the console's own, which is what the checks above are about.
 function loadInter() {
+  if (process.env.QA_FORCE_INTER !== '1') return ''
   const dir = process.env.QA_FONT_DIR || '/tmp/fonts'
   try {
     fs.mkdirSync(dir, { recursive: true })
@@ -51,7 +54,7 @@ function loadInter() {
       execFileSync('tar', ['xzf', tgz, '--strip-components=2', '-C', dir, 'package/files/inter-latin-400-normal.woff2', 'package/files/inter-latin-500-normal.woff2', 'package/files/inter-latin-600-normal.woff2'], { cwd: dir })
     }
     const face = (weight) => `@font-face{font-family:Inter;font-weight:${weight};font-style:normal;src:url(data:font/woff2;base64,${fs.readFileSync(path.join(dir, `inter-latin-${weight}-normal.woff2`)).toString('base64')}) format('woff2')}`
-    return [400, 500, 600].map(face).join('')
+    return [400, 500, 600].map(face).join('') + '*{font-family:Inter,sans-serif !important}'
   } catch (error) {
     console.log(`no Inter: ${String(error).slice(0, 120)}`)
     return ''
@@ -522,7 +525,7 @@ async function transition(browser, name, { start, act, body, stored, paths }) {
 }
 
 async function main() {
-  console.log(`Inter: ${INTER ? 'loaded into every page' : 'not available, the pages use the fallback font'}`)
+  console.log(`font: ${INTER ? 'Inter forced on every page (QA_FORCE_INTER=1)' : "the console's own"}`)
   token = await signInAs(ROOT)
   check('signed in through the real server and its mailbox', Boolean(token))
   await ensureWorkspace()
