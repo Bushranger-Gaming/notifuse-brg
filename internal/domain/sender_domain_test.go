@@ -357,6 +357,10 @@ func TestUpdateSenderDomainRequestCheckStateWriter(t *testing.T) {
 	})
 	t.Run("releasing a domain that is not held needs no reason: nothing is released", func(t *testing.T) {
 		assert.NoError(t, release(false, nil).CheckStateWriter(record(SenderDomainStateActive)))
+		asking := release(false, nil)
+		asking.Preview = true
+		assert.NoError(t, asking.CheckStateWriter(record(SenderDomainStateHeldManual)), "a preview releases nothing, so it needs no reason")
+		assert.Error(t, asking.CheckStateWriter(record(SenderDomainStateHeldBlocklist)), "a person still can't release a listing's hold")
 		assert.NoError(t, release(false, nil).CheckStateWriter(nil), "a domain with no record is active")
 	})
 	t.Run("a person may not release or overwrite the gate's or the blocklist's hold", func(t *testing.T) {
@@ -425,4 +429,38 @@ func TestUpdateSenderDomainRequestAppliedToReleaseReason(t *testing.T) {
 		assert.Equal(t, then, *record.StateSince, "the listing's hold was not made again")
 		assert.Equal(t, "key-check", record.StateBy)
 	})
+}
+
+// When a change of a sender domain's record lets waiting mail go: only where mail was held
+// (a held_* state, or a cap of 0) and the record the change makes of it can send (active,
+// with a cap to send under). Everything else — a pace change, a hold, a first record —
+// releases nothing, and a release that lands in another holder's hold (still listed on a
+// blocklist) releases nothing either.
+func TestReleasesHeldMail(t *testing.T) {
+	domain := func(state string, cap int) *SenderDomain {
+		return &SenderDomain{Domain: "mail.example.com", State: state, DailyCap: cap}
+	}
+	active, held, blocklisted := SenderDomainStateActive, SenderDomainStateHeldManual, SenderDomainStateHeldBlocklist
+
+	tests := []struct {
+		name            string
+		before, after   *SenderDomain
+		expectedRelease bool
+	}{
+		{"a held domain released to active", domain(held, 480), domain(active, 480), true},
+		{"a cap of 0 raised", domain(active, 0), domain(active, 200), true},
+		{"a held domain with its cap raised from 0 in one write", domain(held, 0), domain(active, 480), true},
+		{"a cap raised while the domain is still held", domain(held, 0), domain(held, 480), false},
+		{"a release that lands in a blocklist hold", domain(held, 480), domain(blocklisted, 480), false},
+		{"a cap raised from 100 to 200", domain(active, 100), domain(active, 200), false},
+		{"a cap lowered to 0", domain(active, 480), domain(active, 0), false},
+		{"a hold where nothing was held", domain(active, 480), domain(held, 480), false},
+		{"a first record of a domain that had none", nil, domain(active, 480), false},
+		{"a record made nil", domain(held, 480), nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expectedRelease, ReleasesHeldMail(tt.before, tt.after))
+		})
+	}
 }
