@@ -746,6 +746,19 @@ msgstr "Webhook incompleti"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "Non segnalato dal provider. Registra di nuovo per richiederlo."
 
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required, shown while it's held)"
+msgstr "Motivo (obbligatorio, mostrato finché è in sospeso)"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+msgid "Reason (required, shown while it's off)"
+msgstr "Motivo (obbligatorio, mostrato finché è disattivato)"
+
+#: src/components/settings/EmailSendingTable.tsx:668
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required)"
+msgstr "Motivo (obbligatorio)"
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"
