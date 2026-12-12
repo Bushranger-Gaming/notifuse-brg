@@ -1,0 +1,511 @@
+// QA of Contacts > Import and validation (PR 1) against a REAL Notifuse server, never a mock.
+//
+//   QA_BASE=http://host:18062 QA_MAIL=http://host:18063 QA_OUT=/tmp/qa-out node qa/import-validation.qa.mjs
+//
+// What it needs: a server of this branch's tree (the console is served by it at /console/), with a
+// workspace (QA_WORKSPACE, default qademo) and its mailbox (Mailpit) for the sign-in code. It signs
+// in as QA_ROOT (default qa+root@example.test), puts the workspace's email validation integration in
+// each state the server can really be in without a mailbox checker (none, switched off, enabled but
+// unreachable), starts jobs through the server's own API, and drives the console in Chromium at
+// 1440, 1728 and 390 wide. Every screenshot is written to QA_OUT; a line "@@FILE <name> <base64>@@"
+// is printed for each when QA_EMIT=1, so a run in a throwaway container can bring them back.
+// Test data: only made-up addresses at example.test, in test lists. Never a player.
+//
+// What it cannot show for real: a validator that is on and reachable (no checker is connected, on
+// purpose), so a cold import cannot be started from the page here; the component tests cover that
+// path with typed fixtures, and this script starts jobs through the API to have real ones to list.
+import { chromium } from '@playwright/test'
+import { execSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const BASE = (process.env.QA_BASE || '').replace(/\/$/, '')
+const MAIL = (process.env.QA_MAIL || '').replace(/\/$/, '')
+const WS = process.env.QA_WORKSPACE || 'qademo'
+const ROOT = process.env.QA_ROOT || 'qa+root@example.test'
+const OUT = process.env.QA_OUT || 'qa-out'
+const EMIT = process.env.QA_EMIT === '1'
+const WIDTHS = (process.env.QA_WIDTHS || '1440,1728,390').split(',').map(Number)
+const HEIGHT = 900
+if (!BASE || !MAIL) throw new Error('QA_BASE and QA_MAIL are required')
+fs.mkdirSync(OUT, { recursive: true })
+
+const results = []
+function check(name, ok, detail = '') {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` -- ${detail}` : ''}`)
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// ---------------------------------------------------------------------------------------------
+// The server, through its own API.
+// ---------------------------------------------------------------------------------------------
+let token = ''
+async function raw(method, pathname, body, base = BASE) {
+  const response = await fetch(base + pathname, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && base === BASE ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  })
+  const text = await response.text()
+  let json = {}
+  try {
+    json = text ? JSON.parse(text) : {}
+  } catch {
+    json = { raw: text.slice(0, 200) }
+  }
+  return { status: response.status, json }
+}
+async function api(method, pathname, body) {
+  const { status, json } = await raw(method, pathname, body)
+  if (status >= 400) throw new Error(`${method} ${pathname}: HTTP ${status} ${JSON.stringify(json).slice(0, 300)}`)
+  return json
+}
+
+async function signIn() {
+  const seen = new Set(((await raw('GET', '/api/v1/messages', undefined, MAIL)).json.messages || []).map((m) => m.ID))
+  const signin = await raw('POST', '/api/user.signin', { email: ROOT })
+  if (signin.status >= 400) throw new Error(`sign-in refused: ${signin.status} ${JSON.stringify(signin.json)}`)
+  let code = signin.json.code
+  for (let i = 0; i < 60 && !code; i++) {
+    await sleep(500)
+    const fresh = ((await raw('GET', '/api/v1/messages', undefined, MAIL)).json.messages || []).filter((m) => !seen.has(m.ID))
+    if (fresh.length > 0) {
+      const message = (await raw('GET', `/api/v1/message/${fresh[0].ID}`, undefined, MAIL)).json
+      code = /\b(\d{6})\b/.exec(`${message.Text || ''} ${message.Subject || ''}`)?.[1]
+    }
+  }
+  const verified = await raw('POST', '/api/user.verify', { email: ROOT, code })
+  if (!verified.json.token) throw new Error(`sign-in failed: ${verified.status}`)
+  token = verified.json.token
+}
+
+/** The workspace's email validation integration, in a state the real server can be in without a checker. */
+async function setValidator(mode) {
+  const workspace = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace
+  const existing = (workspace.integrations || []).find((i) => i.type === 'email_validation')
+  if (mode === 'none') {
+    if (existing) {
+      await api('POST', '/api/workspaces.deleteIntegration', { workspace_id: WS, integration_id: existing.id })
+    }
+    return
+  }
+  const settings = {
+    endpoint_url: 'https://validator.invalid',
+    access_client_id: 'qa-client-id.access',
+    access_client_secret: 'qa-placeholder-secret',
+    enabled: mode === 'unreachable',
+    pace_per_minute: 4,
+    daily_cap: 2000,
+    unknown_retry_minutes: 30
+  }
+  if (existing) {
+    await api('POST', '/api/workspaces.updateIntegration', {
+      workspace_id: WS,
+      integration_id: existing.id,
+      name: 'Email validation',
+      email_validation_settings: settings
+    })
+  } else {
+    await api('POST', '/api/workspaces.createIntegration', {
+      workspace_id: WS,
+      name: 'Email validation',
+      type: 'email_validation',
+      email_validation_settings: settings
+    })
+  }
+}
+
+async function ensureList(id, name) {
+  const lists = (await api('GET', `/api/lists.list?workspace_id=${WS}`)).lists || []
+  if (!lists.some((l) => l.id === id)) {
+    await api('POST', '/api/lists.create', { workspace_id: WS, id, name, is_double_optin: false, is_public: false })
+  }
+}
+
+const addr = (prefix, n) => Array.from({ length: n }, (_, i) => `qa+${prefix}${String(i + 1).padStart(4, '0')}@example.test`)
+const bad = (n) => Array.from({ length: n }, (_, i) => `not-an-address-${i + 1}`)
+
+async function stageJob(name, emails, listIds = ['qacold']) {
+  const answer = await api('POST', '/api/contacts.import', {
+    workspace_id: WS,
+    email_check: 'verified',
+    verified_name: name,
+    subscribe_to_lists: listIds,
+    import_all_anyway: true,
+    contacts: emails.map((email) => ({ email }))
+  })
+  return answer.verified
+}
+const jobs = async () => (await api('GET', `/api/emailValidation.jobs?workspace_id=${WS}&kind=upload&limit=50`)).jobs || []
+
+// ---------------------------------------------------------------------------------------------
+// The console, in a browser.
+// ---------------------------------------------------------------------------------------------
+async function shot(page, name, width, options = {}) {
+  await sleep(options.settle ?? 500)
+  const file = `${name}-${width}.png`
+  const full = path.join(OUT, file)
+  await page.screenshot({ path: full, fullPage: true })
+  if (EMIT) console.log(`@@FILE ${file} ${fs.readFileSync(full).toString('base64')}@@`)
+  return full
+}
+
+const areaUrl = (sub = '') => `${BASE}/console/workspace/${WS}/contacts/import${sub}`
+
+async function open(page, url, ready) {
+  await page.goto(url, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(ready, { timeout: 30000 })
+}
+
+async function newPage(browser, width) {
+  // The browser is in another zone than the workspace (Brisbane) on purpose: a time that follows
+  // the browser would show.
+  const context = await browser.newContext({
+    viewport: { width, height: HEIGHT },
+    timezoneId: 'Europe/Malta',
+    locale: 'en-US',
+    acceptDownloads: true
+  })
+  await context.addInitScript((t) => localStorage.setItem('auth_token', t), token)
+  const page = await context.newPage()
+  return { context, page }
+}
+
+function csv(rows, name = 'cold-batch-dec.csv') {
+  return { name, mimeType: 'text/csv', buffer: Buffer.from(rows.join('\n')) }
+}
+
+async function main() {
+  await signIn()
+  check('signed in through the real server and its mailbox', Boolean(token))
+  const inter = execSync('fc-list 2>/dev/null | grep -ci inter || true').toString().trim()
+  console.log(`fonts: ${inter} Inter faces installed in this container`)
+
+  await ensureList('qacold', 'Kanga cold – Dec')
+  await ensureList('qaplayers', 'Kanga players')
+  // Start from a workspace with no email validation integration.
+  await setValidator('none')
+
+  const browser = await chromium.launch()
+  const api404 = []
+  try {
+    for (const width of WIDTHS) {
+      const { context, page } = await newPage(browser, width)
+      const requests = []
+      page.on('request', (r) => requests.push({ url: r.url(), at: Date.now() }))
+      page.on('response', (r) => {
+        if (r.url().includes('/api/') && r.status() === 404) api404.push(r.url())
+      })
+      const pageErrors = []
+      page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 200)))
+
+      // --- the area is lazy: the dashboard loads none of it ---------------------------------
+      await page.goto(`${BASE}/console/workspace/${WS}`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.ant-menu, [data-testid=nav-menu-button]', { timeout: 30000 })
+      await sleep(1500)
+      const chunkOf = (list) => list.filter((r) => /\/assets\/.*(ImportValidationLayout|ImportsTab|NewImportPage|ComingNext)/.test(r.url))
+      check(
+        `[${width}] the console loads none of the area before it is opened`,
+        chunkOf(requests).length === 0,
+        `${requests.filter((r) => r.url.endsWith('.js')).length} scripts`
+      )
+
+      // --- the menu entry ---------------------------------------------------------------------
+      if (width >= 768) {
+        const entry = page.locator('.ant-menu-item', { hasText: 'Import and validation' })
+        check(`[${width}] the menu lists Import and validation`, (await entry.count()) === 1)
+        await entry.click()
+      } else {
+        await page.getByTestId('nav-menu-button').click()
+        await page.locator('.ant-drawer-open .ant-menu-item', { hasText: 'Import and validation' }).click()
+      }
+      await page.waitForSelector('[data-testid=import-validation-area]', { timeout: 30000 })
+      check(
+        `[${width}] opening the entry loads the area on demand`,
+        chunkOf(requests).length > 0,
+        chunkOf(requests).map((r) => path.basename(new URL(r.url).pathname)).join(', ')
+      )
+      check(`[${width}] the address is /contacts/import`, page.url().endsWith('/contacts/import'), page.url())
+
+      // --- tabs and chip: empty history, no integration ------------------------------------
+      await page.waitForSelector('[data-testid=imports-tab]')
+      await page.waitForFunction(() => document.querySelector('[data-testid=validator-chip]')?.textContent?.includes('Validator'))
+      await shot(page, '01-imports-empty-no-validator', width)
+      const chip = await page.getByTestId('validator-chip').innerText()
+      check(`[${width}] the validator chip says there is no validator set up`, chip.includes('Validator not set up'), chip)
+      const tabs = await page.locator('nav[aria-label="Import and validation sections"] a').allInnerTexts()
+      check(
+        `[${width}] three tabs: Imports, Check a list, Validation status`,
+        tabs.length === 3 && tabs[1].trim() === 'Check a list' && tabs[2].trim() === 'Validation status',
+        tabs.join(' | ')
+      )
+
+      await page.getByTestId('tab-check').click()
+      await page.waitForSelector('[data-testid=check-coming-next]')
+      check(`[${width}] Check a list says plainly it is coming next, and the chip stays`, (await page.getByTestId('validator-chip').count()) === 1)
+      await shot(page, '02-check-a-list-coming-next', width)
+      await page.getByTestId('tab-status').click()
+      await page.waitForSelector('[data-testid=status-coming-next]')
+      await shot(page, '03-validation-status-coming-next', width)
+      await page.getByTestId('tab-imports').click()
+      await page.waitForSelector('[data-testid=imports-tab]')
+
+      // --- keyboard: the tabs are links, reachable and operable --------------------------------
+      await page.getByTestId('tab-imports').focus()
+      await page.keyboard.press('Tab')
+      const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))
+      check(`[${width}] Tab moves from the Imports tab to the next tab`, focused === 'tab-check', String(focused))
+
+      await context.close()
+      if (pageErrors.length) console.log(`page errors at ${width}: ${pageErrors.join(' / ')}`)
+    }
+
+    // ===========================================================================================
+    // Jobs through the real API, then the history in each state the real server shows.
+    // ===========================================================================================
+    await setValidator('unreachable')
+    const have = new Set((await jobs()).map((j) => j.name))
+    // Jobs through the real API. No mailbox checker is connected, so an address that passes the free
+    // rules would wait for a probe; at example.test none passes (no mail server), so a small job of
+    // them is rejected at once and finishes, and a big one is a job that is still being worked
+    // through (the real worker decides about 700 rows a second) when the page reads it.
+    // A server that already holds a job of that name (an earlier run) gets this run's as "<name>-<time>.csv".
+    const stamp = new Date().toISOString().slice(11, 16).replace(':', '')
+    const ensureJob = async (name, emails, after) => {
+      const unique = have.has(name) ? name.replace(/\.csv$/, `-${stamp}.csv`) : name
+      const staged = await stageJob(unique, emails)
+      if (after) await after(staged.job_id)
+    }
+    const big = (prefix, n) => Array.from({ length: n }, (_, i) => `qa+${prefix}${String(i).padStart(6, '0')}@example.test`)
+    const action = (name) => (jobId) => api('POST', `/api/emailValidation.${name}Job`, { workspace_id: WS, job_id: jobId })
+    await ensureJob('judge-leads-nov.csv', bad(6))
+    await ensureJob('cold-batch-1.csv', big('b1', 60000), action('cancel'))
+    await ensureJob('kangapokies-optin-nov.csv', [...addr('optin', 20), ...bad(4)])
+    await ensureJob('cold-batch-2.csv', big('b2', 60000), action('pause'))
+    await ensureJob('cold-batch-3.csv', [...addr('b3-', 14), ...bad(5)])
+    await ensureJob('cold-batch-dec.csv', big('dec', 70000))
+    await sleep(40000)
+    const list = await jobs()
+    console.log(
+      `jobs on the server: ${list
+        .map((j) => `${j.name}=${j.state}${j.waiting_reason ? `/${j.waiting_reason}` : ''} total=${j.counts.total} checked=${j.counts.checked} rejected=${j.counts.rejected} cancelled=${j.counts.cancelled}`)
+        .join('; ')}`
+    )
+    check('the real server lists the jobs started through its API', list.length >= 6, `${list.length} jobs`)
+    check('the real server has a running, a paused, a cancelled and finished jobs', ['running', 'paused', 'cancelled', 'finished'].every((s) => list.some((j) => j.state === s)), list.map((j) => j.state).join(','))
+
+    for (const width of WIDTHS) {
+      const { context, page } = await newPage(browser, width)
+      const requests = []
+      page.on('request', (r) => requests.push({ url: r.url(), at: Date.now() }))
+      await open(page, areaUrl(), '[data-testid=imports-tab]')
+      await page.waitForSelector(width >= 768 ? '[data-testid=imports-table]' : '[data-testid=imports-cards]')
+      await shot(page, '10-imports-history', width, { settle: 800 })
+
+      const text = await page.getByTestId('imports-tab').innerText()
+      check(`[${width}] the history lists no address`, !/@/.test(text))
+      const names = list.map((j) => j.name)
+      check(`[${width}] every job of the server is in the history`, names.every((n) => text.includes(n)), names.join(', '))
+      const summary = await page.getByTestId('imports-summary').innerText()
+      check(`[${width}] the summary counts the imports`, summary.includes(`${list.length} imports`), summary.replace(/\s+/g, ' '))
+      const tabText = await page.getByTestId('tab-imports').innerText()
+      check(`[${width}] the Imports tab carries the same count`, tabText.includes(String(list.length)), tabText.replace(/\s+/g, ' '))
+
+      // Times are the workspace's (Brisbane), not the browser's (Malta): compare with the API's own instant.
+      const first = list[0]
+      const brisbane = new Intl.DateTimeFormat('en-US', { timeZone: 'Australia/Brisbane', hour: '2-digit', minute: '2-digit', hour12: false })
+        .format(new Date(first.created_at))
+        .replace(/^24:/, '00:')
+      check(`[${width}] a start time is on the workspace clock (Brisbane), not the browser's`, text.includes(brisbane), `${first.created_at} -> ${brisbane}`)
+
+      // Polling: a running job is read again about every 5 s, in one request; hidden, not at all.
+      if (width === WIDTHS[0]) {
+        const running = list.some((j) => j.state === 'running')
+        const countJobs = () => requests.filter((r) => r.url.includes('/api/emailValidation.jobs')).length
+        const before = countJobs()
+        await sleep(12500)
+        const during = countJobs() - before
+        check(
+          `[${width}] while an import runs the history is read again every ~5 s (one request)`,
+          running ? during >= 2 && during <= 4 : during === 0,
+          `${during} reads in 12.5 s, running=${running}`
+        )
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+        await sleep(1000)
+        const hiddenFrom = countJobs()
+        await sleep(11000)
+        check(`[${width}] a hidden tab is not read`, countJobs() === hiddenFrom, `${countJobs() - hiddenFrom} reads while hidden`)
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+        check(
+          `[${width}] no read per row: only the history route is polled`,
+          requests.filter((r) => r.url.includes('/api/emailValidation.job?')).length === 0
+        )
+
+        // Report download: the real endpoint answers a CSV for a job.
+        const button = page.getByRole('button', { name: /Download the (partial )?report of cold-batch-3.csv/ })
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), button.click()])
+        const saved = path.join(OUT, `report-${download.suggestedFilename()}`)
+        await download.saveAs(saved)
+        const body = fs.readFileSync(saved, 'utf8')
+        check(`[${width}] the report button downloads the job report CSV from the server`, body.split('\n')[0].toLowerCase().startsWith('email'), body.split('\n')[0])
+      }
+      await context.close()
+    }
+
+    // ===========================================================================================
+    // The start page, in each state the real server leaves it in.
+    // ===========================================================================================
+    const COLD = [
+      'email,first_name,last_name,country,source',
+      ...addr('cold', 5).map((e, i) => `${e},${['Ava', 'Noah', 'Mia', 'Leo', 'Ivy'][i]},${['Reed', 'Cole', 'Lane', 'Park', 'Shaw'][i]},AU,dec-cold`)
+    ]
+    for (const [mode, label] of [
+      ['none', 'not-set-up'],
+      ['off', 'validator-off'],
+      ['unreachable', 'validator-unreachable']
+    ]) {
+      await setValidator(mode)
+      for (const width of WIDTHS) {
+        const { context, page } = await newPage(browser, width)
+        await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+        await page.waitForSelector('[data-testid=validator-block]')
+        if (mode === 'none') await shot(page, '20-new-import-empty', width)
+        await page.setInputFiles('input[type=file]', csv(COLD))
+        await page.waitForSelector('[data-testid=file-chosen]')
+        await page.waitForSelector('[data-testid=this-import]', { timeout: 15000 })
+        await shot(page, `21-new-import-cold-${label}`, width, { settle: 800 })
+        const block = await page.getByTestId('validator-block').innerText()
+        const start = page.getByTestId('start-import')
+        check(
+          `[${width}] ${label}: cold Start is disabled and says why`,
+          (await start.isDisabled()) && (await page.getByTestId('notice-start-blocked').count()) === 1,
+          block.replace(/\s+/g, ' ').slice(0, 90)
+        )
+        if (mode === 'unreachable') {
+          check(`[${width}] ${label}: Test connection is offered`, (await page.getByTestId('test-connection').count()) === 1)
+          if (width === WIDTHS[0]) {
+            const status = await api('GET', `/api/emailValidation.status?workspace_id=${WS}`)
+            check(
+              `[${width}] the status the page shows is the server's: configured, on, not reachable`,
+              status.configured && status.on && status.reachable === false,
+              JSON.stringify({ configured: status.configured, on: status.on, reachable: status.reachable, error: status.reachable_error })
+            )
+            await page.getByTestId('test-connection').click()
+            await sleep(3000)
+            await shot(page, '22-new-import-test-connection-result', width)
+          }
+        }
+        // The mapping preview shows the first values of each column (addresses are allowed here).
+        const preview = await page.getByTestId('match-row-email').innerText()
+        check(`[${width}] ${label}: the mapping preview shows the first addresses`, preview.includes('qa+cold0001@example.test'))
+        // The dry run is the server's own answer: nothing of this file is staged yet.
+        check(
+          `[${width}] ${label}: the dry run split is the server's answer`,
+          (await page.getByTestId('this-import').innerText()).includes('5 addresses will be checked')
+        )
+        if (mode === 'unreachable') {
+          await page.getByTestId('mode-warm').click()
+          await sleep(400)
+          check(`[${width}] warm: never blocked`, !(await start.isDisabled()) && (await page.getByTestId('notice-start-blocked').count()) === 0)
+          await shot(page, '23-new-import-warm', width)
+        }
+        await context.close()
+      }
+    }
+
+    // Duplicate states, from the real dry run: a job already holds these addresses.
+    await setValidator('unreachable')
+    const DUP = addr('dup', 6)
+    if (!(await jobs()).some((j) => j.name === 'earlier-dup-import.csv')) await stageJob('earlier-dup-import.csv', DUP.slice(0, 4))
+    for (const width of WIDTHS) {
+      const { context, page } = await newPage(browser, width)
+      await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', csv(['email', ...DUP], 'second-pass.csv'))
+      await page.waitForSelector('[data-testid=notice-already-in-job]', { timeout: 20000 })
+      const text = await page.getByTestId('duplicate-notices').innerText()
+      check(`[${width}] the real dry run says 4 of 6 addresses are already in an import`, text.includes('4 of 6 addresses are already in an import'), text.replace(/\s+/g, ' ').slice(0, 120))
+      await shot(page, '30-new-import-already-in-job', width, { settle: 800 })
+      await page.getByRole('radio', { name: /Import all 6 anyway/ }).click()
+      check(`[${width}] choosing Import all anyway is reflected on Start`, (await page.getByTestId('start-import').innerText()).includes('(6 addresses)'))
+      await context.close()
+    }
+    // The same file again: the real server finds it by content.
+    {
+      const width = WIDTHS[0]
+      const { context, page } = await newPage(browser, width)
+      await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', csv(['email', ...DUP.slice(0, 4)], 'earlier-dup-import-again.csv'))
+      await page.waitForSelector('[data-testid=notice-same-file]', { timeout: 20000 })
+      const text = await page.getByTestId('notice-same-file').innerText()
+      check(`[${width}] the same file is found by its content`, text.includes('This file was already imported') && text.includes('earlier-dup-import.csv'), text.replace(/\s+/g, ' ').slice(0, 160))
+      await shot(page, '31-new-import-same-file', width, { settle: 800 })
+      await context.close()
+    }
+
+    // File problems, read in the browser.
+    for (const width of WIDTHS) {
+      const { context, page } = await newPage(browser, width)
+      await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', { name: 'empty.csv', mimeType: 'text/csv', buffer: Buffer.from('') })
+      await page.waitForSelector('[data-testid=file-problem-empty]')
+      await shot(page, '40-new-import-file-empty', width)
+      await page.setInputFiles('input[type=file]', {
+        name: 'cold-batch.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: Buffer.from('PK')
+      })
+      await page.waitForSelector('[data-testid=file-problem-excel]')
+      await shot(page, '41-new-import-file-excel', width)
+      await page.setInputFiles('input[type=file]', csv(['id,name,city,state,zip,note', '1,Ava,Perth,WA,6000,x', '2,Noah,Hobart,TAS,7000,y'], 'no-email.csv'))
+      await page.waitForSelector('[data-testid=file-problem-no-email]')
+      check(`[${width}] a file with no email column says so, and Start is disabled`, await page.getByTestId('start-import').isDisabled())
+      await shot(page, '42-new-import-file-no-email', width)
+      await context.close()
+    }
+
+    // Warm / known from the same page: today's import runs, against the real server.
+    {
+      const width = WIDTHS[0]
+      const { context, page } = await newPage(browser, width)
+      await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', csv(['email,first_name', ...addr('warm', 4).map((e, i) => `${e},Warm${i + 1}`)], 'known-players.csv'))
+      await page.waitForSelector('[data-testid=file-chosen]')
+      await page.getByTestId('mode-warm').click()
+      await page.getByTestId('start-import').click()
+      await page.waitForSelector('.ant-drawer-open', { timeout: 20000 })
+      await page.waitForSelector('text=Upload Complete', { timeout: 60000 })
+      await shot(page, '50-warm-import-drawer-done', width)
+      const drawerText = await page.locator('.ant-drawer-open').innerText()
+      check(
+        `[${width}] Warm / known runs today's import from the start page, with no second file step`,
+        /imported/.test(drawerText) && (await page.locator('.ant-drawer-open input[type=file]').count()) === 0,
+        drawerText.replace(/\s+/g, ' ').slice(0, 140)
+      )
+      await context.close()
+    }
+
+    check('no API route the console calls is missing on the server', api404.length === 0, api404.join(' '))
+  } finally {
+    await browser.close()
+  }
+
+  const failed = results.filter((r) => !r.ok)
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2))
+  console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`)
+  if (failed.length) process.exitCode = 1
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(2)
+})
