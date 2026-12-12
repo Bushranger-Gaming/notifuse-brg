@@ -1262,12 +1262,19 @@ func rowFault(err error) bool {
 	return strings.HasPrefix(code, "22") || code == "23502" || code == "23514" || code == "23505"
 }
 
+// emailValidationAllRefusedMin is the size from which a batch in which every row is refused is
+// read as the batch's fault and kept approved; a smaller one ends row by row.
+const emailValidationAllRefusedMin = 10
+
 // insertApproved writes a batch of approved rows' contacts on the claiming transaction. One
 // contact the database refuses must not hold the rest, so on a refusal that is about a row's own
 // values the batch is written again row by row, each under a savepoint: the refused row is told
 // apart (EmailValidationInsertRefused, the code of the refusal and no value), the others go in. A
-// fault that is not about a row, and a batch in which every row is refused (that is the batch's
-// fault, not theirs), is returned as it is: nothing is kept and every row stays approved.
+// fault that is not about a row is returned as it is: nothing is kept and every row stays
+// approved. So is a batch of emailValidationAllRefusedMin rows or more in which EVERY row is
+// refused (a fault that hits everyone is the batch's, not theirs); in a smaller one - the last
+// batch of a file, two or three rows - each refused row ends as insert_failed, or the job would
+// never end.
 func insertApproved(ctx context.Context, tx *sql.Tx, claimed []domain.EmailValidationClaimedRow, insert func(*sql.Tx, []domain.EmailValidationClaimedRow) (map[int64]domain.EmailValidationInsertOutcome, error)) (map[int64]domain.EmailValidationInsertOutcome, error) {
 	if _, err := tx.ExecContext(ctx, `SAVEPOINT ev_batch`); err != nil {
 		return nil, err
@@ -1313,7 +1320,7 @@ func insertApproved(ctx context.Context, tx *sql.Tx, claimed []domain.EmailValid
 		merged[row.ID] = refused(rowErr)
 		failed++
 	}
-	if failed == len(claimed) {
+	if failed == len(claimed) && len(claimed) >= emailValidationAllRefusedMin {
 		return nil, err
 	}
 	return merged, nil

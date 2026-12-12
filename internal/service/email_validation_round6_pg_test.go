@@ -406,15 +406,55 @@ func TestEmailValidationD6_AFaultThatIsNotAboutTheRowLeavesTheWholeBatchApproved
 			hook := b.realContacts()
 			hook.before = func(call int) {}
 			hook.fault = fault
-			res := b.stage(service.VerifiedStageInput{Name: "fault", ListIDs: []string{"newsletter"}, Contacts: evContacts("Fine", "delivered-a1@example.test", "delivered-a2@example.test", "delivered-a3@example.test")})
+			emails := make([]string, 12)
+			for i := range emails {
+				emails[i] = fmt.Sprintf("delivered-a%02d@example.test", i)
+			}
+			res := b.stage(service.VerifiedStageInput{Name: "fault", ListIDs: []string{"newsletter"}, Contacts: evContacts("Fine", emails...)})
 			b.run(6, 10*time.Second, nil)
 			job := b.job(res.JobID)
-			assert.Equal(t, 3, job.Approved, "the whole batch stays approved")
+			assert.Equal(t, 12, job.Approved, "the whole batch stays approved")
 			assert.Equal(t, 0, job.Counts().Rejected)
 			assert.Equal(t, 0, b.count(`SELECT COUNT(*) FROM contacts`))
 			hook.fault = nil
 			b.finish(res.JobID)
-			assert.Equal(t, 3, b.count(`SELECT COUNT(*) FROM contacts`), "and goes in once the fault is over")
+			assert.Equal(t, 12, b.count(`SELECT COUNT(*) FROM contacts`), "and goes in once the fault is over")
+		})
+	}
+}
+
+// D13: a batch in which every row is refused stays approved only from 10 rows (a fault that hits
+// everyone is the batch's). A last batch of two or three, all refused, would stay approved for
+// ever and the job would never end: each refused row ends as insert_failed.
+func TestEmailValidationD13_AllRefusedKeepsTheBatchApprovedOnlyFromTenRows(t *testing.T) {
+	refuse := &pq.Error{Code: "22001"}
+	for _, n := range []int{1, 3, 9, 10, 25} {
+		t.Run(fmt.Sprintf("%d rows", n), func(t *testing.T) {
+			b := newEvBed(t, "UTC", defaultEvSettings())
+			hook := b.realContacts()
+			hook.fault = refuse
+			emails := make([]string, n)
+			for i := range emails {
+				emails[i] = fmt.Sprintf("delivered-b%02d@example.test", i)
+			}
+			res := b.stage(service.VerifiedStageInput{Name: "all refused", ListIDs: []string{"newsletter"}, Contacts: evContacts("Fine", emails...)})
+			b.run(8, 10*time.Second, nil)
+			job := b.job(res.JobID)
+			if n < 10 {
+				require.Equal(t, domain.EmailValidationJobFinished, job.State, "the job ends: %+v", job.Counts())
+				assert.Equal(t, n, job.Counts().Rejected)
+				assert.Equal(t, n, job.RejectReasons[domain.EmailValidationReasonInsertFailed])
+				assert.Equal(t, 0, job.Approved)
+				for _, e := range emails {
+					row := b.rowState(res.JobID, e)
+					assert.Equal(t, domain.EmailValidationRowRejected, row.State)
+					assert.Equal(t, domain.EmailValidationReasonInsertFailed, row.ReasonCode)
+				}
+				return
+			}
+			assert.Equal(t, n, job.Approved, "ten rows or more: the batch is the one at fault, every row stays approved")
+			assert.Equal(t, 0, job.Counts().Rejected)
+			assert.NotEqual(t, domain.EmailValidationJobFinished, job.State)
 		})
 	}
 }
