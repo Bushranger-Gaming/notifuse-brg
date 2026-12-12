@@ -103,10 +103,17 @@ func TestEmailValidationSlowPace_TheOthersInTheLaneGoOn(t *testing.T) {
 	settings := defaultEvSettings()
 	settings.Groups = map[string]*domain.EmailValidationGroupSettings{domain.EmailValidationGroupGmail: {SecondsBetweenChecks: &hour}}
 	b := newEvBed(t, "UTC", settings)
-	b.upload("shared lane", "safe1@gmail.com", "safe2@gmail.com", "safe3@example.test", "safe4@example.test")
-	b.run(20, 15*time.Second, nil) // five minutes
+	res := b.upload("shared lane", "safe1@gmail.com", "safe2@gmail.com", "other1@example.test", "other2@example.test", "other3@example.test",
+		"other4@example.test", "other5@example.test", "other6@example.test", "other7@example.test", "other8@example.test")
+	b.run(24, 15*time.Second, nil) // six minutes: the others go at two a minute
 	assert.Equal(t, 1, b.probe.askedFor("safe1@gmail.com"))
 	assert.Equal(t, 0, b.probe.askedFor("safe2@gmail.com"))
-	assert.Equal(t, 1, b.probe.askedFor("safe3@example.test"))
-	assert.Equal(t, 1, b.probe.askedFor("safe4@example.test"))
+	for i := 1; i <= 8; i++ {
+		assert.Equal(t, 1, b.probe.askedFor(fmt.Sprintf("other%d@example.test", i)), "number %d", i)
+	}
+	// The others' starts of that hour are no reason to leave the slow one out when its time has come.
+	b.clock.Advance(55 * time.Minute)
+	b.run(4, 15*time.Second, nil)
+	assert.Equal(t, 1, b.probe.askedFor("safe2@gmail.com"), "asked after its hour")
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State)
 }
