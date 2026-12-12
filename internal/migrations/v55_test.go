@@ -92,7 +92,7 @@ func TestV55Migration_IsIdempotentAndTouchesNothingThatExists(t *testing.T) {
 	}
 	for _, statement := range statements {
 		if strings.HasPrefix(statement, "ALTER TABLE ") {
-			assert.Regexp(t, `^ALTER TABLE email_validation_(rows|jobs|state) ADD COLUMN IF NOT EXISTS`, statement,
+			assert.Regexp(t, `^ALTER TABLE email_validation_(rows|jobs|state|lane_checks) ADD COLUMN IF NOT EXISTS`, statement,
 				"only the pipeline's own tables gain columns, additively: %s", statement)
 		}
 	}

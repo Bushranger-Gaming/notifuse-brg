@@ -201,6 +201,9 @@ type evProbe struct {
 	clock   func() time.Time
 	pings   int32
 	headers http.Header
+	// kind, when set, answers for a request the way its return value names ("msnoanswer": cut by
+	// Cloudflare, "mspage": a page the checker does not know); "" leaves the address's own answer.
+	kind func(email string) string
 }
 
 type evAsk struct {
@@ -274,6 +277,14 @@ func newEvProbe(t *testing.T, clock func() time.Time) *evProbe {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		local := strings.SplitN(body.To, "@", 2)[0]
+		if p.kind != nil {
+			p.mu.Lock()
+			override := p.kind(body.To)
+			p.mu.Unlock()
+			if override != "" {
+				local = override
+			}
+		}
 		switch {
 		case strings.HasPrefix(local, "risky"):
 			_, _ = w.Write(risky)

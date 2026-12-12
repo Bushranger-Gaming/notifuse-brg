@@ -227,3 +227,31 @@ func TestEmailValidationSettings_UnknownPagePolicy(t *testing.T) {
 	set.Groups[EmailValidationGroupMicrosoft].UnknownPagePolicy = ""
 	assert.NoError(t, set.ValidateForUpdate(), "left out is the default")
 }
+
+// D19: the two limits of the Microsoft lane's stop are validated settings, 1 to 29, with their defaults
+// (5 and 15) when absent, and are round-tripped.
+func TestEmailValidationSettings_WebStopLimits(t *testing.T) {
+	set := validEmailValidationSettings()
+	assert.Equal(t, EmailValidationLaneLimits{A: 5, B: 15}, set.WebStopLimits(), "the defaults, also for settings saved before they existed")
+	assert.Equal(t, EmailValidationLaneLimits{A: 5, B: 15}, (*EmailValidationSettings)(nil).WebStopLimits())
+	set.WebStopMax, set.WebStopOutlookMax = 8, 20
+	require.NoError(t, set.ValidateForUpdate())
+	assert.Equal(t, EmailValidationLaneLimits{A: 8, B: 20}, set.WebStopLimits())
+	raw, err := json.Marshal(set)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"web_stop_max":8`)
+	assert.Contains(t, string(raw), `"web_stop_outlook_max":20`)
+	for _, bad := range []int{-1, 30, 100} {
+		set := validEmailValidationSettings()
+		set.WebStopMax = bad
+		assert.Error(t, set.ValidateForUpdate(), "web_stop_max %d", bad)
+		set = validEmailValidationSettings()
+		set.WebStopOutlookMax = bad
+		assert.Error(t, set.ValidateForUpdate(), "web_stop_outlook_max %d", bad)
+	}
+	for _, good := range []int{1, 29} {
+		set := validEmailValidationSettings()
+		set.WebStopMax, set.WebStopOutlookMax = good, good
+		assert.NoError(t, set.ValidateForUpdate())
+	}
+}

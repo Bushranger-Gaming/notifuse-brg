@@ -149,6 +149,14 @@ type EmailValidationSettings struct {
 	// ControlAddress is the known-good inbox the probe is trusted by: an "invalid" answer is
 	// only acted on when it answered safe recently. Empty means the test address (the QA inbox).
 	ControlAddress string `json:"control_address,omitempty"`
+	// WebStopMax is the limit of window A of the Microsoft lane's stop: more than this many of the
+	// last 30 checks without an answer, across every Microsoft domain EXCEPT outlook.com, stops the
+	// lane. Zero means the default (5); 1 to 29.
+	WebStopMax int `json:"web_stop_max,omitempty"`
+	// WebStopOutlookMax is the limit of window B: more than this many of the last 30 checks of
+	// outlook.com (that domain only) without an answer stops the whole lane. Zero means the
+	// default (15); 1 to 29.
+	WebStopOutlookMax int `json:"web_stop_outlook_max,omitempty"`
 	// Groups holds the per-provider-group settings, keyed by group name; a group left out runs
 	// with its defaults (see GroupSettings).
 	Groups map[string]*EmailValidationGroupSettings `json:"groups,omitempty"`
@@ -277,6 +285,18 @@ func (s *EmailValidationSettings) KeepUnknownPagePolicyFrom(stored *EmailValidat
 			now.UnknownPagePolicy = old.UnknownPagePolicy
 		}
 	}
+}
+
+// WebStopLimits are the two windows' limits of the Microsoft lane's stop in force.
+func (s *EmailValidationSettings) WebStopLimits() EmailValidationLaneLimits {
+	limits := EmailValidationLaneLimits{A: EmailValidationDefaultWebStopMax, B: EmailValidationDefaultWebStopOutlookMax}
+	if s != nil && s.WebStopMax > 0 {
+		limits.A = s.WebStopMax
+	}
+	if s != nil && s.WebStopOutlookMax > 0 {
+		limits.B = s.WebStopOutlookMax
+	}
+	return limits
 }
 
 // ControlAddressOf is the known-good inbox in force: the setting, else the test address.
@@ -430,6 +450,12 @@ func (s *EmailValidationSettings) validateShape() error {
 	}
 	if s.UnknownRetryMinutes != 0 && (s.UnknownRetryMinutes < EmailValidationDefaultUnknownRetryMinutes || s.UnknownRetryMinutes > EmailValidationMaxUnknownRetryMinutes) {
 		return fmt.Errorf("unknown retry delay must be between %d and %d minutes", EmailValidationDefaultUnknownRetryMinutes, EmailValidationMaxUnknownRetryMinutes)
+	}
+	if s.WebStopMax < 0 || s.WebStopMax > EmailValidationMaxWebStop {
+		return fmt.Errorf("web stop max must be between 1 and %d", EmailValidationMaxWebStop)
+	}
+	if s.WebStopOutlookMax < 0 || s.WebStopOutlookMax > EmailValidationMaxWebStop {
+		return fmt.Errorf("web stop outlook max must be between 1 and %d", EmailValidationMaxWebStop)
 	}
 	if s.ControlAddress != "" && !strings.Contains(s.ControlAddress, "@") {
 		return fmt.Errorf("control address must be an email address")

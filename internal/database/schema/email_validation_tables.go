@@ -170,6 +170,16 @@ func EmailValidationTableDefinitions() []string {
 	answered BOOLEAN NOT NULL
 )`,
 		`CREATE INDEX IF NOT EXISTS idx_email_validation_lane_checks_lane ON email_validation_lane_checks (lane, id DESC)`,
+		// The stop is in two windows (D19): window a is every Microsoft domain except outlook.com,
+		// window b is outlook.com; the stop's own record says which one stopped the lane and keeps
+		// both windows' counts, so the status reads them without counting.
+		`ALTER TABLE email_validation_lane_checks ADD COLUMN IF NOT EXISTS lane_window TEXT NOT NULL DEFAULT 'a'`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_lane_checks_window ON email_validation_lane_checks (lane, lane_window, id DESC)`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_window TEXT`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_a_silent INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_a_of INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_b_silent INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_b_of INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped BOOLEAN NOT NULL DEFAULT FALSE`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_at TIMESTAMPTZ`,
 		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_stopped_silent INTEGER NOT NULL DEFAULT 0`,

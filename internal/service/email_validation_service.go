@@ -1117,17 +1117,27 @@ func (v *validatorView) withoutStoppedLane(counts map[string]int) (map[string]in
 
 // laneStop is the Microsoft lane's brake as the status shows it: nil while it never stopped.
 func (v *validatorView) laneStop() *domain.EmailValidationLaneStop {
-	return laneStopOf(v.gate)
+	return laneStopOf(v.gate, v.vc.settings)
 }
 
 // laneStopOf reads the Microsoft lane's brake off the gate.
-func laneStopOf(g domain.EmailValidationGate) *domain.EmailValidationLaneStop {
-	if g.WebStoppedAt == nil && g.WebRestartedAt == nil {
+//
+// Both windows are shown ({silent, of, max} each) whenever the lane is in use or ever stopped, and
+// while it is stopped which one stopped it (window_a or window_b).
+func laneStopOf(g domain.EmailValidationGate, settings *domain.EmailValidationSettings) *domain.EmailValidationLaneStop {
+	inUse := settings != nil && settings.LaneOf(domain.EmailValidationGroupMicrosoft) == domain.EmailValidationLaneWeb
+	if !inUse && g.WebStoppedAt == nil && g.WebRestartedAt == nil && g.WebAOf == 0 && g.WebBOf == 0 {
 		return nil
 	}
+	limits := settings.WebStopLimits()
 	stop := &domain.EmailValidationLaneStop{
 		Stopped: g.WebStopped, Since: g.WebStoppedAt, Silent: g.WebStoppedSilent, Of: g.WebStoppedOf,
 		RestartedAt: g.WebRestartedAt, RestartedBy: g.WebRestartedBy, RestartReason: g.WebRestartReason,
+		WindowA: &domain.EmailValidationLaneWindowCount{Silent: g.WebASilent, Of: g.WebAOf, Max: limits.A},
+		WindowB: &domain.EmailValidationLaneWindowCount{Silent: g.WebBSilent, Of: g.WebBOf, Max: limits.B},
+	}
+	if g.WebStopped {
+		stop.StoppedBy = "window_" + g.WebStoppedWindow
 	}
 	if g.WebStoppedOf > 0 {
 		stop.Text = fmt.Sprintf("%d of the last %d checks got no answer", g.WebStoppedSilent, g.WebStoppedOf)
@@ -1529,7 +1539,7 @@ func (s *EmailValidationService) Status(ctx context.Context, workspaceID string)
 	if gate.LastError != "" {
 		status.LastError, status.LastErrorAt = gate.LastError, gate.LastErrorAt
 	}
-	status.MicrosoftLane = laneStopOf(gate)
+	status.MicrosoftLane = laneStopOf(gate, vc.settings)
 	status.Brakes = brakesOf(gate)
 	if gate.BlockedReason != "" {
 		status.Blocked = gate.BlockedReason

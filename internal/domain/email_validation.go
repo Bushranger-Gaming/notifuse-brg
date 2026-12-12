@@ -673,26 +673,125 @@ var ErrEmailValidationJobNotFound = errors.New("email validation job not found")
 // ErrEmailValidationLaneNotStopped is returned when the lane asked to start again is not stopped.
 var ErrEmailValidationLaneNotStopped = errors.New("the Microsoft lane is not stopped")
 
-// The Microsoft lane's brake: it stops when more than EmailValidationLaneSilentMax of its last
-// EmailValidationLaneWindow checks got no answer (a timeout, a browser crash, an unreachable mail
-// server). The same numbers as the box script's (brg-crm #94, MS_SILENT_MAX and MS_SILENT_OF).
+// The Microsoft lane's brake, like the box script's (brg-crm #94) but in two windows, because
+// about 1 in 5 outlook.com accounts show the checker a page it doesn't know while the other
+// Microsoft domains do so about 1 in 60, and a limit on our IP hits all of them. Over the 298 real
+// Microsoft checks of 12 Dec (01:44Z-05:50Z): the other domains 3 of 217 without an answer (1.4%),
+// the worst 30 in a row had 1; outlook.com 13 of 81 (16%), the worst 30 had 8. Over 5,400 checks at
+// 1.4% "more than 3 of 30" stops by chance in 39% of runs, "more than 5" in 1%. If outlook.com's
+// rate ever nears 30%, its limit has to be looked at again.
+//
+//   - Window A: every Microsoft domain EXCEPT outlook.com. More than web_stop_max (default 5) of
+//     its last 30 checks without an answer stops the lane.
+//   - Window B: outlook.com only (the domain, by exact match, case-insensitive: outlook.com.au and
+//     every other Microsoft domain, company domains on consumer Microsoft servers included, belong
+//     to window A). More than web_stop_outlook_max (default 15) of its last 30 stops the WHOLE lane.
+//
+// A check without an answer is: the probe's browser met a page it doesn't know (or crashed), a
+// timeout, or no connection to the mail server. A 429 and a checker that is down count nowhere.
+// A clear refusal or a captcha is no shape of its own: the checker reports both as the same
+// HeadlessError it reports for a page it doesn't know (pkg/reacher's recorded replies hold no
+// other), so they are simply unanswered, in the window of their domain; a block on our IP is then
+// caught through hotmail.com and the other domains of window A.
 const (
-	EmailValidationLaneWindow    = 30
-	EmailValidationLaneSilentMax = 3
+	EmailValidationLaneWindow = 30
+	// EmailValidationLaneWindowA and EmailValidationLaneWindowB name the two windows.
+	EmailValidationLaneWindowA = "a"
+	EmailValidationLaneWindowB = "b"
+	// EmailValidationOutlookDomain is the one domain of window B.
+	EmailValidationOutlookDomain = "outlook.com"
+	// EmailValidationDefaultWebStopMax and EmailValidationDefaultWebStopOutlookMax are the limits
+	// of the two windows; EmailValidationMaxWebStop is the most either may be set to (a window
+	// holds 30 checks, so a limit of 30 could never be passed).
+	EmailValidationDefaultWebStopMax        = 5
+	EmailValidationDefaultWebStopOutlookMax = 15
+	EmailValidationMaxWebStop               = 29
 	// EmailValidationRestartReasonMin is the least a reason for starting the lane again may be.
 	EmailValidationRestartReasonMin = 10
 )
+
+// EmailValidationLaneWindowOf is the window an address's check of the Microsoft lane counts in.
+func EmailValidationLaneWindowOf(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at >= 0 && strings.EqualFold(strings.TrimSpace(email[at+1:]), EmailValidationOutlookDomain) {
+		return EmailValidationLaneWindowB
+	}
+	return EmailValidationLaneWindowA
+}
+
+// EmailValidationLaneWindowCount is one window as the status shows it: checks without an answer
+// among the last Of (at most 30) since the lane was last started, and the limit that stops it.
+type EmailValidationLaneWindowCount struct {
+	Silent int `json:"silent"`
+	Of     int `json:"of"`
+	Max    int `json:"max"`
+}
+
+// EmailValidationLaneLimits are the two windows' limits in force.
+type EmailValidationLaneLimits struct {
+	A, B int
+}
+
+// EmailValidationLaneCheckResult is what recording one check of the lane came to.
+type EmailValidationLaneCheckResult struct {
+	// Stopped: this check stopped the lane; StoppedBy is the window that did (a or b).
+	Stopped   bool
+	StoppedBy string
+	A, B      EmailValidationLaneWindowCount
+}
+
+// EmailValidationLaneCheck is one check of the Microsoft lane: the window of its address and whether
+// it was answered.
+type EmailValidationLaneCheck struct {
+	Window   string
+	Answered bool
+}
+
+// EmailValidationLaneStopAt is the stop rule as a pure function: it walks the checks in order, keeps
+// the last EmailValidationLaneWindow of each window, and answers the position (1-based) at which
+// the lane stops and by which window, 0 when it never does. More than the window's limit of its
+// last 30 checks without an answer stops it; either window stops the whole lane.
+func EmailValidationLaneStopAt(checks []EmailValidationLaneCheck, limits EmailValidationLaneLimits) (int, string) {
+	last := map[string][]bool{}
+	for i, c := range checks {
+		window := append(last[c.Window], c.Answered)
+		if len(window) > EmailValidationLaneWindow {
+			window = window[1:]
+		}
+		last[c.Window] = window
+		silent := 0
+		for _, answered := range window {
+			if !answered {
+				silent++
+			}
+		}
+		limit := limits.A
+		if c.Window == EmailValidationLaneWindowB {
+			limit = limits.B
+		}
+		if silent > limit {
+			return i + 1, c.Window
+		}
+	}
+	return 0, ""
+}
 
 // EmailValidationLaneStop is the status of the Microsoft lane's brake.
 type EmailValidationLaneStop struct {
 	// Stopped: the lane is stopped and stays so until a workspace owner starts it again.
 	Stopped bool `json:"stopped"`
-	// Since is when it stopped; Silent of Of the count it stopped with ("4 of the last 22").
+	// Since is when it stopped; Silent of Of the count it stopped with ("6 of the last 25").
 	Since  *time.Time `json:"since,omitempty"`
 	Silent int        `json:"silent,omitempty"`
 	Of     int        `json:"of,omitempty"`
-	// Text says the count in words, "4 of the last 22 checks got no answer".
+	// Text says the count in words, "6 of the last 25 checks got no answer".
 	Text string `json:"text,omitempty"`
+	// WindowA is the Microsoft domains except outlook.com, WindowB outlook.com: each with its count
+	// since the lane was last started and the limit that stops it. StoppedBy is the window that
+	// stopped the lane (window_a or window_b), set while it is stopped.
+	WindowA   *EmailValidationLaneWindowCount `json:"window_a,omitempty"`
+	WindowB   *EmailValidationLaneWindowCount `json:"window_b,omitempty"`
+	StoppedBy string                          `json:"stopped_by,omitempty"`
 	// RestartedAt, RestartedBy and RestartReason are the last time a workspace owner started it again.
 	RestartedAt   *time.Time `json:"restarted_at,omitempty"`
 	RestartedBy   string     `json:"restarted_by,omitempty"`
@@ -825,6 +924,13 @@ type EmailValidationGate struct {
 	WebStoppedAt     *time.Time
 	WebStoppedSilent int
 	WebStoppedOf     int
+	// WebStoppedWindow is the window (a or b) whose count stopped the lane; WebASilent/WebAOf and
+	// WebBSilent/WebBOf are the two windows' counts since the lane was last started.
+	WebStoppedWindow string
+	WebASilent       int
+	WebAOf           int
+	WebBSilent       int
+	WebBOf           int
 	WebRestartedAt   *time.Time
 	WebRestartedBy   string
 	WebRestartReason string
@@ -952,11 +1058,12 @@ type EmailValidationRepository interface {
 	// call back (when refund) to the day's count: the checker's own gate said "not now" (HTTP 429),
 	// so no second check may start in the lane before the wait is over. Nothing sleeps for it.
 	HoldProbeSlot(ctx context.Context, workspaceID, token string, until time.Time, refund bool) error
-	// RecordLaneCheck records one check of the lane (only the web lane keeps this) as answered
-	// or not, and stops the lane when more than EmailValidationLaneSilentMax of its last
-	// EmailValidationLaneWindow checks since its last restart got no answer. It answers whether
-	// this check stopped it, and the count it stopped with.
-	RecordLaneCheck(ctx context.Context, workspaceID, lane string, at time.Time, answered bool) (stopped bool, silent, of int, err error)
+	// RecordLaneCheck records one check of the lane (only the web lane keeps this) in the window
+	// of its address (EmailValidationLaneWindowOf) as answered or not, and stops the lane when more
+	// than the window's limit of its last EmailValidationLaneWindow checks since the lane's last
+	// restart got no answer. It answers whether this check stopped it and which window did, and
+	// both windows' counts.
+	RecordLaneCheck(ctx context.Context, workspaceID, lane, window string, at time.Time, answered bool, limits EmailValidationLaneLimits) (EmailValidationLaneCheckResult, error)
 	// RestartLane starts a stopped lane again: who, when and why are kept on the stop's record and
 	// only the lane's checks after this one count. ErrEmailValidationLaneNotStopped when it is not.
 	RestartLane(ctx context.Context, workspaceID, lane, by, reason string, at time.Time) error

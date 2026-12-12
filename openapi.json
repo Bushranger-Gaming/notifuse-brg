@@ -8852,7 +8852,7 @@
     "/api/emailValidation.restartMicrosoftLane": {
       "post": {
         "summary": "Start the Microsoft lane again",
-        "description": "The Microsoft (web) lane stops itself when more than 3 of its last 30 checks got no answer (a timeout, a browser crash, an unreachable mail server;\na 429 and a checker that is down do not count), like the box script's brake. It stays stopped, also after a restart of the server, until a workspace\nowner starts it again here: port 25 goes on, the Microsoft addresses wait and nothing about them is decided, and the job stays open with\n`waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) says since when and how many (\"4 of the last 22\"). Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count. A successful Test connection does not start it.\n",
+        "description": "The Microsoft (web) lane stops itself in two windows, like the box script's brake (but split, because about 1 in 5 outlook.com accounts show the checker a\npage it doesn't know and the other Microsoft domains about 1 in 60). Window A is every Microsoft domain EXCEPT outlook.com: more than `web_stop_max`\n(default 5) of its last 30 checks without an answer stops the lane. Window B is the domain `outlook.com` only (an exact match, case-insensitive;\noutlook.com.au and every other Microsoft domain belong to window A): more than `web_stop_outlook_max` (default 15) of its last 30 stops the whole lane.\nBoth limits are integration settings, 1 to 29. A check without an answer is a page the checker doesn't know (the probe's browser met it or crashed), a\ntimeout, or no connection to the mail server; a 429 and a checker that is down count nowhere. A clear refusal or a captcha is no shape of its own:\nthe checker reports both as the same headless error it reports for a page it doesn't know, so they are simply unanswered, in the window of their\ndomain (a block on our IP is then caught through hotmail.com and the other domains of window A). The lane stays stopped, also after a restart of the\nserver, until a workspace owner starts it again here: port 25 goes on, the Microsoft addresses wait and nothing about them is decided (nobody is added\nor rejected because of a stop), and the job stays open with `waiting_reason` `microsoft_stopped`. The status (`microsoft_lane`) shows both windows\n(`window_a`, `window_b`: `silent`, `of`, `max`) and, when stopped, which one stopped it (`stopped_by`) and since when. Only a workspace owner may\n(an API key may not), with a `reason` of at least 10 characters; who and when are kept on the stop's own record, and only the lane's checks after\nthis moment count, in both windows. A successful Test connection does not start it.\n",
         "operationId": "restartEmailValidationMicrosoftLane",
         "tags": [
           "Email validation"
@@ -16787,7 +16787,7 @@
           },
           "text": {
             "type": "string",
-            "description": "For example \"4 of the last 22 checks got no answer\""
+            "description": "For example \"6 of the last 25 checks got no answer\" (the window that stopped it)"
           },
           "restarted_at": {
             "type": "string",
@@ -16798,6 +16798,66 @@
           },
           "restart_reason": {
             "type": "string"
+          },
+          "window_a": {
+            "$ref": "#/components/schemas/EmailValidationLaneWindow",
+            "description": "Every Microsoft domain except outlook.com"
+          },
+          "window_b": {
+            "$ref": "#/components/schemas/EmailValidationLaneWindow",
+            "description": "outlook.com only"
+          },
+          "stopped_by": {
+            "type": "string",
+            "enum": [
+              "window_a",
+              "window_b"
+            ],
+            "description": "Which window stopped the lane; set while it is stopped"
+          }
+        }
+      },
+      "EmailValidationLaneWindow": {
+        "type": "object",
+        "properties": {
+          "silent": {
+            "type": "integer",
+            "description": "Checks without an answer among the last `of`, since the lane was last started"
+          },
+          "of": {
+            "type": "integer",
+            "description": "The window's checks (at most 30)"
+          },
+          "max": {
+            "type": "integer",
+            "description": "The limit; more than this many without an answer stops the lane"
+          }
+        }
+      },
+      "EmailValidationSettings": {
+        "type": "object",
+        "description": "The settings of an email validation integration (`email_validation_settings` of an integration of type `email_validation`) that the verified upload reads; the integration screen saves the others (endpoint, access token, pace, daily cap, control address).",
+        "properties": {
+          "web_stop_max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 29,
+            "default": 5,
+            "description": "Window A of the Microsoft lane's stop: more than this many of the last 30 checks without an answer, across every Microsoft domain except outlook.com, stops the lane"
+          },
+          "web_stop_outlook_max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 29,
+            "default": 15,
+            "description": "Window B: more than this many of the last 30 checks of outlook.com (that domain only) without an answer stops the whole lane"
+          },
+          "groups": {
+            "type": "object",
+            "description": "By provider group (gmail, apple, microsoft, yahoo, other)",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EmailValidationGroupSettings"
+            }
           }
         }
       }

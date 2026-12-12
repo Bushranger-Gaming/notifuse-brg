@@ -1439,22 +1439,25 @@ func readGate(ctx context.Context, q interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }, forUpdate bool) (domain.EmailValidationGate, error) {
 	var g domain.EmailValidationGate
-	var day, lastErr, testStatus, testErr, blocked, restartedBy, restartReason sql.NullString
+	var day, lastErr, testStatus, testErr, blocked, restartedBy, restartReason, stoppedWindow sql.NullString
 	var started, inFlight, webInFlight, success, errAt, testAt, blockedAt, canaryAt, listedAt, stoppedAt, restartedAt sql.NullTime
 	var testOK, canaryOK sql.NullBool
 	var brakesJSON []byte
 	query := `SELECT to_char(day, 'YYYY-MM-DD'), probes_today, last_started_at, in_flight_until, web_in_flight_until, last_success_at,
 		last_error, last_error_at, last_test_at, last_test_ok, last_test_status, last_test_error,
 		blocked_reason, blocked_at, canary_at, canary_ok, no_answer_streak, ip_listed_at, canary_wanted,
-		web_stopped, web_stopped_at, web_stopped_silent, web_stopped_of, web_restarted_at, web_restarted_by, web_restart_reason, brakes FROM email_validation_state WHERE id = 1`
+		web_stopped, web_stopped_at, web_stopped_silent, web_stopped_of, web_restarted_at, web_restarted_by, web_restart_reason, brakes,
+		web_stopped_window, web_a_silent, web_a_of, web_b_silent, web_b_of FROM email_validation_state WHERE id = 1`
 	if forUpdate {
 		query += ` FOR UPDATE`
 	}
 	if err := q.QueryRowContext(ctx, query).Scan(&day, &g.ProbesToday, &started, &inFlight, &webInFlight, &success, &lastErr, &errAt,
 		&testAt, &testOK, &testStatus, &testErr, &blocked, &blockedAt, &canaryAt, &canaryOK, &g.NoAnswerStreak, &listedAt, &g.CanaryWanted,
-		&g.WebStopped, &stoppedAt, &g.WebStoppedSilent, &g.WebStoppedOf, &restartedAt, &restartedBy, &restartReason, &brakesJSON); err != nil {
+		&g.WebStopped, &stoppedAt, &g.WebStoppedSilent, &g.WebStoppedOf, &restartedAt, &restartedBy, &restartReason, &brakesJSON,
+		&stoppedWindow, &g.WebASilent, &g.WebAOf, &g.WebBSilent, &g.WebBOf); err != nil {
 		return g, err
 	}
+	g.WebStoppedWindow = stoppedWindow.String
 	g.Brakes = parseBrakes(brakesJSON)
 	g.Day = day.String
 	if started.Valid {
@@ -1823,56 +1826,76 @@ func (r *emailValidationRepository) SetBlocked(ctx context.Context, workspaceID,
 	return err
 }
 
-// RecordLaneCheck records one check of the Microsoft lane and stops the lane when more than 3 of
-// its last 30 checks since its last restart got no answer. The gate's row is locked for it, so two
-// workers never both stop it or miscount, and the count is read back from the stored checks.
-func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspaceID, lane string, at time.Time, answered bool) (bool, int, int, error) {
+// RecordLaneCheck records one check of the Microsoft lane in the window of its address and stops
+// the lane when more than the window's limit of its last 30 checks since the lane's last restart
+// got no answer: window a (every Microsoft domain except outlook.com) at its limit, window b
+// (outlook.com) at its own, either one stopping the whole lane. The gate's row is locked for it,
+// so two workers never both stop it or miscount, the count is read back from the stored checks,
+// and both windows' counts are kept on the gate's row for the status.
+func (r *emailValidationRepository) RecordLaneCheck(ctx context.Context, workspaceID, lane, window string, at time.Time, answered bool, limits domain.EmailValidationLaneLimits) (domain.EmailValidationLaneCheckResult, error) {
+	var result domain.EmailValidationLaneCheckResult
+	if window != domain.EmailValidationLaneWindowB {
+		window = domain.EmailValidationLaneWindowA
+	}
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
-		return false, 0, 0, err
+		return result, err
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, 0, 0, err
+		return result, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING`); err != nil {
-		return false, 0, 0, err
+		return result, err
 	}
 	var already bool
 	var since int64
 	if err := tx.QueryRowContext(ctx, `SELECT web_stopped, web_since_check_id FROM email_validation_state WHERE id = 1 FOR UPDATE`).Scan(&already, &since); err != nil {
-		return false, 0, 0, err
+		return result, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_lane_checks (lane, at, answered) VALUES ($1, $2, $3)`, lane, at.UTC(), answered); err != nil {
-		return false, 0, 0, err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO email_validation_lane_checks (lane, lane_window, at, answered) VALUES ($1, $2, $3, $4)`, lane, window, at.UTC(), answered); err != nil {
+		return result, err
 	}
 	var of, silent int
 	if err := tx.QueryRowContext(ctx, `
 		SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT answered) FROM (
-			SELECT answered FROM email_validation_lane_checks WHERE lane = $1 AND id > $2 ORDER BY id DESC LIMIT $3) w`,
-		lane, since, domain.EmailValidationLaneWindow).Scan(&of, &silent); err != nil {
-		return false, 0, 0, err
+			SELECT answered FROM email_validation_lane_checks WHERE lane = $1 AND lane_window = $2 AND id > $3 ORDER BY id DESC LIMIT $4) w`,
+		lane, window, since, domain.EmailValidationLaneWindow).Scan(&of, &silent); err != nil {
+		return result, err
 	}
-	// Only the last hundred checks of the lane are kept: more than the window ever reads.
+	// Only the last hundred checks of each window are kept: more than the window ever reads.
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM email_validation_lane_checks WHERE lane = $1 AND id < COALESCE(
-			(SELECT id FROM email_validation_lane_checks WHERE lane = $1 ORDER BY id DESC OFFSET 100 LIMIT 1), 0)`, lane); err != nil {
-		return false, 0, 0, err
+		DELETE FROM email_validation_lane_checks WHERE lane = $1 AND lane_window = $2 AND id < COALESCE(
+			(SELECT id FROM email_validation_lane_checks WHERE lane = $1 AND lane_window = $2 ORDER BY id DESC OFFSET 100 LIMIT 1), 0)`, lane, window); err != nil {
+		return result, err
 	}
-	stopped := false
-	if !already && silent > domain.EmailValidationLaneSilentMax {
+	limit := limits.A
+	column := "web_a"
+	if window == domain.EmailValidationLaneWindowB {
+		limit, column = limits.B, "web_b"
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE email_validation_state SET `+column+`_silent = $1, `+column+`_of = $2 WHERE id = 1`, silent, of); err != nil {
+		return result, err
+	}
+	if !already && silent > limit {
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE email_validation_state SET web_stopped = TRUE, web_stopped_at = $1, web_stopped_silent = $2, web_stopped_of = $3,
-				web_restarted_at = NULL, web_restarted_by = NULL, web_restart_reason = NULL WHERE id = 1`, at.UTC(), silent, of); err != nil {
-			return false, 0, 0, err
+			UPDATE email_validation_state SET web_stopped = TRUE, web_stopped_at = $1, web_stopped_silent = $2, web_stopped_of = $3, web_stopped_window = $4,
+				web_restarted_at = NULL, web_restarted_by = NULL, web_restart_reason = NULL WHERE id = 1`, at.UTC(), silent, of, window); err != nil {
+			return result, err
 		}
-		stopped = true
+		result.Stopped, result.StoppedBy = true, window
 	}
+	var aSilent, aOf, bSilent, bOf int
+	if err := tx.QueryRowContext(ctx, `SELECT web_a_silent, web_a_of, web_b_silent, web_b_of FROM email_validation_state WHERE id = 1`).Scan(&aSilent, &aOf, &bSilent, &bOf); err != nil {
+		return result, err
+	}
+	result.A = domain.EmailValidationLaneWindowCount{Silent: aSilent, Of: aOf, Max: limits.A}
+	result.B = domain.EmailValidationLaneWindowCount{Silent: bSilent, Of: bOf, Max: limits.B}
 	if err := tx.Commit(); err != nil {
-		return false, 0, 0, err
+		return result, err
 	}
-	return stopped, silent, of, nil
+	return result, nil
 }
 
 // RestartLane starts a stopped lane again and keeps who, when and why on the stop's own record.
@@ -1896,6 +1919,7 @@ func (r *emailValidationRepository) RestartLane(ctx context.Context, workspaceID
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE email_validation_state SET web_stopped = FALSE, web_restarted_at = $1, web_restarted_by = $2, web_restart_reason = $3,
+			web_a_silent = 0, web_a_of = 0, web_b_silent = 0, web_b_of = 0,
 			web_since_check_id = COALESCE((SELECT MAX(id) FROM email_validation_lane_checks WHERE lane = $4), 0) WHERE id = 1`,
 		at.UTC(), by, reason, lane); err != nil {
 		return err

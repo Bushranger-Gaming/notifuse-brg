@@ -675,7 +675,7 @@ func (w *EmailValidationWorker) probeRow(ctx context.Context, workspaceID string
 	if err := w.repo.NoteAnswered(ctx, workspaceID, w.now()); err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not reset the no-answer streak")
 	}
-	w.noteLaneCheck(ctx, workspaceID, lane, true)
+	w.noteLaneCheck(ctx, workspaceID, vc, lane, row.Email, true)
 
 	at := w.now()
 	d := domain.EmailValidationDecision{
@@ -812,7 +812,7 @@ func (w *EmailValidationWorker) noAnswer(ctx context.Context, workspaceID string
 		return domain.EmailValidationDecision{LastError: what + "; the control inbox did not answer safe, so the checker is not trusted just now"}, nil
 	}
 	w.noteNoAnswer(ctx, workspaceID, vc)
-	w.noteLaneCheck(ctx, workspaceID, lane, false)
+	w.noteLaneCheck(ctx, workspaceID, vc, lane, row.Email, false)
 	at := w.now()
 	if unknownPage && row.Attempts > 0 && vc.settings.UnknownPagePolicyOf(group) == domain.EmailValidationUnknownPageNotChecked {
 		d := domain.EmailValidationDecision{
@@ -865,28 +865,36 @@ func (w *EmailValidationWorker) serverFault(ctx context.Context, workspaceID str
 		}
 	}
 	w.noteNoAnswer(ctx, workspaceID, vc)
-	w.noteLaneCheck(ctx, workspaceID, lane, false)
+	w.noteLaneCheck(ctx, workspaceID, vc, lane, row.Email, false)
 	at := w.now()
 	return w.noAnswerDecision(vc.settings, row, group, lane, at, vc.day(at), "The checker failed on this address"), nil
 }
 
-// noteLaneCheck records one check of the Microsoft (web) lane, answered or not, and stops the lane
-// when more than 3 of its last 30 checks got no answer (the box script's brake, brg-crm #94). A
-// 429 and a checker that is down are never recorded here: they say nothing about the lane's
-// mailboxes. A stopped lane stays stopped, also after a restart of the server, until a workspace
-// owner starts it again by hand; port 25 goes on and nothing about the Microsoft rows is decided.
-func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID, lane string, answered bool) {
+// noteLaneCheck records one check of the Microsoft (web) lane, answered or not, in the window of
+// its address, and stops the lane when the window's limit is passed: more than web_stop_max (5) of
+// the last 30 checks of every Microsoft domain except outlook.com, or more than
+// web_stop_outlook_max (15) of the last 30 of outlook.com. A check without an answer is a page the
+// checker doesn't know (or a crashed browser), a timeout or no connection; a 429 and a checker that
+// is down are never recorded here: they say nothing about the lane's mailboxes. A stopped lane stays
+// stopped, also after a restart of the server, until a workspace owner starts it again by hand; port
+// 25 goes on and nothing about the Microsoft rows is decided.
+func (w *EmailValidationWorker) noteLaneCheck(ctx context.Context, workspaceID string, vc *validationContext, lane, email string, answered bool) {
 	if lane != domain.EmailValidationLaneWeb {
 		return
 	}
-	stopped, silent, of, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, w.now(), answered)
+	res, err := w.repo.RecordLaneCheck(ctx, workspaceID, lane, domain.EmailValidationLaneWindowOf(email), w.now(), answered, vc.settings.WebStopLimits())
 	if err != nil {
 		w.logger.WithField("workspace_id", workspaceID).Warn("Email validation could not record a check of the Microsoft lane")
 		return
 	}
-	if stopped {
+	if res.Stopped {
+		count, which := res.A, "the Microsoft domains besides outlook.com"
+		if res.StoppedBy == domain.EmailValidationLaneWindowB {
+			count, which = res.B, "outlook.com"
+		}
 		w.logger.WithField("workspace_id", workspaceID).Error(fmt.Sprintf(
-			"Email validation stopped the Microsoft lane: %d of its last %d checks got no answer; it stays stopped until a workspace owner starts it again", silent, of))
+			"Email validation stopped the Microsoft lane: %d of the last %d checks of %s got no answer (more than %d); it stays stopped until a workspace owner starts it again",
+			count.Silent, count.Of, which, count.Max))
 	}
 }
 
