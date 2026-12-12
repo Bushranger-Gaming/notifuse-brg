@@ -3,8 +3,8 @@ package service_test
 // D7 and D19: the Microsoft (web) lane stops like the box script's (brg-crm #94), in two windows:
 // window A (every Microsoft domain except outlook.com) stops it when more than web_stop_max (5)
 // of its last 30 checks got no answer, window B (outlook.com only) when more than
-// web_stop_outlook_max (15) did. It stays stopped across passes, jobs and restarts until a
-// workspace owner starts it again by hand, and port 25 goes on. The six tests of D7 run on each
+// web_stop_outlook_max (15) did. It stays stopped across passes, jobs and restarts until its rest
+// is over (email_validation_lane_rest_pg_test.go) or a workspace owner starts it by hand, and port 25 goes on. The six tests of D7 run on each
 // window.
 
 import (
@@ -274,16 +274,29 @@ func workerStopsTheLaneAndAnOwnerStartsItAgain(t *testing.T, w evWindow) {
 	assert.Equal(t, "Microsoft answers again", lane.RestartReason)
 	require.NotNil(t, lane.RestartedAt)
 
-	// Only the checks after it count: the ones before are forgotten, so the retries of the same
-	// addresses (all without an answer again) stop it once more only when they pass the limit afresh.
+	// The same addresses are asked their second time 12 hours later. None of them answers again, and that
+	// does not stop the lane: a mailbox that never answers says nothing about Microsoft.
+	b.clock.Advance(domain.EmailValidationLaneRetryWait)
+	b.run(6*n+20, 31*time.Second, func() bool { return b.job(res.JobID).State == domain.EmailValidationJobFinished })
+	assert.Equal(t, domain.EmailValidationJobFinished, b.job(res.JobID).State, "%s", b.log.text())
+	assert.False(t, stopped(), "second checks are no part of the windows")
+	for i := 1; i <= n; i++ {
+		assert.Equal(t, 2, b.probe.askedFor(silentAddress(i)), "one second check each")
+	}
+
+	// Only the checks after the start count: the ones before are forgotten.
+	fresh := make([]string, n)
+	for i := range fresh {
+		fresh[i] = silentAddress(100 + i)
+	}
+	b.upload("more of them", fresh...)
 	silent := func() int {
 		total := 0
-		for i := 1; i <= n; i++ {
-			total += b.probe.askedFor(silentAddress(i)) - 1
+		for _, email := range fresh {
+			total += b.probe.askedFor(email)
 		}
 		return total
 	}
-	b.clock.Advance(time.Hour)
 	for i := 0; i < 6*n+20 && !stopped(); i++ {
 		b.worker.ProcessWorkspace(b.ctx, b.ws)
 		if silent() < n {

@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [58.0] - unreleased
+
+**Database Schema Changes** (automatic migration): four columns on `email_validation_state` (`web_rest_until`, `web_rest_hours`, `web_second_asked`, `web_second_answered`). No row is written.
+
+- **Feature**: When too many mailbox checks at Microsoft get no answer the checks still stop themselves, and now they go on by themselves too: after 12 hours, or after 24 and then 48 when they stop again before 30 checks were made. 30 checks without a stop, or an owner who starts them by hand, bring the first rest back to 12 hours. A lane that is stopped when this version starts rests 12 hours from its stop. Microsoft paused in the settings stays paused until an owner ends it. `emailValidation.status` and `.job` say when the checks go on (`microsoft_lane.resumes_at`, `rest_hours`), and so do the import page and the validation status tab.
+- **Feature**: A person at Microsoft whose mailbox gave no answer is asked the second time after 12 hours instead of the integration's 30 minutes, and never before 2 hours after a rest. Second checks no longer count for the stop, because some mailboxes never answer; `microsoft_lane.second_tries` counts how many were asked and answered. An import with such a person stays open that much longer.
+
 ## [57.0] - unreleased
 
 - **Feature**: The checked import does not ask a mailbox again that was asked less than 30 days ago. A person already in the CRM whose contact carries such a result (works, does not exist, full, or a server that accepts every address) passes or is rejected with it, and keeps it with its own date. A check without an answer, what the rules of an import said, and an address blocked or unblocked since do not count. The job says how many (`checked_recently`); a check of a list still asks everybody.

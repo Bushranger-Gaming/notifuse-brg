@@ -22249,3 +22249,15 @@ msgstr "Verificados há menos de 30 dias: {0, plural, one {# pessoa não foi ver
 #: src/components/import_validation/job/feedLook.ts
 msgid "Earlier check"
 msgstr "Verificação anterior"
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "The checks go on by themselves on {when} ({timezone})."
+msgstr "As verificações continuam sozinhas em {when} ({timezone})."
+
+#: src/components/import_validation/job/microsoftLane.ts
+msgid "Microsoft is also paused in the settings, so the checks go on only after a workspace owner ends that pause."
+msgstr "A Microsoft também está em pausa nas configurações: as verificações só continuam quando um proprietário do workspace encerrar essa pausa."
+
+#: src/components/import_validation/job/MicrosoftStop.tsx
+msgid "The Microsoft checks went on by themselves on {when} ({timezone})."
+msgstr "As verificações da Microsoft continuaram sozinhas em {when} ({timezone})."

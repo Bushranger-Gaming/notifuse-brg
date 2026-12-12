@@ -218,3 +218,15 @@ func EmailValidationTableDefinitions() []string {
 END $$`,
 	}
 }
+
+// EmailValidationLaneRestDefinitions are the columns v58 added: until when a stopped Microsoft lane
+// rests (empty: 12 hours from its stop), the length of its last rest (0: none, or an owner started the
+// lane by hand since), and how many second checks were made and answered.
+func EmailValidationLaneRestDefinitions() []string {
+	return []string{
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_rest_until TIMESTAMPTZ`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_rest_hours INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_second_asked INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE email_validation_state ADD COLUMN IF NOT EXISTS web_second_answered INTEGER NOT NULL DEFAULT 0`,
+	}
+}
