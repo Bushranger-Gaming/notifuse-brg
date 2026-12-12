@@ -257,9 +257,9 @@ function ImportsTable({
           <tr>
             <th className={`${HEAD} ${PIN_LEFT} ${leftShadow} ${HEAD_RULE}`}>{t`File`}</th>
             <th className={`${HEAD} ${HEAD_RULE} w-[176px]`}>{t`Status`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[98px]`}>{t`Started`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[94px]`}>{t`Started`}</th>
             <th className={`${HEAD} ${HEAD_RULE} w-[64px]`}>{t`By`}</th>
-            <th className={`${HEAD} ${HEAD_RULE} w-[108px]`}>{t`List`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[124px]`}>{t`List`}</th>
             <th className={`${HEAD} ${HEAD_RULE} ${MODE_COLUMN} w-[110px]`}>{t`Mode`}</th>
             <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Staged`}</th>
             <th className={`${HEAD} ${HEAD_RULE} ${NUMBER} w-[60px]`}>{t`Passed`}</th>
@@ -270,7 +270,7 @@ function ImportsTable({
                 {optionalLabel[figure]}
               </th>
             ))}
-            <th className={`${HEAD} ${HEAD_RULE} w-[120px]`}>{t`Duration`}</th>
+            <th className={`${HEAD} ${HEAD_RULE} w-[124px]`}>{t`Duration`}</th>
             <th className={`${PIN_RIGHT} ${rightShadow} ${HEAD_RULE}`}>
               <span className="sr-only">{t`Report (CSV)`}</span>
             </th>
@@ -302,7 +302,7 @@ function ImportsTable({
                   </span>
                 </td>
                 <td className={`${CELL} ${row}`}>
-                  <span className="block max-w-[92px] truncate" title={list}>
+                  <span className="block max-w-[108px] truncate" title={list}>
                     {list}
                   </span>
                 </td>
