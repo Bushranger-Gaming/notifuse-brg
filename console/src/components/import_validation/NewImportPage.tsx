@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Modal, Select, message } from 'antd'
@@ -22,7 +22,7 @@ import { FlowsPreview } from './FlowsPreview'
 import { MatchColumns } from './MatchColumns'
 import { ModeCards, type ImportMode } from './ModeCards'
 import { importQueryKeys, useImportJobs, useImportLists, useValidatorStatus } from './hooks'
-import { flowsForImport, startsLiveFlows } from './flows'
+import { flowsForImport, startsLiveFlows, type ImportFlows } from './flows'
 import { useWorkspaceFlows } from './useWorkspaceFlows'
 import {
   addressesOf,
@@ -91,6 +91,10 @@ export function NewImportPage() {
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
+  // Set before anything else when Start is pressed and cleared when the press is over (the confirmation
+  // included), so two clicks in the same tick can never send two imports.
+  const busy = useRef(false)
+  const [checkingFlows, setCheckingFlows] = useState(false)
 
   // A file read, or a list pasted, is matched to the contact fields on its own to begin with.
   const fileId = file?.id
@@ -142,8 +146,11 @@ export function NewImportPage() {
 
   const dryRunMessage = dryRun.error instanceof Error ? dryRun.error.message : ''
   // A warm import, and a cold one that updates people already in the CRM, write to existing
-  // contacts too: flows triggered by a contact being updated may start for them.
-  const updatesExisting = mode === 'warm' || existing === 'update'
+  // contacts too: flows triggered by a contact being updated may start for them. So does a cold
+  // import on a server that does not count the people already in the CRM (the answer has no
+  // already_in_crm): such a server does not skip them either, whatever was chosen.
+  const serverSkipsExisting = split !== undefined && split.already_in_crm !== undefined
+  const updatesExisting = mode === 'warm' || existing === 'update' || !serverSkipsExisting
   const flows = flowsQuery.data ? flowsForImport(flowsQuery.data, listIds, { updatesExisting }) : null
   const flowsFailed = flowsQuery.isError
   const several = listIds.length > 1
@@ -222,26 +229,32 @@ export function NewImportPage() {
     }
   }
 
+  // The flows as they are now: the answer on the page can be an hour old, and somebody may have
+  // switched a flow on since. Null when they could not be read.
+  const readFlowsAgain = async (): Promise<ImportFlows | null> => {
+    const answer = await flowsQuery.refetch()
+    if (answer.isError || !answer.data) return null
+    return flowsForImport(answer.data, listIds, { updatesExisting })
+  }
+
   // The last word before people can get emails because of this import: the live flows it starts,
-  // named again. Said only when there are some; flows that could not be read were confirmed above.
-  const start = () => {
-    if (!flows || !startsLiveFlows(flows)) {
-      void performStart()
-      return
-    }
-    const starts = flows.starts.map((flow) => flow.name).join(', ')
-    const names = flows.mayStart.map((flow) => flow.name).join(', ')
+  // named again, from a fresh read of the automations. Said only when there are some; flows that
+  // cannot be read are handled by the tick box above.
+  const confirmThenStart = (fresh: ImportFlows) => {
+    const starts = fresh.starts.map((flow) => flow.name).join(', ')
+    const names = fresh.mayStart.map((flow) => flow.name).join(', ')
+    let pressed = false
     confirm({
       title: t`Start this import?`,
       width: 520,
       content: (
         <div className="flex flex-col gap-2">
-          {flows.starts.length > 0 ? (
+          {fresh.starts.length > 0 ? (
             <p className="!m-0 text-sm font-medium" data-testid="confirm-live">
               {t`These live flows start for the people this import adds: ${starts}. People will get emails because of it.`}
             </p>
           ) : null}
-          {flows.mayStart.length > 0 ? (
+          {fresh.mayStart.length > 0 ? (
             <p className="!m-0 text-sm" data-testid="confirm-may">
               {t`May also start: ${names}. Whether they start depends on who is already in the CRM and on segments, so this can't be predicted exactly.`}
             </p>
@@ -250,8 +263,42 @@ export function NewImportPage() {
       ),
       okText: t`Start import`,
       cancelText: t`Cancel`,
-      onOk: () => performStart()
+      onOk: async () => {
+        if (pressed) return
+        pressed = true
+        try {
+          await performStart()
+        } finally {
+          busy.current = false
+        }
+      },
+      onCancel: () => {
+        busy.current = false
+      }
     })
+  }
+
+  const start = async () => {
+    if (busy.current) return
+    busy.current = true
+    let handedOver = false
+    setCheckingFlows(true)
+    try {
+      const fresh = await readFlowsAgain()
+      if (!fresh && !blindConfirmed) {
+        // The flows cannot be read now: the page says so above and asks for the tick box.
+        return
+      }
+      if (fresh && startsLiveFlows(fresh)) {
+        handedOver = true
+        confirmThenStart(fresh)
+        return
+      }
+      await performStart()
+    } finally {
+      setCheckingFlows(false)
+      if (!handedOver) busy.current = false
+    }
   }
 
   // Why Start cannot be pressed, when the page does not already say so beside it.
@@ -421,7 +468,7 @@ export function NewImportPage() {
           rowsAhead={rowsAhead(jobs ?? [])}
           testing={testing}
           onTestConnection={() => void testConnection()}
-          starting={starting}
+          starting={starting || checkingFlows}
           startLabel={startLabel}
           startDisabled={startDisabled}
           startHint={startHint}
