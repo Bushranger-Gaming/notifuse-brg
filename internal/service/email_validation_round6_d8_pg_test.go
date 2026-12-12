@@ -453,6 +453,13 @@ func runD8(t *testing.T, seed int64) {
 	rejectGroups := map[string]bool{domain.EmailValidationGroupGmail: true, domain.EmailValidationGroupApple: true, domain.EmailValidationGroupOther: true}
 	for _, r := range rows {
 		state, attempts, doubts, _, code := b.rowRaw(jobID, r.email)
+		if r.group == domain.EmailValidationGroupYahoo && r.kind != "known" && r.kind != "supp" {
+			// Yahoo cannot be checked: its people are added as not checked, whatever the file
+			// meant (the people the workspace already knows, or refuses, are still their own case).
+			assert.Equal(t, domain.EmailValidationRowPassed, state, "yahoo %s", r.kind)
+			assert.Equal(t, domain.EmailValidationReasonNotChecked, code, "yahoo %s", r.kind)
+			continue
+		}
 		switch r.kind {
 		case "safe", "risky", "slow", "rate":
 			assert.Equal(t, domain.EmailValidationRowPassed, state, "%s", r.kind)
@@ -567,6 +574,9 @@ func runD8(t *testing.T, seed int64) {
 	}
 	for _, r := range rows {
 		_, _, doubts, _, _ := b.rowRaw(jobID, r.email)
+		if r.group == domain.EmailValidationGroupYahoo {
+			continue // never asked: Yahoo cannot be checked
+		}
 		want := 0
 		switch r.kind {
 		case "safe", "risky", "slow", "rate":

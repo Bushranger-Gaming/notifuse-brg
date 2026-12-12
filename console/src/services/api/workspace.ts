@@ -300,14 +300,34 @@ export interface FirecrawlSettings {
 }
 
 /**
- * What the validator holds for one provider group (gmail, apple, microsoft, yahoo, other). Not on the integration
- * screen: the server keeps it for a save that does not name it.
+ * Settings of one provider group of the email validation integration, under
+ * `groups.<gmail|apple|microsoft|yahoo|other>`. A group or a field left out keeps what is stored.
  */
 export interface EmailValidationGroupSettings {
+  /**
+   * How the group is asked: off, smtp or browser. Only microsoft may be off or browser (it ships
+   * off); yahoo only has off - a save that names smtp or browser for it is refused.
+   */
   method?: 'off' | 'smtp' | 'browser'
+  /** The most checks of this group started in a minute; 0 or absent means the default (2). */
   pace_per_minute?: number
+  /** For a group asked less than once a minute: at least this many seconds between two checks (60 to 3600); 0 uses pace_per_minute. */
+  seconds_between_checks?: number
+  /**
+   * True stops the group's checks without deciding its people: they wait, asked nothing, whatever
+   * the method says, and unpausing goes on where it stopped. Paused wins over off: with the method
+   * off AND the group paused nobody is added as not checked either. Absent means false; a save
+   * that leaves it out keeps the stored value, and false sent is kept as sent.
+   */
+  paused?: boolean
+  /** Whether a safe answer proves the mailbox exists (true for gmail, apple, microsoft). */
   safe_proves_mailbox?: boolean
+  /** What a real unknown of the group leads to after its one retry. */
   unknown_policy?: 'reject_after_retry' | 'not_checked'
+  /**
+   * What the probe's headless trouble leads to after its one retry, once the checker is proven
+   * good: no_answer (the default) or not_checked.
+   */
   unknown_page_policy?: 'no_answer' | 'not_checked'
 }
 

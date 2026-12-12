@@ -438,7 +438,7 @@ func (r *emailValidationRepository) appendRows(ctx context.Context, workspaceID,
 	return counts.staged + counts.rejected + counts.alreadyInCRM + counts.suppressed, nil
 }
 
-// stagingDay is the workspace day the rows of a staging batch are rolled up under.
+// stagingDay is the UTC day the rows of a staging batch are rolled up under.
 func stagingDay(rows []domain.EmailValidationNewRow) string {
 	for _, row := range rows {
 		if row.Day != "" {
@@ -640,7 +640,7 @@ func outcomeFor(kind string, v *domain.EmailValidationRowView) {
 	v.Outcome = domain.EmailValidationOutcomeOfKind(kind, v.State, v.Result, v.ReasonCode)
 }
 
-func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states []string) ([]domain.EmailValidationRowView, error) {
+func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, jobID string, afterID int64, limit int, states, results []string) ([]domain.EmailValidationRowView, error) {
 	db, err := r.db(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -648,9 +648,12 @@ func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, j
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	var stateFilter interface{}
+	var stateFilter, resultFilter interface{}
 	if len(states) > 0 {
 		stateFilter = pq.Array(states)
+	}
+	if len(results) > 0 {
+		resultFilter = pq.Array(results)
 	}
 	kind, err := jobKind(ctx, db, jobID)
 	if err != nil {
@@ -658,8 +661,8 @@ func (r *emailValidationRepository) ListRows(ctx context.Context, workspaceID, j
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+emailValidationRowColumns+` FROM email_validation_rows
-		WHERE job_id = $1 AND id > $2 AND ($3::text[] IS NULL OR state = ANY($3))
-		ORDER BY id LIMIT $4`, jobID, afterID, stateFilter, limit)
+		WHERE job_id = $1 AND id > $2 AND ($3::text[] IS NULL OR state = ANY($3)) AND ($5::text[] IS NULL OR result = ANY($5))
+		ORDER BY id LIMIT $4`, jobID, afterID, stateFilter, limit, resultFilter)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the rows: %w", err)
 	}
@@ -1181,6 +1184,50 @@ func (r *emailValidationRepository) ProcessSwitchedOff(ctx context.Context, work
 	}
 	return r.processUndecided(ctx, workspaceID, `state = 'running' AND n_waiting + n_retry > 0`,
 		`r.state IN ('waiting', 'retry') AND COALESCE(r.provider_group, 'other') IN (`+quotedGroups(groups)+`)`, limit, decide)
+}
+
+// HasSwitchedOffWork reads the jobs' own counters, never their rows.
+func (r *emailValidationRepository) HasSwitchedOffWork(ctx context.Context, workspaceID string, groups []string) (bool, error) {
+	if len(groups) == 0 {
+		return false, nil
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	var has bool
+	err = db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM email_validation_jobs
+		               WHERE state = 'running' AND n_waiting + n_retry > 0 AND pending_groups ?| $1)`, pq.Array(groups)).Scan(&has)
+	if err != nil {
+		return false, dbCause(fmt.Errorf("failed to look for waiting rows of the groups: %w", err))
+	}
+	return has, nil
+}
+
+// UploadsWaitingByGroup is one sum over the running and paused uploads' pending_groups.
+func (r *emailValidationRepository) UploadsWaitingByGroup(ctx context.Context, workspaceID string) (map[string]int, error) {
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT g.key, SUM(g.value::int) FROM email_validation_jobs j, jsonb_each_text(j.pending_groups) g
+		WHERE j.kind = 'upload' AND j.state IN ('running', 'paused') GROUP BY g.key`)
+	if err != nil {
+		return nil, dbCause(fmt.Errorf("failed to sum the waiting people of the uploads: %w", err))
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var group string
+		var n int
+		if err := rows.Scan(&group, &n); err != nil {
+			return nil, err
+		}
+		out[group] = n
+	}
+	return out, rows.Err()
 }
 
 // MoveToLane needs no counter: a row keeps its state, its tries and the time it is asked again.

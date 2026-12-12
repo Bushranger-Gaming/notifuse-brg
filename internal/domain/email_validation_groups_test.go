@@ -124,16 +124,23 @@ func TestEmailValidationGroupSettings_Validation(t *testing.T) {
 }
 
 // Yahoo ships off with a pace of 0. Switched on without a pace of its own it runs at the default: a
-// pace of 0 with a method on would leave its addresses waiting for ever.
+// pace of 0 with a method on would leave its addresses waiting for ever. Only Microsoft can be
+// switched on at all now: Yahoo cannot be checked, for good (a stored smtp or browser of v55 reads
+// as off everywhere).
 func TestEmailValidationGroupSettings_AGroupSwitchedOnAlwaysHasAPace(t *testing.T) {
-	for _, group := range []string{EmailValidationGroupYahoo, EmailValidationGroupMicrosoft} {
-		for _, method := range []string{EmailValidationMethodSMTP, EmailValidationMethodBrowser} {
-			s := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{group: {Method: method}}}
-			assert.Equal(t, EmailValidationDefaultGroupPacePerMinute, s.GroupPaceOf(group), "%s by %s", group, method)
-		}
+	for _, method := range []string{EmailValidationMethodSMTP, EmailValidationMethodBrowser} {
+		s := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{EmailValidationGroupMicrosoft: {Method: method}}}
+		assert.Equal(t, EmailValidationDefaultGroupPacePerMinute, s.GroupPaceOf(EmailValidationGroupMicrosoft), "microsoft by %s", method)
 	}
 	off := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: EmailValidationMethodOff}}}
 	assert.Equal(t, 0, off.GroupPaceOf(EmailValidationGroupYahoo))
+	// A method smtp or browser stored for Yahoo by v55 reads as off: its pace is 0 too.
+	for _, method := range []string{EmailValidationMethodSMTP, EmailValidationMethodBrowser} {
+		s := &EmailValidationSettings{Groups: map[string]*EmailValidationGroupSettings{EmailValidationGroupYahoo: {Method: method, PacePerMinute: 9}}}
+		assert.Equal(t, EmailValidationMethodOff, s.MethodOf(EmailValidationGroupYahoo), "yahoo stored %s", method)
+		assert.Equal(t, 0, s.GroupPaceOf(EmailValidationGroupYahoo), "yahoo stored %s", method)
+		assert.Equal(t, EmailValidationLanePort25, s.LaneOf(EmailValidationGroupYahoo), "yahoo stored %s", method)
+	}
 }
 
 // A group may be asked less than once a minute: seconds_between_checks then decides its pace.

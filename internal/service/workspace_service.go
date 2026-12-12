@@ -2824,10 +2824,23 @@ func (s *WorkspaceService) UpdateIntegration(ctx context.Context, req domain.Upd
 		// Preserve the encrypted access client secret when the update leaves it blank: the
 		// console never holds the secret, so a blank field means "keep the stored one".
 		if req.EmailValidationSettings != nil {
+			// What the REQUEST names is judged before the unnamed fields are filled in: a save
+			// that names smtp or browser for Yahoo is refused (only off and paused exist for it),
+			// while a stored smtp or browser of v55, kept because the save does not name the
+			// method, is written back as off and must not fail the save.
+			if g := req.EmailValidationSettings.Groups[domain.EmailValidationGroupYahoo]; g != nil &&
+				(g.Method == domain.EmailValidationMethodSMTP || g.Method == domain.EmailValidationMethodBrowser) {
+				return domain.NewValidationError(domain.EmailValidationYahooNotCheckableMessage)
+			}
 			updatedIntegration.EmailValidationSettings = req.EmailValidationSettings
 			// What the save does not name (the settings per provider, the Microsoft limits, the
 			// control inbox) is kept as it is stored.
 			updatedIntegration.EmailValidationSettings.KeepUnnamedFrom(existingIntegration.EmailValidationSettings)
+			if g := updatedIntegration.EmailValidationSettings.Groups[domain.EmailValidationGroupYahoo]; g != nil &&
+				(g.Method == domain.EmailValidationMethodSMTP || g.Method == domain.EmailValidationMethodBrowser) {
+				// The kept old value of v55: Yahoo reads as off everywhere now.
+				g.Method = domain.EmailValidationMethodOff
+			}
 			// Clearing the client id too is how a probe is moved off Cloudflare Access: the old
 			// secret then goes with it.
 			if req.EmailValidationSettings.AccessClientSecret == "" &&
