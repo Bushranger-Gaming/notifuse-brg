@@ -232,6 +232,19 @@ type EmailQueueWorker struct {
 	// recordsSnapshotMaxAge, so a database hiccup does not lift every hold for the round.
 	recordsMu       sync.Mutex
 	recordsSnapshot map[string]recordsSnapshot
+	// nightPauseRepo is optional; when set, the worker holds the workspace's marketing mail
+	// inside the hours its night pause names. Injected via SetNightPauseRepo. Without it the
+	// worker sends as it always did, which is how a test harness runs.
+	nightPauseRepo domain.NightPauseRepository
+	// nightSnapshot is the last good read of each workspace's night pause settings, and when
+	// it was read: unlike the sender domain records, a read that fails and has no snapshot
+	// young enough to stand in stops the workspace's marketing mail for the round — the
+	// pause is a rule someone asked for, not a limit on top, so it fails closed.
+	nightMu       sync.Mutex
+	nightSnapshot map[string]nightSnapshot
+	// nightLogged is when each workspace last had it said that its night pause could not be
+	// read and its marketing mail is being held: once an hour, not once a round.
+	nightLogged map[string]time.Time
 	// suppressionRepo is optional; when set, the worker looks the recipient up in
 	// email_suppressions (one primary-key read) right before the provider send and does not send
 	// to an address that bounced or complained. Injected via SetEmailSuppressionRepo; the app
@@ -343,6 +356,8 @@ func NewEmailQueueWorker(
 		lastCleanupTime: time.Now(),
 		lastOrphanCheck: make(map[string]time.Time),
 		recordsSnapshot: make(map[string]recordsSnapshot),
+		nightSnapshot:   make(map[string]nightSnapshot),
+		nightLogged:     make(map[string]time.Time),
 		reboundLogged:   make(map[string]time.Time),
 		refusalLogged:   make(map[string]time.Time),
 		now:             time.Now,
@@ -543,6 +558,12 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// and for the caps below.
 	domainRecords := w.senderDomainRecords(workspace)
 
+	// The night pause of the round: the settings read once (fail closed), the filter the
+	// fetch leaves the paused rows out with, and the warming domains whose day has not been
+	// judged yet. nil means no repo is wired; ok false means the table could not be read and
+	// no good read stands in, and the workspace's marketing mail waits out the round.
+	night, nightOK := w.nightPauseRound(workspace, domainRecords)
+
 	// The caps of the workspace's sender domains, read once a round and shared by its
 	// lanes: a domain's daily_cap, or the warm-up's point of the day for a domain whose
 	// warm-up is on (the same number the eligibility function answers from). A read that
@@ -551,19 +572,21 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	domainCaps := w.senderDomainCaps(workspace)
 
 	var lanes sync.WaitGroup
-	for _, integration := range integrations {
-		// A switched-off integration gets no lane: nothing of it is fetched, claimed,
-		// failed or counted as an attempt, and its rows wait as they are until it is
-		// switched back on. A row the switch caught mid-claim is this lane's to finish:
-		// it is sent, or released by the checks below it, never failed for the switch.
-		if !integration.SendingEnabled() {
-			continue
+	if nightOK {
+		for _, integration := range integrations {
+			// A switched-off integration gets no lane: nothing of it is fetched, claimed,
+			// failed or counted as an attempt, and its rows wait as they are until it is
+			// switched back on. A row the switch caught mid-claim is this lane's to finish:
+			// it is sent, or released by the checks below it, never failed for the switch.
+			if !integration.SendingEnabled() {
+				continue
+			}
+			lanes.Add(1)
+			go func(integration *domain.Integration) {
+				defer lanes.Done()
+				w.processLane(workspace, integration, domainCaps, domainRecords, night)
+			}(integration)
 		}
-		lanes.Add(1)
-		go func(integration *domain.Integration) {
-			defer lanes.Done()
-			w.processLane(workspace, integration, domainCaps, domainRecords)
-		}(integration)
 	}
 
 	// The pass runs against every email integration of this round, switched off ones
@@ -655,6 +678,11 @@ func (w *EmailQueueWorker) clock() time.Time {
 // last time before the provider is called. They are keyed by the domain as a sender's From
 // is read (domain.NormalizeSenderDomain), whoever wrote the record's key.
 //
+// The read also answers, in the one query, whether each warming domain's day has been
+// judged (ListForSending, one EXISTS for the whole list): a domain whose day has not been
+// judged sends nothing marketing this round — see nightPauseRound — because the hold until
+// the daily step is done is part of the pause's deal, not of the warm-up's own gates.
+//
 // A read that fails does not lift the holds: the last good read of the workspace stands in for
 // it while it is younger than recordsSnapshotMaxAge, said at Warn. With none that young (the
 // first round after a start, or an outage that has gone on), the round sends as it did before the
@@ -663,7 +691,8 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) map[
 	if w.senderDomainRepo == nil {
 		return nil
 	}
-	records, err := w.senderDomainRepo.List(w.ctx, workspace.ID)
+	dayStart := workspace.Settings.EffectiveSendingRules().SendingDay().DayStart(w.clock())
+	records, err := w.senderDomainRepo.ListForSending(w.ctx, workspace.ID, dayStart)
 	if err != nil {
 		if w.ctx.Err() != nil {
 			return nil
@@ -699,12 +728,140 @@ func (w *EmailQueueWorker) senderDomainRecords(workspace *domain.Workspace) map[
 	return byDomain
 }
 
+// nightSnapshot is one workspace's night pause settings as the last successful read saw them.
+type nightSnapshot struct {
+	at   time.Time
+	rows []domain.NightPauseRow
+}
+
+// nightWarmupHoldRetry is how long a row held back because its warming domain's day has not
+// been judged waits before it is read again: the engine judges at the reset itself, so a
+// minute is longer than the hold should ever last, and only a failure of the engine's pass
+// makes the row come round again.
+const nightWarmupHoldRetry = time.Minute
+
+// roundNight is the night pause as one round of the worker sees it: the sending rules of the
+// workspace the round has, the own settings keyed as the pure function reads them, the
+// warming domains whose day has not been judged yet, and the filter the fetch leaves the
+// paused rows out with. nil (a nil pointer, not an empty one) means no repo is wired and
+// nothing about the pause is asked this round.
+type roundNight struct {
+	rules    domain.SendingRules
+	own      map[domain.NightPauseKey]domain.NightPauseRow
+	unjudged map[string]bool
+	filter   *domain.NightPauseFetchFilter
+}
+
+// nightPauseRows reads the workspace's night pause settings, or reports that it cannot. A
+// read that fails is stood in for by the last good read while it is younger than
+// recordsSnapshotMaxAge (the same window the sender domain records use), said at Warn; with
+// none that young the answer is false, and the caller holds the workspace's marketing mail
+// for the round — the pause fails closed.
+func (w *EmailQueueWorker) nightPauseRows(workspace *domain.Workspace) ([]domain.NightPauseRow, bool) {
+	if w.nightPauseRepo == nil {
+		return nil, true
+	}
+	rows, err := w.nightPauseRepo.List(w.ctx, workspace.ID)
+	if err == nil {
+		w.nightMu.Lock()
+		w.nightSnapshot[workspace.ID] = nightSnapshot{at: w.clock(), rows: rows}
+		w.nightMu.Unlock()
+		return rows, true
+	}
+	if w.ctx.Err() != nil {
+		return nil, false
+	}
+	now := w.clock()
+	w.nightMu.Lock()
+	last, ok := w.nightSnapshot[workspace.ID]
+	w.nightMu.Unlock()
+	if ok && now.Sub(last.at) < recordsSnapshotMaxAge {
+		w.logger.WithFields(map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"error":        err.Error(),
+			"snapshot_age": now.Sub(last.at).Round(time.Second).String(),
+		}).Warn("Failed to read the night pause settings: this round enforces the ones of the last good read")
+		return last.rows, true
+	}
+	if w.onceAnHour(&w.nightMu, w.nightLogged, workspace.ID) {
+		w.logger.WithFields(map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"error":        err.Error(),
+		}).Error("Failed to read the night pause settings and no read from the last 10 minutes stands in: this round sends no marketing email of the workspace")
+	}
+	return nil, false
+}
+
+// nightPauseRound assembles what the round asks of the night pause: the rows, the sending
+// rules, the filter for the fetch, and the warming domains whose day has not been judged
+// (they send nothing marketing after the reset until the daily step of their own domain is
+// done; only the unjudged domain is held). It answers nil and true when no repo is wired.
+func (w *EmailQueueWorker) nightPauseRound(workspace *domain.Workspace, domainRecords map[string]domain.SenderDomain) (*roundNight, bool) {
+	rows, ok := w.nightPauseRows(workspace)
+	if !ok {
+		return nil, false
+	}
+	if w.nightPauseRepo == nil {
+		return nil, true
+	}
+	rules := workspace.Settings.EffectiveSendingRules()
+	now := w.clock()
+	night := &roundNight{
+		rules:    rules,
+		own:      make(map[domain.NightPauseKey]domain.NightPauseRow, len(rows)),
+		unjudged: map[string]bool{},
+		filter:   &domain.NightPauseFetchFilter{},
+	}
+	for _, row := range rows {
+		night.own[row.Key()] = row
+		switch row.Kind {
+		case domain.NightPauseKindSender:
+			night.filter.DomainsOwn = append(night.filter.DomainsOwn, row.Ref)
+			if domain.NightPauseRowPaused(row, rules.NightPause, now) {
+				night.filter.DomainsPaused = append(night.filter.DomainsPaused, row.Ref)
+			}
+		case domain.NightPauseKindAutomation, domain.NightPauseKindBroadcast:
+			ref := domain.CampaignRef{Kind: row.Kind, ID: row.Ref}
+			night.filter.CampaignsOwn = append(night.filter.CampaignsOwn, ref)
+			if domain.NightPauseRowPaused(row, rules.NightPause, now) {
+				night.filter.CampaignsPaused = append(night.filter.CampaignsPaused, ref)
+			}
+		}
+	}
+	holds, _ := domain.NightPauseWindowHolds(rules.NightPause, now)
+	night.filter.WorkspacePaused = holds
+
+	dayStart := rules.SendingDay().DayStart(now)
+	for name, record := range domainRecords {
+		if !record.WarmupEnabled || !warmupStartedBeforeDay(&record, rules.SendingDay(), dayStart) {
+			continue
+		}
+		if record.WarmupDayJudged != nil && !*record.WarmupDayJudged {
+			night.unjudged[name] = true
+		}
+	}
+	return night, true
+}
+
+// warmupStartedBeforeDay reports whether a domain's warm-up began on a sending day before
+// dayStart: the day it was switched on has nothing to be judged by, since it is the day the
+// ramp began, so it is never held for a judgement of that day. The same reading the engine
+// makes of its records (startedBefore), on the workspace's own schedule.
+func warmupStartedBeforeDay(record *domain.SenderDomain, schedule domain.SendingDaySchedule, dayStart time.Time) bool {
+	if record.WarmupStartDate == nil {
+		return true
+	}
+	return schedule.DayStart(*record.WarmupStartDate).Before(dayStart)
+}
+
 // processLane sends one round of an integration's queue. It returns at once when the
 // integration's next token falls after the round, then asks the circuit breaker,
 // fetches what the integration's rate allows in a round, and dispatches the rows in
 // order, at most K at a time and each when its token falls due, until the next
 // token falls after the round's deadline. It returns once every send it started is done.
-func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int, domainRecords map[string]domain.SenderDomain) {
+// night is the round's night pause (nil when no repo is wired): the fetch leaves the paused
+// rows out, and the warming domains whose day has not been judged are held the same way.
+func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration *domain.Integration, domainCaps map[string]int, domainRecords map[string]domain.SenderDomain, night *roundNight) {
 	ratePerMinute := integrationRate(integration)
 	// A lane whose next token falls after this round would fetch only to send nothing.
 	// Checked before Allow, so that no probe is taken for a round that cannot send it.
@@ -720,11 +877,21 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	throttleKey := workspace.ID + "/" + integration.ID
 	policy := destinationPolicyFor(&integration.EmailProvider, ratePerMinute, domainCaps, w.destThrottle.now())
 	if policy != nil {
-		// A domain whose warm-up is on paces itself: ceil(today's cap / 96) in a 15-minute
-		// window of its own, whatever per-window total the integration was hand-set to.
+		// A domain whose warm-up is on paces itself: ceil(today's cap / the day's open
+		// windows) in a 15-minute window of its own, whatever per-window total the
+		// integration was hand-set to. The open windows are the day's 96 less the ones the
+		// domain's night pause closes (its own setting, else the workspace's): 68 for
+		// 01:00-08:00, so 500 a day is 8 a window, not 6.
+		rules := workspace.Settings.EffectiveSendingRules()
 		for name, record := range domainRecords {
 			if record.WarmupEnabled {
-				policy.warm(name, domainCaps[name])
+				var own *domain.NightPauseRow
+				if night != nil {
+					if row, ok := night.own[domain.NightPauseKey{Kind: domain.NightPauseKindSender, Ref: name}]; ok {
+						own = &row
+					}
+				}
+				policy.warm(name, domainCaps[name], domain.NightPauseRowOpenWindows(own, rules.NightPause))
 			}
 		}
 	}
@@ -746,8 +913,15 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 	// can never go while the hold is on, and fetched they would be claimed and released
 	// again every round. They stay pending as they are, due, until the domain is
 	// released; the pre-send check below catches a hold that lands after this snapshot.
+	// A warming domain whose day has not been judged is held the same way: nothing
+	// marketing of it leaves after the reset until the daily step of its own domain is done.
 	for name, record := range domainRecords {
 		if record.SenderDomainHeld() {
+			fullDomains = append(fullDomains, name)
+		}
+	}
+	if night != nil {
+		for name := range night.unjudged {
 			fullDomains = append(fullDomains, name)
 		}
 	}
@@ -773,7 +947,7 @@ func (w *EmailQueueWorker) processLane(workspace *domain.Workspace, integration 
 		}
 	}()
 
-	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains)
+	entries, err := w.fetchLaneRows(workspace.ID, integration.ID, limit, fullGroups, fullDomains, night)
 	if err != nil {
 		if w.ctx.Err() == nil {
 			w.logger.WithFields(map[string]interface{}{
@@ -920,7 +1094,7 @@ passes:
 					}
 					return
 				}
-				if opened := w.processReservedEntry(workspace, integration, entry, domainRecords, probe, slot.Generation, destSlot); opened != nil {
+				if opened := w.processReservedEntry(workspace, integration, entry, domainRecords, night, probe, slot.Generation, destSlot); opened != nil {
 					openedMu.Lock()
 					if openedErr == nil {
 						openedErr = opened
@@ -959,7 +1133,7 @@ passes:
 		}
 		// The rows already dispatched are due until their sends claim them, and may come back:
 		// the fetch is longer by as many.
-		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains)
+		entries, err = w.fetchLaneRows(workspace.ID, integration.ID, limit+len(taken), excluded, excludedDomains, night)
 		if err != nil {
 			if w.ctx.Err() == nil {
 				w.logger.WithFields(map[string]interface{}{
@@ -993,15 +1167,20 @@ passes:
 }
 
 // fetchLaneRows fetches up to limit due rows of the integration, leaving out the rows of the
-// destination groups, and of the sender domains, that have no place left in the round.
+// destination groups, and of the sender domains, that have no place left in the round, and
+// the rows the night pause holds (night, the round's own answer).
 //
 // The sender-domain exclusion matches the From address the queue row carries, so it cannot hold
 // back a row with no From address of its own — one that lets the provider use its default sender,
 // whose resolved sender's domain can have spent its cap: the SQL sees no domain where that row
 // is. Such a row is still refused by the round's own per-row check (entrySenderDomain reads
 // through the provider's sender, not the payload), which puts it back and lets the rows behind it
-// go out, so it costs one place in one round, not the window.
-func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string) ([]*domain.EmailQueueEntry, error) {
+// go out, so it costs one place in one round, not the window. The night pause leaves no-From rows
+// to the same check for the same reason.
+func (w *EmailQueueWorker) fetchLaneRows(workspaceID, integrationID string, limit int, excluded []domain.DestinationGroup, excludedDomains []string, night *roundNight) ([]*domain.EmailQueueEntry, error) {
+	if night != nil && !night.filter.Empty() {
+		return w.queueRepo.FetchPendingForIntegrationWithNightPause(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains, night.filter)
+	}
 	if len(excludedDomains) > 0 {
 		return w.queueRepo.FetchPendingForIntegrationExcludingSenderDomains(w.ctx, workspaceID, integrationID, limit, excluded, excludedDomains)
 	}
@@ -1128,25 +1307,36 @@ func (w *EmailQueueWorker) SetEmailSuppressionRepo(repo domain.EmailSuppressionR
 	w.suppressionRepo = repo
 }
 
+// SetNightPauseRepo injects the repository the worker reads the night pause settings
+// through. Optional; when unset the worker sends as it always did, which is how a test
+// harness runs. When it is set and its read fails with no good read young enough to stand
+// in, the workspace's marketing mail is held for the round: the pause is a rule someone
+// asked for, so it fails closed, the opposite of the sender domain records.
+func (w *EmailQueueWorker) SetNightPauseRepo(repo domain.NightPauseRepository) {
+	w.nightPauseRepo = repo
+}
+
 // processEntry claims and sends one row whose token is due. A probe row carries the
 // ticket its lane was granted; any other row asks the breaker now, since the circuit
 // may have opened while it waited for its token. generation is the one its token was
 // reserved in. It returns the classified error when this send's failure opened the
 // circuit, for the lane to act on once its sends are done.
 func (w *EmailQueueWorker) processEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, probe *Ticket, generation uint64) *emailerror.ClassifiedError {
-	return w.processReservedEntry(workspace, integration, entry, nil, probe, generation, DestinationSlot{})
+	return w.processReservedEntry(workspace, integration, entry, nil, nil, probe, generation, DestinationSlot{})
 }
 
 // processReservedEntry is processEntry for a row that holds a place in the integration's
 // destination throttle. The place is given back when the row is not sent after all: the
-// circuit opened while it waited, a reply ended the journey, its sender was gone. Without
-// that, an outage that opens the circuit mid-round would use up the window's places on
-// emails that never left. A row that is sent moves its place to the moment it is handed to
-// the provider, which is what the window counts. The zero slot holds nothing.
+// circuit opened while it waited, a reply ended the journey, its sender was gone, the night
+// pause held it. Without that, an outage that opens the circuit mid-round would use up the
+// window's places on emails that never left. A row that is sent moves its place to the
+// moment it is handed to the provider, which is what the window counts. The zero slot holds
+// nothing.
 // records is the round's snapshot of the workspace's sender domain records
 // (senderDomainRecords), which the sender state check below asks; nil skips the check,
-// which a round whose records could not be read does.
-func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, records map[string]domain.SenderDomain, probe *Ticket, generation uint64, place DestinationSlot) *emailerror.ClassifiedError {
+// which a round whose records could not be read does. night is the round's night pause
+// (roundNight); nil skips that check too, which a round without the repo wired does.
+func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, records map[string]domain.SenderDomain, night *roundNight, probe *Ticket, generation uint64, place DestinationSlot) *emailerror.ClassifiedError {
 	reachedProvider := false
 	claimed := false
 	// marked says the message's history row was written as sent before the provider was called
@@ -1331,6 +1521,15 @@ func (w *EmailQueueWorker) processReservedEntry(workspace *domain.Workspace, int
 	// round's snapshot: a hold that lands after it goes out with this round's rows and
 	// is caught by the next.
 	if !w.checkSenderDomainState(workspace, integration, entry, records) {
+		return nil
+	}
+
+	// The night pause, asked one last time with the clock of this moment, the same place
+	// the sender state is asked: this row can have waited hours behind rate limits since it
+	// was queued, and the hours its owners named can have begun in that time — a change of
+	// the pause counts at once for the waiting emails. An email whose provider call has
+	// begun is past this point and finishes.
+	if !w.checkNightPause(workspace, integration, entry, night) {
 		return nil
 	}
 
@@ -1569,6 +1768,55 @@ func (w *EmailQueueWorker) checkSenderDomainState(workspace *domain.Workspace, i
 		// The delay a failed send of this attempt gets: the row's attempts, this claim's included.
 		domain.CalculateNextRetryTime(entry.Attempts+1))
 	return false
+}
+
+// checkNightPause is the queue worker's ask of the night pause, one last time before the
+// provider is called: does any level's setting hold this email's campaign or its sender's
+// domain at this moment. A row that is held is not sent: it is released with the queue's
+// retry delay replaced by the moment the window ends, its attempt returned, never failed
+// and never counted against the provider, so it goes out the moment the pause lifts. The
+// place it holds in the destination window goes back through the caller's defer, as for any
+// row that does not reach the provider: a paused email uses no place in any limit.
+//
+// The same ask holds a row whose warming sender domain's day has not been judged yet:
+// nothing marketing of a warming domain leaves after the reset until the daily step of that
+// domain is done, and only that domain is held.
+func (w *EmailQueueWorker) checkNightPause(workspace *domain.Workspace, integration *domain.Integration, entry *domain.EmailQueueEntry, night *roundNight) bool {
+	if night == nil {
+		return true
+	}
+	name := entrySenderDomain(&integration.EmailProvider, entry)
+	state := domain.NightPauseInForce(w.clock(), night.rules.NightPause, night.own, campaignKindOf(entry.SourceType), entry.SourceID, name)
+	if state.PausedNow {
+		resumes := w.clock()
+		if state.ResumesAt != nil {
+			resumes = *state.ResumesAt
+		}
+		// One line an hour for each campaign and domain the night holds, as the sender
+		// state does: a window that holds a whole queue would otherwise say it once a row.
+		if w.onceAnHour(&w.refusalMu, w.refusalLogged, workspace.ID+"/"+integration.ID+"/night/"+campaignKindOf(entry.SourceType)+"/"+entry.SourceID+"/"+name) {
+			w.logger.WithFields(map[string]interface{}{
+				"entry_id":      entry.ID,
+				"message_id":    entry.MessageID,
+				"source_type":   entry.SourceType,
+				"workspace_id":  workspace.ID,
+				"sender_domain": name,
+				"source":        state.Source,
+				"resumes_at":    resumes.UTC().Format(time.RFC3339),
+			}).Info("Not sending a queued email: the night pause holds it, released until the window ends")
+		}
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: the night pause holds the email until "+resumes.UTC().Format(time.RFC3339),
+			resumes)
+		return false
+	}
+	if night.unjudged[name] {
+		w.releaseClaimUntil(workspace.ID, integration.ID, entry,
+			"claim released: the day of the sender domain has not been judged yet",
+			w.clock().Add(nightWarmupHoldRetry))
+		return false
+	}
+	return true
 }
 
 // campaignKindOf names the campaign kind a queued row's source is: a broadcast or an

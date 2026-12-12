@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+//go:generate mockgen -destination mocks/mock_night_pause_repository.go -package mocks github.com/Notifuse/notifuse/internal/domain NightPauseRepository
+
 // The night pause holds marketing mail (flows and broadcasts) inside the hours its owners
 // named, so that nothing of it leaves at night. Three levels carry a setting — the campaign
 // (a flow or a broadcast), the sender domain, the workspace — and the most specific one

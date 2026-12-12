@@ -34,7 +34,7 @@ func stateLane(t *testing.T, cfg *EmailQueueWorkerConfig, records []domain.Sende
 	l := newThrottleLane(t, cfg, 0, rows...)
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockSenderDomainRepository(ctrl)
-	repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, nil).AnyTimes()
 	l.w.SetSenderDomainRepo(repo)
 	return l
@@ -81,7 +81,7 @@ func TestEmailQueueWorker_SenderDomainHeld(t *testing.T) {
 
 		opened := l.w.processReservedEntry(workspace, integration, row,
 			map[string]domain.SenderDomain{"late-hold.example.com": heldRecord("late-hold.example.com", "Bird refusing logins")},
-			nil, 0, DestinationSlot{})
+			nil, nil, 0, DestinationSlot{})
 
 		assert.Nil(t, opened, "no provider error: the row is not sent, not failed")
 		assert.Empty(t, l.sent(), "the email did not reach the provider")
@@ -160,7 +160,7 @@ func TestEmailQueueWorker_SenderDomainRecordsReadFails(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockSenderDomainRepository(ctrl)
 	failing := false
-	repo.EXPECT().List(gomock.Any(), "ws-1").DoAndReturn(func(context.Context, string) ([]domain.SenderDomain, error) {
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).DoAndReturn(func(context.Context, string, time.Time) ([]domain.SenderDomain, error) {
 		if failing {
 			return nil, errors.New("connection lost")
 		}
@@ -192,7 +192,7 @@ func TestEmailQueueWorker_SenderDomainRecordsFirstReadFails(t *testing.T) {
 	l := newThrottleLane(t, batchOf(10), 0, capsRow("a1@example.net", "held.example.com"))
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockSenderDomainRepository(ctrl)
-	repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, errors.New("connection lost")).AnyTimes()
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, errors.New("connection lost")).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, nil).AnyTimes()
 	l.w.SetSenderDomainRepo(repo)
 

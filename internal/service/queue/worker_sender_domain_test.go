@@ -23,6 +23,12 @@ import (
 // "news@<domain>" for each of the domains given.
 func capsWorkspace(domains ...string) *domain.Workspace {
 	workspace := throttledWorkspace(6000, nil)
+	// These lanes test the caps and the warm-up, not the night pause: their workspace runs
+	// with the pause off, so a warming domain's pace stays the day's 96 windows and the
+	// fake clock never lands in a window that would hold the rows.
+	never := domain.SendingRules{}
+	never.NightPause = domain.NightPauseRule{Mode: domain.NightPauseModeNever}
+	workspace.Settings.SendingRules = &never
 	senders := make([]domain.EmailSender, 0, len(domains))
 	for i, name := range domains {
 		senders = append(senders, domain.EmailSender{ID: "sender-" + name, Email: "news@" + name, Name: "News", IsDefault: i == 0})
@@ -75,7 +81,7 @@ func capsLaneWithHistory(t *testing.T, cfg *EmailQueueWorkerConfig, caps map[str
 	for name, cap := range caps {
 		records = append(records, domain.SenderDomain{Domain: name, DailyCap: cap, State: domain.SenderDomainStateActive})
 	}
-	repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
+	repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(records, nil).AnyTimes()
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, _ string, domains []string, since time.Time) (map[string][]time.Time, error) {
@@ -139,7 +145,7 @@ func TestEmailQueueWorker_SenderDomainCaps(t *testing.T) {
 
 		ctrl := gomock.NewController(t)
 		repo := mocks.NewMockSenderDomainRepository(ctrl)
-		repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, errors.New("database is down")).AnyTimes()
+		repo.EXPECT().ListForSending(gomock.Any(), "ws-1", gomock.Any()).Return(nil, errors.New("database is down")).AnyTimes()
 		repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(nil, errors.New("database is down")).AnyTimes()
 		repo.EXPECT().SendTimesSince(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 		failing := newThrottleLane(t, batchOf(10), 0, []*domain.EmailQueueEntry{

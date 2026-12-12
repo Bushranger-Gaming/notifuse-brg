@@ -173,14 +173,16 @@ func destinationPolicyFor(provider *domain.EmailProvider, ratePerMinute int, dom
 }
 
 // warm puts a sender domain's warm-up pacing in the policy: its window is
-// domain.WarmupWindowLimit(dailyCap) sends in any domain.SenderWarmupWindow. The domain's day
-// (its cap) is the bucket domainCaps already carries; this is the pace inside it. A domain with
-// no cap to pace by is left as it is.
-func (p *destinationPolicy) warm(name string, dailyCap int) {
+// domain.WarmupWindowLimitIn(dailyCap, windows) sends in any domain.SenderWarmupWindow,
+// where windows is how many of the day's 15-minute windows the domain may send in — 96,
+// or fewer when its night pause closes part of the day (68 for 01:00-08:00). The domain's
+// day (its cap) is the bucket domainCaps already carries; this is the pace inside it. A
+// domain with no cap to pace by is left as it is.
+func (p *destinationPolicy) warm(name string, dailyCap, windows int) {
 	if name == "" || dailyCap < 1 {
 		return
 	}
-	p.warming[name] = bucketSpec{limit: domain.WarmupWindowLimit(dailyCap), window: domain.SenderWarmupWindow}
+	p.warming[name] = bucketSpec{limit: domain.WarmupWindowLimitIn(dailyCap, windows), window: domain.SenderWarmupWindow}
 }
 
 // fetchChain is the chain the lane asks about a group before it knows whose rows it will

@@ -197,6 +197,11 @@ type SenderDomain struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// UpdatedBy names the caller that wrote the record last: a user id or an API key id.
 	UpdatedBy string `json:"updated_by"`
+	// WarmupDayJudged says whether the domain's judgement of the sending day the reader
+	// asked about has been made. Answered only by ListForSending (one EXISTS for the whole
+	// list); nil everywhere the question was not asked, List included. Not stored and not
+	// part of any answer.
+	WarmupDayJudged *bool `json:"-"`
 }
 
 // SenderDomainReleaseCounts is what a release of held mail answers: what may now go, and
@@ -914,6 +919,12 @@ func (r *UpdateSenderDomainRequest) CheckStateWriter(existing *SenderDomain) err
 type SenderDomainRepository interface {
 	// List returns every stored record, by domain.
 	List(ctx context.Context, workspaceID string) ([]SenderDomain, error)
+	// ListForSending is List with each record's WarmupDayJudged: whether the domain's
+	// judgement of the sending day that starts at dayStart has been made. One EXISTS over
+	// sender_domain_log for the whole list, never a query per row; the worker asks it once
+	// a round, because a warming domain sends nothing after the reset until its day has
+	// been judged. A zero dayStart answers records whose WarmupDayJudged is nil.
+	ListForSending(ctx context.Context, workspaceID string, dayStart time.Time) ([]SenderDomain, error)
 	// Get returns one record, or nil when the domain has none.
 	Get(ctx context.Context, workspaceID, domain string) (*SenderDomain, error)
 	// Patch writes the fields the request names of one domain's record, and only those, in

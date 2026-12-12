@@ -197,6 +197,9 @@ func WarmupRoundCap(limit float64) int {
 // cap; here the cap is its own bucket, the domain's day, so the pace may round up and the
 // day's cap is the one limit that can be reached: with the floor, a cap of 1,526 would stop
 // at 1,440.)
+//
+// A domain whose night pause closes part of the day spreads its cap over the windows that
+// stay open instead: WarmupWindowLimitIn is that pace, ceil(cap / windows).
 func WarmupWindowLimit(dailyCap int) int {
 	if dailyCap < 1 {
 		return 0
