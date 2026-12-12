@@ -175,7 +175,8 @@ func (r *emailValidationRepository) stagingFacts(ctx context.Context, workspaceI
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT email, cause FROM email_suppressions WHERE email = ANY($1)`, pq.Array(emails))
+	rows, err := db.QueryContext(ctx, `SELECT email, CASE WHEN source LIKE '`+domain.EmailSuppressionSourceManualPrefix+`%' THEN '`+domain.EmailSuppressionSourceManualPrefix+`' ELSE cause END
+		FROM email_suppressions WHERE email = ANY($1)`, pq.Array(emails))
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to look up the suppression list: %w", err)
 	}
@@ -934,25 +935,53 @@ func runningJobIDs(ctx context.Context, tx *sql.Tx, counterCondition string, sta
 	return ids, rows.Err()
 }
 
-// suppressFullMailboxes remembers the addresses of an upload whose mailbox is full, with the decision
-// that rejects them: as a hard bounce, so an address that is a contact already also leaves its
-// lists. The source names the reason, so they can be found and released later. A check of a list
-// decides the same and blocks nobody.
-func suppressFullMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
-	var full []string
+// suppressedSourceOf is the source an upload's reject is remembered under on the block list: mail to
+// a mailbox that is full or does not exist bounces. "" is a reject that blocks nobody: one in doubt
+// (in_doubt), one without an answer, and every reject of the rules.
+func suppressedSourceOf(reasonCode string) string {
+	switch reasonCode {
+	case domain.EmailValidationReasonFullMailbox:
+		return domain.EmailSuppressionSourceFullMailbox
+	case domain.EmailValidationReasonInvalid:
+		return domain.EmailSuppressionSourceMailboxMissing
+	}
+	return ""
+}
+
+// suppressBouncingMailboxes remembers the addresses of an upload that mail would bounce from, with
+// the decision that rejects them: as a hard bounce, so an address that is a contact already also
+// leaves its lists. The source names the reason, so they can be found and released later. A check
+// of a list decides the same and blocks nobody.
+func suppressBouncingMailboxes(ctx context.Context, tx *sql.Tx, claimed map[int64]domain.EmailValidationClaimedRow, decisions []domain.EmailValidationDecision) error {
+	bySource := map[string][]string{}
+	var all []string
 	var seenAt time.Time
 	for _, d := range decisions {
 		row, ok := claimed[d.RowID]
-		if ok && row.JobKind == domain.EmailValidationJobUpload && d.State == domain.EmailValidationRowRejected &&
-			d.ReasonCode == domain.EmailValidationReasonFullMailbox {
-			full, seenAt = append(full, strings.ToLower(row.Email)), d.CheckedAt.UTC()
+		if !ok || row.JobKind != domain.EmailValidationJobUpload || d.State != domain.EmailValidationRowRejected || d.Stage != domain.EmailValidationStageProbe {
+			continue
+		}
+		if source := suppressedSourceOf(d.ReasonCode); source != "" {
+			email := strings.ToLower(row.Email)
+			bySource[source], all, seenAt = append(bySource[source], email), append(all, email), d.CheckedAt.UTC()
 		}
 	}
-	if len(full) == 0 {
+	if len(all) == 0 {
 		return nil
 	}
-	_, err := suppressEmails(ctx, tx, full, domain.ContactListStatusBounced, domain.EmailValidationReasonFullMailbox, seenAt, time.Now().UTC())
-	return err
+	// All of them at once and in one order, before either source's own write.
+	if err := lockEmailAddresses(ctx, tx, all); err != nil {
+		return err
+	}
+	for _, source := range []string{domain.EmailSuppressionSourceFullMailbox, domain.EmailSuppressionSourceMailboxMissing} {
+		if len(bySource[source]) == 0 {
+			continue
+		}
+		if _, err := suppressEmails(ctx, tx, bySource[source], domain.ContactListStatusBounced, source, seenAt, time.Now().UTC()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // applyDecisions writes the decisions on the claimed rows and moves the jobs' counters and the day
@@ -988,7 +1017,7 @@ func applyEmailValidationDecisions(ctx context.Context, tx *sql.Tx, claimed map[
 		_ = rows.Close()
 	}
 
-	if err := suppressFullMailboxes(ctx, tx, claimed, decisions); err != nil {
+	if err := suppressBouncingMailboxes(ctx, tx, claimed, decisions); err != nil {
 		return err
 	}
 
