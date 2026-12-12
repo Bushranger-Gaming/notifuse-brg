@@ -6,7 +6,7 @@ import { useLingui } from '@lingui/react/macro'
 import { ApiError } from '../../services/api/errors'
 import type { Contact, EmailCheckStatus } from '../../services/api/contacts'
 import { emailSuppressionsApi } from '../../services/api/contacts'
-import { mayHaveSuppression, useEmailCheckReasonLabel, useEmailCheckSourceLabel } from './emailCheckLabels'
+import { mayHaveSuppression, useEmailCheckSentence, useEmailCheckSourceLabel } from './emailCheckLabels'
 
 const STATUS_COLORS: Record<EmailCheckStatus, string> = {
   valid: 'green',
@@ -41,8 +41,8 @@ interface EmailCheckPanelProps {
 }
 
 /**
- * The address check row of the contact details: the result of the last check (status, reason,
- * where it came from, when), and a button to lift the address's suppression after asking why.
+ * The address check row of the contact details: the status of the last check and what it found, in one
+ * line with its date (the exact time and where it came from on the icon), and a button to lift the address's suppression after asking why.
  */
 export function EmailCheckPanel({
   workspaceId,
@@ -53,7 +53,7 @@ export function EmailCheckPanel({
 }: EmailCheckPanelProps) {
   const { t } = useLingui()
   const { message } = App.useApp()
-  const reasonLabel = useEmailCheckReasonLabel()
+  const sentence = useEmailCheckSentence()
   const sourceLabel = useEmailCheckSourceLabel()
   const [lifting, setLifting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -62,6 +62,7 @@ export function EmailCheckPanel({
   if (!contact) return null
 
   const checkedAt = contact.email_check_at ? formatInTimezone(contact.email_check_at, timezone, 'LLL') : ''
+  const source = sourceLabel(contact.email_check_source)
   const canLift = mayHaveSuppression(contact)
 
   const close = () => {
@@ -96,7 +97,7 @@ export function EmailCheckPanel({
         <span className="font-semibold text-slate-600">
           {t`Email check`}
           {checkedAt && (
-            <Tooltip title={t`Checked ${checkedAt}`} trigger={['hover', 'focus']}>
+            <Tooltip title={t`Checked ${checkedAt}, by: ${source}`} trigger={['hover', 'focus']}>
               <InfoCircleOutlined
                 className="ml-1 text-gray-400"
                 role="img"
@@ -108,12 +109,12 @@ export function EmailCheckPanel({
           )}
         </span>
         <span>
-          <EmailCheckStatusTag status={contact.email_check_status} />
+          {/* The rules of an import call a mailbox nobody asked "risky": beside "Not checked yet" that reads as a finding. */}
+          <EmailCheckStatusTag status={contact.email_check_reason === 'mailbox_unknown' ? 'unchecked' : contact.email_check_status} />
         </span>
-        <span className="text-slate-600">{t`Reason`}</span>
-        <span data-testid="email-check-reason">{reasonLabel(contact.email_check_reason)}</span>
-        <span className="text-slate-600">{t`Source`}</span>
-        <span data-testid="email-check-source">{sourceLabel(contact.email_check_source)}</span>
+        <span className="col-span-2" data-testid="email-check-sentence">
+          {sentence(contact, timezone)}
+        </span>
       </div>
       {canLift && (
         <div className="mt-2 flex justify-end">

@@ -52,6 +52,8 @@ paths:
     $ref: './paths/contacts.yaml#/~1api~1contacts.getByExternalID'
   /api/contacts.import:
     $ref: './paths/contacts.yaml#/~1api~1contacts.import'
+  /api/contacts.setEmailChecks:
+    $ref: './paths/contacts.yaml#/~1api~1contacts.setEmailChecks'
   /api/contacts.delete:
     $ref: './paths/contacts.yaml#/~1api~1contacts.delete'
   /api/contactLists.updateStatus:

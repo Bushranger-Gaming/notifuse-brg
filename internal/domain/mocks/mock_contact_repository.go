@@ -289,3 +289,18 @@ func (mr *MockContactRepositoryMockRecorder) WriteVerifiedContacts(arg0, arg1, a
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WriteVerifiedContacts", reflect.TypeOf((*MockContactRepository)(nil).WriteVerifiedContacts), arg0, arg1, arg2)
 }
+
+// SetEmailChecks mocks base method.
+func (m *MockContactRepository) SetEmailChecks(ctx context.Context, workspaceID string, checks []domain.EmailCheckWrite) (*domain.SetEmailChecksResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetEmailChecks", ctx, workspaceID, checks)
+	ret0, _ := ret[0].(*domain.SetEmailChecksResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetEmailChecks indicates an expected call of SetEmailChecks.
+func (mr *MockContactRepositoryMockRecorder) SetEmailChecks(ctx, workspaceID, checks interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetEmailChecks", reflect.TypeOf((*MockContactRepository)(nil).SetEmailChecks), ctx, workspaceID, checks)
+}

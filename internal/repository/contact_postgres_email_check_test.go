@@ -140,7 +140,7 @@ func TestContactRepository_DeliveredEmails(t *testing.T) {
 
 // checkUpdateStatement is the one statement that stores check results; the checked upserts run it
 // in the transaction of the contacts, after them and before the commit.
-const checkUpdateStatement = `UPDATE contacts c\s+SET email_check_status = v\.status,\s+email_check_reason = NULLIF\(v\.reason, ''\),\s+email_check_source = NULLIF\(v\.source, ''\),\s+email_check_at = v\.at\s+FROM unnest\(\$1::text\[\], \$2::text\[\], \$3::text\[\], \$4::text\[\], \$5::timestamptz\[\]\) AS v\(email, status, reason, source, at\)\s+WHERE c\.email = v\.email\s+AND \(v\.status = 'invalid'\s+OR c\.email_check_source IS NULL\s+OR c\.email_check_source NOT IN \('unione_validation', 'bouncezero', 'smtp_probe'\)\)`
+const checkUpdateStatement = `UPDATE contacts c\s+SET email_check_status = v\.status,\s+email_check_reason = NULLIF\(v\.reason, ''\),\s+email_check_source = NULLIF\(v\.source, ''\),\s+email_check_at = v\.at\s+FROM unnest\(\$1::text\[\], \$2::text\[\], \$3::text\[\], \$4::text\[\], \$5::timestamptz\[\]\) AS v\(email, status, reason, source, at\)\s+WHERE c\.email = v\.email\s+AND \(v\.status = 'invalid'\s+OR c\.email_check_source IS NULL\s+OR c\.email_check_source NOT IN \('unione_validation', 'bouncezero', 'smtp_probe'\)\s+OR \(v\.source = 'smtp_probe' AND v\.status <> 'unchecked' AND c\.email_check_source = 'smtp_probe' AND c\.email_check_at < v\.at\)\s+OR \(c\.email_check_status = 'unchecked' AND v\.status = 'valid'\)\)`
 
 func TestContactRepository_BulkUpsertContactsChecked(t *testing.T) {
 	ctx := context.Background()

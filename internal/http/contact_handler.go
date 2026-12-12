@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Notifuse/notifuse/internal/domain"
 	"github.com/Notifuse/notifuse/internal/http/middleware"
@@ -39,6 +40,7 @@ func (h *ContactHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/api/contacts.delete", requireAuth(http.HandlerFunc(h.handleDelete)))
 	mux.Handle("/api/contacts.import", requireAuth(http.HandlerFunc(h.handleImport)))
 	mux.Handle("/api/contacts.upsert", requireAuth(http.HandlerFunc(h.handleUpsert)))
+	mux.Handle("/api/contacts.setEmailChecks", requireAuth(http.HandlerFunc(h.handleSetEmailChecks)))
 }
 
 func (h *ContactHandler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +219,35 @@ func (h *ContactHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 	})
+}
+
+// handleSetEmailChecks stores results of a mailbox check on the contacts they are about.
+func (h *ContactHandler) handleSetEmailChecks(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteJSONError(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req domain.SetEmailChecksRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// The text of a decoding error can quote the body, which holds addresses.
+		WriteJSONError(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	workspaceID, checks, err := req.Validate(time.Now())
+	if err != nil {
+		WriteJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	result, err := h.service.SetEmailChecks(r.Context(), workspaceID, checks)
+	if err != nil {
+		if writeServiceError(w, err, "You do not have access to this workspace") {
+			return
+		}
+		logger.Failure(r.Context(), h.logger.WithField("error", err.Error()), "Failed to set email checks")
+		WriteJSONError(w, "Failed to set email checks", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *ContactHandler) handleImport(w http.ResponseWriter, r *http.Request) {

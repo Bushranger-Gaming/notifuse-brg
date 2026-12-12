@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -87,6 +88,96 @@ type EmailCheckWrite struct {
 	Reason string
 	Source string
 	At     time.Time
+}
+
+// MaxEmailChecks is the most results one contacts.setEmailChecks call takes.
+const MaxEmailChecks = 500
+
+// emailCheckClockSkew is how far ahead of this server's clock a caller's check may be dated.
+const emailCheckClockSkew = 5 * time.Minute
+
+// emailCheckReasonPattern is what a reason code looks like: a word for scripts, never a sentence,
+// an address or a server's answer.
+var emailCheckReasonPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+// EmailCheckResult is one result of contacts.setEmailChecks.
+type EmailCheckResult struct {
+	Email string `json:"email"`
+	// Status is valid, risky, invalid, or unchecked for a check that got no answer.
+	Status string `json:"status"`
+	// Reason is a code (mailbox_missing, full_mailbox, accepts_all, no_answer, ...). A valid
+	// address has none.
+	Reason string `json:"reason,omitempty"`
+	// CheckedAt is when the mailbox was asked, not when the result is sent.
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+// SetEmailChecksRequest carries the results of a mailbox check that ran outside this server (the
+// day-1 checks) onto the contacts they are about.
+type SetEmailChecksRequest struct {
+	WorkspaceID string             `json:"workspace_id"`
+	Checks      []EmailCheckResult `json:"checks"`
+}
+
+// Validate answers the writes of the request, one per address: the newest when an address is
+// named twice. An error names the position, never the address: it is logged by callers.
+func (r *SetEmailChecksRequest) Validate(now time.Time) (string, []EmailCheckWrite, error) {
+	if r.WorkspaceID == "" {
+		return "", nil, errors.New("workspace_id is required")
+	}
+	if len(r.Checks) == 0 {
+		return "", nil, errors.New("checks are required")
+	}
+	if len(r.Checks) > MaxEmailChecks {
+		return "", nil, fmt.Errorf("too many checks: %d (max %d)", len(r.Checks), MaxEmailChecks)
+	}
+	index := make(map[string]int, len(r.Checks))
+	writes := make([]EmailCheckWrite, 0, len(r.Checks))
+	for i, check := range r.Checks {
+		email := NormalizeEmail(check.Email)
+		if email == "" || !strings.Contains(email, "@") {
+			return "", nil, fmt.Errorf("invalid email at position %d", i+1)
+		}
+		switch check.Status {
+		case EmailCheckStatusValid:
+			if check.Reason != "" {
+				return "", nil, fmt.Errorf("a valid address has no reason (position %d)", i+1)
+			}
+		case EmailCheckStatusRisky, EmailCheckStatusInvalid, EmailCheckStatusUnchecked:
+			if !emailCheckReasonPattern.MatchString(check.Reason) {
+				return "", nil, fmt.Errorf("a reason code is required at position %d (small letters, digits and _)", i+1)
+			}
+		default:
+			return "", nil, fmt.Errorf("invalid status at position %d (use valid, risky, invalid or unchecked)", i+1)
+		}
+		if check.CheckedAt.IsZero() {
+			return "", nil, fmt.Errorf("checked_at is required at position %d", i+1)
+		}
+		if check.CheckedAt.After(now.Add(emailCheckClockSkew)) {
+			return "", nil, fmt.Errorf("checked_at is in the future at position %d", i+1)
+		}
+		write := EmailCheckWrite{Email: email, Status: check.Status, Reason: check.Reason, Source: EmailCheckSourceSMTPProbe, At: check.CheckedAt.UTC()}
+		if at, twice := index[email]; twice {
+			if write.At.After(writes[at].At) {
+				writes[at] = write
+			}
+			continue
+		}
+		index[email] = len(writes)
+		writes = append(writes, write)
+	}
+	return r.WorkspaceID, writes, nil
+}
+
+// SetEmailChecksResult says what became of the results of one call.
+type SetEmailChecksResult struct {
+	// Checks is how many different addresses the call named.
+	Checks int `json:"checks"`
+	// Updated is how many contacts took their result.
+	Updated int `json:"updated"`
+	// Unknown is how many addresses are no contact. The rest had a newer result already, are
+	// blocked, or were being written by somebody else at that moment: a caller may send those again.
+	Unknown int `json:"unknown"`
 }
 
 // Suppression causes, as stored in email_suppressions.cause.

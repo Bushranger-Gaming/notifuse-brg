@@ -1571,17 +1571,65 @@ func (r *contactRepository) DeliveredEmails(ctx context.Context, workspaceID str
 	return delivered, nil
 }
 
-// saveEmailChecks stores address check results on existing contacts, in one statement, through
-// the transaction the contacts were written in. An address with no contact is skipped. A result
-// of a background validator (unione_validation, bouncezero) already on the contact is only
-// replaced by an invalid one: the import's rules know less than a validator that asked the
-// provider, but a hard fact (suppressed, a dead domain) outranks it. A contact never goes back
-// to unchecked here.
-func saveEmailChecks(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheckWrite) error {
-	if len(checks) == 0 {
-		return nil
-	}
+// setEmailChecksQuery writes results of a mailbox check onto the contacts they are about. Only
+// the four email_check columns are named: see ContactRepository.SetEmailChecks for why nothing
+// starts from it.
+//
+// Which one stays:
+//   - a check without an answer ('unchecked') is only written where no result is, so that the
+//     page can say that it was tried; "mailbox_unknown", the word of an import's rules for a
+//     mailbox nobody asked, is none;
+//   - any other result replaces an older one, a check without an answer, and what the rules of an
+//     import said whatever its date: the sync refreshes that date on every run, and the rules
+//     never asked the mailbox;
+//   - what a suppression wrote stays. Lifting the suppression clears it.
+//
+// A contact another transaction is writing is passed over, not waited for: the sync's bulk import
+// locks contacts in its own order, and two writers that wait for each other end with one of them
+// thrown out. The caller sends its result again (the count says that not all were taken).
+const setEmailChecksQuery = `
+	WITH v AS (
+		SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[]) AS v(email, status, reason, source, at)
+	), free AS MATERIALIZED (
+		SELECT c.email FROM contacts c WHERE c.email = ANY($1::text[]) FOR UPDATE SKIP LOCKED
+	), written AS (
+		UPDATE contacts c
+		SET email_check_status = v.status,
+		    email_check_reason = NULLIF(v.reason, ''),
+		    email_check_source = NULLIF(v.source, ''),
+		    email_check_at = v.at
+		FROM v JOIN free ON free.email = v.email
+		WHERE c.email = v.email
+		  AND COALESCE(c.email_check_reason, '') NOT IN ('suppressed_bounced', 'suppressed_complained')
+		  AND CASE WHEN v.status = 'unchecked'
+		           THEN COALESCE(c.email_check_reason, '') = 'mailbox_unknown'
+		             OR (c.email_check_status = 'unchecked' AND (c.email_check_at IS NULL OR c.email_check_at < v.at))
+		           ELSE c.email_check_at IS NULL OR c.email_check_at < v.at
+		             OR c.email_check_status = 'unchecked' OR c.email_check_source = 'import_rules'
+		      END
+		RETURNING 1
+	)
+	SELECT (SELECT count(*) FROM written),
+	       (SELECT count(*) FROM v WHERE NOT EXISTS (SELECT 1 FROM contacts c WHERE c.email = v.email))`
 
+// SetEmailChecks stores results of a mailbox check on existing contacts.
+func (r *contactRepository) SetEmailChecks(ctx context.Context, workspaceID string, checks []domain.EmailCheckWrite) (*domain.SetEmailChecksResult, error) {
+	result := &domain.SetEmailChecksResult{Checks: len(checks)}
+	if len(checks) == 0 {
+		return result, nil
+	}
+	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
+	}
+	if err := db.QueryRowContext(ctx, setEmailChecksQuery, emailCheckArrays(checks)...).Scan(&result.Updated, &result.Unknown); err != nil {
+		return nil, fmt.Errorf("failed to store the email checks: %w", err)
+	}
+	return result, nil
+}
+
+// emailCheckArrays is the results as the five arrays the writing statements unnest.
+func emailCheckArrays(checks []domain.EmailCheckWrite) []interface{} {
 	emails := make([]string, len(checks))
 	statuses := make([]string, len(checks))
 	reasons := make([]string, len(checks))
@@ -1594,6 +1642,20 @@ func saveEmailChecks(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheck
 		sources[i] = check.Source
 		ats[i] = check.At.UTC()
 	}
+	return []interface{}{pq.Array(emails), pq.Array(statuses), pq.Array(reasons), pq.Array(sources), pq.Array(ats)}
+}
+
+// saveEmailChecks stores address check results on existing contacts, in one statement, through
+// the transaction the contacts were written in. An address with no contact is skipped. A result
+// of a background validator (unione_validation, bouncezero) already on the contact is only
+// replaced by an invalid one: the import's rules know less than a validator that asked the
+// provider, but a hard fact (suppressed, a dead domain) outranks it. Of two mailbox checks the
+// newer one stays, and one that got no answer gives way to an address that is known to work. A
+// contact never goes back to unchecked here.
+func saveEmailChecks(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheckWrite) error {
+	if len(checks) == 0 {
+		return nil
+	}
 
 	_, err := tx.ExecContext(ctx, `
 		UPDATE contacts c
@@ -1605,8 +1667,10 @@ func saveEmailChecks(ctx context.Context, tx *sql.Tx, checks []domain.EmailCheck
 		WHERE c.email = v.email
 		  AND (v.status = 'invalid'
 		       OR c.email_check_source IS NULL
-		       OR c.email_check_source NOT IN ('unione_validation', 'bouncezero', 'smtp_probe'))`,
-		pq.Array(emails), pq.Array(statuses), pq.Array(reasons), pq.Array(sources), pq.Array(ats))
+		       OR c.email_check_source NOT IN ('unione_validation', 'bouncezero', 'smtp_probe')
+		       OR (v.source = 'smtp_probe' AND v.status <> 'unchecked' AND c.email_check_source = 'smtp_probe' AND c.email_check_at < v.at)
+		       OR (c.email_check_status = 'unchecked' AND v.status = 'valid'))`,
+		emailCheckArrays(checks)...)
 	if err != nil {
 		return fmt.Errorf("failed to store email check results: %w", err)
 	}

@@ -174,6 +174,27 @@ func (s *ContactService) GetContacts(ctx context.Context, req *domain.GetContact
 	return response, nil
 }
 
+// SetEmailChecks stores results of a mailbox check on the contacts they are about. It is for the
+// checker that runs beside this server, with an API key, and for a workspace owner: a result says
+// whether an address may be trusted, and is not something to type in.
+func (s *ContactService) SetEmailChecks(ctx context.Context, workspaceID string, checks []domain.EmailCheckWrite) (*domain.SetEmailChecksResult, error) {
+	ctx, user, userWorkspace, err := s.authService.AuthenticateUserForWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to authenticate user: %w", err)
+	}
+	if !userWorkspace.HasPermission(domain.PermissionResourceContacts, domain.PermissionTypeWrite) {
+		return nil, domain.NewPermissionError(
+			domain.PermissionResourceContacts,
+			domain.PermissionTypeWrite,
+			"Insufficient permissions: write access to contacts required",
+		)
+	}
+	if (user == nil || user.Type != domain.UserTypeAPIKey) && userWorkspace.Role != "owner" {
+		return nil, &domain.ErrUnauthorized{Message: "only a workspace owner or an API key can set email checks"}
+	}
+	return s.repo.SetEmailChecks(ctx, workspaceID, checks)
+}
+
 func (s *ContactService) DeleteContact(ctx context.Context, workspaceID string, email string) error {
 	// Normalize email for consistent lookups
 	email = domain.NormalizeEmail(email)

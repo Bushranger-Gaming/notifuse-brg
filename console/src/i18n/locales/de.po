@@ -3799,10 +3799,6 @@ msgstr "Häkchen"
 msgid "Check for Updates"
 msgstr "Nach Updates suchen"
 
-#: src/components/contacts/EmailCheck.tsx:91
-msgid "Checked {checkedAt}"
-msgstr "Geprüft {checkedAt}"
-
 #: src/components/email_builder/ui/BlockToolbar.tsx:249
 msgid "Choose a saved block to update"
 msgstr "Gespeicherten Block zum Aktualisieren auswählen"
@@ -21723,3 +21719,55 @@ msgstr "Der Server ist nicht erreichbar."
 #: src/components/import_validation/unchecked/UncheckedImport.tsx:140
 msgid "This import runs in the tab itself. If you close it, it stops; the same file can be started again."
 msgstr "Dieser Import läuft im Tab selbst. Wenn du ihn schließt, stoppt der Import; dieselbe Datei kann noch einmal gestartet werden."
+
+#: src/components/contacts/EmailCheck.tsx
+msgid "Checked {checkedAt}, by: {source}"
+msgstr "Geprüft {checkedAt}, durch: {source}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Checked {date}: {result}"
+msgstr "Geprüft am {date}: {result}"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Yahoo can't be checked"
+msgstr "Yahoo kann nicht geprüft werden"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "AOL can't be checked"
+msgstr "AOL kann nicht geprüft werden"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "Microsoft gave no answer"
+msgstr "Microsoft hat nicht geantwortet"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server gave no answer"
+msgstr "der Mailserver hat nicht geantwortet"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox works"
+msgstr "Postfach funktioniert"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "an email was delivered to it before"
+msgstr "eine E-Mail wurde dort schon zugestellt"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the address is valid"
+msgstr "die Adresse ist gültig"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox doesn't exist"
+msgstr "Postfach existiert nicht"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is full"
+msgstr "Postfach ist voll"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "the mail server accepts every address, so we can't be sure"
+msgstr "der Mailserver nimmt jede Adresse an, deshalb ist es nicht sicher"
+
+#: src/components/contacts/emailCheckLabels.ts
+msgid "mailbox is switched off"
+msgstr "Postfach ist abgeschaltet"
