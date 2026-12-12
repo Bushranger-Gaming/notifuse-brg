@@ -547,6 +547,16 @@ const workspaceImportNewRoute = createRoute({
   ),
 });
 
+// One import: the page of a running or finished job. Beside the area's layout, like the start page.
+const workspaceImportJobRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: "/contacts/import/jobs/$jobId",
+  component: lazyRouteComponent(
+    () => import("./components/import_validation/job/JobPage"),
+    "JobPage",
+  ),
+});
+
 // Create the router
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -566,6 +576,7 @@ const routeTree = rootRoute.addChildren([
       workspaceImportStatusRoute,
     ]),
     workspaceImportNewRoute,
+    workspaceImportJobRoute,
     workspaceListsRoute,
     workspaceTransactionalNotificationsRoute,
     workspaceLogsRoute,

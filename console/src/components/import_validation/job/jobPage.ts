@@ -1,0 +1,190 @@
+import type { EmailValidationJob } from '../../../services/api/emailValidation'
+import type { EmailValidationRow } from '../../../services/api/emailValidationJob'
+import { POLL_MS } from '../hooks'
+import { jobStatus, jobTotals, nextCheckAt } from '../jobDisplay'
+
+/** The figures the job page shows, read from the job's counters. A counter the server leaves out is 0. */
+export interface JobFigures {
+  /** The rows staged in the job. */
+  total: number
+  /** Decided by a check: passed or rejected. */
+  checked: number
+  safe: number
+  risky: number
+  /** Passed by the probe: safe and risky. The addresses that skipped it are counted apart. */
+  passed: number
+  /** Passed without a probe, because an earlier email to the address was delivered. */
+  skipped: number
+  /** Added without a mailbox check; part of `added`, never of `passed`. */
+  notChecked: number
+  rejected: number
+  /** The probe could not tell once; waiting for the one retry. */
+  retrying: number
+  /** What is in the list so far: passed, skipped and not checked. */
+  added: number
+  /** Waiting for a check or its retry: what the server still has to decide. */
+  undecided: number
+  /** Left undecided by a cancelled job. */
+  cancelled: number
+  /** Rejected because the probe could not tell twice. */
+  unknownAfterRetry: number
+}
+
+export function jobFigures(job: Pick<EmailValidationJob, 'counts' | 'rejects'>): JobFigures {
+  const { counts } = job
+  const totals = jobTotals(counts)
+  const retrying = Math.max(0, counts.unknown_retrying ?? 0)
+  return {
+    total: totals.staged,
+    checked: counts.checked ?? 0,
+    safe: counts.passed_safe ?? 0,
+    risky: counts.passed_risky ?? 0,
+    passed: totals.passed,
+    skipped: totals.skipped,
+    notChecked: totals.notChecked,
+    rejected: totals.rejected,
+    retrying,
+    added: totals.added,
+    undecided: Math.max(0, counts.staged ?? 0) + retrying,
+    cancelled: counts.cancelled ?? 0,
+    unknownAfterRetry: job.rejects?.unknown ?? 0
+  }
+}
+
+export type BarKind = 'passed' | 'skipped' | 'notChecked' | 'rejected' | 'retrying'
+
+export interface BarSegment {
+  kind: BarKind
+  /** Its share of the bar, 0 to 100. */
+  percent: number
+}
+
+/**
+ * The segments of the progress bar, in the order the design draws them: passed, skipped, not
+ * checked, rejected, retrying. Each is its share of the staged rows; together they never pass the
+ * bar, and a segment with anything in it is at least a sliver wide.
+ */
+export function barSegments(figures: JobFigures): BarSegment[] {
+  if (figures.total <= 0) return []
+  const parts: Array<[BarKind, number]> = [
+    ['passed', figures.passed],
+    ['skipped', figures.skipped],
+    ['notChecked', figures.notChecked],
+    ['rejected', figures.rejected],
+    ['retrying', figures.retrying]
+  ]
+  const segments: BarSegment[] = []
+  let used = 0
+  for (const [kind, count] of parts) {
+    if (count <= 0) continue
+    const wanted = Math.max(0.5, (count / figures.total) * 100)
+    const percent = Math.min(wanted, 100 - used)
+    if (percent <= 0) break
+    segments.push({ kind, percent })
+    used += percent
+  }
+  return segments
+}
+
+/** One line of "Rejects by reason". */
+export interface RejectLine {
+  code: string
+  count: number
+  /** Its share of the rejected addresses, as a whole percentage. */
+  share: number
+  /** The width of its bar against the largest reason, 0 to 100. */
+  bar: number
+}
+
+/** The rejects of a job by reason, the largest first. */
+export function rejectLines(job: Pick<EmailValidationJob, 'counts' | 'rejects'>): RejectLine[] {
+  const entries = Object.entries(job.rejects ?? {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  if (entries.length === 0) return []
+  const sum = entries.reduce((total, [, count]) => total + count, 0)
+  const whole = Math.max(job.counts.rejected ?? 0, sum)
+  const largest = entries[0][1]
+  return entries.map(([code, count]) => ({
+    code,
+    count,
+    share: Math.round((count / whole) * 100),
+    bar: (count / largest) * 100
+  }))
+}
+
+/** What the job page can do about the job in its state. */
+export interface JobControls {
+  pause: boolean
+  resume: boolean
+  cancel: boolean
+}
+
+export function jobControls(job: Pick<EmailValidationJob, 'state'>): JobControls {
+  return {
+    pause: job.state === 'running',
+    resume: job.state === 'paused',
+    cancel: job.state === 'running' || job.state === 'paused'
+  }
+}
+
+/**
+ * How often the job is read again: every few seconds while it runs and the tab is on screen,
+ * never otherwise. A paused, finished or cancelled job is read when the page opens and when asked.
+ */
+export function jobPollInterval(
+  job: Pick<EmailValidationJob, 'state'> | undefined,
+  visible: boolean
+): number | false {
+  return visible && job?.state === 'running' ? POLL_MS : false
+}
+
+/** What the server says about when the job finishes, and only that. */
+export interface JobEstimate {
+  /** When the last check is expected to start, at the latest; absent where the server gives none. */
+  finishAt?: string
+  /** When the next check can start, for a job that waits. */
+  nextCheckAt?: string
+  /** The addresses of earlier imports checked first. */
+  rowsAhead: number
+}
+
+/**
+ * The server's estimate for a job, where it has one. A validator that is off or not answering has
+ * none worth showing: the server's times for it assume a checker that works. A paused job has none.
+ */
+export function jobEstimate(job: Pick<EmailValidationJob, 'state' | 'waiting_reason' | 'eta'>): JobEstimate {
+  const status = jobStatus(job)
+  const eta = job.eta
+  const estimate: JobEstimate = { rowsAhead: Math.max(0, eta?.rows_ahead ?? 0) }
+  if (status.kind === 'running' || (status.kind === 'waiting' && (status.reason === 'daily_cap' || status.reason === 'queued'))) {
+    estimate.finishAt = eta?.finish_at
+  }
+  estimate.nextCheckAt = nextCheckAt(job)
+  return estimate
+}
+
+export type FeedTone = 'safe' | 'risky' | 'delivered' | 'rejected' | 'retry' | 'notChecked' | 'other'
+
+/** How a feed entry reads: passed safe or risky, skipped, rejected, retrying, added unchecked. */
+export function feedTone(row: Pick<EmailValidationRow, 'state' | 'outcome' | 'result' | 'reason_code'>): FeedTone {
+  if (row.state === 'retry') return 'retry'
+  const outcome: string = row.outcome
+  if (outcome === 'not_checked' || row.result === 'not_checked' || row.reason_code === 'not_checked') {
+    return 'notChecked'
+  }
+  if (outcome === 'rejected') return 'rejected'
+  if (outcome === 'passed') {
+    if (row.result === 'delivered') return 'delivered'
+    return row.result === 'risky' ? 'risky' : 'safe'
+  }
+  return 'other'
+}
+
+export type FeedFilter = 'all' | 'rejected' | 'retrying'
+
+export function filterFeed(rows: readonly EmailValidationRow[], filter: FeedFilter): EmailValidationRow[] {
+  if (filter === 'all') return [...rows]
+  const wanted: FeedTone = filter === 'rejected' ? 'rejected' : 'retry'
+  return rows.filter((row) => feedTone(row) === wanted)
+}

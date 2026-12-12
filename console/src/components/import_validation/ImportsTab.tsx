@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { useParams } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { Button, Empty, Skeleton, message } from 'antd'
 import { useLingui } from '@lingui/react/macro'
 import { plural } from '@lingui/core/macro'
@@ -35,6 +35,21 @@ const DOT_COLOR: Record<JobStatusKind, string> = {
   paused: 'bg-[#fa8c16]',
   finished: 'bg-[#52c41a]',
   cancelled: 'bg-[#bfbfbf]'
+}
+
+/** The name of an import, as the link to its page. */
+function JobLink({ job, workspaceId, className }: { job: EmailValidationJob; workspaceId: string; className: string }) {
+  return (
+    <Link
+      to="/console/workspace/$workspaceId/contacts/import/jobs/$jobId"
+      params={{ workspaceId, jobId: job.id }}
+      className={className}
+      title={job.name}
+      data-testid="job-link"
+    >
+      {job.name}
+    </Link>
+  )
 }
 
 /** The words of a job's state, and of why a running job is not moving. */
@@ -165,6 +180,7 @@ function ReportButton({ job, onDownload, busy }: ReportButtonProps) {
 }
 
 interface RowContext {
+  workspaceId: string
   timezone: string
   listNames: Map<string, string>
   now: number
@@ -269,9 +285,11 @@ function ImportsTable({
             return (
               <tr key={job.id} className="group hover:bg-[#f9f9f9]">
                 <td className={`${CELL} ${row} ${PIN_LEFT} ${leftShadow} font-semibold`}>
-                  <span className="block max-w-[194px] truncate" title={job.name}>
-                    {job.name}
-                  </span>
+                  <JobLink
+                    job={job}
+                    workspaceId={context.workspaceId}
+                    className="block max-w-[194px] truncate !font-semibold !text-[#1e1e1e] hover:!text-[#7763f1]"
+                  />
                 </td>
                 <td className={`${CELL} ${row}`}>
                   <StatusCell job={job} timezone={context.timezone} />
@@ -361,9 +379,11 @@ function ImportsCards({
             className="flex flex-col gap-3 rounded-md border border-solid border-[#e5e7eb] bg-white p-4"
           >
             <div className="flex flex-col gap-1.5">
-              <span className="break-words text-sm font-medium leading-[22px] text-[#1e1e1e]">
-                {job.name}
-              </span>
+              <JobLink
+                job={job}
+                workspaceId={context.workspaceId}
+                className="break-words text-sm !font-medium leading-[22px] !text-[#1e1e1e] hover:!text-[#7763f1]"
+              />
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <span
                   aria-hidden
@@ -425,7 +445,7 @@ export function ImportsTab() {
   const listNames = new Map<string, string>((lists ?? []).map((list: List) => [list.id, list.name]))
   // The clock the durations count to: the moment the history was last read, so a table that is
   // not being read again does not tick on its own.
-  const context: RowContext = { timezone, listNames, now: dataUpdatedAt || Date.now() }
+  const context: RowContext = { workspaceId, timezone, listNames, now: dataUpdatedAt || Date.now() }
 
   const onDownload = async (job: EmailValidationJob) => {
     setDownloading(job.id)

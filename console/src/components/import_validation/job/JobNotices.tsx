@@ -1,0 +1,156 @@
+import { useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { Button, message } from 'antd'
+import { useLingui } from '@lingui/react/macro'
+import { plural } from '@lingui/core/macro'
+import { ExternalLink } from 'lucide-react'
+import type { EmailValidationJob } from '../../../services/api/emailValidation'
+import { testEmailValidationConnection } from '../../../services/api/emailValidation'
+import type { EmailValidationValidatorSummary } from '../../../services/api/emailValidationJob'
+import { useAuth } from '../../../contexts/AuthContext'
+import { formatCount } from '../../../lib/format'
+import { Notice } from '../Notice'
+import { jobStatus } from '../jobDisplay'
+import { formatClock, formatDayAndClock } from '../time'
+import { jobEstimate } from './jobPage'
+import { jobQueryKeys } from './jobHooks'
+
+function SettingsLink({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
+  return (
+    <Link
+      to="/console/workspace/$workspaceId/settings/$section"
+      params={{ workspaceId, section: 'integrations' }}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-xs leading-[18px] !font-normal !text-[#7763f1]"
+    >
+      {children}
+      <ExternalLink aria-hidden size={12} strokeWidth={2} />
+    </Link>
+  )
+}
+
+interface JobNoticesProps {
+  workspaceId: string
+  job: EmailValidationJob
+  validator: EmailValidationValidatorSummary | undefined
+  timezone: string
+}
+
+/**
+ * Why a job that is not finished is not moving, in plain words, with what to do about it. A job
+ * that moves has none. Nothing here is a time of the page's own: the next check is the server's.
+ */
+export function JobNotices({ workspaceId, job, validator, timezone }: JobNoticesProps) {
+  const { t } = useLingui()
+  const queryClient = useQueryClient()
+  const { workspaces } = useAuth()
+  const [testing, setTesting] = useState(false)
+  const status = jobStatus(job)
+  const estimate = jobEstimate(job)
+
+  const testConnection = async () => {
+    setTesting(true)
+    try {
+      const workspace = workspaces.find((candidate) => candidate.id === workspaceId)
+      const integration = (workspace?.integrations ?? []).find(
+        (candidate) => candidate.type === 'email_validation'
+      )
+      const result = await testEmailValidationConnection({
+        workspace_id: workspaceId,
+        integration_id: integration?.id
+      })
+      if (result.reachable) {
+        message.success(t`The validator answered. The import goes on by itself.`)
+      } else {
+        message.error(result.error || t`The validator did not answer.`)
+      }
+      await queryClient.invalidateQueries({ queryKey: jobQueryKeys.job(workspaceId, job.id) })
+    } catch (failure) {
+      message.error(failure instanceof Error ? failure.message : t`The test could not be run.`)
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  if (status.kind === 'paused') {
+    return (
+      <Notice tone="warn" title={t`Paused`} data-testid="notice-paused">
+        {t`Nothing is checked until you resume. The people already added stay in the list.`}
+      </Notice>
+    )
+  }
+  if (status.kind !== 'waiting') return null
+
+  switch (status.reason) {
+    case 'validator_off':
+      return (
+        <Notice
+          tone="warn"
+          title={t`Waiting: the validator is switched off`}
+          data-testid="notice-validator-off"
+          actions={<SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>}
+        >
+          {t`Nothing is checked until it is switched on again. The import goes on by itself when it is.`}
+        </Notice>
+      )
+    case 'validator_unreachable': {
+      const lastTest = validator?.last_test
+      const when = lastTest?.at ? formatClock(lastTest.at, timezone) : ''
+      const detail = validator?.last_error ?? ''
+      return (
+        <Notice
+          tone="error"
+          title={t`Waiting: the validator is not answering`}
+          data-testid="notice-validator-unreachable"
+          actions={
+            <>
+              <Button size="small" loading={testing} onClick={() => void testConnection()} data-testid="test-connection">
+                {t`Test connection`}
+              </Button>
+              <SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>
+            </>
+          }
+        >
+          {detail ? `${/[.!?]$/.test(detail) ? detail : `${detail}.`} ` : ''}
+          {t`The import goes on by itself as soon as the validator answers. The people already added stay in the list.`}
+          {when ? ` ${t`Last test at ${when}.`}` : ''}
+        </Notice>
+      )
+    }
+    case 'daily_cap': {
+      const used = formatCount(validator?.probes_today)
+      const next = estimate.nextCheckAt
+      const at = next ? formatDayAndClock(next, timezone) : ''
+      return (
+        <Notice
+          tone="info"
+          title={t`Daily cap reached: ${used} checks used today`}
+          data-testid="notice-daily-cap"
+          actions={<SettingsLink workspaceId={workspaceId}>{t`Email validation settings`}</SettingsLink>}
+        >
+          {at ? t`Checking continues at ${at} (${timezone}). Nothing is lost.` : t`Checking continues when the day turns over. Nothing is lost.`}{' '}
+          {t`The cap is set in Email validation settings.`}
+        </Notice>
+      )
+    }
+    case 'queued':
+      return (
+        <Notice tone="info" title={t`Queued behind another import`} data-testid="notice-queued">
+          {estimate.rowsAhead > 0
+            ? t`${plural(estimate.rowsAhead, {
+                one: '# address of an earlier import is checked first.',
+                other: '# addresses of earlier imports are checked first.'
+              })}`
+            : t`Earlier imports are checked first.`}
+        </Notice>
+      )
+    default:
+      return (
+        <Notice tone="info" title={t`Waiting`} data-testid="notice-waiting">
+          {t`The server is not checking this import right now. It goes on by itself.`}
+        </Notice>
+      )
+  }
+}
