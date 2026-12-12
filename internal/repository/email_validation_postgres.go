@@ -123,7 +123,7 @@ func (r *emailValidationRepository) AppendRows(ctx context.Context, workspaceID,
 // matched to a job's kind: without the materialised step the planner walks every row of a big job.
 const emailValidationExistingSQL = `
 	WITH hits AS MATERIALIZED (
-		SELECT email, job_id FROM email_validation_rows WHERE email = ANY($1) AND (state NOT IN ('cancelled', 'skipped') OR reason_code = 'suppressed')
+		SELECT email, job_id FROM email_validation_rows WHERE email = ANY($1) AND ((state NOT IN ('cancelled', 'skipped') AND NOT (state = 'rejected' AND reason_code = 'in_doubt')) OR reason_code = 'suppressed')
 	)
 	SELECT DISTINCT h.email FROM hits h JOIN email_validation_jobs j ON j.id = h.job_id WHERE j.kind = 'upload'`
 

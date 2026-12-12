@@ -93,9 +93,14 @@ func EmailValidationTableDefinitions() []string {
 		// was never staged for a check. One refused because it is on the suppression list (also
 		// skipped, reason code suppressed) does hold it, so the same file sent twice leaves no
 		// second job.
+		// A row rejected as in_doubt (the checker said the mailbox does not exist, but too many of its
+		// answers did) does not hold its address either: the person can be uploaded again and is
+		// checked afresh.
 		`DROP INDEX IF EXISTS idx_email_validation_rows_email`,
 		`DROP INDEX IF EXISTS idx_email_validation_rows_email_held`,
-		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_email_hold ON email_validation_rows (email) WHERE state NOT IN ('cancelled', 'skipped') OR reason_code = 'suppressed'`,
+		`DROP INDEX IF EXISTS idx_email_validation_rows_email_hold`,
+		`CREATE INDEX IF NOT EXISTS idx_email_validation_rows_hold ON email_validation_rows (email)
+	WHERE (state NOT IN ('cancelled', 'skipped') AND NOT (state = 'rejected' AND reason_code = 'in_doubt')) OR reason_code = 'suppressed'`,
 		`CREATE TABLE IF NOT EXISTS email_validation_state (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	day DATE,

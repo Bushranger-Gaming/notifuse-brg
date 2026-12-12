@@ -582,3 +582,30 @@ func TestEmailValidationD16_TheBrakeIsSeenWhileItHoldsAndGoesWhenTheWindowRecove
 	require.NoError(t, err)
 	assert.Empty(t, job.Validator.Brakes)
 }
+
+// D17: a row that ended as in_doubt does not hold its address: the same person in a second file is
+// staged as a new row and checked afresh (an invalid acted on still holds its address). The count
+// of such rows is its own line in the job's reject reasons, inside `rejected`.
+func TestEmailValidationD17_AnInDoubtPersonCanBeUploadedAgain(t *testing.T) {
+	b := newEvBed(t, "UTC", defaultEvSettings())
+	first := b.upload("first", "invalid1@example.test", "invalid2@example.test", "invalid3@example.test", "invalid4@example.test",
+		"invalid5@example.test", "invalid6@example.test")
+	b.run(1500, time.Minute, func() bool { return b.job(first.JobID).State == domain.EmailValidationJobFinished })
+	require.Equal(t, domain.EmailValidationJobFinished, b.job(first.JobID).State)
+	require.Equal(t, domain.EmailValidationReasonInvalid, b.rowState(first.JobID, "invalid5@example.test").ReasonCode)
+	require.Equal(t, domain.EmailValidationReasonInDoubt, b.rowState(first.JobID, "invalid6@example.test").ReasonCode)
+	status, err := b.svc.GetJob(b.ctx, evWS, first.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, status.Job.Rejects[domain.EmailValidationReasonInDoubt], "its own line in the reject reasons")
+	assert.Equal(t, 5, status.Job.Rejects[domain.EmailValidationReasonInvalid])
+	assert.Equal(t, 6, status.Job.Counts.Rejected, "inside rejected")
+
+	second := b.upload("second", "invalid5@example.test", "invalid6@example.test")
+	assert.Equal(t, 1, second.AlreadyInJob, "an invalid that was acted on still holds its address")
+	assert.Equal(t, 1, second.NewRows, "an in_doubt person is staged as a new row")
+	assert.Equal(t, domain.EmailValidationRowStaged, b.rowState(second.JobID, "invalid6@example.test").State, "and is checked afresh")
+	existing, err := b.repo.ExistingUploadAddresses(b.ctx, evWS, []string{"invalid5@example.test", "invalid6@example.test"})
+	require.NoError(t, err)
+	assert.Contains(t, existing, "invalid5@example.test")
+	assert.Contains(t, existing, "invalid6@example.test", "the new row holds it now")
+}
