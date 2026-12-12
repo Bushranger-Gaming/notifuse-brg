@@ -500,6 +500,10 @@ async function main() {
       await page.waitForSelector('[data-testid=file-chosen]')
       await page.waitForSelector('[data-testid=flows-result]', { timeout: 20000 })
       const before = await page.getByTestId('flows-preview').innerText()
+      check(
+        `[${width}] with no list chosen the page says the people are added to the CRM only`,
+        (await page.getByText('Contacts that pass are added to the CRM only, to no list.').count()) === 1 && (await page.getByText(/added to this list/).count()) === 0
+      )
       check(`[${width}] with no list chosen, no live flow starts from the lists (only flows that may start are named)`, !before.includes('Cold campaign'), before.replace(/\s+/g, ' ').slice(0, 140))
       await chooseLists(page, 'Kanga cold', 'Cross-sell')
       await page.waitForSelector('[data-testid=flows-live]', { timeout: 20000 })
@@ -605,6 +609,129 @@ async function main() {
       await context.close()
     }
 
+
+    // Back button: the confirmation goes with the page, and its Start import can not stage the file afterwards.
+    {
+      const width = WIDTHS[0]
+      const { context, page } = await newPage(browser, width)
+      const imports = []
+      page.on('request', (r) => {
+        if (r.url().includes('/api/contacts.import')) imports.push(String(r.postData() || ''))
+      })
+      await open(page, areaUrl(), '[data-testid=imports-tab]')
+      await page.getByTestId('import-contacts-button').click()
+      await page.waitForSelector('[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', csv(['email', ...addr('back', 3)], 'back-button.csv'))
+      await page.waitForSelector('[data-testid=file-chosen]')
+      await chooseLists(page, 'Kanga players')
+      await page.getByTestId('mode-warm').click()
+      await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled)
+      await page.getByTestId('start-import').click()
+      await page.waitForSelector('.ant-modal-confirm', { timeout: 20000 })
+      await page.goBack()
+      await page.waitForSelector('[data-testid=imports-tab]', { timeout: 15000 })
+      await page.waitForSelector('.ant-modal-confirm', { state: 'detached', timeout: 5000 }).catch(() => {})
+      check(`[${width}] the browser's Back button closes the confirmation with the page`, (await page.locator('.ant-modal-confirm').count()) === 0, page.url())
+      await sleep(800)
+      check(`[${width}] nothing was imported by going back`, imports.length === 0 && (await page.locator('.ant-drawer-open').count()) === 0, `${imports.length} requests`)
+      await context.close()
+    }
+
+    // Resume: progress an interrupted session left is offered only for the same import (same rows, lists
+    // and matches). The first batch goes to the real server; the second is never answered, as when the
+    // tab is closed in the middle of an import.
+    {
+      const width = WIDTHS[0]
+      const file = () => csv(['email,first_name', ...addr('resume', 250).map((e, i) => `${e},Resume${i + 1}`)], 'resume-players.csv')
+      const isBatch = (route) => {
+        const body = JSON.parse(route.request().postData() || '{}')
+        return body.email_check || body.dry_run ? null : body
+      }
+      const startWarm = async (page, list) => {
+        await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+        await page.setInputFiles('input[type=file]', file())
+        await page.waitForSelector('[data-testid=file-chosen]')
+        await chooseLists(page, list)
+        await page.getByTestId('mode-warm').click()
+        await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled)
+        await page.getByTestId('start-import').click()
+        // The segment flow may start: the confirmation comes first.
+        const flowsDialog = page.locator('.ant-modal-confirm', { hasText: 'Start this import?' })
+        await flowsDialog.waitFor({ timeout: 20000 })
+        await flowsDialog.getByRole('button', { name: 'Start import' }).click()
+      }
+      const interrupt = async (context) => {
+        const page = await context.newPage()
+        const sent = []
+        await page.route('**/api/contacts.import', async (route) => {
+          const body = isBatch(route)
+          if (!body) return route.continue()
+          sent.push(body)
+          if (sent.length === 1) return route.continue()
+          // never answered
+        })
+        await startWarm(page, 'Kanga players')
+        for (let i = 0; i < 100 && sent.length < 2; i++) await sleep(200)
+        const saved = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('csv_upload_progress_')))
+        await page.close()
+        return { sent, saved }
+      }
+      const { context } = await newPage(browser, width)
+
+      // 1. Interrupted after the first batch: progress is saved, with a fingerprint and no address.
+      const first = await interrupt(context)
+      const [key, value] = first.saved[0] || ['', '{}']
+      const progress = JSON.parse(value)
+      check(`[${width}] an interrupted import leaves progress for the file (row 100)`, key.endsWith('_resume-players.csv') && progress.currentRow === 100, `${key} row ${progress.currentRow}`)
+      check(`[${width}] the progress carries a fingerprint and holds no address`, typeof progress.fingerprint === 'string' && progress.fingerprint.length > 10 && !value.includes('@') && !value.includes('Resume1'), String(progress.fingerprint))
+
+      // 2. The same file into ANOTHER list: not the same import. No question, the old progress is set aside, row 1.
+      {
+        const page = await context.newPage()
+        const sent = []
+        await page.route('**/api/contacts.import', async (route) => {
+          const body = isBatch(route)
+          if (body) sent.push(body)
+          return route.continue()
+        })
+        await startWarm(page, 'Cross-sell')
+        await page.waitForSelector('text=Upload Complete', { timeout: 60000 })
+        const asked = await page.getByText('Resume Previous Upload').count()
+        check(`[${width}] the same file name into another list is not offered Resume`, asked === 0)
+        check(`[${width}] it starts at row 1, into the lists of the page`, sent.length === 3 && sent[0].contacts[0].email === 'qa+resume0001@example.test' && sent[0].subscribe_to_lists.join() === 'qacross', `${sent.length} batches, first ${sent[0]?.contacts?.[0]?.email} into ${sent[0]?.subscribe_to_lists}`)
+        const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('csv_upload_progress_')))
+        check(`[${width}] the old progress is cleared`, left.length === 0, left.join(','))
+        await page.close()
+      }
+
+      // 3. Interrupted again, then the same import: Resume is offered and goes on at row 101, in the page's list.
+      await interrupt(context)
+      {
+        const page = await context.newPage()
+        const sent = []
+        await page.route('**/api/contacts.import', async (route) => {
+          const body = isBatch(route)
+          if (body) sent.push(body)
+          return route.continue()
+        })
+        await startWarm(page, 'Kanga players')
+        const question = page.locator('.ant-modal-confirm', { hasText: 'Resume Previous Upload' })
+        await question.waitFor({ timeout: 20000 })
+        await shot(page, '63-resume-offered', width)
+        check(`[${width}] the same file into the same list is offered Resume`, (await question.getByRole('button', { name: 'Resume' }).count()) === 1)
+        await question.getByRole('button', { name: 'Resume' }).click()
+        await page.waitForSelector('text=Upload Complete', { timeout: 60000 })
+        check(
+          `[${width}] Resume goes on at row 101 into the page's list (two batches, rows 101 to 250)`,
+          sent.length === 2 && sent[0].contacts[0].email === 'qa+resume0101@example.test' && sent[0].subscribe_to_lists.join() === 'qaplayers',
+          `${sent.length} batches, first ${sent[0]?.contacts?.[0]?.email} into ${sent[0]?.subscribe_to_lists}`
+        )
+        const last = await raw('GET', `/api/contacts.getByEmail?workspace_id=${WS}&email=${encodeURIComponent('qa+resume0250@example.test')}`)
+        check(`[${width}] the real server holds the last row, and the first row from the first session`, last.status === 200 && (await raw('GET', `/api/contacts.getByEmail?workspace_id=${WS}&email=${encodeURIComponent('qa+resume0001@example.test')}`)).status === 200)
+        await page.close()
+      }
+      await context.close()
+    }
 
     if (!ONLY) {
     // Duplicate states, from the real dry run: a job already holds these addresses.
