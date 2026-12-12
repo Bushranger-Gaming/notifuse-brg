@@ -458,7 +458,7 @@ async function finalRound(browser) {
   // ---- who may start it again: the real endpoint, and the page for each kind of person ----------------------
   check('the real endpoint refuses a member who is not an owner (403)', (await restartAs(REASON, memberToken)).status === 403)
   check('the real endpoint refuses a reason under ten characters from an owner (400)', (await restartAs('too short', token)).status === 400 && (await restartAs('       ', ownerToken)).status === 400)
-  const keyAnswer = await raw('POST', '/api/workspaces.createAPIKey', { workspace_id: WS, email_prefix: 'qa-key' })
+  const keyAnswer = await raw('POST', '/api/workspaces.createAPIKey', { workspace_id: WS, email_prefix: `qa-key-${Date.now()}` })
   const apiKeyToken = keyAnswer.json.token
   if (apiKeyToken) {
     const refused = await restartAs(REASON, apiKeyToken)
@@ -781,7 +781,7 @@ async function servedSmoke() {
   } else {
     console.log(`NOTE the lane is stopped on this server (${JSON.stringify(lane)}): the 409 is not asked`)
   }
-  const keyAnswer = await raw('POST', '/api/workspaces.createAPIKey', { workspace_id: WS, email_prefix: 'qa-served-key' })
+  const keyAnswer = await raw('POST', '/api/workspaces.createAPIKey', { workspace_id: WS, email_prefix: `qa-served-key-${Date.now()}` })
   if (keyAnswer.json.token) {
     const refused = await restartAs(REASON, keyAnswer.json.token)
     check('an API key is refused by the real endpoint (403)', refused.status === 403, `${refused.status} ${JSON.stringify(refused.json)}`)
