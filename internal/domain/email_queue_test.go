@@ -31,6 +31,11 @@ func TestEmailQueueStatus_Values(t *testing.T) {
 			status:   EmailQueueStatusFailed,
 			expected: "failed",
 		},
+		{
+			name:     "cancelled status",
+			status:   EmailQueueStatusCancelled,
+			expected: "cancelled",
+		},
 		// Note: There is no "sent" status - entries are deleted immediately after successful send
 	}
 

@@ -313,6 +313,38 @@ func TestDelayNodeExecutor_WaitsForActualSend(t *testing.T) {
 		assert.Equal(t, "waiting_for_send", result.Output["delay_from"])
 	})
 
+	t.Run("a cancelled email keeps the journey parked, on purpose", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		mockHistory := mocks.NewMockMessageHistoryRepository(ctrl)
+		mockQueue := mocks.NewMockEmailQueueRepository(ctrl)
+		executor := NewDelayNodeExecutor(mockHistory, mockQueue, nil)
+
+		// A release cancelled the queued email (a player who self-excluded or was disabled
+		// after queueing): the row is terminal, no retry will pick it up, and the delay must
+		// keep waiting on it anyway — counting it as not coming would queue the flow's next
+		// email for a player who is not to be mailed.
+		mockHistory.EXPECT().GetSendTimes(gomock.Any(), "ws1", []string{messageID}).
+			Return(nil, nil)
+		mockQueue.EXPECT().GetBySourceAndContact(gomock.Any(), "ws1",
+			domain.EmailQueueSourceAutomation, "auto1", "test@example.com").
+			Return([]*domain.EmailQueueEntry{{
+				ID:        "q1",
+				MessageID: messageID,
+				Status:    domain.EmailQueueStatusCancelled,
+				CreatedAt: time.Now().UTC().Add(-time.Hour),
+			}}, nil)
+
+		result, err := executor.Execute(context.Background(), delayWaitsForSendParams(messageID))
+		require.NoError(t, err)
+		require.NotNil(t, result)
+
+		require.NotNil(t, result.NextNodeID)
+		assert.Equal(t, "delay1", *result.NextNodeID, "the journey stays on the delay node, parked")
+		assert.Equal(t, domain.ContactAutomationStatusActive, result.Status)
+		assert.Equal(t, "waiting_for_send", result.Output["delay_from"])
+	})
+
 	t.Run("a delay shorter than the re-check ceiling re-checks when the send could first make it due", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()

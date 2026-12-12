@@ -370,8 +370,12 @@ func (e *DelayNodeExecutor) sendBase(ctx context.Context, params NodeExecutionPa
 		}
 		// 'failed' splits on the retry date, as GetSourceCounts splits it: a row that
 		// has been given up on carries none. Every other state — pending, paused,
-		// processing, failed with a retry — can still send, and sending is slow enough
-		// that there is no time cap on waiting for it.
+		// processing, failed with a retry, and cancelled (EmailQueueStatusCancelled, what a
+		// release turned the queued email of a player who self-excluded or was disabled
+		// into) — reads as still coming, and sending is slow enough that there is no time
+		// cap on waiting for it. That is wanted for cancelled: the journey of an excluded
+		// player stays parked here, on purpose, and no later email of the flow is queued
+		// for them.
 		live := entry.Status != domain.EmailQueueStatusFailed || entry.NextRetryAt != nil
 		if !live {
 			continue
