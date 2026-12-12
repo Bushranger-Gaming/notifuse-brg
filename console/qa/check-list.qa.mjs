@@ -775,6 +775,56 @@ async function main() {
       await setValidator('unreachable')
     }
 
+    // What holds a check, read from the real server: the Microsoft checks stopped and a provider not trusted for now. Their
+    // state is put in the workspace's own row (no mailbox checker is connected, so the worker never writes it), and everything
+    // else is real: the status and job answers, a check whose people wait for Microsoft, and the pages that read them.
+    if (HAS_PSQL) {
+      const db = psql('postgres', `select datname from pg_database where datname like '%ws_${WS.replace(/-/g, '_')}' limit 1`)
+      const workspace = (await api('GET', `/api/workspaces.get?id=${WS}`)).workspace
+      const integration = (workspace.integrations || []).find((i) => i.type === 'email_validation')
+      await api('POST', '/api/workspaces.updateIntegration', {
+        workspace_id: WS,
+        integration_id: integration.id,
+        name: 'Email validation',
+        email_validation_settings: { endpoint_url: 'https://validator.invalid', access_client_id: 'qa-client-id.access', access_client_secret: 'qa-placeholder-secret', enabled: true, pace_per_minute: 4, daily_cap: 0, unknown_retry_minutes: 30, groups: { microsoft: { method: 'smtp' } } }
+      })
+      psql(db, `UPDATE email_validation_state SET web_stopped = TRUE, web_stopped_at = '2026-12-11T18:30:00Z', web_stopped_silent = 6, web_stopped_of = 30, web_stopped_window = 'window_a', web_a_silent = 6, web_a_of = 30, web_b_silent = 2, web_b_of = 30, brakes = '{"gmail": {"invalid": 21, "of": 50, "since": "2026-12-12T01:00:00Z"}}'::jsonb WHERE id = 1`)
+      const status = await api('GET', `/api/emailValidation.status?workspace_id=${WS}`)
+      check('the real status carries the stopped Microsoft lane with its window and the provider brake', status.microsoft_lane?.stopped === true && status.microsoft_lane.stopped_by === 'window_a' && status.microsoft_lane.window_a?.silent === 6 && Array.isArray(status.brakes) && status.brakes[0]?.provider_group === 'gmail' && status.brakes[0].invalid === 21, JSON.stringify({ lane: status.microsoft_lane, brakes: status.brakes }))
+      const held = await api('POST', '/api/emailValidation.check', { workspace_id: WS, name: 'qa-microsoft-held.csv', emails: ['qa+ms0001@outlook.com', 'qa+ms0002@outlook.com', 'qa+other0001@example.test'] })
+      let heldJob = await jobOf(held.job_id)
+      for (let i = 0; i < 30 && (heldJob.counts.staged ?? 0) > 0; i++) {
+        await sleep(1000)
+        heldJob = await jobOf(held.job_id)
+      }
+      check('the real server says two people of the check wait for Microsoft', (heldJob.eta?.pending_by_group?.microsoft ?? 0) === 2, JSON.stringify(heldJob.eta))
+      for (const width of WIDTHS) {
+        const { context, page, seen } = await newPage(browser, width)
+        await open(page, checkUrl(held.job_id), '[data-testid=check-view]')
+        await page.waitForSelector('[data-testid=notice-microsoft-stopped]', { timeout: 20000 })
+        await shot(page, '23-check-microsoft-stopped', width, { settle: 800 })
+        const stop = await textOf(page, 'notice-microsoft-stopped')
+        check(`[${width}] the check page tells the Microsoft checks stopped, which window, how many wait, as a check`, stop.includes('6 of the last 30 checks at the other Microsoft domains got no answer (the limit is 5).') && stop.includes('2 people of this check are waiting for Microsoft.') && stop.includes('The other providers go on.') && !/import/i.test(stop), stop.slice(0, 260))
+        check(`[${width}] the check page names the provider that is not trusted for now`, (await textOf(page, 'notice-brakes')).includes('21 of the last 50 Gmail answers said invalid.'))
+        await context.close()
+        allErrors.push(...seen.errors)
+      }
+      {
+        const { context, page, seen } = await newPage(browser, WIDTHS[0])
+        await open(page, areaUrl('/status'), '[data-testid=validation-status-tab]')
+        await page.waitForSelector('[data-testid=status-microsoft-stopped]', { timeout: 20000 })
+        await shot(page, '24-status-microsoft-stopped', WIDTHS[0], { settle: 800 })
+        const stop = await textOf(page, 'status-microsoft-stopped')
+        check(`[${WIDTHS[0]}] Validation status tells the stop in the import page's words, with the window and the day on the workspace clock`, stop.includes('6 of the last 30 checks at the other Microsoft domains got no answer (the limit is 5).') && stop.includes('stopped themselves on Fri 11 Dec') === false && stop.includes('Sat 12 Dec, 04:30 (Australia/Brisbane)'), stop.slice(0, 260))
+        check(`[${WIDTHS[0]}] Validation status names the provider that is not trusted for now`, (await textOf(page, 'notice-brakes')).includes('21 of the last 50 Gmail answers said invalid.'))
+        check(`[${WIDTHS[0]}] Validation status has no button to start the checks again: it is on the page of a check that waits`, (await page.getByRole('button', { name: /Start the Microsoft checks again/ }).count()) === 0)
+        await context.close()
+        allErrors.push(...seen.errors)
+      }
+      await act('cancel', held.job_id)
+      psql(db, `UPDATE email_validation_state SET web_stopped = FALSE, brakes = '{}'::jsonb WHERE id = 1`)
+    }
+
     // The tab keeps the area's shell: the three tabs still route.
     {
       const width = WIDTHS[0]
