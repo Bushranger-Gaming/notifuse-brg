@@ -82,12 +82,12 @@ msgid "{0, plural, one {# address checked} other {# addresses checked}}"
 msgstr "{0, plural, one {# adreça comprovada} other {# adreces comprovades}}"
 
 #. placeholder {0}: split.already_in_job
-#: src/components/import_validation/NewCheck.tsx:388
+#: src/components/import_validation/NewCheck.tsx:400
 msgid "{0, plural, one {# address is already being checked and is left out.} other {# addresses are already being checked and are left out.}}"
 msgstr "{0, plural, one {# adreça ja s'està comprovant i es deixa fora.} other {# adreces ja s'estan comprovant i es deixen fora.}}"
 
 #. placeholder {0}: split.duplicates_in_file
-#: src/components/import_validation/NewCheck.tsx:380
+#: src/components/import_validation/NewCheck.tsx:392
 msgid "{0, plural, one {# address is repeated in your list and is checked once.} other {# addresses are repeated in your list and are checked once.}}"
 msgstr "{0, plural, one {# adreça està repetida a la llista i es comprova una sola vegada.} other {# adreces estan repetides a la llista i es comproven una sola vegada.}}"
 
@@ -107,7 +107,7 @@ msgid "{0, plural, one {# import} other {# imports}}"
 msgstr "{0, plural, one {# importació} other {# importacions}}"
 
 #. placeholder {0}: split.unusable
-#: src/components/import_validation/NewCheck.tsx:396
+#: src/components/import_validation/NewCheck.tsx:408
 msgid "{0, plural, one {# line has no address and is left out.} other {# lines have no address and are left out.}}"
 msgstr "{0, plural, one {# línia no té cap adreça i es deixa fora.} other {# línies no tenen cap adreça i es deixen fora.}}"
 
@@ -555,16 +555,16 @@ msgid "{more, plural, one {The list \"{listName}\" can't be deleted while the li
 msgstr "{more, plural, one {La llista \"{listName}\" no es pot eliminar mentre les automatitzacions en directe \"{first}\", \"{second}\", \"{third}\" i # més la utilitzin. Pauseu-les primer o modifiqueu-les perquè deixin d'utilitzar la llista.} other {La llista \"{listName}\" no es pot eliminar mentre les automatitzacions en directe \"{first}\", \"{second}\", \"{third}\" i # més la utilitzin. Pauseu-les primer o modifiqueu-les perquè deixin d'utilitzar la llista.}}"
 
 #: src/components/import_validation/ImportFileStep.tsx:77
-#: src/components/import_validation/NewCheck.tsx:61
+#: src/components/import_validation/NewCheck.tsx:63
 msgid "{name} is an Excel file. Save it as CSV (comma separated) and upload it again."
 msgstr "{name} és un fitxer d'Excel. Desa'l com a CSV (separat per comes) i torna'l a pujar."
 
 #: src/components/import_validation/ImportFileStep.tsx:84
-#: src/components/import_validation/NewCheck.tsx:67
+#: src/components/import_validation/NewCheck.tsx:69
 msgid "{name} is not a CSV file. Save the list as CSV (comma separated) and upload it again."
 msgstr "{name} no és un fitxer CSV. Desa la llista com a CSV (separat per comes) i torna-la a pujar."
 
-#: src/components/import_validation/NewCheck.tsx:73
+#: src/components/import_validation/NewCheck.tsx:75
 msgid "{name} is over 30 MB. Split the list and check the parts one by one."
 msgstr "{name} supera els 30 MB. Dividiu la llista i comproveu les parts una per una."
 
@@ -604,7 +604,7 @@ msgstr "{rejectedText} de {totalText} rebutjades"
 msgid "{rowCount, plural, one {# address read} other {# addresses read}}"
 msgstr "{rowCount, plural, one {# adreça llegida} other {# adreces llegides}}"
 
-#: src/components/import_validation/NewCheck.tsx:373
+#: src/components/import_validation/NewCheck.tsx:385
 msgid "{rowCount, plural, one {# address will be checked} other {# addresses will be checked}}"
 msgstr "{rowCount, plural, one {Es comprovarà # adreça} other {Es comprovaran # adreces}}"
 
@@ -612,7 +612,7 @@ msgstr "{rowCount, plural, one {Es comprovarà # adreça} other {Es comprovaran 
 msgid "{rowCount, plural, one {# row} other {# rows}}"
 msgstr "{rowCount, plural, one {# fila} other {# files}}"
 
-#: src/components/import_validation/NewCheck.tsx:431
+#: src/components/import_validation/NewCheck.tsx:445
 msgid "{rowCount, plural, one {Check # address} other {Check # addresses}}"
 msgstr "{rowCount, plural, one {Comprovar # adreça} other {Comprovar # adreces}}"
 
@@ -629,11 +629,11 @@ msgstr "{running} en curs"
 msgid "{safeText} safe · {riskyText} risky"
 msgstr "{safeText} segures · {riskyText} de risc"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:323
+#: src/components/import_validation/ValidationStatusTab.tsx:338
 msgid "{safeText} safe · {riskyText} risky · {deliveredText} already delivered"
 msgstr "{safeText} segures · {riskyText} de risc · {deliveredText} ja lliurades"
 
-#: src/components/import_validation/NewCheck.tsx:328
+#: src/components/import_validation/NewCheck.tsx:339
 msgid "{sameName} has the same content as a check started on {sameWhen}. You can check it again."
 msgstr "{sameName} té el mateix contingut que una comprovació iniciada el {sameWhen}. La podeu tornar a comprovar."
 
@@ -891,7 +891,7 @@ msgstr "Una breu descripció del propòsit d'aquesta notificació"
 msgid "A bulk action is already running"
 msgstr "Ja hi ha una acció massiva en curs"
 
-#: src/components/import_validation/NewCheck.tsx:409
+#: src/components/import_validation/NewCheck.tsx:421
 msgid "A check only reads the addresses and reports what it found. To add people, use Import contacts."
 msgstr "Una comprovació només llegeix les adreces i informa del que ha trobat. Per afegir persones, feu servir Importa contactes."
 
@@ -1361,7 +1361,7 @@ msgstr "Línia d'adreça 2"
 #: src/components/import_validation/EarlierChecks.tsx:143
 #: src/components/import_validation/EarlierChecks.tsx:216
 #: src/components/import_validation/ImportFileStep.tsx:168
-#: src/components/import_validation/NewCheck.tsx:258
+#: src/components/import_validation/NewCheck.tsx:269
 msgid "Addresses"
 msgstr "Adreces"
 
@@ -1556,7 +1556,7 @@ msgid "Allowed email domains"
 msgstr "Dominis de correu permesos"
 
 #: src/components/import_validation/CheckView.tsx:398
-#: src/components/import_validation/checkWords.ts:80
+#: src/components/import_validation/checkWords.ts:84
 #: src/components/import_validation/ModeCards.tsx:77
 msgid "Already delivered"
 msgstr "Ja lliurada"
@@ -1565,9 +1565,14 @@ msgstr "Ja lliurada"
 msgid "Already delivered addresses skip the probe; the rest are checked again."
 msgstr "Les adreces ja lliurades se salten la sonda; la resta es tornen a comprovar."
 
-#: src/components/import_validation/checkWords.ts:118
+#: src/components/import_validation/checkWords.ts:125
 msgid "Already delivered, passes without a mailbox check"
 msgstr "Ja lliurada, passa sense comprovació de la bústia"
+
+#: src/components/import_validation/checkWords.ts:39
+#: src/components/import_validation/checkWords.ts:130
+msgid "Already in the CRM"
+msgstr "Ja és al CRM"
 
 #: src/components/settings/CustomFieldsConfiguration.tsx:263
 msgid "already set"
@@ -1976,7 +1981,7 @@ msgstr "Demaneu-me que us ajudi a escriure el vostre blog..."
 #~ msgid "Ask the person who runs this Notifuse instance to install a licence."
 #~ msgstr ""
 
-#: src/components/import_validation/ValidationStatusTab.tsx:88
+#: src/components/import_validation/ValidationStatusTab.tsx:98
 msgid "Asked"
 msgstr "Consultat"
 
@@ -2893,11 +2898,11 @@ msgstr "Campanya"
 msgid "Campaigns"
 msgstr "Campanyes"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:104
+#: src/components/import_validation/ValidationStatusTab.tsx:114
 msgid "Can't tell"
 msgstr "No es pot saber"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:144
+#: src/components/import_validation/ValidationStatusTab.tsx:154
 msgid "Can't tell means the list gave no answer we can trust. It does not mean the server is not listed."
 msgstr "No es pot saber vol dir que la llista no ha donat cap resposta fiable. No vol dir que el servidor no hi figuri."
 
@@ -3037,8 +3042,8 @@ msgid "Cancel Upload?"
 msgstr "Cancel·lar pujada?"
 
 #: src/components/import_validation/CheckView.tsx:270
-#: src/components/import_validation/checkWords.ts:88
-#: src/components/import_validation/checkWords.ts:140
+#: src/components/import_validation/checkWords.ts:94
+#: src/components/import_validation/checkWords.ts:153
 #: src/components/import_validation/ImportsTab.tsx:49
 #: src/pages/BroadcastsPage.tsx:358
 #: src/pages/BroadcastsPage.tsx:536
@@ -3084,7 +3089,7 @@ msgstr "Capitalitzar"
 msgid "Cards"
 msgstr "Targetes"
 
-#: src/components/import_validation/checkWords.ts:54
+#: src/components/import_validation/checkWords.ts:58
 msgid "Catch-all domain: the mailbox cannot be confirmed"
 msgstr "Domini que ho accepta tot: no es pot confirmar la bústia"
 
@@ -3261,7 +3266,7 @@ msgstr "Comprovació d'una llista · iniciada {started}"
 msgid "Check of a list · started {started} by {by}"
 msgstr "Comprovació d'una llista · iniciada {started} per {by}"
 
-#: src/components/import_validation/NewCheck.tsx:168
+#: src/components/import_validation/NewCheck.tsx:175
 msgid "Check started: {started}"
 msgstr "Comprovació iniciada: {started}"
 
@@ -3270,12 +3275,12 @@ msgid "Checked {checkedAt}"
 msgstr "Comprovat {checkedAt}"
 
 #: src/components/import_validation/ValidationStatusTab.tsx:78
-msgid "Checker"
-msgstr "Comprovador"
+#~ msgid "Checker"
+#~ msgstr "Comprovador"
 
 #: src/components/import_validation/ValidationStatusTab.tsx:109
-msgid "Checker's server on block lists"
-msgstr "Servidor del comprovador a les llistes de bloqueig"
+#~ msgid "Checker's server on block lists"
+#~ msgstr "Servidor del comprovador a les llistes de bloqueig"
 
 #: src/components/import_validation/CheckView.tsx:112
 msgid "Checking goes on at {resets}. Nothing is lost."
@@ -3290,7 +3295,7 @@ msgid "Checking the file against earlier imports."
 msgstr "Comprovant el fitxer amb les importacions anteriors."
 
 #: src/components/import_validation/BeforeYouStart.tsx:97
-#: src/components/import_validation/NewCheck.tsx:202
+#: src/components/import_validation/NewCheck.tsx:212
 #: src/components/import_validation/ValidatorStatusChip.tsx:39
 msgid "Checking the validator"
 msgstr "Comprovant el validador"
@@ -3299,11 +3304,11 @@ msgstr "Comprovant el validador"
 msgid "Checking the validator."
 msgstr "Comprovant el validador."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:168
+#: src/components/import_validation/ValidationStatusTab.tsx:178
 msgid "Checks today"
 msgstr "Comprovacions d'avui"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:180
+#: src/components/import_validation/ValidationStatusTab.tsx:190
 msgid "Checks used today"
 msgstr "Comprovacions usades avui"
 
@@ -3402,7 +3407,7 @@ msgstr "Feu clic per veure opcions"
 #: src/components/contacts/BulkUpdateDrawer.tsx:645
 #: src/components/contacts/ContactsCsvUploadDrawer.tsx:1014
 #: src/components/import_validation/ImportFileStep.tsx:158
-#: src/components/import_validation/NewCheck.tsx:295
+#: src/components/import_validation/NewCheck.tsx:306
 msgid "Click or drag a CSV file to this area to upload"
 msgstr "Feu clic o arrossegueu un fitxer CSV a aquesta àrea per pujar"
 
@@ -4933,7 +4938,7 @@ msgstr "Diari"
 msgid "Daily bounce rate alert"
 msgstr "Alerta diària de taxa de rebuig"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:194
+#: src/components/import_validation/ValidationStatusTab.tsx:204
 #: src/components/integrations/EmailValidationIntegration.tsx:358
 #: src/components/settings/Integrations.tsx:2022
 msgid "Daily cap"
@@ -5409,7 +5414,7 @@ msgstr "Lliurant"
 #~ msgstr "Lliurament"
 
 #: src/components/contacts/emailCheckLabels.ts:41
-#: src/components/import_validation/checkWords.ts:100
+#: src/components/import_validation/checkWords.ts:106
 msgid "Delivery history"
 msgstr "Historial de lliuraments"
 
@@ -5455,6 +5460,7 @@ msgstr "Descripció quan es comparteix a xarxes socials (og:description)"
 msgid "Desktop view (100%)"
 msgstr "Vista d'escriptori (100%)"
 
+#: src/components/import_validation/ProblemDetails.tsx:13
 #: src/components/settings/audit_logs/AuditLogDetailsDrawer.tsx:180
 msgid "Details"
 msgstr "Detalls"
@@ -5562,7 +5568,7 @@ msgstr "Mostrar controls del reproductor de vídeo"
 
 #: src/components/contacts/emailCheckLabels.ts:18
 #: src/components/import_validation/checkWords.ts:21
-#: src/components/import_validation/checkWords.ts:64
+#: src/components/import_validation/checkWords.ts:68
 msgid "Disposable email domain"
 msgstr "Domini de correu d'un sol ús"
 
@@ -6295,8 +6301,8 @@ msgstr "Integració de validació de correu electrònic desada correctament"
 #: src/components/import_validation/BeforeYouStart.tsx:155
 #: src/components/import_validation/CheckView.tsx:91
 #: src/components/import_validation/CheckView.tsx:102
-#: src/components/import_validation/NewCheck.tsx:347
-#: src/components/import_validation/ValidationStatusTab.tsx:93
+#: src/components/import_validation/NewCheck.tsx:359
+#: src/components/import_validation/ValidationStatusTab.tsx:103
 msgid "Email validation settings"
 msgstr "Paràmetres de validació de correu"
 
@@ -7009,7 +7015,6 @@ msgid "Extra high"
 msgstr "Molt alta"
 
 #: src/components/import_validation/BeforeYouStart.tsx:112
-#: src/components/import_validation/ValidationStatusTab.tsx:223
 #: src/components/timeline/ContactTimeline.tsx:1016
 msgid "failed"
 msgstr "Fallat"
@@ -7594,9 +7599,13 @@ msgstr "No s'han pogut actualitzar els paràmetres de l'espai de treball: {error
 msgid "Failed to verify code"
 msgstr "Error en verificar el codi"
 
+#: src/components/import_validation/ValidationStatusTab.tsx:263
+msgid "Failed: {problem}"
+msgstr "Ha fallat: {problem}"
+
 #: src/components/import_validation/ValidationStatusTab.tsx:249
-msgid "Failed: {testError}"
-msgstr "Ha fallat: {testError}"
+#~ msgid "Failed: {testError}"
+#~ msgstr "Ha fallat: {testError}"
 
 #: src/components/settings/audit_logs/AuditFilterBuilder.tsx:110
 msgid "Failure"
@@ -7776,7 +7785,7 @@ msgstr "Trobeu-ho a Azure Portal > Azure Active Directory > Visió general"
 msgid "Find this in Google Cloud Console > APIs & Services > Credentials"
 msgstr "Trobeu-ho a Google Cloud Console > APIs i serveis > Credencials"
 
-#: src/components/import_validation/checkWords.ts:138
+#: src/components/import_validation/checkWords.ts:151
 #: src/components/import_validation/ImportsTab.tsx:47
 msgid "Finished"
 msgstr "Acabada"
@@ -7815,7 +7824,7 @@ msgstr "Primers valors"
 msgid "Fix the endpoint, then switch this webhook back on to resume deliveries."
 msgstr "Corregiu el punt final i torneu a activar aquest webhook per reprendre els lliuraments."
 
-#: src/components/import_validation/NewCheck.tsx:181
+#: src/components/import_validation/NewCheck.tsx:189
 #: src/components/import_validation/NewImportPage.tsx:202
 msgid "Fix the file above to start."
 msgstr "Corregeix el fitxer de dalt per començar."
@@ -7950,7 +7959,7 @@ msgstr "Trobades {0} adreces de correu"
 msgid "Found unsaved changes from {0}"
 msgstr "Trobats canvis sense desar de {0}"
 
-#: src/components/import_validation/checkWords.ts:102
+#: src/components/import_validation/checkWords.ts:109
 #: src/components/import_validation/ModeCards.tsx:68
 msgid "Free rules"
 msgstr "Regles gratuïtes"
@@ -9248,7 +9257,7 @@ msgstr "Avís de fitxer gran"
 msgid "Large images can significantly slow down email loading times for recipients, especially on mobile devices or slow connections."
 msgstr "Les imatges grans poden alentir significativament els temps de càrrega del correu per als destinataris, especialment en dispositius mòbils o connexions lentes."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:271
+#: src/components/import_validation/ValidationStatusTab.tsx:286
 msgid "Last {days} days"
 msgstr "Darrers {days} dies"
 
@@ -9285,7 +9294,7 @@ msgstr "Darrer canvi {changedAt} des de {changedFrom}"
 msgid "Last check"
 msgstr "Última comprovació"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:240
+#: src/components/import_validation/ValidationStatusTab.tsx:254
 msgid "Last connection test"
 msgstr "Última prova de connexió"
 
@@ -9293,11 +9302,11 @@ msgstr "Última prova de connexió"
 msgid "Last Edited"
 msgstr "Última edició"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:226
+#: src/components/import_validation/ValidationStatusTab.tsx:239
 msgid "Last error"
 msgstr "Últim error"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:225
+#: src/components/import_validation/ValidationStatusTab.tsx:238
 msgid "Last error and last test"
 msgstr "Últim error i última prova"
 
@@ -9319,7 +9328,7 @@ msgstr "Última modificació"
 msgid "Last Name"
 msgstr "Cognom"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:89
+#: src/components/import_validation/ValidationStatusTab.tsx:99
 msgid "Last successful check"
 msgstr "Última comprovació correcta"
 
@@ -9682,7 +9691,7 @@ msgstr "Llistar els blocs de plantilla reutilitzables de l'espai de treball"
 msgid "List theme versions"
 msgstr "Llistar les versions del tema"
 
-#: src/components/import_validation/NewCheck.tsx:236
+#: src/components/import_validation/NewCheck.tsx:247
 msgid "List to check"
 msgstr "Llista a comprovar"
 
@@ -9704,7 +9713,7 @@ msgstr "Llista actualitzada correctament"
 msgid "List:"
 msgstr "Llista:"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:103
+#: src/components/import_validation/ValidationStatusTab.tsx:113
 #: src/components/settings/SenderDomainsSettings.tsx:114
 msgid "Listed"
 msgstr "Llistada"
@@ -9891,7 +9900,7 @@ msgstr "Minúscules"
 msgid "Magic code sent to your email"
 msgstr "Codi màgic enviat al teu correu"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:168
+#: src/components/import_validation/ValidationStatusTab.tsx:178
 msgid "Mailbox checks started today, against what today allows."
 msgstr "Comprovacions de bústia iniciades avui, respecte al que permet el dia."
 
@@ -9899,7 +9908,7 @@ msgstr "Comprovacions de bústia iniciades avui, respecte al que permet el dia."
 msgid "Mailbox does not exist"
 msgstr "La bústia no existeix"
 
-#: src/components/import_validation/checkWords.ts:126
+#: src/components/import_validation/checkWords.ts:139
 msgid "Mailbox exists"
 msgstr "La bústia existeix"
 
@@ -9907,11 +9916,11 @@ msgstr "La bústia existeix"
 msgid "Mailbox not verified yet"
 msgstr "Bústia encara sense verificar"
 
-#: src/components/import_validation/checkWords.ts:119
+#: src/components/import_validation/checkWords.ts:132
 msgid "Mailbox not verified yet; asked again later"
 msgstr "Bústia encara sense verificar; es torna a consultar més tard"
 
-#: src/components/import_validation/checkWords.ts:103
+#: src/components/import_validation/checkWords.ts:110
 #: src/components/import_validation/ModeCards.tsx:71
 msgid "Mailbox probe"
 msgstr "Sonda de la bústia"
@@ -10420,7 +10429,7 @@ msgstr "Nom"
 msgid "Name (A to Z)"
 msgstr "Nom (A a Z)"
 
-#: src/components/import_validation/NewCheck.tsx:305
+#: src/components/import_validation/NewCheck.tsx:316
 msgid "Name (optional)"
 msgstr "Nom (opcional)"
 
@@ -10457,7 +10466,7 @@ msgstr "Necessita aquests permisos IAM addicionals: ses:CreateTenant, ses:Create
 msgid "Neither passed nor rejected"
 msgstr "Ni aprovades ni rebutjades"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:256
+#: src/components/import_validation/ValidationStatusTab.tsx:271
 msgid "Never run"
 msgstr "Mai fet"
 
@@ -10630,7 +10639,7 @@ msgstr "Encara no hi ha automatitzacions"
 msgid "No backfill has run yet. Run one to apply these rules to historical sessions and goals."
 msgstr "Encara no s'ha executat cap reompliment. Executeu-ne un per aplicar aquestes regles a les sessions i els objectius històrics."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:120
+#: src/components/import_validation/ValidationStatusTab.tsx:130
 msgid "No block list has been asked yet."
 msgstr "Encara no s'ha consultat cap llista de bloqueig."
 
@@ -10749,7 +10758,7 @@ msgstr "No hi ha dades de país"
 msgid "No CSV data available"
 msgstr "No hi ha dades CSV disponibles"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:195
+#: src/components/import_validation/ValidationStatusTab.tsx:205
 #: src/components/settings/Integrations.tsx:2023
 msgid "No daily cap"
 msgstr "Sense límit diari"
@@ -10807,7 +10816,7 @@ msgid "No email integrations available. Please configure one in Settings."
 msgstr "No hi ha integracions de correu disponibles. Si us plau, configureu-ne una a Configuració."
 
 #: src/components/import_validation/BeforeYouStart.tsx:108
-#: src/components/import_validation/NewCheck.tsx:210
+#: src/components/import_validation/NewCheck.tsx:220
 msgid "No email validation is set up in Email validation settings."
 msgstr "No hi ha cap validació de correu configurada als paràmetres de validació de correu."
 
@@ -10819,7 +10828,7 @@ msgstr "No s'han enviat correus en aquest període"
 msgid "No error message was recorded."
 msgstr "No s'ha registrat cap missatge d'error."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:235
+#: src/components/import_validation/ValidationStatusTab.tsx:249
 msgid "No error recorded"
 msgstr "Cap error registrat"
 
@@ -11144,7 +11153,7 @@ msgstr "Cap"
 msgid "None of the {columns} columns holds addresses. Pick the email column in Match columns, or check that the first row is the header."
 msgstr "Cap de les {columns} columnes conté adreces. Tria la columna de correu a Associar columnes, o comprova que la primera fila sigui l'encapçalament."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:90
+#: src/components/import_validation/ValidationStatusTab.tsx:100
 msgid "None yet"
 msgstr "Cap encara"
 
@@ -11164,7 +11173,8 @@ msgstr "No és una adreça de correu vàlida"
 msgid "Not all visitors come with the same intent. This rate should be interpreted with caution as it includes all traffic regardless of purpose."
 msgstr "No tots els visitants arriben amb la mateixa intenció. Aquesta taxa s'ha d'interpretar amb prudència, ja que inclou tot el trànsit independentment del propòsit."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:71
+#: src/components/import_validation/NewCheck.tsx:222
+#: src/components/import_validation/ValidationStatusTab.tsx:74
 msgid "Not answering"
 msgstr "No respon"
 
@@ -11174,12 +11184,12 @@ msgid "Not assigned"
 msgstr "No assignat"
 
 #: src/components/import_validation/CheckView.tsx:406
-#: src/components/import_validation/checkWords.ts:84
+#: src/components/import_validation/checkWords.ts:90
 #: src/components/import_validation/EarlierChecks.tsx:147
 #: src/components/import_validation/EarlierChecks.tsx:220
 #: src/components/import_validation/ImportsTab.tsx:255
 #: src/components/import_validation/ImportsTab.tsx:398
-#: src/components/import_validation/ValidationStatusTab.tsx:329
+#: src/components/import_validation/ValidationStatusTab.tsx:344
 msgid "Not checked"
 msgstr "Sense comprovar"
 
@@ -11243,7 +11253,7 @@ msgstr "no a"
 msgid "Not in List"
 msgstr "No és a la llista"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:102
+#: src/components/import_validation/ValidationStatusTab.tsx:112
 msgid "Not listed"
 msgstr "No hi figura"
 
@@ -11261,7 +11271,7 @@ msgstr "No es reactiva automàticament: res indica que aquest contacte estigués
 msgid "Not resolved"
 msgstr "No resolt"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:336
+#: src/components/import_validation/ValidationStatusTab.tsx:351
 msgid "Not safe to send to"
 msgstr "No és segur enviar-hi"
 
@@ -11277,9 +11287,15 @@ msgstr "No és segur enviar-hi"
 msgid "Not set"
 msgstr "No establert"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:65
+#: src/components/import_validation/NewCheck.tsx:219
+#: src/components/import_validation/ValidationStatusTab.tsx:68
 msgid "Not set up"
 msgstr "Sense configurar"
+
+#: src/components/import_validation/checkWords.ts:41
+#: src/components/import_validation/checkWords.ts:129
+msgid "Not to be mailed (unsubscribed, complained or bounced)"
+msgstr "No s'hi ha d'enviar correu (baixa, queixa o rebot)"
 
 #: src/components/settings/GeneralSettings.tsx:213
 msgid "Not tracked"
@@ -11309,7 +11325,7 @@ msgstr "Notes"
 msgid "Nothing has been recorded over the last 24 hours. Check that this snippet is still installed on your website."
 msgstr "No s'ha registrat res en les darreres 24 hores. Comproveu que aquest fragment segueixi instal·lat al vostre lloc web."
 
-#: src/components/import_validation/NewCheck.tsx:408
+#: src/components/import_validation/NewCheck.tsx:420
 msgid "Nothing is added to any contact list"
 msgstr "No s'afegeix res a cap llista de contactes"
 
@@ -11321,7 +11337,7 @@ msgstr "No s'afegeix res a cap llista de contactes"
 msgid "Nothing is checked until you resume. The results so far stay."
 msgstr "No es comprova res fins que no ho reprengueu. Els resultats fins ara es conserven."
 
-#: src/components/import_validation/NewCheck.tsx:361
+#: src/components/import_validation/NewCheck.tsx:373
 msgid "Nothing read yet."
 msgstr "Encara no s'ha llegit res."
 
@@ -11333,7 +11349,7 @@ msgstr "Res no envia des d'aquest domini"
 msgid "Nothing was added to any contact list."
 msgstr "No s'ha afegit res a cap llista de contactes."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:316
+#: src/components/import_validation/ValidationStatusTab.tsx:331
 msgid "Nothing was checked in this time."
 msgstr "No s'ha comprovat res en aquest temps."
 
@@ -11436,7 +11452,7 @@ msgstr "Ocorregut:"
 msgid "of {0} tracked"
 msgstr "de {0} amb seguiment"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:172
+#: src/components/import_validation/ValidationStatusTab.tsx:182
 msgid "of {capacityText} today"
 msgstr "de {capacityText} avui"
 
@@ -11482,7 +11498,8 @@ msgstr "D'acord"
 msgid "On"
 msgstr "Activats"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:59
+#: src/components/import_validation/NewCheck.tsx:214
+#: src/components/import_validation/ValidationStatusTab.tsx:62
 msgid "On and answering"
 msgstr "Activat i respon"
 
@@ -11504,11 +11521,11 @@ msgid "Once per contact"
 msgstr "Una vegada per contacte"
 
 #: src/components/import_validation/ImportFileStep.tsx:169
-#: src/components/import_validation/NewCheck.tsx:259
+#: src/components/import_validation/NewCheck.tsx:270
 msgid "One address per line"
 msgstr "Una adreça per línia"
 
-#: src/components/import_validation/NewCheck.tsx:263
+#: src/components/import_validation/NewCheck.tsx:274
 msgid "One address per line. A comma, semicolon or tab separated list works too: the first column is read."
 msgstr "Una adreça per línia. També serveix una llista separada per comes, punts i coma o tabuladors: es llegeix la primera columna."
 
@@ -11653,7 +11670,7 @@ msgstr "Taxa d'obertura"
 msgid "Open settings menu"
 msgstr "Obre el menú de configuració"
 
-#: src/components/import_validation/NewCheck.tsx:324
+#: src/components/import_validation/NewCheck.tsx:335
 msgid "Open that check"
 msgstr "Obre aquesta comprovació"
 
@@ -11923,20 +11940,20 @@ msgstr "Les particions ja reescrites mantenen els seus valors nous."
 #: src/components/import_validation/EarlierChecks.tsx:217
 #: src/components/import_validation/ImportsTab.tsx:252
 #: src/components/import_validation/ImportsTab.tsx:394
-#: src/components/import_validation/ValidationStatusTab.tsx:248
-#: src/components/import_validation/ValidationStatusTab.tsx:321
+#: src/components/import_validation/ValidationStatusTab.tsx:262
+#: src/components/import_validation/ValidationStatusTab.tsx:336
 msgid "Passed"
 msgstr "Aprovades"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:247
+#: src/components/import_validation/ValidationStatusTab.tsx:261
 msgid "Passed · {testStatus}"
 msgstr "Correcte · {testStatus}"
 
-#: src/components/import_validation/checkWords.ts:78
+#: src/components/import_validation/checkWords.ts:82
 msgid "Passed · risky"
 msgstr "Aprovada · de risc"
 
-#: src/components/import_validation/checkWords.ts:78
+#: src/components/import_validation/checkWords.ts:82
 msgid "Passed · safe"
 msgstr "Aprovada · segura"
 
@@ -11944,7 +11961,7 @@ msgstr "Aprovada · segura"
 msgid "Passed without a mailbox check"
 msgstr "Aprovades sense comprovar la bústia"
 
-#: src/components/import_validation/checkWords.ts:41
+#: src/components/import_validation/checkWords.ts:45
 msgid "Passed, but the contact could not be added"
 msgstr "Aprovada, però no s'ha pogut afegir el contacte"
 
@@ -11961,11 +11978,11 @@ msgstr "Contrasenya (opcional)"
 #~ msgstr ""
 
 #: src/components/import_validation/ImportFileStep.tsx:124
-#: src/components/import_validation/NewCheck.tsx:247
+#: src/components/import_validation/NewCheck.tsx:258
 msgid "Paste addresses"
 msgstr "Enganxar adreces"
 
-#: src/components/import_validation/NewCheck.tsx:181
+#: src/components/import_validation/NewCheck.tsx:189
 msgid "Paste addresses or choose a file to start."
 msgstr "Enganxeu adreces o trieu un fitxer per començar."
 
@@ -11985,7 +12002,7 @@ msgstr "Enganxeu aquest URL al camp URL de l'API quan connecteu el vostre compte
 msgid "Paste YouTube URL..."
 msgstr "Enganxar URL de YouTube..."
 
-#: src/components/import_validation/NewCheck.tsx:111
+#: src/components/import_validation/NewCheck.tsx:114
 #: src/components/import_validation/NewImportPage.tsx:69
 msgid "Pasted addresses"
 msgstr "Adreces enganxades"
@@ -12032,7 +12049,7 @@ msgstr "Pausar difusió?"
 
 #: src/components/automations/AutomationCard.tsx:67
 #: src/components/automations/AutomationsTable.tsx:151
-#: src/components/import_validation/checkWords.ts:142
+#: src/components/import_validation/checkWords.ts:155
 #: src/components/import_validation/ImportsTab.tsx:51
 #: src/pages/AutomationsPage.tsx:396
 #: src/pages/BroadcastsPage.tsx:293
@@ -12881,7 +12898,7 @@ msgstr "Compra"
 msgid "Push"
 msgstr "Enviar"
 
-#: src/components/import_validation/NewCheck.tsx:55
+#: src/components/import_validation/NewCheck.tsx:57
 msgid "Put one address on each line, or the addresses in the first column. Choose another file."
 msgstr "Poseu una adreça a cada línia, o les adreces a la primera columna. Trieu un altre fitxer."
 
@@ -12894,7 +12911,7 @@ msgid "Queued behind another import"
 msgstr "En cua darrere d'una altra importació"
 
 #: src/components/import_validation/CheckView.tsx:120
-#: src/components/import_validation/checkWords.ts:154
+#: src/components/import_validation/checkWords.ts:167
 msgid "Queued behind earlier work"
 msgstr "En cua darrere de feines anteriors"
 
@@ -12992,22 +13009,18 @@ msgid "Reacher asks the mail server, within the limits set in Email validation s
 msgstr "Reacher consulta el servidor de correu, dins dels límits fixats als paràmetres de validació de correu."
 
 #: src/components/import_validation/BeforeYouStart.tsx:110
-#: src/components/import_validation/NewCheck.tsx:212
 msgid "Reacher is not answering"
 msgstr "Reacher no respon"
 
 #: src/components/import_validation/BeforeYouStart.tsx:107
-#: src/components/import_validation/NewCheck.tsx:209
 msgid "Reacher is not set up"
 msgstr "Reacher no està configurat"
 
 #: src/components/import_validation/BeforeYouStart.tsx:99
-#: src/components/import_validation/NewCheck.tsx:204
 msgid "Reacher is on and reachable"
 msgstr "Reacher està activat i accessible"
 
 #: src/components/import_validation/BeforeYouStart.tsx:104
-#: src/components/import_validation/NewCheck.tsx:206
 msgid "Reacher is switched off"
 msgstr "Reacher està desactivat"
 
@@ -13173,11 +13186,11 @@ msgstr "Llegiu la guia de configuració de Zapier"
 msgid "Reading Time"
 msgstr "Temps de lectura"
 
-#: src/components/import_validation/NewCheck.tsx:184
+#: src/components/import_validation/NewCheck.tsx:192
 msgid "Reading your list."
 msgstr "S'està llegint la llista."
 
-#: src/components/import_validation/NewCheck.tsx:364
+#: src/components/import_validation/NewCheck.tsx:376
 msgid "Reading your list…"
 msgstr "S'està llegint la llista…"
 
@@ -13331,7 +13344,7 @@ msgid "Referrers"
 msgstr "Referents"
 
 #: src/components/contacts/ContactDetailsDrawer.tsx:803
-#: src/components/import_validation/ValidationStatusTab.tsx:409
+#: src/components/import_validation/ValidationStatusTab.tsx:424
 #: src/components/logs/AuditLogActions.tsx:32
 #: src/components/logs/AuditLogActions.tsx:37
 #: src/components/messages/MessageHistoryTable.tsx:507
@@ -13408,16 +13421,16 @@ msgstr "Rebutjar adreces de correu d'un sol ús"
 
 #: src/components/import_validation/CheckView.tsx:267
 #: src/components/import_validation/CheckView.tsx:414
-#: src/components/import_validation/checkWords.ts:82
+#: src/components/import_validation/checkWords.ts:88
 #: src/components/import_validation/EarlierChecks.tsx:145
 #: src/components/import_validation/EarlierChecks.tsx:218
 #: src/components/import_validation/ImportsTab.tsx:253
 #: src/components/import_validation/ImportsTab.tsx:395
-#: src/components/import_validation/ValidationStatusTab.tsx:336
+#: src/components/import_validation/ValidationStatusTab.tsx:351
 msgid "Rejected"
 msgstr "Rebutjades"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:340
+#: src/components/import_validation/ValidationStatusTab.tsx:355
 msgid "Rejected by reason"
 msgstr "Rebutjades per motiu"
 
@@ -13547,7 +13560,7 @@ msgid "Repeat Y"
 msgstr "Repetir Y"
 
 #: src/components/import_validation/ImportFileStep.tsx:143
-#: src/components/import_validation/NewCheck.tsx:280
+#: src/components/import_validation/NewCheck.tsx:291
 msgid "Replace file"
 msgstr "Substitueix el fitxer"
 
@@ -13821,7 +13834,7 @@ msgstr "Voleu reintentar els destinataris amb error?"
 msgid "Retry the recipients the provider refused"
 msgstr "Reintenta els destinataris que el proveïdor ha rebutjat"
 
-#: src/components/import_validation/checkWords.ts:86
+#: src/components/import_validation/checkWords.ts:92
 msgid "Retrying"
 msgstr "Reintentant"
 
@@ -13911,7 +13924,7 @@ msgstr "Regla actualitzada"
 msgid "Run a backfill task immediately"
 msgstr "Executar una tasca de reompliment immediatament"
 
-#: src/components/import_validation/NewCheck.tsx:229
+#: src/components/import_validation/NewCheck.tsx:240
 msgid "Run a list through the validator without importing it. Nothing is added to any contact list."
 msgstr "Passeu una llista pel validador sense importar-la. No s'afegeix res a cap llista de contactes."
 
@@ -13963,7 +13976,7 @@ msgstr "Executar la prova"
 msgid "Run Test"
 msgstr "Executar la prova"
 
-#: src/components/import_validation/checkWords.ts:144
+#: src/components/import_validation/checkWords.ts:157
 #: src/components/import_validation/ImportsTab.tsx:53
 #: src/pages/BroadcastsPage.tsx:530
 msgid "Running"
@@ -14920,7 +14933,7 @@ msgstr "Seqüencial"
 msgid "Sequential - takes turns in proportion to the weights"
 msgstr "Seqüencial - s'alternen en proporció als pesos"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:114
+#: src/components/import_validation/ValidationStatusTab.tsx:124
 msgid "Server address"
 msgstr "Adreça del servidor"
 
@@ -15160,7 +15173,7 @@ msgstr "Proporció dels enviaments d'un proveïdor en els darrers 15 minuts que 
 
 #: src/components/contacts/emailCheckLabels.ts:24
 #: src/components/import_validation/checkWords.ts:25
-#: src/components/import_validation/checkWords.ts:62
+#: src/components/import_validation/checkWords.ts:66
 msgid "Shared role address"
 msgstr "Adreça de rol compartida"
 
@@ -15239,7 +15252,7 @@ msgstr "Es mostren els 200 enllaços principals per clics únics."
 #~ msgid "Shown by workflows that use the flow's text (e.g. CRM · Message)"
 #~ msgstr ""
 
-#: src/components/import_validation/NewCheck.tsx:311
+#: src/components/import_validation/NewCheck.tsx:322
 msgid "Shown in Earlier checks"
 msgstr "Es mostra a Comprovacions anteriors"
 
@@ -15312,6 +15325,7 @@ msgstr "Mida"
 #: src/components/contacts/BulkActionProgressModal.tsx:102
 #: src/components/contacts/BulkActionProgressModal.tsx:140
 #: src/components/contacts/BulkUpdateDrawer.tsx:727
+#: src/components/import_validation/checkWords.ts:86
 #: src/components/import_validation/EarlierChecks.tsx:146
 #: src/components/import_validation/EarlierChecks.tsx:219
 #: src/components/import_validation/ImportsTab.tsx:254
@@ -15608,7 +15622,7 @@ msgstr "Iniciar immediatament una tasca d'enviament de difusió"
 msgid "Start a historical backfill of web analytics data"
 msgstr "Iniciar un reompliment històric de dades d'analítica web"
 
-#: src/components/import_validation/NewCheck.tsx:432
+#: src/components/import_validation/NewCheck.tsx:446
 msgid "Start check"
 msgstr "Inicia la comprovació"
 
@@ -15989,12 +16003,13 @@ msgstr "Canvieu al mode de vista prèvia per veure com es veurà el vostre corre
 msgid "Switch to Preview mode to see the breakpoint effects. The edit mode shows the raw structure, but only preview mode compiles the MJML template and renders the responsive behavior properly."
 msgstr "Canvieu al mode de vista prèvia per veure els efectes del punt de ruptura. El mode d'edició mostra l'estructura en brut, però només el mode de vista prèvia compila la plantilla MJML i renderitza correctament el comportament responsiu."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:62
+#: src/components/import_validation/NewCheck.tsx:216
+#: src/components/import_validation/ValidationStatusTab.tsx:65
 msgid "Switched off"
 msgstr "Desactivat"
 
 #: src/components/import_validation/BeforeYouStart.tsx:105
-#: src/components/import_validation/NewCheck.tsx:207
+#: src/components/import_validation/NewCheck.tsx:217
 msgid "Switched off in Email validation settings."
 msgstr "Desactivat als paràmetres de validació de correu."
 
@@ -16331,7 +16346,7 @@ msgstr "Provar la regla"
 msgid "Test sample size (%)"
 msgstr "Mida de la mostra de prova (%)"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:260
+#: src/components/import_validation/ValidationStatusTab.tsx:275
 msgid "Test the connection in Email validation settings"
 msgstr "Proveu la connexió als paràmetres de validació de correu"
 
@@ -16428,7 +16443,7 @@ msgstr "Les {alreadyText} que ja són en una importació es deixen fora."
 msgid "The address will be mailed again. Say why, so the next person can see it."
 msgstr "L'adreça tornarà a rebre correus. Indiqueu-ne el motiu perquè la persona següent el pugui veure."
 
-#: src/components/import_validation/NewCheck.tsx:296
+#: src/components/import_validation/NewCheck.tsx:307
 msgid "The addresses are read from the first column."
 msgstr "Les adreces es llegeixen de la primera columna."
 
@@ -16486,17 +16501,17 @@ msgstr "No s'ha pogut canviar la comprovació"
 msgid "The check could not be loaded"
 msgstr "No s'ha pogut carregar la comprovació"
 
-#: src/components/import_validation/NewCheck.tsx:413
+#: src/components/import_validation/NewCheck.tsx:425
 msgid "The check could not be started"
 msgstr "No s'ha pogut iniciar la comprovació"
 
 #: src/components/import_validation/checkWords.ts:116
-msgid "The checker cannot judge this mail provider"
-msgstr "El comprovador no pot jutjar aquest proveïdor de correu"
+#~ msgid "The checker cannot judge this mail provider"
+#~ msgstr "El comprovador no pot jutjar aquest proveïdor de correu"
 
 #: src/components/import_validation/NewCheck.tsx:351
-msgid "The checker is not available now"
-msgstr "El comprovador no està disponible ara"
+#~ msgid "The checker is not available now"
+#~ msgstr "El comprovador no està disponible ara"
 
 #: src/components/web_analytics/explore/CsvExportModal.tsx:162
 msgid "The comparison period as extra columns"
@@ -16518,11 +16533,11 @@ msgstr "Els camps de contacte dels quals es llegeix la última activitat. Trieu 
 #~ msgid "The contact is no longer on this list"
 #~ msgstr "El contacte ja no és en aquesta llista"
 
-#: src/components/import_validation/checkWords.ts:39
+#: src/components/import_validation/checkWords.ts:43
 msgid "The contact's fields are not valid"
 msgstr "Els camps del contacte no són vàlids"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:198
+#: src/components/import_validation/ValidationStatusTab.tsx:208
 msgid "The count starts again"
 msgstr "El recompte torna a començar"
 
@@ -16560,7 +16575,7 @@ msgstr "El domini no pot rebre correus"
 msgid "The domain could not be checked"
 msgstr "No s'ha pogut comprovar el domini"
 
-#: src/components/import_validation/checkWords.ts:60
+#: src/components/import_validation/checkWords.ts:64
 msgid "The domain has no mail server"
 msgstr "El domini no té servidor de correu"
 
@@ -16622,7 +16637,7 @@ msgstr "S'han trobat els següents errors de validació a la vostra importació:
 msgid "The free rules decide what they can. A mailbox check waits, and starts by itself when the validator is switched on."
 msgstr "Les regles gratuïtes decideixen el que poden. Una comprovació de bústia espera i s'inicia sola quan s'activa el validador."
 
-#: src/components/import_validation/NewCheck.tsx:352
+#: src/components/import_validation/NewCheck.tsx:364
 msgid "The free rules still decide what they can. A mailbox check waits, and starts by itself when the validator answers."
 msgstr "Les regles gratuïtes continuen decidint el que poden. Una comprovació de bústia espera i s'inicia sola quan el validador respon."
 
@@ -16647,7 +16662,7 @@ msgstr "No s'han pogut carregar les importacions"
 msgid "The inbound events email providers send back — bounces, complaints, deliveries and replies — as the raw rows the provider posted."
 msgstr "Els esdeveniments entrants que retornen els proveïdors de correu — rebots, queixes, lliuraments i respostes — tal com el proveïdor els va publicar, en files en brut."
 
-#: src/components/import_validation/checkWords.ts:56
+#: src/components/import_validation/checkWords.ts:60
 msgid "The inbox is full"
 msgstr "La safata d'entrada és plena"
 
@@ -16660,7 +16675,7 @@ msgstr "La clau apareix a Configuració → Equip com a {0}, on podeu ampliar-ne
 msgid "The last backfill failed"
 msgstr "El darrer reompliment ha fallat"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:68
+#: src/components/import_validation/ValidationStatusTab.tsx:71
 msgid "The last connection test failed"
 msgstr "L'última prova de connexió ha fallat"
 
@@ -16680,11 +16695,11 @@ msgstr "La llista \"{listName}\" no es pot eliminar mentre les automatitzacions 
 msgid "The list \"{listName}\" can't be deleted while the live automations \"{first}\", \"{second}\" and \"{third}\" use it. Pause them first, or change them to stop using the list."
 msgstr "La llista \"{listName}\" no es pot eliminar mentre les automatitzacions en directe \"{first}\", \"{second}\" i \"{third}\" la utilitzin. Pauseu-les primer o modifiqueu-les perquè deixin d'utilitzar la llista."
 
-#: src/components/import_validation/NewCheck.tsx:368
+#: src/components/import_validation/NewCheck.tsx:380
 msgid "The list could not be read: {dryRunMessage}"
 msgstr "No s'ha pogut llegir la llista: {dryRunMessage}"
 
-#: src/components/import_validation/NewCheck.tsx:187
+#: src/components/import_validation/NewCheck.tsx:195
 msgid "The list could not be read."
 msgstr "No s'ha pogut llegir la llista."
 
@@ -16693,14 +16708,14 @@ msgid "The log names every member's email and IP address and records refused act
 msgstr "El registre anomena el correu i la IP de cada membre i enregistra les accions rebutjades. Concediu lectura a les persones que han de respondre «qui ha fet això», no a tothom."
 
 #: src/components/import_validation/ValidationStatusTab.tsx:78
-msgid "The mailbox checker that every check and every cold import asks."
-msgstr "El comprovador de bústies al qual recorren cada comprovació i cada importació en fred."
+#~ msgid "The mailbox checker that every check and every cold import asks."
+#~ msgstr "El comprovador de bústies al qual recorren cada comprovació i cada importació en fred."
 
 #: src/components/import_validation/checkWords.ts:37
 msgid "The mailbox could not be confirmed"
 msgstr "No s'ha pogut confirmar la bústia"
 
-#: src/components/import_validation/checkWords.ts:58
+#: src/components/import_validation/checkWords.ts:62
 msgid "The mailbox is disabled"
 msgstr "La bústia està desactivada"
 
@@ -16791,7 +16806,7 @@ msgstr "El fitxer seleccionat"
 msgid "The sending rules could not be loaded."
 msgstr "No s'han pogut carregar les regles d'enviament."
 
-#: src/components/import_validation/NewCheck.tsx:172
+#: src/components/import_validation/NewCheck.tsx:180
 msgid "The server did not accept the check."
 msgstr "El servidor no ha acceptat la comprovació."
 
@@ -16823,7 +16838,7 @@ msgstr "No s'ha pogut executar la prova."
 msgid "The top {MAX_ROWS} rows by session count"
 msgstr "Les {MAX_ROWS} files principals per nombre de sessions"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:288
+#: src/components/import_validation/ValidationStatusTab.tsx:303
 msgid "The totals could not be loaded"
 msgstr "No s'han pogut carregar els totals"
 
@@ -16847,6 +16862,14 @@ msgstr "El camp user_metadata de Supabase es desarà en aquest camp JSON persona
 msgid "The validator answered."
 msgstr "El validador ha respost."
 
+#: src/components/import_validation/checkWords.ts:123
+msgid "The validator cannot judge this mail provider"
+msgstr "El validador no pot jutjar aquest proveïdor de correu"
+
+#: src/components/import_validation/validatorProblem.ts:37
+msgid "The validator did not answer"
+msgstr "El validador no ha respost"
+
 #: src/components/import_validation/NewImportPage.tsx:147
 msgid "The validator did not answer."
 msgstr "El validador no ha respost."
@@ -16855,13 +16878,33 @@ msgstr "El validador no ha respost."
 msgid "The validator is not answering"
 msgstr "El validador no respon"
 
+#: src/components/import_validation/NewCheck.tsx:363
+msgid "The validator is not available now"
+msgstr "El validador no està disponible ara"
+
 #: src/components/import_validation/CheckView.tsx:89
 msgid "The validator is switched off"
 msgstr "El validador està desactivat"
 
+#: src/components/import_validation/validatorProblem.ts:35
+msgid "The validator refused the access token"
+msgstr "El validador ha rebutjat el testimoni d'accés"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:83
+msgid "The validator that every check and every cold import asks."
+msgstr "El validador al qual recorren cada comprovació i cada importació en fred."
+
+#: src/components/import_validation/validatorProblem.ts:33
+msgid "The validator's address can't be reached"
+msgstr "No es pot accedir a l'adreça del validador"
+
+#: src/components/import_validation/ValidationStatusTab.tsx:119
+msgid "The validator's server on block lists"
+msgstr "Servidor del validador a les llistes de bloqueig"
+
 #: src/components/import_validation/BeforeYouStart.tsx:95
-#: src/components/import_validation/NewCheck.tsx:200
-#: src/components/import_validation/ValidationStatusTab.tsx:420
+#: src/components/import_validation/NewCheck.tsx:210
+#: src/components/import_validation/ValidationStatusTab.tsx:435
 msgid "The validator's status could not be read"
 msgstr "No s'ha pogut llegir l'estat del validador"
 
@@ -16914,7 +16957,7 @@ msgstr "La configuració de l'espai de treball s'ha actualitzat!"
 msgid "The workspace's audit log: who changed what, from where, and whether it was allowed. Owners always read it; a member or an API key reads it only with this grant."
 msgstr "El registre d'auditoria del workspace: qui ha canviat què, des d'on, i si estava permès. Els propietaris sempre el llegeixen; un membre o una clau d'API només amb aquest permís."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:331
+#: src/components/import_validation/ValidationStatusTab.tsx:346
 msgid "Their mail provider cannot be checked"
 msgstr "El seu proveïdor de correu no es pot comprovar"
 
@@ -16935,10 +16978,14 @@ msgid "Theme Versions"
 msgstr "Versions del tema"
 
 #: src/components/import_validation/ValidationStatusTab.tsx:190
-msgid "There is no capacity to measure against: the checker is not set up or is switched off."
-msgstr "No hi ha capacitat amb la qual comparar: el comprovador no està configurat o està desactivat."
+#~ msgid "There is no capacity to measure against: the checker is not set up or is switched off."
+#~ msgstr "No hi ha capacitat amb la qual comparar: el comprovador no està configurat o està desactivat."
 
-#: src/components/import_validation/NewCheck.tsx:190
+#: src/components/import_validation/ValidationStatusTab.tsx:200
+msgid "There is no capacity to measure against: the validator is not set up or is switched off."
+msgstr "No hi ha capacitat amb la qual comparar: el validador no està configurat o està desactivat."
+
+#: src/components/import_validation/NewCheck.tsx:198
 msgid "There is no new address to check."
 msgstr "No hi ha cap adreça nova per comprovar."
 
@@ -16946,7 +16993,7 @@ msgstr "No hi ha cap adreça nova per comprovar."
 msgid "There is nothing to write: the log is append-only, and the retention setting is owner-only. The switch is granted and locked for the same reason as the other unenforced verbs."
 msgstr "No hi ha res a escriure: el registre és només d'afegit i la retenció és exclusiva dels propietaris. L'interruptor està concedit i bloquejat pel mateix motiu que els altres verbs no aplicats."
 
-#: src/components/import_validation/NewCheck.tsx:164
+#: src/components/import_validation/NewCheck.tsx:171
 msgid "There was no address to check."
 msgstr "No hi havia cap adreça per comprovar."
 
@@ -17083,8 +17130,8 @@ msgstr "Aquesta difusió es va cancel·lar abans de completar-se."
 msgid "This cannot be undone."
 msgstr "Això no es pot desfer."
 
-#: src/components/import_validation/NewCheck.tsx:334
-#: src/components/import_validation/NewCheck.tsx:338
+#: src/components/import_validation/NewCheck.tsx:345
+#: src/components/import_validation/NewCheck.tsx:349
 msgid "This check"
 msgstr "Aquesta comprovació"
 
@@ -17138,11 +17185,11 @@ msgid "This feature makes an HTTP request for each recipient before sending thei
 msgstr "Aquesta funcionalitat fa una sol·licitud HTTP per a cada destinatari abans d'enviar el seu email. Això pot alentir significativament el processament del broadcast. Si la sol·licitud del feed falla després dels reintents, el broadcast es posarà en pausa automàticament."
 
 #: src/components/import_validation/ImportFileStep.tsx:91
-#: src/components/import_validation/NewCheck.tsx:79
+#: src/components/import_validation/NewCheck.tsx:81
 msgid "This file could not be read"
 msgstr "No s'ha pogut llegir aquest fitxer"
 
-#: src/components/import_validation/NewCheck.tsx:54
+#: src/components/import_validation/NewCheck.tsx:56
 msgid "This file has no addresses"
 msgstr "Aquest fitxer no té cap adreça"
 
@@ -17150,7 +17197,7 @@ msgstr "Aquest fitxer no té cap adreça"
 msgid "This file has no rows"
 msgstr "Aquest fitxer no té files"
 
-#: src/components/import_validation/NewCheck.tsx:72
+#: src/components/import_validation/NewCheck.tsx:74
 msgid "This file is too big"
 msgstr "Aquest fitxer és massa gran"
 
@@ -17192,8 +17239,8 @@ msgstr "Això és una importació, no una comprovació"
 
 #: src/components/import_validation/ImportFileStep.tsx:76
 #: src/components/import_validation/ImportFileStep.tsx:83
-#: src/components/import_validation/NewCheck.tsx:60
-#: src/components/import_validation/NewCheck.tsx:66
+#: src/components/import_validation/NewCheck.tsx:62
+#: src/components/import_validation/NewCheck.tsx:68
 msgid "This is not a CSV file"
 msgstr "Aquest no és un fitxer CSV"
 
@@ -17226,7 +17273,7 @@ msgstr ""
 #~ msgid "This limit applies to the senders of this integration; throttling applies on top."
 #~ msgstr "Aquest límit s'aplica als remitents d'aquesta integració; la limitació s'aplica a més."
 
-#: src/components/import_validation/NewCheck.tsx:359
+#: src/components/import_validation/NewCheck.tsx:371
 msgid "This list"
 msgstr "Aquesta llista"
 
@@ -17238,7 +17285,7 @@ msgstr "Aquesta llista"
 msgid "This list does two things. It filters incoming beats — other origins are silently ignored. It also gates email-click identification: a tracked link only carries an identity token for a domain listed here, so while this is empty no email link can identify a contact. Use *.example.com to cover both example.com and its subdomains — example.com on its own does not match www.example.com."
 msgstr "Aquesta llista fa dues coses. Filtra els senyals entrants — els altres orígens s'ignoren silenciosament. També controla la identificació per clic al correu: un enllaç amb seguiment només porta un token d'identitat per a un domini que consti aquí, de manera que mentre això estigui buit cap enllaç de correu no pot identificar un contacte. Utilitzeu *.example.com per cobrir tant example.com com els seus subdominis — example.com tot sol no coincideix amb www.example.com."
 
-#: src/components/import_validation/NewCheck.tsx:320
+#: src/components/import_validation/NewCheck.tsx:331
 msgid "This list was already checked"
 msgstr "Aquesta llista ja s'ha comprovat"
 
@@ -17624,7 +17671,7 @@ msgstr "Per aturar aquests esdeveniments, desactiveu el Zap a Zapier. Zapier eli
 msgid "To use the {0}, you need to configure the Anthropic integration in your workspace settings."
 msgstr "Per utilitzar el {0}, heu de configurar la integració d'Anthropic a la configuració de l'espai de treball."
 
-#: src/components/import_validation/ValidationStatusTab.tsx:174
+#: src/components/import_validation/ValidationStatusTab.tsx:184
 msgid "today"
 msgstr "avui"
 
@@ -17633,7 +17680,7 @@ msgid "Today"
 msgstr "Avui"
 
 #: src/components/import_validation/BeforeYouStart.tsx:88
-#: src/components/import_validation/ValidationStatusTab.tsx:25
+#: src/components/import_validation/ValidationStatusTab.tsx:27
 msgid "today {clock}"
 msgstr "avui {clock}"
 
@@ -17879,8 +17926,8 @@ msgstr "Activar amb canvis de camp específics"
 #: src/components/import_validation/CheckView.tsx:362
 #: src/components/import_validation/EarlierChecks.tsx:259
 #: src/components/import_validation/ImportsTab.tsx:457
-#: src/components/import_validation/ValidationStatusTab.tsx:291
-#: src/components/import_validation/ValidationStatusTab.tsx:424
+#: src/components/import_validation/ValidationStatusTab.tsx:306
+#: src/components/import_validation/ValidationStatusTab.tsx:439
 #: src/components/settings/SenderDomainsSettings.tsx:203
 #: src/components/settings/SendingRulesSettings.tsx:191
 msgid "Try again"
@@ -18260,7 +18307,7 @@ msgid "Upload Complete"
 msgstr "Càrrega completada"
 
 #: src/components/import_validation/ImportFileStep.tsx:123
-#: src/components/import_validation/NewCheck.tsx:248
+#: src/components/import_validation/NewCheck.tsx:259
 msgid "Upload CSV"
 msgstr "Puja un CSV"
 
@@ -18516,7 +18563,8 @@ msgstr "Estat de la validació"
 #~ msgstr "L'estat de la validació arribarà aviat"
 
 #: src/components/import_validation/BeforeYouStart.tsx:147
-#: src/components/import_validation/NewCheck.tsx:341
+#: src/components/import_validation/NewCheck.tsx:352
+#: src/components/import_validation/ValidationStatusTab.tsx:83
 msgid "Validator"
 msgstr "Validador"
 
@@ -18599,7 +18647,7 @@ msgid "Verifying invitation..."
 msgstr "Verificant invitació..."
 
 #: src/components/blog/RecentThemesTable.tsx:113
-#: src/components/import_validation/ValidationStatusTab.tsx:87
+#: src/components/import_validation/ValidationStatusTab.tsx:97
 msgid "Version"
 msgstr "Versió"
 
@@ -18725,13 +18773,13 @@ msgid "Wait Duration"
 msgstr "Durada d'espera"
 
 #: src/components/import_validation/CheckView.tsx:269
-#: src/components/import_validation/checkWords.ts:90
-#: src/components/import_validation/checkWords.ts:156
+#: src/components/import_validation/checkWords.ts:96
+#: src/components/import_validation/checkWords.ts:169
 #: src/components/import_validation/ImportsTab.tsx:65
 msgid "Waiting"
 msgstr "En espera"
 
-#: src/components/import_validation/checkWords.ts:120
+#: src/components/import_validation/checkWords.ts:133
 msgid "Waiting for its turn"
 msgstr "Esperant el seu torn"
 
@@ -18739,17 +18787,17 @@ msgstr "Esperant el seu torn"
 msgid "Waiting for server restart..."
 msgstr "Esperant el reinici del servidor..."
 
-#: src/components/import_validation/checkWords.ts:152
+#: src/components/import_validation/checkWords.ts:165
 #: src/components/import_validation/ImportsTab.tsx:61
 msgid "Waiting for the daily cap"
 msgstr "Esperant el límit diari"
 
-#: src/components/import_validation/checkWords.ts:150
+#: src/components/import_validation/checkWords.ts:163
 #: src/components/import_validation/ImportsTab.tsx:59
 msgid "Waiting: validator not answering"
 msgstr "En espera: el validador no respon"
 
-#: src/components/import_validation/checkWords.ts:148
+#: src/components/import_validation/checkWords.ts:161
 #: src/components/import_validation/ImportsTab.tsx:57
 msgid "Waiting: validator off"
 msgstr "En espera: validador desactivat"
@@ -18999,7 +19047,7 @@ msgstr "Què passa amb cada adreça"
 msgid "What produced the result: import_rules, delivery_history, unione_validation, bouncezero"
 msgstr "Què ha produït el resultat: import_rules, delivery_history, unione_validation, bouncezero"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:272
+#: src/components/import_validation/ValidationStatusTab.tsx:287
 msgid "What the validator decided for checks and imports together. Counts only: no address is kept here."
 msgstr "El que el validador ha decidit per a comprovacions i importacions juntes. Només recomptes: aquí no es guarda cap adreça."
 
@@ -19011,7 +19059,7 @@ msgstr "Què fa això"
 msgid "What this sender is for"
 msgstr "Per a què serveix aquest remitent"
 
-#: src/components/import_validation/ValidationStatusTab.tsx:225
+#: src/components/import_validation/ValidationStatusTab.tsx:238
 msgid "What went wrong most recently, and how the last connection test ended."
 msgstr "El que ha fallat més recentment i com ha acabat l'última prova de connexió."
 
@@ -19086,7 +19134,7 @@ msgid "When you select a block, its settings appear here. Modify colors, text, s
 msgstr "Quan seleccioneu un bloc, la seva configuració apareix aquí. Modifiqueu colors, text, espaiat, alineació i altres propietats per personalitzar el disseny del vostre correu."
 
 #: src/components/import_validation/ImportFileStep.tsx:119
-#: src/components/import_validation/NewCheck.tsx:240
+#: src/components/import_validation/NewCheck.tsx:251
 msgid "Where the addresses come from"
 msgstr "D'on vénen les adreces"
 
@@ -19095,12 +19143,20 @@ msgid "Where the Help menu leads, such as your runbook or support page. Leave it
 msgstr "On porta el menú Ajuda, per exemple al vostre runbook o a la pàgina de suport. Deixeu-ho buit per amagar el menú Ajuda."
 
 #: src/components/import_validation/ValidationStatusTab.tsx:397
-msgid "Whether the checker is on and answering, how much of today it has used, and what it decided in the last 30 days."
-msgstr "Si el comprovador està activat i respon, quant d'avui ha usat i què ha decidit en els darrers 30 dies."
+#~ msgid "Whether the checker is on and answering, how much of today it has used, and what it decided in the last 30 days."
+#~ msgstr "Si el comprovador està activat i respon, quant d'avui ha usat i què ha decidit en els darrers 30 dies."
 
 #: src/components/import_validation/ValidationStatusTab.tsx:110
-msgid "Whether the server the checker connects from is on a public block list."
-msgstr "Si el servidor des del qual es connecta el comprovador figura en una llista de bloqueig pública."
+#~ msgid "Whether the server the checker connects from is on a public block list."
+#~ msgstr "Si el servidor des del qual es connecta el comprovador figura en una llista de bloqueig pública."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:120
+msgid "Whether the server the validator connects from is on a public block list."
+msgstr "Si el servidor des del qual es connecta el validador figura en una llista de bloqueig pública."
+
+#: src/components/import_validation/ValidationStatusTab.tsx:412
+msgid "Whether the validator is on and answering, how much of today it has used, and what it decided in the last 30 days."
+msgstr "Si el validador està activat i respon, quant d'avui ha usat i què ha decidit en els darrers 30 dies."
 
 #: src/components/web_analytics/WebAnalyticsAIAssistant.tsx:497
 msgid "Which acquisition channels and campaigns brought the most sessions this period, and which ones grew or shrank?"
@@ -19430,7 +19486,7 @@ msgstr "Ahir"
 msgid "You can close this page. The import keeps running and shows under Imports."
 msgstr "Pots tancar aquesta pàgina. La importació continua i apareix a Importacions."
 
-#: src/components/import_validation/NewCheck.tsx:435
+#: src/components/import_validation/NewCheck.tsx:449
 msgid "You can leave this page. The check keeps running and shows under Earlier checks."
 msgstr "Podeu sortir d'aquesta pàgina. La comprovació continua en marxa i apareix a Comprovacions anteriors."
 
