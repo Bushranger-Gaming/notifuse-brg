@@ -37,23 +37,6 @@ export function SenderGroupsTable({ senders, workspaceId, canManage }: SenderGro
   const { t } = useLingui()
   const groups = useMemo(() => groupSenders(senders), [senders])
 
-  // The state column, shown only when the caller named the workspace: the integration
-  // card asks for it, other callers get the read view they had.
-  const stateColumn = workspaceId
-    ? {
-        title: t`State`,
-        key: 'state',
-        width: 180,
-        render: (_: unknown, group: SenderGroup) => (
-          <SenderDomainStateCell
-            senders={group.senders}
-            workspaceId={workspaceId}
-            canManage={canManage ?? false}
-          />
-        )
-      }
-    : null
-
   // Memoized with the groups: the integrations page re-renders for unrelated state, and a new
   // columns array every time makes antd reconcile every cell again.
   const columns = useMemo(
@@ -101,9 +84,26 @@ export function SenderGroupsTable({ senders, workspaceId, canManage }: SenderGro
         )
       },
       // The state column last, so the three the table always had keep their widths.
-      ...(stateColumn ? [stateColumn] : [])
+      // It is there only when the caller named the workspace: the integration card asks for
+      // it, other callers get the read view they had.
+      ...(workspaceId
+        ? [
+            {
+              title: t`State`,
+              key: 'state',
+              width: 180,
+              render: (_: unknown, group: SenderGroup) => (
+                <SenderDomainStateCell
+                  senders={group.senders}
+                  workspaceId={workspaceId}
+                  canManage={canManage ?? false}
+                />
+              )
+            }
+          ]
+        : [])
     ],
-    [t, stateColumn]
+    [t, workspaceId, canManage]
   )
 
   return (
@@ -161,7 +161,7 @@ function SenderDomainStateCell({
                 <SenderHoldButton view={view} workspaceId={workspaceId} canManage={canManage} />
               </>
             ) : (
-              <span className="text-xs text-gray-400">{t`Sends as it always did`}</span>
+              <span className="text-xs text-gray-400">{t`Sending normally`}</span>
             )}
           </div>
         )
