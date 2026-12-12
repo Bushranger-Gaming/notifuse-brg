@@ -767,10 +767,6 @@ msgstr "Rebotes"
 msgid "Counted since the server last started, {started}."
 msgstr "Contado desde el último arranque del servidor, {started}."
 
-#: src/components/settings/SendingHealth.tsx:58
-msgid "Emails refused"
-msgstr "Correos rechazados"
-
 #: src/components/settings/SendingHealth.tsx:133
 msgid "Emails waiting"
 msgstr "Correos en espera"
@@ -778,10 +774,6 @@ msgstr "Correos en espera"
 #: src/components/settings/SendingHealth.tsx:130
 msgid "Errors in the last hour"
 msgstr "Errores en la última hora"
-
-#: src/components/settings/SendingHealth.tsx:68
-msgid "Last email refused"
-msgstr "Último correo rechazado"
 
 #: src/components/settings/SendingHealth.tsx:137
 msgid "Last error"
@@ -820,6 +812,14 @@ msgstr "{bad, plural, one {# dirección no válida en 1 h} other {# direcciones 
 #: src/components/settings/SendingHealth.tsx:140
 msgid "Bad addresses in the last hour"
 msgstr "Direcciones no válidas en la última hora"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last send failed"
+msgstr "El último envío falló"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Sends are failing"
+msgstr "Los envíos fallan"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155

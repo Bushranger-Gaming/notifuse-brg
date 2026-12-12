@@ -389,7 +389,7 @@ describe('EmailSendingTable — health and slowdowns', () => {
     expect(screen.getByTestId('email-sending-summary')).not.toHaveTextContent('with an error')
   })
 
-  it('says in red that emails are refused, counts the row, and gives the words of the provider', async () => {
+  it('says in red that sends are failing, counts the row, and gives the words of the provider', async () => {
     answer({
       last_sent_at: '2026-12-01T14:36:00Z',
       errors_last_hour: 4,
@@ -399,7 +399,7 @@ describe('EmailSendingTable — health and slowdowns', () => {
     renderTable()
 
     const cell = await screen.findByTestId('health-errors')
-    expect(cell).toHaveTextContent('Emails refused')
+    expect(cell).toHaveTextContent('Sends are failing')
     expect(cell).toHaveTextContent('1 Dec 14:31 · 4 errors in 1 h')
     expect(screen.getByTestId('email-sending-summary')).toHaveTextContent('1 with an error')
     await userEvent.hover(cell)

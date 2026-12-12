@@ -55,7 +55,7 @@ export function HealthCell({
       return (
         <Tooltip title={row.error}>
           <div tabIndex={row.error ? 0 : undefined} data-testid="health-errors">
-            <TwoLines first={<ErrorDot>{t`Emails refused`}</ErrorDot>} second={t`${at} · ${errors}`} />
+            <TwoLines first={<ErrorDot>{t`Sends are failing`}</ErrorDot>} second={t`${at} · ${errors}`} />
           </div>
         </Tooltip>
       )
@@ -65,7 +65,7 @@ export function HealthCell({
       return (
         <Tooltip title={row.error}>
           <div tabIndex={row.error ? 0 : undefined} data-testid="health-last-failed">
-            <TwoLines first={<WarnDot>{t`Last email refused`}</WarnDot>} second={at} />
+            <TwoLines first={<WarnDot>{t`Last send failed`}</WarnDot>} second={at} />
           </div>
         </Tooltip>
       )

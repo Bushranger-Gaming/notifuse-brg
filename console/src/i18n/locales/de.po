@@ -767,10 +767,6 @@ msgstr "Bounces"
 msgid "Counted since the server last started, {started}."
 msgstr "Gezählt seit dem letzten Start des Servers, {started}."
 
-#: src/components/settings/SendingHealth.tsx:58
-msgid "Emails refused"
-msgstr "E-Mails abgelehnt"
-
 #: src/components/settings/SendingHealth.tsx:133
 msgid "Emails waiting"
 msgstr "Wartende E-Mails"
@@ -778,10 +774,6 @@ msgstr "Wartende E-Mails"
 #: src/components/settings/SendingHealth.tsx:130
 msgid "Errors in the last hour"
 msgstr "Fehler in der letzten Stunde"
-
-#: src/components/settings/SendingHealth.tsx:68
-msgid "Last email refused"
-msgstr "Letzte E-Mail abgelehnt"
 
 #: src/components/settings/SendingHealth.tsx:137
 msgid "Last error"
@@ -820,6 +812,14 @@ msgstr "{bad, plural, one {# ungültige Adresse in 1 Std.} other {# ungültige A
 #: src/components/settings/SendingHealth.tsx:140
 msgid "Bad addresses in the last hour"
 msgstr "Ungültige Adressen in der letzten Stunde"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last send failed"
+msgstr "Letzter Versand fehlgeschlagen"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Sends are failing"
+msgstr "Versand schlägt fehl"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
