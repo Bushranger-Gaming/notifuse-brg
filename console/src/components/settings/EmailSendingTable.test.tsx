@@ -521,6 +521,7 @@ describe('EmailSendingTable — the switch', () => {
 
     await user.click(switchOf())
     const modal = (await screen.findByTestId('switch-reason')).closest('.ant-modal') as HTMLElement
+    expect(within(modal).getByLabelText("Reason (required, shown while it's off)")).toBeInTheDocument()
     expect(within(modal).getByText('Switch off Cold sends?')).toBeInTheDocument()
     expect(
       within(modal).getByText(/Nothing is sent through Cold sends until it is switched on again/)
@@ -590,6 +591,8 @@ describe('EmailSendingTable — the switch', () => {
 
     await user.click(switchOf())
     const modal = (await screen.findByTestId('switch-reason')).closest('.ant-modal') as HTMLElement
+    // The reason of switching on is shown nowhere afterwards, so the label promises nothing.
+    expect(within(modal).getByLabelText('Reason (required)')).toBeInTheDocument()
     expect(within(modal).getByText('Switch on Cold sends?')).toBeInTheDocument()
     expect(
       within(modal).getByText(/Waiting emails start going out at once/)

@@ -746,80 +746,18 @@ msgstr "Webhooks incomplete"
 msgid "Not reported by the provider. Register again to ask for it."
 msgstr "Not reported by the provider. Register again to ask for it."
 
-#. placeholder {0}: row.count
-#: src/components/settings/SendingHealth.tsx:54
-msgid "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
-msgstr "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required, shown while it's held)"
+msgstr "Reason (required, shown while it's held)"
 
-#: src/components/settings/SendingHealth.tsx:58
-msgid "{at} · {errors}"
-msgstr "{at} · {errors}"
+#: src/components/settings/EmailSendingTable.tsx:668
+msgid "Reason (required, shown while it's off)"
+msgstr "Reason (required, shown while it's off)"
 
-#: src/components/settings/EmailSendingTable.tsx:425
-msgid "{withErrors} with an error"
-msgstr "{withErrors} with an error"
-
-#: src/components/settings/SendingHealth.tsx:145
-msgid "Bounces"
-msgstr "Bounces"
-
-#: src/components/settings/SendingHealth.tsx:157
-msgid "Counted since the server last started, {started}."
-msgstr "Counted since the server last started, {started}."
-
-#: src/components/settings/SendingHealth.tsx:133
-msgid "Emails waiting"
-msgstr "Emails waiting"
-
-#: src/components/settings/SendingHealth.tsx:130
-msgid "Errors in the last hour"
-msgstr "Errors in the last hour"
-
-#: src/components/settings/SendingHealth.tsx:137
-msgid "Last error"
-msgstr "Last error"
-
-#: src/components/settings/SendingHealth.tsx:128
-msgid "Last send"
-msgstr "Last send"
-
-#: src/components/settings/SendingHealth.tsx:80
-#: src/components/settings/SendingHealth.tsx:98
-msgid "last send {at}"
-msgstr "last send {at}"
-
-#: src/components/settings/SendingHealth.tsx:80
-msgid "no sends since {since}"
-msgstr "no sends since {since}"
-
-#: src/components/settings/SendingHealth.tsx:102
-msgid "No sends since {since}"
-msgstr "No sends since {since}"
-
-#: src/components/settings/SendingHealth.tsx:128
-#: src/components/settings/SendingHealth.tsx:131
-msgid "None since {started}"
-msgstr "None since {started}"
-
-#: src/components/settings/SendingHealth.tsx:79
-msgid "Webhooks could not be read"
-msgstr "Webhooks could not be read"
-
-#: src/components/settings/SendingHealth.tsx:106
-msgid "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
-msgstr "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
-
-#: src/components/settings/SendingHealth.tsx:140
-msgid "Bad addresses in the last hour"
-msgstr "Bad addresses in the last hour"
-
-#: src/components/settings/SendingHealth.tsx:68
-msgid "Last send failed"
-msgstr "Last send failed"
-
-#: src/components/settings/SendingHealth.tsx:58
-msgid "Sends are failing"
-msgstr "Sends are failing"
+#: src/components/settings/EmailSendingTable.tsx:668
+#: src/components/settings/SenderDomainStateControls.tsx:253
+msgid "Reason (required)"
+msgstr "Reason (required)"
 
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
@@ -19039,3 +18977,78 @@ msgstr "{formatted} in {timezone}"
 #: src/components/broadcasts/SendOrScheduleModal.tsx:247
 msgid "Time ({scheduleTimezone})"
 msgstr "Time ({scheduleTimezone})"
+
+#. placeholder {0}: row.count
+#: src/components/settings/SendingHealth.tsx:54
+msgid "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+msgstr "{0, plural, one {# error in 1 h} other {# errors in 1 h}}"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "{at} · {errors}"
+msgstr "{at} · {errors}"
+
+#: src/components/settings/EmailSendingTable.tsx:425
+msgid "{withErrors} with an error"
+msgstr "{withErrors} with an error"
+
+#: src/components/settings/SendingHealth.tsx:145
+msgid "Bounces"
+msgstr "Bounces"
+
+#: src/components/settings/SendingHealth.tsx:157
+msgid "Counted since the server last started, {started}."
+msgstr "Counted since the server last started, {started}."
+
+#: src/components/settings/SendingHealth.tsx:133
+msgid "Emails waiting"
+msgstr "Emails waiting"
+
+#: src/components/settings/SendingHealth.tsx:130
+msgid "Errors in the last hour"
+msgstr "Errors in the last hour"
+
+#: src/components/settings/SendingHealth.tsx:137
+msgid "Last error"
+msgstr "Last error"
+
+#: src/components/settings/SendingHealth.tsx:128
+msgid "Last send"
+msgstr "Last send"
+
+#: src/components/settings/SendingHealth.tsx:80
+#: src/components/settings/SendingHealth.tsx:98
+msgid "last send {at}"
+msgstr "last send {at}"
+
+#: src/components/settings/SendingHealth.tsx:80
+msgid "no sends since {since}"
+msgstr "no sends since {since}"
+
+#: src/components/settings/SendingHealth.tsx:102
+msgid "No sends since {since}"
+msgstr "No sends since {since}"
+
+#: src/components/settings/SendingHealth.tsx:128
+#: src/components/settings/SendingHealth.tsx:131
+msgid "None since {started}"
+msgstr "None since {started}"
+
+#: src/components/settings/SendingHealth.tsx:79
+msgid "Webhooks could not be read"
+msgstr "Webhooks could not be read"
+
+#: src/components/settings/SendingHealth.tsx:106
+msgid "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
+msgstr "{bad, plural, one {# bad address in 1 h} other {# bad addresses in 1 h}}"
+
+#: src/components/settings/SendingHealth.tsx:140
+msgid "Bad addresses in the last hour"
+msgstr "Bad addresses in the last hour"
+
+#: src/components/settings/SendingHealth.tsx:68
+msgid "Last send failed"
+msgstr "Last send failed"
+
+#: src/components/settings/SendingHealth.tsx:58
+msgid "Sends are failing"
+msgstr "Sends are failing"

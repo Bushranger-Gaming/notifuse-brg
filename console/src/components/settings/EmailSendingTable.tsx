@@ -670,7 +670,7 @@ function IntegrationSwitch({
           />
         )}
         <label className="mb-1 block text-gray-500" htmlFor="integration-switch-reason">
-          {t`Reason (required, goes in the audit log)`}
+          {switchingOn ? t`Reason (required)` : t`Reason (required, shown while it's off)`}
         </label>
         <Input
           id="integration-switch-reason"
