@@ -299,7 +299,7 @@ describe('SenderGroupsTable — the state of each sender\'s domain', () => {
 
     const gate = await screen.findByTestId('sender-state-news@bird.example')
     await vi.waitFor(() =>
-      expect(within(gate).getByText(/bounce rate is healthy again/)).toBeInTheDocument()
+      expect(within(gate).getByText('Released by the bounce gate, not by hand')).toBeInTheDocument()
     )
     expect(within(gate).queryByRole('button')).not.toBeInTheDocument()
 

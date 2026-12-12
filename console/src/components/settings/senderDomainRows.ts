@@ -40,10 +40,9 @@ export function timeIfToday(raw: string, timezone: string, now?: Date): string |
 }
 
 /**
- * Who a stored writer id is. The records keep the id of a user or of an API key; the members
- * list knows both, by email, and the part before the "@" is the name people go by. Undefined
- * for an id the list does not hold (a member who left, the migration): an id says nothing to
- * a reader.
+ * Who a stored writer id is: the part of the member's email before the "@", the name people
+ * go by. Undefined for an id the members list does not hold (an API key, a member who left,
+ * the migration): an id says nothing to a reader.
  */
 export function writerName(
   id: string | undefined,

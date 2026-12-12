@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { WORKSPACE, api, createApiKey, openConsole, signIn } from './live'
+import { WORKSPACE, api, createApiKey, deleteApiKey, openConsole, signIn } from './live'
 
 /**
  * Settings, Sender domains, against a real server (see live.ts): every state the page can
@@ -80,6 +80,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     state: 'held_manual',
     state_reason: 'Provider refuses our login'
   })
+  await deleteApiKey(request, token, key)
   await request.dispose()
 })
 
@@ -145,7 +146,7 @@ for (const viewport of WIDTHS) {
       await entry(page, GATE).getByRole('button', { name: /Edit/ }).click()
       const block = page.getByTestId('sender-domain-hold-block')
       await expect(block).toContainText('Bounce rate 6.2%')
-      await expect(block).toContainText('Lifts by itself')
+      await expect(block).toContainText('Released by the bounce gate, not by hand')
       await expect(page.getByRole('button', { name: 'Release' })).toHaveCount(0)
       await page.waitForTimeout(400)
       await page.screenshot({ path: `test-results/live/sender-domains-drawer-${viewport.width}.png` })

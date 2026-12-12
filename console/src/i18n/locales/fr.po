@@ -286,6 +286,23 @@ msgstr "Envoyé uniquement lorsque {0} vaut {values}"
 msgid "{0} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail."
 msgstr ""
 
+#: src/components/settings/SenderDomainStateControls.tsx:117
+msgid "Released by the bounce gate, not by hand"
+msgstr ""
+
+#: src/components/settings/SenderDomainStateControls.tsx:116
+msgid "Starts again by itself at {local} ({utc} UTC)"
+msgstr ""
+
+#: src/components/settings/SenderDomainStateControls.tsx:151
+msgid "The change was not saved"
+msgstr ""
+
+#. placeholder {0}: view.daily_cap
+#: src/components/settings/SenderDomainStateControls.tsx:189
+msgid "This domain has no daily cap yet. Holding it also gives it one: {0} emails a day. You can change the cap here afterwards."
+msgstr ""
+
 #: src/components/settings/LicenseSettings.tsx:153
 #: src/components/settings/LicenseSettings.tsx:155
 #~ msgid "—"

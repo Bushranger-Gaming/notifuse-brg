@@ -76,6 +76,21 @@ export async function createApiKey(request: APIRequestContext, token: string): P
   return key
 }
 
+/** Takes a key of createApiKey away again, so runs leave none behind. */
+export async function deleteApiKey(
+  request: APIRequestContext,
+  token: string,
+  key: string
+): Promise<void> {
+  const claims = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()) as {
+    user_id: string
+  }
+  await api(request, '/api/workspaces.removeMember', token, {
+    workspace_id: WORKSPACE,
+    user_id: claims.user_id
+  })
+}
+
 /** Opens a console page signed in, in English. */
 export async function openConsole(page: Page, token: string, path: string): Promise<void> {
   await page.addInitScript((value) => {

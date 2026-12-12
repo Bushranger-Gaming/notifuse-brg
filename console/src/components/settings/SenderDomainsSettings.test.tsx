@@ -414,7 +414,11 @@ describe('SenderDomainsSettings — the sender state', () => {
   it('shows no Release for the gate\'s or a listing\'s hold, and says who releases it', async () => {
     vi.mocked(senderDomainService.list).mockResolvedValue({
       sender_domains: [
-        makeView({ state: 'held_gate', state_reason: 'the gate\'s own words' }),
+        makeView({
+          state: 'held_gate',
+          state_reason: 'the gate\'s own words',
+          state_resumes_at: '2026-12-13T00:00:00Z'
+        }),
         makeView({ domain: 'shop.example.org', state: 'held_blocklist', state_reason: 'listed' })
       ]
     })
@@ -423,7 +427,7 @@ describe('SenderDomainsSettings — the sender state', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
     const block = await screen.findByTestId('sender-domain-hold-block')
-    expect(within(block).getByText(/bounce rate is healthy again/)).toBeInTheDocument()
+    expect(within(block).getByText('Starts again by itself at 10:00 (00:00 UTC)')).toBeInTheDocument()
     expect(within(block).getByText(/the gate's own words/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument()
 
@@ -539,5 +543,32 @@ describe('SenderDomainsSettings: what the rows add up to', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
     await user.click(await screen.findByRole('button', { name: 'Release' }))
     expect(await screen.findByText(/stays held until it is off the list/)).toBeInTheDocument()
+  })
+
+  it('shows why a hold was refused, and keeps the reason typed', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({ sender_domains: [makeView()] })
+    vi.mocked(senderDomainService.update).mockRejectedValue(new Error('This domain is held by the gate'))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit mail.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    await user.type(await screen.findByTestId('hold-reason'), 'logins refused')
+    await user.click(screen.getByRole('button', { name: 'Hold domain' }))
+
+    expect(await screen.findByText('This domain is held by the gate')).toBeInTheDocument()
+    expect(screen.getByTestId('hold-reason')).toHaveValue('logins refused')
+  })
+
+  it('says that holding a domain without a cap gives it one, and only then', async () => {
+    vi.mocked(senderDomainService.list).mockResolvedValue({
+      sender_domains: [makeView({ domain: 'new.example.com', has_record: false }), makeView()]
+    })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit new.example.com' }))
+    await user.click(await screen.findByRole('button', { name: 'Hold this domain' }))
+    expect(await screen.findByText(/gives it one: 480 emails a day/)).toBeInTheDocument()
   })
 })

@@ -24,7 +24,7 @@ import {
 
 interface SenderDomainsSettingsProps {
   workspaceId: string
-  /** The workspace's members, API keys included: they name who held a domain. */
+  /** The workspace's members: they name who held a domain. */
   members: WorkspaceMember[]
   /** Owners and members with broadcasts:write change the records; everyone else reads. */
   canManage: boolean
