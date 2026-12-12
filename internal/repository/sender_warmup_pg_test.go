@@ -282,6 +282,19 @@ func (r *warmupRig) event(messageID, kind, answer string, at time.Time) {
 	require.NoError(r.t, err)
 }
 
+// delivered reports the first n messages of the domain that have no event yet as delivered.
+func (r *warmupRig) delivered(name string, n int) {
+	r.t.Helper()
+	done, err := r.db.Exec(`INSERT INTO inbound_webhook_events (id, type, source, integration_id, recipient_email, message_id, timestamp, raw_payload, created_at)
+		SELECT gen_random_uuid(), 'delivered', 'unione', 'delivery-events', contact_email, id, sent_at, '{}', sent_at FROM message_history mh
+		WHERE channel_options->>'from_address' = $1 AND NOT EXISTS (SELECT 1 FROM inbound_webhook_events e WHERE e.message_id = mh.id)
+		ORDER BY sent_at LIMIT $2`, "news@"+name, n)
+	require.NoError(r.t, err)
+	wrote, err := done.RowsAffected()
+	require.NoError(r.t, err)
+	require.EqualValues(r.t, n, wrote)
+}
+
 // sentMessage writes one message of the domain and answers its id.
 func (r *warmupRig) sentMessage(name string, at time.Time) string {
 	r.t.Helper()
@@ -516,8 +529,8 @@ func TestWarmFeedbackIsReadFromTheDeliveryEvents(t *testing.T) {
 	t.Run("the same day with events arriving grows, and a deferral retried eight times is one message", func(t *testing.T) {
 		rig := newWarmupRig(t)
 		rig.setUp(name, warming)
-		rig.sends(name, 698, 0, yesterday)
-		rig.event(rig.sentMessage(name, yesterday), "delivered", "", yesterday)
+		rig.sends(name, 699, 0, yesterday)
+		rig.delivered(name, 350)
 		retried := rig.sentMessage(name, yesterday)
 		for retry := 0; retry < 8; retry++ {
 			rig.event(retried, "deferred", "421 4.7.0 try later", yesterday.Add(time.Duration(retry)*time.Minute))
@@ -529,7 +542,43 @@ func TestWarmFeedbackIsReadFromTheDeliveryEvents(t *testing.T) {
 		assert.Equal(t, 6, *record.WarmupDay, "8 events of one message are one deferral, a clean day")
 		feedback, err := rig.repo.Feedback(context.Background(), senderDomainPGWorkspace, name, domain.SenderFeedbackDeliveryEvents, utc(2026, 12, 11, 0, 0), utc(2026, 12, 12, 0, 0))
 		require.NoError(t, err)
-		assert.Equal(t, domain.SenderDayFeedback{Deferred: 1, Rows: 9}, feedback)
+		assert.Equal(t, domain.SenderDayFeedback{Deferred: 1, Rows: 358, Reported: 351}, feedback)
+	})
+
+	t.Run("results of fewer than half of the day's emails never make it clean", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warming)
+		rig.sends(name, 700, 0, yesterday)
+		rig.delivered(name, 349)
+		rig.run(now)
+		record := rig.record(name)
+		assert.Equal(t, 5, *record.WarmupDay)
+		assert.Equal(t, "held: results arrived for only 349 of 700 emails, so the day can't be called clean", *record.LastReason)
+
+		half := newWarmupRig(t)
+		half.setUp(name, warming)
+		half.sends(name, 700, 0, yesterday)
+		half.delivered(name, 350)
+		half.run(now)
+		assert.Equal(t, 6, *half.record(name).WarmupDay, "half is enough")
+	})
+
+	t.Run("but too few results never hold back a cut, and a bounce is a result", func(t *testing.T) {
+		rig := newWarmupRig(t)
+		rig.setUp(name, warming)
+		rig.sends(name, 700, 42, yesterday)
+		rig.delivered(name, 100)
+		rig.run(now)
+		record := rig.record(name)
+		assert.Equal(t, 916, record.EffectiveDailyCap(), "1221 cut 25%")
+		assert.Contains(t, *record.LastReason, "6% bounces")
+
+		// A refusal while we sent has no event of its own, and is known all the same.
+		other := newWarmupRig(t)
+		other.sends(name, 10, 4, yesterday)
+		feedback, err := other.repo.Feedback(context.Background(), senderDomainPGWorkspace, name, domain.SenderFeedbackDeliveryEvents, utc(2026, 12, 11, 0, 0), utc(2026, 12, 12, 0, 0))
+		require.NoError(t, err)
+		assert.Equal(t, domain.SenderDayFeedback{Reported: 4}, feedback)
 	})
 
 	t.Run("a tenth put off is a bad day, also the soft bounces whose answer is a not-now", func(t *testing.T) {
@@ -555,7 +604,7 @@ func TestWarmFeedbackIsReadFromTheDeliveryEvents(t *testing.T) {
 		rig.event("m-1", "bounce", "451 try again", yesterday)
 		feedback, err := rig.repo.Feedback(context.Background(), senderDomainPGWorkspace, name, domain.SenderFeedbackDeliveryEvents, utc(2026, 12, 11, 0, 0), utc(2026, 12, 12, 0, 0))
 		require.NoError(t, err)
-		assert.Equal(t, domain.SenderDayFeedback{Rows: 1}, feedback)
+		assert.Equal(t, domain.SenderDayFeedback{Rows: 1, Reported: 1}, feedback)
 	})
 
 	t.Run("an event that arrives after the reset is the day's its message was sent on", func(t *testing.T) {
@@ -577,7 +626,7 @@ func TestWarmFeedbackIsReadFromTheDeliveryEvents(t *testing.T) {
 		for i := 0; i < 700; i++ {
 			rig.insert(message{from: from, sentAt: yesterday.Add(time.Duration(i) * time.Second), failed: i < 40, statusInfo: "451 4.7.1 try again later"})
 		}
-		rig.event(rig.sentMessage(name, yesterday), "delivered", "", yesterday)
+		rig.delivered(name, 700)
 
 		rig.run(now)
 

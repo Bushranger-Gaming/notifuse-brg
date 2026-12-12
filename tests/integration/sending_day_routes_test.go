@@ -80,7 +80,7 @@ func TestSendingDayResetRoutes(t *testing.T) {
 		from, err := time.Parse(time.RFC3339, change["effective_from"].(string))
 		require.NoError(t, err)
 		assert.True(t, from.After(before), "from the next reset of the old one")
-		assert.Equal(t, 0, from.Hour()+from.Minute())
+		assert.Equal(t, "22:00", from.UTC().Format("15:04"))
 
 		// A second change waits for the first to take over.
 		status, body = save(t, map[string]interface{}{"sending_day_reset_utc": "12:00"})

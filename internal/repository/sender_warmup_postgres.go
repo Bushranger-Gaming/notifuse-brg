@@ -147,11 +147,11 @@ var feedbackSQL = `
 			OR (e.type = 'bounce' AND mh.bounced_at IS NULL AND coalesce(e.bounce_diagnostic, '') ~ '` + senderWarmupDeferralPattern + `')),
 		COUNT(DISTINCT mh.id) FILTER (WHERE e.type IN ('deferred', 'bounce')
 			AND coalesce(e.bounce_diagnostic, '') ~ '` + domain.SenderWarmupBlockCodePattern + `'),
-		COUNT(*)
+		COUNT(e.id),
+		COUNT(DISTINCT mh.id) FILTER (WHERE e.id IS NOT NULL OR mh.bounced_at IS NOT NULL)
 	FROM message_history mh
-	JOIN inbound_webhook_events e ON e.message_id = mh.id
+	LEFT JOIN inbound_webhook_events e ON e.message_id = mh.id AND e.type IN ('delivered', 'bounce', 'complaint', 'deferred')
 	WHERE mh.sent_at >= $1 AND mh.sent_at < $2 AND mh.channel = 'email' AND ` + messageWentOutSQL + `
-		AND e.type IN ('delivered', 'bounce', 'complaint', 'deferred')
 		AND ` + senderDomainOfSQL("mh.channel_options->>'from_address'") + ` = $3`
 
 // feedbackSeenSQL reads the same for every domain at once, with the messages nobody reported on.
@@ -230,7 +230,7 @@ func (r *SenderWarmupRepository) Feedback(ctx context.Context, workspaceID, name
 	if source != domain.SenderFeedbackDeliveryEvents {
 		return feedback, fmt.Errorf("unknown feedback source %q", source)
 	}
-	if err := db.QueryRowContext(ctx, feedbackSQL, from, to, name).Scan(&feedback.Deferred, &feedback.Blocked, &feedback.Rows); err != nil {
+	if err := db.QueryRowContext(ctx, feedbackSQL, from, to, name).Scan(&feedback.Deferred, &feedback.Blocked, &feedback.Rows, &feedback.Reported); err != nil {
 		return domain.SenderDayFeedback{}, fmt.Errorf("failed to read the delivery events of %s: %w", name, err)
 	}
 	return feedback, nil

@@ -407,5 +407,6 @@ func (e *SenderWarmupEngine) healthOf(ctx context.Context, workspaceID string, r
 		return health
 	}
 	health.Deferred, health.Blocked, health.Refused = feedback.Deferred, feedback.Blocked, feedback.Refused
+	health.Reported, health.ReportedRead = feedback.Reported, source == domain.SenderFeedbackDeliveryEvents
 	return health
 }

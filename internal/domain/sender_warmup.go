@@ -169,6 +169,9 @@ const (
 	SenderWarmupBadBounces      = 0.05
 	SenderWarmupBadComplaints   = 0.003
 	SenderWarmupBadBlocks       = 0.05
+	// SenderWarmupMinReported is the share of a day's messages whose end must be known before the
+	// day can be clean.
+	SenderWarmupMinReported = 0.5
 )
 
 // SenderWarmupBlockCodePattern is the answers that read as a provider blocking the sender:
@@ -363,6 +366,10 @@ type SenderDayHealth struct {
 	// UnknownSender is the day's messages that carry no From address at all. They belong to
 	// no domain's day: they are neither anyone's sends nor anyone's clean mail.
 	UnknownSender int
+	// Reported is the messages whose end somebody told us: a delivery event of any type, or a
+	// bounce. It is read from the delivery events only; ReportedRead says that it was.
+	Reported     int
+	ReportedRead bool
 	// Unreadable says why the day cannot be judged (a source that could not be read, a
 	// declared event source that holds no row on a day with sends, a count above the sends).
 	// Empty when the day is readable.
@@ -504,7 +511,19 @@ func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, st
 		}
 		return hold("health unreadable: " + unreadable)
 	}
+	// A day may be called clean only when somebody told us what became of most of it: when the
+	// results stop arriving at noon, the bounces of the evening are missing and the rest looks
+	// clean. It never stands in the way of a cut: what did arrive can only be too little.
+	tooFewReports := func() bool {
+		return h.ReportedRead && float64(h.Reported) < SenderWarmupMinReported*float64(h.Sent)
+	}
+	reportsReason := func() string {
+		return fmt.Sprintf("held: results arrived for only %d of %d emails, so the day can't be called clean", h.Reported, h.Sent)
+	}
 	if !gatesOn {
+		if tooFewReports() {
+			return hold(reportsReason())
+		}
 		if !used() {
 			return hold(useReason())
 		}
@@ -551,6 +570,9 @@ func JudgeWarmupDay(day int, limit float64, scale SenderWarmupScale, gatesOn, st
 	}
 	if len(missed) > 0 {
 		return hold("held: " + joinWords(missed))
+	}
+	if tooFewReports() {
+		return hold(reportsReason())
 	}
 	if !used() {
 		return hold(useReason())
@@ -837,6 +859,8 @@ type SenderDayFeedback struct {
 	// message_history source (0 for the event tables: they know accepted messages only).
 	Refused int
 	Rows    int
+	// Reported is the messages with a delivery event or a bounce (delivery events only).
+	Reported int
 }
 
 // ReleaseCancelling is the cancelling of excluded players' queued emails that the wake-up at the
@@ -890,7 +914,7 @@ type SenderFeedbackSeen struct {
 	Deferred  int `json:"deferred"`
 	// LastSentAt is the newest of the messages, LastEventAt the newest event about any of them:
 	// events that end long before the sending does have stopped arriving.
-	LastSentAt *time.Time `json:"last_sent_at,omitempty"`
+	LastSentAt  *time.Time `json:"last_sent_at,omitempty"`
 	LastEventAt *time.Time `json:"last_event_at,omitempty"`
 }
 

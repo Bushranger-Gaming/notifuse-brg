@@ -522,3 +522,16 @@ func TestWarmupExactCleanLimits(t *testing.T) {
 		limit = WarmupGrownCap(limit, scale.Steps, day+2)
 	}
 }
+
+// The rule of the results holds with the gates off too, and never where nobody counts them.
+func TestJudgeWarmupDayNeedsTheResultsOfHalfTheDay(t *testing.T) {
+	scale := SenderWarmupScale{StartLimit: 500, Steps: DefaultWarmupSteps(), BadDayCutPct: 25, MinUsePct: 50}
+	judge := func(gatesOn bool, h SenderDayHealth) string {
+		return JudgeWarmupDay(5, 1000, scale, gatesOn, false, false, h).Outcome
+	}
+	for _, gatesOn := range []bool{true, false} {
+		assert.Equal(t, SenderWarmupOutcomeHeld, judge(gatesOn, SenderDayHealth{Sent: 1000, Reported: 499, ReportedRead: true}), gatesOn)
+		assert.Equal(t, SenderWarmupOutcomeGrew, judge(gatesOn, SenderDayHealth{Sent: 1000, Reported: 500, ReportedRead: true}), gatesOn)
+		assert.Equal(t, SenderWarmupOutcomeGrew, judge(gatesOn, SenderDayHealth{Sent: 1000}), "a source that does not count the results")
+	}
+}
