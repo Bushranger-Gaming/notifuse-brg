@@ -556,6 +556,48 @@ func (r *EmailQueueRepository) FetchPendingOrphans(ctx context.Context, workspac
 	return scanEmailQueueEntries(rows)
 }
 
+// CampaignsWithQueuedRows answers, in one query for all the campaigns given, which of
+// them still have rows waiting in the queue: pending, processing, or failed with a retry
+// to come. A processed broadcast with such rows still sends them, so its own settings
+// still matter.
+func (r *EmailQueueRepository) CampaignsWithQueuedRows(ctx context.Context, workspaceID string, campaigns []domain.CampaignRef) (map[domain.CampaignRef]bool, error) {
+	waiting := make(map[domain.CampaignRef]bool, len(campaigns))
+	if len(campaigns) == 0 {
+		return waiting, nil
+	}
+	db, err := r.getDB(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get database connection: %w", err)
+	}
+
+	values := make([]string, 0, len(campaigns))
+	args := make([]interface{}, 0, len(campaigns)*2)
+	for i, ref := range campaigns {
+		args = append(args, ref.Kind, ref.ID)
+		values = append(values, fmt.Sprintf("($%d::varchar, $%d::varchar)", i*2+1, i*2+2))
+	}
+	query := fmt.Sprintf(`SELECT DISTINCT source_type, source_id FROM email_queue
+		WHERE (source_type, source_id) IN (VALUES %s)
+		AND (status IN ($%d, $%d) OR (status = $%d AND attempts < max_attempts))`,
+		strings.Join(values, ", "), len(args)+1, len(args)+2, len(args)+3)
+	args = append(args,
+		domain.EmailQueueStatusPending, domain.EmailQueueStatusProcessing, domain.EmailQueueStatusFailed)
+
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query the campaigns' queued rows: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var ref domain.CampaignRef
+		if err := rows.Scan(&ref.Kind, &ref.ID); err != nil {
+			return nil, fmt.Errorf("failed to read a campaign with queued rows: %w", err)
+		}
+		waiting[ref] = true
+	}
+	return waiting, rows.Err()
+}
+
 // scanEmailQueueEntries reads every row and closes rows
 func scanEmailQueueEntries(rows *sql.Rows) ([]*domain.EmailQueueEntry, error) {
 	defer rows.Close()

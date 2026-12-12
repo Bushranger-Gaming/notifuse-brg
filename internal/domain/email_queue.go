@@ -291,6 +291,12 @@ type EmailQueueRepository interface {
 	// state. An empty list matches every due row.
 	FetchPendingOrphans(ctx context.Context, workspaceID string, integrationIDs []string, limit int) ([]*EmailQueueEntry, error)
 
+	// CampaignsWithQueuedRows answers, in one query, which of the campaigns given still
+	// have rows waiting in the queue: pending, processing, or failed with a retry to come.
+	// A processed broadcast with such rows still sends them, so its own settings still
+	// matter; the list of the night pause levels reads this rather than the status alone.
+	CampaignsWithQueuedRows(ctx context.Context, workspaceID string, campaigns []CampaignRef) (map[CampaignRef]bool, error)
+
 	// MarkAsProcessing atomically claims an entry for sending: it marks it processing
 	// and counts the attempt, but only while the fetches would return it (due pending or
 	// failed, or stuck in processing) and it is still queued on integrationID, the one the

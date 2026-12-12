@@ -25,6 +25,7 @@ type nightPauseFixture struct {
 	night    *mocks.MockNightPauseRepository
 	flows    *mocks.MockAutomationRepository
 	shows    *mocks.MockBroadcastRepository
+	queue    *mocks.MockEmailQueueRepository
 	service  domain.NightPauseService
 	now      time.Time
 	settings []domain.NightPauseRow
@@ -47,10 +48,11 @@ func newNightPauseFixture(t *testing.T) *nightPauseFixture {
 		night:  mocks.NewMockNightPauseRepository(ctrl),
 		flows:  mocks.NewMockAutomationRepository(ctrl),
 		shows:  mocks.NewMockBroadcastRepository(ctrl),
+		queue:  mocks.NewMockEmailQueueRepository(ctrl),
 		// 04:00 Brisbane: the default window holds.
 		now: time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC),
 	}
-	service := NewNightPauseService(f.auth, f.wsRepo, f.night, f.flows, f.shows, log)
+	service := NewNightPauseService(f.auth, f.wsRepo, f.night, f.flows, f.shows, f.queue, log)
 	f.service = service
 	impl := service.(*nightPauseService)
 	impl.now = func() time.Time { return f.now }
@@ -243,6 +245,8 @@ func TestNightPauseService_List(t *testing.T) {
 			domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-gone", Mode: domain.NightPauseModeNever},
 			domain.NightPauseRow{Kind: domain.NightPauseKindSender, Ref: "mail.example.com", Mode: domain.NightPauseModeHours, From: strPtrService("03:00"), To: strPtrService("06:00")},
 		)
+		f.queue.EXPECT().CampaignsWithQueuedRows(gomock.Any(), nightPauseWorkspaceID, gomock.Any()).
+			Return(map[domain.CampaignRef]bool{}, nil).AnyTimes()
 
 		answer, err := f.service.List(context.Background(), nightPauseWorkspaceID)
 		require.NoError(t, err)
@@ -261,9 +265,49 @@ func TestNightPauseService_List(t *testing.T) {
 		_, listed := byKey["automation/flow-deleted"]
 		assert.False(t, listed, "a deleted flow no longer sends")
 		_, listed = byKey["broadcast/bc-sent"]
-		assert.False(t, listed, "a finished broadcast no longer sends")
+		assert.False(t, listed, "a finished broadcast with no row waiting no longer sends")
 		_, listed = byKey["broadcast/bc-gone"]
 		assert.False(t, listed, "a deleted broadcast no longer sends, and one deleted row does not fail the whole list")
+	})
+
+	t.Run("a processed broadcast is listed while it has rows waiting in the queue", func(t *testing.T) {
+		f := newNightPauseFixture(t)
+		f.owner()
+		// Two finished broadcasts: one with a pending row, one with none left.
+		f.shows.EXPECT().GetBroadcast(gomock.Any(), nightPauseWorkspaceID, "bc-draining").
+			Return(&domain.Broadcast{ID: "bc-draining", Name: "Draining", Status: domain.BroadcastStatusProcessed}, nil)
+		f.shows.EXPECT().GetBroadcast(gomock.Any(), nightPauseWorkspaceID, "bc-drained").
+			Return(&domain.Broadcast{ID: "bc-drained", Name: "Drained", Status: domain.BroadcastStatusProcessed}, nil)
+		// Its test done and its winner chosen still send: listed without asking the queue.
+		f.shows.EXPECT().GetBroadcast(gomock.Any(), nightPauseWorkspaceID, "bc-winner").
+			Return(&domain.Broadcast{ID: "bc-winner", Name: "Winner", Status: domain.BroadcastStatusWinnerSelected}, nil)
+		f.holdSettings(
+			domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-draining", Mode: domain.NightPauseModeNever},
+			domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-drained", Mode: domain.NightPauseModeNever},
+			domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-winner", Mode: domain.NightPauseModeNever},
+		)
+		// One ask for every finished broadcast, never one per broadcast.
+		f.queue.EXPECT().CampaignsWithQueuedRows(gomock.Any(), nightPauseWorkspaceID, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, refs []domain.CampaignRef) (map[domain.CampaignRef]bool, error) {
+				require.ElementsMatch(t, []domain.CampaignRef{
+					{Kind: domain.NightPauseKindBroadcast, ID: "bc-draining"},
+					{Kind: domain.NightPauseKindBroadcast, ID: "bc-drained"},
+				}, refs)
+				return map[domain.CampaignRef]bool{
+					{Kind: domain.NightPauseKindBroadcast, ID: "bc-draining"}: true,
+				}, nil
+			}).Times(1)
+
+		answer, err := f.service.List(context.Background(), nightPauseWorkspaceID)
+		require.NoError(t, err)
+		require.Len(t, answer.Items, 2)
+		byKey := map[string]domain.NightPauseListItem{}
+		for _, item := range answer.Items {
+			byKey[item.ID] = item
+		}
+		assert.Contains(t, byKey, "bc-draining", "a processed broadcast with a row waiting still sends")
+		assert.Contains(t, byKey, "bc-winner", "a broadcast whose winner is chosen still sends")
+		assert.NotContains(t, byKey, "bc-drained", "a processed broadcast with nothing waiting no longer sends")
 	})
 
 	t.Run("a read that fails for another reason fails the list", func(t *testing.T) {

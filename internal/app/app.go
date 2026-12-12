@@ -942,7 +942,7 @@ func (a *App) InitServices() error {
 	a.senderDomainService = service.NewSenderDomainService(a.authService, a.workspaceRepo, a.senderDomainRepo, a.logger)
 	a.senderDomainService.SetWarmupRepo(a.senderWarmupRepo)
 	a.senderDomainService.SetNightPauseRepo(a.nightPauseRepo)
-	a.nightPauseService = service.NewNightPauseService(a.authService, a.workspaceRepo, a.nightPauseRepo, a.automationRepo, a.broadcastRepo, a.logger)
+	a.nightPauseService = service.NewNightPauseService(a.authService, a.workspaceRepo, a.nightPauseRepo, a.automationRepo, a.broadcastRepo, a.emailQueueRepo, a.logger)
 	a.senderWarmupEngine = service.NewSenderWarmupEngine(a.workspaceRepo, a.senderDomainRepo, a.senderWarmupRepo, a.logger)
 	a.emailValidationRepo = repository.NewEmailValidationRepository(a.workspaceRepo)
 	a.emailValidationService = service.NewEmailValidationService(a.authService, a.workspaceRepo, a.emailValidationRepo, a.listRepo, a.logger)

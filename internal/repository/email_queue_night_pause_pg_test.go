@@ -171,3 +171,49 @@ func TestEmailQueueFetch_NightPause_OutsideTheWindowEverythingIsFetched(t *testi
 
 // strPtr is a string pointer, the shape the rows carry their times in.
 func strPtr(v string) *string { return &v }
+
+// Which campaigns still have rows waiting: a pending row keeps its broadcast listed, a
+// processing row too, a failed row with a retry to come too — and a failed row that has
+// spent its attempts, or a sent one, does not. One query answers it for all of them.
+func TestEmailQueue_CampaignsWithQueuedRows(t *testing.T) {
+	repo, db := newEmailQueueFetchPG(t)
+
+	seedNightQueueRow(t, db, "intg-1", "waiting-1", "bc-pending", "news@example.com")
+	seedNightQueueRow(t, db, "intg-1", "waiting-2", "bc-processing", "news@example.com")
+	seedNightQueueRow(t, db, "intg-1", "waiting-3", "bc-retrying", "news@example.com")
+	seedNightQueueRow(t, db, "intg-1", "waiting-4", "bc-spent", "news@example.com")
+	seedNightQueueRow(t, db, "intg-1", "waiting-5", "bc-sent", "news@example.com")
+	seedNightQueueRow(t, db, "intg-1", "waiting-6", "auto-1", "news@example.com")
+
+	_, err := db.Exec(`UPDATE email_queue SET status = 'processing' WHERE id = 'waiting-2'`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_queue SET status = 'failed', attempts = 1, max_attempts = 3 WHERE id = 'waiting-3'`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_queue SET status = 'failed', attempts = 3, max_attempts = 3 WHERE id = 'waiting-4'`)
+	require.NoError(t, err)
+	_, err = db.Exec(`DELETE FROM email_queue WHERE id = 'waiting-5'`)
+	require.NoError(t, err)
+	_, err = db.Exec(`UPDATE email_queue SET source_type = 'automation' WHERE id = 'waiting-6'`)
+	require.NoError(t, err)
+
+	refs := []domain.CampaignRef{
+		{Kind: domain.NightPauseKindBroadcast, ID: "bc-pending"},
+		{Kind: domain.NightPauseKindBroadcast, ID: "bc-processing"},
+		{Kind: domain.NightPauseKindBroadcast, ID: "bc-retrying"},
+		{Kind: domain.NightPauseKindBroadcast, ID: "bc-spent"},
+		{Kind: domain.NightPauseKindBroadcast, ID: "bc-sent"},
+		{Kind: domain.NightPauseKindAutomation, ID: "auto-1"},
+	}
+	waiting, err := repo.CampaignsWithQueuedRows(context.Background(), emailQueueFetchPGWorkspace, refs)
+	require.NoError(t, err)
+	assert.True(t, waiting[refs[0]], "a pending row keeps its broadcast")
+	assert.True(t, waiting[refs[1]], "a processing row keeps its broadcast")
+	assert.True(t, waiting[refs[2]], "a failed row with a retry to come keeps its broadcast")
+	assert.False(t, waiting[refs[3]], "a failed row that spent its attempts does not")
+	assert.False(t, waiting[refs[4]], "a broadcast with no rows does not")
+	assert.True(t, waiting[refs[5]], "a flow's rows count the same way")
+
+	empty, err := repo.CampaignsWithQueuedRows(context.Background(), emailQueueFetchPGWorkspace, nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}

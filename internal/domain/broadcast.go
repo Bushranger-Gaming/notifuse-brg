@@ -36,18 +36,6 @@ const (
 )
 
 // IsValid reports whether s is one of the known broadcast statuses.
-// Finished says whether the broadcast has sent what it was going to send and will send no
-// more: processed, cancelled, failed, its test done or its winner chosen and sent. A
-// finished broadcast's night pause setting no longer holds anything.
-func (s BroadcastStatus) Finished() bool {
-	switch s {
-	case BroadcastStatusProcessed, BroadcastStatusCancelled, BroadcastStatusFailed,
-		BroadcastStatusTestCompleted, BroadcastStatusWinnerSelected:
-		return true
-	}
-	return false
-}
-
 func (s BroadcastStatus) IsValid() bool {
 	switch s {
 	case BroadcastStatusDraft, BroadcastStatusScheduled, BroadcastStatusProcessing,
@@ -58,6 +46,18 @@ func (s BroadcastStatus) IsValid() bool {
 	default:
 		return false
 	}
+}
+
+// Finished says whether the broadcast will never send again of its own accord: processed
+// (its enqueueing is done, though rows of it can still wait in the queue), cancelled, or
+// failed. Its test done and its winner chosen are not finished — the winner still goes to
+// the rest of the audience.
+func (s BroadcastStatus) Finished() bool {
+	switch s {
+	case BroadcastStatusProcessed, BroadcastStatusCancelled, BroadcastStatusFailed:
+		return true
+	}
+	return false
 }
 
 // TestWinnerMetric defines the metric used to determine the winning A/B test variation

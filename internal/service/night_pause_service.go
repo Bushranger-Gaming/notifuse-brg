@@ -16,13 +16,15 @@ import (
 // rules and is written where they are (workspaces.updateSendingRules); this service owns the
 // levels' own settings and the one list of them.
 type nightPauseService struct {
-	authService   domain.AuthService
-	workspaceRepo domain.WorkspaceRepository
-	nightRepo     domain.NightPauseRepository
+	authService    domain.AuthService
+	workspaceRepo  domain.WorkspaceRepository
+	nightRepo      domain.NightPauseRepository
 	automationRepo domain.AutomationRepository
-	broadcastRepo domain.BroadcastRepository
-	logger        logger.Logger
-	now           func() time.Time
+	broadcastRepo  domain.BroadcastRepository
+	// queueRepo answers which finished broadcasts still have rows waiting in the queue.
+	queueRepo domain.EmailQueueRepository
+	logger    logger.Logger
+	now       func() time.Time
 }
 
 // NewNightPauseService creates a NightPauseService.
@@ -32,6 +34,7 @@ func NewNightPauseService(
 	nightRepo domain.NightPauseRepository,
 	automationRepo domain.AutomationRepository,
 	broadcastRepo domain.BroadcastRepository,
+	queueRepo domain.EmailQueueRepository,
 	log logger.Logger,
 ) domain.NightPauseService {
 	return &nightPauseService{
@@ -40,6 +43,7 @@ func NewNightPauseService(
 		nightRepo:      nightRepo,
 		automationRepo: automationRepo,
 		broadcastRepo:  broadcastRepo,
+		queueRepo:      queueRepo,
 		logger:         log,
 		now:            time.Now,
 	}
@@ -182,6 +186,14 @@ func (s *nightPauseService) List(ctx context.Context, workspaceID string) (domai
 	if err != nil {
 		return domain.NightPauseListAnswer{}, fmt.Errorf("failed to read the night pause settings: %w", err)
 	}
+
+	// A finished broadcast (processed, cancelled or failed) sends no more of its own
+	// accord, but a processed one can have rows still waiting in the queue — the winner of
+	// its test goes to the rest of the audience, and the queue hands rows over for hours.
+	// It is listed while it has any row pending, failed with a retry to come, or
+	// processing, so the setting is shown where it still holds; one query answers it for
+	// every finished broadcast of the rows, never a query per broadcast.
+	var finished []domain.NightPauseListItem
 	for _, row := range rows {
 		switch row.Kind {
 		case domain.NightPauseKindAutomation:
@@ -208,9 +220,10 @@ func (s *nightPauseService) List(ctx context.Context, workspaceID string) (domai
 				}
 				return domain.NightPauseListAnswer{}, fmt.Errorf("failed to get broadcast: %w", err)
 			}
-			// A finished broadcast (sent, cancelled, failed, its test done or its winner
-			// sent) no longer sends.
 			if broadcast.Status.Finished() {
+				finished = append(finished, domain.NightPauseListItem{
+					Type: row.Kind, ID: row.Ref, Name: broadcast.Name, NightPause: row.SettingOf(),
+				})
 				continue
 			}
 			answer.Items = append(answer.Items, domain.NightPauseListItem{
@@ -220,6 +233,21 @@ func (s *nightPauseService) List(ctx context.Context, workspaceID string) (domai
 			answer.Items = append(answer.Items, domain.NightPauseListItem{
 				Type: row.Kind, ID: row.Ref, Name: row.Ref, NightPause: row.SettingOf(),
 			})
+		}
+	}
+	if len(finished) > 0 {
+		refs := make([]domain.CampaignRef, len(finished))
+		for i, item := range finished {
+			refs[i] = domain.CampaignRef{Kind: item.Type, ID: item.ID}
+		}
+		waiting, err := s.queueRepo.CampaignsWithQueuedRows(ctx, workspaceID, refs)
+		if err != nil {
+			return domain.NightPauseListAnswer{}, fmt.Errorf("failed to read the broadcasts waiting in the queue: %w", err)
+		}
+		for i, item := range finished {
+			if waiting[refs[i]] {
+				answer.Items = append(answer.Items, item)
+			}
 		}
 	}
 	sort.Slice(answer.Items, func(i, j int) bool {
