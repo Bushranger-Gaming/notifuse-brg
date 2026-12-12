@@ -8,6 +8,7 @@ import { App } from 'antd'
 import { SendingRulesSettings } from './SendingRulesSettings'
 import { DEFAULT_SENDING_RULES } from '../../hooks/useSendingRules'
 import { workspaceService } from '../../services/api/workspace'
+import { nightPauseApi } from '../../services/api/nightPause'
 import type { GetSendingRulesResponse, SendingRules, Workspace } from '../../services/api/types'
 
 vi.mock('../../services/api/workspace', () => ({
@@ -18,6 +19,8 @@ vi.mock('../../services/api/workspace', () => ({
     get: vi.fn()
   }
 }))
+
+vi.mock('../../services/api/nightPause', () => ({ nightPauseApi: { list: vi.fn(), set: vi.fn() } }))
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value))
 
@@ -44,7 +47,8 @@ const savedRules = (): SendingRules => ({
       spread_randomly: false,
       group_limits: { gmail: 12, yahoo: 8 }
     }
-  }
+  },
+  night_pause: { mode: 'hours', from: '00:00', to: '07:00', time_zone: 'Australia/Brisbane' }
 })
 
 const response = (rules: SendingRules = savedRules()): GetSendingRulesResponse => ({
@@ -78,6 +82,16 @@ interface RenderOptions {
 
 const renderPage = async ({ isOwner = true, workspace = makeWorkspace(), rules }: RenderOptions = {}) => {
   vi.mocked(workspaceService.getSendingRules).mockResolvedValue(response(rules))
+  vi.mocked(nightPauseApi.list).mockResolvedValue({
+    workspace: {
+      rule: { mode: 'hours', from: '00:00', to: '07:00', time_zone: 'Australia/Brisbane' },
+      in_force: { mode: 'hours', from: '00:00', to: '07:00', source: 'workspace', paused_now: false }
+    },
+    items: [
+      { type: 'sender', id: 'send.example.com', name: 'send.example.com', night_pause: { mode: 'hours', from: '22:00', to: '09:00' } },
+      { type: 'automation', id: 'f1', name: 'Welcome series', night_pause: { mode: 'never' } }
+    ]
+  })
   const onWorkspaceUpdate = vi.fn()
   const user = userEvent.setup()
   render(
@@ -629,7 +643,7 @@ describe('SendingRulesSettings — layout', () => {
     const form = screen.getByTestId('card-deliverability').closest('form') as HTMLElement
     expect(form).toHaveClass('sending-rules', 'flex', 'flex-col', 'gap-4')
     const cards = Array.from(form.children).filter((child) => child.classList.contains('ant-card'))
-    expect(cards).toHaveLength(5)
+    expect(cards).toHaveLength(6)
   })
 
   it('puts every switch on the label row, with its help text under the pair', async () => {
@@ -665,5 +679,52 @@ describe('SendingRulesSettings — layout', () => {
     await renderPage({ isOwner: false })
 
     expect(screen.queryByTestId('sending-rules-save-bar')).not.toBeInTheDocument()
+  })
+})
+
+describe('SendingRulesSettings: the night pause', () => {
+  const card = () => screen.getByTestId('card-night-pause')
+  const effect = () => within(card()).getByTestId('night-pause-effect')
+
+  it('says what is in force, in both clocks, and that the sending day does not move with it', async () => {
+    await renderPage()
+    expect(within(card()).getByRole('radio', { name: 'Pause from' })).toBeChecked()
+    expect(within(card()).queryByRole('radio', { name: /Follow/ })).not.toBeInTheDocument()
+    expect(effect()).toHaveTextContent('In force now')
+    expect(effect()).toHaveTextContent('Pauses 00:00 to 07:00 Brisbane time (14:00 to 21:00 UTC).')
+    expect(screen.getByTestId('pause-sending-day')).toHaveTextContent('The sending day starts at 08:00, whatever the pause is')
+    expect(screen.getByTestId('pause-sending-day')).toHaveTextContent('At 08:00 Brisbane time (22:00 UTC) every sender gets its new daily limit')
+  })
+
+  it('lists what does something else, flows first', async () => {
+    await renderPage()
+    const rows = within(await screen.findByTestId('night-pause-own')).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual(['Welcome seriesFlowNever pauses', 'send.example.comSenderPauses 22:00 to 09:00'])
+  })
+
+  it('saves never with the other rules, and keeps the zone', async () => {
+    const { user } = await renderPage()
+    await user.click(within(card()).getByRole('radio', { name: 'Never pause' }))
+    expect(effect()).toHaveTextContent('After saving')
+    expect(effect()).toHaveTextContent('Never pauses.')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    const saved = await savedDocument()
+    expect(saved.night_pause).toMatchObject({ mode: 'never', time_zone: 'Australia/Brisbane' })
+    expect(saved.bounce_alert.rate_pct).toBe(4)
+  })
+
+  it('can be read by somebody who is not an owner', async () => {
+    await renderPage({ isOwner: false })
+    expect(within(card()).getByRole('radio', { name: 'Never pause' })).toBeDisabled()
+  })
+
+  it('is not there for a server without it, and a save does not name it', async () => {
+    const { night_pause: gone, ...older } = savedRules()
+    void gone
+    const { user } = await renderPage({ rules: older })
+    expect(screen.queryByTestId('card-night-pause')).not.toBeInTheDocument()
+    await typeInto(user, 'Alert at a bounce rate of', '5')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await savedDocument()).not.toHaveProperty('night_pause')
   })
 })

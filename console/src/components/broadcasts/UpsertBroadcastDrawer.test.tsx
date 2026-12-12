@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App as AntApp } from 'antd'
 import type { ReactElement } from 'react'
 import { UpsertBroadcastDrawer } from './UpsertBroadcastDrawer'
+import { nightPauseApi } from '../../services/api/nightPause'
 import { broadcastApi, Broadcast } from '../../services/api/broadcast'
 import type { Workspace } from '../../services/api/types'
 import type { List } from '../../services/api/list'
@@ -52,6 +53,8 @@ vi.mock('../../services/api/broadcast', async (importOriginal) => {
     }
   }
 })
+
+vi.mock('../../services/api/nightPause', () => ({ nightPauseApi: { list: vi.fn(), set: vi.fn() } }))
 
 const workspace = {
   id: 'ws1',
@@ -1199,5 +1202,47 @@ describe('UpsertBroadcastDrawer sender pool', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
     expect(await screen.findByText('You have unsaved changes. Are you sure you want to close this drawer?')).toBeInTheDocument()
+  })
+})
+
+describe('UpsertBroadcastDrawer night pause', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(broadcastApi.update as Mock).mockResolvedValue({ broadcast: {} })
+    vi.mocked(nightPauseApi.list).mockResolvedValue({
+      workspace: {
+        rule: { mode: 'hours', from: '01:00', to: '08:00', time_zone: 'Australia/Brisbane' },
+        in_force: { mode: 'hours', from: '01:00', to: '08:00', source: 'workspace', paused_now: false }
+      },
+      items: []
+    })
+  })
+
+  it('does not name a pause nobody changed, so the stored one stays', async () => {
+    await openEditDrawer(makeBroadcast({ night_pause: { mode: 'hours', from: '22:00', to: '09:00' } }))
+    await goToTab('2. Web Analytics')
+    expect(await screen.findByTestId('broadcast-night-pause')).toHaveTextContent('Pauses 22:00 to 09:00, set on this broadcast.')
+    await save()
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(updatePayload()).not.toHaveProperty('night_pause')
+  })
+
+  it('saves a changed pause with the broadcast, and follow to remove it', async () => {
+    await openEditDrawer(makeBroadcast({ night_pause: { mode: 'never' } }))
+    await goToTab('2. Web Analytics')
+    await userEvent.click(await screen.findByRole('radio', { name: 'Follow the sender' }))
+    await save()
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(updatePayload().night_pause).toEqual({ mode: 'follow' })
+    // Read once for the form, and again after the save: what every page knows of the pauses was out of date.
+    await waitFor(() => expect(nightPauseApi.list).toHaveBeenCalledTimes(2))
+  })
+
+  it('sends nothing of it to a server that has none', async () => {
+    vi.mocked(nightPauseApi.list).mockRejectedValue(new Error('404'))
+    await openEditDrawer(makeBroadcast())
+    await save()
+    await waitFor(() => expect(broadcastApi.update).toHaveBeenCalled())
+    expect(updatePayload()).not.toHaveProperty('night_pause')
   })
 })

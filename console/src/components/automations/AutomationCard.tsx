@@ -14,7 +14,7 @@ import {
   Drawer
 } from 'antd'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCirclePause, faTrashCan, faPenToSquare } from '@fortawesome/free-regular-svg-icons'
+import { faCirclePause, faTrashCan, faPenToSquare, faMoon } from '@fortawesome/free-regular-svg-icons'
 import { PieChart } from 'lucide-react'
 import { useLingui } from '@lingui/react/macro'
 import dayjs from '../../lib/dayjs'
@@ -37,6 +37,7 @@ interface AutomationCardProps {
   onPause: (automation: Automation) => void
   onDelete: (automation: Automation) => void
   onEdit: (automation: Automation) => void
+  onNightPause?: (automation: Automation) => void
 }
 
 export const AutomationCard: React.FC<AutomationCardProps> = ({
@@ -48,7 +49,8 @@ export const AutomationCard: React.FC<AutomationCardProps> = ({
   onActivate,
   onPause,
   onDelete,
-  onEdit
+  onEdit,
+  onNightPause
 }) => {
   const { t } = useLingui()
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -195,6 +197,18 @@ export const AutomationCard: React.FC<AutomationCardProps> = ({
               onClick={handleOpenDrawer}
             />
           </Tooltip>
+
+          {onNightPause && automation.night_pause && (
+            <Tooltip title={t`Night pause`}>
+              <Button
+                type="text"
+                size="small"
+                aria-label={t`Night pause`}
+                icon={<FontAwesomeIcon icon={faMoon} style={{ opacity: 0.7 }} />}
+                onClick={() => onNightPause(automation)}
+              />
+            </Tooltip>
+          )}
 
           {/* Activate button - for draft and paused */}
           {(automation.status === 'draft' || automation.status === 'paused') && (

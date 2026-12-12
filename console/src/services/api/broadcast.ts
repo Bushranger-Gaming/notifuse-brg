@@ -161,6 +161,9 @@ export interface Broadcast {
   // Absent follows the workspace and each contact's consent; 'no_tracking'
   // drops the open pixel and click redirect for every recipient, keeping UTM.
   tracking_mode?: BroadcastTrackingMode
+  // Its own night pause; absent from a server without one.
+  night_pause?: import('./nightPause').NightPauseSetting
+  night_pause_in_force?: import('./nightPause').NightPauseInForce
 }
 
 export type BroadcastTrackingMode = 'inherit' | 'no_tracking'
@@ -177,6 +180,8 @@ export interface CreateBroadcastRequest {
   metadata?: Record<string, unknown>
   data_feed?: DataFeedSettings
   tracking_mode?: BroadcastTrackingMode
+  // Left out, a stored night pause stays; 'follow' removes it.
+  night_pause?: import('./nightPause').NightPauseSetting
 }
 
 // broadcasts.update is a patch: a key this request does not carry leaves the stored value
@@ -201,6 +206,8 @@ export interface UpdateBroadcastRequest {
   metadata?: Record<string, unknown>
   data_feed?: DataFeedSettings
   tracking_mode?: BroadcastTrackingMode
+  // Left out, a stored night pause stays; 'follow' removes it.
+  night_pause?: import('./nightPause').NightPauseSetting
 }
 
 export interface ListBroadcastsRequest {

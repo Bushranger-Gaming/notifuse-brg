@@ -35,6 +35,10 @@ import type { List } from '../../services/api/list'
 import { DataFeedSettings } from './DataFeedSettings'
 import type { GlobalFeedSettings, RecipientFeedSettings } from '../../services/api/broadcast'
 import { getEmailTrackingPolicy, TRACKING_DOCS_URL } from '../../lib/emailTracking'
+import { nightPausesQueryKey } from '../../hooks/useNightPauses'
+import { BroadcastNightPause } from '../night_pause/BroadcastNightPause'
+import { cleanSetting, samePause } from '../night_pause/nightPause'
+import type { NightPauseSetting } from '../../services/api/nightPause'
 import { marketingSenderOptionGroups, type SenderSelectOption } from '../../utils/marketingSenders'
 import type { SenderPool } from '../../services/api/senderPool'
 import { SenderControl } from '../senders/SenderControl'
@@ -241,6 +245,8 @@ export function UpsertBroadcastDrawer({
       message.success(broadcast ? t`Broadcast updated successfully` : t`Broadcast created successfully`)
       handleClose()
       queryClient.invalidateQueries({ queryKey: ['broadcasts', workspace.id] })
+      // A pause saved with the broadcast shows on Sending rules and in the sender drawers too.
+      queryClient.invalidateQueries({ queryKey: nightPausesQueryKey(workspace.id) })
       setLoading(false)
     },
     onError: (error) => {
@@ -263,7 +269,8 @@ export function UpsertBroadcastDrawer({
         },
         test_settings: broadcast.test_settings,
         utm_parameters: broadcast.utm_parameters || undefined,
-        tracking_mode: broadcast.tracking_mode || 'inherit'
+        tracking_mode: broadcast.tracking_mode || 'inherit',
+        night_pause: broadcast.night_pause ?? { mode: 'follow' }
         // metadata is deliberately not seeded: no field registers it, so the form
         // would hold a value nothing can edit and nothing reads back. The server
         // keeps the stored metadata when the key is absent from the payload.
@@ -313,7 +320,8 @@ export function UpsertBroadcastDrawer({
           source: websiteTLD || undefined,
           medium: 'email'
         },
-        tracking_mode: 'inherit'
+        tracking_mode: 'inherit',
+        night_pause: { mode: 'follow' }
       })
       // Reset data feed settings to defaults
       setGlobalFeed({
@@ -532,6 +540,14 @@ export function UpsertBroadcastDrawer({
                 )
               }
 
+              // Only a pause somebody changed is sent: left out, the stored one stays, and a new
+              // broadcast follows its sender. A server without the pause has no field for it.
+              const pause: NightPauseSetting | undefined = payload.night_pause
+              delete payload.night_pause
+              if (pause && !samePause(pause, broadcast?.night_pause ?? { mode: 'follow' })) {
+                payload.night_pause = cleanSetting(pause)
+              }
+
               if (broadcast) {
                 payload.id = broadcast.id
                 // No schedule key on an edit. The drawer has no date control — sending is
@@ -571,7 +587,8 @@ export function UpsertBroadcastDrawer({
                   (Array.isArray(info.errorFields[0].name) &&
                     info.errorFields[0].name[0] === 'channels' &&
                     info.errorFields[0].name[1] === 'email') ||
-                  info.errorFields[0].name[0] === 'utm_parameters'
+                  info.errorFields[0].name[0] === 'utm_parameters' ||
+                  firstErrorField === 'night_pause'
                 ) {
                   setTab('email')
                 } else if (
@@ -777,6 +794,8 @@ export function UpsertBroadcastDrawer({
                         {t`Don't track opens and clicks for this broadcast`}
                       </Checkbox>
                     </Form.Item>
+
+                    <BroadcastNightPause workspaceId={workspace.id} broadcast={broadcast} />
                   </div>
                 </div>
 

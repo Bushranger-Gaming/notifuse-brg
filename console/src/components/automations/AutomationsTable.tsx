@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Table, Badge, Button, Tooltip, Popconfirm, Tag, Space, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCirclePause, faTrashCan, faPenToSquare, faChartBar } from '@fortawesome/free-regular-svg-icons'
+import { faCirclePause, faTrashCan, faPenToSquare, faChartBar, faMoon } from '@fortawesome/free-regular-svg-icons'
 import { useLingui } from '@lingui/react/macro'
 import dayjs from '../../lib/dayjs'
 import { AutomationFlowViewer } from './AutomationFlowViewer'
@@ -73,6 +73,8 @@ interface AutomationsTableProps {
   // Opens the flow's message statistics (the same tiles and per-step rows a
   // broadcast's detail view shows). Read-only, so no write permission gate.
   onStats: (automation: Automation) => void
+  // Opens the flow's night pause, live or not. Everyone may read it; saving needs write.
+  onNightPause?: (automation: Automation) => void
 }
 
 // One expanded row's flow: the node stats are fetched when the row opens, the way
@@ -134,7 +136,8 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
   onPause,
   onDelete,
   onEdit,
-  onStats
+  onStats,
+  onNightPause
 }) => {
   const { t } = useLingui()
   const poolLabel = useSenderPoolLabel()
@@ -201,6 +204,18 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
           data-testid="automation-stats-button"
         />
       </Tooltip>
+      {onNightPause && automation.night_pause && (
+        <Tooltip title={t`Night pause`}>
+          <Button
+            type="text"
+            size="small"
+            aria-label={t`Night pause`}
+            icon={<FontAwesomeIcon icon={faMoon} style={{ opacity: 0.7 }} />}
+            onClick={() => onNightPause(automation)}
+            data-testid="automation-night-pause-button"
+          />
+        </Tooltip>
+      )}
       {(automation.status === 'draft' || automation.status === 'paused') && (
         <Tooltip
           title={
@@ -274,7 +289,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
   )
 
   // Column budget: at 1440 px the content area is about 1140 px wide, and the columns shown there
-  // (expand, name, status, trigger, list, enrolled, active, actions incl. the stats button) add up
+  // (expand, name, status, trigger, list, enrolled, active, actions incl. stats and night pause) add up
   // to about 1100, so the table fits without scrolling. The other stats, sender and updated join
   // from 1600 px (xxl). No column is fixed: sticky cells over a scrolling table let the cells
   // underneath show through.
@@ -285,11 +300,11 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
       title: t`Name`,
       dataIndex: 'name',
       key: 'name',
-      width: 300,
+      width: 268,
       render: (_: unknown, record: Automation) => (
-        <div style={{ width: 276 }}>
+        <div style={{ width: 244 }}>
           <Tooltip title={record.name} placement="topLeft">
-            <Text strong ellipsis style={{ display: 'block', maxWidth: 276 }}>
+            <Text strong ellipsis style={{ display: 'block', maxWidth: 244 }}>
               {record.name}
             </Text>
           </Tooltip>
@@ -390,7 +405,7 @@ export const AutomationsTable: React.FC<AutomationsTableProps> = ({
     {
       title: t`Actions`,
       key: 'actions',
-      width: 200,
+      width: 228,
       render: (_: unknown, record: Automation) => rowActions(record)
     }
   ]
