@@ -106,6 +106,11 @@ type EmailValidationGroupSettings struct {
 	// does not know) leads to after its one retry, once the checker is proven good: no_answer (the
 	// default) or not_checked. It does not change what the Microsoft lane's stop counts.
 	UnknownPagePolicy string `json:"unknown_page_policy,omitempty"`
+	// Paused stops the group's checks without deciding its people: they wait (staged, waiting,
+	// retry), whatever the group's method says, and unpausing goes on where it stopped - tries,
+	// doubts and file order stay. Paused wins over off: with the method off AND paused nobody is
+	// added as not checked either. Absent means false; false sent is a value and is kept as sent.
+	Paused *bool `json:"paused,omitempty"`
 }
 
 // groupsEditable are the groups whose method is a real choice; every other group is always smtp.
@@ -225,8 +230,19 @@ func (s *EmailValidationSettings) GroupSettings(group string) *EmailValidationGr
 	case EmailValidationUnknownPageNoAnswer, EmailValidationUnknownPageNotChecked:
 		out.UnknownPagePolicy = stored.UnknownPagePolicy
 	}
+	out.Paused = stored.Paused
 	out.SafeProvesMailbox = &safeProves
 	return out
+}
+
+// PausedOf reports whether the group's checks are stopped and its people wait. The control inbox
+// is asked whatever its provider's pause says (like every other setting of its group).
+func (s *EmailValidationSettings) PausedOf(group string) bool {
+	if s == nil {
+		return false
+	}
+	stored := s.Groups[group]
+	return stored != nil && stored.Paused != nil && *stored.Paused
 }
 
 // MethodOf is the method the group is asked by: off, smtp or browser.
@@ -340,6 +356,9 @@ func (s *EmailValidationSettings) KeepUnnamedFrom(stored *EmailValidationSetting
 		}
 		if now.UnknownPagePolicy == "" {
 			now.UnknownPagePolicy = old.UnknownPagePolicy
+		}
+		if now.Paused == nil {
+			now.Paused = old.Paused
 		}
 	}
 }

@@ -1183,6 +1183,25 @@ func (r *emailValidationRepository) ProcessSwitchedOff(ctx context.Context, work
 		`r.state IN ('waiting', 'retry') AND COALESCE(r.provider_group, 'other') IN (`+quotedGroups(groups)+`)`, limit, decide)
 }
 
+// HasSwitchedOffWork reads the jobs' own counters, never their rows.
+func (r *emailValidationRepository) HasSwitchedOffWork(ctx context.Context, workspaceID string, groups []string) (bool, error) {
+	if len(groups) == 0 {
+		return false, nil
+	}
+	db, err := r.db(ctx, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	var has bool
+	err = db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM email_validation_jobs
+		               WHERE state = 'running' AND n_waiting + n_retry > 0 AND pending_groups ?| $1)`, pq.Array(groups)).Scan(&has)
+	if err != nil {
+		return false, dbCause(fmt.Errorf("failed to look for waiting rows of the groups: %w", err))
+	}
+	return has, nil
+}
+
 // MoveToLane needs no counter: a row keeps its state, its tries and the time it is asked again.
 func (r *emailValidationRepository) MoveToLane(ctx context.Context, workspaceID, group, lane string, limit int) (int, error) {
 	db, err := r.db(ctx, workspaceID)

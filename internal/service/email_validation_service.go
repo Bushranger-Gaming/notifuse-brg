@@ -849,10 +849,11 @@ func (v *validatorView) unreachable() bool {
 	return success == nil || success.Before(*failedAt)
 }
 
-// paceOf is the group's pace in force; nil settings and a group whose method is off answer 0
-// (the group is never asked: its addresses are added as not checked).
+// paceOf is the group's pace in force; nil settings, a group whose method is off and a group whose
+// checks are stopped by the pause setting answer 0 (the group is never asked: its addresses are
+// added as not checked, or wait while it is paused).
 func (v *validatorView) paceOf(group string) int {
-	if v.vc.settings == nil || v.vc.settings.MethodOf(group) == domain.EmailValidationMethodOff {
+	if v.vc.settings == nil || v.vc.settings.PausedOf(group) || v.vc.settings.MethodOf(group) == domain.EmailValidationMethodOff {
 		return 0
 	}
 	return v.vc.settings.GroupPaceOf(group)
@@ -979,13 +980,20 @@ func (v *validatorView) spreadTime(n int, pending map[string]int, ahead int) tim
 }
 
 // checkable is the part of a count per provider group that needs a mailbox check: the groups whose
-// method is off are added as "not checked" without asking, so they are in no ETA. It also answers
-// how many addresses that left out.
-func (v *validatorView) checkable(counts map[string]int) (map[string]int, int) {
+// method is off are added as "not checked" without asking, so they are in no ETA, and the groups
+// whose checks are stopped by the pause setting wait, decided by nothing, so they are in no time
+// either. It also answers how many addresses each of those left out: as one number for the groups
+// that are off, and per group for the paused ones.
+func (v *validatorView) checkable(counts map[string]int) (map[string]int, int, map[string]int) {
 	out := map[string]int{}
 	skipped := 0
+	paused := map[string]int{}
 	for group, n := range counts {
 		if n <= 0 {
+			continue
+		}
+		if v.vc.settings != nil && v.vc.settings.PausedOf(group) {
+			paused[group] = n
 			continue
 		}
 		if v.paceOf(group) <= 0 {
@@ -994,7 +1002,7 @@ func (v *validatorView) checkable(counts map[string]int) (map[string]int, int) {
 		}
 		out[group] = n
 	}
-	return out, skipped
+	return out, skipped, paused
 }
 
 // hold says why nothing new is asked though the validator is on: zen.spamhaus.org lists the
@@ -1035,7 +1043,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	if job.State != domain.EmailValidationJobRunning {
 		return timing
 	}
-	shown, noCheck := v.checkable(job.PendingGroups)
+	shown, noCheck, pausedByGroup := v.checkable(job.PendingGroups)
 	// The addresses of a stopped Microsoft lane wait, decided by nothing: they are shown as
 	// pending, but they are in no start or finish time and never count as work to do.
 	pending, stoppedPending := v.withoutStoppedLane(shown)
@@ -1043,9 +1051,13 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 	for _, n := range pending {
 		need += n
 	}
+	pausedPending := 0
+	for _, n := range pausedByGroup {
+		pausedPending += n
+	}
 	ahead := 0
 	if settings != nil {
-		aheadChecked, _ := v.checkable(aheadByGroup)
+		aheadChecked, _, _ := v.checkable(aheadByGroup)
 		aheadChecked, _ = v.withoutStoppedLane(aheadChecked)
 		for _, n := range aheadChecked {
 			ahead += n
@@ -1067,6 +1079,10 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		timing.waiting = domain.EmailValidationWaitingDailyCap
 	case stoppedPending > 0 && need == 0:
 		timing.waiting = domain.EmailValidationWaitingMicrosoftStopped
+	case pausedPending > 0 && need == 0:
+		// Everything left belongs to groups whose checks are stopped by the pause setting: the
+		// people wait, decided by nothing, and no finish time is promised for them.
+		timing.waiting = domain.EmailValidationWaitingProviderPaused
 	case need > 0 && times.gated():
 		timing.waiting = domain.EmailValidationWaitingRetry
 	case ahead > 0 && need > 0:
@@ -1081,6 +1097,7 @@ func (v *validatorView) timing(job *domain.EmailValidationJob, aheadByGroup map[
 		PacePerGroup:    map[string]int{},
 		PendingByGroup:  shown,
 		NoCheck:         noCheck,
+		PausedByGroup:   pausedByGroup,
 		Groups:          map[string]domain.EmailValidationGroupETA{},
 	}
 	for _, group := range domain.EmailValidationGroupsInOrder {

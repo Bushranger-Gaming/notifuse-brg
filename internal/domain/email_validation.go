@@ -248,6 +248,11 @@ const (
 	// addresses is decided, and a workspace owner starts the lane again.
 	EmailValidationWaitingMicrosoftStopped = "microsoft_stopped"
 
+	// EmailValidationWaitingProviderPaused: everything still to check belongs to provider groups
+	// whose checks are stopped (the group's paused setting): its people wait, decided by nothing,
+	// and unpausing goes on where it stopped.
+	EmailValidationWaitingProviderPaused = "provider_paused"
+
 	// EmailValidationWaitingRetry: every address still to check waits for its time (a retry, or
 	// an answer the trust guard doubted); the job's next start says when.
 	EmailValidationWaitingRetry = "waiting_for_retry"
@@ -377,6 +382,10 @@ type EmailValidationETA struct {
 	// NoCheck is the job's undecided addresses that need no mailbox check (their provider's method
 	// is off: they are added as not checked), left out of every number here.
 	NoCheck int `json:"no_check"`
+	// PausedByGroup is the job's undecided addresses per provider group whose checks are stopped
+	// (the group's paused setting): they wait, decided by nothing, so they are left out of every
+	// time here and FinishAt stays absent while any of them waits.
+	PausedByGroup map[string]int `json:"paused_by_group"`
 	// Groups is the ETA of each provider group on its own, since each has its own pace.
 	Groups map[string]EmailValidationGroupETA `json:"groups"`
 	// NextStartAt is when the job's next probe can start; empty when nothing is waiting for one
@@ -1038,6 +1047,12 @@ type EmailValidationRepository interface {
 	// ProcessSwitchedOff does the same with the rows of running jobs that wait for a check (or for
 	// its retry) of a provider group whose method is off now: nobody will ever ask about them.
 	ProcessSwitchedOff(ctx context.Context, workspaceID string, groups []string, limit int, decide func([]EmailValidationClaimedRow) ([]EmailValidationDecision, error)) (int, error)
+
+	// HasSwitchedOffWork reports whether a running job holds waiting or retry rows of one of the
+	// groups: read from the jobs' own counters, never from their rows. It is what lets a job that
+	// was resumed trigger the matching of its waiting rows at the next pass instead of the
+	// reroute's own interval.
+	HasSwitchedOffWork(ctx context.Context, workspaceID string, groups []string) (bool, error)
 
 	// MoveToLane moves up to limit rows of a provider group that wait for a check in another lane
 	// to lane, and answers how many it moved. Everything else about a row stays as it is.

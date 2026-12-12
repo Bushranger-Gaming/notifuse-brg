@@ -101,14 +101,66 @@ type EmailValidationWorker struct {
 }
 
 // routedAs is how a workspace's provider groups were asked when its waiting rows were last matched
-// with the settings: since when the methods are seen as they are, and when the rows were last
-// matched with them to the end (zero: not yet).
+// with the settings: per group, since when its route (method and pause together) is seen as it is,
+// and when the rows were last matched with them to the end (zero: not yet).
 type routedAs struct {
-	methods string
-	since   time.Time
-	at      time.Time
-	// moved: the lanes are done; only the rows of a provider just switched off are still to come.
-	moved bool
+	groups map[string]*providerRoute
+	at     time.Time
+}
+
+// providerRoute is how one provider group is routed right now: the method in force (a stored smtp
+// or browser of Yahoo reads as off) and whether its checks are stopped by the pause setting. Since
+// is the moment the route became what it is - the clock the five minutes of the off grace run on.
+type providerRoute struct {
+	method string
+	paused bool
+	key    string
+	since  time.Time
+}
+
+// providerOffAddable tells whether a provider switched off may already add its people as not
+// checked: it has been off for the five minutes of the grace, and its checks are not stopped by
+// the pause setting (paused wins over off). ONE rule, shared by the rules stage (its staged people
+// are added directly only once this holds; until then they wait like any other) and the reroute
+// (the waiting people follow after the same five minutes).
+func providerOffAddable(route *providerRoute, now time.Time) bool {
+	return route.method == domain.EmailValidationMethodOff && !route.paused &&
+		now.Sub(route.since) >= emailValidationOffGrace
+}
+
+// routesFor is the provider routes in force and, kept on the worker, since when each became what
+// it is: the one place the five minutes of the off grace are counted from, for the rules stage and
+// the reroute alike. A group whose method or pause changed starts its clock at this moment; so
+// does every group after a restart of the server (at most five minutes later it behaves as today).
+func (w *EmailValidationWorker) routesFor(workspaceID string, settings *domain.EmailValidationSettings, now time.Time) map[string]*providerRoute {
+	routes := map[string]*providerRoute{}
+	w.mu.Lock()
+	last := w.routed[workspaceID]
+	if last.groups == nil {
+		last.groups = map[string]*providerRoute{}
+	}
+	changed := false
+	for _, group := range domain.EmailValidationGroupsInOrder {
+		route := &providerRoute{method: settings.MethodOf(group), paused: settings.PausedOf(group)}
+		route.key = route.method
+		if route.paused {
+			route.key += "+paused"
+		}
+		routes[group] = route
+		if old := last.groups[group]; old == nil || old.key != route.key {
+			route.since = now
+			changed = true
+		} else {
+			route.since = old.since
+		}
+		last.groups[group] = route
+	}
+	if changed {
+		last.at = time.Time{}
+	}
+	w.routed[workspaceID] = last
+	w.mu.Unlock()
+	return routes
 }
 
 // NewEmailValidationWorker creates the worker.
@@ -204,8 +256,11 @@ func (w *EmailValidationWorker) ProcessWorkspace(ctx context.Context, workspace 
 	}
 	logged := w.logger.WithField("workspace_id", workspace.ID)
 
+	// The provider routes (method and pause, and since when) are read once per pass: the rules
+	// stage and the reroute count the same five minutes of the off grace from them.
+	routes := w.routesFor(workspace.ID, settings, w.now())
 	for round := 0; round < emailValidationRoundsPerPass; round++ {
-		n, err := w.rulesStage(ctx, workspace.ID, vc)
+		n, err := w.rulesStage(ctx, workspace.ID, vc, routes)
 		if err != nil {
 			logged.WithField("error", err.Error()).Error("Email validation rules stage failed")
 			break
@@ -214,7 +269,7 @@ func (w *EmailValidationWorker) ProcessWorkspace(ctx context.Context, workspace 
 			break
 		}
 	}
-	if err := w.rerouteWaiting(ctx, workspace.ID, vc); err != nil {
+	if err := w.rerouteWaiting(ctx, workspace.ID, vc, routes); err != nil {
 		logged.WithField("error", err.Error()).Error("Email validation could not match the waiting rows with the settings")
 	}
 	for round := 0; round < emailValidationRoundsPerPass; round++ {
@@ -267,9 +322,11 @@ func passState(kind string) string {
 
 // rulesStage decides staged rows by the rules and the delivery history: a reject stops there with
 // its reason, an address with a delivered email passes without a probe, an address of a group
-// whose method is off is added as not checked (its provider is never a reason to reject), and
-// the rest wait for a probe, stamped with their provider group and lane.
-func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID string, vc *validationContext) (int, error) {
+// whose method is off is added as not checked (its provider is never a reason to reject) once the
+// provider has been off for five minutes - until then, and while its checks are stopped by the
+// pause setting, it waits like any other - and the rest wait for a probe, stamped with their
+// provider group and lane.
+func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID string, vc *validationContext, routes map[string]*providerRoute) (int, error) {
 	settings := vc.settings
 	opts := addresscheck.Options{SkipDisposable: !settings.DisposableCheckOn(), SkipTypo: !settings.TypoSuggestionsOn()}
 	n, err := w.repo.ProcessStaged(ctx, workspaceID, emailValidationRuleBatch, func(rows []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
@@ -308,9 +365,11 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 			case r.Status == addresscheck.StatusValid && r.Source == addresscheck.SourceDeliveryHistory:
 				// An earlier email to this address was delivered: the mailbox is known to work, no probe.
 				d.State, d.Result = passState(row.JobKind), domain.EmailValidationResultDelivered
-			case settings.MethodOf(group) == domain.EmailValidationMethodOff:
-				// The checker cannot judge this provider (its method is off): the address is
-				// added as not checked, never rejected for it, and asks for no slot.
+			case settings.MethodOf(group) == domain.EmailValidationMethodOff && providerOffAddable(routes[group], now):
+				// The checker cannot judge this provider (its method is off, and it has been off
+				// for five minutes): the address is added as not checked, never rejected for it,
+				// and asks for no slot. Switched off a moment ago, or stopped by the pause
+				// setting, its people wait instead - adding them cannot be undone.
 				d.State, d.Result, d.ReasonCode = passState(row.JobKind), domain.EmailValidationResultNotChecked, domain.EmailValidationReasonNotChecked
 				d.Reason = notCheckedReason(group)
 			default:
@@ -329,39 +388,47 @@ func (w *EmailValidationWorker) rulesStage(ctx context.Context, workspaceID stri
 // end. Rows of a provider that is off now are decided as the rules stage decides them (added as not
 // checked, nobody is rejected for it); rows whose provider is asked in another lane now move there
 // and keep their tries. Adding people unchecked can't be undone, so it waits until the provider has
-// been off for five minutes; until then its rows just wait. It runs at the first pass, when the
-// methods changed and every ten minutes, and goes on at the next pass until nothing is left.
-func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID string, vc *validationContext) error {
+// been off for five minutes (providerOffAddable, the same clock the rules stage counts on); until
+// then its rows just wait, and a provider whose checks are stopped by the pause setting is decided
+// nothing at all - paused wins over off. It runs at the first pass, when the routes changed, when a
+// resumed job brings rows of a switched-off provider back, and every ten minutes, and goes on at
+// the next pass until nothing is left.
+func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID string, vc *validationContext, routes map[string]*providerRoute) error {
 	settings, now := vc.settings, w.now()
 	var off []string
-	methods := ""
+	settledAll := true
 	for _, group := range domain.EmailValidationGroupsInOrder {
-		method := settings.MethodOf(group)
-		methods += group + "=" + method + " "
-		if method == domain.EmailValidationMethodOff {
+		route := routes[group]
+		if route.method == domain.EmailValidationMethodOff && !route.paused {
 			off = append(off, group)
+			settledAll = settledAll && providerOffAddable(route, now)
 		}
 	}
 	w.mu.Lock()
 	last := w.routed[workspaceID]
-	if last.methods != methods {
-		last = routedAs{methods: methods, since: now}
-		w.routed[workspaceID] = last
-	}
+	gated := !last.at.IsZero() && now.Sub(last.at) < emailValidationRerouteEvery
 	w.mu.Unlock()
-	if !last.at.IsZero() && now.Sub(last.at) < emailValidationRerouteEvery {
-		return nil
-	}
-	settled := now.Sub(last.since) >= emailValidationOffGrace
-	if !settled {
-		if last.moved {
+	if gated {
+		// Nothing changed and the rows were matched to the end lately - unless a job that was
+		// paused brought rows of a switched-off provider back: a resumed job is answered at the
+		// next pass, not at the reroute's own interval.
+		if len(off) == 0 {
 			return nil
 		}
-		off = nil
+		has, err := w.repo.HasSwitchedOffWork(ctx, workspaceID, off)
+		if err != nil || !has {
+			return err
+		}
+	}
+	var addable []string
+	for _, group := range off {
+		if providerOffAddable(routes[group], now) {
+			addable = append(addable, group)
+		}
 	}
 	done := false
 	for round := 0; round < emailValidationRoundsPerPass && !done; round++ {
-		n, err := w.repo.ProcessSwitchedOff(ctx, workspaceID, off, emailValidationRuleBatch, func(rows []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
+		n, err := w.repo.ProcessSwitchedOff(ctx, workspaceID, addable, emailValidationRuleBatch, func(rows []domain.EmailValidationClaimedRow) ([]domain.EmailValidationDecision, error) {
 			at := w.now()
 			decisions := make([]domain.EmailValidationDecision, len(rows))
 			for i, row := range rows {
@@ -378,20 +445,18 @@ func (w *EmailValidationWorker) rerouteWaiting(ctx context.Context, workspaceID 
 		}
 		done = n == 0
 	}
-	// Only Microsoft has more than one lane.
-	if group := domain.EmailValidationGroupMicrosoft; settings.MethodOf(group) != domain.EmailValidationMethodOff {
+	// Only Microsoft has more than one lane, and a provider whose checks are stopped by the pause
+	// setting is moved nowhere: its rows wait as they are until it is unpaused.
+	if group := domain.EmailValidationGroupMicrosoft; settings.MethodOf(group) != domain.EmailValidationMethodOff && !settings.PausedOf(group) {
 		n, err := w.repo.MoveToLane(ctx, workspaceID, group, settings.LaneOf(group), emailValidationMoveBatch)
 		if err != nil {
 			return err
 		}
 		done = done && n < emailValidationMoveBatch
 	}
-	if done {
-		last.moved = true
-		if settled {
-			last.at = now
-		}
+	if done && settledAll {
 		w.mu.Lock()
+		last.at = now
 		w.routed[workspaceID] = last
 		w.mu.Unlock()
 	}
@@ -537,13 +602,16 @@ func (w *EmailValidationWorker) probeLanes(ctx context.Context, workspaceID stri
 	wg.Wait()
 }
 
-// skipGroupsAtLimit names the groups a lane must leave aside right now: those switched off (a
-// pace of zero) and those that spent their rolling minute.
+// skipGroupsAtLimit names the groups a lane must leave aside right now: those whose checks are
+// stopped by the pause setting, those switched off (a pace of zero, or a method that reads as off),
+// and those that spent their rolling minute. The control inbox is asked whatever its provider's
+// pause says (see askCanary).
 func (w *EmailValidationWorker) skipGroupsAtLimit(settings *domain.EmailValidationSettings, snapshot domain.EmailValidationPace) []string {
 	var skip []string
 	for _, group := range domain.EmailValidationGroupsInOrder {
 		pace := settings.GroupPaceOf(group)
-		if pace <= 0 || snapshot.GroupStarts[group] >= pace {
+		if settings.PausedOf(group) || settings.MethodOf(group) == domain.EmailValidationMethodOff ||
+			pace <= 0 || snapshot.GroupStarts[group] >= pace {
 			skip = append(skip, group)
 		}
 	}

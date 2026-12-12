@@ -1374,11 +1374,12 @@ func TestEmailValidationWorker_MethodsAndLanesAndNotChecked(t *testing.T) {
 	assert.Equal(t, domain.EmailValidationReasonNotChecked, yahooRow.ReasonCode)
 	assert.Equal(t, "We can't check Yahoo mailboxes", yahooRow.Reason)
 
-	// Both lanes ran: the web lane beside port 25.
-	snapshot, err := b.repo.PaceSnapshot(b.ctx, evWS, b.clock.Now())
-	require.NoError(t, err)
-	assert.Equal(t, 1, snapshot.WebStarts)
-	assert.Equal(t, 1, snapshot.Port25Starts)
+	// Both lanes ran: the web lane beside port 25. The snapshot only holds the rolling minute and
+	// the run outlasts it (the Yahoo row waits the off grace out), so the starts are counted.
+	var webStarts, port25Starts int
+	require.NoError(t, b.db.QueryRow(`SELECT COUNT(*) FILTER (WHERE lane = 'web'), COUNT(*) FILTER (WHERE lane = 'port25') FROM email_validation_pace_starts`).Scan(&webStarts, &port25Starts))
+	assert.Equal(t, 1, webStarts)
+	assert.Equal(t, 1, port25Starts)
 
 	// The not-checked row is part of inserted, never of passed; the report says it in words.
 	counts := b.job(res.JobID).Counts()
@@ -1391,7 +1392,7 @@ func TestEmailValidationWorker_MethodsAndLanesAndNotChecked(t *testing.T) {
 	require.True(t, found)
 	assert.Equal(t, domain.EmailValidationResultNotChecked, imported.row.Result)
 	var report strings.Builder
-	_, err = b.svc.Report(b.ctx, evWS, res.JobID, &report)
+	_, err := b.svc.Report(b.ctx, evWS, res.JobID, &report)
 	require.NoError(t, err)
 	assert.Contains(t, report.String(), `yahoo1@yahoo.com,"added, not checked"`)
 

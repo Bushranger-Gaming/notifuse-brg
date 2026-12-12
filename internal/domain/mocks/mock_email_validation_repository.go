@@ -374,6 +374,22 @@ func (m *MockEmailValidationRepository) ProcessSwitchedOff(arg0 context.Context,
 	return ret0, ret1
 }
 
+// HasSwitchedOffWork mocks base method.
+func (m *MockEmailValidationRepository) HasSwitchedOffWork(arg0 context.Context, arg1 string, arg2 []string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasSwitchedOffWork", arg0, arg1, arg2)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasSwitchedOffWork indicates an expected call of HasSwitchedOffWork.
+func (mr *MockEmailValidationRepositoryMockRecorder) HasSwitchedOffWork(arg0, arg1, arg2 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasSwitchedOffWork", reflect.TypeOf((*MockEmailValidationRepository)(nil).HasSwitchedOffWork), arg0, arg1, arg2)
+}
+
+
 // ProcessSwitchedOff indicates an expected call of ProcessSwitchedOff.
 func (mr *MockEmailValidationRepositoryMockRecorder) ProcessSwitchedOff(arg0, arg1, arg2, arg3, arg4 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
