@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -87,20 +88,26 @@ func (s *nightPauseService) Set(ctx context.Context, req domain.SetNightPauseReq
 	rules := workspace.Settings.EffectiveSendingRules()
 
 	// The level must be one the workspace has: a flow, a broadcast or a sender domain.
-	// An unknown one is a 404, not a write of a setting nothing reads.
+	// An unknown one is a 404, not a write of a setting nothing reads. A deleted flow
+	// answers the same not-found as one that never was: it no longer sends, so nobody can
+	// write a setting it would never read.
 	ref := req.ID
 	switch req.Kind {
 	case domain.NightPauseKindAutomation:
-		automation, err := s.automationRepo.GetByID(ctx, req.WorkspaceID, req.ID)
-		if err != nil {
-			return domain.NightPauseState{}, err
-		}
-		if automation == nil {
-			return domain.NightPauseState{}, &domain.ErrNotFound{Entity: "automation", ID: req.ID}
+		if _, err := s.automationRepo.GetByID(ctx, req.WorkspaceID, req.ID); err != nil {
+			var gone *domain.AutomationNotFoundError
+			if errors.As(err, &gone) {
+				return domain.NightPauseState{}, &domain.ErrNotFound{Entity: "automation", ID: req.ID}
+			}
+			return domain.NightPauseState{}, fmt.Errorf("failed to get automation: %w", err)
 		}
 	case domain.NightPauseKindBroadcast:
 		if _, err := s.broadcastRepo.GetBroadcast(ctx, req.WorkspaceID, req.ID); err != nil {
-			return domain.NightPauseState{}, err
+			var gone *domain.ErrBroadcastNotFound
+			if errors.As(err, &gone) {
+				return domain.NightPauseState{}, &domain.ErrNotFound{Entity: "broadcast", ID: req.ID}
+			}
+			return domain.NightPauseState{}, fmt.Errorf("failed to get broadcast: %w", err)
 		}
 	case domain.NightPauseKindSender:
 		ref = domain.NormalizeSenderDomain(req.ID)
@@ -180,12 +187,13 @@ func (s *nightPauseService) List(ctx context.Context, workspaceID string) (domai
 		case domain.NightPauseKindAutomation:
 			automation, err := s.automationRepo.GetByID(ctx, workspaceID, row.Ref)
 			if err != nil {
-				return domain.NightPauseListAnswer{}, err
-			}
-			// A deleted flow no longer sends; its setting waits unread until it is deleted
-			// for good, and the list does not carry it.
-			if automation == nil {
-				continue
+				var gone *domain.AutomationNotFoundError
+				if errors.As(err, &gone) {
+					// A deleted flow no longer sends; its setting waits unread until the
+					// row is deleted for good, and the list does not carry it.
+					continue
+				}
+				return domain.NightPauseListAnswer{}, fmt.Errorf("failed to get automation: %w", err)
 			}
 			answer.Items = append(answer.Items, domain.NightPauseListItem{
 				Type: row.Kind, ID: row.Ref, Name: automation.Name, NightPause: row.SettingOf(),
@@ -193,7 +201,12 @@ func (s *nightPauseService) List(ctx context.Context, workspaceID string) (domai
 		case domain.NightPauseKindBroadcast:
 			broadcast, err := s.broadcastRepo.GetBroadcast(ctx, workspaceID, row.Ref)
 			if err != nil {
-				return domain.NightPauseListAnswer{}, err
+				var gone *domain.ErrBroadcastNotFound
+				if errors.As(err, &gone) {
+					// A deleted broadcast no longer sends; the list does not carry it.
+					continue
+				}
+				return domain.NightPauseListAnswer{}, fmt.Errorf("failed to get broadcast: %w", err)
 			}
 			// A finished broadcast (sent, cancelled, failed, its test done or its winner
 			// sent) no longer sends.

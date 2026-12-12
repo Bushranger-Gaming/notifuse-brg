@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -167,7 +169,8 @@ func TestNightPauseService_Set(t *testing.T) {
 	t.Run("an unknown flow and an unknown broadcast are 404s", func(t *testing.T) {
 		f := newNightPauseFixture(t)
 		f.owner()
-		f.flows.EXPECT().GetByID(gomock.Any(), nightPauseWorkspaceID, "no-flow").Return(nil, nil)
+		f.flows.EXPECT().GetByID(gomock.Any(), nightPauseWorkspaceID, "no-flow").
+			Return(nil, &domain.AutomationNotFoundError{ID: "no-flow"})
 		f.shows.EXPECT().GetBroadcast(gomock.Any(), nightPauseWorkspaceID, "no-bc").
 			Return(nil, &domain.ErrBroadcastNotFound{ID: "no-bc"})
 
@@ -176,14 +179,32 @@ func TestNightPauseService_Set(t *testing.T) {
 			Mode: domain.NightPauseModeNever,
 		}, "")
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "automation not found")
+		var notFound *domain.ErrNotFound
+		require.ErrorAs(t, err, &notFound, "a missing flow is a 404, not a 500")
+		assert.Equal(t, "automation", notFound.Entity)
 
 		_, err = f.service.Set(context.Background(), domain.SetNightPauseRequest{
 			WorkspaceID: nightPauseWorkspaceID, Kind: domain.NightPauseKindBroadcast, ID: "no-bc",
 			Mode: domain.NightPauseModeNever,
 		}, "")
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "not found")
+		require.ErrorAs(t, err, &notFound, "a missing broadcast is a 404, not a 500")
+		assert.Equal(t, "broadcast", notFound.Entity)
+	})
+
+	t.Run("a read that fails for another reason is not a 404", func(t *testing.T) {
+		f := newNightPauseFixture(t)
+		f.owner()
+		f.flows.EXPECT().GetByID(gomock.Any(), nightPauseWorkspaceID, "flow-1").
+			Return(nil, fmt.Errorf("database gone"))
+
+		_, err := f.service.Set(context.Background(), domain.SetNightPauseRequest{
+			WorkspaceID: nightPauseWorkspaceID, Kind: domain.NightPauseKindAutomation, ID: "flow-1",
+			Mode: domain.NightPauseModeNever,
+		}, "")
+		require.Error(t, err)
+		var notFound *domain.ErrNotFound
+		assert.False(t, errors.As(err, &notFound), "a database failure is a 500, not a 404")
 	})
 
 	t.Run("a member without the write of the level's page is refused", func(t *testing.T) {
@@ -206,16 +227,20 @@ func TestNightPauseService_List(t *testing.T) {
 		f.owner()
 		f.flows.EXPECT().GetByID(gomock.Any(), nightPauseWorkspaceID, "flow-live").
 			Return(&domain.Automation{ID: "flow-live", Name: "Welcome"}, nil)
-		f.flows.EXPECT().GetByID(gomock.Any(), nightPauseWorkspaceID, "flow-deleted").Return(nil, nil)
+		f.flows.EXPECT().GetByID(gomock.Any(), nightPauseWorkspaceID, "flow-deleted").
+			Return(nil, &domain.AutomationNotFoundError{ID: "flow-deleted"})
 		f.shows.EXPECT().GetBroadcast(gomock.Any(), nightPauseWorkspaceID, "bc-scheduled").
 			Return(&domain.Broadcast{ID: "bc-scheduled", Name: "Friday", Status: domain.BroadcastStatusScheduled}, nil)
 		f.shows.EXPECT().GetBroadcast(gomock.Any(), nightPauseWorkspaceID, "bc-sent").
 			Return(&domain.Broadcast{ID: "bc-sent", Name: "Old", Status: domain.BroadcastStatusProcessed}, nil)
+		f.shows.EXPECT().GetBroadcast(gomock.Any(), nightPauseWorkspaceID, "bc-gone").
+			Return(nil, &domain.ErrBroadcastNotFound{ID: "bc-gone"})
 		f.holdSettings(
 			domain.NightPauseRow{Kind: domain.NightPauseKindAutomation, Ref: "flow-live", Mode: domain.NightPauseModeNever},
 			domain.NightPauseRow{Kind: domain.NightPauseKindAutomation, Ref: "flow-deleted", Mode: domain.NightPauseModeNever},
 			domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-scheduled", Mode: domain.NightPauseModeHours, From: strPtrService("02:00"), To: strPtrService("05:00")},
 			domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-sent", Mode: domain.NightPauseModeNever},
+			domain.NightPauseRow{Kind: domain.NightPauseKindBroadcast, Ref: "bc-gone", Mode: domain.NightPauseModeNever},
 			domain.NightPauseRow{Kind: domain.NightPauseKindSender, Ref: "mail.example.com", Mode: domain.NightPauseModeHours, From: strPtrService("03:00"), To: strPtrService("06:00")},
 		)
 
@@ -237,6 +262,19 @@ func TestNightPauseService_List(t *testing.T) {
 		assert.False(t, listed, "a deleted flow no longer sends")
 		_, listed = byKey["broadcast/bc-sent"]
 		assert.False(t, listed, "a finished broadcast no longer sends")
+		_, listed = byKey["broadcast/bc-gone"]
+		assert.False(t, listed, "a deleted broadcast no longer sends, and one deleted row does not fail the whole list")
+	})
+
+	t.Run("a read that fails for another reason fails the list", func(t *testing.T) {
+		f := newNightPauseFixture(t)
+		f.owner()
+		f.flows.EXPECT().GetByID(gomock.Any(), nightPauseWorkspaceID, "flow-live").
+			Return(nil, fmt.Errorf("database gone"))
+		f.holdSettings(domain.NightPauseRow{Kind: domain.NightPauseKindAutomation, Ref: "flow-live", Mode: domain.NightPauseModeNever})
+
+		_, err := f.service.List(context.Background(), nightPauseWorkspaceID)
+		require.Error(t, err)
 	})
 }
 

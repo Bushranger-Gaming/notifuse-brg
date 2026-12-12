@@ -15,6 +15,20 @@ import (
 
 //go:generate mockgen -destination mocks/mock_automation_repository.go -package mocks github.com/Notifuse/notifuse/internal/domain AutomationRepository
 
+// AutomationNotFoundError says the automation the caller named is not there: it never
+// existed, or it is soft-deleted. The repository answers it from every read of one
+// automation, so a caller can tell a missing automation from a database that failed —
+// which is the difference between a 404 and a 500.
+type AutomationNotFoundError struct {
+	ID string
+}
+
+// Error keeps the wording the repository always answered, so nothing that reads the text
+// changes meaning.
+func (e *AutomationNotFoundError) Error() string {
+	return fmt.Sprintf("automation not found: %s", e.ID)
+}
+
 // AutomationStatus represents the status of an automation
 type AutomationStatus string
 

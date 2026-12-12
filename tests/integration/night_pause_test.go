@@ -89,6 +89,81 @@ func TestNightPauseAPI(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
+	t.Run("a deleted flow and a deleted broadcast are 404s, and one row does not fail the list", func(t *testing.T) {
+		// A flow, through the API the way an owner makes one.
+		resp, err := client.Post("/api/automations.create", map[string]interface{}{
+			"workspace_id": workspace.ID,
+			"automation": map[string]interface{}{
+				"id":           "night-deleted-flow",
+				"workspace_id": workspace.ID,
+				"name":         "Deleted flow",
+				"status":       "draft",
+				"trigger":      map[string]interface{}{"event_kind": "contact.created", "frequency": "once"},
+				"nodes":        []interface{}{},
+			},
+		})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+		defer resp.Body.Close()
+
+		show, err := factory.CreateBroadcast(workspace.ID)
+		require.NoError(t, err)
+
+		// Both get a setting of their own while they still exist.
+		code, _ := set(map[string]interface{}{
+			"workspace_id": workspace.ID, "kind": "automation", "id": "night-deleted-flow", "mode": "never",
+		})
+		require.Equal(t, http.StatusOK, code)
+		code, _ = set(map[string]interface{}{
+			"workspace_id": workspace.ID, "kind": "broadcast", "id": show.ID, "mode": "never",
+		})
+		require.Equal(t, http.StatusOK, code)
+
+		// Both are then really deleted.
+		delResp, err := client.DeleteAutomation(map[string]interface{}{
+			"workspace_id": workspace.ID, "automation_id": "night-deleted-flow",
+		})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, delResp.StatusCode)
+		delResp, err = client.DeleteBroadcast(map[string]interface{}{
+			"workspace_id": workspace.ID, "id": show.ID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, delResp.StatusCode)
+
+		// A deleted flow or broadcast is a not-found, not a failed write.
+		code, _ = set(map[string]interface{}{
+			"workspace_id": workspace.ID, "kind": "automation", "id": "night-deleted-flow", "mode": "hours",
+			"from": "01:00", "to": "08:00",
+		})
+		assert.Equal(t, http.StatusNotFound, code)
+		code, _ = set(map[string]interface{}{
+			"workspace_id": workspace.ID, "kind": "broadcast", "id": show.ID, "mode": "hours",
+			"from": "01:00", "to": "08:00",
+		})
+		assert.Equal(t, http.StatusNotFound, code)
+
+		// And the rows they left behind do not fail the list: it answers without them.
+		listResp, err := client.Get("/api/nightPause.list", map[string]string{"workspace_id": workspace.ID})
+		require.NoError(t, err)
+		raw, err := io.ReadAll(listResp.Body)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, listResp.StatusCode, string(raw))
+		var answer struct {
+			Items []struct {
+				Type string `json:"type"`
+				ID   string `json:"id"`
+			} `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &answer))
+		for _, item := range answer.Items {
+			assert.NotEqual(t, "automation/night-deleted-flow", item.Type+"/"+item.ID,
+				"a deleted flow is not listed")
+			assert.NotEqual(t, "broadcast/"+show.ID, item.Type+"/"+item.ID,
+				"a deleted broadcast is not listed")
+		}
+	})
+
 	t.Run("the list answers the workspace rule and the levels with their own", func(t *testing.T) {
 		code, _ := set(map[string]interface{}{
 			"workspace_id": workspace.ID,
