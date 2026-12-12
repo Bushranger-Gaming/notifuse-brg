@@ -11674,6 +11674,10 @@ msgstr "No se ha registrado nada en las últimas 24 horas. Comprueba que este fr
 msgid "Nothing has been rejected."
 msgstr "No se ha rechazado nada."
 
+#: src/components/import_validation/job/JobNotices.tsx:144
+msgid "Nothing is asked until a test of the connection passes. The people already added stay in the list."
+msgstr "No se consulta nada hasta que una prueba de la conexión se supere. Las personas ya añadidas siguen en la lista."
+
 #: src/components/import_validation/job/JobNotices.tsx:114
 msgid "Nothing is checked until it is switched on again. The import goes on by itself when it is."
 msgstr "No se comprueba nada hasta que se vuelva a activar. La importación continúa sola cuando lo esté."
@@ -17185,6 +17189,10 @@ msgstr "La URL a la que enviar la solicitud POST"
 #: src/components/integrations/SupabaseIntegration.tsx:208
 msgid "The user_metadata field in Supabase will be saved to this custom JSON field"
 msgstr "El campo user_metadata en Supabase se guardará en este campo JSON personalizado"
+
+#: src/components/import_validation/job/JobNotices.tsx:126
+msgid "The validator answered by a method other than the one chosen in its settings"
+msgstr "El validador respondió con un método distinto del elegido en su configuración"
 
 #: src/components/import_validation/NewImportPage.tsx:175
 msgid "The validator answered."

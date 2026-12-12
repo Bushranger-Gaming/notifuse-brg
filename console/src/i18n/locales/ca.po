@@ -11674,6 +11674,10 @@ msgstr "No s'ha registrat res en les darreres 24 hores. Comproveu que aquest fra
 msgid "Nothing has been rejected."
 msgstr "No s'ha rebutjat res."
 
+#: src/components/import_validation/job/JobNotices.tsx:144
+msgid "Nothing is asked until a test of the connection passes. The people already added stay in the list."
+msgstr "No es pregunta res fins que una prova de la connexió es superi. Les persones ja afegides continuen a la llista."
+
 #: src/components/import_validation/job/JobNotices.tsx:114
 msgid "Nothing is checked until it is switched on again. The import goes on by itself when it is."
 msgstr "No es comprova res fins que es torni a activar. La importació continua per si sola quan ho estigui."
@@ -17185,6 +17189,10 @@ msgstr "L'URL on enviar la sol·licitud POST"
 #: src/components/integrations/SupabaseIntegration.tsx:208
 msgid "The user_metadata field in Supabase will be saved to this custom JSON field"
 msgstr "El camp user_metadata de Supabase es desarà en aquest camp JSON personalitzat"
+
+#: src/components/import_validation/job/JobNotices.tsx:126
+msgid "The validator answered by a method other than the one chosen in its settings"
+msgstr "El validador ha respost amb un mètode diferent del triat a la seva configuració"
 
 #: src/components/import_validation/NewImportPage.tsx:175
 msgid "The validator answered."
