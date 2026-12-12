@@ -135,7 +135,12 @@ for (const viewport of WIDTHS) {
         expect(pinned.filter((colour) => /rgba\(.*, 0(\.\d+)?\)|transparent/.test(colour))).toEqual([])
       } else {
         await expect(page.locator('.ant-table')).toHaveCount(0)
-        await expect(page.getByTestId('sender-domain-card').last()).toContainText(FREE)
+        // The held ones come first, whatever other domains the test server has.
+        const cards = await page.getByTestId('sender-domain-card').allInnerTexts()
+        const firstFree = cards.findIndex((card) => card.includes(FREE))
+        for (const held of [MANUAL, GATE, LISTED]) {
+          expect(cards.findIndex((card) => card.includes(held))).toBeLessThan(firstFree)
+        }
       }
       await page.screenshot({
         path: `test-results/live/sender-domains-${viewport.width}.png`,
