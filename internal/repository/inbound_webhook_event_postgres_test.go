@@ -598,6 +598,11 @@ func TestInboundWebhookEventRepository_DeleteForEmail(t *testing.T) {
 	})
 }
 
+// countColumns is the shape of one row the count query answers: the recipient, the
+// stored bounce's own fields, the source and integration_id the provider kind is resolved
+// from, and the number of events carrying that distinct reason.
+var countColumns = []string{"recipient_email", "bounce_type", "bounce_category", "bounce_diagnostic", "source", "integration_id", "count"}
+
 func TestCountConsecutiveSoftBounces_NoPriorDelivery(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -615,8 +620,10 @@ func TestCountConsecutiveSoftBounces_NoPriorDelivery(t *testing.T) {
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"}).
-		AddRow("a@example.com", 3)
+	// Three stored bounces of one distinct reason; the query groups them into one row
+	// and the count multiplies the classifier's single ruling by the three events.
+	rows := sqlmock.NewRows(countColumns).
+		AddRow("a@example.com", "Transient", "General", "421 temporary", "ses", "int1", 3)
 
 	// No prior delivery row exists in message_history → LEFT JOIN yields NULL ts
 	// → window is the full event history (timestamp > epoch).
@@ -647,8 +654,8 @@ func TestCountConsecutiveSoftBounces_WithDelivery(t *testing.T) {
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
 	// Single call, returns only the bounces recorded after the last delivery.
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"}).
-		AddRow("a@example.com", 2)
+	rows := sqlmock.NewRows(countColumns).
+		AddRow("a@example.com", "Transient", "General", "421 temporary", "ses", "int1", 2)
 
 	mock.ExpectQuery(`WITH last_delivery .* e\.timestamp > COALESCE\(d\.ts, 'epoch'::timestamptz\)`).
 		WillReturnRows(rows)
@@ -676,10 +683,10 @@ func TestCountConsecutiveSoftBounces_BatchEmails(t *testing.T) {
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
-	// One round-trip; one row per email. "c" never bounced so it isn't in the result.
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"}).
-		AddRow("a@example.com", 1).
-		AddRow("b@example.com", 5)
+	// One round-trip; one row per distinct reason. "c" never bounced so it isn't in the result.
+	rows := sqlmock.NewRows(countColumns).
+		AddRow("a@example.com", "Transient", "General", "421 temporary", "ses", "int1", 1).
+		AddRow("b@example.com", "Transient", "General", "421 temporary", "ses", "int1", 5)
 
 	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
 
@@ -691,10 +698,13 @@ func TestCountConsecutiveSoftBounces_BatchEmails(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestCountConsecutiveSoftBounces_ExcludesIgnoredSubtypes(t *testing.T) {
-	// Verify the SQL filter excludes the message-level rejection categories.
-	// We can't introspect what postgres would do, but we can pin the query text
-	// so a future refactor that drops the filter is caught.
+// TestCountConsecutiveSoftBounces_NoSQLSubtypeList pins that the query keeps no hand-kept
+// list of ignored bounce subtypes: the message-level rejections the classifier ignores
+// (SES's MessageTooLarge family, Postmark's MessageContent/RuleBlocked) are filtered in Go,
+// by the classifier itself, so a subtype the SQL list never heard of cannot slip through.
+// We can't introspect what postgres would do, but we can pin the query text so a future
+// refactor that reintroduces a list is caught.
+func TestCountConsecutiveSoftBounces_NoSQLSubtypeList(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -711,9 +721,13 @@ func TestCountConsecutiveSoftBounces_ExcludesIgnoredSubtypes(t *testing.T) {
 
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
 
-	rows := sqlmock.NewRows([]string{"recipient_email", "count"})
+	rows := sqlmock.NewRows(countColumns)
 
-	mock.ExpectQuery(`lower\(coalesce\(e\.bounce_category, ''\)\) NOT IN\s*\('messagetoolarge','contentrejected','attachmentrejected'\)`).
+	// The WHERE clause runs straight from the type filter to the delivery reset — any
+	// subtype list wedged between them breaks the match — and the groups are the six
+	// columns the classifier's input is built from, the integration_id with them because
+	// the source alone cannot say which provider kind a row is judged as.
+	mock.ExpectQuery(`AND e\.type = 'bounce'\s+AND e\.timestamp > COALESCE\(d\.ts, 'epoch'::timestamptz\)\s+AND \(\$2::int <= 0 OR e\.timestamp > now\(\) - make_interval\(days => \$2::int\)\)\s+GROUP BY e\.recipient_email, e\.bounce_type, e\.bounce_category, e\.bounce_diagnostic, e\.source, e\.integration_id`).
 		WillReturnRows(rows)
 
 	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
@@ -738,11 +752,161 @@ func TestCountConsecutiveSoftBounces_OnlyCountsBouncesOfEmailsSentToTheAddress(t
 	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), "ws-123").Return(db, nil)
 
 	mock.ExpectQuery(`FROM inbound_webhook_events e\s+JOIN message_history mh ON mh\.id = e\.message_id AND mh\.contact_email = e\.recipient_email\s+LEFT JOIN last_delivery d`).
-		WillReturnRows(sqlmock.NewRows([]string{"recipient_email", "count"}))
+		WillReturnRows(sqlmock.NewRows(countColumns))
 
 	got, err := repo.CountConsecutiveSoftBounces(context.Background(), "ws-123", []string{"a@example.com"}, 0)
 	require.NoError(t, err)
 	assert.Empty(t, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestCountConsecutiveSoftBounces_CountsOnlySuppressingBounces pins the Go-side half of the
+// count: of the bounce events the query returns, only those classified SoftCount whose stored
+// reason suppresses are counted — a sender-side rejection, a content rejection and a hard
+// verdict never are, whatever their number — so a valid address cannot be pushed over the
+// threshold by rejections that are not about its mailbox, nor by bounces the hard path owns.
+func TestCountConsecutiveSoftBounces_CountsOnlySuppressingBounces(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	workspaceID := "ws-123"
+	emails := []string{"a@example.com"}
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+
+	rows := sqlmock.NewRows(countColumns).
+		// Three content rejections: the filter judged the mail, not the mailbox.
+		AddRow("a@example.com", "hardbounce", "gmail", "550 5.7.1 This message was blocked because its content is likely unsolicited mail", "ses", "int1", 3).
+		// Two sender-side rejections: the recipient refused the sender.
+		AddRow("a@example.com", "hardbounce", "smtp", "554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using zen.spamhaus.example", "ses", "int1", 1).
+		AddRow("a@example.com", "hardbounce", "bird", "550 5.7.26 Unauthenticated email from domain example.com. This message does not pass our DMARC requirements", "ses", "int1", 1).
+		// Two hard verdicts whose reasons suppress: a hard bounce is the hard path's
+		// business, never a count toward the soft threshold.
+		AddRow("a@example.com", "Permanent", "General", "550 5.1.1 user unknown", "ses", "int1", 2).
+		// Two genuine soft bounces of the address itself.
+		AddRow("a@example.com", "Transient", "General", "421 temporary", "ses", "int1", 2)
+
+	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
+
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"a@example.com": 2}, got, "only the two soft bounces of the address count")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestCountConsecutiveSoftBounces_JudgesAnIngestedSesBounceAsSMTP pins the ses overlap:
+// "ses" is both the built-in SES webhook's source and a delivery-events sync provider, and
+// the sync stores its rows under the provider's own name with its ingest's hardbounce/
+// softbounce typing. A row whose integration_id is delivery-events must be judged as SMTP
+// whatever its source says — otherwise an ingested ses hard bounce reads as the SES
+// webhook's Transient (the SES kind has no word for hardbounce, so it falls to the safe
+// SoftCount default) and pushes a dead address into the soft count.
+func TestCountConsecutiveSoftBounces_JudgesAnIngestedSesBounceAsSMTP(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	workspaceID := "ws-123"
+	emails := []string{"a@example.com"}
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+
+	rows := sqlmock.NewRows(countColumns).
+		// Three bounces the sync ingested from ses as hardbounce: judged as SMTP, a hard
+		// verdict is the hard path's business and never counts toward the soft threshold.
+		AddRow("a@example.com", "hardbounce", "ses", "550 5.1.1 user unknown", "ses", domain.WebhookIntegrationDeliveryEvents, 3).
+		// Two bounces the sync ingested from ses as softbounce: judged as SMTP they are
+		// SoftCount and suppress, exactly as the webhook's Transient rows do.
+		AddRow("a@example.com", "softbounce", "ses", "421 temporary", "ses", domain.WebhookIntegrationDeliveryEvents, 2)
+
+	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
+
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"a@example.com": 2}, got, "the ingested hard bounce never counts toward the soft threshold; the two ingested soft bounces do")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestCountConsecutiveSoftBounces_IgnoresPostmarkMessageLevelRejections pins the drift the
+// hand-kept SQL subtype list had: Postmark stores its Type in both bounce_type and
+// bounce_category, and its message-level rejections (MessageContent, RuleBlocked) are the
+// classifier's SoftIgnore — the count must read that from the classifier, with the Postmark
+// provider kind the event's source maps to, not from a list of SES subtypes.
+func TestCountConsecutiveSoftBounces_IgnoresPostmarkMessageLevelRejections(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	workspaceID := "ws-123"
+	emails := []string{"a@example.com"}
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+
+	rows := sqlmock.NewRows(countColumns).
+		AddRow("a@example.com", "HardBounce", "HardBounce", "", "postmark", "int1", 1).
+		AddRow("a@example.com", "MessageContent", "MessageContent", "The message content was rejected", "postmark", "int1", 2).
+		AddRow("a@example.com", "RuleBlocked", "RuleBlocked", "A local mail rule blocked the message", "postmark", "int1", 1).
+		AddRow("a@example.com", "SoftBounce", "SoftBounce", "The receive server was down", "postmark", "int1", 2)
+
+	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
+
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"a@example.com": 2}, got, "a hard verdict and the message-level rejections do not count; the two soft bounces do")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestCountConsecutiveSoftBounces_CountsALegacyRowWithNoBounceFields states how a bounce
+// stored before the bounce columns existed counts: its empty fields classify as SoftCount
+// (the classifier's safe default) and its empty reason as unknown — suppressing — so it
+// counts, exactly as it did when the count read only the reason.
+func TestCountConsecutiveSoftBounces_CountsALegacyRowWithNoBounceFields(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockWorkspaceRepo := mocks.NewMockWorkspaceRepository(ctrl)
+	repo := NewInboundWebhookEventRepository(mockWorkspaceRepo)
+
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+
+	ctx := context.Background()
+	workspaceID := "ws-123"
+	emails := []string{"a@example.com"}
+
+	mockWorkspaceRepo.EXPECT().GetConnection(gomock.Any(), workspaceID).Return(db, nil)
+
+	rows := sqlmock.NewRows(countColumns).
+		AddRow("a@example.com", "", "", "", "ses", "int1", 2)
+
+	mock.ExpectQuery(`WITH last_delivery`).WillReturnRows(rows)
+
+	got, err := repo.CountConsecutiveSoftBounces(ctx, workspaceID, emails, 0)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"a@example.com": 2}, got, "unknown -> suppressing -> counts")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

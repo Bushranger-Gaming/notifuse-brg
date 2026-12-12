@@ -74,6 +74,8 @@ import { LLMIntegration } from '../integrations/LLMIntegration'
 import { llmProviders, getLLMProviderIcon, getLLMProviderName } from '../integrations/LLMProviders'
 import { FirecrawlIntegration } from '../integrations/FirecrawlIntegration'
 import { firecrawlProvider } from '../integrations/FirecrawlProviders'
+import { EmailValidationIntegration } from '../integrations/EmailValidationIntegration'
+import { emailValidationProvider } from '../integrations/EmailValidationProviders'
 import { ZapierSettings } from './ZapierSettings'
 import { zapierProvider } from '../integrations/ZapierProviders'
 import { LLMProviderKind } from '../../services/api/types'
@@ -643,6 +645,13 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
   const [firecrawlSaving, setFirecrawlSaving] = useState(false)
   const firecrawlFormRef = React.useRef<{ submit: () => void } | null>(null)
 
+  // Email validation Integration state
+  const [emailValidationDrawerVisible, setEmailValidationDrawerVisible] = useState(false)
+  const [editingEmailValidationIntegration, setEditingEmailValidationIntegration] =
+    useState<Integration | null>(null)
+  const [emailValidationSaving, setEmailValidationSaving] = useState(false)
+  const emailValidationFormRef = React.useRef<{ submit: () => void } | null>(null)
+
   // Zapier Integration state. `zapierSaving` is the rename only — the connect action lives in the
   // drawer body and owns its own in-flight state, because it is the one that must not fire twice.
   const [zapierDrawerVisible, setZapierDrawerVisible] = useState(false)
@@ -1095,6 +1104,67 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
     }
   }
 
+  // A workspace has one email validation integration: the pace and the daily cap are the
+  // probe's, and two of them would be two paces on one probe box. The server refuses a second.
+  const hasEmailValidationIntegration = (workspace.integrations ?? []).some(
+    (integration) => integration.type === 'email_validation'
+  )
+
+  // Handle email validation selection
+  const handleSelectEmailValidation = () => {
+    setEditingEmailValidationIntegration(null)
+    setEmailValidationDrawerVisible(true)
+  }
+
+  // Start editing an email validation integration
+  const startEditEmailValidationIntegration = (integration: Integration) => {
+    setEditingEmailValidationIntegration(integration)
+    setEmailValidationDrawerVisible(true)
+  }
+
+  const closeEmailValidationDrawer = () => {
+    setEmailValidationDrawerVisible(false)
+    setEditingEmailValidationIntegration(null)
+  }
+
+  // Save email validation integration
+  const saveEmailValidationIntegration = async (integration: Integration) => {
+    setEmailValidationSaving(true)
+    try {
+      if (editingEmailValidationIntegration) {
+        // Update existing integration. The form leaves the secret out when it was not typed, and
+        // the server then keeps the stored one.
+        await workspaceService.updateIntegration({
+          workspace_id: workspace.id,
+          integration_id: integration.id,
+          name: integration.name,
+          email_validation_settings: integration.email_validation_settings
+        })
+      } else {
+        // Create new integration
+        await workspaceService.createIntegration({
+          workspace_id: workspace.id,
+          name: integration.name,
+          type: 'email_validation',
+          email_validation_settings: integration.email_validation_settings
+        })
+      }
+
+      // Refresh workspace data
+      const response = await workspaceService.get(workspace.id)
+      await onSave(response.workspace)
+
+      closeEmailValidationDrawer()
+      message.success(t`Email validation integration saved successfully`)
+    } catch (error) {
+      console.error('Error saving email validation integration:', error)
+      message.error(t`Failed to save email validation integration`)
+      throw error
+    } finally {
+      setEmailValidationSaving(false)
+    }
+  }
+
   // Handle Zapier selection
   const handleSelectZapier = () => {
     setEditingZapierIntegration(null)
@@ -1493,6 +1563,30 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
           </Button>
         </div>
 
+        {/* Email validation. This catalogue only shows while the workspace has no integration at
+            all, so there is never one of these already; the Add Integration menu is where the
+            one-per-workspace limit is applied. */}
+        <div
+          onClick={() => handleSelectEmailValidation()}
+          className="flex justify-between items-center p-4 border border-gray-200 rounded-lg hover:border-gray-300 transition-all cursor-pointer mb-4 relative"
+        >
+          <div className="flex items-center">
+            {emailValidationProvider.getIcon('', 'large')}
+            <span className="ml-3 font-medium">{t`Email validation`}</span>
+          </div>
+          <Button
+            type="primary"
+            ghost
+            size="small"
+            onClick={(e) => {
+              e.stopPropagation()
+              handleSelectEmailValidation()
+            }}
+          >
+            {t`Configure`}
+          </Button>
+        </div>
+
         {/* Zapier */}
         <div
           onClick={() => handleSelectZapier()}
@@ -1858,6 +1952,88 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
                           search_web
                         </Tag>
                       </Space>
+                    </Descriptions.Item>
+                  </Descriptions>
+                </Card>
+              </div>
+            )
+          }
+
+          if (integration.type === 'email_validation' && integration.email_validation_settings) {
+            const validation = integration.email_validation_settings
+            return (
+              <div key={integration.id} className="mb-4">
+                <Card
+                  title={
+                    <>
+                      <div className="float-right">
+                        {isOwner && (
+                          <Space>
+                            <Tooltip title={t`Edit`}>
+                              <Button
+                                type="text"
+                                onClick={() => startEditEmailValidationIntegration(integration)}
+                                size="small"
+                              >
+                                <FontAwesomeIcon icon={faPenToSquare} />
+                              </Button>
+                            </Tooltip>
+                            <Popconfirm
+                              title={t`Delete this integration?`}
+                              description={t`This action cannot be undone.`}
+                              onConfirm={() => deleteIntegration(integration.id)}
+                              okText={t`Yes`}
+                              cancelText={t`No`}
+                            >
+                              <Tooltip title={t`Delete`}>
+                                <Button size="small" type="text">
+                                  <FontAwesomeIcon icon={faTrashCan} />
+                                </Button>
+                              </Tooltip>
+                            </Popconfirm>
+                          </Space>
+                        )}
+                      </div>
+                      <Tooltip title={integration.id}>
+                        <span>
+                          {emailValidationProvider.getIcon('', 14)}
+                          <span className="ml-2">{t`Email validation`}</span>
+                        </span>
+                      </Tooltip>
+                    </>
+                  }
+                >
+                  <Descriptions bordered size="small" column={1} className="mt-2">
+                    <Descriptions.Item label={t`Name`}>{integration.name}</Descriptions.Item>
+                    <Descriptions.Item label={t`Endpoint URL`}>
+                      <Tag variant="filled" color="blue">
+                        {validation.endpoint_url}
+                      </Tag>
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t`Status`}>
+                      {validation.enabled ? (
+                        <Tag variant="filled" color="green">
+                          <FontAwesomeIcon icon={faCheck} className="mr-1" /> {t`Enabled`}
+                        </Tag>
+                      ) : (
+                        <Tag variant="filled">{t`Disabled`}</Tag>
+                      )}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t`Pace per minute`}>
+                      {/* Zero on the wire means the default pace, 4. */}
+                      {validation.pace_per_minute || 4}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t`Daily cap`}>
+                      {validation.daily_cap > 0 ? validation.daily_cap : t`No daily cap`}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t`Cloudflare Access`}>
+                      {validation.access_client_id ? (
+                        <Tag variant="filled" color="green">
+                          <FontAwesomeIcon icon={faCheck} className="mr-1" /> {t`Configured`}
+                        </Tag>
+                      ) : (
+                        <Tag variant="filled">{t`Not configured`}</Tag>
+                      )}
                     </Descriptions.Item>
                   </Descriptions>
                 </Card>
@@ -2781,6 +2957,17 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
       ),
       onClick: () => handleSelectFirecrawl()
     },
+    // Left out once the workspace has one: there is only ever one probe to configure.
+    ...(hasEmailValidationIntegration
+      ? []
+      : [
+          {
+            key: 'email_validation',
+            label: t`Email validation`,
+            icon: emailValidationProvider.getIcon('mr-2'),
+            onClick: () => handleSelectEmailValidation()
+          }
+        ]),
     {
       key: 'zapier',
       label: zapierProvider.name,
@@ -3059,6 +3246,42 @@ export function Integrations({ workspace, onSave, loading, isOwner }: Integratio
           onSave={saveFirecrawlIntegration}
           isOwner={isOwner}
           formRef={firecrawlFormRef}
+        />
+      </Drawer>
+
+      {/* Email validation Integration Drawer */}
+      <Drawer
+        title={
+          editingEmailValidationIntegration
+            ? t`Edit email validation integration`
+            : t`Add email validation integration`
+        }
+        size={600}
+        open={emailValidationDrawerVisible}
+        onClose={closeEmailValidationDrawer}
+        footer={
+          <div style={{ textAlign: 'right' }}>
+            <Space>
+              <Button onClick={closeEmailValidationDrawer}>{t`Cancel`}</Button>
+              <Button
+                type="primary"
+                onClick={() => emailValidationFormRef.current?.submit()}
+                loading={emailValidationSaving}
+                disabled={!isOwner}
+              >
+                {t`Save`}
+              </Button>
+            </Space>
+          </div>
+        }
+        destroyOnHidden
+      >
+        <EmailValidationIntegration
+          integration={editingEmailValidationIntegration || undefined}
+          workspace={workspace}
+          onSave={saveEmailValidationIntegration}
+          isOwner={isOwner}
+          formRef={emailValidationFormRef}
         />
       </Drawer>
 

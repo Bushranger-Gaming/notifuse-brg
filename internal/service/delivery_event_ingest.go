@@ -39,10 +39,6 @@ const deliveryEventClockSkew = 2 * time.Minute
 // this from one sender to one address inside three days is a loop, not a mailbox.
 const deliveryEventCandidates = 50
 
-// deliveryEventIntegrationID names the not-integration the ingested events arrive
-// through, stored in inbound_webhook_events.integration_id.
-const deliveryEventIntegrationID = "delivery-events"
-
 // deliveryEventReasonBytes caps the reason an ingested event stores. The reason is
 // free text from a provider, and it ends up in the message's status_info
 // (varchar 255) and the event's payload and diagnostic, so one long reason must
@@ -408,7 +404,11 @@ func deliveryEventToStored(reported domain.DeliveryEventIngest, id string, match
 		id,
 		eventType,
 		domain.WebhookSource(reported.Provider),
-		deliveryEventIntegrationID,
+		// The not-integration every ingested row carries: it marks the row as the
+		// sync's whatever provider it names — the source is that provider's own
+		// name, and ses doubles as a built-in webhook source (WebhookIntegration-
+		// DeliveryEvents is what keeps the count from judging those rows as SES).
+		domain.WebhookIntegrationDeliveryEvents,
 		matched.ContactEmail,
 		&messageID,
 		reported.EventTime,

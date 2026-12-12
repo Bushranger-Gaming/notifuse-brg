@@ -215,6 +215,32 @@ export const translations: TranslationObject = {
     ja: '登録が正常に確認されました！',
     pl: 'Subskrypcja potwierdzona pomyślnie!'
   },
+  confirmSubscriptionPrompt: {
+    en: 'Do you want to confirm your subscription to this list?',
+    fr: 'Voulez-vous confirmer votre abonnement à cette liste ?',
+    es: '¿Desea confirmar su suscripción a esta lista?',
+    de: 'Möchten Sie Ihr Abonnement dieser Liste bestätigen?',
+    zh: '您要确认订阅此列表吗？',
+    hi: 'क्या आप इस सूची की अपनी सदस्यता की पुष्टि करना चाहते हैं?',
+    ar: 'هل تريد تأكيد اشتراكك في هذه القائمة؟',
+    pt: 'Deseja confirmar sua assinatura desta lista?',
+    ru: 'Вы хотите подтвердить подписку на этот список?',
+    ja: 'このリストの登録を確認しますか？',
+    pl: 'Czy chcesz potwierdzić subskrypcję tej listy?'
+  },
+  confirmSubscription: {
+    en: 'Confirm subscription',
+    fr: "Confirmer l'abonnement",
+    es: 'Confirmar suscripción',
+    de: 'Abonnement bestätigen',
+    zh: '确认订阅',
+    hi: 'सदस्यता की पुष्टि करें',
+    ar: 'تأكيد الاشتراك',
+    pt: 'Confirmar assinatura',
+    ru: 'Подтвердить подписку',
+    ja: '登録を確認',
+    pl: 'Potwierdź subskrypcję'
+  },
   confirmSubscriptionFailed: {
     en: 'Failed to confirm subscription',
     fr: "Échec de la confirmation de l'abonnement",
