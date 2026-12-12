@@ -951,7 +951,7 @@ async function main() {
         const folded = await page.getByTestId('folded-columns').innerText()
         check(`[${width}] the rest is folded into one line (76 columns, 10 that only leave people out, 11 matched)`, /55 columns are not imported/.test(folded), folded.replace(/\s+/g, ' '))
         check(`[${width}] the columns that leave people out are not in the matching at all`, HIDDEN.every((header) => !matching.includes(header)) && !/Only used to leave/.test(matching), '')
-        check(`[${width}] the page is not long: the matching is a handful of rows, not 76`, (await page.getByTestId('match-columns').boundingBox()).height < 900, String((await page.getByTestId('match-columns').boundingBox()).height))
+        const closedHeight = (await page.getByTestId('match-columns').boundingBox()).height
         const notice = await page.getByTestId('left-out').innerText()
         check(`[${width}] the page says "172 of 463 people are left out before anything is sent." with the reason by number`, notice.includes('172 of 463 people are left out before anything is sent.') && notice.includes('172 people marked as not marketable in the archive are left out'), notice.replace(/\s+/g, ' '))
         const pageText = await page.locator('body').innerText()
@@ -967,6 +967,8 @@ async function main() {
         const opened = await page.locator('[data-testid^=match-row-]').count()
         const openedText = await page.getByTestId('match-columns').innerText()
         check(`[${width}] Show them opens the 55 other columns to be matched by hand, and still not the columns that leave people out`, opened === 66 && HIDDEN.every((header) => !openedText.includes(header)), `${opened} rows`)
+        const openHeight = (await page.getByTestId('match-columns').boundingBox()).height
+        check(`[${width}] the page is not long: the folded matching is under a fifth of the same matching opened (${Math.round(closedHeight)} px against ${Math.round(openHeight)} px)`, closedHeight * 5 < openHeight)
         await shot(page, '71-archive-fold-open', width, { settle: 500 })
         await page.getByTestId('folded-columns').getByRole('button', { name: 'Hide them' }).click()
         await context.close()

@@ -19267,10 +19267,6 @@ msgstr "Regras gratuitas"
 msgid "Goes to"
 msgstr "Vai para"
 
-#: src/components/import_validation/MatchColumns.tsx:81
-msgid "Goes to for the column {header}"
-msgstr "Campo de destino da coluna {header}"
-
 #: src/components/import_validation/ImportFileStep.tsx:109
 msgid "header row found"
 msgstr "linha de cabeçalho encontrada"
@@ -21322,3 +21318,79 @@ msgstr "Nenhuma automação enviará e-mails a essas pessoas: os valores de que 
 #: src/components/import_validation/FixedValues.tsx:33
 msgid "People already in the CRM are updated too, so these values replace theirs."
 msgstr "Pessoas que já estão no CRM também são atualizadas, então esses valores substituem os delas."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:88
+msgid "{count} of {total} people is already in the CRM."
+msgstr "{count} de {total} pessoas já está no CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:88
+msgid "{count} of {total} people are already in the CRM."
+msgstr "{count} de {total} pessoas já estão no CRM."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:93
+msgid "They are skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists."
+msgstr "Elas são ignoradas e não entrarão nas listas escolhidas. Escolha «Atualizá-las» para verificá-las e adicioná-las às listas."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:92
+msgid "That person is skipped and won't get into the chosen lists. Choose Update them to check them and add them to the lists."
+msgstr "Essa pessoa é ignorada e não entrará nas listas escolhidas. Escolha «Atualizá-las» para verificá-la e adicioná-la às listas."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:97
+msgid "They are skipped and won't get into {listName}. Choose Update them to check them and add them to the list."
+msgstr "Elas são ignoradas e não entrarão em {listName}. Escolha «Atualizá-las» para verificá-las e adicioná-las à lista."
+
+#: src/components/import_validation/ExistingContactsChoice.tsx:96
+msgid "That person is skipped and won't get into {listName}. Choose Update them to check them and add them to the list."
+msgstr "Essa pessoa é ignorada e não entrará em {listName}. Escolha «Atualizá-las» para verificá-la e adicioná-la à lista."
+
+#: src/components/import_validation/NewImportPage.tsx:376
+msgid "These people are added without checking their mailboxes."
+msgstr "Essas pessoas são adicionadas sem verificar as caixas de e-mail delas."
+
+#: src/components/import_validation/NewImportPage.tsx:371
+msgid "This list comes from the archive. Check the addresses first: choose Cold (verified)."
+msgstr "Esta lista vem do arquivo. Verifique primeiro os endereços: escolha A frio (verificado)."
+
+#: src/components/import_validation/NewImportPage.tsx:381
+msgid "No list is chosen. Flows that start from a list won't email these people."
+msgstr "Nenhuma lista foi escolhida. As automações que começam a partir de uma lista não enviarão e-mails a essas pessoas."
+
+#: src/components/import_validation/NewImportPage.tsx:396
+msgid "Choose Cold (verified)"
+msgstr "Escolher A frio (verificado)"
+
+#: src/components/import_validation/NewImportPage.tsx:397
+msgid "Add without checking"
+msgstr "Adicionar sem verificar"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:37
+msgid "Nobody was added."
+msgstr "Ninguém foi adicionado."
+
+#: src/components/import_validation/job/NobodyAdded.tsx:19
+msgid "{0, plural, one {# person was already in the CRM and was skipped} other {# people were already in the CRM and were skipped}}"
+msgstr "{0, plural, one {# pessoa já estava no CRM e foi ignorada} other {# pessoas já estavam no CRM e foram ignoradas}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:20
+msgid "{0, plural, one {# must not be mailed} other {# must not be mailed}}"
+msgstr "{0, plural, one {# não deve receber e-mails} other {# não devem receber e-mails}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:21
+msgid "{0, plural, one {# address was rejected} other {# addresses were rejected}}"
+msgstr "{0, plural, one {# endereço foi rejeitado} other {# endereços foram rejeitados}}"
+
+#: src/components/import_validation/job/NobodyAdded.tsx:32
+msgid "To check them and add them to the list, import the file again and choose Update them."
+msgstr "Para verificá-las e adicioná-las à lista, importe o arquivo de novo e escolha «Atualizá-las»."
+
+#: src/components/import_validation/job/NobodyAdded.tsx:31
+msgid "To check them and add them to the lists, import the file again and choose Update them."
+msgstr "Para verificá-las e adicioná-las às listas, importe o arquivo de novo e escolha «Atualizá-las»."
+
+#: src/components/import_validation/job/NobodyAdded.tsx:34
+msgid "To check them, import the file again and choose Update them."
+msgstr "Para verificá-las, importe o arquivo de novo e escolha «Atualizá-las»."
+
+#: src/components/import_validation/MatchColumns.tsx:86
+msgid "Goes to for the column {name}"
+msgstr "Campo de destino da coluna {name}"
