@@ -608,7 +608,8 @@ func TestCodeModeTemplateRoundtrip(t *testing.T) {
 		// The service injects mj-title/mj-preview into the MJML source, so verify
 		// the original body content is preserved rather than checking exact equality
 		assert.Contains(t, *result.Template.Email.MjmlSource, "Hello Code Mode")
-		assert.Contains(t, *result.Template.Email.MjmlSource, "<mj-title>Code Mode Template</mj-title>")
+		assert.Contains(t, *result.Template.Email.MjmlSource, "<mj-title>Code Mode Test</mj-title>",
+			"the title is the subject, not the template's internal name")
 	})
 
 	t.Run("Update code mode template", func(t *testing.T) {

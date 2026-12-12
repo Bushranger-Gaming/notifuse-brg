@@ -5,8 +5,9 @@ import { useLingui } from '@lingui/react/macro'
 import { useUpdateSenderDomain } from '../../hooks/useSenderDomains'
 import { useWorkspaceTimezone } from '../../hooks/useWorkspaceTimezone'
 import { formatInTimezone } from '../../lib/workspaceTimezone'
-import type { SenderDomainView } from '../../services/api/senderDomains'
-import { isSenderDomainHeld } from './senderDomainRows'
+import { senderDomainService, type SenderDomainView } from '../../services/api/senderDomains'
+import { ReleaseNumbers } from './ReleaseNumbers'
+import { dayOf, isSenderDomainHeld, timeIfToday } from './senderDomainRows'
 
 /** The state a person's hold writes, and the one only a person may release from the console. */
 const HELD_MANUAL = 'held_manual'
@@ -80,6 +81,37 @@ export function SenderDomainStateTag({
   )
 }
 
+/**
+ * The quieter line under a held state: since when the hold began, or who wrote it. The words
+ * the Sender domains page shows under its state, shown there and under an integration's
+ * sender state. A `prefix` (the Integrations page's "1 of 2 domains") names how many of the
+ * integration's domains the line speaks for.
+ */
+export function SenderHoldSince({
+  view,
+  by,
+  timezone,
+  prefix
+}: {
+  view: SenderDomainView
+  /** The holder's name, when the caller knows it; the record itself stores only an id. */
+  by?: string
+  timezone: string
+  prefix?: string
+}) {
+  const { t } = useLingui()
+  if (!isSenderDomainHeld(view) || !view.state_since) return null
+  const day = dayOf(view.state_since, timezone)
+  const time = timeIfToday(view.state_since, timezone)
+  const since =
+    view.state === 'held_manual' && by
+      ? t`by ${by} · ${day}`
+      : time
+        ? t`since ${time} today`
+        : t`since ${day}`
+  return <>{prefix ? t`${prefix} · ${since}` : since}</>
+}
+
 interface SenderHoldButtonProps {
   /** The domain's own view, whose state the button holds or releases. */
   view: SenderDomainView
@@ -102,8 +134,12 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
   const timezone = useWorkspaceTimezone(workspaceId)
   const update = useUpdateSenderDomain(workspaceId)
   const [open, setOpen] = useState(false)
+  // What the click asked for. Read from the click and not from the row, which another person may
+  // change while the question is open: a release must never turn into a hold.
+  const [releasing, setReleasing] = useState(false)
   const [reason, setReason] = useState('')
   const [refusal, setRefusal] = useState('')
+  const [counted, setCounted] = useState(false)
 
   if (view.state === HELD_GATE) {
     // Only the server knows when a hold of the gate ends; one without an end stays until the
@@ -129,12 +165,15 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
     return null
   }
 
-  const releasing = view.state === HELD_MANUAL
+  const held = view.state === HELD_MANUAL
+  // A listed domain stays held, so there is nothing to count.
+  const counts = releasing && view.blocklist_status !== 'listed'
 
   const close = () => {
     setOpen(false)
     setReason('')
     setRefusal('')
+    setCounted(false)
   }
 
   const submit = async () => {
@@ -156,10 +195,13 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
     <>
       <Button
         size="small"
-        data-testid={releasing ? 'release-sender' : 'hold-sender'}
-        onClick={() => setOpen(true)}
+        data-testid={held ? 'release-sender' : 'hold-sender'}
+        onClick={() => {
+          setReleasing(held)
+          setOpen(true)
+        }}
       >
-        {releasing ? t`Release` : t`Hold this domain`}
+        {held ? t`Release` : t`Hold this domain`}
       </Button>
       <Modal
         title={
@@ -174,15 +216,33 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
         onCancel={close}
         okText={releasing ? t`Release` : t`Hold domain`}
         cancelText={t`Cancel`}
-        okButtonProps={{ disabled: reason.trim() === '', loading: update.isPending }}
+        okButtonProps={{
+          disabled: reason.trim() === '' || (counts && !counted),
+          loading: update.isPending
+        }}
       >
         <p className="!mt-0">
           {releasing
             ? view.blocklist_status === 'listed'
               ? t`${view.domain} is on a blocklist. After this release it stays held until it is off the list, unless it belongs to a big mail provider such as Gmail.`
-              : t`${view.domain} starts sending again at once, waiting emails included. Its daily cap and the other rules still apply.`
-            : t`Broadcasts and automations stop sending from ${view.domain} until it is released. Emails already waiting go out after the release. Transactional emails still go out.`}
+              : t`${view.domain} starts sending again at once. Waiting emails go out, except those of players who excluded themselves or whose account is disabled: they are cancelled. Its daily cap and the other rules still apply.`
+            : t`Broadcasts and automations stop sending from ${view.domain} until it is released. Emails already waiting go out after the release, except those of players who have excluded themselves by then or whose account is disabled. Transactional emails still go out.`}
         </p>
+        {counts && open && (
+          <ReleaseNumbers
+            onSettled={() => setCounted(true)}
+            ask={async () => {
+              const { release } = await senderDomainService.update({
+                workspace_id: workspaceId,
+                domain: view.domain,
+                state: 'active',
+                preview: true
+              })
+              if (!release) throw new Error('the server counted nothing')
+              return { goingOut: release.released_waiting, cancelled: release.cancelled }
+            }}
+          />
+        )}
         {/* The server creates a record at its first write, and a record carries a cap. */}
         {!releasing && !view.has_record && (
           <p>
@@ -190,7 +250,7 @@ export function SenderHoldButton({ view, workspaceId, canManage }: SenderHoldBut
           </p>
         )}
         <label className="mb-1 block text-gray-500" htmlFor="sender-hold-reason">
-          {t`Reason (required, goes in the audit log)`}
+          {releasing ? t`Reason (required)` : t`Reason (required, shown while it's held)`}
         </label>
         <Input
           id="sender-hold-reason"

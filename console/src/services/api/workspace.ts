@@ -400,6 +400,17 @@ export interface Integration {
    * on every read and never stores it. The credentials themselves are not returned.
    */
   credential_hints?: Record<string, string>
+  /**
+   * The on/off switch, email integrations only. Absent means on: an integration
+   * stored before the switch existed never names it. Switched off, the whole
+   * provider stops — its queued emails wait — and these three say why, when and
+   * who. Not part of workspaces.updateIntegration: the switch moves only through
+   * workspaces.setIntegrationEnabled, which demands a reason.
+   */
+  enabled?: boolean
+  disabled_reason?: string
+  disabled_at?: string
+  disabled_by?: string
   created_at: string
   updated_at: string
 }
@@ -520,6 +531,16 @@ export interface DeleteIntegrationRequest {
   integration_id: string
 }
 
+export interface SetIntegrationEnabledRequest {
+  workspace_id: string
+  integration_id: string
+  enabled: boolean
+  /** Required both ways, for the audit row each writes; a preview needs none. */
+  reason?: string
+  /** Answers the same numbers and writes nothing. */
+  preview?: boolean
+}
+
 // Integration responses
 export interface CreateIntegrationResponse {
   integration_id: string
@@ -527,6 +548,25 @@ export interface CreateIntegrationResponse {
 
 export interface UpdateIntegrationResponse {
   status: string
+}
+
+export interface SetIntegrationEnabledResponse {
+  /** The integration as workspaces.get shows it, without secrets. */
+  integration: Integration
+  /** How many of the integration's emails are waiting in the queue. */
+  waiting: number
+  /**
+   * Switching on only: what was cancelled before the waiting emails could go (the same block
+   * senderDomains.update answers on a release). All zero otherwise. `cancelled` is the total; the
+   * two causes overlap for a player who is both, so don't add them up.
+   */
+  release: {
+    released_waiting: number
+    cancelled: number
+    cancelled_self_excluded: number
+    cancelled_disabled: number
+    already_going_out: number
+  }
 }
 
 export interface DeleteIntegrationResponse {
@@ -818,6 +858,9 @@ export const workspaceService = {
 
   updateIntegration: (data: UpdateIntegrationRequest) =>
     api.post<UpdateIntegrationResponse>('/api/workspaces.updateIntegration', data),
+
+  setIntegrationEnabled: (data: SetIntegrationEnabledRequest) =>
+    api.post<SetIntegrationEnabledResponse>('/api/workspaces.setIntegrationEnabled', data),
 
   deleteIntegration: (data: DeleteIntegrationRequest) =>
     api.post<DeleteIntegrationResponse>('/api/workspaces.deleteIntegration', data),

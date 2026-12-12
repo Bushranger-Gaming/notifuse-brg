@@ -34,6 +34,8 @@ type ContactService struct {
 	// SetAddressCheck, kept out of the constructor so its callers do not churn; the app always
 	// wires it, and a service without one (a test harness) imports without a check.
 	addressCheck AddressChecker
+	// verifiedStager stages the rows of a verified (cold) import. Injected by SetVerifiedStager.
+	verifiedStager verifiedStager
 }
 
 // SetAddressCheck wires the address check of contacts.import and contacts.upsert.
@@ -450,6 +452,38 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 		}
 	}
 
+	// The bulk part is shared with the verified import (ImportVerified): one path writes contacts.
+	s.importValidContacts(ctx, workspaceID, validContacts, validContactIndices, checked, keepOffLists, checkedAt, listIDs, response)
+
+	if audit := domain.AuditFromContext(ctx); audit != nil {
+		audit.AddMetadata("count", len(contacts))
+		audit.AddMetadata("rejected", len(response.Rejected))
+		audit.AddMetadata("list_ids", listIDs)
+		if response.Error != "" {
+			audit.Fail("import_refused")
+		}
+	}
+
+	return response
+}
+
+// importValidContacts writes contacts that passed validation, in chunks, with the check results
+// of their addresses in the same transaction as the contacts, and subscribes the ones not kept
+// off the lists. It is the one path every import takes: the console and API import, and the
+// verified (cold) import's worker. The outcome of each contact is appended to response.Operations;
+// the returned error is the failure to subscribe, which does not undo the contacts written.
+func (s *ContactService) importValidContacts(
+	ctx context.Context,
+	workspaceID string,
+	validContacts []*domain.Contact,
+	validContactIndices []int,
+	checked map[string]addresscheck.Result,
+	keepOffLists map[string]struct{},
+	checkedAt time.Time,
+	listIDs []string,
+	response *domain.BatchImportContactsResponse,
+) error {
+	var listErr error
 	// If there are valid contacts, perform bulk upsert in chunks
 	if len(validContacts) > 0 {
 		allResults := make([]domain.BulkUpsertResult, 0, len(validContacts))
@@ -512,21 +546,12 @@ func (s *ContactService) BatchImportContacts(ctx context.Context, workspaceID st
 				err := s.contactListRepo.BulkAddContactsToLists(ctx, workspaceID, emails, listIDs, domain.ContactListStatusActive)
 				if err != nil {
 					s.logger.Error(fmt.Sprintf("Failed to bulk add contacts to lists: %v", err))
+					listErr = err
 				}
 			}
 		}
 	}
-
-	if audit := domain.AuditFromContext(ctx); audit != nil {
-		audit.AddMetadata("count", len(contacts))
-		audit.AddMetadata("rejected", len(response.Rejected))
-		audit.AddMetadata("list_ids", listIDs)
-		if response.Error != "" {
-			audit.Fail("import_refused")
-		}
-	}
-
-	return response
+	return listErr
 }
 
 func (s *ContactService) UpsertContact(ctx context.Context, workspaceID string, contact *domain.Contact) domain.UpsertContactOperation {
