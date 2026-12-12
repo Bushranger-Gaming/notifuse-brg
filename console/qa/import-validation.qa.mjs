@@ -126,6 +126,47 @@ async function ensureList(id, name) {
   }
 }
 
+/** A flow through the server's own automations API: a trigger and one delay, in the status asked for. */
+async function ensureFlow(name, trigger, status) {
+  const existing = (await api('GET', `/api/automations.list?workspace_id=${WS}`)).automations || []
+  if (existing.some((a) => a.name === name)) return
+  const id = `qa${Math.random().toString(16).slice(2, 12)}`
+  const now = new Date().toISOString()
+  await api('POST', '/api/automations.create', {
+    workspace_id: WS,
+    automation: {
+      id,
+      workspace_id: WS,
+      name,
+      status: 'draft',
+      list_id: 'qacold',
+      trigger: { frequency: 'once', ...trigger },
+      root_node_id: `${id}-t`,
+      nodes: [
+        { id: `${id}-t`, automation_id: id, type: 'trigger', config: {}, next_node_id: `${id}-d`, position: { x: 0, y: 0 }, created_at: now },
+        { id: `${id}-d`, automation_id: id, type: 'delay', config: { duration: 1, unit: 'days' }, position: { x: 0, y: 120 }, created_at: now }
+      ],
+      created_at: now,
+      updated_at: now
+    }
+  })
+  if (status !== 'draft') await api('POST', '/api/automations.activate', { workspace_id: WS, automation_id: id })
+  if (status === 'paused') await api('POST', '/api/automations.pause', { workspace_id: WS, automation_id: id })
+}
+
+async function ensureSegment(id, name) {
+  const segments = (await api('GET', `/api/segments.list?workspace_id=${WS}`)).segments || []
+  if (segments.some((x) => x.id === id)) return
+  await api('POST', '/api/segments.create', {
+    workspace_id: WS,
+    id,
+    name,
+    color: 'blue',
+    timezone: 'Australia/Brisbane',
+    tree: { kind: 'leaf', leaf: { source: 'contacts', contact: { filters: [{ field_name: 'country', field_type: 'string', operator: 'equals', string_values: ['AU'] }] } } }
+  })
+}
+
 const addr = (prefix, n) => Array.from({ length: n }, (_, i) => `qa+${prefix}${String(i + 1).padStart(4, '0')}@example.test`)
 const bad = (n) => Array.from({ length: n }, (_, i) => `not-an-address-${i + 1}`)
 
@@ -187,6 +228,7 @@ async function main() {
 
   await ensureList('qacold', 'Kanga cold – Dec')
   await ensureList('qaplayers', 'Kanga players')
+  await ensureList('qacross', 'Cross-sell')
   // Start from a workspace with no email validation integration.
   await setValidator('none')
 
@@ -275,9 +317,9 @@ async function main() {
     // through (the real worker decides about 700 rows a second) when the page reads it.
     // A server that already holds a job of that name (an earlier run) gets this run's as "<name>-<time>.csv".
     const stamp = new Date().toISOString().slice(11, 16).replace(':', '')
-    const ensureJob = async (name, emails, after) => {
+    const ensureJob = async (name, emails, after, lists) => {
       const unique = have.has(name) ? name.replace(/\.csv$/, `-${stamp}.csv`) : name
-      const staged = await stageJob(unique, emails)
+      const staged = await stageJob(unique, emails, lists)
       if (after) await after(staged.job_id)
     }
     const big = (prefix, n) => Array.from({ length: n }, (_, i) => `qa+${prefix}${String(i).padStart(6, '0')}@example.test`)
@@ -286,7 +328,7 @@ async function main() {
     await ensureJob('cold-batch-1.csv', big('b1', 60000), action('cancel'))
     await ensureJob('kangapokies-optin-nov.csv', [...addr('optin', 20), ...bad(4)])
     await ensureJob('cold-batch-2.csv', big('b2', 60000), action('pause'))
-    await ensureJob('cold-batch-3.csv', [...addr('b3-', 14), ...bad(5)])
+    await ensureJob('cold-batch-3.csv', [...addr('b3-', 14), ...bad(5)], undefined, ['qacold', 'qacross'])
     await ensureJob('cold-batch-dec.csv', big('dec', 70000))
     await sleep(40000)
     const list = await jobs()
@@ -421,6 +463,56 @@ async function main() {
         }
         await context.close()
       }
+    }
+
+    // The flows an import starts, from real automations: live, paused, draft and a segment flow.
+    await ensureSegment('qaaus', 'QA Australians')
+    await ensureFlow('Cold campaign', { event_kind: 'list.subscribed', list_id: 'qacold' }, 'live')
+    await ensureFlow('Cross-sell', { event_kind: 'list.subscribed', list_id: 'qacross' }, 'paused')
+    await ensureFlow('Welcome draft', { event_kind: 'list.subscribed', list_id: 'qacold' }, 'draft')
+    await ensureFlow('Segment win-back', { event_kind: 'segment.joined', segment_id: 'qaaus' }, 'live')
+    const chooseLists = async (page, ...labels) => {
+      await page.getByTestId('list-select').locator('input').first().click()
+      for (const label of labels) await page.locator('.ant-select-item-option-content', { hasText: label }).first().click()
+      await page.keyboard.press('Escape')
+    }
+    for (const width of WIDTHS) {
+      const { context, page } = await newPage(browser, width)
+      await open(page, areaUrl('/new'), '[data-testid=new-import-page]')
+      await page.setInputFiles('input[type=file]', csv(COLD))
+      await page.waitForSelector('[data-testid=file-chosen]')
+      await page.waitForSelector('[data-testid=flows-result]', { timeout: 20000 })
+      const before = await page.getByTestId('flows-preview').innerText()
+      check(`[${width}] with no list chosen, no live flow starts from the lists (only flows that may start are named)`, !before.includes('Cold campaign'), before.replace(/\s+/g, ' ').slice(0, 140))
+      await chooseLists(page, 'Kanga cold', 'Cross-sell')
+      await page.waitForSelector('[data-testid=flows-live]', { timeout: 20000 })
+      const live = await page.getByTestId('flows-live').innerText()
+      check(`[${width}] a real live flow on a chosen list is named, with its trigger`, live.includes('Cold campaign') && live.includes('when someone joins Kanga cold'), live.replace(/\s+/g, ' ').slice(0, 160))
+      const paused = await page.getByTestId('flows-paused').innerText()
+      check(`[${width}] a real paused flow says people added now won't get it`, paused.includes("Cross-sell is paused: people added now won't get it."), paused)
+      check(`[${width}] a real draft starts nobody`, (await page.getByTestId('flows-drafts').innerText()).includes('Welcome draft is a draft: it starts nobody.'))
+      check(`[${width}] a real live segment flow may also start`, (await page.getByTestId('flows-may').innerText()).includes('May also start: Segment win-back.'))
+      check(`[${width}] the cold choice about people already in the CRM is skip by default`, await page.getByTestId('existing-skip').locator('input').isChecked())
+      await shot(page, '60-new-import-flows', width, { settle: 800 })
+      if (width === WIDTHS[0]) {
+        // The confirmation, through Warm / known (a cold start is blocked here): cancelled, nothing is imported.
+        await page.getByTestId('mode-warm').click()
+        await page.waitForFunction(() => !document.querySelector('[data-testid=start-import]')?.disabled)
+        await page.getByTestId('start-import').click()
+        await page.waitForSelector('.ant-modal-confirm')
+        const confirm = await page.locator('.ant-modal-confirm').innerText()
+        check(`[${width}] the confirmation names the live flow again`, confirm.includes('Cold campaign') && confirm.includes('People will get emails because of it.'), confirm.replace(/\s+/g, ' ').slice(0, 200))
+        await shot(page, '61-new-import-confirm', width)
+        await page.locator('.ant-modal-confirm').getByRole('button', { name: 'Cancel' }).click()
+      }
+      await context.close()
+    }
+    {
+      const { context, page } = await newPage(browser, WIDTHS[0])
+      await open(page, areaUrl(), '[data-testid=imports-table]')
+      const lists = await page.getByTestId('imports-table').innerText()
+      check('[1440] a job started with two lists shows both in the history', lists.includes('Kanga cold – Dec, Cross-sell'), 'cold-batch-3.csv')
+      await context.close()
     }
 
     // Duplicate states, from the real dry run: a job already holds these addresses.
