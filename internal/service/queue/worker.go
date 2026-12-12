@@ -532,7 +532,7 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 	// warm-up is on (the same number the eligibility function answers from). A read that
 	// fails enforces nothing and says so: the caps are a limit on top of the integration's
 	// own, not a safety check that must fail closed.
-	domainCaps := w.senderDomainCaps(workspace, domainRecords)
+	domainCaps := w.senderDomainCaps(workspace)
 
 	var lanes sync.WaitGroup
 	for _, integration := range integrations {
@@ -554,7 +554,7 @@ func (w *EmailQueueWorker) processWorkspace(workspace *domain.Workspace) {
 // the throttle has not counted yet in this process starts its day from the sends already
 // made; a domain whose sends cannot be read this round is not enforced this round, rather
 // than counted from an empty day.
-func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace, records map[string]domain.SenderDomain) map[string]int {
+func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace) map[string]int {
 	if w.senderDomainRepo == nil {
 		return nil
 	}
@@ -569,14 +569,9 @@ func (w *EmailQueueWorker) senderDomainCaps(workspace *domain.Workspace, records
 		return nil
 	}
 	// A domain whose warm-up is on is held to the warm-up's cap of the day, never to its
-	// daily_cap: the warm-up owns the number while it is on (EffectiveDailyCap), and it is
-	// the one number both this bucket and the eligibility answer read.
-	for name, record := range records {
-		if record.WarmupEnabled {
-			record := record
-			caps[name] = record.EffectiveDailyCap()
-		}
-	}
+	// daily_cap: DailyCaps itself answers the effective cap (the rounded warm-up limit while the
+	// warm-up is on), so this bucket needs none of the separately read records to get it right,
+	// and a records read that fails does not turn a warming domain back to daily_cap.
 
 	var unseeded []string
 	for name := range caps {

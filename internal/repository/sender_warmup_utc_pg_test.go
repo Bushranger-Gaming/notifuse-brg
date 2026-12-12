@@ -468,3 +468,40 @@ func TestWarmTheRoundedLimitIsWhatTheCapAnswers(t *testing.T) {
 	assert.False(t, spent.Eligible)
 	assert.Equal(t, 781, spent.DailyCap)
 }
+
+// DailyCaps itself answers the effective cap, worked out in SQL: the rounded warm-up limit
+// while the warm-up is on (never daily_cap), daily_cap when it is off, and the same number
+// SenderDomain.EffectiveDailyCap gives for every shape of record.
+func TestWarmDailyCapsAnswersTheEffectiveCap(t *testing.T) {
+	rig := newWarmupRig(t)
+	rig.setUp("day3.example.com", warmingFromMessageHistory(3)) // 781.25 -> 781
+	rig.setUp("day1.example.com", func(req *domain.UpdateSenderDomainRequest) {
+		req.WarmupStartCap = intp(500) // switched on with no day or limit: the start limit
+	})
+	rig.setUp("day6.example.com", warmingFromMessageHistory(6)) // 1403.8 -> 1404
+	rig.plain("off.example.com", nil)
+	for _, name := range []string{"day3.example.com", "day1.example.com", "day6.example.com"} {
+		_, err := rig.db.Exec(`UPDATE sender_domains SET daily_cap = 100000 WHERE domain = $1`, name)
+		require.NoError(t, err)
+	}
+	// A half rounds away from zero, as math.Round does: 1403.5 -> 1404, 1402.5 -> 1403.
+	for name, limit := range map[string]float64{"half-up.example.com": 1403.5, "half-odd.example.com": 1402.5} {
+		rig.setUp(name, func(req *domain.UpdateSenderDomainRequest) {
+			warmingFromMessageHistory(6)(req)
+			req.WarmupCap = &limit
+		})
+	}
+
+	caps, err := rig.domains.DailyCaps(context.Background(), senderDomainPGWorkspace)
+
+	require.NoError(t, err)
+	assert.Equal(t, 781, caps["day3.example.com"], "the rounded warm-up limit, daily_cap of 100000 ignored")
+	assert.Equal(t, 500, caps["day1.example.com"], "the start limit")
+	assert.Equal(t, 1404, caps["day6.example.com"])
+	assert.Equal(t, 480, caps["off.example.com"], "warm-up off: daily_cap")
+	assert.Equal(t, 1404, caps["half-up.example.com"])
+	assert.Equal(t, 1403, caps["half-odd.example.com"])
+	for name, cap := range caps {
+		assert.Equal(t, rig.record(name).EffectiveDailyCap(), cap, "%s: SQL and EffectiveDailyCap agree", name)
+	}
+}

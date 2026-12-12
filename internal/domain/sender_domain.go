@@ -796,8 +796,9 @@ type SenderDomainRepository interface {
 	// runs everything up to the numbers, writes nothing, and answers the record the request
 	// would make.
 	Patch(ctx context.Context, workspaceID string, req *UpdateSenderDomainRequest, rules CancelOnReleaseRule, now time.Time, updatedBy string) (before, after *SenderDomain, release SenderDomainReleaseCounts, err error)
-	// DailyCaps returns the cap of every domain that has a record. A domain absent from
-	// the answer sends as it always did.
+	// DailyCaps returns the effective cap of every domain that has a record (the rounded
+	// warm-up limit while the warm-up is on, daily_cap when it is off), worked out in SQL.
+	// A domain absent from the answer sends as it always did.
 	DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error)
 	// PoolUsers returns every broadcast not yet finished and every automation not deleted
 	// that has a sender pool, with the ids of the senders in it.

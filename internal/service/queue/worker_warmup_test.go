@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"testing"
@@ -21,14 +22,25 @@ import (
 // warmingLane is a lane whose worker reads the given records from the sender_domains table.
 func warmingLane(t *testing.T, cfg *EmailQueueWorkerConfig, records []domain.SenderDomain, rows ...*domain.EmailQueueEntry) *throttleLane {
 	t.Helper()
+	return warmingLaneWhoseRecordsRead(t, cfg, records, nil, rows...)
+}
+
+// warmingLaneWhoseRecordsRead is warmingLane whose separate read of the records fails with
+// listErr when it is given: the caps still come from DailyCaps, which answers the effective cap.
+func warmingLaneWhoseRecordsRead(t *testing.T, cfg *EmailQueueWorkerConfig, records []domain.SenderDomain, listErr error, rows ...*domain.EmailQueueEntry) *throttleLane {
+	t.Helper()
 	l := newThrottleLane(t, cfg, 0, rows...)
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockSenderDomainRepository(ctrl)
 	caps := make(map[string]int, len(records))
 	for _, record := range records {
-		caps[record.Domain] = record.DailyCap
+		caps[record.Domain] = record.EffectiveDailyCap() // what DailyCaps answers, worked out in SQL
 	}
-	repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
+	if listErr != nil {
+		repo.EXPECT().List(gomock.Any(), "ws-1").Return(nil, listErr).AnyTimes()
+	} else {
+		repo.EXPECT().List(gomock.Any(), "ws-1").Return(records, nil).AnyTimes()
+	}
 	repo.EXPECT().DailyCaps(gomock.Any(), "ws-1").Return(caps, nil).AnyTimes()
 	repo.EXPECT().SendTimesSince(gomock.Any(), "ws-1", gomock.Any(), gomock.Any()).
 		DoAndReturn(func(context.Context, string, []string, time.Time) (map[string][]time.Time, error) {
@@ -113,6 +125,18 @@ func TestEmailQueueWorker_WarmupPacing(t *testing.T) {
 
 		assert.Len(t, times, 1404, "the day's cap, reached through the integration's 5-per-window total, and not one more")
 		assert.Equal(t, domain.WarmupWindowLimit(1404), mostIn(times, domain.SenderWarmupWindow), "15 in 15 minutes is the domain's own pace")
+	})
+
+	t.Run("the records read fails: the warm-up limit still holds, not daily_cap", func(t *testing.T) {
+		record := warmingRecord("warm.example.com", 6)
+		record.DailyCap = 100000 // what a warming domain would run on if the limit were lost
+		l := warmingLaneWhoseRecordsRead(t, batchOf(200), []domain.SenderDomain{record}, errors.New("records read failed"),
+			manyRows(2500, "w", "warm.example.com", "intg-1")...)
+		workspace := capsWorkspace("warm.example.com")
+
+		times := runADay(t, l, workspace)
+
+		assert.Len(t, times, 1404, "DailyCaps answered the warm-up's rounded limit, so a failed second read changes nothing")
 	})
 
 	t.Run("the same domain with the warm-up off is held to the hand-set total", func(t *testing.T) {

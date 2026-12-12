@@ -385,14 +385,28 @@ func (r *SenderDomainRepository) Patch(ctx context.Context, workspaceID string, 
 	return before, after, release, nil
 }
 
-// DailyCaps returns the cap of every domain that has a record.
+// effectiveDailyCapSQL is SenderDomain.EffectiveDailyCap in SQL: while the warm-up is on, the
+// exact limit of the day (warmup_cap, or the start limit when it is NULL or not above 0, or
+// the default start limit when that is under 1) rounded to the whole email, half away from
+// zero as Go's math.Round does; with the warm-up off, daily_cap. The two are pinned together
+// by a test against PostgreSQL.
+var effectiveDailyCapSQL = fmt.Sprintf(`CASE WHEN warmup_enabled THEN ROUND(CASE
+		WHEN warmup_cap IS NOT NULL AND warmup_cap > 0 THEN warmup_cap
+		WHEN warmup_start_cap >= 1 THEN warmup_start_cap
+		ELSE %d END)::integer
+	ELSE daily_cap END`, domain.SenderWarmupDefaultStartCap)
+
+// DailyCaps returns the cap of every domain that has a record: the effective cap, which is the
+// warm-up's rounded limit while the warm-up is on and daily_cap when it is off. It is worked
+// out here, in SQL, so no caller can read daily_cap of a warming domain by mistake: the queue
+// worker's day bucket takes the number as it is.
 func (r *SenderDomainRepository) DailyCaps(ctx context.Context, workspaceID string) (map[string]int, error) {
 	db, err := r.workspaceRepo.GetConnection(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get workspace connection: %w", err)
 	}
 
-	rows, err := db.QueryContext(ctx, `SELECT domain, daily_cap FROM sender_domains`)
+	rows, err := db.QueryContext(ctx, `SELECT domain, `+effectiveDailyCapSQL+` AS daily_cap FROM sender_domains`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the sender domain caps: %w", err)
 	}

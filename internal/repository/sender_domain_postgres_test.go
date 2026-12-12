@@ -331,7 +331,7 @@ func TestSenderDomainRepository_DailyCaps(t *testing.T) {
 
 	t.Run("answers the cap of every domain with a record, by domain", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
-		mock.ExpectQuery(`SELECT domain, daily_cap FROM sender_domains`).
+		mock.ExpectQuery(`(?s)SELECT domain, CASE WHEN warmup_enabled.+AS daily_cap FROM sender_domains`).
 			WillReturnRows(sqlmock.NewRows([]string{"domain", "daily_cap"}).
 				AddRow("a.example.com", 2).AddRow("B.Example.com", 0))
 
@@ -344,7 +344,7 @@ func TestSenderDomainRepository_DailyCaps(t *testing.T) {
 
 	t.Run("an error is an error, never an empty answer the worker would read as no caps", func(t *testing.T) {
 		repo, mock := setupSenderDomainRepo(t)
-		mock.ExpectQuery(`SELECT domain, daily_cap FROM sender_domains`).WillReturnError(errors.New("boom"))
+		mock.ExpectQuery(`(?s)SELECT domain, CASE WHEN warmup_enabled.+AS daily_cap FROM sender_domains`).WillReturnError(errors.New("boom"))
 
 		caps, err := repo.DailyCaps(ctx, "ws-1")
 
